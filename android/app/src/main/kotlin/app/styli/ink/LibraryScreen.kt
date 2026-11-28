@@ -136,7 +136,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onOpen: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val drag = remember { DragState() }
@@ -207,6 +207,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 DropdownMenuItem({ Text(if (file.pinned) "Unpin" else "Pin") }, { menu = false; lib.setPinned(file, !file.pinned); ui.changed() })
                 DropdownMenuItem({ Text("Rename") }, { menu = false; action = Action.RenameFile(folder, file) })
                 DropdownMenuItem({ Text("Move to folder") }, { menu = false; action = Action.MoveFile(folder, file) })
+                if (file.hasPages) DropdownMenuItem({ Text("Export as PDF") }, { menu = false; onExport(file) })
                 DropdownMenuItem({ Text("Delete") }, { menu = false; action = Action.DeleteFile(folder, file) })
             }
         }

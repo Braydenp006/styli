@@ -63,7 +63,7 @@ class VaultPdfTest {
         val v2 = vault(); val again = v2.load(pages = false)
         val back = again.root.folders.single().files.single()
         assertEquals(FileKind.PDF, back.kind); assertTrue(back.hasPages)
-        assertEquals(File(dir, "Course/Lecture 1.ink/source.pdf"), back.pdfFile)
+        assertEquals(File(dir, "Course/Lecture 1.ink/source.pdf"), back.pdfFile())
         v2.attachPages(back, back.disk!!, v2.readPages(back.disk!!))
         val pages = back.notebook!!.pages
         assertEquals(listOf(1, 2, 3), pages.map { it.page.pdfPage })
@@ -76,7 +76,7 @@ class VaultPdfTest {
         val v = vault(); val l = v.load()
         l.newFile(l.root, "Plain"); assertTrue(v.save(l).isEmpty())
         val back = vault().load(pages = false).root.files.single()
-        assertEquals(FileKind.INK, back.kind); assertNull(back.pdfFile)
+        assertEquals(FileKind.INK, back.kind); assertFalse(back.pdfFile()!!.exists())
     }
 
     @Test fun aCopyThatFailsLeavesNothingBehind() {

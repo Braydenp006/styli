@@ -1,6 +1,7 @@
 package app.styli.ink
 
 import app.styli.ink.proto.PageSet
+import app.styli.ink.proto.Template
 import kotlin.math.abs
 
 /** A way to step from one page to the next on the notebook's grid. DOWN is the page below, RIGHT the page to the right. */
@@ -105,6 +106,29 @@ class Notebook(first: PageModel = PageModel()) {
     }
 
     /**
+     * Adds one page for each of [sizes] (width and height in page units), each drawing its own page of PDF number [source] behind its ink,
+     * in [p]'s column below the run it is in (past any page already in the way), and makes the first current. One page-change undo step,
+     * which starts the page history afresh like [addAt]. Returns the new pages (none if [sizes] is empty).
+     */
+    fun appendPdf(p: PageModel, sizes: List<Pair<Int, Int>>, source: Int): List<PageModel> {
+        require(p in all) { "not a page of this notebook" }
+        if (sizes.isEmpty()) return emptyList()
+        val col = p.page.col
+        var row = end(p, Dir.DOWN).page.row + 1
+        val added = ArrayList<PageModel>()
+        for ((i, s) in sizes.withIndex()) {
+            while (at(col, row) != null) row++
+            val set = PageSet.newBuilder().setWidth(s.first).setHeight(s.second).setTemplate(Template.TEMPLATE_BLANK).setCol(col).setRow(row).setPdfPage(i + 1).setPdfSource(source).build()
+            val page = PageModel(set)
+            all.add(page); added.add(page); row++
+        }
+        pageUndo.clear(); pageRedo.clear()
+        pageUndo.addLast(Change(emptyMap(), added.associateWith { cellOf(it) }, added = added))
+        current = added.first()
+        return added
+    }
+
+    /**
      * Takes back the page added last if nothing has been done on it (no strokes, text, or any undo step). If it was
      * the current page, goes back to the page it was added from. Anything else is refused: a page with content is
      * never removed here.
@@ -123,7 +147,7 @@ class Notebook(first: PageModel = PageModel()) {
     }
 
     // Page changes (moves, swaps, deletes) have their own undo, apart from each page's drawing undo.
-    private class Change(val before: Map<PageModel, Pair<Int, Int>>, val after: Map<PageModel, Pair<Int, Int>>, val deleted: PageModel? = null)
+    private class Change(val before: Map<PageModel, Pair<Int, Int>>, val after: Map<PageModel, Pair<Int, Int>>, val deleted: PageModel? = null, val added: List<PageModel> = emptyList())
     private val pageUndo = ArrayDeque<Change>()
     private val pageRedo = ArrayDeque<Change>()
 
@@ -171,14 +195,22 @@ class Notebook(first: PageModel = PageModel()) {
     fun undoPage(): Boolean {
         val c = pageUndo.removeLastOrNull() ?: return false
         pageRedo.addLast(c)
-        if (c.deleted != null) bringBack(c.deleted, c.before.getValue(c.deleted)) else place(c.before)
+        when {
+            c.added.isNotEmpty() -> c.added.forEach { takeOut(it) }
+            c.deleted != null -> bringBack(c.deleted, c.before.getValue(c.deleted))
+            else -> place(c.before)
+        }
         return true
     }
 
     fun redoPage(): Boolean {
         val c = pageRedo.removeLastOrNull() ?: return false
         pageUndo.addLast(c)
-        if (c.deleted != null) takeOut(c.deleted) else place(c.after)
+        when {
+            c.added.isNotEmpty() -> c.added.forEach { bringBack(it, c.after.getValue(it)) }
+            c.deleted != null -> takeOut(c.deleted)
+            else -> place(c.after)
+        }
         return true
     }
 

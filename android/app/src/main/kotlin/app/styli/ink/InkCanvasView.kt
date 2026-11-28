@@ -293,6 +293,8 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         object : View(context) {
             override fun onDraw(canvas: Canvas) {
                 drawCount++
+                // Room for a picture of every page of the notebook (a long one would otherwise throw pictures out as fast as it made them, and flicker).
+                (notebook.pages.size.toLong() * PAGE_PIC_BYTES).coerceIn(PAGE_CACHE_MIN.toLong(), PAGE_CACHE_MAX.toLong()).toInt().let { if (it != pageCache.maxSize()) pageCache.resize(it) }
                 activate(work)
                 vp.percent(maxOf(1, work.page.width)).let { if (it != shownZoom) { shownZoom = it; tellZoom() } }
                 positionEditor()
@@ -323,6 +325,10 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                     }
                     drawPage(canvas)
                 }
+                if ((made > 0 || waiting) && android.os.SystemClock.uptimeMillis() - lastOverviewLog > 500) { // TEMP
+                    lastOverviewLog = android.os.SystemClock.uptimeMillis()
+                    android.util.Log.d("OVERVIEW", "made=$made waiting=$waiting shown=${pages.size} of ${notebook.pages.size} cache=${pageCache.size() / 1048576}/${pageCache.maxSize() / 1048576} MB evicted=${pageCache.evictionCount()}")
+                } // TEMP
                 if (waiting) postInvalidateOnAnimation() // some pages still wait for a fresh picture: carry on next frame
                 activate(work)
                 if (sampling) { canvas.restore(); return } // the page as it is, with none of the tools' overlays
@@ -351,10 +357,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     // ---- Small pages: a picture of each page, kept until the page changes ----
 
     private class PageShot(val bmp: Bitmap, val rev: Int)
-    private val pageCache = object : android.util.LruCache<PageModel, PageShot>(80 * 1024 * 1024) {
+    private val pageCache = object : android.util.LruCache<PageModel, PageShot>(PAGE_CACHE_MIN) {
         override fun sizeOf(key: PageModel, value: PageShot) = value.bmp.byteCount
     }
     private val cachePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var lastOverviewLog = 0L // TEMP
+    /** The width of a page's small picture: smaller for a long notebook, so all of its pages fit in the cache. */
+    private fun cachePx() = if (notebook.pages.size > 60) CACHE_PX_LONG else CACHE_PX
 
     // A page with many strokes, drawn small for its picture, uses plain rounded lines instead of the ink renderer: it looks the same
     // at that size and costs a fraction of the time. (No pressure shading; the picture is only seen small.)
@@ -376,15 +385,16 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val ps = p.page
         if (ps.infinite) return null
         val m = PageGeometry.MARGIN.toInt()
-        val w = CACHE_PX + 2 * m; val h = (CACHE_PX.toLong() * ps.height / ps.width).toInt() + 2 * m
+        val px = cachePx()
+        val w = px + 2 * m; val h = (px.toLong() * ps.height / ps.width).toInt() + 2 * m
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val tmp = PageGeometry(ps.width, ps.height, false, pxPerUnit).also { it.fit(w, h) } // the page at the bitmap's size, at its top left
         val keepGeometry = geometry; val keepActive = active
         active = p
         geometry = PageView(tmp, 0.0, 0.0, ps.width, ps.height, false)
         cheap = p.items.size > CHEAP_STROKES
-        pdfWaiting = false
-        try { drawPage(Canvas(bmp)) } finally { active = keepActive; geometry = keepGeometry; cheap = false }
+        pdfWaiting = false; pdfCapPx = PDF_SMALL_PX
+        try { drawPage(Canvas(bmp)) } finally { active = keepActive; geometry = keepGeometry; cheap = false; pdfCapPx = Int.MAX_VALUE }
         return PageShot(bmp, if (pdfWaiting) -1 else p.revision).also { pageCache.put(p, it) } // -1: out of date at once, so it is made again when the PDF page arrives
     }
 
@@ -697,17 +707,21 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private val sheetFill = Paint().apply { color = Color.WHITE }
 
     /** The PDF behind the pages of a PDF note (set by the screen that shows it); never changed by anything drawn on it. */
-    var pdf: PdfPages? = null
+    var pdf: PdfSources? = null
         set(v) { field = v; v?.onReady = { pageLayer.invalidate() }; pageLayer.invalidate() }
-    private var pdfWaiting = false // set while a picture of a PDF page is still being made, so a small picture of the page is not kept as final
+    private var pdfWaiting = false // set while no picture at all of a PDF page is here yet, so a small picture of the page is not kept as final
+    /** How wide the PDF is drawn when this view makes a picture of a page for something else (a cover keeps it small; the export asks for the sharpest). */
+    var pdfMaxPx = 1024
+    private var pdfCapPx = Int.MAX_VALUE // the most the PDF is asked to be drawn at: small pictures of pages (the overview) need only a small one
 
     /** The page's PDF page, if it has one, under the ink: the best picture there is now (a rougher one until the sharp one is made). */
     private fun drawPdf(canvas: Canvas, sheet: RectF) {
-        val n = model.page.pdfPage; val src = pdf
+        val n = model.page.pdfPage; val src = pdf?.get(model.page.pdfSource)
         if (n == 0 || src == null) return
-        val px = sheet.width().roundToInt()
-        val bmp = if (sampling) src.now(n, minOf(px, 1024)) else src.get(n, px)
-        if (!sampling && !src.broken && !src.has(n, px)) pdfWaiting = true
+        val px = minOf(sheet.width().roundToInt(), pdfCapPx)
+        val bmp = if (sampling) src.now(n, minOf(px, pdfMaxPx)) else src.get(n, px)
+        // Any picture will do for a page's small picture (a rougher one is not made again when the sharp one arrives); only none at all waits.
+        if (!sampling && bmp == null && !src.broken) pdfWaiting = true
         bmp?.let { canvas.drawBitmap(it, null, sheet, cachePaint) }
     }
 
@@ -3220,6 +3234,15 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     /** Takes back the last page change (a move, swap or delete); drawing is undone by [undo]. */
     fun undoPage() = pagesChanged { notebook.undoPage() }
 
+    /** Adds the pages of a PDF (a size for each, PDF number [source] of this note) below the working page's run, and goes to the first. False if there are none. */
+    fun importPdf(sizes: List<Pair<Int, Int>>, source: Int): Boolean {
+        var made: List<PageModel> = emptyList()
+        // The empty cells and the grid's row and column sizes follow the new pages' paper, so a landscape PDF in a portrait note is not spaced out like portrait.
+        pagesChanged { made = notebook.appendPdf(work, sizes, source); made.firstOrNull()?.let { emptyLook = it.page }; made.isNotEmpty() }
+        made.firstOrNull()?.let { zoomIntoPage(it) }
+        return made.isNotEmpty()
+    }
+
     /** Adds a blank page right after the one being worked on (the pages below move down one) and goes to it. */
     fun insertPageAfter() {
         var made: PageModel? = null
@@ -3560,6 +3583,11 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         const val FLY_PAGE_PX = 640f // while flying, pages narrower than this use their picture (the picture is 600 wide, so the swap is not seen)
         const val SMALL_PAGE_PX = 560f // a page narrower than this on screen is drawn from its picture
         const val CACHE_PX = 600 // the width of that picture's sheet
+        const val CACHE_PX_LONG = 360 // the same, for a notebook of over 60 pages
+        const val PAGE_PIC_BYTES = 2_200_000 // about what one of those pictures takes (an A4 page at CACHE_PX)
+        const val PAGE_CACHE_MIN = 80 * 1024 * 1024
+        const val PAGE_CACHE_MAX = 160 * 1024 * 1024
+        const val PDF_SMALL_PX = 512 // the PDF is drawn this wide for those small pictures (about 1.4 MB a page, so a long PDF's pages fit the PDF cache)
         const val CHEAP_STROKES = 40 // a page with more strokes than this is drawn with plain lines for its picture
         const val CACHE_MS = 6L // the most time a frame spends making page pictures once it has made one
         const val LINED_TOP = 1600 // 16 mm

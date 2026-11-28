@@ -1689,7 +1689,10 @@ type PageSet struct {
 	Row int32 `protobuf:"zigzag32,6,opt,name=row,proto3" json:"row,omitempty"`
 	// For a page of an imported PDF: which page of the note's source.pdf is drawn
 	// behind the ink, counted from 1. Zero, and so absent in older logs, is none.
-	PdfPage       uint32 `protobuf:"varint,7,opt,name=pdf_page,json=pdfPage,proto3" json:"pdf_page,omitempty"`
+	PdfPage uint32 `protobuf:"varint,7,opt,name=pdf_page,json=pdfPage,proto3" json:"pdf_page,omitempty"`
+	// Which PDF of the note that page comes from: 0 is source.pdf, n is
+	// source-(n+1).pdf. Absent in older logs, which read as the first.
+	PdfSource     uint32 `protobuf:"varint,8,opt,name=pdf_source,json=pdfSource,proto3" json:"pdf_source,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1769,6 +1772,13 @@ func (x *PageSet) GetRow() int32 {
 func (x *PageSet) GetPdfPage() uint32 {
 	if x != nil {
 		return x.PdfPage
+	}
+	return 0
+}
+
+func (x *PageSet) GetPdfSource() uint32 {
+	if x != nil {
+		return x.PdfSource
 	}
 	return 0
 }
@@ -3286,7 +3296,7 @@ const file_ink_proto_rawDesc = "" +
 	"\tcol_align\x18\r \x03(\rB\x02\x10\x01R\bcolAlign\"\x0e\n" +
 	"\fTableRemoved\"\x1e\n" +
 	"\x06ZMoved\x12\x14\n" +
-	"\x05above\x18\x01 \x01(\fR\x05above\"\xc6\x01\n" +
+	"\x05above\x18\x01 \x01(\fR\x05above\"\xe5\x01\n" +
 	"\aPageSet\x12\x14\n" +
 	"\x05width\x18\x01 \x01(\rR\x05width\x12\x16\n" +
 	"\x06height\x18\x02 \x01(\rR\x06height\x122\n" +
@@ -3294,7 +3304,9 @@ const file_ink_proto_rawDesc = "" +
 	"\binfinite\x18\x04 \x01(\bR\binfinite\x12\x10\n" +
 	"\x03col\x18\x05 \x01(\x11R\x03col\x12\x10\n" +
 	"\x03row\x18\x06 \x01(\x11R\x03row\x12\x19\n" +
-	"\bpdf_page\x18\a \x01(\rR\apdfPage\"\xa0\x03\n" +
+	"\bpdf_page\x18\a \x01(\rR\apdfPage\x12\x1d\n" +
+	"\n" +
+	"pdf_source\x18\b \x01(\rR\tpdfSource\"\xa0\x03\n" +
 	"\bShapeSet\x12+\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x17.styli.ink.v1.ShapeKindR\x04kind\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x11R\x01x\x12\f\n" +

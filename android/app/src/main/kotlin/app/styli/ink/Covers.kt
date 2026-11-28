@@ -79,8 +79,8 @@ object Covers {
                 // untouched), then halve it with smoothing. The pen lines are also drawn 2.5 times wider, as a
                 // thumbnail would, so they stay solid.
                 // A PDF page is drawn first on a background thread, so the snapshot below finds it ready.
-                val pdf = if (first.page.pdfPage > 0) file.pdfFile?.takeIf { it.exists() }?.let { PdfPages(it) } else null
-                withContext(Dispatchers.Default) { pdf?.now(first.page.pdfPage, 1024) }
+                val pdf = if (first.page.pdfPage > 0) file.disk?.let { PdfSources(it) } else null
+                withContext(Dispatchers.Default) { pdf?.get(first.page.pdfSource)?.now(first.page.pdfPage, 1024) }
                 val big = try { InkCanvasView(context, Notebook(first)).also { it.pdf = pdf }.snapshot(SNAPSHOT_PX, THICKEN) } finally { pdf?.close() }
                 val levels = withContext(Dispatchers.Default) {
                     val out = ArrayList<ImageBitmap>()

@@ -11,6 +11,21 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
+/** The PDFs kept in one note's folder, opened as they are first needed: `source.pdf` is number 0, `source-2.pdf` number 1, and so on. */
+class PdfSources(private val dir: File) : AutoCloseable {
+    private val open = HashMap<Int, PdfPages>()
+    /** Called on the UI thread when a new picture is ready, for any of the PDFs. */
+    var onReady: (() -> Unit)? = null
+    /** The pages of PDF [source], or null if its file is not there (taken away outside the app: its pages then show blank). */
+    fun get(source: Int): PdfPages? {
+        open[source]?.let { return it }
+        val f = File(dir, name(source)).takeIf { it.isFile } ?: return null
+        return PdfPages(f).also { it.onReady = { onReady?.invoke() }; open[source] = it }
+    }
+    override fun close() { open.values.forEach { it.close() }; open.clear() }
+    companion object { fun name(source: Int) = if (source == 0) "source.pdf" else "source-${source + 1}.pdf" }
+}
+
 /**
  * The pages of one PDF as pictures, for drawing behind the ink. The PDF is never changed. A page is drawn on a background
  * thread at one of a few widths ([BUCKETS]) and kept; [get] hands back the best picture it has right now and asks for the

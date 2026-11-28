@@ -39,8 +39,8 @@ class NoteFile(
     internal var stamp = 0
     /** Where this file is on disk now (set and moved by [Vault]); null until it is first saved. */
     internal var disk: java.io.File? = null
-    /** For a PDF note, the PDF it was made from: kept unchanged in the note's folder, drawn behind each page's ink. */
-    val pdfFile: java.io.File? get() = if (kind == FileKind.PDF) disk?.let { java.io.File(it, "source.pdf") } else null
+    /** One of the PDFs kept in this note's folder (0 is the first), never changed, drawn behind the ink of the pages that name it. */
+    fun pdfFile(source: Int = 0): java.io.File? = disk?.let { java.io.File(it, PdfSources.name(source)) }
     /** True if this file has ink pages to open: an ink note, or a PDF that was imported (a PDF placeholder has none). */
     val hasPages: Boolean get() = kind == FileKind.INK || (kind == FileKind.PDF && (notebook != null || disk != null))
     /** What is kept for this note beside its pages (see [NoteView]); null if nothing yet. */

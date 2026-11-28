@@ -196,6 +196,9 @@ message PageSet {
   // For a page of an imported PDF: which page of the note's source.pdf is drawn
   // behind the ink, counted from 1. Zero, and so absent in older logs, is none.
   uint32 pdf_page = 7;
+  // Which PDF of the note that page comes from: 0 is source.pdf, n is
+  // source-(n+1).pdf. Absent in older logs, which read as the first.
+  uint32 pdf_source = 8;
 }
 
 enum LineStyle {

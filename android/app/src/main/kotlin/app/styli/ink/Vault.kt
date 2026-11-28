@@ -618,14 +618,27 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
      * Copies a PDF from [input] into [file]'s folder as `source.pdf` (the file made by [Library.newPdf]), never changing it. Call off the
      * UI thread; the file is written whole or not at all. Throws if it cannot, and [discardNew] then takes the empty note back.
      */
-    fun storePdf(file: NoteFile, input: java.io.InputStream) {
+    fun storePdf(file: NoteFile, input: java.io.InputStream, source: Int = 0) {
         val dir = file.disk ?: throw IOException("the note has no folder yet")
         val tmp = File(dir, ".source.pdf.tmp")
+        val name = PdfSources.name(source)
         try {
             FileOutputStream(tmp).use { out -> input.copyTo(out); out.fd.sync() }
-            if (!tmp.renameTo(File(dir, "source.pdf"))) throw IOException("could not write source.pdf")
+            if (File(dir, name).exists()) throw IOException("$name is already there")
+            if (!tmp.renameTo(File(dir, name))) throw IOException("could not write $name")
         } catch (e: IOException) { tmp.delete(); throw e }
     }
+
+    /** The number for the next PDF to keep in [file]'s folder: 0 if it has none yet, else the first free one. */
+    fun nextPdfSource(file: NoteFile): Int {
+        val dir = file.disk ?: return 0
+        var n = 0
+        while (File(dir, PdfSources.name(n)).exists()) n++
+        return n
+    }
+
+    /** Removes PDF [source] from [file]'s folder: only for one just copied in that then could not be used. */
+    fun dropPdf(file: NoteFile, source: Int) { file.disk?.let { File(it, PdfSources.name(source)).delete() } }
 
     /** Takes back a note that was just made and never got its content (see [storePdf]): only its own folder, which holds nothing of the person's. */
     fun discardNew(lib: Library, file: NoteFile) {

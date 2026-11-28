@@ -156,7 +156,29 @@ private fun Root() {
     val ui = remember { LibUi() }
     // "Add a PDF": the person picks one, and it becomes a note in the folder they were in (see importPdf).
     var pdfFolder by remember { mutableStateOf<Folder?>(null) }
+    // "Export as PDF": the person picks where it goes, then the pages are made one at a time with a progress box they can cancel (see PdfExport).
+    var exportFile by remember { mutableStateOf<NoteFile?>(null) }
+    var exportProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var exportJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
+    val createPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val f = exportFile; exportFile = null
+        if (uri != null && f != null && exportJob == null) exportJob = pdfScope.launch {
+            try { exportNote(context, f, uri) { exportProgress = it } } finally { exportProgress = null; exportJob = null }
+        }
+    }
+    fun requestExport(f: NoteFile) {
+        if (exportJob != null) Toast.makeText(context, "Another export is still running", Toast.LENGTH_SHORT).show()
+        else if (f.notebook == null) Toast.makeText(context, "That note is still being opened. Try again in a moment", Toast.LENGTH_SHORT).show()
+        else { exportFile = f; createPdf.launch("${f.name}.pdf") }
+    }
+    exportProgress?.let { (done, total) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {}, title = { Text("Exporting as PDF") },
+            text = { Column { Text("Page ${minOf(done + 1, total)} of $total"); androidx.compose.material3.LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.padding(top = StySize.space3)) } },
+            confirmButton = {}, dismissButton = { TextButton({ exportJob?.cancel() }) { Text("Cancel") } },
+        )
+    }
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val folder = pdfFolder
         if (uri != null && folder != null && library.contains(folder)) pdfScope.launch { importPdf(context, vault, library, ui, folder, uri) }
@@ -245,6 +267,7 @@ private fun Root() {
             library, ui, settings,
             StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }),
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
+            ::requestExport,
         ) { wanted = it; open = it }
         else {
             androidx.activity.compose.BackHandler { open = null }
@@ -252,12 +275,41 @@ private fun Root() {
             when {
                 file.missing -> MissingNote(file, library, vault, ui, { open = null })
                 // A new canvas view for each file, so it starts on that file's own pages.
-                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf) { open = null } }
+                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { requestExport(file) }) { open = null } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
         }
     }
+}
+
+/** Writes [file] as a PDF to [uri] (a document the person just made in the picker); a failed or cancelled export removes what it made. */
+private suspend fun exportNote(context: android.content.Context, file: NoteFile, uri: android.net.Uri, progress: (Pair<Int, Int>?) -> Unit) {
+    val resolver = context.contentResolver
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    fun remove() { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) } }
+    try {
+        val out = resolver.openOutputStream(uri) ?: throw java.io.IOException("could not open the file")
+        out.buffered().use { PdfExport.write(context, file, it) { done, total -> progress(done to total) } }
+        say("Exported \"${file.name}\" (${file.notebook?.pages?.size ?: 0} pages)")
+    } catch (e: kotlinx.coroutines.CancellationException) { remove(); say("Export cancelled"); throw e
+    } catch (e: Exception) { remove(); say("Could not export: ${e.message}") }
+}
+
+/** Adds the pages of the PDF at [uri] to the open note: the file is kept beside the note's others (never changed), then its pages go in below the working page's run. */
+private suspend fun addPdfPages(context: android.content.Context, vault: Vault, file: NoteFile, canvas: InkCanvasView?, uri: android.net.Uri) {
+    val io = kotlinx.coroutines.Dispatchers.IO
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val resolver = context.contentResolver
+    say("Adding the PDF…")
+    val sizes = kotlinx.coroutines.withContext(io) { resolver.openFileDescriptor(uri, "r")?.use { PdfPages.sizes(it) } }
+    if (sizes.isNullOrEmpty()) { say("That file could not be read as a PDF (it may be damaged or protected by a password)"); return }
+    val source = vault.nextPdfSource(file)
+    try {
+        kotlinx.coroutines.withContext(io) { (resolver.openInputStream(uri) ?: throw java.io.IOException("could not open it")).use { vault.storePdf(file, it, source) } }
+    } catch (e: Exception) { vault.dropPdf(file, source); say("Could not copy the PDF: ${e.message}"); return }
+    if (canvas?.importPdf(sizes, source) != true) { vault.dropPdf(file, source); say("The pages could not be added"); return }
+    say("Added ${sizes.size} pages. \"Undo page change\" takes them back.")
 }
 
 /** Makes a note from the PDF at [uri]: the pages first (a size for each), then the file copied in, off the UI thread. Anything that goes wrong leaves nothing behind. */
@@ -356,9 +408,9 @@ private fun AccessScreen() {
 
 // Phase 0a prototype only: not styled with the Styli design system on purpose.
 @Composable
-private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, onLibrary: () -> Unit) {
+private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: () -> Unit, onLibrary: () -> Unit) {
     val notebook = file.notebook!!
-    val pdfPages = remember(file) { file.pdfFile?.takeIf { it.exists() }?.let { PdfPages(it) } } // the PDF behind a PDF note's pages
+    val pdfPages = remember(file) { file.disk?.let { PdfSources(it) } } // the PDFs behind this note's pages, opened as they are needed
     androidx.compose.runtime.DisposableEffect(pdfPages) { onDispose { pdfPages?.close() } }
     var latency by remember { mutableStateOf("Draw to measure latency") }
     var canvas by remember { mutableStateOf<InkCanvasView?>(null) }
@@ -431,6 +483,12 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, o
                 canvas?.insertPicture(data, PictureDecoder.extension(context.contentResolver.getType(uri))) == true
             if (!ok) Toast.makeText(context, if (data != null && data.size > PictureStore.MAX_BYTES) "That picture is over 25 MB, so it was not added" else "That file could not be read as a picture", Toast.LENGTH_LONG).show()
         }
+    }
+
+    // "PDF" in the plus menu: the pages of the picked PDF are added to this note (see addPdfPages).
+    val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
+    val pickPdfInto = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pdfScope.launch { addPdfPages(context, vault, file, canvas, uri) }
     }
 
     // The camera: the phone's own camera app takes the photo into a file made for it, which is read and then deleted.
@@ -964,7 +1022,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, o
                     PopHeading("Add to this page")
                     PopIconRow("Image", Icons24.IMAGE) { open = null; pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                     PopIconRow("Camera", Icons24.CAMERA) { open = null; openCamera() }
-                    PopIconRow("PDF (coming later)", Icons24.PAGE, enabled = false) { }
+                    PopIconRow("PDF", Icons24.PAGE) { open = null; pickPdfInto.launch(arrayOf("application/pdf")) }
                 }
             }
         }
@@ -979,6 +1037,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, o
                 androidx.compose.runtime.CompositionLocalProvider(LocalClose provides { open = null }) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                         pageMenu()
+                        Item("Export as PDF") { open = null; onExport() }
                         CycleRow("Toolbar position", RailSide.entries, RailSide.entries[settings.rail], { it.label }, { null }) { settings.rail = it.ordinal }
                         PopHeading("For testing")
                         Item("Add chart samples to this note") { canvas?.addChartSamples(); open = null }
