@@ -4,7 +4,9 @@
 // note's menu and the right-click / press-and-hold menu on a file or folder.
 //
 // An item is one of
-//   { label, onSelect, icon?, danger?, checked?, disabled?, hint? }
+//   { label, onSelect, icon?, danger?, checked?, disabled?, hint?, keepOpen? }
+//        keepOpen: the menu stays after the choice (for settings you change a few of
+//        at once); onSelect then returns the new { checked, hint } to show.
 //   { heading: "Sort by" }                 a small caption
 //   { separator: true }
 //   { label, items: [...] }                a closed group that opens on a tap
@@ -36,11 +38,20 @@ function row(item, close) {
     class: "sty-menu-item" + (item.danger ? " is-danger" : ""), type: "button", role, disabled: item.disabled || false,
     "aria-checked": item.checked === undefined ? false : String(!!item.checked),
   }, item.icon ? icon(item.icon, 18) : null, h("span", { class: "sty-menu-label" }, item.label),
-  item.hint ? h("span", { class: "sty-menu-hint" }, item.hint) : null,
-  item.checked ? icon("check", 16) : null);
+  item.hint !== undefined ? h("span", { class: "sty-menu-hint" }, item.hint) : null,
+  item.checked === undefined ? null : h("span", { class: "sty-menu-tick" }, item.checked ? icon("check", 16) : null));
   el.addEventListener("click", () => {
-    close();
-    item.onSelect?.();
+    if (!item.keepOpen) {
+      close();
+      item.onSelect?.();
+      return;
+    }
+    const now = item.onSelect?.() || {};
+    if (now.checked !== undefined) {
+      el.setAttribute("aria-checked", String(!!now.checked));
+      el.querySelector(".sty-menu-tick")?.replaceChildren(...(now.checked ? [icon("check", 16)] : []));
+    }
+    if (now.hint !== undefined) el.querySelector(".sty-menu-hint")?.replaceChildren(now.hint);
   });
   return el;
 }

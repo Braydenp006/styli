@@ -27,7 +27,13 @@ other ideas:
 
 in landscape mode the right side of the screen can't scroll in the tabularium, and the animated hightlight button is choppy, and the folder section coming out for the first time is choppy, the overview transitions are basically perfect but could use a little more polish, mark it as a later thing the delete row or coloumn doens't delete the selected coloumn, when these menus like the table menu come out, I should be able to drag it all with my pen to move it out of the way, there should be a higher limit than 20 for both rows and coloumns because why not, the pen button is bieng a little finicky, and those settings can be moved into penmanship, clicking the pen button sometimes brings up some android UI, can that be disabled within my app?
 
-
+Not done or different from the tablet
+- No kind chips. There are no All/Ink/Markdown/PDF chips yet, because ink and PDF notes don't reach the atrium yet.
+- Pins, recents and folder colours live on this device only. The server has no support for them. Folder colours come from a hash of the folder name.
+- Missing server features. The API has no way to rename a note or folder, or to make an empty folder. "New note in a new folder" is the workaround. Rename needs a small Go change that touches vault paths, so I'd plan it with you first.
+- Delete in Select mode asks once per note, so each delete is spelled out.
+- Not tried: dragging a note onto a folder, press-and-hold on touch, and dark mode.
+- The note screen is a stopgap. It's full width with the details panel stacked underneath, and it works but isn't redesigned yet. Trash, Atrium and Settings are only wrapped in the new shell.
 
 
 

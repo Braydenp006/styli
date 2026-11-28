@@ -1,4 +1,4 @@
-// The open note: reading it, editing it, saving it, and the details panel.
+// The open note: reading it, editing it, saving it, and its menu.
 //
 // The rule that shapes this file: never lose what someone typed. The text in
 // the editor is only replaced when it has been saved or the person chose to
@@ -12,7 +12,11 @@ import { relativeTime, fullDate } from "../time.js";
 import { UserError } from "../dialogs.js";
 import { titleOf } from "../names.js";
 import { parseMarkers, clashCount, resolveClash } from "../markers.js";
-import { loadMdSettings } from "../mdsettings.js";
+import { loadMdSettings, saveMdSettings, mdMenuItems, MD_DEFAULTS, PAGE_WIDTHS } from "../mdsettings.js";
+import { icon } from "../icons.js";
+import { showMenu } from "../menu.js";
+import { showToast } from "../toast.js";
+import { crumbs } from "../folders.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 
 const AUTOSAVE_MS = 1500;
@@ -25,9 +29,8 @@ let editorMod = null; // the shared Markdown editor, loaded on first use
 //   host.noteMoved(id)           moved: refresh the list and sidebar
 //   host.noteTrashed({ id, title, local })   moved to the trash (local: from this device only)
 export function createNotePane(host) {
-  const backLink = () => h("a", { class: "back-link", href: host.listHref() }, "← Notes");
+  const backLink = () => h("a", { class: "back-link", href: host.listHref() }, icon("back", 18), "Notes");
   const pane = h("article", { class: "vault-note" });
-  const details = h("aside", { class: "vault-details", "aria-label": "Note details" });
   let cur = null; // the open note's state, or null
   let loadSeq = 0;
 
@@ -42,7 +45,6 @@ export function createNotePane(host) {
     cur = null;
     document.title = "Styli";
     setChildren(pane, backLink(), h("p", { class: "view-sub", role: "status" }, "Loading…"));
-    setChildren(details);
     let note;
     try {
       note = await api.get("/api/notes/" + encodeURIComponent(id));
@@ -76,6 +78,7 @@ export function createNotePane(host) {
       mode: "preview", timer: null, inflight: null, conflict: false, keepOld: false, settle: false, previewSeq: 0, els: {},
     };
     cur = c;
+    host.noteShown?.(note);
     const name = note.has_note ? note.path : note.files[0]?.path ?? "";
     c.title = note.title || stripExt(basename(name)) || "Untitled";
     document.title = `${c.title} — Styli`;
@@ -90,7 +93,8 @@ export function createNotePane(host) {
     c.els.text = h("div", { class: "editor-text", id: "note-text", hidden: true });
     c.ed = editorMod.createEditor(c.els.text, {
       doc: c.draft,
-      settings: loadMdSettings(),
+      settings: { ...loadMdSettings(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
+      onState: (st) => drawFormat(c, st),
       onChange: (text) => {
         if (c.setting) return; // we put the text there ourselves; it is already saved or handled
         c.draft = text;
@@ -98,24 +102,42 @@ export function createNotePane(host) {
       },
       onSave: () => save(c),
     });
-    c.els.editBtn = h("button", { type: "button", onclick: () => setMode(c, "edit") }, "Edit");
-    c.els.previewBtn = h("button", { type: "button", onclick: () => setMode(c, "preview") }, "Preview");
+    const modeBtn = (mode, ic, label) => h("button", { type: "button", "data-mode": mode, onclick: () => setMode(c, mode) }, icon(ic, 16), label);
+    c.els.modeBtns = [modeBtn("document", "edit", "Document"), modeBtn("markdown", "newnote", "Markdown"), modeBtn("preview", "eye", "Read")];
     const modes = note.has_note
-      ? h("div", { class: "seg", role: "group", "aria-label": "View" }, c.els.editBtn, c.els.previewBtn)
+      ? h("div", { class: "seg", role: "group", "aria-label": "View" }, c.els.modeBtns)
       : null;
+    c.els.format = formatBar(c);
+    const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Note menu", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
+    menuBtn.addEventListener("click", () => {
+      menuBtn.setAttribute("aria-expanded", "true");
+      menuBtn.replaceChildren(icon("close", 24));
+      showMenu(noteMenu(c), { anchor: menuBtn, onClose: () => {
+        menuBtn.setAttribute("aria-expanded", "false");
+        menuBtn.replaceChildren(icon("menu", 24));
+      } });
+    });
+    const trail = crumbs(folder);
+    const where = h("nav", { class: "crumbs", "aria-label": "Where this note is" },
+      trail.flatMap((cr, i) => [i ? h("span", { "aria-hidden": "true" }, "/") : null, h("a", { class: "crumb", href: cr.path ? href.folder(cr.path) : href.home() }, cr.name)]));
+    const back = h("a", { class: "sty-icon-btn", href: host.listHref(), "aria-label": "Back to the list" }, icon("back", 22));
+    const treeBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show or hide the folders", onclick: () => host.toggleTree?.() }, icon("panel", 22));
+    const chips = [note.has_note ? null : h("span", { class: "sty-chip" }, "File only"), ...note.tags.map((t) => h("span", { class: "sty-chip" }, t))];
 
     setChildren(pane,
-      backLink(),
-      h("div", { class: "note-bar" }, modes, c.els.status),
-      h("p", { class: "view-sub" }, folder || "Vault", " · Edited ", c.els.modified),
-      c.els.disputed, c.els.banner, c.els.prose, c.els.text);
+      h("header", { class: "note-head" }, treeBtn, back,
+        h("div", { class: "note-titles" }, where, h("h1", { class: "note-title" }, c.title)),
+        h("div", { class: "note-tools" }, modes, c.els.status, menuBtn)),
+      h("p", { class: "view-sub note-sub" }, "Edited ", c.els.modified, chips),
+      c.els.disputed, c.els.banner, c.els.format, h("div", { class: "note-sheet" }, c.els.prose, c.els.text));
+    applyPage();
 
     if (note.has_note) {
-      setMode(c, edit ? "edit" : "preview");
+      // A note with merge clashes opens as a read-only page, where each clash has its buttons.
+      setMode(c, clashCount(parseMarkers(c.draft)) && !edit ? "preview" : "edit");
     } else {
       setChildren(c.els.prose, h("h1", {}, c.title), h("p", {}, "This is a file in your vault with no note yet."));
     }
-    setChildren(details, ...detailsFor(c));
   }
 
   // Replaces the editor's text without it counting as typing.
@@ -126,19 +148,52 @@ export function createNotePane(host) {
 
   // ---- edit and preview ----
 
+  // mode: "document" (formatted as you type), "markdown" (the raw text) or "preview" (read only).
   function setMode(c, mode) {
     if (cur !== c || !c.note.has_note) return;
+    if (mode === "edit") mode = { ...MD_DEFAULTS, ...loadMdSettings() }.mode; // older callers ask for "edit"
     c.mode = mode;
-    const editing = mode === "edit";
+    const editing = mode !== "preview";
     c.els.text.hidden = !editing;
     c.els.prose.hidden = editing;
-    c.els.editBtn.setAttribute("aria-pressed", String(editing));
-    c.els.previewBtn.setAttribute("aria-pressed", String(!editing));
+    c.els.format.hidden = !editing;
+    for (const b of c.els.modeBtns) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     if (editing) {
+      saveMdSettings({ mode });
+      c.ed.setSettings({ docMode: mode === "document" });
       c.ed.focus();
     } else {
       drawPreview(c);
     }
+  }
+
+  // The formatting toolbar: every button only adds or removes Markdown characters.
+  function formatBar(c) {
+    const b = (name, label, content, arg) => h("button", { class: "fmt-btn", type: "button", "data-fmt": name + (arg ?? ""), title: label, "aria-label": label, "aria-pressed": "false",
+      onmousedown: (e) => e.preventDefault(), // keep the cursor in the text
+      onclick: () => c.ed.exec(name, arg) }, content);
+    const heading = h("select", { class: "fmt-select", "aria-label": "Paragraph style", title: "Paragraph style (Ctrl+Alt+1 to 3)",
+      onchange: (e) => { c.ed.exec("heading", Number(e.target.value)); c.ed.focus(); } },
+    ...[["0", "Paragraph"], ["1", "Heading 1"], ["2", "Heading 2"], ["3", "Heading 3"], ["4", "Heading 4"]].map(([v, l]) => h("option", { value: v }, l)));
+    const sep = () => h("span", { class: "fmt-sep", role: "separator" });
+    c.els.heading = heading;
+    return h("div", { class: "fmt-bar", role: "toolbar", "aria-label": "Formatting" },
+      b("undo", "Undo (Ctrl+Z)", icon("undo", 18)), b("redo", "Redo (Ctrl+Shift+Z)", icon("redo", 18)), sep(), heading, sep(),
+      b("bold", "Bold (Ctrl+B)", h("strong", {}, "B")), b("italic", "Italic (Ctrl+I)", h("em", {}, "I")), b("strike", "Strikethrough (Ctrl+Shift+X)", h("s", {}, "S")),
+      b("code", "Code (Ctrl+E)", "</>"), b("link", "Link (Ctrl+K)", icon("link", 18)), sep(),
+      b("bullet", "Bulleted list (Ctrl+Shift+8)", icon("bullets", 18)), b("number", "Numbered list (Ctrl+Shift+7)", icon("numbers", 18)),
+      b("task", "Checklist (Ctrl+Shift+9)", icon("tasks", 18)), b("quote", "Quote (Ctrl+Shift+.)", icon("quote", 18)), sep(),
+      b("table", "Insert a table", icon("table", 18)), b("rule", "Insert a divider", icon("rule", 18)), b("codeblock", "Insert a code block", "{ }"));
+  }
+
+  // Shows which formats are on at the cursor.
+  function drawFormat(c, st) {
+    if (!c.els.format) return;
+    for (const btn of c.els.format.querySelectorAll("[data-fmt]")) {
+      const key = btn.dataset.fmt;
+      if (st[key] !== undefined) btn.setAttribute("aria-pressed", String(!!st[key]));
+    }
+    c.els.heading.value = String(Math.min(st.heading, 4));
   }
 
   async function drawPreview(c) {
@@ -168,7 +223,6 @@ export function createNotePane(host) {
       if (seq === c.previewSeq && cur === c) setChildren(c.els.prose, errorBanner(err, () => drawPreview(c)));
       return;
     }
-    if (seq === c.previewSeq && !c.els.prose.querySelector("h1")) c.els.prose.prepend(h("h1", {}, c.title));
   }
 
   async function clashBox(c, p, i) {
@@ -291,7 +345,7 @@ export function createNotePane(host) {
   async function markSettled(c) {
     await api.delete(`/api/notes/${encodeURIComponent(c.id)}/conflict`);
     c.note.conflict = false;
-    if (cur === c) { drawDisputed(c); setChildren(details, ...detailsFor(c)); }
+    if (cur === c) drawDisputed(c);
     host.noteMoved(c.id); // the list shows the same flag
     document.dispatchEvent(new CustomEvent("conflicts-refresh")); // so does the sidebar count
   }
@@ -396,51 +450,48 @@ export function createNotePane(host) {
     loadSeq++;
     document.title = "Styli";
     setChildren(pane, emptyBlock("Pick a note", "Choose a note from the list to read it here."));
-    setChildren(details);
   }
 
-  // ---- the details panel ----
+  // The page sheet's width follows the Page width setting.
+  function applyPage() {
+    const w = { ...MD_DEFAULTS, ...loadMdSettings() }.pageWidth;
+    pane.style.setProperty("--sheet-width", PAGE_WIDTHS[w] || PAGE_WIDTHS.wide);
+  }
 
-  function detailsFor(c) {
+  // ---- the note's menu: details, version history, editor settings, move and trash ----
+
+  function noteMenu(c) {
     const { note } = c;
-    const out = [h("div", { class: "chip-row" }, h("span", { class: "sty-chip" }, note.has_note ? "Markdown" : "File only"),
-      note.conflict ? h("span", { class: "sty-chip sty-chip--danger" }, "Disputed") : null,
-      note.tags.map((t) => h("span", { class: "sty-chip" }, t)))];
+    const items = [];
     if (note.files.length) {
-      out.push(h("section", { class: "detail-section" }, h("h2", {}, "Files"),
-        h("ul", { class: "file-list" }, note.files.map((f) =>
-          h("li", {}, h("a", { href: `/api/notes/${encodeURIComponent(note.id)}/files/${f.index}`, target: "_blank", rel: "noopener noreferrer" }, f.name))))));
+      items.push({ label: `Attached files (${note.files.length})`, items: note.files.map((f) => ({
+        label: f.name, onSelect: () => window.open(`/api/notes/${encodeURIComponent(note.id)}/files/${f.index}`, "_blank", "noopener,noreferrer"),
+      })) });
     }
-    if (note.has_note) out.push(historyToggle(c));
-    out.push(h("div", { class: "detail-actions" },
-      h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => moveDialog(c) }, "Move…"),
-      h("button", { class: "sty-btn sty-btn--danger", type: "button", onclick: () => trashDialog(c) }, "Move to trash")));
-    return out;
+    if (note.has_note) {
+      items.push(
+        { label: "See saved versions", icon: "history", onSelect: () => { location.hash = href.history(note.id); } },
+        { label: "Keep older versions", checked: note.history_enabled, onSelect: () => toggleHistory(c) },
+        { separator: true },
+        { label: "Editor settings", items: mdMenuItems((patch) => { saveMdSettings(patch); c.ed.setSettings(patch); applyPage(); }) },
+        { separator: true });
+    }
+    items.push(
+      { label: "Move…", icon: "move", onSelect: () => moveDialog(c) },
+      { label: "Move to trash…", icon: "trash", danger: true, onSelect: () => trashDialog(c) });
+    return items;
   }
 
-  function historyToggle(c) {
+  async function toggleHistory(c) {
     const { note } = c;
-    const input = h("input", { type: "checkbox", id: "history-toggle", checked: note.history_enabled });
-    const msg = h("p", { class: "sty-help", role: "status", "aria-live": "polite" }, historyText(note.history_enabled));
-    input.addEventListener("change", async () => {
-      const wanted = input.checked;
-      input.disabled = true;
-      try {
-        const res = await api.put(`/api/notes/${encodeURIComponent(note.id)}/history-enabled`, { on: wanted });
-        input.checked = note.history_enabled = res.history_enabled;
-        msg.textContent = res.history_enabled ? historyText(true) : "Older versions are no longer being kept. The ones already saved stay.";
-      } catch (err) {
-        input.checked = !wanted;
-        msg.textContent = err instanceof ApiError ? err.message : "Couldn't change that.";
-      }
-      input.disabled = false;
-    });
-    return h("section", { class: "detail-section" },
-      h("label", { class: "sty-toggle", for: "history-toggle" }, input, h("span", {}), "Version history"), msg,
-      h("a", { href: href.history(note.id) }, "See saved versions"));
+    try {
+      const res = await api.put(`/api/notes/${encodeURIComponent(note.id)}/history-enabled`, { on: !note.history_enabled });
+      note.history_enabled = res.history_enabled;
+      showToast(res.history_enabled ? "Older versions of this note are being kept." : "Older versions are no longer being kept. The ones already saved stay.");
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : "Couldn't change that.");
+    }
   }
-
-  const historyText = (on) => (on ? "Older versions of this note are being kept." : "Older versions are not being kept.");
 
   // ---- move and trash ----
 
@@ -454,7 +505,7 @@ export function createNotePane(host) {
     if (folder === null) return;
     host.noteMoved(c.id);
     if (cur === c) {
-      const wasEditing = c.mode === "edit";
+      const wasEditing = c.mode !== "preview";
       cur = null; // reopen from the server, so the path, details and files are current
       await open(c.id, { edit: wasEditing });
     }
@@ -468,7 +519,7 @@ export function createNotePane(host) {
     host.noteTrashed(t);
   }
 
-  return { pane, details, open, clear, invalidate, canLeave, flush, isDirty };
+  return { pane, open, clear, invalidate, canLeave, flush, isDirty };
 }
 
 function emptyBlock(title, text) {

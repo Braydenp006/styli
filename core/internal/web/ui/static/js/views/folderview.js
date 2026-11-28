@@ -1,0 +1,504 @@
+// What the workspace shows for a folder with no note open: its note covers in a
+// row, and the folders and notes in a list beneath, like a file manager's.
+// Click selects, double-click or Enter opens, Ctrl or Shift click and the arrow
+// keys extend the selection, Delete moves the selection to the trash, and the
+// right-click or menu key opens a menu. Notes drag onto folders (in the list or
+// the tree), onto a breadcrumb or onto the Trash tab.
+import { api, ApiError } from "../api.js";
+import { h, setChildren } from "../dom.js";
+import { icon, folderIcon } from "../icons.js";
+import { href } from "../router.js";
+import { relativeTime, fullDate } from "../time.js";
+import { openDialog, textField, UserError } from "../dialogs.js";
+import { noteFileName, folderPath } from "../names.js";
+import { showMenu } from "../menu.js";
+import { prefs } from "../prefs.js";
+import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
+import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName } from "../folders.js";
+
+const MATCH_START = "\u0001"; // the server marks search matches with these two control characters
+const MATCH_END = "\u0002";
+const PAGE = 200;
+const MAX_NOTES = 5000;
+export const DRAG_TYPE = "application/x-styli-notes";
+
+// host: { folders(), refreshFolders(), noteTrashed({id,title,local}), createdNote(id), toggleTree(), pinsChanged() }
+export function createFolderView(host) {
+  let folder = "";
+  let q = "";
+  let all = []; // every note under `folder` (or the search results)
+  let state = { loading: false, error: null, loaded: false, truncated: false };
+  let seq = 0;
+  let items = []; // what the list shows, in order
+  const picked = new Set();
+  let anchor = -1;
+  let focusKey = null;
+  const covers = new Map(); // id + modified -> cover text
+
+  // ---- the parts that stay put ----
+  const treeBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show or hide the folders", onclick: () => host.toggleTree() }, icon("panel", 22));
+  const title = h("h1", { class: "view-title" });
+  const crumbBar = h("nav", { class: "crumbs", "aria-label": "Folder" });
+  const searchInput = h("input", { type: "search", autocomplete: "off", spellcheck: "false", "aria-label": "Search notes" });
+  const newBtn = h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: () => newNoteDialog() }, icon("newnote", 18), "New note");
+  const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
+  const head = h("header", { class: "fv-head" }, treeBtn, h("div", { class: "fv-titles" }, title, crumbBar),
+    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), newBtn, menuBtn));
+  const actions = h("div", { class: "fv-actions", hidden: true, role: "toolbar", "aria-label": "Selected items" });
+  const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
+  const coverBox = h("div", { class: "fv-covers" });
+  const listEl = h("div", { class: "fv-list", role: "grid", "aria-label": "Folders and notes", "aria-multiselectable": "true" });
+  const body = h("div", { class: "fv-body" }, coverBox, listEl);
+  const element = h("section", { class: "folderview", "aria-label": "Tabularium" }, head, actions, status, body);
+
+  searchInput.addEventListener("input", debounce(() => { q = searchInput.value.trim(); load(); }, 250));
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && searchInput.value) { searchInput.value = ""; q = ""; load(); }
+    if (e.key === "ArrowDown") { e.preventDefault(); focusRow(0); }
+  });
+  menuBtn.addEventListener("click", () => {
+    menuBtn.setAttribute("aria-expanded", "true");
+    menuBtn.replaceChildren(icon("close", 24));
+    showMenu(listMenu(), { anchor: menuBtn, onClose: () => {
+      menuBtn.setAttribute("aria-expanded", "false");
+      menuBtn.replaceChildren(icon("menu", 24));
+    } });
+  });
+  document.addEventListener("folders-changed", () => { if (state.loaded && element.isConnected) draw(); });
+
+  function listMenu() {
+    const p = prefs.get();
+    return [
+      { label: "New note", icon: "newnote", onSelect: () => newNoteDialog() },
+      { label: "New note in a new folder", icon: "folder", onSelect: () => newNoteDialog({ newFolder: true }) },
+      { separator: true },
+      { label: "Sort by", items: [
+        { label: "Name", checked: p.sort === "name", onSelect: () => { prefs.set({ sort: "name" }); draw(); } },
+        { label: "Last edited", checked: p.sort === "edited", onSelect: () => { prefs.set({ sort: "edited" }); draw(); } },
+      ] },
+    ];
+  }
+
+  // ---- loading ----
+  async function load() {
+    const my = ++seq;
+    state = { ...state, loading: true, error: null };
+    draw();
+    try {
+      let out = [];
+      for (let offset = 0; offset < MAX_NOTES; offset += PAGE) {
+        const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+        if (q) params.set("q", q);
+        if (folder) params.set("folder", folder);
+        const { notes } = await api.get("/api/notes?" + params);
+        if (my !== seq) return; // a newer request has taken over
+        out = out.concat(notes);
+        if (notes.length < PAGE) break;
+      }
+      all = out;
+      prefs.seen(out);
+      state = { loading: false, error: null, loaded: true, truncated: out.length >= MAX_NOTES };
+      host.refreshFolders();
+      host.pinsChanged();
+    } catch (err) {
+      if (my !== seq) return;
+      state = { ...state, loading: false, error: err };
+    }
+    draw();
+  }
+
+  function show(path) {
+    const moved = path !== folder || !state.loaded;
+    folder = path;
+    if (moved) {
+      q = "";
+      searchInput.value = "";
+      picked.clear();
+      anchor = -1;
+    }
+    load();
+    drawChrome();
+  }
+
+  // ---- drawing ----
+  function drawChrome() {
+    title.textContent = folder ? basename(folder) : "Tabularium";
+    document.title = folder ? `${basename(folder)} — Styli` : "Tabularium — Styli";
+    searchInput.placeholder = "Search " + (folder ? basename(folder) : "all notes");
+    setChildren(crumbBar, folder ? crumbs(folder).flatMap((c, i, a) => [
+      i ? h("span", { "aria-hidden": "true" }, "/") : null,
+      i === a.length - 1 ? h("span", { "aria-current": "page" }, c.name) : dropLink(c.path, c.name),
+    ]) : null);
+    crumbBar.hidden = !folder;
+  }
+
+  function dropLink(path, name) {
+    const a = h("a", { class: "crumb", href: path ? href.folder(path) : href.home() }, name);
+    acceptDrops(a, path);
+    return a;
+  }
+
+  function sorted(list) {
+    const by = prefs.get().sort;
+    return [...list].sort(by === "name" ? (a, b) => byName(a.title || basename(a.path), b.title || basename(b.path)) : (a, b) => (a.modified < b.modified ? 1 : -1));
+  }
+
+  function buildItems() {
+    if (q) return sorted(all).map((n) => noteItem(n));
+    const subs = childFolders(host.folders(), folder).map((p) => ({ key: "f:" + p, kind: "folder", path: p, name: basename(p),
+      count: all.filter((n) => n.path.startsWith(p + "/")).length }));
+    const notes = sorted(all.filter((n) => dirname(n.path) === folder)).map((n) => noteItem(n));
+    return [...subs, ...notes];
+  }
+  const noteItem = (n) => ({ key: "n:" + n.id, kind: "note", id: n.id, name: n.title || basename(n.path), note: n });
+
+  function draw() {
+    drawChrome();
+    status.textContent = state.loading && !state.loaded ? "Loading…" : "";
+    if (state.error) {
+      setChildren(coverBox);
+      return setChildren(listEl, h("div", { class: "banner banner--danger", role: "alert" },
+        h("span", { class: "grow" }, state.error instanceof ApiError ? state.error.message : "Something went wrong."),
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: load }, "Try again")));
+    }
+    if (!state.loaded) { setChildren(coverBox); return setChildren(listEl); }
+    items = buildItems();
+    for (const k of [...picked]) if (!items.some((i) => i.key === k)) picked.delete(k);
+    const noteItems = items.filter((i) => i.kind === "note");
+    coverBox.hidden = q !== "" || noteItems.length === 0;
+    setChildren(coverBox, noteItems.slice(0, 40).map(coverCard));
+    if (q) status.textContent = `${all.length}${state.truncated ? "+" : ""} ${all.length === 1 ? "note" : "notes"}`;
+    if (!items.length) {
+      setChildren(listEl, h("div", { class: "list-empty" }, q
+        ? [h("strong", {}, "No notes match"), h("span", {}, ` “${q}”.`), h("span", { class: "view-sub" }, "Try fewer or different words.")]
+        : [h("strong", {}, folder ? "Nothing in this folder yet" : "Your tabularium is empty"),
+          h("span", { class: "view-sub" }, "Press New note to write one, or drop Markdown files into your vault folder and they will appear here.")]));
+    } else {
+      setChildren(listEl, listHeader(), items.map(rowFor));
+    }
+    if (state.truncated) listEl.append(h("p", { class: "view-sub" }, `Showing the first ${MAX_NOTES} notes. Search or open a folder to find the rest.`));
+    drawActions();
+    syncPicked();
+    observeCovers();
+    const f = focusKey && listEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
+    if (f && listEl.contains(document.activeElement)) f.focus({ preventScroll: true });
+  }
+
+  function listHeader() {
+    const by = prefs.get().sort;
+    const col = (key, label) => h("button", { class: "fv-colhead", type: "button", "aria-pressed": String(by === key), onclick: () => { prefs.set({ sort: key }); draw(); } }, label);
+    return h("div", { class: "fv-row fv-row--head", role: "row" },
+      h("span", { role: "columnheader" }, col("name", "Name")),
+      h("span", { role: "columnheader", class: "fv-where" }, q ? "Folder" : ""),
+      h("span", { role: "columnheader", class: "fv-when" }, col("edited", "Edited")));
+  }
+
+  function rowFor(it, i) {
+    const n = it.note;
+    const pinned = it.kind === "folder" ? prefs.get().pinFolders.includes(it.path) : prefs.get().pinNotes.includes(it.id);
+    const el = h("div", { class: "fv-row", role: "row", tabindex: i === 0 ? "0" : "-1", "data-key": it.key, "aria-selected": String(picked.has(it.key)), draggable: it.kind === "note" ? "true" : false },
+      h("span", { role: "gridcell", class: "fv-name" }, it.kind === "folder" ? folderIcon(folderColor(it.path), 22, 17) : icon("newnote", 20),
+        h("span", { class: "fv-title" }, it.name), pinned ? icon("pin", 14) : null,
+        it.kind === "folder" ? h("span", { class: "fv-count" }, `${it.count} ${it.count === 1 ? "file" : "files"}`) : null,
+        n?.conflict ? h("span", { class: "sty-chip sty-chip--danger" }, "Disputed") : null,
+        n && !n.path.toLowerCase().endsWith(".md") ? h("span", { class: "sty-chip" }, "File only") : null,
+        q && n?.snippet ? h("span", { class: "fv-snippet" }, snippetNodes(n.snippet)) : null),
+      h("span", { role: "gridcell", class: "fv-where" }, q && n ? dirname(n.path) || "Top level" : ""),
+      h("span", { role: "gridcell", class: "fv-when" }, n ? h("time", { datetime: n.modified, title: fullDate(n.modified) }, relativeTime(n.modified)) : ""));
+    wire(el, it, i);
+    return el;
+  }
+
+  function coverCard(it) {
+    const n = it.note;
+    const page = h("div", { class: "sty-cover-page", "data-cover": n.id, "data-mod": n.modified, "aria-hidden": "true" });
+    const cached = covers.get(n.id + n.modified);
+    if (cached !== undefined) page.textContent = cached;
+    const el = h("div", { class: "sty-cover", "data-key": it.key, "aria-hidden": "true", draggable: "true" }, page,
+      h("span", { class: "sty-cover-name" }, it.name),
+      h("span", { class: "sty-cover-meta" }, "Edited " + relativeTime(n.modified)));
+    wire(el, it, items.indexOf(it));
+    return el;
+  }
+
+  // Click, double-click, drag and menu for a row or a cover.
+  function wire(el, it, i) {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("a, button")) return;
+      focusKey = it.key;
+      if (window.matchMedia("(pointer: coarse)").matches && !e.shiftKey && !e.ctrlKey && !e.metaKey) return open(it);
+      choose(i, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
+    });
+    el.addEventListener("dblclick", () => open(it));
+    if (it.kind === "folder") acceptDrops(el, it.path);
+    if (it.kind === "note") {
+      el.addEventListener("dragstart", (e) => {
+        if (!picked.has(it.key)) choose(i, {});
+        const ids = [...picked].filter((k) => k.startsWith("n:")).map((k) => k.slice(2));
+        e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
+        e.dataTransfer.effectAllowed = "move";
+        document.body.classList.add("is-dragging");
+      });
+      el.addEventListener("dragend", () => document.body.classList.remove("is-dragging"));
+    }
+    onMenu(el, () => { if (!picked.has(it.key)) choose(i, {}); return itemMenu(); });
+  }
+
+  const open = (it) => { location.hash = it.kind === "folder" ? href.folder(it.path) : href.note(it.id); };
+
+  function choose(i, { shift = false, toggle = false }) {
+    const it = items[i];
+    if (!it) return;
+    if (shift && anchor >= 0) {
+      const [a, b] = [Math.min(anchor, i), Math.max(anchor, i)];
+      if (!toggle) picked.clear();
+      for (let k = a; k <= b; k++) picked.add(items[k].key);
+    } else if (toggle) {
+      if (picked.has(it.key)) picked.delete(it.key); else picked.add(it.key);
+      anchor = i;
+    } else {
+      picked.clear();
+      picked.add(it.key);
+      anchor = i;
+    }
+    focusKey = it.key;
+    syncPicked();
+    drawActions();
+  }
+
+  function syncPicked() {
+    for (const el of element.querySelectorAll("[data-key]")) {
+      const on = picked.has(el.dataset.key);
+      el.classList.toggle("is-selected", on);
+      if (el.classList.contains("fv-row")) el.setAttribute("aria-selected", String(on));
+    }
+  }
+
+  function focusRow(i) {
+    const it = items[Math.max(0, Math.min(items.length - 1, i))];
+    const el = it && listEl.querySelector(`[data-key="${CSS.escape(it.key)}"].fv-row`);
+    if (!el) return;
+    for (const r of listEl.querySelectorAll(".fv-row[tabindex]")) r.tabIndex = -1;
+    el.tabIndex = 0;
+    el.focus();
+    focusKey = it.key;
+  }
+
+  listEl.addEventListener("keydown", (e) => {
+    const row = e.target.closest?.(".fv-row[data-key]");
+    if (!row) return;
+    const i = items.findIndex((x) => x.key === row.dataset.key);
+    const move = (to) => {
+      e.preventDefault();
+      const j = Math.max(0, Math.min(items.length - 1, to));
+      focusRow(j);
+      if (e.shiftKey) choose(j, { shift: true }); else if (!e.ctrlKey && !e.metaKey) choose(j, {});
+    };
+    switch (e.key) {
+      case "ArrowDown": return move(i + 1);
+      case "ArrowUp": return i === 0 ? (e.preventDefault(), searchInput.focus()) : move(i - 1);
+      case "Home": return move(0);
+      case "End": return move(items.length - 1);
+      case "Enter": e.preventDefault(); return open(items[i]);
+      case " ": e.preventDefault(); return choose(i, { toggle: true });
+      case "a": if (e.ctrlKey || e.metaKey) { e.preventDefault(); items.forEach((x) => picked.add(x.key)); syncPicked(); drawActions(); } return;
+      case "Delete": e.preventDefault(); return trashPicked();
+      case "Escape": picked.clear(); syncPicked(); drawActions(); return;
+      default:
+    }
+  });
+
+  // ---- actions on the selection ----
+  const pickedNotes = () => [...picked].filter((k) => k.startsWith("n:")).map((k) => all.find((n) => n.id === k.slice(2))).filter(Boolean);
+  const pickedFolders = () => [...picked].filter((k) => k.startsWith("f:")).map((k) => k.slice(2));
+  const trashPicked = () => { const ns = pickedNotes(); if (ns.length) trashNotes(ns); };
+
+  function drawActions() {
+    const ns = pickedNotes();
+    const fs = pickedFolders();
+    actions.hidden = picked.size === 0;
+    if (picked.size === 0) return setChildren(actions);
+    const label = ns.length && fs.length ? `${picked.size} selected` : ns.length ? `${ns.length} ${ns.length === 1 ? "note" : "notes"} selected` : `${fs.length} ${fs.length === 1 ? "folder" : "folders"} selected`;
+    setChildren(actions,
+      h("span", { class: "sel-count" }, label),
+      h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => pinPicked() }, icon("pin", 16), "Pin"),
+      h("button", { class: "sty-btn sty-btn--secondary", type: "button", disabled: !ns.length, onclick: () => moveNotes(ns) }, icon("move", 16), "Move…"),
+      h("button", { class: "sty-btn sty-btn--danger", type: "button", disabled: !ns.length, onclick: () => trashNotes(ns) }, icon("trash", 16), "Delete…"),
+      h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => { picked.clear(); syncPicked(); drawActions(); } }, "Clear"));
+  }
+
+  function pinPicked() {
+    const p = prefs.get();
+    const nIds = pickedNotes().map((n) => n.id);
+    const fPaths = pickedFolders();
+    const allPinned = nIds.every((id) => p.pinNotes.includes(id)) && fPaths.every((f) => p.pinFolders.includes(f));
+    for (const id of nIds) if (p.pinNotes.includes(id) === allPinned) prefs.togglePin("notes", id);
+    for (const f of fPaths) if (p.pinFolders.includes(f) === allPinned) prefs.togglePin("folders", f);
+    draw();
+    host.pinsChanged();
+  }
+
+  function itemMenu() {
+    const ns = pickedNotes();
+    const fs = pickedFolders();
+    const one = picked.size === 1 ? items.find((x) => x.key === [...picked][0]) : null;
+    const allPinned = ns.every((n) => prefs.get().pinNotes.includes(n.id)) && fs.every((f) => prefs.get().pinFolders.includes(f));
+    return [
+      one ? { label: "Open", icon: "eye", onSelect: () => open(one) } : null,
+      one?.kind === "note" ? { label: "Open to the side", icon: "panel", onSelect: () => host.openSide(one.id) } : null,
+      { label: allPinned ? "Unpin" : "Pin", icon: "pin", onSelect: pinPicked },
+      ns.length ? { label: "Move…", icon: "move", onSelect: () => moveNotes(ns) } : null,
+      ns.length ? { separator: true } : null,
+      ns.length ? { label: "Delete…", icon: "trash", danger: true, onSelect: () => trashNotes(ns) } : null,
+    ].filter(Boolean);
+  }
+  host.folderMenu = (path) => [
+    { label: "Open", onSelect: () => { location.hash = href.folder(path); } },
+    { label: prefs.get().pinFolders.includes(path) ? "Unpin" : "Pin", icon: "pin", onSelect: () => { prefs.togglePin("folders", path); draw(); host.pinsChanged(); } },
+  ];
+
+  // The menu opens on right-click, on the menu key, and on press and hold (touch).
+  function onMenu(el, items) {
+    el.addEventListener("contextmenu", (e) => { e.preventDefault(); showMenu(items(), { x: e.clientX, y: e.clientY }); });
+    let timer = null;
+    const stop = () => clearTimeout(timer);
+    el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch") return;
+      const { clientX: x, clientY: y } = e;
+      timer = setTimeout(() => showMenu(items(), { x, y }), 550);
+    });
+    for (const ev of ["pointerup", "pointercancel", "pointermove", "dragstart"]) el.addEventListener(ev, stop);
+  }
+  host.onMenu = onMenu;
+
+  // Cover text is fetched when a cover scrolls into view, a few at a time.
+  const queue = [];
+  let active = 0;
+  const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      observer.unobserve(en.target);
+      const key = en.target.dataset.cover + en.target.dataset.mod;
+      if (covers.has(key) || !en.target.dataset.cover) continue;
+      queue.push([en.target.dataset.cover, key]);
+    }
+    pump();
+  }, { rootMargin: "200px" });
+  function observeCovers() {
+    if (!observer) return;
+    for (const el of element.querySelectorAll("[data-cover]")) observer.observe(el);
+  }
+  function pump() {
+    while (active < 4 && queue.length) {
+      const [id, key] = queue.shift();
+      active++;
+      api.get("/api/notes/" + encodeURIComponent(id)).then((n) => {
+        const text = coverText(n.text || "");
+        covers.set(key, text);
+        for (const same of element.querySelectorAll(`[data-cover="${CSS.escape(id)}"]`)) same.textContent = text;
+      }).catch(() => {}).finally(() => { active--; pump(); });
+    }
+  }
+
+  // ---- drag and drop onto folders and breadcrumbs ----
+  function acceptDrops(el, path) {
+    el.addEventListener("dragover", (e) => {
+      if (![...e.dataTransfer.types].includes(DRAG_TYPE)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      el.classList.add("is-drop");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("is-drop"));
+    el.addEventListener("drop", async (e) => {
+      el.classList.remove("is-drop");
+      const raw = e.dataTransfer.getData(DRAG_TYPE);
+      if (!raw) return;
+      e.preventDefault();
+      let ids = [];
+      try { ids = JSON.parse(raw).filter((x) => typeof x === "string"); } catch { return; }
+      await moveInto(ids, path);
+    });
+  }
+  host.drop = acceptDrops;
+
+  async function moveInto(ids, path) {
+    const failed = [];
+    for (const id of ids) {
+      try { await api.post(`/api/notes/${encodeURIComponent(id)}/move`, { folder: path }); } catch (err) { failed.push(err instanceof ApiError ? err.message : "Couldn't move it."); }
+    }
+    picked.clear();
+    await load();
+    host.refreshFolders();
+    if (failed.length) openDialog({ title: "Some notes didn't move", description: failed[0], submitLabel: "OK", onSubmit: async () => {} });
+  }
+
+  // ---- actions on notes ----
+  async function moveNotes(notes) {
+    const first = notes[0];
+    const folderChosen = await moveNoteDialog({ id: first.id, here: dirname(first.path), folders: host.folders() });
+    if (folderChosen === null) return;
+    if (notes.length > 1) await moveInto(notes.slice(1).map((n) => n.id), folderChosen); else { picked.clear(); await load(); }
+    host.refreshFolders();
+  }
+
+  // One confirmation per note, so what each delete does is always spelled out.
+  async function trashNotes(notes) {
+    for (const n of notes) {
+      const res = await trashNoteDialog({ id: n.id });
+      if (!res) break;
+      host.noteTrashed({ id: n.id, title: n.title || basename(n.path), local: res.local });
+    }
+    picked.clear();
+    load();
+    host.refreshFolders();
+  }
+  document.addEventListener("styli:trash-drop", (e) => {
+    if (!element.isConnected || element.closest("[hidden]")) return;
+    const notes = e.detail.map((id) => all.find((n) => n.id === id)).filter(Boolean);
+    if (notes.length) trashNotes(notes);
+  });
+
+  async function newNoteDialog({ newFolder = false } = {}) {
+    let created = null;
+    const ok = await openDialog({
+      title: "New note",
+      fields: [
+        textField({ label: "Name", name: "name", required: true, placeholder: "Lecture 13" }),
+        textField({ label: "Folder", name: "folder", value: newFolder ? (folder ? folder + "/" : "") : folder, suggestions: host.folders(),
+          help: "Leave it empty for the top level. Type a new name to make a new folder." }),
+      ],
+      submitLabel: "Create note",
+      onSubmit: async (data) => {
+        const name = noteFileName(String(data.get("name")));
+        const f = folderPath(String(data.get("folder")));
+        if (f === null) throw new UserError("Folder names can't start with a dot or contain a colon.");
+        created = await api.post("/api/notes", { path: (f ? f + "/" : "") + name + ".md", text: `# ${name}\n\n` });
+      },
+    });
+    if (!ok || !created) return;
+    host.createdNote(created.id);
+    host.refreshFolders();
+  }
+
+  return { element, show, reload: load, newNote: newNoteDialog, focusList: () => focusRow(0), searchFocus: () => searchInput.focus() };
+}
+
+function snippetNodes(snippet) {
+  const out = [];
+  let rest = snippet.replace(/\s+/g, " ");
+  while (rest) {
+    const start = rest.indexOf(MATCH_START);
+    if (start < 0) { out.push(rest.replaceAll(MATCH_END, "")); break; }
+    if (start > 0) out.push(rest.slice(0, start));
+    const end = rest.indexOf(MATCH_END, start);
+    if (end < 0) { out.push(rest.slice(start + 1)); break; }
+    out.push(h("mark", { class: "hit" }, rest.slice(start + 1, end)));
+    rest = rest.slice(end + 1);
+  }
+  return out;
+}
+
+function debounce(fn, ms) {
+  let t = null;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}

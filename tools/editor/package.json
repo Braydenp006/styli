@@ -4,7 +4,8 @@
   "type": "module",
   "description": "Builds the shared Markdown editor bundle (CodeMirror 6 with vim keys). Output is committed to core/internal/web/ui/static/vendor/editor/.",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "test": "node --test test/"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
