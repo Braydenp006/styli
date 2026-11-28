@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.conflate
 
 import android.os.Bundle
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.layout.onSizeChanged
@@ -371,7 +372,7 @@ private suspend fun addPdfPages(context: android.content.Context, vault: Vault, 
         kotlinx.coroutines.withContext(io) { (resolver.openInputStream(uri) ?: throw java.io.IOException("could not open it")).use { vault.storePdf(file, it, source) } }
     } catch (e: Exception) { vault.dropPdf(file, source); say("Could not copy the PDF: ${e.message}"); return }
     if (canvas?.importPdf(sizes, source) != true) { vault.dropPdf(file, source); say("The pages could not be added"); return }
-    say("Added ${sizes.size} pages. \"Undo page change\" takes them back.")
+    say("Added ${sizes.size} pages")
 }
 
 /** Makes a note from the PDF at [uri]: the pages first (a size for each), then the file copied in, off the UI thread. Anything that goes wrong leaves nothing behind. */
@@ -797,11 +798,9 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         }
         @Composable fun ColumnScope.pageMenu() {
             Item("Insert a blank page after this one") { canvas?.insertPageAfter() }
-            Item("Undo page change") { canvas?.undoPage() }
-            Item("Redo page change") { canvas?.redoPage() }
             Item("Page settings...") { open = null; pageSettings = true }
-            Menu("Scrolling") { _ ->
-                Item("Scrolling: " + if (gridScroll) "grid (pull past the end to add a page)" else "seamless (no adding pages)") {
+            Submenu("Scrolling") {
+                Item("Scrolling: " + if (gridScroll) "grid" else "seamless") {
                     gridScroll = !gridScroll; canvas?.scrollMode = if (gridScroll) ScrollMode.GRID else ScrollMode.SEAMLESS
                 }
                 Item("Scroll glide: " + listOf("off", "low", "medium", "high")[scroll]) {
@@ -1114,7 +1113,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = null })
             Surface(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 8.dp).pointerInput(Unit) { detectTapGestures { } }
-                    .widthIn(min = 260.dp, max = 380.dp).heightIn(max = 720.dp),
+                    .widthIn(min = 200.dp, max = 260.dp).heightIn(max = 720.dp),
                 shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalClose provides { open = null }) {
@@ -1295,6 +1294,21 @@ private val LocalClose = androidx.compose.runtime.staticCompositionLocalOf<() ->
 @Composable
 private fun Menu(label: String, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     Column { Heading(label); content(LocalClose.current) }
+}
+
+/** A group that opens and closes when its title is tapped (closed to begin with), so the menu stays short. */
+@Composable
+private fun Submenu(label: String, content: @Composable ColumnScope.() -> Unit) {
+    val sty = LocalSty.current
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 44.dp).clip(StyShapes.Md).clickable { open = !open }.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), color = sty.ink, fontSize = 14.sp)
+        Box(Modifier.rotate(if (open) 0f else 180f)) { SvgIcon(Icons24.UP, sty.inkMuted) }
+    }
+    if (open) Column(Modifier.padding(start = 12.dp), content = content)
 }
 
 @Composable

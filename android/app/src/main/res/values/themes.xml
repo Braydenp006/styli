@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind everything is the app's own background, so nothing white shows while a screen is being made or animated in. -->
+    <style name="Theme.Styli" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/styli_window</item>
+    </style>
+</resources>
