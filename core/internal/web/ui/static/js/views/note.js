@@ -9,11 +9,14 @@ import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { renderMarkdown } from "../render.js";
 import { relativeTime, fullDate } from "../time.js";
-import { openDialog, textField, UserError } from "../dialogs.js";
-import { folderPath, titleOf } from "../names.js";
+import { UserError } from "../dialogs.js";
+import { titleOf } from "../names.js";
 import { parseMarkers, clashCount, resolveClash } from "../markers.js";
+import { loadMdSettings } from "../mdsettings.js";
+import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 
 const AUTOSAVE_MS = 1500;
+let editorMod = null; // the shared Markdown editor, loaded on first use
 
 // host is the list view, which the note pane tells about changes:
 //   host.folders()               the folder names, for suggestions
@@ -48,6 +51,13 @@ export function createNotePane(host) {
       return;
     }
     if (seq !== loadSeq) return;
+    try {
+      editorMod ||= await import("../../vendor/editor/styli-editor.js"); // big, so only loaded when a note opens
+    } catch (err) {
+      if (seq === loadSeq) drawLoadError(id, err);
+      return;
+    }
+    if (seq !== loadSeq) return;
     start(note, edit);
   }
 
@@ -77,17 +87,16 @@ export function createNotePane(host) {
     c.els.disputed = h("div", { class: "conflict-slot" });
     drawDisputed(c);
     c.els.prose = h("div", { class: "prose" });
-    c.els.text = h("textarea", { class: "editor-text", id: "note-text", spellcheck: "true", "aria-label": "Note text", hidden: true });
-    c.els.text.value = c.draft;
-    c.els.text.addEventListener("input", () => {
-      c.draft = c.els.text.value;
-      if (!c.conflict) markUnsaved(c);
-    });
-    c.els.text.addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        save(c);
-      }
+    c.els.text = h("div", { class: "editor-text", id: "note-text", hidden: true });
+    c.ed = editorMod.createEditor(c.els.text, {
+      doc: c.draft,
+      settings: loadMdSettings(),
+      onChange: (text) => {
+        if (c.setting) return; // we put the text there ourselves; it is already saved or handled
+        c.draft = text;
+        if (!c.conflict) markUnsaved(c);
+      },
+      onSave: () => save(c),
     });
     c.els.editBtn = h("button", { type: "button", onclick: () => setMode(c, "edit") }, "Edit");
     c.els.previewBtn = h("button", { type: "button", onclick: () => setMode(c, "preview") }, "Preview");
@@ -109,6 +118,12 @@ export function createNotePane(host) {
     setChildren(details, ...detailsFor(c));
   }
 
+  // Replaces the editor's text without it counting as typing.
+  function setEditorText(c, text) {
+    c.setting = true;
+    try { c.ed.setText(text); } finally { c.setting = false; }
+  }
+
   // ---- edit and preview ----
 
   function setMode(c, mode) {
@@ -120,7 +135,7 @@ export function createNotePane(host) {
     c.els.editBtn.setAttribute("aria-pressed", String(editing));
     c.els.previewBtn.setAttribute("aria-pressed", String(!editing));
     if (editing) {
-      c.els.text.focus();
+      c.ed.focus();
     } else {
       drawPreview(c);
     }
@@ -181,7 +196,7 @@ export function createNotePane(host) {
     const next = resolveClash(c.text, i, choice);
     if (next === null) return drawPreview(c);
     c.draft = next;
-    c.els.text.value = next;
+    setEditorText(c, next);
     c.settle = true;
     if (!(await save(c))) return; // a clash with another save shows its own banner
     if (c.note.conflict && !clashCount(parseMarkers(next))) {
@@ -305,7 +320,7 @@ export function createNotePane(host) {
         const theirs = await fetchTheirs(c);
         c.text = c.draft = theirs.text;
         c.base = theirs.version;
-        c.els.text.value = theirs.text;
+        setEditorText(c, theirs.text);
         resolveConflict(c);
         if (c.mode === "preview") drawPreview(c);
       } catch (err) { setStatus(c, err instanceof ApiError ? err.message : "Couldn't load their version.", "error"); }
@@ -355,7 +370,7 @@ export function createNotePane(host) {
     const ok = await flush();
     if (!ok && cur) {
       setMode(cur, "edit");
-      cur.els.text.focus();
+      cur.ed.focus();
     }
     return ok;
   }
@@ -433,81 +448,24 @@ export function createNotePane(host) {
     if (!(await save(c))) throw new UserError("Your changes couldn't be saved yet, so nothing was moved. Fix that first.");
   }
 
-  function moveDialog(c) {
+  async function moveDialog(c) {
     const here = (c.note.path || c.note.files[0]?.path || "").split("/").slice(0, -1).join("/");
-    return openDialog({
-      title: "Move this note",
-      description: c.note.files.length ? "The note and its attached files move together." : undefined,
-      fields: [textField({ label: "Folder", name: "folder", value: here, suggestions: host.folders(),
-        help: "Leave it empty for the top level. Type a new name to make a new folder." })],
-      submitLabel: "Move",
-      onSubmit: async (data) => {
-        const folder = folderPath(String(data.get("folder")));
-        if (folder === null) throw new UserError("Folder names can't start with a dot or contain a colon.");
-        await saveFirst(c);
-        await api.post(`/api/notes/${encodeURIComponent(c.id)}/move`, { folder });
-        host.noteMoved(c.id);
-        if (cur === c) {
-          const wasEditing = c.mode === "edit";
-          cur = null; // reopen from the server, so the path, details and files are current
-          await open(c.id, { edit: wasEditing });
-        }
-      },
-    });
+    const folder = await moveNoteDialog({ id: c.id, here, files: c.note.files.length, folders: host.folders(), before: () => saveFirst(c) });
+    if (folder === null) return;
+    host.noteMoved(c.id);
+    if (cur === c) {
+      const wasEditing = c.mode === "edit";
+      cur = null; // reopen from the server, so the path, details and files are current
+      await open(c.id, { edit: wasEditing });
+    }
   }
 
   async function trashDialog(c) {
-    let days = null;
-    let device = false; // only a device can delete from itself alone; the atrium holds the full copy
-    await Promise.all([
-      api.get("/api/settings").then((st) => { days = st.trash_retention_days; }).catch(() => {}), // the wording below copes
-      api.get("/api/sync").then(() => { device = true; }).catch(() => {}),
-    ]);
-    const keep = days === 0 ? "It stays in the trash until you delete it for good."
-      : days ? `It stays in the trash for ${days} ${days === 1 ? "day" : "days"}, then it is deleted for good.`
-        : "You can bring it back from the trash.";
-    const files = c.note.files.length;
-    const together = files ? `The note and its ${files === 1 ? "attached file" : files + " attached files"} move together. ` : "";
-    const trashed = () => {
-      const t = { id: c.id, title: c.title };
-      if (cur === c) cur = null;
-      return t;
-    };
-    if (!device) {
-      return openDialog({
-        title: "Move this note to the trash everywhere?",
-        description: `It goes to the trash on every device. ${together}${keep}`,
-        submitLabel: "Move to trash everywhere",
-        danger: true,
-        onSubmit: async () => {
-          await saveFirst(c);
-          await api.post(`/api/notes/${encodeURIComponent(c.id)}/trash`);
-          host.noteTrashed(trashed());
-        },
-      });
-    }
-    const labels = { device: "Delete from this device", everywhere: "Move to trash everywhere" };
-    const choice = (value, label, help, checked) => h("label", { class: "choice" },
-      h("input", { type: "radio", name: "where", value, checked, onchange: (e) => {
-        e.target.form.querySelector("[type=submit]").textContent = labels[value];
-      } }),
-      h("span", {}, h("strong", {}, label), h("span", { class: "sty-help" }, help)));
-    return openDialog({
-      title: "Delete this note?",
-      description: `${together}${keep}`,
-      fields: [h("fieldset", { class: "choices" },
-        h("legend", { class: "sr-only" }, "Where to delete it"),
-        choice("device", "This device only", "It moves to this device's trash and stays on the atrium and your other devices.", true),
-        choice("everywhere", "Everywhere", "It goes to the trash on every device.", false))],
-      submitLabel: labels.device,
-      danger: true,
-      onSubmit: async (form) => {
-        await saveFirst(c);
-        const local = form.get("where") === "device";
-        await api.post(`/api/notes/${encodeURIComponent(c.id)}/${local ? "clear" : "trash"}`);
-        host.noteTrashed({ ...trashed(), local });
-      },
-    });
+    const res = await trashNoteDialog({ id: c.id, files: c.note.files.length, before: () => saveFirst(c) });
+    if (!res) return;
+    const t = { id: c.id, title: c.title, local: res.local };
+    if (cur === c) cur = null;
+    host.noteTrashed(t);
   }
 
   return { pane, details, open, clear, invalidate, canLeave, flush, isDirty };

@@ -1,0 +1,90 @@
+// Pop-up menus, the way the tablet does them: a short list of rows, a closed
+// group ("submenu") that opens when tapped, a check mark for the chosen value,
+// and one menu open at a time. Used for the plus button, the list's menu, the
+// note's menu and the right-click / press-and-hold menu on a file or folder.
+//
+// An item is one of
+//   { label, onSelect, icon?, danger?, checked?, disabled?, hint? }
+//   { heading: "Sort by" }                 a small caption
+//   { separator: true }
+//   { label, items: [...] }                a closed group that opens on a tap
+import { h } from "./dom.js";
+import { icon } from "./icons.js";
+
+let open = null; // the menu on screen: { el, close }
+
+export function closeMenu() {
+  open?.close();
+}
+
+function row(item, close) {
+  if (item.separator) return h("div", { class: "sty-menu-sep", role: "separator" });
+  if (item.heading) return h("div", { class: "sty-menu-heading", role: "presentation" }, item.heading);
+  if (item.items) {
+    const group = h("div", { class: "sty-menu-group", role: "group" }, ...item.items.map((i) => row(i, close)));
+    group.hidden = true;
+    const head = h("button", { class: "sty-menu-item sty-menu-item--group", type: "button", role: "menuitem", "aria-expanded": "false" },
+      h("span", {}, item.label), icon("chevron", 16));
+    head.addEventListener("click", () => {
+      group.hidden = !group.hidden;
+      head.setAttribute("aria-expanded", String(!group.hidden));
+    });
+    return h("div", { class: "sty-menu-submenu" }, head, group);
+  }
+  const role = item.checked === undefined ? "menuitem" : "menuitemradio";
+  const el = h("button", {
+    class: "sty-menu-item" + (item.danger ? " is-danger" : ""), type: "button", role, disabled: item.disabled || false,
+    "aria-checked": item.checked === undefined ? false : String(!!item.checked),
+  }, item.icon ? icon(item.icon, 18) : null, h("span", { class: "sty-menu-label" }, item.label),
+  item.hint ? h("span", { class: "sty-menu-hint" }, item.hint) : null,
+  item.checked ? icon("check", 16) : null);
+  el.addEventListener("click", () => {
+    close();
+    item.onSelect?.();
+  });
+  return el;
+}
+
+// showMenu(items, { anchor }) opens under a button; showMenu(items, { x, y }) at a point.
+// onClose runs once when the menu goes away (the menu button uses it to turn back from an X).
+export function showMenu(items, { anchor, x, y, onClose } = {}) {
+  closeMenu();
+  const previous = document.activeElement;
+  const el = h("div", { class: "sty-menu", role: "menu" });
+  const close = () => {
+    if (open?.el !== el) return;
+    open = null;
+    el.remove();
+    document.removeEventListener("pointerdown", away, true);
+    document.removeEventListener("keydown", keys, true);
+    window.removeEventListener("resize", close);
+    onClose?.();
+    if (previous && previous.isConnected) previous.focus({ preventScroll: true });
+  };
+  const away = (e) => { if (!el.contains(e.target) && !anchor?.contains(e.target)) close(); };
+  const keys = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const rows = [...el.querySelectorAll("button.sty-menu-item:not(:disabled)")].filter((b) => b.offsetParent !== null);
+    if (!rows.length) return;
+    e.preventDefault();
+    const i = rows.indexOf(document.activeElement);
+    rows[(i + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length].focus();
+  };
+  for (const item of items) el.append(row(item, close));
+  document.body.append(el);
+  // Place it, then pull it back inside the window.
+  const r = anchor?.getBoundingClientRect();
+  let left = r ? r.right - el.offsetWidth : x;
+  let top = r ? r.bottom + 6 : y;
+  left = Math.max(8, Math.min(left, window.innerWidth - el.offsetWidth - 8));
+  if (top + el.offsetHeight > window.innerHeight - 8) top = Math.max(8, (r ? r.top - 6 : y) - el.offsetHeight);
+  el.style.left = left + "px";
+  el.style.top = top + "px";
+  open = { el, close };
+  document.addEventListener("pointerdown", away, true);
+  document.addEventListener("keydown", keys, true);
+  window.addEventListener("resize", close);
+  el.querySelector("button.sty-menu-item:not(:disabled)")?.focus({ preventScroll: true });
+  return close;
+}

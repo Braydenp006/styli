@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { noteFileName, folderPath, titleOf } from "../ui/static/js/names.js";
 import { relativeTime, relativeFuture } from "../ui/static/js/time.js";
 import { parseRoute, href } from "../ui/static/js/router.js";
+import { childFolders, crumbs, coverText, dirname, basename, folderColor } from "../ui/static/js/folders.js";
 import { guessBrowserName } from "../ui/static/js/browsername.js";
 
 test("noteFileName keeps ordinary names and unicode", () => {
@@ -505,4 +506,37 @@ test("guessBrowserName names common browsers", () => {
   assert.equal(guessBrowserName(ua.macChrome), "Chrome on Mac");
   assert.equal(guessBrowserName(ua.android), "Chrome on Android");
   assert.equal(guessBrowserName(""), "Browser");
+});
+
+test("nexus and itinerarium are routes", () => {
+  assert.deepEqual(parseRoute("#/nexus"), { name: "nexus" });
+  assert.deepEqual(parseRoute("#/itinerarium"), { name: "itinerarium" });
+  assert.deepEqual(parseRoute("#/nexus/x"), { name: "notfound" });
+  assert.equal(href.nexus(), "#/nexus");
+});
+
+test("childFolders lists only the folders directly inside one", () => {
+  const all = ["Ideas", "Ideas/Sub", "Ideas/Sub/Deep", "Recipes", "Week 10", "Week 2"];
+  assert.deepEqual(childFolders(all, ""), ["Ideas", "Recipes", "Week 2", "Week 10"]);
+  assert.deepEqual(childFolders(all, "Ideas"), ["Ideas/Sub"]);
+  assert.deepEqual(childFolders(all, "Ideas/Sub"), ["Ideas/Sub/Deep"]);
+  assert.deepEqual(childFolders(all, "Rec"), []); // a name that only starts the same is not a parent
+});
+
+test("dirname, basename and crumbs split a path", () => {
+  assert.equal(dirname("a/b/c.md"), "a/b");
+  assert.equal(dirname("c.md"), "");
+  assert.equal(basename("a/b/c.md"), "c.md");
+  assert.deepEqual(crumbs("Docs/Week 1"), [{ name: "Tabularium", path: "" }, { name: "Docs", path: "Docs" }, { name: "Week 1", path: "Docs/Week 1" }]);
+  assert.deepEqual(crumbs(""), [{ name: "Tabularium", path: "" }]);
+});
+
+test("folderColor is steady for a name", () => {
+  assert.equal(folderColor("Ideas"), folderColor("Ideas"));
+  assert.ok(folderColor("anything").length > 0);
+});
+
+test("coverText drops hidden comments and stray blank lines", () => {
+  assert.equal(coverText("\n\n# T\n\n\n\nbody\n<!-- styli:tags a, b -->\n"), "# T\n\nbody\n");
+  assert.equal(coverText("a\nb\nc\nd", 2), "a\nb");
 });

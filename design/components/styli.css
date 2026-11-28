@@ -32,4 +32,53 @@
 .sty-toggle input:checked+span{background:var(--honey);border-color:var(--honey)}
 .sty-toggle input:checked+span::after{transform:translateX(16px);background:var(--on-honey)}
 
+/* ---- App shell and the tablet's menu pattern (added with the web UI rebuild) ---- */
+.sty-bar{display:flex;position:relative;background:var(--sidebar);border-top:1px solid var(--border)}
+.sty-tab{position:relative;z-index:1;flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:6px 2px;color:var(--ink-muted);text-decoration:none;font:500 12px/16px var(--font-sans);border-radius:var(--radius-lg)}
+.sty-tab:hover{color:var(--ink)}
+.sty-tab.is-active{color:var(--ink);font-weight:600}
+.sty-tab:focus-visible{outline:2px solid var(--honey-text);outline-offset:-2px}
+.sty-tab-badge{position:absolute;top:4px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;border-radius:var(--radius-pill);background:var(--honey);color:var(--on-honey);font:600 11px/16px var(--font-sans);text-align:center}
+.sty-pill{position:absolute;top:0;left:0;z-index:0;border-radius:var(--radius-lg);background:var(--honey-tint);pointer-events:none;transition:transform .32s cubic-bezier(.3,.9,.3,1),width .32s,height .32s}
+.sty-fab{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:var(--radius-lg);border:1px solid var(--honey);background:var(--surface);color:var(--ink);cursor:pointer;box-shadow:var(--shadow-card)}
+.sty-fab--primary{background:var(--honey);color:var(--on-honey)}
+.sty-fab:hover{filter:brightness(1.05)}
+.sty-fab:focus-visible,.sty-icon-btn:focus-visible,.sty-menu-item:focus-visible,.sty-filter:focus-visible{outline:2px solid var(--honey-text);outline-offset:2px}
+.sty-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--radius-md);border:1px solid var(--border-strong);background:var(--surface);color:var(--ink);cursor:pointer}
+.sty-icon-btn:hover{background:var(--honey-tint)}
+.sty-icon-btn[aria-expanded="true"]{background:var(--honey-tint)}
+.sty-menu{position:fixed;z-index:50;min-width:220px;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:var(--space-2);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-card);display:flex;flex-direction:column;gap:2px}
+.sty-menu-item{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:40px;padding:0 var(--space-3);border:0;border-radius:var(--radius-md);background:none;color:var(--ink);font:500 14px/20px var(--font-sans);text-align:left;cursor:pointer}
+.sty-menu-item:hover,.sty-menu-item:focus-visible{background:var(--honey-tint)}
+.sty-menu-item:disabled{opacity:.45;cursor:not-allowed}
+.sty-menu-item.is-danger{color:var(--danger)}
+.sty-menu-item[aria-checked="true"]{font-weight:600}
+.sty-menu-label{flex:1 1 auto}
+.sty-menu-hint{color:var(--ink-muted);font:400 12px/16px var(--font-sans)}
+.sty-menu-item--group{justify-content:space-between}
+.sty-menu-item--group svg{transition:transform .15s}
+.sty-menu-item--group[aria-expanded="true"] svg{transform:rotate(90deg)}
+.sty-menu-group{display:flex;flex-direction:column;gap:2px;padding-left:var(--space-3)}
+.sty-menu-sep{height:1px;margin:var(--space-1) var(--space-2);background:var(--border)}
+.sty-menu-heading{padding:var(--space-2) var(--space-3) 2px;color:var(--ink-muted);font:600 12px/16px var(--font-sans)}
+.sty-filter{display:inline-flex;align-items:center;min-height:36px;padding:0 var(--space-4);border:1px solid var(--border-strong);border-radius:var(--radius-md);background:transparent;color:var(--ink);font:500 14px/20px var(--font-sans);cursor:pointer}
+.sty-filter:hover{background:var(--honey-tint)}
+.sty-filter[aria-pressed="true"]{background:var(--honey-tint);border-color:var(--honey);font-weight:600}
+.sty-search{display:flex;align-items:center;gap:var(--space-2);min-height:44px;padding:0 var(--space-3);border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);color:var(--ink-muted)}
+.sty-search input{flex:1 1 auto;min-width:0;border:0;background:none;color:var(--ink);font:400 15px/24px var(--font-sans);outline:none}
+.sty-search:focus-within{outline:2px solid var(--honey-text);outline-offset:2px}
+.sty-section-head{display:flex;align-items:center;gap:var(--space-2);padding:0;border:0;background:none;color:var(--ink);font:400 22px/28px var(--font-display);cursor:pointer}
+.sty-section-head svg{transition:transform .15s}
+.sty-section-head[aria-expanded="true"] svg{transform:rotate(90deg)}
+.sty-tile{display:flex;flex-direction:column;align-items:center;gap:var(--space-1);width:132px;padding:var(--space-2);border:1px solid transparent;border-radius:var(--radius-lg);background:none;color:var(--ink);text-decoration:none;text-align:center;cursor:pointer}
+.sty-tile:hover{background:var(--honey-tint)}
+.sty-tile-name{font:500 15px/20px var(--font-sans);overflow-wrap:anywhere}
+.sty-tile-meta{color:var(--ink-muted);font:400 13px/18px var(--font-sans)}
+.sty-cover{display:flex;flex-direction:column;gap:var(--space-2);width:196px;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);text-decoration:none;cursor:pointer}
+.sty-cover:hover{border-color:var(--border-strong)}
+.sty-cover-page{position:relative;height:176px;overflow:hidden;border-radius:var(--radius-sm);background:#FFFDF8;color:#1E1B17;padding:10px 12px;font:400 7px/10px var(--font-sans);white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 0 0 1px var(--border)}
+.sty-cover-name{font:500 15px/20px var(--font-sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sty-cover-meta{color:var(--ink-muted);font:400 13px/18px var(--font-sans)}
+.is-selected{outline:2px solid var(--honey);outline-offset:-2px}
+
 @supports (corner-shape: squircle){*,::before,::after{corner-shape:squircle}.sty-toggle span,.sty-toggle span::after{corner-shape:round}} /* every rounded box is a squircle; pills stay round */

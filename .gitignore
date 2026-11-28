@@ -12,3 +12,4 @@ android/local.properties
 out
 tools/readtest/readtest
 .playwright-mcp/
+node_modules/

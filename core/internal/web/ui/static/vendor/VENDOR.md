@@ -11,6 +11,7 @@ package, and copied here so the hub never loads anything from the internet
 | @fontsource/inter | 5.3.0 | OFL-1.1 | `fonts/inter-*` (Latin and Latin-ext, 400/500/600) | https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz<br>`sha512-RofMylZmjlJEfELXeNHFWBRcSs75rGU/6bV2S2jfnvv/3rPXPGe0LgUJTklcHZ9lM4OZmAVFhcJPnACfb91A3g==` |
 | @fontsource/marcellus | 5.3.0 | OFL-1.1 | `fonts/marcellus-*` (400) | https://registry.npmjs.org/@fontsource/marcellus/-/marcellus-5.3.0.tgz<br>`sha512-cMnanjpiPIC7Rq4GXIA/Zal5WLSoDV5Mc681tMkWsWfKHXnRnLGlhuGeBnLF6HrqtFkiSdiuy4NCSPfOrz266w==` |
 | @fontsource/jetbrains-mono | 5.3.0 | OFL-1.1 | `fonts/jetbrains-mono-*` (400) | https://registry.npmjs.org/@fontsource/jetbrains-mono/-/jetbrains-mono-5.3.0.tgz<br>`sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A==` |
+| styli-editor.js | built from `tools/editor` | MIT (CodeMirror 6 packages and @replit/codemirror-vim 6.4.0, @codemirror/state 6.7.6, view 6.44.2, commands 6.11.2, lang-markdown 6.5.3, language 6.13.1, search 6.7.3, autocomplete 6.20.4) | `vendor/editor/styli-editor.js`, the shared Markdown editor with vim keys, one minified ES module | npm integrity hashes are pinned in `tools/editor/package-lock.json`; rebuild with `cd tools/editor && npm ci && npm run build` |
 
 Licence texts are in `licenses/`. The three font families are SIL OFL 1.1 and
 KaTeX is MIT.

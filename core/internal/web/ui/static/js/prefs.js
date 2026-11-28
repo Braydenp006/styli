@@ -1,0 +1,42 @@
+// What the Tabularium remembers on this device only: pinned notes and folders,
+// recently opened notes, and the view options. Nothing here is a note, and it is
+// never sent anywhere. Storage may be blocked (a private window), so every read
+// and write is guarded and the screen works without it.
+const KEY = "styli.tabularium";
+const RECENT_MAX = 12;
+
+function read() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || "{}");
+    const list = (x) => (Array.isArray(x) ? x.filter((s) => typeof s === "string") : []);
+    return {
+      pinNotes: list(v.pinNotes), pinFolders: list(v.pinFolders), recent: list(v.recent),
+      sort: v.sort === "name" ? "name" : "edited",
+      pinnedOpen: v.pinnedOpen !== false, recentOpen: v.recentOpen !== false,
+      colors: v.colors && typeof v.colors === "object" && !Array.isArray(v.colors) ? v.colors : {},
+    };
+  } catch {
+    return { pinNotes: [], pinFolders: [], recent: [], sort: "edited", pinnedOpen: true, recentOpen: true, colors: {} };
+  }
+}
+
+let state = read();
+
+function write() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* not remembered; nothing else to do */ }
+}
+
+export const prefs = {
+  get: () => state,
+  set(patch) { state = { ...state, ...patch }; write(); },
+  togglePin(kind, key) { // kind: "notes" or "folders"
+    const f = kind === "notes" ? "pinNotes" : "pinFolders";
+    state = { ...state, [f]: state[f].includes(key) ? state[f].filter((k) => k !== key) : [...state[f], key] };
+    write();
+    return state[f].includes(key);
+  },
+  opened(id) {
+    state = { ...state, recent: [id, ...state.recent.filter((x) => x !== id)].slice(0, RECENT_MAX) };
+    write();
+  },
+};
