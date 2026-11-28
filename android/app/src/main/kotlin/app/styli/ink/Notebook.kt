@@ -236,4 +236,16 @@ class Notebook(first: PageModel = PageModel()) {
 
     /** Row by row from the top, left to right in a row: the order the pages are read in. */
     fun readingOrder(): List<PageModel> = all.sortedWith(compareBy({ it.page.row }, { it.page.col }))
+
+    /**
+     * Every text highlight of the notebook for a list: pages in reading order, and on a page from top to bottom. [HighlightRow.number] is the
+     * PDF's own page number (`pdf_page`), or, for a page with no PDF behind it, its place in reading order counting from 1.
+     */
+    fun highlightList(): List<HighlightRow> = readingOrder().flatMapIndexed { i, pg ->
+        pg.highlights.sortedBy { h -> h.rects.minOfOrNull { it.t } ?: 0f }
+            .map { HighlightRow(if (pg.page.pdfPage > 0) pg.page.pdfPage else i + 1, it.color, it.text, pg) }
+    }
 }
+
+/** One line of the list of a note's highlights: [page] is where to go when it is tapped. */
+data class HighlightRow(val number: Int, val color: Int, val text: String, val page: PageModel)

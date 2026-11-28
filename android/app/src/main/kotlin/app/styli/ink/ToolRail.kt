@@ -25,7 +25,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -259,23 +263,40 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
     }
 }
 
-/** The converted text under the page; it folds down to a slim bar. Nothing fills it until the AI reading exists. */
+/**
+ * The converted text under the page; it folds down to a slim bar. Nothing fills it until the AI reading exists. A "Highlights" button
+ * (shown only when the note has some) swaps the text for the list of the note's PDF highlights; tapping a row goes to its page.
+ */
 @Composable
-fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
+    var showList by remember { mutableStateOf(false) }
+    val listing = showList && highlights.isNotEmpty()
     Surface(
         modifier.fillMaxWidth().height(if (open) 216.dp else 56.dp), shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         color = sty.surface, shadowElevation = 6.dp, border = BorderStroke(1.dp, sty.border),
     ) {
         Column(Modifier.padding(start = 28.dp, end = 12.dp, top = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
+                if (highlights.isNotEmpty()) TextButton({ showList = !listing; if (!open && showList) onToggle() }) {
+                    Text(if (listing) "Converted text" else "Highlights (${highlights.size})", color = sty.ink, fontSize = 14.sp)
+                }
                 IconBtn(if (open) "Shrink converted text" else "Expand converted text", onClick = onToggle) {
                     Box(Modifier.rotate(if (open) 180f else 0f)) { SvgIcon(Icons24.UP, sty.ink) }
                 }
             }
-            if (open) Text(
+            if (open && listing) androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
+                items(highlights.size) { i ->
+                    val h = highlights[i]
+                    Row(Modifier.fillMaxWidth().clickable { onGo(h) }.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+                        Box(Modifier.padding(top = 4.dp).size(12.dp).background(Color(h.color).copy(alpha = 1f), CircleShape))
+                        Text("Page ${h.number}", Modifier.padding(horizontal = 10.dp).width(64.dp), color = sty.inkMuted, fontSize = 13.sp)
+                        Text(h.text, Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            } else if (open) Text(
                 "Nothing converted yet. When the AI reading is set up, your handwriting turns into plain Markdown here.",
                 Modifier.padding(top = 4.dp), color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium,
             )

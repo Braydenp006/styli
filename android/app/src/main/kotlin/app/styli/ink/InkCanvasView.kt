@@ -104,6 +104,9 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     /** The pages in reading order: row by row from the top, left to right. */
     fun readingOrder(): List<PageModel> = notebook.pages.sortedWith(compareBy({ it.page.row }, { it.page.col }))
 
+    /** A list of the notebook's text highlights, with page numbers (see [Notebook.highlightList]). */
+    fun highlightList(): List<HighlightRow> = notebook.highlightList()
+
     /** The page the view is flying into, if any: it is drawn for real as soon as it is more than a thumbnail, not from its small picture. */
     private var flyTarget: PageModel? = null
 
@@ -266,7 +269,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private val penFamily = StockBrushes.pressurePen()
     private val highlighterFamily = StockBrushes.highlighter()
     private fun brushFor(family: BrushFamily, color: Int, width: Int) =
-        Brush.createWithColorIntArgb(family, color, width.toFloat(), 2f)
+        Brush.createWithColorIntArgb(family, tone(color), width.toFloat(), 2f)
     private val brush get() =
         if (tool == Tool.HIGHLIGHTER) brushFor(highlighterFamily, highlighterColor, highlighterWidth)
         else brushFor(penFamily, penColor, penWidth)
@@ -301,7 +304,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 positionEditor()
                 canvas.save()
                 canvas.translate((pullDrawX * PULL_SHIFT).toFloat(), (pullDrawY * PULL_SHIFT).toFloat()) // the surface follows a pull a little
-                canvas.drawColor(if (vp.infinite) Color.WHITE else 0xFFD9D9D9.toInt())
+                canvas.drawColor(if (vp.infinite) (if (darkPage) DARK_PAGE else Color.WHITE) else if (darkPage) DARK_DESK else 0xFFD9D9D9.toInt())
                 val l = layout
                 val pages = if (l == null) listOf(work) else vp.visible().let { l.visible(it[0], it[1], it[2], it[3]) }
                 val t0 = android.os.SystemClock.uptimeMillis()
@@ -372,7 +375,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         cheapPath.rewind()
         item.pts.forEachIndexed { i, p -> if (i == 0) cheapPath.moveTo(p.x, p.y) else cheapPath.lineTo(p.x, p.y) }
         item.pts.firstOrNull()?.let { cheapPath.lineTo(it.x + 0.01f, it.y) } // a single point still makes a dot
-        cheapPaint.color = item.color
+        cheapPaint.color = tone(item.color)
         cheapPaint.strokeWidth = item.width * thicken
         canvas.drawPath(cheapPath, cheapPaint)
     }
@@ -704,6 +707,21 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     private val sheetFill = Paint().apply { color = Color.WHITE }
 
+    /**
+     * True when the app is in dark mode: the page is dark and black ink is drawn white (see [TextRender.tone]); stored colours never
+     * change. Covers and exports use a view of their own that stays false, so they are white pages with black ink.
+     */
+    var darkPage = false
+        set(v) {
+            if (field == v) return
+            field = v
+            sheetFill.color = if (v) DARK_PAGE else Color.WHITE
+            placed.clear(); layouts.clear(); shapeLayouts.clear(); cellLayouts.clear(); pageCache.evictAll() // all drawn with the old colours
+            pageLayer.invalidate()
+        }
+    private fun tone(c: Int) = TextRender.tone(c, darkPage)
+
+
     /** The PDF behind the pages of a PDF note (set by the screen that shows it); never changed by anything drawn on it. */
     var pdf: PdfSources? = null
         set(v) { field = v; v?.onReady = { pageLayer.invalidate() }; pageLayer.invalidate() }
@@ -733,7 +751,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val right = if (g.infinite) vr else minOf(vr, g.pageW.toDouble())
         when (model.page.template) {
             Template.TEMPLATE_LINED -> {
-                line.color = 0xFFC3D3EA.toInt()
+                line.color = if (darkPage) 0xFF2B3850.toInt() else 0xFFC3D3EA.toInt()
                 val first = if (g.infinite) Int.MIN_VALUE.toDouble() else LINED_TOP.toDouble()
                 for (y in PageGeometry.lines(maxOf(top, first), bottom, LINED_STEP, LINED_TOP, g.scale)) {
                     val sy = g.toScreenY(y.toDouble()).toFloat()
@@ -741,7 +759,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 }
             }
             Template.TEMPLATE_GRID -> {
-                line.color = 0xFFD5D5D5.toInt()
+                line.color = if (darkPage) 0xFF3A3A3A.toInt() else 0xFFD5D5D5.toInt()
                 for (y in PageGeometry.lines(top, bottom, GRID_STEP, 0, g.scale)) {
                     val sy = g.toScreenY(y.toDouble()).toFloat()
                     canvas.drawLine(0f, sy, width.toFloat(), sy, line)
@@ -977,7 +995,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun drawSnapPreview(canvas: Canvas) {
         val pts = snapped ?: return
         val g = geometry
-        linePaint.color = liveColor
+        linePaint.color = tone(liveColor)
         linePaint.strokeWidth = maxOf(1.5f, (liveWidth * g.scale).toFloat())
         linePaint.style = Paint.Style.STROKE
         linePaint.strokeJoin = Paint.Join.ROUND
@@ -1304,7 +1322,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun shapeLayout(s: Shape): StaticLayout {
         val c = shapeLayouts[s.id]
         if (c != null && c.first === s) return c.second
-        return TextRender.layout(TextBox("", 0f, 0f, maxOf(1f, s.width - 2 * SHAPE_PAD), s.fontSize, s.text, s.textColor), android.text.Layout.Alignment.ALIGN_CENTER)
+        return TextRender.layout(TextBox("", 0f, 0f, maxOf(1f, s.width - 2 * SHAPE_PAD), s.fontSize, s.text, s.textColor), android.text.Layout.Alignment.ALIGN_CENTER, darkPage)
             .also { shapeLayouts[s.id] = s to it }
     }
 
@@ -1319,7 +1337,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         buildShapePath(s)
         if (s.fill ushr 24 != 0) { shapeFillPaint.color = s.fill; canvas.drawPath(shapePath, shapeFillPaint) }
         val w = maxOf(s.lineWidth, (1 / geometry.scale).toFloat())
-        shapeLinePaint.color = TextRender.ink(s.color)
+        shapeLinePaint.color = TextRender.ink(s.color, darkPage)
         shapeLinePaint.strokeWidth = w
         shapeLinePaint.pathEffect = if (s.dashed) android.graphics.DashPathEffect(floatArrayOf(w * 4, w * 3), 0f) else null
         canvas.drawPath(shapePath, shapeLinePaint)
@@ -1484,7 +1502,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     private fun drawConnectorLine(canvas: Canvas, path: List<Pair<Float, Float>>, c: Connector) {
         if (path.size < 2) return
-        val color = TextRender.ink(c.color)
+        val color = TextRender.ink(c.color, darkPage)
         val w = maxOf(c.lineWidth, (1 / geometry.scale).toFloat())
         val size = Arrow.size(c.lineWidth)
         connectPaint.color = color; connectPaint.strokeWidth = w
@@ -1778,7 +1796,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         canvas.translate(c.x, c.y)
         canvas.rotate(Math.toDegrees(c.angle.toDouble()).toFloat())
         // A chart that cannot be drawn must not take the page down with it.
-        try { ChartDraw.draw(canvas, c, (1.5 / geometry.scale).toFloat()) } catch (e: Exception) { android.util.Log.e("Chart", "cannot draw ${c.kind}", e) } // a hairline: about a pixel and a half on the screen
+        try { ChartDraw.draw(canvas, c, (1.5 / geometry.scale).toFloat(), darkPage) } catch (e: Exception) { android.util.Log.e("Chart", "cannot draw ${c.kind}", e) } // a hairline: about a pixel and a half on the screen
         canvas.restore()
     }
 
@@ -1841,7 +1859,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 canvas.drawRect(table.lineX(c), table.lineY(r), table.lineX(c + 1), table.lineY(r + 1), tableFill)
             }
         }
-        tablePaint.color = TextRender.ink(table.color)
+        tablePaint.color = TextRender.ink(table.color, darkPage)
         tablePaint.strokeWidth = maxOf(table.lineWidth, (1 / geometry.scale).toFloat())
         canvas.drawRect(table.x, table.y, table.x + table.width, table.y + table.height, tablePaint)
         for (c in 1 until table.cols) canvas.drawLine(table.lineX(c), table.y, table.lineX(c), table.y + table.height, tablePaint)
@@ -1858,7 +1876,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
      * size, or about half the row, shrunk until the cell holds it); a header row is bold on a faint tint. Drawn in page units.
      */
     private fun drawTableText(canvas: Canvas, table: Table) {
-        val ink = TextRender.ink(if (table.textColor ushr 24 == 0) table.color else table.textColor)
+        val ink = TextRender.ink(if (table.textColor ushr 24 == 0) table.color else table.textColor, darkPage)
         if (table.headerRow) {
             tableFill.color = (ink and 0x00FFFFFF) or 0x1F000000
             canvas.drawRect(table.x, table.y, table.x + table.width, table.lineY(1), tableFill)
@@ -1944,7 +1962,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun layoutOf(box: TextBox): StaticLayout {
         val c = layouts[box.id]
         if (c != null && c.first === box) return c.second
-        return TextRender.layout(box).also { layouts[box.id] = box to it }
+        return TextRender.layout(box, dark = darkPage).also { layouts[box.id] = box to it }
     }
 
     // A pen gesture with the text tool: a tap on a box edits it, a drag over empty page draws the new box's
@@ -2059,7 +2077,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun styleEditor() {
         val ed = editor ?: return
         val box = editBox ?: return
-        ed.setTextColor(TextRender.ink(box.color))
+        ed.setTextColor(TextRender.ink(box.color, darkPage))
         ed.setBackgroundColor(if (TextRender.hasHighlight(box.highlight)) box.highlight else Color.TRANSPARENT)
     }
 
@@ -2716,7 +2734,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun drawLinePreview(canvas: Canvas) {
         if (!lining) return
         val g = geometry
-        linePaint.color = if (lineHl) highlighterColor else penColor
+        linePaint.color = tone(if (lineHl) highlighterColor else penColor)
         linePaint.strokeWidth = maxOf(1.5f, ((if (lineHl) highlighterWidth else penWidth) * g.scale).toFloat())
         linePaint.pathEffect = null
         if (lineDotted && !lineHl) {
@@ -2871,7 +2889,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         if (!dotting || drawn.isEmpty()) return
         val g = geometry
         val w = penWidth.toFloat()
-        dotPaint.color = penColor
+        dotPaint.color = tone(penColor)
         dotPaint.strokeWidth = maxOf(1.5f, (Dotted.dot(w) * g.scale).toFloat())
         dotPaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(0.01f, (Dotted.spacing(w) * g.scale).toFloat()), 0f)
         val path = android.graphics.Path()
@@ -2880,7 +2898,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         if (drawn.size == 1) {
-            dotFillPaint.color = penColor
+            dotFillPaint.color = tone(penColor)
             canvas.drawCircle(g.toScreenX(drawn[0].x.toDouble()).toFloat(), g.toScreenY(drawn[0].y.toDouble()).toFloat(), dotPaint.strokeWidth / 2, dotFillPaint)
         } else canvas.drawPath(path, dotPaint)
     }
@@ -2902,10 +2920,10 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val w = item.width.toFloat()
         val dot = maxOf(Dotted.dot(w), (1.5 / geometry.scale).toFloat())
         if (item.pts.size == 1) {
-            dotFillPaint.color = item.color
+            dotFillPaint.color = tone(item.color)
             canvas.drawCircle(item.pts[0].x, item.pts[0].y, dot / 2, dotFillPaint)
         } else {
-            dotPaint.color = item.color
+            dotPaint.color = tone(item.color)
             dotPaint.strokeWidth = dot
             dotPaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(0.01f, Dotted.spacing(w)), 0f)
             canvas.drawPath(cached.second, dotPaint)
@@ -3673,6 +3691,8 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     }
 
     private companion object {
+        const val DARK_PAGE = 0xFF1C1C1E.toInt() // the dark sheet, and the desk round the pages a little darker
+        const val DARK_DESK = 0xFF0E0E10.toInt()
         const val PLUS_MIN_PX = 14f // an empty cell narrower than this is not drawn
         const val PLUS_DASH_PX = 70f // dashed outlines only on cells wider than this
         const val FLY_PAGE_PX = 640f // while flying, pages narrower than this use their picture (the picture is 600 wide, so the swap is not seen)

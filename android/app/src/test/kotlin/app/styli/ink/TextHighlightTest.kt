@@ -126,3 +126,15 @@ class TextHighlightSavedTest {
         assertEquals("kept words", again.notebook!!.pages[0].highlights.single().text)
     }
 }
+
+// The list of a note's highlights: PDF page numbers, reading order, top to bottom on a page.
+class HighlightListTest {
+    @Test fun listsByPdfPageNumberThenTopToBottom() {
+        val a = PageModel(); val b = PageModel()
+        a.setPage(a.page.toBuilder().setPdfPage(5).build()); b.setPage(b.page.toBuilder().setPdfPage(2).setRow(1).build())
+        a.addHighlight(1, listOf(HRect(0f, 200f, 9f, 210f)), "lower"); a.addHighlight(2, listOf(HRect(0f, 50f, 9f, 60f)), "upper")
+        b.addHighlight(3, listOf(HRect(0f, 10f, 9f, 20f)), "second sheet")
+        val nb = Notebook(a).also { it.adopt(b) }
+        assertEquals(listOf(5 to "upper", 5 to "lower", 2 to "second sheet"), nb.highlightList().map { it.number to it.text })
+    }
+}

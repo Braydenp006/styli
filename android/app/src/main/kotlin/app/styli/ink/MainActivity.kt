@@ -507,6 +507,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     var selPanel by remember { mutableStateOf<String?>(null) } // which settings panel is open under the selection
     var sel by remember { mutableStateOf<InkCanvasView.SelectionInfo?>(null) } // what the lasso holds, for the bar under it
     val hereState = remember { mutableStateOf<PageModel?>(null) } // the page in the middle of the screen (read only by the page bar, so scrolling does not redo this whole screen)
+    val highlightsState = remember { mutableStateOf(emptyList<HighlightRow>()) } // the note's text highlights, for the converted text sheet
     val pagesState = remember { mutableStateOf(emptyList<PageModel>()) } // the pages in reading order
     val zoomState = remember { androidx.compose.runtime.mutableIntStateOf(100) } // read only by the zoom pill, so a zoom does not redo this whole screen
     var angleOn by remember { mutableStateOf(false) }
@@ -574,12 +575,14 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     }
 
     Box(Modifier.fillMaxSize()) {
+        val darkPage = androidx.compose.foundation.isSystemInDarkTheme() // the page goes dark with the system (black ink is drawn white)
         val canvasView: @Composable (Modifier) -> Unit = { mod -> AndroidView(
             modifier = mod,
             factory = { context ->
                 InkCanvasView(context, notebook).also {
                     it.pdf = pdfPages
                     it.shelf = shelf
+                    it.darkPage = darkPage
                     settings.applyTo(it, file)
                     it.onLatency = { text -> latency = text }
                     it.onZoom = { percent -> zoomState.intValue = percent }
@@ -600,6 +603,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     cell = p.col to p.row
                 }
             },
+            update = { it.darkPage = darkPage },
         ) }
         val gap = Modifier.padding(start = 8.dp)
         @Composable fun ColumnScope.toolsMenu() {
@@ -1065,7 +1069,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
             if (!full) {
                 PageBarHost(pagesState, hereState, infinite, canvas)
-                ConvertedSheet(sheetOpen, { sheetOpen = !sheetOpen })
+                ConvertedSheet(sheetOpen, { sheetOpen = !sheetOpen }, highlightsState.value) { canvas?.showPage(it.page) }
             }
         }
         // Adding things (a picture, a photo), from the plus button in the header.
@@ -1117,7 +1121,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         LaunchedEffect(canvas) {
             var seen = -1
             while (true) {
-                canvas?.takeIf { it.drawCount != seen }?.let { c -> seen = c.drawCount; val o = c.readingOrder(); if (o != pagesState.value) pagesState.value = o; val h = c.centrePage() ?: c.workPage; if (h !== hereState.value) hereState.value = h; val si = c.selectionInfo(); if (si != sel) sel = si }
+                canvas?.takeIf { it.drawCount != seen }?.let { c -> seen = c.drawCount; val o = c.readingOrder(); if (o != pagesState.value) pagesState.value = o; val h = c.centrePage() ?: c.workPage; if (h !== hereState.value) hereState.value = h; val si = c.selectionInfo(); if (si != sel) sel = si; val hl = c.highlightList(); if (hl != highlightsState.value) highlightsState.value = hl }
                 kotlinx.coroutines.delay(200)
             }
         }

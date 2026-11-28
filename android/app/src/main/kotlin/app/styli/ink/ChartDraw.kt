@@ -46,9 +46,9 @@ object ChartDraw {
     }
 
     /** [px] is how long about one screen pixel is in page units (for hairlines). */
-    fun draw(canvas: Canvas, c: Chart, px: Float) {
+    fun draw(canvas: Canvas, c: Chart, px: Float, dark: Boolean = false) {
         val f = c.textSize
-        val ink = if (c.textColor ushr 24 == 0) Color.BLACK else c.textColor
+        val ink = TextRender.ink(c.textColor, dark)
         val lay = ChartMaths.layout(c)
         fill.color = Color.WHITE
         canvas.drawRect(0f, 0f, c.width, c.height, fill)
