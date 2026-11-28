@@ -41,6 +41,14 @@ class VaultRescanTest {
     private fun back(v: Vault, l: Library, open: NoteFile? = null) = v.rescan(l, v.look(), open)
     private fun snapshot() = dir.walkTopDown().filter { it.isFile }.associate { it.path to it.readBytes().toList() to it.lastModified() }
 
+    @Test fun aNoteFolderWithNoPagesYetIsNotMissing() { // a new note, or a PDF being copied in: its pages are written a moment later
+        made(); val (v, l) = left()
+        val n = l.root.folders.single().files.single()
+        File(n.disk, "page-001.stylog").delete()
+        back(v, l)
+        assertFalse(n.missing)
+    }
+
     @Test fun nothingChangedMeansNothingHappens() {
         made(); val (v, l) = left()
         val before = snapshot()

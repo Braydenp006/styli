@@ -332,6 +332,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                             verticalArrangement = Arrangement.spacedBy(StySize.space3),
                         ) {
+                            // The lists are plain lists, so what this block draws changes only when it is told: reading the version makes it run again after a change.
+                            @Suppress("UNUSED_EXPRESSION") ui.version
                             if (query.isNotBlank()) {
                                 val hits = lib.search(query, ui.filter)
                                 if (hits.isEmpty()) fullWidth("search-empty") { Text("Nothing named like that.", color = sty.inkMuted) }

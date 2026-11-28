@@ -265,6 +265,7 @@ private suspend fun importPdf(context: android.content.Context, vault: Vault, li
     val io = kotlinx.coroutines.Dispatchers.IO
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     val resolver = context.contentResolver
+    Toast.makeText(context, "Adding the PDF…", Toast.LENGTH_SHORT).show() // reading a big one takes a moment
     val name = kotlinx.coroutines.withContext(io) {
         resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.trim()?.ifEmpty { null } ?: "PDF"
@@ -664,6 +665,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, o
 
         }
         @Composable fun ColumnScope.pageMenu() {
+            Item("Insert a blank page after this one") { canvas?.insertPageAfter() }
             Item("Undo page change") { canvas?.undoPage() }
             Item("Redo page change") { canvas?.redoPage() }
             Menu("Page") { _ ->

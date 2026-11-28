@@ -3219,6 +3219,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     /** Takes back the last page change (a move, swap or delete); drawing is undone by [undo]. */
     fun undoPage() = pagesChanged { notebook.undoPage() }
+
+    /** Adds a blank page right after the one being worked on (the pages below move down one) and goes to it. */
+    fun insertPageAfter() {
+        var made: PageModel? = null
+        pagesChanged { made = notebook.insertAfter(work); made != null }
+        made?.let { zoomIntoPage(it) }
+    }
     fun redoPage() = pagesChanged { notebook.redoPage() }
 
     private val plusDash = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0xFFB0B0B0.toInt(); isAntiAlias = true; pathEffect = android.graphics.DashPathEffect(floatArrayOf(18f, 12f), 0f) }

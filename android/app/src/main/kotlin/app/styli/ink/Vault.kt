@@ -510,7 +510,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         val known = HashMap<File, Pair<Folder, NoteFile>>()
         for ((f, n) in lib.root.allFiles()) n.disk?.let { known[it] = f to n }
         for ((d, fn) in known.toList()) {
-            val gone = d !in seen.sig
+            val gone = !d.isDirectory // a folder with no pages yet (a note being made, a PDF being copied in) is not gone
             if (gone != fn.second.missing) { fn.second.missing = gone; out.changed = true }
         }
         fun reload(n: NoteFile) {

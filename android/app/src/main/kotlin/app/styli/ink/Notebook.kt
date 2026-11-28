@@ -15,6 +15,7 @@ class Notebook(first: PageModel = PageModel()) {
     private val made = HashSet<PageModel>() // pages added by [add], which [removeMade] may take back
     private val madeOrder = ArrayList<PageModel>() // in the order they were added
     private val from = HashMap<PageModel, PageModel>() // the page each one was added from
+    private val shifted = HashMap<PageModel, Map<PageModel, Pair<Int, Int>>>() // for a page made by [insertAfter]: the pages it pushed down, and where they were
 
     /** The bytes of every picture on any page of this notebook, by hash (pictures move between pages by their hash). */
     val pictureFiles = PictureStore()
@@ -87,6 +88,23 @@ class Notebook(first: PageModel = PageModel()) {
     }
 
     /**
+     * Adds a blank page right after [p] in its column, pushing the pages below it down one row, and makes it current. It starts with
+     * [p]'s size, template and fixed-or-infinite setting (never a PDF page). Null if [p] is an infinite canvas (nothing to push).
+     * Like [add], it starts the page history afresh; [removeMade] takes it back and moves the pages up again.
+     */
+    fun insertAfter(p: PageModel): PageModel? {
+        require(p in all) { "not a page of this notebook" }
+        if (p.page.infinite) return null
+        val col = p.page.col; val row = p.page.row
+        val below = all.filter { it.page.col == col && it.page.row > row }.sortedByDescending { it.page.row }
+        val was = below.associateWith { cellOf(it) }
+        below.forEach { it.placeAt(col, it.page.row + 1) }
+        val page = addAt(p, col, row + 1) ?: run { was.forEach { (q, c) -> q.placeAt(c.first, c.second) }; return null }
+        shifted[page] = was
+        return page
+    }
+
+    /**
      * Takes back the page added last if nothing has been done on it (no strokes, text, or any undo step). If it was
      * the current page, goes back to the page it was added from. Anything else is refused: a page with content is
      * never removed here.
@@ -97,6 +115,7 @@ class Notebook(first: PageModel = PageModel()) {
         all.remove(p)
         made.remove(p)
         madeOrder.removeAt(madeOrder.lastIndex)
+        shifted.remove(p)?.entries?.sortedBy { it.value.second }?.forEach { (q, cell) -> if (q in all && cellOf(q) == cell.first to cell.second + 1) q.placeAt(cell.first, cell.second) } // the pages it pushed down come back up
         val back = from.remove(p)?.takeIf { it in all }
         if (current === p) current = back ?: all.first()
         pageUndo.clear(); pageRedo.clear() // they may name this page
