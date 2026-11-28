@@ -818,7 +818,25 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         rebuildLayout(true)
-        startView?.let { v -> if (w > 0 && h > 0) { applyView(v); startView = null } } // the first real size: go where the note was left
+        if (w > 0 && h > 0) {
+            startView?.let { applyView(it); startView = null } // the first real size: go where the note was left
+            showWorkPageIfLost()
+        }
+    }
+
+    /**
+     * A note must not open on bare surface: when nothing is under the middle of the screen (the pages were moved, an old saved
+     * view, a first page that is not in the top left corner) the view is put on the page being worked on, fitted, with no animation.
+     */
+    private fun showWorkPageIfLost() {
+        val l = layout ?: return
+        if (l.pageAt(vp.toPageX(width / 2.0), vp.toPageY(height / 2.0)) != null) return
+        val s = vp.fitScale(maxOf(1, work.page.width))
+        val (ox, oy) = l.origin(work)
+        fun place(size: Double, view: Int, origin: Double): Double =
+            if (size * s + 2 * PageGeometry.MARGIN <= view) (view - size * s) / 2 - origin * s else PageGeometry.MARGIN - origin * s
+        vp.viewTo(s, place(work.page.width.toDouble(), width, ox), place(work.page.height.toDouble(), height, oy))
+        pageLayer.invalidate()
     }
 
     /** Where the note should open (set before the view is first laid out); it is used once. */
@@ -829,6 +847,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         if (width <= 0 || height <= 0) return null
         val fit = vp.fitScale(maxOf(1, work.page.width))
         if (fit <= 0.0) return null
+        if (layout?.pageAt(vp.toPageX(width / 2.0), vp.toPageY(height / 2.0)) == null && layout != null) return null // on bare surface (mid-move): not worth keeping
         return ViewState(vp.scale / fit, vp.toPageX(0.0), vp.toPageY(0.0))
     }
 
