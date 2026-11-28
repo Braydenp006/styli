@@ -17,6 +17,7 @@ import { icon } from "../icons.js";
 import { showMenu } from "../menu.js";
 import { showToast } from "../toast.js";
 import { crumbs } from "../folders.js";
+import { editorKeyMap } from "../editorkeys.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 
 const AUTOSAVE_MS = 1500;
@@ -93,7 +94,7 @@ export function createNotePane(host) {
     c.els.text = h("div", { class: "editor-text", id: "note-text", hidden: true });
     c.ed = editorMod.createEditor(c.els.text, {
       doc: c.draft,
-      settings: { ...loadMdSettings(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
+      settings: { ...loadMdSettings(), keys: editorKeyMap(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
       onState: (st) => drawFormat(c, st),
       onChange: (text) => {
         if (c.setting) return; // we put the text there ourselves; it is already saved or handled
@@ -435,6 +436,12 @@ export function createNotePane(host) {
     cur = null;
   }
 
+  // Changes made on the Settings screen reach the open editor at once.
+  window.addEventListener("styli:md-settings", (e) => {
+    const { mode: _ignored, ...patch } = e.detail || {}; // "Open notes in" only decides how the next note opens
+    if (cur?.ed && Object.keys(patch).length) { cur.ed.setSettings(patch); applyPage(); }
+  });
+
   const isDirty = () => !!cur && (cur.draft !== cur.text || !!cur.inflight || cur.conflict);
 
   window.addEventListener("beforeunload", (e) => {
@@ -519,7 +526,14 @@ export function createNotePane(host) {
     host.noteTrashed(t);
   }
 
-  return { pane, open, clear, invalidate, canLeave, flush, isDirty };
+  return {
+    pane, open, clear, invalidate, canLeave, flush, isDirty,
+    exec: (name, arg) => cur?.ed?.exec(name, arg),
+    setKeys: (keys) => cur?.ed?.setSettings({ keys }),
+    setMode: (m) => { if (cur) setMode(cur, m); },
+    mode: () => cur?.mode,
+    menu: () => (cur ? noteMenu(cur) : []),
+  };
 }
 
 function emptyBlock(title, text) {

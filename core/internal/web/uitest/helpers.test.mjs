@@ -540,3 +540,9 @@ test("coverText drops hidden comments and stray blank lines", () => {
   assert.equal(coverText("\n\n# T\n\n\n\nbody\n<!-- styli:tags a, b -->\n"), "# T\n\nbody\n");
   assert.equal(coverText("a\nb\nc\nd", 2), "a\nb");
 });
+
+test("settings has a keyboard shortcuts section, and nothing else below it", () => {
+  assert.deepEqual(parseRoute("#/settings"), { name: "settings" });
+  assert.deepEqual(parseRoute("#/settings/keys"), { name: "settings", section: "keys" });
+  assert.deepEqual(parseRoute("#/settings/other"), { name: "notfound" });
+});

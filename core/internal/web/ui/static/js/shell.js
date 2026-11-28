@@ -7,11 +7,12 @@ import { icon } from "./icons.js";
 import { href, onRouteChange } from "./router.js";
 import * as vault from "./views/vault.js";
 import * as trash from "./views/trash.js";
-import * as conflicts from "./views/conflicts.js";
 import * as dashboard from "./views/dashboard.js";
-import * as settings from "./views/settings.js";
-import * as soon from "./views/soon.js";
 import { attentionItems } from "./attention.js";
+import { defineCommand, handleKeydown, bindingOf, onBindingsChange } from "./keys.js";
+import { defineEditorCommands } from "./editorkeys.js";
+import { createMenuBar, commandItem } from "./views/menubar.js";
+import { openPalette } from "./views/quickopen.js";
 
 const app = document.getElementById("app");
 const brand = h("a", { class: "brand", href: href.home(), "aria-label": "Styli, tabularium" },
@@ -21,7 +22,9 @@ const brand = h("a", { class: "brand", href: href.home(), "aria-label": "Styli, 
 const pill = h("span", { class: "sty-pill", "aria-hidden": "true" });
 const tabbar = h("nav", { class: "sty-bar tabbar", "aria-label": "Main" }, brand, pill);
 const main = h("main", { id: "main", class: "main", tabindex: "-1" });
-setChildren(app, tabbar, main);
+const shell = h("div", { class: "shell" }, tabbar, main);
+// The menu bar is created further down, once the commands it lists exist.
+let menubar = null;
 
 let folders = [];
 let route = { name: "home" };
@@ -43,6 +46,66 @@ for (const [key, label, ic, to] of TABS) {
   tabEls.set(key, el);
   tabbar.append(el);
 }
+
+// ---- commands: everything the app can do, with a key that can be changed in Settings ----
+const ws = vault.workspace;
+const go = (to) => () => { location.hash = to; };
+const def = (id, label, group, keys, run, when) => defineCommand({ id, label, group, keys, run, when });
+def("file.newNote", "New note", "File", "Mod+n", () => ws.newNote());
+def("file.newNoteInNewFolder", "New note in a new folder", "File", "Mod+Shift+n", () => ws.newNote({ newFolder: true }));
+def("file.closeTab", "Close tab", "File", "Mod+w", () => ws.closeTab(), ws.hasActive);
+def("nav.quickOpen", "Go to note…", "Go", "Mod+p", () => openPalette());
+def("nav.commands", "Command palette", "Go", "Mod+Shift+p", () => openPalette({ commands: true }));
+def("nav.search", "Search all notes", "Go", "Mod+Shift+f", () => ws.search());
+def("nav.nextTab", "Next tab", "Go", "Mod+Alt+ArrowRight", () => ws.nextTab(), ws.hasTabs);
+def("nav.prevTab", "Previous tab", "Go", "Mod+Alt+ArrowLeft", () => ws.prevTab(), ws.hasTabs);
+def("nav.tabularium", "Go to the Tabularium", "Go", "Alt+1", go(href.home()));
+def("nav.nexus", "Go to the Nexus", "Go", "Alt+2", go(href.nexus()));
+def("nav.itinerarium", "Go to the Itinerarium", "Go", "Alt+3", go(href.itinerarium()));
+def("nav.trash", "Go to the trash", "Go", "Alt+4", go(href.trash()));
+def("nav.atrium", "Go to the atrium", "Go", "Alt+5", go(href.dashboard()));
+def("nav.settings", "Go to Settings", "Go", "Alt+6", go(href.settings()));
+def("nav.focusTree", "Focus the folders", "Go", "Mod+Shift+e", () => ws.focusTree());
+def("nav.focusList", "Focus the list of notes", "Go", "Mod+Shift+l", () => ws.focusList());
+def("view.toggleTree", "Show or hide the folders", "View", "Mod+\\", () => ws.toggleTree());
+def("view.split", "Split view: open beside, or close the split", "View", "Mod+Shift+\\", () => ws.toggleSplit(), () => ws.hasActive() || ws.isSplit());
+def("view.markdown", "Switch between Document and Markdown", "View", "Mod+Shift+m", () => ws.toggleMarkdown(), ws.hasNote);
+def("view.read", "Switch to Read, and back", "View", "Mod+Shift+r", () => ws.toggleRead(), ws.hasNote);
+def("view.modeDocument", "Document view", "View", null, () => ws.setMode("document"), ws.hasNote);
+def("view.modeMarkdown", "Markdown view", "View", null, () => ws.setMode("markdown"), ws.hasNote);
+def("view.modeRead", "Read view", "View", null, () => ws.setMode("preview"), ws.hasNote);
+def("help.shortcuts", "Keyboard shortcuts", "Help", "F1", go("#/settings/keys"));
+defineEditorCommands((name, arg) => ws.exec(name, arg), ws.hasNote);
+document.addEventListener("keydown", handleKeydown, true);
+
+const modeItem = (id, mode) => commandItem(id, { checked: ws.mode() === mode });
+menubar = createMenuBar({
+  openPalette: () => openPalette(),
+  menus: [
+    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.newNoteInNewFolder"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen")] },
+    { label: "Edit", items: () => [
+      commandItem("editor.undo"), commandItem("editor.redo"), { separator: true },
+      commandItem("editor.bold"), commandItem("editor.italic"), commandItem("editor.strike"), commandItem("editor.code"), commandItem("editor.link"), { separator: true },
+      { label: "Paragraph style", items: ["editor.h0", "editor.h1", "editor.h2", "editor.h3"].map((id) => commandItem(id)) },
+      { label: "Lists and quotes", items: ["editor.bullet", "editor.number", "editor.task", "editor.quote"].map((id) => commandItem(id)) },
+      { separator: true }, commandItem("nav.search"),
+    ] },
+    { label: "View", items: () => [
+      commandItem("view.toggleTree"), commandItem("view.split"), { separator: true },
+      modeItem("view.modeDocument", "document"), modeItem("view.modeMarkdown", "markdown"), modeItem("view.modeRead", "preview"),
+      { separator: true }, ...(ws.hasNote() ? [{ label: "This note", items: ws.noteMenu() }] : []),
+    ] },
+    { label: "Go", items: () => [
+      commandItem("nav.tabularium"), commandItem("nav.nexus"), commandItem("nav.itinerarium"), commandItem("nav.trash"), commandItem("nav.atrium"), commandItem("nav.settings"), { separator: true },
+      commandItem("nav.nextTab"), commandItem("nav.prevTab"), { separator: true }, commandItem("nav.quickOpen"), commandItem("nav.commands"), commandItem("nav.focusTree"), commandItem("nav.focusList"),
+    ] },
+    { label: "Help", items: () => [commandItem("help.shortcuts")] },
+  ],
+});
+const syncJump = () => menubar.refreshJump(bindingOf("nav.quickOpen"));
+onBindingsChange(syncJump);
+syncJump();
+setChildren(app, menubar.element, shell);
 
 // Dropping notes on the Trash tab asks to delete them (the dialog still asks, so a slip loses nothing).
 const trashTab = tabEls.get("trash");
@@ -146,32 +209,12 @@ function simpleView(...children) {
 }
 
 function drawMain() {
-  if (route.name === "home" || route.name === "folder" || route.name === "note" || route.name === "history") {
-    main.classList.add("main--bleed");
-    if (main.firstChild !== vault.element) setChildren(main, vault.element);
-    vault.show(route);
-    return;
+  if (route.name === "notfound") {
+    return simpleView(h("div", { class: "empty" }, h("h2", {}, "Nothing here"), h("p", {}, "That page doesn't exist. Use the tabs to find your notes.")));
   }
-  switch (route.name) {
-    case "trash":
-      simpleView(trash.element);
-      return trash.show();
-    case "nexus":
-      return simpleView(soon.view("Nexus", "Your notes as a map of links will live here."));
-    case "itinerarium":
-      return simpleView(soon.view("Itinerarium", "Paths through your notes will live here."));
-    case "conflicts":
-      simpleView(conflicts.element);
-      return conflicts.show();
-    case "dashboard":
-      simpleView(dashboard.element);
-      return dashboard.show();
-    case "settings":
-      simpleView(settings.element);
-      return settings.show();
-    default:
-      return simpleView(h("div", { class: "empty" }, h("h2", {}, "Nothing here"), h("p", {}, "That page doesn't exist. Use the tabs to find your notes.")));
-  }
+  main.classList.add("main--bleed"); // notes, folders and pages all live in the workspace, as tabs
+  if (main.firstChild !== vault.element) setChildren(main, vault.element);
+  vault.show(route);
 }
 
 async function refreshFolders() {
@@ -195,7 +238,7 @@ let routeSeq = 0;
 let shownHash = location.hash;
 onRouteChange(async (r) => {
   const seq = ++routeSeq;
-  const allowed = (await vault.canLeave(r)) && (await settings.canLeave(r));
+  const allowed = await vault.canLeave(r);
   if (seq !== routeSeq) return; // the person already went somewhere else
   if (!allowed) {
     history.replaceState(null, "", shownHash || "#/");

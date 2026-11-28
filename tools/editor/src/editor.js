@@ -11,6 +11,14 @@ import { syntaxHighlighting, defaultHighlightStyle, indentUnit } from "@codemirr
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { vim, Vim } from "@replit/codemirror-vim";
 
+// The editor's own shortcuts, in CodeMirror's spelling. The host passes the
+// person's choices in settings.keys (same names); a name missing there keeps its default.
+export const DEFAULT_KEYS = {
+  save: "Mod-s", bold: "Mod-b", italic: "Mod-i", strike: "Mod-Shift-x", code: "Mod-e", link: "Mod-k",
+  h0: "Mod-Alt-0", h1: "Mod-Alt-1", h2: "Mod-Alt-2", h3: "Mod-Alt-3",
+  number: "Mod-Shift-7", bullet: "Mod-Shift-8", task: "Mod-Shift-9", quote: "Mod-Shift-.",
+};
+
 export const DEFAULTS = {
   vim: false, wrap: true, lineNumbers: false, tabSize: 4, fontSize: 16, lineHeight: 1.6,
   font: "mono", docMode: true, spellcheck: true, autoPair: true, activeLine: false,
@@ -35,11 +43,22 @@ function themeFor(s) {
   });
 }
 
+function keyExt(keys, opts) {
+  const k = { ...DEFAULT_KEYS, ...(keys || {}) };
+  const runs = {
+    save: () => (opts.onSave && opts.onSave(), true),
+    bold: (v) => cmd.wrap(v, "**"), italic: (v) => cmd.wrap(v, "*"), strike: (v) => cmd.wrap(v, "~~"), code: (v) => cmd.wrap(v, "`"), link: cmd.link,
+    h0: (v) => cmd.heading(v, 0), h1: (v) => cmd.heading(v, 1), h2: (v) => cmd.heading(v, 2), h3: (v) => cmd.heading(v, 3),
+    number: (v) => cmd.list(v, "number"), bullet: (v) => cmd.list(v, "bullet"), task: (v) => cmd.list(v, "task"), quote: (v) => cmd.list(v, "quote"),
+  };
+  return keymap.of(Object.entries(runs).filter(([name]) => k[name]).map(([name, run]) => ({ key: k[name], preventDefault: true, run })));
+}
+
 // createEditor(parent, { doc, settings, onChange(text), onSave(), onQuit() }) -> handle
 export function createEditor(parent, opts = {}) {
   let s = { ...DEFAULTS, ...(opts.settings || {}) };
   const c = { vim: new Compartment(), wrap: new Compartment(), gutter: new Compartment(), theme: new Compartment(),
-    tab: new Compartment(), doc: new Compartment(), hl: new Compartment(), pair: new Compartment(), line: new Compartment(), attrs: new Compartment() };
+    tab: new Compartment(), doc: new Compartment(), hl: new Compartment(), keys: new Compartment(), pair: new Compartment(), line: new Compartment(), attrs: new Compartment() };
   const parts = (st) => ({
     vim: st.vim ? vim() : [],
     wrap: st.wrap ? EditorView.lineWrapping : [],
@@ -48,6 +67,7 @@ export function createEditor(parent, opts = {}) {
     hl: st.docMode ? [] : syntaxHighlighting(defaultHighlightStyle, { fallback: true }), // Document mode draws its own formatting
     doc: st.docMode ? [documentLook, documentClass] : [],
     tab: [EditorState.tabSize.of(st.tabSize), indentUnit.of(" ".repeat(st.tabSize))],
+    keys: keyExt(st.keys, opts),
     pair: st.autoPair ? closeBrackets() : [],
     line: st.activeLine ? highlightActiveLine() : [],
     attrs: EditorView.contentAttributes.of({ spellcheck: String(st.spellcheck), autocapitalize: "sentences", "aria-label": "Note text" }),
@@ -62,14 +82,8 @@ export function createEditor(parent, opts = {}) {
         history(), drawSelection(), highlightSelectionMatches(),
         c.hl.of(p.hl),
         markdown({ base: markdownLanguage }),
+        c.keys.of(p.keys), // the person's shortcuts come first
         keymap.of([
-          { key: "Mod-s", preventDefault: true, run: () => (opts.onSave && opts.onSave(), true) },
-          { key: "Mod-b", run: (v) => cmd.wrap(v, "**") }, { key: "Mod-i", run: (v) => cmd.wrap(v, "*") },
-          { key: "Mod-Shift-x", run: (v) => cmd.wrap(v, "~~") }, { key: "Mod-e", run: (v) => cmd.wrap(v, "`") }, { key: "Mod-k", run: cmd.link },
-          { key: "Mod-Alt-0", run: (v) => cmd.heading(v, 0) }, { key: "Mod-Alt-1", run: (v) => cmd.heading(v, 1) },
-          { key: "Mod-Alt-2", run: (v) => cmd.heading(v, 2) }, { key: "Mod-Alt-3", run: (v) => cmd.heading(v, 3) },
-          { key: "Mod-Shift-7", run: (v) => cmd.list(v, "number") }, { key: "Mod-Shift-8", run: (v) => cmd.list(v, "bullet") },
-          { key: "Mod-Shift-9", run: (v) => cmd.list(v, "task") }, { key: "Mod-Shift-.", run: (v) => cmd.list(v, "quote") },
           ...markdownKeymap, ...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap,
         ]),
         c.wrap.of(p.wrap), c.gutter.of(p.gutter), c.doc.of(p.doc), c.theme.of(p.theme), c.tab.of(p.tab), c.pair.of(p.pair),

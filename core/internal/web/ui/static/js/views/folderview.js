@@ -458,13 +458,13 @@ export function createFolderView(host) {
     if (notes.length) trashNotes(notes);
   });
 
-  async function newNoteDialog({ newFolder = false } = {}) {
+  async function newNoteDialog({ newFolder = false, inFolder = folder } = {}) {
     let created = null;
     const ok = await openDialog({
       title: "New note",
       fields: [
         textField({ label: "Name", name: "name", required: true, placeholder: "Lecture 13" }),
-        textField({ label: "Folder", name: "folder", value: newFolder ? (folder ? folder + "/" : "") : folder, suggestions: host.folders(),
+        textField({ label: "Folder", name: "folder", value: newFolder ? (inFolder ? inFolder + "/" : "") : inFolder, suggestions: host.folders(),
           help: "Leave it empty for the top level. Type a new name to make a new folder." }),
       ],
       submitLabel: "Create note",

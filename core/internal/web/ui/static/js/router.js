@@ -20,12 +20,14 @@ export function parseRoute(hash) {
       return { name: "notfound" };
     case "join":
       return { name: "join", token: rest.length === 1 ? rest[0] : "" };
+    case "settings":
+      if (rest.length === 0) return { name };
+      return rest.length === 1 && rest[0] === "keys" ? { name, section: "keys" } : { name: "notfound" };
     case "trash":
     case "nexus":
     case "itinerarium":
     case "conflicts":
     case "dashboard":
-    case "settings":
       return rest.length === 0 ? { name } : { name: "notfound" };
     default:
       return { name: "notfound" };

@@ -17,6 +17,13 @@ import { createNotePane } from "./note.js";
 import { createHistoryPane } from "./history.js";
 import { createFolderView } from "./folderview.js";
 import { createFolderTree } from "./foldertree.js";
+import * as trashPage from "./trash.js";
+import * as conflictsPage from "./conflicts.js";
+import * as dashboardPage from "./dashboard.js";
+import * as settingsPage from "./settings.js";
+import * as soon from "./soon.js";
+import { onBindingsChange } from "../keys.js";
+import { editorKeyMap } from "../editorkeys.js";
 
 let app = { refreshFolders() {}, folders: () => [] };
 let folder = ""; // the folder last shown, for "back"
@@ -24,8 +31,21 @@ let pendingEdit = null; // a note just created: open it in the editor
 let activeId = null; // the note in front
 let sideId = null; // the note beside it (split view), if any
 let view = "list";
-const pool = new Map(); // note id -> { inst, wrap, opened }
-let tabs = prefs.get().tabs.slice();
+const pool = new Map(); // tab key -> { inst, wrap, opened } for a note, { page, wrap, opened } for a page
+
+// Besides notes, these open as tabs too, so any of them can sit beside a note in a split.
+const PAGES = {
+  "@settings": { title: "Settings", mod: settingsPage, to: () => href.settings() },
+  "@trash": { title: "Trash", mod: trashPage, to: () => href.trash() },
+  "@dashboard": { title: "Atrium", mod: dashboardPage, to: () => href.dashboard() },
+  "@conflicts": { title: "Conflicts", mod: conflictsPage, to: () => href.conflicts() },
+  "@nexus": { title: "Nexus", el: () => soon.view("Nexus", "Your notes as a map of links will live here."), to: () => href.nexus() },
+  "@itinerarium": { title: "Itinerarium", el: () => soon.view("Itinerarium", "Paths through your notes will live here."), to: () => href.itinerarium() },
+};
+const isPage = (key) => key.startsWith("@");
+const hrefFor = (key) => (isPage(key) ? PAGES[key].to() : href.note(key));
+export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: "@dashboard", conflicts: "@conflicts", nexus: "@nexus", itinerarium: "@itinerarium" })[route.name] || null;
+let tabs = prefs.get().tabs.filter((k) => !isPage(k) || PAGES[k]);
 
 const wide = () => window.matchMedia("(min-width: 900px)").matches;
 
@@ -106,21 +126,30 @@ function hostFor(id) {
   };
 }
 
-function entry(id) {
-  let e = pool.get(id);
+function entry(key) {
+  let e = pool.get(key);
   if (!e) {
-    const inst = createNotePane(hostFor(id));
-    const wrap = h("div", { class: "note-pane", "data-note": id, hidden: true }, inst.pane);
-    panes.append(wrap);
-    e = { inst, wrap, opened: false };
-    pool.set(id, e);
+    if (isPage(key)) {
+      const p = PAGES[key];
+      const body = p.mod ? p.mod.element : p.el();
+      const wrap = h("div", { class: "note-pane page-pane", "data-note": key, hidden: true }, h("div", { class: "page" }, body));
+      panes.append(wrap);
+      e = { page: p, wrap, opened: false };
+    } else {
+      const inst = createNotePane(hostFor(key));
+      const wrap = h("div", { class: "note-pane", "data-note": key, hidden: true }, inst.pane);
+      panes.append(wrap);
+      e = { inst, wrap, opened: false };
+    }
+    pool.set(key, e);
   }
   return e;
 }
 
-function ensureOpen(id, edit = false) {
-  const e = entry(id);
-  if (!e.opened) { e.opened = true; e.inst.open(id, { edit }); }
+function ensureOpen(key, edit = false, route = null) {
+  const e = entry(key);
+  if (e.page) { if (route || !e.opened) e.page.mod?.show?.(route); e.opened = true; return e; }
+  if (!e.opened) { e.opened = true; e.inst.open(key, { edit }); }
   return e;
 }
 
@@ -135,20 +164,32 @@ function drawPanes() {
 
 // ---- the tab strip ----
 const strip = h("div", { class: "tabstrip", role: "tablist", "aria-label": "Open notes", hidden: true });
-const titleOf = (id) => prefs.get().titles[id] || "Note";
+const titleOf = (id) => (isPage(id) ? PAGES[id].title : prefs.get().titles[id] || "Note");
 
+const TAB_TYPE = "application/x-styli-tab";
+let dragging = false; // while a tab is being dragged, the strip must not be redrawn under the pointer
 function drawTabs() {
+  if (dragging) return;
   strip.hidden = tabs.length === 0;
   const items = tabs.map((id) => {
     const on = id === activeId && view !== "list";
     const side = id === sideId;
-    const dirty = pool.get(id)?.inst.isDirty();
+    const e = pool.get(id);
+    const dirty = e?.inst ? e.inst.isDirty() : e?.page?.mod?.isDirty?.();
     const main = h("button", { class: "tab-main", type: "button", role: "tab", "aria-selected": String(on), "data-tab-id": id, title: titleOf(id) },
       dirty ? h("span", { class: "tab-dot", title: "Not saved yet" }) : null, side ? icon("panel", 14) : null, h("span", { class: "tab-title" }, titleOf(id)));
     main.addEventListener("click", (e) => {
       if (e.ctrlKey || e.metaKey) return openSide(id);
-      location.hash = href.note(id);
+      location.hash = hrefFor(id);
     });
+    main.draggable = true;
+    main.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData(TAB_TYPE, id);
+      e.dataTransfer.effectAllowed = "move";
+      dragging = true;
+      document.body.classList.add("is-tab-dragging");
+    });
+    main.addEventListener("dragend", () => { dragging = false; document.body.classList.remove("is-tab-dragging"); drawTabs(); });
     main.addEventListener("auxclick", (e) => { if (e.button === 1) { e.preventDefault(); closeTab(id); } });
     main.addEventListener("contextmenu", (e) => {
       e.preventDefault();
@@ -159,9 +200,25 @@ function drawTabs() {
       ], { x: e.clientX, y: e.clientY });
     });
     const close = h("button", { class: "tab-close", type: "button", "aria-label": `Close ${titleOf(id)}`, onclick: () => closeTab(id) }, icon("close", 14));
-    return h("div", { class: "tab" + (on ? " is-active" : "") + (side ? " is-side" : "") }, main, close);
+    const el = h("div", { class: "tab" + (on ? " is-active" : "") + (side ? " is-side" : "") }, main, close);
+    // Dropping another tab on this one puts it just before this one.
+    el.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes(TAB_TYPE)) { e.preventDefault(); el.classList.add("is-drop"); } });
+    el.addEventListener("dragleave", () => el.classList.remove("is-drop"));
+    el.addEventListener("drop", (e) => {
+      el.classList.remove("is-drop");
+      const key = e.dataTransfer.getData(TAB_TYPE);
+      if (!key || key === id || !tabs.includes(key)) return;
+      e.preventDefault();
+      tabs = tabs.filter((k) => k !== key);
+      tabs.splice(tabs.indexOf(id), 0, key);
+      prefs.set({ tabs });
+      dragging = false;
+      drawTabs();
+    });
+    return el;
   });
-  setChildren(strip, items, sideId && wide() ? h("button", { class: "tab-split", type: "button", onclick: closeSide }, icon("close", 14), "Close split") : null);
+  const plus = h("button", { class: "tab-new", type: "button", "aria-label": "New note", title: "New note", onclick: () => workspace_.newNote() }, icon("plus", 16));
+  setChildren(strip, items, plus, sideId && wide() ? h("button", { class: "tab-split", type: "button", onclick: closeSide }, icon("close", 14), "Close split") : null);
 }
 setInterval(() => { if (document.visibilityState === "visible" && tabs.length) drawTabs(); }, 800); // keeps the "not saved yet" dots honest
 
@@ -172,8 +229,10 @@ function addTab(id) {
 // Saves, then closes. Resolves false (and stays on the tab) if the note couldn't be saved.
 async function closeTab(id, { stay = false } = {}) {
   const e = pool.get(id);
-  if (e && !(await e.inst.flush())) {
-    if (id !== activeId) location.hash = href.note(id);
+  // A note is saved first; a page (Settings) asks if it has unsaved changes. Either can say no.
+  const ok = !e ? true : e.inst ? await e.inst.flush() : await (e.page.mod?.canLeave?.({ name: "closing" }) ?? true);
+  if (!ok) {
+    if (id !== activeId) location.hash = hrefFor(id);
     return false;
   }
   dropTab(id, { stay });
@@ -192,18 +251,36 @@ function dropTab(id, { stay = false } = {}) {
   if (activeId === id) {
     activeId = null;
     const next = tabs[Math.min(i, tabs.length - 1)];
-    if (!stay) location.hash = next ? href.note(next) : (folder ? href.folder(folder) : href.home());
+    if (!stay) location.hash = next ? hrefFor(next) : (folder ? href.folder(folder) : href.home());
   }
   drawTabs();
   drawPanes();
 }
 
 function openSide(id) {
-  if (!activeId || id === activeId || !wide() || view !== "note") { location.hash = href.note(id); return; }
+  if (!activeId || id === activeId || !wide() || view !== "note") { location.hash = hrefFor(id); return; }
   addTab(id);
   sideId = id;
   ensureOpen(id);
   drawPanes();
+  drawTabs();
+}
+
+// Puts the note in front beside the one that was beside it, and the other way round.
+function swapSides() {
+  if (!activeId || !sideId) return;
+  const a = activeId;
+  const b = sideId;
+  sideId = a;
+  location.hash = hrefFor(b);
+}
+
+function dropTabOn(where, key) {
+  if (where === "right") {
+    if (key === activeId) swapSides();
+    else openSide(key);
+  } else if (key === sideId) swapSides();
+  else if (key !== activeId) location.hash = hrefFor(key);
   drawTabs();
 }
 
@@ -224,10 +301,26 @@ const historyView = createHistoryPane({
 });
 
 const panes = h("div", { class: "note-panes" });
-const noteScreen = h("div", { class: "note-screen" }, panes);
-const workspace = h("div", { class: "workspace" }, strip, tab.element, noteScreen, historyView.pane);
+// While a tab is dragged, the window shows two drop areas: here, or beside.
+function dropArea(where, label) {
+  const el = h("div", { class: "split-zone split-zone--" + where }, h("span", {}, label));
+  el.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes(TAB_TYPE)) { e.preventDefault(); el.classList.add("is-drop"); } });
+  el.addEventListener("dragleave", () => el.classList.remove("is-drop"));
+  el.addEventListener("drop", (e) => {
+    el.classList.remove("is-drop");
+    const key = e.dataTransfer.getData(TAB_TYPE);
+    if (!key || !tabs.includes(key)) return;
+    e.preventDefault();
+    dragging = false;
+    document.body.classList.remove("is-tab-dragging");
+    dropTabOn(where, key);
+  });
+  return el;
+}
+const noteScreen = h("div", { class: "note-screen" }, panes, h("div", { class: "split-drop" }, dropArea("left", "Open here"), dropArea("right", "Open beside")));
+const workspaceEl = h("div", { class: "workspace" }, strip, tab.element, noteScreen, historyView.pane);
 // data-view says what is on screen: a folder, a note, or a note's version history.
-export const element = h("div", { class: "vault", "data-view": "list" }, tree.element, workspace);
+export const element = h("div", { class: "vault", "data-view": "list" }, tree.element, workspaceEl);
 drawLayout();
 drawTabs();
 
@@ -242,7 +335,7 @@ document.addEventListener("conflicts-changed", () => { if (view === "list") tab.
 export const canLeave = async (nextRoute) => {
   if (view !== "note" || !activeId) return true;
   const e = pool.get(activeId);
-  return e ? e.inst.canLeave(nextRoute) : true;
+  return e?.inst ? e.inst.canLeave(nextRoute) : true; // a page keeps its state in its own tab, so leaving it is always fine
 };
 
 export function show(route) {
@@ -251,6 +344,20 @@ export function show(route) {
     element.dataset.view = "history";
     drawPanes();
     historyView.show(route.id);
+    return;
+  }
+  const page = pageKey(route);
+  if (page) {
+    view = "note";
+    element.dataset.view = "note";
+    activeId = page;
+    if (sideId === page) sideId = null;
+    addTab(page);
+    ensureOpen(page, false, route);
+    if (sideId) ensureOpen(sideId);
+    drawPanes();
+    drawTabs();
+    tree.setCurrent({ folder, note: null });
     return;
   }
   if (route.name === "note") {
@@ -281,3 +388,56 @@ export function show(route) {
   drawTabs();
   if (!wide()) { narrowTree = false; drawLayout(); }
 }
+
+// ---- what the commands (shortcuts, menus, the palette) can ask of the workspace ----
+const activeInst = () => (view === "note" && activeId && !isPage(activeId) ? pool.get(activeId)?.inst : null);
+const folderNow = () => folder;
+const step = (d) => {
+  if (!tabs.length) return;
+  const i = tabs.indexOf(activeId);
+  location.hash = hrefFor(tabs[(i < 0 ? (d > 0 ? 0 : tabs.length - 1) : (i + d + tabs.length) % tabs.length)]);
+};
+
+const workspace_ = {
+  // A new note goes in the folder you are in (or the folder of the note you are reading).
+  newNote: ({ newFolder = false } = {}) => tab.newNote({ newFolder, inFolder: folderNow() }),
+  hasNote: () => !!activeInst(),
+  hasActive: () => view === "note" && !!activeId,
+  hasTabs: () => tabs.length > 0,
+  closeTab: () => { if (activeId && view === "note") closeTab(activeId); },
+  nextTab: () => step(1),
+  prevTab: () => step(-1),
+  toggleTree,
+  toggleSplit() {
+    if (sideId) return closeSide();
+    if (view !== "note" || tabs.length < 2) return;
+    openSide(tabs[(tabs.indexOf(activeId) + 1) % tabs.length]);
+  },
+  isSplit: () => !!sideId,
+  focusTree() {
+    if (!wide() && !narrowTree) toggleTree();
+    else if (wide() && prefs.get().treeHidden) toggleTree();
+    tree.focus();
+  },
+  focusList() { if (view === "list") tab.focusList(); else location.hash = folderNow() ? href.folder(folderNow()) : href.home(); },
+  search() {
+    if (view !== "list") location.hash = folderNow() ? href.folder(folderNow()) : href.home();
+    setTimeout(() => tab.searchFocus(), 150);
+  },
+  exec: (name, arg) => activeInst()?.exec(name, arg),
+  mode: () => activeInst()?.mode(),
+  setMode: (m) => activeInst()?.setMode(m),
+  // Document <-> Markdown, and to Read and back.
+  toggleMarkdown() { const m = activeInst()?.mode(); if (m) activeInst().setMode(m === "document" ? "markdown" : "document"); },
+  toggleRead() {
+    const i = activeInst();
+    if (!i) return;
+    if (i.mode() === "preview") i.setMode(lastEditMode); else { lastEditMode = i.mode(); i.setMode("preview"); }
+  },
+  noteMenu: () => activeInst()?.menu() ?? [],
+};
+let lastEditMode = "document";
+export const workspace = workspace_;
+
+// A changed shortcut reaches every open editor.
+onBindingsChange(() => { const keys = editorKeyMap(); for (const e of pool.values()) e.inst.setKeys(keys); });
