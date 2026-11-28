@@ -43,6 +43,13 @@ class NoteFile(
     fun pdfFile(source: Int = 0): java.io.File? = disk?.let { java.io.File(it, PdfSources.name(source)) }
     /** True if this file has ink pages to open: an ink note, or a PDF that was imported (a PDF placeholder has none). */
     val hasPages: Boolean get() = kind == FileKind.INK || (kind == FileKind.PDF && (notebook != null || disk != null))
+    /** The note's own cover page (see [CoverPage]), or null to show its first page. Snapshot state, so the Tabularium redraws when it changes. */
+    private val coverPage = androidx.compose.runtime.mutableStateOf<PageModel?>(null)
+    var cover: PageModel?
+        get() = coverPage.value
+        internal set(v) { coverPage.value = v }
+    /** Goes up each time the cover is written, so a card showing it draws again (the page itself is not snapshot state). */
+    internal val coverStamp = androidx.compose.runtime.mutableIntStateOf(0)
     /** What is kept for this note beside its pages (see [NoteView]); null if nothing yet. */
     var view: Map<String, Any?>? = null
 
@@ -71,14 +78,15 @@ class Trashed(val file: NoteFile, val from: List<String>, val at: Long)
 
 /** The starting look of a new ink file. Each page can change it later; this is only the first page. */
 data class NewFileLook(
-    val letter: Boolean = false,
+    val paper: PageSizes.Paper = PageSizes.Paper.A4,
     val landscape: Boolean = false,
     val infinite: Boolean = false,
-    val template: Template = Template.TEMPLATE_LINED,
+    val template: Template = Paper.NEW_NOTE,
+    val color: Int = 0,
 ) {
     fun pageSet(): PageSet {
-        val (w, h) = PageSizes.of(letter, landscape)
-        return PageSet.newBuilder().setWidth(w).setHeight(h).setTemplate(template).setInfinite(infinite).build()
+        val (w, h) = PageSizes.of(paper, landscape)
+        return PageSet.newBuilder().setWidth(w).setHeight(h).setTemplate(template).setInfinite(infinite).setColor(color).build()
     }
 }
 

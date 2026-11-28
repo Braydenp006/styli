@@ -104,7 +104,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
     }
 
     /** A note's pages as read from disk, not yet handed to its [NoteFile]. */
-    class Pages internal constructor(internal val notebook: Notebook, internal val names: List<Pair<String, PageModel>>)
+    class Pages internal constructor(internal val notebook: Notebook, internal val names: List<Pair<String, PageModel>>, internal val cover: PageModel? = null)
 
     /**
      * Reads the pages (and pictures) of the note in [dir]. It makes only new objects and touches nothing shared, so it may
@@ -120,7 +120,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         val nb = Notebook(pages[0].second)
         pages.drop(1).forEach { nb.adopt(it.second) }
         File(dir, PICTURES.trimEnd('/')).listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.forEach { nb.pictureFiles.put(it.readBytes()) }
-        return Pages(nb, pages)
+        return Pages(nb, pages, readCover(dir))
     }
 
     /**
@@ -145,6 +145,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
     private fun hand(file: NoteFile, pages: Pages) {
         file.notebook = pages.notebook
         pages.names.forEach { (n, p) -> file.pageNames[p] = n }
+        if (file.cover == null) file.cover = pages.cover
     }
 
     /** Reads a small info file, remembering its text so a save that would write the same text leaves it alone. */
@@ -565,13 +566,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         for (p in nb.pages) {
             writePictures(nb, p, dir)
             val name = nextPageName(dir, file); file.pageNames[p] = name
-            val events = ArrayList<Ev>().apply {
-                add(Ev.PageChanged(p.page))
-                p.items.forEach { add(Ev.Added(it)) }; p.texts.forEach { add(Ev.TextSet(it)) }; p.tables.forEach { add(Ev.TableSet(it)) }
-                p.shapes.forEach { add(Ev.ShapeSet(it)) }; p.connectors.forEach { add(Ev.ConnectorSet(it)) }; p.fills.forEach { add(Ev.FillSet(it)) }
-                p.pictures.forEach { add(Ev.PictureSet(it)) }; p.charts.forEach { add(Ev.ChartSet(it)) }; p.highlights.forEach { add(Ev.HighlightSet(it)) }
-                p.order.forEachIndexed { i, id -> add(Ev.ZMoved(id, if (i == 0) null else p.order[i - 1])) }
-            }
+            val events = CoverPage.wholeEvents(p)
             atomicWrite(File(dir, name), w.header() + w.encode(events))
             p.log.clear(); sending.remove(p)
         }
@@ -644,6 +639,65 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
     fun discardNew(lib: Library, file: NoteFile) {
         lib.root.allFolders().firstOrNull { file in it.files }?.files?.remove(file)
         file.disk?.takeIf { it.parentFile != trashDir }?.deleteRecursively()
+    }
+
+    // ---- Covers ----
+
+    /** The cover of the note in [dir], or null if it has none (or it will not read: then the first page shows, and the file is left alone). */
+    fun readCover(dir: File): PageModel? =
+        File(dir, COVER).takeIf { it.isFile }?.let { f -> try { CoverPage.decode(f.readBytes()) } catch (_: Exception) { null } }
+
+    /** Writes [page] as the whole cover of [file] (replacing the file in one step), and keeps it as [NoteFile.cover]. */
+    fun writeCover(file: NoteFile, page: PageModel) {
+        val dir = file.disk ?: return
+        val w = InkLogWriter(device, seq, clock)
+        atomicWrite(File(dir, COVER), CoverPage.encode(page, w))
+        writeSeq(w.nextSeq); seq = w.nextSeq
+        page.log.clear()
+        file.cover = page
+        file.coverStamp.intValue++
+    }
+
+    /** Takes the cover off [file] (the first page shows again). The cover file is not deleted: it goes into the note's `.deleted` folder. */
+    fun removeCover(file: NoteFile) {
+        val dir = file.disk
+        val f = dir?.let { File(it, COVER) }
+        if (f != null && f.isFile) {
+            val gone = File(dir, ".deleted").apply { mkdirs() }
+            if (!f.renameTo(File(gone, "cover-${clock()}.stylog"))) throw IOException("could not take the cover off")
+        }
+        file.cover = null
+        file.coverStamp.intValue++
+    }
+
+    private val coverDir get() = File(meta, "covers")
+
+    /** The saved cover designs (a log and a small name file for each). One that cannot be read is skipped and left on disk. */
+    fun loadCovers(): CoverShelf {
+        val out = ArrayList<CoverTemplate>()
+        for (log in coverDir.listFiles { f -> f.isFile && f.name.endsWith(".stylog") }?.sortedBy { it.name } ?: emptyList()) {
+            val m = readMeta(File(coverDir, log.name.removeSuffix(".stylog") + ".json")) ?: continue
+            try { out.add(CoverTemplate(m["name"] as? String ?: "Cover", CoverPage.decode(log.readBytes()))) } catch (_: Exception) { }
+        }
+        return CoverShelf(out)
+    }
+
+    /** Writes the designs, numbered in order; files left from deleted designs are removed. */
+    fun saveCovers(shelf: CoverShelf) {
+        flush()
+        coverDir.mkdirs()
+        val w = InkLogWriter(device, seq, clock)
+        shelf.templates.forEachIndexed { i, t ->
+            val base = "cover-%03d".format(i + 1)
+            atomicWrite(File(coverDir, "$base.stylog"), CoverPage.encode(t.page, w))
+            writeMeta(File(coverDir, "$base.json"), mapOf("name" to t.name))
+        }
+        writeSeq(w.nextSeq); seq = w.nextSeq
+        for (i in shelf.templates.size + 1..shelf.templates.size + 200) {
+            val base = "cover-%03d".format(i)
+            if (!File(coverDir, "$base.stylog").delete() && !File(coverDir, "$base.json").exists()) break
+            File(coverDir, "$base.json").delete(); written.remove(File(coverDir, "$base.json"))
+        }
     }
 
     // ---- The clip shelf ----
@@ -793,6 +847,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         )
 
         private val PAGE = Regex("page-\\d+\\.stylog")
+        const val COVER = "cover.stylog"
 
         /** A name safe to use as a file or folder name: no slashes or other characters some systems refuse, and not hidden. */
         fun safe(name: String): String {

@@ -268,11 +268,12 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     // Sizes are in page units; strokes are simplified to within 0.02 mm.
     private val penFamily = StockBrushes.pressurePen()
     private val highlighterFamily = StockBrushes.highlighter()
-    private fun brushFor(family: BrushFamily, color: Int, width: Int) =
-        Brush.createWithColorIntArgb(family, tone(color), width.toFloat(), 2f)
-    private val brush get() =
-        if (tool == Tool.HIGHLIGHTER) brushFor(highlighterFamily, highlighterColor, highlighterWidth)
-        else brushFor(penFamily, penColor, penWidth)
+    private fun brushFor(family: BrushFamily, color: Int, width: Int, dark: Boolean = inkDark) =
+        Brush.createWithColorIntArgb(family, TextRender.tone(color, dark), width.toFloat(), 2f)
+    private val brush get() = darkFor(work).let { d ->
+        if (tool == Tool.HIGHLIGHTER) brushFor(highlighterFamily, highlighterColor, highlighterWidth, d)
+        else brushFor(penFamily, penColor, penWidth, d)
+    }
 
     /** What the erasers may touch (all, ink only, highlights only or straight lines only). */
     var eraseOnly: Set<EraseOnly> = emptySet() // which kinds the erasers may touch (none ticked = everything)
@@ -304,7 +305,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 positionEditor()
                 canvas.save()
                 canvas.translate((pullDrawX * PULL_SHIFT).toFloat(), (pullDrawY * PULL_SHIFT).toFloat()) // the surface follows a pull a little
-                canvas.drawColor(if (vp.infinite) (if (darkPage) DARK_PAGE else Color.WHITE) else if (darkPage) DARK_DESK else 0xFFD9D9D9.toInt())
+                canvas.drawColor(if (vp.infinite) paperFill(work) else if (darkPage) Paper.DARK_DESK else 0xFFD9D9D9.toInt())
                 val l = layout
                 val pages = if (l == null) listOf(work) else vp.visible().let { l.visible(it[0], it[1], it[2], it[3]) }
                 val t0 = android.os.SystemClock.uptimeMillis()
@@ -401,6 +402,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     /** Draws the active page: its sheet, template, strokes and text boxes, clipped to the sheet. */
     private fun drawPage(canvas: Canvas) {
         val g = geometry
+        inkDark.let { d -> if (toneSeen.put(model, d).let { it != null && it != d }) { placed.clear(); layouts.clear(); shapeLayouts.clear(); cellLayouts.clear() } } // the paper went dark or light: strokes and text were made for the other
         canvas.save()
         if (!g.infinite) {
             val sheet = RectF(
@@ -637,8 +639,11 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
      * width across, centred on the part of the page in view. One undo step. False if the bytes are not a picture or
      * are over [PictureStore.MAX_BYTES]; nothing is added then.
      */
+    /** False on a cover, which is one file with no room for pictures. */
+    var allowPictures = true
+
     fun insertPicture(data: ByteArray, extension: String): Boolean {
-        if (data.size > PictureStore.MAX_BYTES) return false
+        if (!allowPictures || data.size > PictureStore.MAX_BYTES) return false
         val d = PictureDecoder.decode(data) ?: return false
         finishText()
         val sha = notebook.pictureFiles.put(data)
@@ -715,11 +720,21 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         set(v) {
             if (field == v) return
             field = v
-            sheetFill.color = if (v) DARK_PAGE else Color.WHITE
             placed.clear(); layouts.clear(); shapeLayouts.clear(); cellLayouts.clear(); pageCache.evictAll() // all drawn with the old colours
             pageLayer.invalidate()
         }
-    private fun tone(c: Int) = TextRender.tone(c, darkPage)
+    private fun tone(c: Int) = TextRender.tone(c, inkDark)
+
+    /** The colour of [p]'s paper: the one set in its page settings, or white (the dark page in dark mode). */
+    private fun paperFill(p: PageModel) = Paper.fill(p.page.color, darkPage)
+
+    /** Whether black ink is drawn white on [p]: when its paper is dark. A PDF page is a white picture whatever the paper says. */
+    private fun darkFor(p: PageModel) = p.page.pdfPage == 0 && Paper.isDark(paperFill(p))
+
+    /** [darkFor] the page being drawn. */
+    private val inkDark get() = darkFor(active)
+
+    private val toneSeen = HashMap<PageModel, Boolean>() // how each page was last drawn: the caches below hold colours made for that
 
 
     /** The PDF behind the pages of a PDF note (set by the screen that shows it); never changed by anything drawn on it. */
@@ -744,33 +759,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun drawTemplate(canvas: Canvas) {
         val g = geometry
         val (vl, vt, vr, vb) = g.visible()
-        // A fixed page has no lines outside the sheet (the clip covers the sides; the top margin is the offset).
-        val top = if (g.infinite) vt else maxOf(vt, 0.0)
-        val bottom = if (g.infinite) vb else minOf(vb, g.pageH.toDouble())
-        val left = if (g.infinite) vl else maxOf(vl, 0.0)
-        val right = if (g.infinite) vr else minOf(vr, g.pageW.toDouble())
-        when (model.page.template) {
-            Template.TEMPLATE_LINED -> {
-                line.color = if (darkPage) 0xFF2B3850.toInt() else 0xFFC3D3EA.toInt()
-                val first = if (g.infinite) Int.MIN_VALUE.toDouble() else LINED_TOP.toDouble()
-                for (y in PageGeometry.lines(maxOf(top, first), bottom, LINED_STEP, LINED_TOP, g.scale)) {
-                    val sy = g.toScreenY(y.toDouble()).toFloat()
-                    canvas.drawLine(0f, sy, width.toFloat(), sy, line)
-                }
-            }
-            Template.TEMPLATE_GRID -> {
-                line.color = if (darkPage) 0xFF3A3A3A.toInt() else 0xFFD5D5D5.toInt()
-                for (y in PageGeometry.lines(top, bottom, GRID_STEP, 0, g.scale)) {
-                    val sy = g.toScreenY(y.toDouble()).toFloat()
-                    canvas.drawLine(0f, sy, width.toFloat(), sy, line)
-                }
-                for (x in PageGeometry.lines(left, right, GRID_STEP, 0, g.scale)) {
-                    val sx = g.toScreenX(x.toDouble()).toFloat()
-                    canvas.drawLine(sx, 0f, sx, height.toFloat(), line)
-                }
-            }
-            else -> {}
-        }
+        Paper.draw(canvas, model.page.template, g.pageW, g.pageH, g.infinite, vl, vt, vr, vb, g.toScreenX(0.0), g.toScreenY(0.0), g.scale, inkDark, line)
     }
 
     /** Changes the working page's size, template or fixed-or-infinite (one undo step). */
@@ -781,11 +770,26 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         rebuildLayout(false)
     }
 
+    /**
+     * Gives every page of the notebook the paper [template] and, unless it is a PDF page (which keeps its own size), the [page]'s size
+     * (each page keeps its own orientation unless [page] says otherwise for all). The cells and columns follow; one change for each page.
+     */
+    fun setAllPages(page: PageSet) {
+        for (p in notebook.pages) {
+            val b = page.toBuilder().setCol(p.page.col).setRow(p.page.row).setPdfPage(p.page.pdfPage).setPdfSource(p.page.pdfSource)
+            if (p.page.pdfPage > 0) b.setWidth(p.page.width).setHeight(p.page.height).setInfinite(p.page.infinite)
+            p.setPage(b.build())
+        }
+        if (!page.infinite) emptyLook = page
+        rebuildLayout(false)
+    }
+
     private fun layoutKey() = notebook.pages.map { listOf(it.page.col, it.page.row, it.page.width, it.page.height, if (it.page.infinite) 1 else 0) }
 
     /** Makes [p] the page the code works on, with its place on the surface. */
     private fun activate(p: PageModel) {
         active = p
+        sheetFill.color = paperFill(p)
         val (ox, oy) = layout?.origin(p) ?: (0.0 to 0.0)
         geometry = PageView(vp, ox, oy, p.page.width, p.page.height, p.page.infinite)
     }
@@ -1341,7 +1345,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun shapeLayout(s: Shape): StaticLayout {
         val c = shapeLayouts[s.id]
         if (c != null && c.first === s) return c.second
-        return TextRender.layout(TextBox("", 0f, 0f, maxOf(1f, s.width - 2 * SHAPE_PAD), s.fontSize, s.text, s.textColor), android.text.Layout.Alignment.ALIGN_CENTER, darkPage)
+        return TextRender.layout(TextBox("", 0f, 0f, maxOf(1f, s.width - 2 * SHAPE_PAD), s.fontSize, s.text, s.textColor), android.text.Layout.Alignment.ALIGN_CENTER, inkDark)
             .also { shapeLayouts[s.id] = s to it }
     }
 
@@ -1356,7 +1360,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         buildShapePath(s)
         if (s.fill ushr 24 != 0) { shapeFillPaint.color = s.fill; canvas.drawPath(shapePath, shapeFillPaint) }
         val w = maxOf(s.lineWidth, (1 / geometry.scale).toFloat())
-        shapeLinePaint.color = TextRender.ink(s.color, darkPage)
+        shapeLinePaint.color = TextRender.ink(s.color, inkDark)
         shapeLinePaint.strokeWidth = w
         shapeLinePaint.pathEffect = if (s.dashed) android.graphics.DashPathEffect(floatArrayOf(w * 4, w * 3), 0f) else null
         canvas.drawPath(shapePath, shapeLinePaint)
@@ -1521,7 +1525,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     private fun drawConnectorLine(canvas: Canvas, path: List<Pair<Float, Float>>, c: Connector) {
         if (path.size < 2) return
-        val color = TextRender.ink(c.color, darkPage)
+        val color = TextRender.ink(c.color, inkDark)
         val w = maxOf(c.lineWidth, (1 / geometry.scale).toFloat())
         val size = Arrow.size(c.lineWidth)
         connectPaint.color = color; connectPaint.strokeWidth = w
@@ -1815,7 +1819,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         canvas.translate(c.x, c.y)
         canvas.rotate(Math.toDegrees(c.angle.toDouble()).toFloat())
         // A chart that cannot be drawn must not take the page down with it.
-        try { ChartDraw.draw(canvas, c, (1.5 / geometry.scale).toFloat(), darkPage) } catch (e: Exception) { android.util.Log.e("Chart", "cannot draw ${c.kind}", e) } // a hairline: about a pixel and a half on the screen
+        try { ChartDraw.draw(canvas, c, (1.5 / geometry.scale).toFloat(), inkDark) } catch (e: Exception) { android.util.Log.e("Chart", "cannot draw ${c.kind}", e) } // a hairline: about a pixel and a half on the screen
         canvas.restore()
     }
 
@@ -1878,7 +1882,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 canvas.drawRect(table.lineX(c), table.lineY(r), table.lineX(c + 1), table.lineY(r + 1), tableFill)
             }
         }
-        tablePaint.color = TextRender.ink(table.color, darkPage)
+        tablePaint.color = TextRender.ink(table.color, inkDark)
         tablePaint.strokeWidth = maxOf(table.lineWidth, (1 / geometry.scale).toFloat())
         canvas.drawRect(table.x, table.y, table.x + table.width, table.y + table.height, tablePaint)
         for (c in 1 until table.cols) canvas.drawLine(table.lineX(c), table.y, table.lineX(c), table.y + table.height, tablePaint)
@@ -1895,7 +1899,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
      * size, or about half the row, shrunk until the cell holds it); a header row is bold on a faint tint. Drawn in page units.
      */
     private fun drawTableText(canvas: Canvas, table: Table) {
-        val ink = TextRender.ink(if (table.textColor ushr 24 == 0) table.color else table.textColor, darkPage)
+        val ink = TextRender.ink(if (table.textColor ushr 24 == 0) table.color else table.textColor, inkDark)
         if (table.headerRow) {
             tableFill.color = (ink and 0x00FFFFFF) or 0x1F000000
             canvas.drawRect(table.x, table.y, table.x + table.width, table.lineY(1), tableFill)
@@ -1981,7 +1985,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun layoutOf(box: TextBox): StaticLayout {
         val c = layouts[box.id]
         if (c != null && c.first === box) return c.second
-        return TextRender.layout(box, dark = darkPage).also { layouts[box.id] = box to it }
+        return TextRender.layout(box, dark = inkDark).also { layouts[box.id] = box to it }
     }
 
     // A pen gesture with the text tool: a tap on a box edits it, a drag over empty page draws the new box's
@@ -2096,7 +2100,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun styleEditor() {
         val ed = editor ?: return
         val box = editBox ?: return
-        ed.setTextColor(TextRender.ink(box.color, darkPage))
+        ed.setTextColor(TextRender.ink(box.color, inkDark))
         ed.setBackgroundColor(if (TextRender.hasHighlight(box.highlight)) box.highlight else Color.TRANSPARENT)
     }
 
@@ -3710,8 +3714,6 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     }
 
     private companion object {
-        const val DARK_PAGE = 0xFF1C1C1E.toInt() // the dark sheet, and the desk round the pages a little darker
-        const val DARK_DESK = 0xFF0E0E10.toInt()
         const val PLUS_MIN_PX = 14f // an empty cell narrower than this is not drawn
         const val PLUS_DASH_PX = 70f // dashed outlines only on cells wider than this
         const val FLY_PAGE_PX = 640f // while flying, pages narrower than this use their picture (the picture is 600 wide, so the swap is not seen)
@@ -3724,9 +3726,6 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         const val PDF_SMALL_PX = 512 // the PDF is drawn this wide for those small pictures (about 1.4 MB a page, so a long PDF's pages fit the PDF cache)
         const val CHEAP_STROKES = 40 // a page with more strokes than this is drawn with plain lines for its picture
         const val CACHE_MS = 6L // the most time a frame spends making page pictures once it has made one
-        const val LINED_TOP = 1600 // 16 mm
-        const val LINED_STEP = 800 // 8 mm
-        const val GRID_STEP = 500 // 5 mm
         const val HANDLE_PX = 36f
         const val ROTATE_STEM_PX = 56f
         const val PULL_SHIFT = 0.4f // how much of a pull the surface follows

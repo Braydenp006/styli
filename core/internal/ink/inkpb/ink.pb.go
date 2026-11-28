@@ -81,25 +81,58 @@ func (Tool) EnumDescriptor() ([]byte, []int) {
 	return file_ink_proto_rawDescGZIP(), []int{0}
 }
 
+// The paper behind the ink. Each value carries its own spacing, so no extra field
+// is needed. LINED is 8 mm and GRID is 5 mm, as they always were; the rest were
+// added later. A reader that does not know a value draws a blank page.
 type Template int32
 
 const (
-	Template_TEMPLATE_BLANK Template = 0
-	Template_TEMPLATE_LINED Template = 1
-	Template_TEMPLATE_GRID  Template = 2
+	Template_TEMPLATE_BLANK        Template = 0
+	Template_TEMPLATE_LINED        Template = 1  // lines 8 mm apart
+	Template_TEMPLATE_GRID         Template = 2  // squares 5 mm
+	Template_TEMPLATE_LINED_NARROW Template = 3  // lines 6 mm apart
+	Template_TEMPLATE_LINED_WIDE   Template = 4  // lines 10 mm apart
+	Template_TEMPLATE_GRID_MEDIUM  Template = 5  // squares 7 mm
+	Template_TEMPLATE_GRID_LARGE   Template = 6  // squares 10 mm
+	Template_TEMPLATE_DOTS_SMALL   Template = 7  // dots 5 mm apart
+	Template_TEMPLATE_DOTS         Template = 8  // dots 7 mm apart
+	Template_TEMPLATE_CORNELL      Template = 9  // cue column, notes, summary strip
+	Template_TEMPLATE_MUSIC        Template = 10 // staves of five lines
+	Template_TEMPLATE_TODO         Template = 11 // lines with a check box at the left of each
+	Template_TEMPLATE_ISO_DOTS     Template = 12 // dots on a triangular lattice, 7 mm
 )
 
 // Enum value maps for Template.
 var (
 	Template_name = map[int32]string{
-		0: "TEMPLATE_BLANK",
-		1: "TEMPLATE_LINED",
-		2: "TEMPLATE_GRID",
+		0:  "TEMPLATE_BLANK",
+		1:  "TEMPLATE_LINED",
+		2:  "TEMPLATE_GRID",
+		3:  "TEMPLATE_LINED_NARROW",
+		4:  "TEMPLATE_LINED_WIDE",
+		5:  "TEMPLATE_GRID_MEDIUM",
+		6:  "TEMPLATE_GRID_LARGE",
+		7:  "TEMPLATE_DOTS_SMALL",
+		8:  "TEMPLATE_DOTS",
+		9:  "TEMPLATE_CORNELL",
+		10: "TEMPLATE_MUSIC",
+		11: "TEMPLATE_TODO",
+		12: "TEMPLATE_ISO_DOTS",
 	}
 	Template_value = map[string]int32{
-		"TEMPLATE_BLANK": 0,
-		"TEMPLATE_LINED": 1,
-		"TEMPLATE_GRID":  2,
+		"TEMPLATE_BLANK":        0,
+		"TEMPLATE_LINED":        1,
+		"TEMPLATE_GRID":         2,
+		"TEMPLATE_LINED_NARROW": 3,
+		"TEMPLATE_LINED_WIDE":   4,
+		"TEMPLATE_GRID_MEDIUM":  5,
+		"TEMPLATE_GRID_LARGE":   6,
+		"TEMPLATE_DOTS_SMALL":   7,
+		"TEMPLATE_DOTS":         8,
+		"TEMPLATE_CORNELL":      9,
+		"TEMPLATE_MUSIC":        10,
+		"TEMPLATE_TODO":         11,
+		"TEMPLATE_ISO_DOTS":     12,
 	}
 )
 
@@ -1724,7 +1757,10 @@ type PageSet struct {
 	PdfPage uint32 `protobuf:"varint,7,opt,name=pdf_page,json=pdfPage,proto3" json:"pdf_page,omitempty"`
 	// Which PDF of the note that page comes from: 0 is source.pdf, n is
 	// source-(n+1).pdf. Absent in older logs, which read as the first.
-	PdfSource     uint32 `protobuf:"varint,8,opt,name=pdf_source,json=pdfSource,proto3" json:"pdf_source,omitempty"`
+	PdfSource uint32 `protobuf:"varint,8,opt,name=pdf_source,json=pdfSource,proto3" json:"pdf_source,omitempty"`
+	// The colour of the paper, as opaque ARGB. Zero, and so absent in older logs,
+	// is the default: white, or the dark page when the app is in dark mode.
+	Color         uint32 `protobuf:"varint,9,opt,name=color,proto3" json:"color,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1811,6 +1847,13 @@ func (x *PageSet) GetPdfPage() uint32 {
 func (x *PageSet) GetPdfSource() uint32 {
 	if x != nil {
 		return x.PdfSource
+	}
+	return 0
+}
+
+func (x *PageSet) GetColor() uint32 {
+	if x != nil {
+		return x.Color
 	}
 	return 0
 }
@@ -3432,7 +3475,7 @@ const file_ink_proto_rawDesc = "" +
 	"\tcol_align\x18\r \x03(\rB\x02\x10\x01R\bcolAlign\"\x0e\n" +
 	"\fTableRemoved\"\x1e\n" +
 	"\x06ZMoved\x12\x14\n" +
-	"\x05above\x18\x01 \x01(\fR\x05above\"\xe5\x01\n" +
+	"\x05above\x18\x01 \x01(\fR\x05above\"\xfb\x01\n" +
 	"\aPageSet\x12\x14\n" +
 	"\x05width\x18\x01 \x01(\rR\x05width\x12\x16\n" +
 	"\x06height\x18\x02 \x01(\rR\x06height\x122\n" +
@@ -3442,7 +3485,8 @@ const file_ink_proto_rawDesc = "" +
 	"\x03row\x18\x06 \x01(\x11R\x03row\x12\x19\n" +
 	"\bpdf_page\x18\a \x01(\rR\apdfPage\x12\x1d\n" +
 	"\n" +
-	"pdf_source\x18\b \x01(\rR\tpdfSource\"\xa0\x03\n" +
+	"pdf_source\x18\b \x01(\rR\tpdfSource\x12\x14\n" +
+	"\x05color\x18\t \x01(\rR\x05color\"\xa0\x03\n" +
 	"\bShapeSet\x12+\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x17.styli.ink.v1.ShapeKindR\x04kind\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x11R\x01x\x12\f\n" +
@@ -3591,11 +3635,22 @@ const file_ink_proto_rawDesc = "" +
 	"\x04Tool\x12\f\n" +
 	"\bTOOL_PEN\x10\x00\x12\x14\n" +
 	"\x10TOOL_HIGHLIGHTER\x10\x01\x12\x0f\n" +
-	"\vTOOL_DOTTED\x10\x02*E\n" +
+	"\vTOOL_DOTTED\x10\x02*\xac\x02\n" +
 	"\bTemplate\x12\x12\n" +
 	"\x0eTEMPLATE_BLANK\x10\x00\x12\x12\n" +
 	"\x0eTEMPLATE_LINED\x10\x01\x12\x11\n" +
-	"\rTEMPLATE_GRID\x10\x02*,\n" +
+	"\rTEMPLATE_GRID\x10\x02\x12\x19\n" +
+	"\x15TEMPLATE_LINED_NARROW\x10\x03\x12\x17\n" +
+	"\x13TEMPLATE_LINED_WIDE\x10\x04\x12\x18\n" +
+	"\x14TEMPLATE_GRID_MEDIUM\x10\x05\x12\x17\n" +
+	"\x13TEMPLATE_GRID_LARGE\x10\x06\x12\x17\n" +
+	"\x13TEMPLATE_DOTS_SMALL\x10\a\x12\x11\n" +
+	"\rTEMPLATE_DOTS\x10\b\x12\x14\n" +
+	"\x10TEMPLATE_CORNELL\x10\t\x12\x12\n" +
+	"\x0eTEMPLATE_MUSIC\x10\n" +
+	"\x12\x11\n" +
+	"\rTEMPLATE_TODO\x10\v\x12\x15\n" +
+	"\x11TEMPLATE_ISO_DOTS\x10\f*,\n" +
 	"\tLineStyle\x12\x0e\n" +
 	"\n" +
 	"LINE_SOLID\x10\x00\x12\x0f\n" +

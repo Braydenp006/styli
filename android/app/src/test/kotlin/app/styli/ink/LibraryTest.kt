@@ -15,7 +15,7 @@ class LibraryTest {
 
     @Test fun newFileUsesTheChosenLook() {
         val f = lib.newFolder("Maths")
-        val file = lib.newFile(f, "Week 1", NewFileLook(letter = true, landscape = true, infinite = false, template = Template.TEMPLATE_GRID))
+        val file = lib.newFile(f, "Week 1", NewFileLook(paper = PageSizes.Paper.LETTER, landscape = true, infinite = false, template = Template.TEMPLATE_GRID))
         val p = file.notebook!!.current.page
         assertEquals(27940, p.width); assertEquals(21590, p.height)
         assertEquals(Template.TEMPLATE_GRID, p.template)

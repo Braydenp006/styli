@@ -177,10 +177,23 @@ message ZMoved {
   bytes above = 1;
 }
 
+// The paper behind the ink. Each value carries its own spacing, so no extra field
+// is needed. LINED is 8 mm and GRID is 5 mm, as they always were; the rest were
+// added later. A reader that does not know a value draws a blank page.
 enum Template {
   TEMPLATE_BLANK = 0;
-  TEMPLATE_LINED = 1;
-  TEMPLATE_GRID = 2;
+  TEMPLATE_LINED = 1;        // lines 8 mm apart
+  TEMPLATE_GRID = 2;         // squares 5 mm
+  TEMPLATE_LINED_NARROW = 3; // lines 6 mm apart
+  TEMPLATE_LINED_WIDE = 4;   // lines 10 mm apart
+  TEMPLATE_GRID_MEDIUM = 5;  // squares 7 mm
+  TEMPLATE_GRID_LARGE = 6;   // squares 10 mm
+  TEMPLATE_DOTS_SMALL = 7;   // dots 5 mm apart
+  TEMPLATE_DOTS = 8;         // dots 7 mm apart
+  TEMPLATE_CORNELL = 9;      // cue column, notes, summary strip
+  TEMPLATE_MUSIC = 10;       // staves of five lines
+  TEMPLATE_TODO = 11;        // lines with a check box at the left of each
+  TEMPLATE_ISO_DOTS = 12;    // dots on a triangular lattice, 7 mm
 }
 
 // The page's size and look. A page's orientation is whether width is larger
@@ -201,6 +214,9 @@ message PageSet {
   // Which PDF of the note that page comes from: 0 is source.pdf, n is
   // source-(n+1).pdf. Absent in older logs, which read as the first.
   uint32 pdf_source = 8;
+  // The colour of the paper, as opaque ARGB. Zero, and so absent in older logs,
+  // is the default: white, or the dark page when the app is in dark mode.
+  uint32 color = 9;
 }
 
 enum LineStyle {

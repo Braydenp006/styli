@@ -136,7 +136,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, onOpen: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val drag = remember { DragState() }
@@ -144,6 +144,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     @Suppress("UNUSED_EXPRESSION") ui.version
     var query by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
+    var coverFor by remember { mutableStateOf<NoteFile?>(null) } // the note whose cover menu is open
     var action by remember { mutableStateOf<Action?>(null) }
     var tab by remember { mutableIntStateOf(0) } // 0 Tabularium, 1 Nexus, 2 Itinerarium, 3 Trash, 4 Settings
     var menuOpen by remember { mutableStateOf(false) }
@@ -207,6 +208,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 DropdownMenuItem({ Text(if (file.pinned) "Unpin" else "Pin") }, { menu = false; lib.setPinned(file, !file.pinned); ui.changed() })
                 DropdownMenuItem({ Text("Rename") }, { menu = false; action = Action.RenameFile(folder, file) })
                 DropdownMenuItem({ Text("Move to folder") }, { menu = false; action = Action.MoveFile(folder, file) })
+                if (file.hasPages) DropdownMenuItem({ Text("Cover...") }, { menu = false; coverFor = file })
                 if (file.hasPages) DropdownMenuItem({ Text("Export as PDF") }, { menu = false; onExport(file) })
                 DropdownMenuItem({ Text("Delete") }, { menu = false; action = Action.DeleteFile(folder, file) })
             }
@@ -527,7 +529,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         drag.item?.let { d -> DragGhost(drag, d) }
     }
 
-    if (creating) NewFileDialog(lib, here, onDismiss = { creating = false }) { name, folder, look ->
+    coverFor?.let { f -> CoverPicker(f, covers) { coverFor = null } }
+
+    if (creating) NewFileDialog(lib, here, settings, onDismiss = { creating = false }) { name, folder, look ->
         creating = false
         ui.attempt(context, "make the note") { open(lib.newFile(folder, name, look)) }
     }
@@ -737,7 +741,7 @@ private fun DragGhost(drag: DragState, d: Dragged) {
 @Composable
 internal fun Cover(file: NoteFile, modifier: Modifier) {
     val sty = LocalSty.current
-    val p = file.notebook?.pages?.first()?.page
+    val p = Covers.shown(file)?.page
     val context = LocalContext.current
     val version = Covers.version(file)
     val density = LocalDensity.current
@@ -756,7 +760,7 @@ internal fun Cover(file: NoteFile, modifier: Modifier) {
             val h = minOf(size.height, size.width / aspect)
             val w = h * aspect
             val x0 = (size.width - w) / 2; val y0 = (size.height - h) / 2
-            drawRect(Color.White, Offset(x0, y0), androidx.compose.ui.geometry.Size(w, h))
+            drawRect(if (p != null && p.color != 0) Color(p.color) else Color.White, Offset(x0, y0), androidx.compose.ui.geometry.Size(w, h))
             drawRect(sty.border, Offset(x0, y0), androidx.compose.ui.geometry.Size(w, h), style = Stroke(1f))
             val pic = picture?.pick(w.roundToInt())
             if (pic != null) {
@@ -771,8 +775,9 @@ internal fun Cover(file: NoteFile, modifier: Modifier) {
                     var y = y0 + step * 2; var i = 0
                     while (y < y0 + h - step) { drawLine(Color(0xFFB8B8B8), Offset(x0 + step, y), Offset(x0 + w - step * (if (i % 3 == 2) 4 else 1), y), 3f); y += step; i++ }
                 }
-                p.template == Template.TEMPLATE_LINED -> { var y = y0 + step * 2; while (y < y0 + h) { drawLine(ruling, Offset(x0, y), Offset(x0 + w, y)); y += step } }
-                p.template == Template.TEMPLATE_GRID -> {
+                p.template == Template.TEMPLATE_BLANK -> {}
+                p.template in listOf(Template.TEMPLATE_LINED, Template.TEMPLATE_LINED_NARROW, Template.TEMPLATE_LINED_WIDE) -> { var y = y0 + step * 2; while (y < y0 + h) { drawLine(ruling, Offset(x0, y), Offset(x0 + w, y)); y += step } }
+                else -> { // every other style looks like a grid at this size
                     var y = y0 + step; while (y < y0 + h) { drawLine(ruling, Offset(x0, y), Offset(x0 + w, y)); y += step }
                     var x = x0 + step; while (x < x0 + w) { drawLine(ruling, Offset(x, y0), Offset(x, y0 + h)); x += step }
                 }
@@ -829,15 +834,14 @@ private fun ViewOptionsDialog(ui: LibUi, onDone: () -> Unit) {
     )
 }
 
-private fun templateName(t: Template) = when (t) { Template.TEMPLATE_LINED -> "Lined"; Template.TEMPLATE_GRID -> "Grid"; else -> "Blank" }
 
 /** A new ink file: name, folder, and the first page's starting look (each page can change it later). */
 @Composable
-private fun NewFileDialog(lib: Library, start: Folder, onDismiss: () -> Unit, onCreate: (String, Folder, NewFileLook) -> Unit) {
+private fun NewFileDialog(lib: Library, start: Folder, settings: AppSettings, onDismiss: () -> Unit, onCreate: (String, Folder, NewFileLook) -> Unit) {
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf(start) }
     var picking by remember { mutableStateOf(false) }
-    var look by remember { mutableStateOf(NewFileLook()) }
+    var look by remember { mutableStateOf(NewFileLook(PageSizes.Paper.entries[settings.newPaper], settings.newLandscape, false, Template.forNumber(settings.newTemplate) ?: Paper.NEW_NOTE, settings.newColor)) }
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("New file") },
         text = {
@@ -850,11 +854,10 @@ private fun NewFileDialog(lib: Library, start: Folder, onDismiss: () -> Unit, on
                         folderChoices(lib).forEach { (f, label) -> DropdownMenuItem({ Text(label.replace("    ", " ")) }, { folder = f; picking = false }) }
                     }
                 }
-                Chips("Paper", listOf("A4", "Letter"), if (look.letter) 1 else 0) { look = look.copy(letter = it == 1) }
+                Chips("Paper", PageSizes.Paper.entries.map { it.label }, look.paper.ordinal) { look = look.copy(paper = PageSizes.Paper.entries[it]) }
                 Chips("Orientation", listOf("Portrait", "Landscape"), if (look.landscape) 1 else 0) { look = look.copy(landscape = it == 1) }
                 Chips("Pages", listOf("Fixed", "Infinite canvas"), if (look.infinite) 1 else 0) { look = look.copy(infinite = it == 1) }
-                val templates = listOf(Template.TEMPLATE_BLANK, Template.TEMPLATE_LINED, Template.TEMPLATE_GRID)
-                Chips("Template", templates.map(::templateName), templates.indexOf(look.template)) { look = look.copy(template = templates[it]) }
+                Chips("Paper style", Paper.STYLES.map(Paper::label), Paper.STYLES.indexOf(look.template)) { look = look.copy(template = Paper.STYLES[it]) }
             }
         },
         confirmButton = { Button({ onCreate(name, folder, look) }, enabled = name.isNotBlank()) { Text("Create") } },

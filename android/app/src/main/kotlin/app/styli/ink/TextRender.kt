@@ -10,8 +10,18 @@ import android.text.TextPaint
 
 /** Draws a [TextBox] in page units. The editor ([InkCanvasView]'s `EditText`) is set up to look the same. */
 object TextRender {
-    /** On a dark page black ink is drawn white (same alpha); every other colour is drawn as stored. Nothing stored changes. */
-    fun tone(color: Int, dark: Boolean) = if (dark && color and 0xFFFFFF == 0) color or 0xFFFFFF else color
+    /**
+     * On a dark page a grey (black and white included) is drawn as its lightness opposite, so black is white and a darker grey comes out
+     * lighter than a lighter one; the alpha stays. A colour is grey when its red, green and blue are within [GREY_SPREAD] of each other.
+     * Every other colour is drawn as stored. Nothing stored changes.
+     */
+    fun tone(color: Int, dark: Boolean): Int {
+        if (!dark) return color
+        val r = color shr 16 and 0xFF; val g = color shr 8 and 0xFF; val b = color and 0xFF
+        if (maxOf(r, g, b) - minOf(r, g, b) > GREY_SPREAD) return color
+        return (color and 0xFF000000.toInt()) or ((255 - r) shl 16) or ((255 - g) shl 8) or (255 - b)
+    }
+    private const val GREY_SPREAD = 10
 
     /** A zero-alpha colour means the page's ordinary ink colour (the format's rule), black, which a [dark] page draws white. */
     fun ink(color: Int, dark: Boolean = false) = tone(if (color ushr 24 == 0) Color.BLACK else color, dark)

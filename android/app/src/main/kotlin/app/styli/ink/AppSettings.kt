@@ -32,6 +32,10 @@ class AppSettings {
     var penClick by mutableIntStateOf(PenAction.PREVIOUS.ordinal) // what a click of the pen's side button does (index into [PenAction])
     var penHold by mutableIntStateOf(PenAction.NONE.ordinal) // the tool the pen becomes while the button is held
     var rail by mutableIntStateOf(0) // where the tool rail sits: index into [RailSide]
+    var newTemplate by mutableIntStateOf(Paper.NEW_NOTE.number) // what a new note starts on (set from the page settings): paper style, size, orientation
+    var newPaper by mutableIntStateOf(PageSizes.Paper.A4.ordinal)
+    var newLandscape by mutableStateOf(false)
+    var newColor by mutableIntStateOf(0) // the paper colour of a new note; 0 is the default
     var startFit by mutableStateOf(false) // open every note at the top, fitted to the page, instead of where it was left
     var penColor by mutableIntStateOf(0xFF000000.toInt())
     var penWidth by mutableIntStateOf(40)
@@ -41,7 +45,7 @@ class AppSettings {
 
     /** The values to keep on disk (the group the screen shows is not one of them). */
     fun snapshot(): Map<String, Any?> = mapOf("pLines" to pLines, "pShapes" to pShapes, "pLevel" to pLevel, "pHold" to pHold, "solid" to solid, "gridScroll" to gridScroll, "scroll" to scroll,
-        "pens" to pens, "defPenColor" to defPenColor, "defPenWidth" to defPenWidth, "defHighlighterColor" to defHighlighterColor, "defHighlighterWidth" to defHighlighterWidth, "snapPdf" to snapToPdfText, "startFit" to startFit, "rail" to rail, "penClick" to penClick, "penHold" to penHold, "sidebarV" to 2, "inkSlots" to inkSlots.map { it.toString() }, "clipSamples" to clipSamples, "sidebar" to sidebar.toList(), "penSaved" to penSaved.map { it.toString() }, "highSaved" to highSaved.map { it.toString() },
+        "pens" to pens, "defPenColor" to defPenColor, "defPenWidth" to defPenWidth, "defHighlighterColor" to defHighlighterColor, "defHighlighterWidth" to defHighlighterWidth, "snapPdf" to snapToPdfText, "newTemplate" to newTemplate, "newPaper" to newPaper, "newLandscape" to newLandscape, "newColor" to newColor, "startFit" to startFit, "rail" to rail, "penClick" to penClick, "penHold" to penHold, "sidebarV" to 2, "inkSlots" to inkSlots.map { it.toString() }, "clipSamples" to clipSamples, "sidebar" to sidebar.toList(), "penSaved" to penSaved.map { it.toString() }, "highSaved" to highSaved.map { it.toString() },
         "penColor" to penColor, "penWidth" to penWidth, "highlighterColor" to highlighterColor, "highlighterWidth" to highlighterWidth)
 
     /** Takes back what [snapshot] made; a missing or out-of-range value keeps the default. */
@@ -58,6 +62,8 @@ class AppSettings {
         (m["penSaved"] as? List<*>)?.mapNotNull { (it as? String)?.toIntOrNull() }?.let { penSaved.clear(); penSaved.addAll(it.take(MAX_SAVED)) }
         (m["highSaved"] as? List<*>)?.mapNotNull { (it as? String)?.toIntOrNull() }?.let { highSaved.clear(); highSaved.addAll(it.take(MAX_SAVED)) }
         (m["startFit"] as? Boolean)?.let { startFit = it }
+        (m["newTemplate"] as? Long)?.toInt()?.takeIf { n -> Paper.STYLES.any { it.number == n } }?.let { newTemplate = it }
+        level("newPaper", PageSizes.Paper.entries.size)?.let { newPaper = it }; (m["newLandscape"] as? Boolean)?.let { newLandscape = it }; (m["newColor"] as? Long)?.let { newColor = it.toInt() }
         (m["snapPdf"] as? Boolean)?.let { snapToPdfText = it }
         (m["defPenColor"] as? Long)?.let { defPenColor = it.toInt() }; (m["defHighlighterColor"] as? Long)?.let { defHighlighterColor = it.toInt() }
         (m["defPenWidth"] as? Long)?.toInt()?.takeIf { it in 1..4000 }?.let { defPenWidth = it }

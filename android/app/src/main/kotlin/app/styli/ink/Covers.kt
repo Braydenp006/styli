@@ -44,7 +44,13 @@ object Covers {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** What the first page's picture is based on; it changes whenever the page does. */
-    fun version(file: NoteFile): Int = file.notebook?.pages?.first()?.let { if (it.order.isEmpty() && it.page.pdfPage == 0) 0 else it.revision + 1 } ?: 0
+    fun version(file: NoteFile): Int = file.cover?.let { c -> file.coverStamp.intValue.let { COVER_BASE + c.revision } } // the note's own cover is always drawn
+        ?: file.notebook?.pages?.first()?.let { if (it.order.isEmpty() && it.page.pdfPage == 0) 0 else it.revision + 1 } ?: 0
+
+    private const val COVER_BASE = 1_000_000 // keeps a cover's version apart from a first page's, so switching between them draws again
+
+    /** The page the Tabularium shows for [file]: its own cover, or its first page. */
+    fun shown(file: NoteFile): PageModel? = file.cover ?: file.notebook?.pages?.first()
 
     /** The stored level that covers a [px]-wide drawing: the same choice [Pyramid.pick] makes when it draws. */
     fun bucket(px: Int): Int = when {
@@ -73,7 +79,7 @@ object Covers {
         pending[key] = deferred
         scope.launch {
             try {
-                val first = nb.pages.first()
+                val first = shown(file) ?: nb.pages.first()
                 // A hairline stroke is under a pixel wide at cover size, so shrinking it in one big step breaks it
                 // into dots. Draw it large (a notebook of just this page, so the user's own place in the file is
                 // untouched), then halve it with smoothing. The pen lines are also drawn 2.5 times wider, as a

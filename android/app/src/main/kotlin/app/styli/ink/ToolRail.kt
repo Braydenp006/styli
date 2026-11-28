@@ -202,7 +202,7 @@ fun ToolRail(side: RailSide, entries: List<RailEntry>, modifier: Modifier = Modi
 
 /** The bar over the page: back to the library, the note's name, and the buttons that are planned but not built. */
 @Composable
-fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
+fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, coverActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null, modifier: Modifier = Modifier) {
     val sty = LocalSty.current
     Column(modifier.background(sty.surface)) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -211,6 +211,7 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
                 Text(title, color = sty.ink, fontFamily = DisplayFont, fontSize = 17.sp, maxLines = 1)
                 Text(subtitle, color = sty.inkMuted, fontSize = 12.sp, maxLines = 1)
             }
+            if (coverActions != null) coverActions() else {
             Text("Not synced yet", color = sty.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             IconBtn("Lock: the AI won't change this note (not built yet)", Icons24.LOCK, enabled = false, onClick = {})
             IconBtn("Add an image or a photo", Icons24.PLUS, onClick = onAdd)
@@ -220,6 +221,7 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
                 Modifier.height(40.dp).alpha(0.4f).clip(StyShapes.Md).background(sty.honey).padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Convert now", color = sty.onHoney, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+            }
             IconBtn("Page settings and more", Icons24.MENU, onClick = onMenu)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(sty.border))
@@ -301,5 +303,16 @@ fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<Highlig
                 Modifier.padding(top = 4.dp), color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium,
             )
         }
+    }
+}
+
+/** The header buttons of the cover editor: save the design, full screen, Done (the one honey button) and the page settings. */
+@Composable
+fun androidx.compose.foundation.layout.RowScope.CoverHeaderActions(onTemplate: () -> Unit, onFull: () -> Unit, onDone: () -> Unit) {
+    val sty = LocalSty.current
+    androidx.compose.material3.TextButton(onTemplate) { Text("Save as template") }
+    IconBtn("Full screen", Icons24.FULL, onClick = onFull)
+    Box(Modifier.height(40.dp).clip(StyShapes.Md).background(sty.honey).clickable(onClick = onDone).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        Text("Done", color = sty.onHoney, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }

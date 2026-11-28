@@ -32,6 +32,23 @@ object PageSizes {
     fun withOrientation(p: PageSet, landscape: Boolean): PageSet =
         if (isLandscape(p) == landscape) p else p.toBuilder().setWidth(p.height).setHeight(p.width).build()
 
+    /** The papers to choose from, short side then long side in page units. */
+    enum class Paper(val label: String, val short: Int, val long: Int) {
+        A4("A4", 21000, 29700), LETTER("Letter", 21590, 27940), LEGAL("Legal", 21590, 35560),
+        A5("A5", 14800, 21000), A3("A3", 29700, 42000), B5("B5", 17600, 25000),
+    }
+
+    fun of(paper: Paper, landscape: Boolean): Pair<Int, Int> = if (landscape) paper.long to paper.short else paper.short to paper.long
+
+    /** The paper a page is on, or null for any other size (a PDF's own, say). */
+    fun paperOf(p: PageSet): Paper? = Paper.entries.firstOrNull { it.short == minOf(p.width, p.height) && it.long == maxOf(p.width, p.height) }
+
+    /** The same page on [paper], keeping its orientation. */
+    fun withPaper(p: PageSet, paper: Paper): PageSet {
+        val (w, h) = of(paper, isLandscape(p))
+        return p.toBuilder().setWidth(w).setHeight(h).build()
+    }
+
     /** The same page on Letter or A4 paper, keeping its orientation. */
     fun withPaper(p: PageSet, letter: Boolean): PageSet {
         val (w, h) = of(letter, isLandscape(p))

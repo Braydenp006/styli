@@ -133,15 +133,19 @@ private fun Root() {
     val settings = remember(vault) { AppSettings().also { s -> vault.readSettings()?.let(s::restore) } }
     val shelf = remember(vault) { vault.loadClips() }
     var open by remember(vault) { mutableStateOf<NoteFile?>(null) }
+    var editingCover by remember(vault) { mutableStateOf<NoteFile?>(null) } // the note whose cover is being drawn
+    val covers = remember(vault) { CoverControls(vault.loadCovers(), vault) { editingCover = it } }
     // Save about a second after anything changes, and always when the app is left. While a note is open only that note is saved; the rest waits for leaving it.
     androidx.compose.runtime.LaunchedEffect(library) {
         var told = emptyList<String>()
         var lastSettings = settings.snapshot()
         var lastShelf = shelf.version
+        var lastCovers = covers.shelf.version
         while (true) {
             kotlinx.coroutines.delay(1000)
             settings.snapshot().let { if (it != lastSettings) { vault.writeSettings(it); lastSettings = it } }
             if (shelf.version != lastShelf) { vault.saveClips(shelf); lastShelf = shelf.version }
+            if (covers.shelf.version != lastCovers) { vault.saveCovers(covers.shelf); lastCovers = covers.shelf.version }
             vault.autosave(library, open)?.let { now ->
                 if (now.isNotEmpty() && now != told) android.widget.Toast.makeText(context, "Not saved: " + now.first(), android.widget.Toast.LENGTH_LONG).show()
                 told = now
@@ -150,7 +154,7 @@ private fun Root() {
     }
     var stopped by remember(vault) { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(owner, library) {
-        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); stopped = true; vault.baseline = null; Thread { vault.mark() }.apply { isDaemon = true }.start() } }
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); vault.saveCovers(covers.shelf); stopped = true; vault.baseline = null; Thread { vault.mark() }.apply { isDaemon = true }.start() } }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val ui = remember { LibUi() }
@@ -276,6 +280,7 @@ private fun Root() {
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
             ::requestExport,
             { items -> exportItems = items; pickExportDir.launch(null) },
+            covers,
         ) { wanted = it; open = it }
         else {
             androidx.activity.compose.BackHandler { open = null }
@@ -288,6 +293,11 @@ private fun Root() {
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
         }
+    }
+    // The cover editor takes over the whole screen (the page editor on the note's cover); what is drawn is saved as it goes.
+    editingCover?.let { note ->
+        androidx.activity.compose.BackHandler { editingCover = null }
+        androidx.compose.runtime.key(note) { CoverEditor(note, settings, shelf, vault, covers) { editingCover = null } }
     }
 }
 
@@ -460,7 +470,7 @@ private fun AccessScreen() {
 
 // Phase 0a prototype only: not styled with the Styli design system on purpose.
 @Composable
-private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: () -> Unit, onLibrary: () -> Unit) {
+private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: () -> Unit, cover: CoverEdit? = null, onLibrary: () -> Unit) {
     val notebook = file.notebook!!
     val pdfPages = remember(file) { file.disk?.let { PdfSources(it) } } // the PDFs behind this note's pages, opened as they are needed
     androidx.compose.runtime.DisposableEffect(pdfPages) { onDispose { pdfPages?.close() } }
@@ -468,7 +478,10 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     var canvas by remember { mutableStateOf<InkCanvasView?>(null) }
     var infinite by remember { mutableStateOf(false) }
     var template by remember { mutableStateOf(Template.TEMPLATE_LINED) }
-    var letter by remember { mutableStateOf(false) }
+    var paper by remember { mutableStateOf<PageSizes.Paper?>(PageSizes.Paper.A4) } // null: a size that is not one of the papers (a PDF page)
+    var pageSettings by remember { mutableStateOf(false) }
+    var pageColor by remember { mutableStateOf(0) } // the paper colour, opaque ARGB; 0 is the default (white, or the dark page)
+    var coverName by remember { mutableStateOf<String?>(null) } // naming a cover design to save (cover editor only)
     var landscape by remember { mutableStateOf(false) }
     var tool by remember { mutableStateOf(NoteView.tool(file.view) ?: InkCanvasView.Tool.PEN) } // the tool this note was left on
     var units by remember { mutableStateOf(RulerUnits.METRIC) }
@@ -569,13 +582,15 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         else { photoUri = uri; takePhoto.launch(uri) }
     }
 
-    fun apply() {
-        val (w, h) = PageSizes.of(letter, landscape)
-        canvas?.setPage(PageSet.newBuilder().setWidth(w).setHeight(h).setTemplate(template).setInfinite(infinite).build())
+    fun apply(all: Boolean = false) {
+        val c = canvas ?: return
+        val (w, h) = paper?.let { PageSizes.of(it, landscape) } ?: (c.page.width to c.page.height) // a page of another size keeps it
+        val ps = PageSet.newBuilder().setWidth(w).setHeight(h).setTemplate(template).setInfinite(infinite).setColor(pageColor).build()
+        if (all) c.setAllPages(ps) else c.setPage(ps)
     }
 
     Box(Modifier.fillMaxSize()) {
-        val darkPage = androidx.compose.foundation.isSystemInDarkTheme() // the page goes dark with the system (black ink is drawn white)
+        val darkPage = androidx.compose.foundation.isSystemInDarkTheme() // the page goes dark with the system (black ink is drawn white), the cover editor too; the cover in the Tabularium is drawn on the light page
         val canvasView: @Composable (Modifier) -> Unit = { mod -> AndroidView(
             modifier = mod,
             factory = { context ->
@@ -583,6 +598,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     it.pdf = pdfPages
                     it.shelf = shelf
                     it.darkPage = darkPage
+                    if (cover != null) it.allowPictures = false // a cover is one file on its own: no pictures
                     settings.applyTo(it, file)
                     it.onLatency = { text -> latency = text }
                     it.onZoom = { percent -> zoomState.intValue = percent }
@@ -593,13 +609,13 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     it.onPageChanged = {
                         // The page buttons show the page that is now current.
                         val p = it.page
-                        infinite = p.infinite; template = p.template; letter = PageSizes.isLetter(p) == true; landscape = PageSizes.isLandscape(p)
+                        infinite = p.infinite; template = p.template; paper = PageSizes.paperOf(p); pageColor = p.color; landscape = PageSizes.isLandscape(p)
                         cell = p.col to p.row
                     }
                     canvas = it
                     // Show the opened file's own first page in the page buttons (the file already has its look).
                     val p = it.page
-                    infinite = p.infinite; template = p.template; letter = PageSizes.isLetter(p) == true; landscape = PageSizes.isLandscape(p)
+                    infinite = p.infinite; template = p.template; paper = PageSizes.paperOf(p); pageColor = p.color; landscape = PageSizes.isLandscape(p)
                     cell = p.col to p.row
                 }
             },
@@ -783,18 +799,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             Item("Insert a blank page after this one") { canvas?.insertPageAfter() }
             Item("Undo page change") { canvas?.undoPage() }
             Item("Redo page change") { canvas?.redoPage() }
-            Menu("Page") { _ ->
-                Item(if (infinite) "Canvas (tap for page)" else "Page (tap for canvas)") { infinite = !infinite; apply() }
-                Item("Paper: " + template.name.removePrefix("TEMPLATE_").lowercase()) {
-                    template = when (template) {
-                        Template.TEMPLATE_BLANK -> Template.TEMPLATE_LINED
-                        Template.TEMPLATE_LINED -> Template.TEMPLATE_GRID
-                        else -> Template.TEMPLATE_BLANK
-                    }
-                    apply()
-                }
-                Item("Size: " + if (letter) "Letter" else "A4") { letter = !letter; apply() }
-                Item("Orientation: " + if (landscape) "landscape" else "portrait") { landscape = !landscape; apply() }
+            Item("Page settings...") { open = null; pageSettings = true }
+            Menu("Scrolling") { _ ->
                 Item("Scrolling: " + if (gridScroll) "grid (pull past the end to add a page)" else "seamless (no adding pages)") {
                     gridScroll = !gridScroll; canvas?.scrollMode = if (gridScroll) ScrollMode.GRID else ScrollMode.SEAMLESS
                 }
@@ -1056,7 +1062,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
         }
         Column(Modifier.fillMaxSize().background(sty.bg).statusBarsPadding().navigationBarsPadding()) {
-            if (!full) NoteHeader(file.name, latency, onLibrary, { full = true }, { open = if (open == "page") null else "page" }, { open = if (open == "add") null else "add" })
+            if (!full) NoteHeader(if (cover != null) "Cover of ${cover.note.name}" else file.name, if (cover != null) "Everything you draw is saved as you go" else latency, onLibrary, { full = true }, { open = if (open == "page") null else "page" }, { open = if (open == "add") null else "add" },
+                if (cover == null) null else ({ CoverHeaderActions({ coverName = "" }, { full = true }, onLibrary) }))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val rail: @Composable (Modifier) -> Unit = { m -> ToolRail(side, entries, m) { k, r -> btnRects[k] = r } }
                 if (full) canvasBox(Modifier.fillMaxSize())
@@ -1067,7 +1074,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     RailSide.BOTTOM -> Column(Modifier.fillMaxSize()) { canvasBox(Modifier.weight(1f).fillMaxWidth()); rail(Modifier.fillMaxWidth()) }
                 }
             }
-            if (!full) {
+            if (!full && cover == null) {
                 PageBarHost(pagesState, hereState, infinite, canvas)
                 ConvertedSheet(sheetOpen, { sheetOpen = !sheetOpen }, highlightsState.value) { canvas?.showPage(it.page) }
             }
@@ -1087,6 +1094,21 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 }
             }
         }
+        coverName?.let { n ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { coverName = null }, title = { Text("Save as a cover design") },
+                text = { androidx.compose.material3.OutlinedTextField(n, { coverName = it }, label = { Text("Name") }, singleLine = true) },
+                confirmButton = { TextButton({ cover?.controls?.shelf?.add(n, notebook.current); coverName = null }) { Text("Save") } },
+                dismissButton = { TextButton({ coverName = null }) { Text("Cancel") } },
+            )
+        }
+        if (pageSettings) PageSettingsDialog(
+            template, paper, landscape, infinite, pageColor, darkPage, cover != null, settings.penSaved,
+            onChange = { t, pp, land, inf, col, all -> template = t; paper = pp; landscape = land; infinite = inf; pageColor = col; apply(all) },
+            onUseForNew = { settings.newTemplate = template.number; settings.newPaper = (paper ?: PageSizes.Paper.A4).ordinal; settings.newLandscape = landscape; settings.newColor = pageColor },
+            onEyedropper = { pageSettings = false; canvas?.startEyedropper { c -> pageColor = c; apply(false); pageSettings = true } },
+            onDismiss = { pageSettings = false },
+        )
         // The page settings, from the hamburger button in the header.
         if (open == "page" && !full) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = null })
@@ -1097,11 +1119,13 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalClose provides { open = null }) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                        if (cover != null) Item("Page settings...") { open = null; pageSettings = true } else {
                         pageMenu()
                         Item("Export as PDF") { open = null; onExport() }
                         CycleRow("Toolbar position", RailSide.entries, RailSide.entries[settings.rail], { it.label }, { null }) { settings.rail = it.ordinal }
                         PopHeading("For testing")
                         Item("Add chart samples to this note") { canvas?.addChartSamples(); open = null }
+                        }
                     }
                 }
             }
@@ -1426,5 +1450,22 @@ private fun PopIconRow(text: String, icon: String, enabled: Boolean = true, onCl
     ) {
         Box(Modifier.alpha(if (enabled) 1f else 0.4f)) { SvgIcon(icon, sty.ink, 22.dp) }
         Text(text, color = if (enabled) sty.ink else sty.inkMuted, fontSize = 14.sp)
+    }
+}
+
+
+/** The page editor on [note]'s cover (a page of its own, 3:4), saved to the note about once a second while it changes and on the way out. */
+@Composable
+private fun CoverEditor(note: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, covers: CoverControls, onClose: () -> Unit) {
+    val page = remember(note) { note.cover ?: CoverPage.blank() }
+    val stand = remember(note) { NoteFile("Cover", FileKind.INK, Notebook(page), 0, 0) } // the editor shows a note: this one holds just the cover page
+    fun save() { try { vault.writeCover(note, page) } catch (e: Exception) { android.util.Log.e("Cover", "not saved", e) } }
+    androidx.compose.runtime.LaunchedEffect(page) {
+        var seen = page.revision
+        while (true) { kotlinx.coroutines.delay(1000); if (page.revision != seen) { seen = page.revision; save() } }
+    }
+    androidx.compose.runtime.DisposableEffect(page) { onDispose { save() } }
+    Surface(Modifier.fillMaxSize(), color = LocalSty.current.surface) {
+        InkScreen(stand, settings, shelf, vault, {}, CoverEdit(note, covers), onClose)
     }
 }
