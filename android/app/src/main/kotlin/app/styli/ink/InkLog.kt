@@ -66,6 +66,8 @@ class InkLogWriter(private val device: String, private var seq: Long = 0, privat
             is Ev.ConnectorRemoved -> b.setId(idBytes(e.id)).setConnectorRemoved(app.styli.ink.proto.ConnectorRemoved.getDefaultInstance())
             is Ev.FillSet -> b.setId(idBytes(e.fill.id)).setFillSet(fill(e.fill))
             is Ev.FillRemoved -> b.setId(idBytes(e.id)).setFillRemoved(app.styli.ink.proto.FillRemoved.getDefaultInstance())
+            is Ev.HighlightSet -> b.setId(idBytes(e.highlight.id)).setTextHighlightSet(highlight(e.highlight))
+            is Ev.HighlightRemoved -> b.setId(idBytes(e.id)).setTextHighlightRemoved(app.styli.ink.proto.TextHighlightRemoved.getDefaultInstance())
             is Ev.PictureSet -> b.setId(idBytes(e.picture.id)).setImageSet(picture(e.picture))
             is Ev.PictureRemoved -> b.setId(idBytes(e.id)).setImageRemoved(app.styli.ink.proto.ImageRemoved.getDefaultInstance())
             is Ev.ChartSet -> b.setId(idBytes(e.chart.id)).setChartSet(chart(e.chart))
@@ -107,6 +109,9 @@ class InkLogWriter(private val device: String, private var seq: Long = 0, privat
         .setLineStyle(if (c.dashed) app.styli.ink.proto.LineStyle.LINE_DASHED else app.styli.ink.proto.LineStyle.LINE_SOLID)
         .setRouteValue(c.route.ordinal).setBend(c.bend.roundToInt())
         .addAllVia(c.via.flatMap { listOf(it.first.roundToInt(), it.second.roundToInt()) }).build()
+
+    private fun highlight(h: TextHighlight) = app.styli.ink.proto.TextHighlightSet.newBuilder().setColor(h.color).setText(h.text)
+        .addAllRects(h.rects.flatMap { listOf(it.l.roundToInt(), it.t.roundToInt(), it.r.roundToInt(), it.b.roundToInt()) }).build()
 
     private fun fill(f: Fill) = app.styli.ink.proto.FillSet.newBuilder().setColor(f.color).addAllRings(f.rings.map { ring ->
         val xs = ring.map { it.first.roundToInt() }; val ys = ring.map { it.second.roundToInt() }
@@ -160,6 +165,7 @@ object InkLogReader {
         val texts = LinkedHashMap<String, TextBox>()
         val order = ArrayList<String>()
         val tables = LinkedHashMap<String, Table>(); val shapes = LinkedHashMap<String, Shape>(); val connectors = LinkedHashMap<String, Connector>()
+        val highlights = LinkedHashMap<String, TextHighlight>() // not layers: nothing to place
         val fills = LinkedHashMap<String, Fill>(); val pictures = LinkedHashMap<String, Picture>(); val charts = LinkedHashMap<String, Chart>()
         // A new object takes its place by the format's plain rules: tables and fills at the bottom, everything else on top.
         fun place(id: String, known: Boolean, bottom: Boolean) { if (!known) { if (bottom) order.add(0, id) else order.add(id) } }
@@ -220,6 +226,8 @@ object InkLogReader {
                 Event.KindCase.CONNECTOR_REMOVED -> drop(id, connectors)
                 Event.KindCase.FILL_SET -> { place(id, id in fills, bottom = true); fills[id] = fill(id, e.fillSet) }
                 Event.KindCase.FILL_REMOVED -> drop(id, fills)
+                Event.KindCase.TEXT_HIGHLIGHT_SET -> highlights[id] = TextHighlight(id, e.textHighlightSet.color, e.textHighlightSet.rectsList.chunked(4).filter { it.size == 4 }.map { HRect(it[0].toFloat(), it[1].toFloat(), it[2].toFloat(), it[3].toFloat()) }, e.textHighlightSet.text)
+                Event.KindCase.TEXT_HIGHLIGHT_REMOVED -> highlights.remove(id)
                 Event.KindCase.IMAGE_SET -> { place(id, id in pictures, false); pictures[id] = picture(id, e.imageSet) }
                 Event.KindCase.IMAGE_REMOVED -> drop(id, pictures)
                 Event.KindCase.CHART_SET -> { place(id, id in charts, false); charts[id] = chart(id, e.chartSet) }
@@ -242,7 +250,7 @@ object InkLogReader {
         }
         require(!first) { "not an ink log: it has no header" } // nothing at all, or only a damaged start
         val model = PageModel(page)
-        model.load(page, items.values.toList(), texts.values.toList(), order, tables.values.toList(), shapes.values.toList(), connectors.values.toList(), fills.values.toList(), pictures.values.toList(), charts.values.toList())
+        model.load(page, items.values.toList(), texts.values.toList(), order, tables.values.toList(), shapes.values.toList(), connectors.values.toList(), fills.values.toList(), pictures.values.toList(), charts.values.toList(), highlights.values.toList())
         return Result(model, last)
     }
 

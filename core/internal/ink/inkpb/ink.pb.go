@@ -678,6 +678,8 @@ type Event struct {
 	//	*Event_ImageRemoved
 	//	*Event_ChartSet
 	//	*Event_ChartRemoved
+	//	*Event_TextHighlightSet
+	//	*Event_TextHighlightRemoved
 	Kind          isEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -919,6 +921,24 @@ func (x *Event) GetChartRemoved() *ChartRemoved {
 	return nil
 }
 
+func (x *Event) GetTextHighlightSet() *TextHighlightSet {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_TextHighlightSet); ok {
+			return x.TextHighlightSet
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetTextHighlightRemoved() *TextHighlightRemoved {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_TextHighlightRemoved); ok {
+			return x.TextHighlightRemoved
+		}
+	}
+	return nil
+}
+
 type isEvent_Kind interface {
 	isEvent_Kind()
 }
@@ -999,6 +1019,14 @@ type Event_ChartRemoved struct {
 	ChartRemoved *ChartRemoved `protobuf:"bytes,28,opt,name=chart_removed,json=chartRemoved,proto3,oneof"`
 }
 
+type Event_TextHighlightSet struct {
+	TextHighlightSet *TextHighlightSet `protobuf:"bytes,29,opt,name=text_highlight_set,json=textHighlightSet,proto3,oneof"`
+}
+
+type Event_TextHighlightRemoved struct {
+	TextHighlightRemoved *TextHighlightRemoved `protobuf:"bytes,30,opt,name=text_highlight_removed,json=textHighlightRemoved,proto3,oneof"`
+}
+
 func (*Event_StrokeAdded) isEvent_Kind() {}
 
 func (*Event_StrokeErased) isEvent_Kind() {}
@@ -1036,6 +1064,10 @@ func (*Event_ImageRemoved) isEvent_Kind() {}
 func (*Event_ChartSet) isEvent_Kind() {}
 
 func (*Event_ChartRemoved) isEvent_Kind() {}
+
+func (*Event_TextHighlightSet) isEvent_Kind() {}
+
+func (*Event_TextHighlightRemoved) isEvent_Kind() {}
 
 type StrokeAdded struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2401,6 +2433,108 @@ func (*FillRemoved) Descriptor() ([]byte, []int) {
 	return file_ink_proto_rawDescGZIP(), []int{19}
 }
 
+// Words of a PDF page taken in with the highlighter (the page's own pdf_page and
+// pdf_source say which page of which PDF). It is drawn above the PDF and below
+// the ink, blended in (multiplied) so the words stay readable, and it is not one
+// of the layers. rects is four numbers for each line of text in turn: left, top,
+// right and bottom, in page units. text is the quoted words, for turning
+// highlights into notes. A later TextHighlightSet for the same id replaces it.
+type TextHighlightSet struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Color         uint32                 `protobuf:"varint,1,opt,name=color,proto3" json:"color,omitempty"` // 0xAARRGGBB
+	Rects         []int32                `protobuf:"zigzag32,2,rep,packed,name=rects,proto3" json:"rects,omitempty"`
+	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TextHighlightSet) Reset() {
+	*x = TextHighlightSet{}
+	mi := &file_ink_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TextHighlightSet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TextHighlightSet) ProtoMessage() {}
+
+func (x *TextHighlightSet) ProtoReflect() protoreflect.Message {
+	mi := &file_ink_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TextHighlightSet.ProtoReflect.Descriptor instead.
+func (*TextHighlightSet) Descriptor() ([]byte, []int) {
+	return file_ink_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *TextHighlightSet) GetColor() uint32 {
+	if x != nil {
+		return x.Color
+	}
+	return 0
+}
+
+func (x *TextHighlightSet) GetRects() []int32 {
+	if x != nil {
+		return x.Rects
+	}
+	return nil
+}
+
+func (x *TextHighlightSet) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type TextHighlightRemoved struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TextHighlightRemoved) Reset() {
+	*x = TextHighlightRemoved{}
+	mi := &file_ink_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TextHighlightRemoved) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TextHighlightRemoved) ProtoMessage() {}
+
+func (x *TextHighlightRemoved) ProtoReflect() protoreflect.Message {
+	mi := &file_ink_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TextHighlightRemoved.ProtoReflect.Descriptor instead.
+func (*TextHighlightRemoved) Descriptor() ([]byte, []int) {
+	return file_ink_proto_rawDescGZIP(), []int{21}
+}
+
 // A picture on the page. The whole state of it, written like a shape (the last
 // event wins). The pixels are not in the log: the picture's own file (as it
 // was picked, never changed) is an attached file of the note's group, named by
@@ -2435,7 +2569,7 @@ type ImageSet struct {
 
 func (x *ImageSet) Reset() {
 	*x = ImageSet{}
-	mi := &file_ink_proto_msgTypes[20]
+	mi := &file_ink_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2447,7 +2581,7 @@ func (x *ImageSet) String() string {
 func (*ImageSet) ProtoMessage() {}
 
 func (x *ImageSet) ProtoReflect() protoreflect.Message {
-	mi := &file_ink_proto_msgTypes[20]
+	mi := &file_ink_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2460,7 +2594,7 @@ func (x *ImageSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageSet.ProtoReflect.Descriptor instead.
 func (*ImageSet) Descriptor() ([]byte, []int) {
-	return file_ink_proto_rawDescGZIP(), []int{20}
+	return file_ink_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ImageSet) GetX() int32 {
@@ -2562,7 +2696,7 @@ type ImageRemoved struct {
 
 func (x *ImageRemoved) Reset() {
 	*x = ImageRemoved{}
-	mi := &file_ink_proto_msgTypes[21]
+	mi := &file_ink_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2574,7 +2708,7 @@ func (x *ImageRemoved) String() string {
 func (*ImageRemoved) ProtoMessage() {}
 
 func (x *ImageRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_ink_proto_msgTypes[21]
+	mi := &file_ink_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2587,7 +2721,7 @@ func (x *ImageRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageRemoved.ProtoReflect.Descriptor instead.
 func (*ImageRemoved) Descriptor() ([]byte, []int) {
-	return file_ink_proto_rawDescGZIP(), []int{21}
+	return file_ink_proto_rawDescGZIP(), []int{23}
 }
 
 // One series of a chart: a name, a colour and one value per category. Values
@@ -2620,7 +2754,7 @@ type ChartSeries struct {
 
 func (x *ChartSeries) Reset() {
 	*x = ChartSeries{}
-	mi := &file_ink_proto_msgTypes[22]
+	mi := &file_ink_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2632,7 +2766,7 @@ func (x *ChartSeries) String() string {
 func (*ChartSeries) ProtoMessage() {}
 
 func (x *ChartSeries) ProtoReflect() protoreflect.Message {
-	mi := &file_ink_proto_msgTypes[22]
+	mi := &file_ink_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2645,7 +2779,7 @@ func (x *ChartSeries) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChartSeries.ProtoReflect.Descriptor instead.
 func (*ChartSeries) Descriptor() ([]byte, []int) {
-	return file_ink_proto_rawDescGZIP(), []int{22}
+	return file_ink_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ChartSeries) GetName() string {
@@ -2812,7 +2946,7 @@ type ChartSet struct {
 
 func (x *ChartSet) Reset() {
 	*x = ChartSet{}
-	mi := &file_ink_proto_msgTypes[23]
+	mi := &file_ink_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2824,7 +2958,7 @@ func (x *ChartSet) String() string {
 func (*ChartSet) ProtoMessage() {}
 
 func (x *ChartSet) ProtoReflect() protoreflect.Message {
-	mi := &file_ink_proto_msgTypes[23]
+	mi := &file_ink_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2837,7 +2971,7 @@ func (x *ChartSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChartSet.ProtoReflect.Descriptor instead.
 func (*ChartSet) Descriptor() ([]byte, []int) {
-	return file_ink_proto_rawDescGZIP(), []int{23}
+	return file_ink_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ChartSet) GetKind() ChartKind {
@@ -3177,7 +3311,7 @@ type ChartRemoved struct {
 
 func (x *ChartRemoved) Reset() {
 	*x = ChartRemoved{}
-	mi := &file_ink_proto_msgTypes[24]
+	mi := &file_ink_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3189,7 +3323,7 @@ func (x *ChartRemoved) String() string {
 func (*ChartRemoved) ProtoMessage() {}
 
 func (x *ChartRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_ink_proto_msgTypes[24]
+	mi := &file_ink_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3202,7 +3336,7 @@ func (x *ChartRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChartRemoved.ProtoReflect.Descriptor instead.
 func (*ChartRemoved) Descriptor() ([]byte, []int) {
-	return file_ink_proto_rawDescGZIP(), []int{24}
+	return file_ink_proto_rawDescGZIP(), []int{26}
 }
 
 var File_ink_proto protoreflect.FileDescriptor
@@ -3215,7 +3349,7 @@ const file_ink_proto_rawDesc = "" +
 	"\x05event\x18\x02 \x01(\v2\x13.styli.ink.v1.EventH\x00R\x05eventB\x06\n" +
 	"\x04body\"\"\n" +
 	"\x06Header\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\rR\aversion\"\xfb\t\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\"\xa7\v\n" +
 	"\x05Event\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\fR\x02id\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x10\n" +
@@ -3241,7 +3375,9 @@ const file_ink_proto_rawDesc = "" +
 	"\timage_set\x18\x19 \x01(\v2\x16.styli.ink.v1.ImageSetH\x00R\bimageSet\x12A\n" +
 	"\rimage_removed\x18\x1a \x01(\v2\x1a.styli.ink.v1.ImageRemovedH\x00R\fimageRemoved\x125\n" +
 	"\tchart_set\x18\x1b \x01(\v2\x16.styli.ink.v1.ChartSetH\x00R\bchartSet\x12A\n" +
-	"\rchart_removed\x18\x1c \x01(\v2\x1a.styli.ink.v1.ChartRemovedH\x00R\fchartRemovedB\x06\n" +
+	"\rchart_removed\x18\x1c \x01(\v2\x1a.styli.ink.v1.ChartRemovedH\x00R\fchartRemoved\x12N\n" +
+	"\x12text_highlight_set\x18\x1d \x01(\v2\x1e.styli.ink.v1.TextHighlightSetH\x00R\x10textHighlightSet\x12Z\n" +
+	"\x16text_highlight_removed\x18\x1e \x01(\v2\".styli.ink.v1.TextHighlightRemovedH\x00R\x14textHighlightRemovedB\x06\n" +
 	"\x04kind\"\xd9\x01\n" +
 	"\vStrokeAdded\x12&\n" +
 	"\x04tool\x18\x01 \x01(\x0e2\x12.styli.ink.v1.ToolR\x04tool\x12\x14\n" +
@@ -3358,7 +3494,12 @@ const file_ink_proto_rawDesc = "" +
 	"\aFillSet\x12\x14\n" +
 	"\x05color\x18\x01 \x01(\rR\x05color\x12(\n" +
 	"\x05rings\x18\x02 \x03(\v2\x12.styli.ink.v1.RingR\x05rings\"\r\n" +
-	"\vFillRemoved\"\xae\x02\n" +
+	"\vFillRemoved\"V\n" +
+	"\x10TextHighlightSet\x12\x14\n" +
+	"\x05color\x18\x01 \x01(\rR\x05color\x12\x18\n" +
+	"\x05rects\x18\x02 \x03(\x11B\x02\x10\x01R\x05rects\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"\x16\n" +
+	"\x14TextHighlightRemoved\"\xae\x02\n" +
 	"\bImageSet\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x11R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x11R\x01y\x12\x14\n" +
@@ -3525,41 +3666,43 @@ func file_ink_proto_rawDescGZIP() []byte {
 }
 
 var file_ink_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_ink_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_ink_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_ink_proto_goTypes = []any{
-	(Tool)(0),                // 0: styli.ink.v1.Tool
-	(Template)(0),            // 1: styli.ink.v1.Template
-	(LineStyle)(0),           // 2: styli.ink.v1.LineStyle
-	(ShapeKind)(0),           // 3: styli.ink.v1.ShapeKind
-	(Arrowhead)(0),           // 4: styli.ink.v1.Arrowhead
-	(ConnectorRoute)(0),      // 5: styli.ink.v1.ConnectorRoute
-	(ChartKind)(0),           // 6: styli.ink.v1.ChartKind
-	(ChartCurve)(0),          // 7: styli.ink.v1.ChartCurve
-	(*Record)(nil),           // 8: styli.ink.v1.Record
-	(*Header)(nil),           // 9: styli.ink.v1.Header
-	(*Event)(nil),            // 10: styli.ink.v1.Event
-	(*StrokeAdded)(nil),      // 11: styli.ink.v1.StrokeAdded
-	(*StrokeErased)(nil),     // 12: styli.ink.v1.StrokeErased
-	(*Transformed)(nil),      // 13: styli.ink.v1.Transformed
-	(*TextBoxSet)(nil),       // 14: styli.ink.v1.TextBoxSet
-	(*TextBoxRemoved)(nil),   // 15: styli.ink.v1.TextBoxRemoved
-	(*TableSet)(nil),         // 16: styli.ink.v1.TableSet
-	(*TableRemoved)(nil),     // 17: styli.ink.v1.TableRemoved
-	(*ZMoved)(nil),           // 18: styli.ink.v1.ZMoved
-	(*PageSet)(nil),          // 19: styli.ink.v1.PageSet
-	(*ShapeSet)(nil),         // 20: styli.ink.v1.ShapeSet
-	(*ShapeRemoved)(nil),     // 21: styli.ink.v1.ShapeRemoved
-	(*ConnectorEnd)(nil),     // 22: styli.ink.v1.ConnectorEnd
-	(*ConnectorSet)(nil),     // 23: styli.ink.v1.ConnectorSet
-	(*ConnectorRemoved)(nil), // 24: styli.ink.v1.ConnectorRemoved
-	(*Ring)(nil),             // 25: styli.ink.v1.Ring
-	(*FillSet)(nil),          // 26: styli.ink.v1.FillSet
-	(*FillRemoved)(nil),      // 27: styli.ink.v1.FillRemoved
-	(*ImageSet)(nil),         // 28: styli.ink.v1.ImageSet
-	(*ImageRemoved)(nil),     // 29: styli.ink.v1.ImageRemoved
-	(*ChartSeries)(nil),      // 30: styli.ink.v1.ChartSeries
-	(*ChartSet)(nil),         // 31: styli.ink.v1.ChartSet
-	(*ChartRemoved)(nil),     // 32: styli.ink.v1.ChartRemoved
+	(Tool)(0),                    // 0: styli.ink.v1.Tool
+	(Template)(0),                // 1: styli.ink.v1.Template
+	(LineStyle)(0),               // 2: styli.ink.v1.LineStyle
+	(ShapeKind)(0),               // 3: styli.ink.v1.ShapeKind
+	(Arrowhead)(0),               // 4: styli.ink.v1.Arrowhead
+	(ConnectorRoute)(0),          // 5: styli.ink.v1.ConnectorRoute
+	(ChartKind)(0),               // 6: styli.ink.v1.ChartKind
+	(ChartCurve)(0),              // 7: styli.ink.v1.ChartCurve
+	(*Record)(nil),               // 8: styli.ink.v1.Record
+	(*Header)(nil),               // 9: styli.ink.v1.Header
+	(*Event)(nil),                // 10: styli.ink.v1.Event
+	(*StrokeAdded)(nil),          // 11: styli.ink.v1.StrokeAdded
+	(*StrokeErased)(nil),         // 12: styli.ink.v1.StrokeErased
+	(*Transformed)(nil),          // 13: styli.ink.v1.Transformed
+	(*TextBoxSet)(nil),           // 14: styli.ink.v1.TextBoxSet
+	(*TextBoxRemoved)(nil),       // 15: styli.ink.v1.TextBoxRemoved
+	(*TableSet)(nil),             // 16: styli.ink.v1.TableSet
+	(*TableRemoved)(nil),         // 17: styli.ink.v1.TableRemoved
+	(*ZMoved)(nil),               // 18: styli.ink.v1.ZMoved
+	(*PageSet)(nil),              // 19: styli.ink.v1.PageSet
+	(*ShapeSet)(nil),             // 20: styli.ink.v1.ShapeSet
+	(*ShapeRemoved)(nil),         // 21: styli.ink.v1.ShapeRemoved
+	(*ConnectorEnd)(nil),         // 22: styli.ink.v1.ConnectorEnd
+	(*ConnectorSet)(nil),         // 23: styli.ink.v1.ConnectorSet
+	(*ConnectorRemoved)(nil),     // 24: styli.ink.v1.ConnectorRemoved
+	(*Ring)(nil),                 // 25: styli.ink.v1.Ring
+	(*FillSet)(nil),              // 26: styli.ink.v1.FillSet
+	(*FillRemoved)(nil),          // 27: styli.ink.v1.FillRemoved
+	(*TextHighlightSet)(nil),     // 28: styli.ink.v1.TextHighlightSet
+	(*TextHighlightRemoved)(nil), // 29: styli.ink.v1.TextHighlightRemoved
+	(*ImageSet)(nil),             // 30: styli.ink.v1.ImageSet
+	(*ImageRemoved)(nil),         // 31: styli.ink.v1.ImageRemoved
+	(*ChartSeries)(nil),          // 32: styli.ink.v1.ChartSeries
+	(*ChartSet)(nil),             // 33: styli.ink.v1.ChartSet
+	(*ChartRemoved)(nil),         // 34: styli.ink.v1.ChartRemoved
 }
 var file_ink_proto_depIdxs = []int32{
 	9,  // 0: styli.ink.v1.Record.header:type_name -> styli.ink.v1.Header
@@ -3579,30 +3722,32 @@ var file_ink_proto_depIdxs = []int32{
 	24, // 14: styli.ink.v1.Event.connector_removed:type_name -> styli.ink.v1.ConnectorRemoved
 	26, // 15: styli.ink.v1.Event.fill_set:type_name -> styli.ink.v1.FillSet
 	27, // 16: styli.ink.v1.Event.fill_removed:type_name -> styli.ink.v1.FillRemoved
-	28, // 17: styli.ink.v1.Event.image_set:type_name -> styli.ink.v1.ImageSet
-	29, // 18: styli.ink.v1.Event.image_removed:type_name -> styli.ink.v1.ImageRemoved
-	31, // 19: styli.ink.v1.Event.chart_set:type_name -> styli.ink.v1.ChartSet
-	32, // 20: styli.ink.v1.Event.chart_removed:type_name -> styli.ink.v1.ChartRemoved
-	0,  // 21: styli.ink.v1.StrokeAdded.tool:type_name -> styli.ink.v1.Tool
-	1,  // 22: styli.ink.v1.PageSet.template:type_name -> styli.ink.v1.Template
-	3,  // 23: styli.ink.v1.ShapeSet.kind:type_name -> styli.ink.v1.ShapeKind
-	2,  // 24: styli.ink.v1.ShapeSet.line_style:type_name -> styli.ink.v1.LineStyle
-	22, // 25: styli.ink.v1.ConnectorSet.from:type_name -> styli.ink.v1.ConnectorEnd
-	22, // 26: styli.ink.v1.ConnectorSet.to:type_name -> styli.ink.v1.ConnectorEnd
-	4,  // 27: styli.ink.v1.ConnectorSet.from_head:type_name -> styli.ink.v1.Arrowhead
-	4,  // 28: styli.ink.v1.ConnectorSet.to_head:type_name -> styli.ink.v1.Arrowhead
-	2,  // 29: styli.ink.v1.ConnectorSet.line_style:type_name -> styli.ink.v1.LineStyle
-	5,  // 30: styli.ink.v1.ConnectorSet.route:type_name -> styli.ink.v1.ConnectorRoute
-	25, // 31: styli.ink.v1.FillSet.rings:type_name -> styli.ink.v1.Ring
-	6,  // 32: styli.ink.v1.ChartSeries.kind:type_name -> styli.ink.v1.ChartKind
-	6,  // 33: styli.ink.v1.ChartSet.kind:type_name -> styli.ink.v1.ChartKind
-	30, // 34: styli.ink.v1.ChartSet.series:type_name -> styli.ink.v1.ChartSeries
-	7,  // 35: styli.ink.v1.ChartSet.curve:type_name -> styli.ink.v1.ChartCurve
-	36, // [36:36] is the sub-list for method output_type
-	36, // [36:36] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	30, // 17: styli.ink.v1.Event.image_set:type_name -> styli.ink.v1.ImageSet
+	31, // 18: styli.ink.v1.Event.image_removed:type_name -> styli.ink.v1.ImageRemoved
+	33, // 19: styli.ink.v1.Event.chart_set:type_name -> styli.ink.v1.ChartSet
+	34, // 20: styli.ink.v1.Event.chart_removed:type_name -> styli.ink.v1.ChartRemoved
+	28, // 21: styli.ink.v1.Event.text_highlight_set:type_name -> styli.ink.v1.TextHighlightSet
+	29, // 22: styli.ink.v1.Event.text_highlight_removed:type_name -> styli.ink.v1.TextHighlightRemoved
+	0,  // 23: styli.ink.v1.StrokeAdded.tool:type_name -> styli.ink.v1.Tool
+	1,  // 24: styli.ink.v1.PageSet.template:type_name -> styli.ink.v1.Template
+	3,  // 25: styli.ink.v1.ShapeSet.kind:type_name -> styli.ink.v1.ShapeKind
+	2,  // 26: styli.ink.v1.ShapeSet.line_style:type_name -> styli.ink.v1.LineStyle
+	22, // 27: styli.ink.v1.ConnectorSet.from:type_name -> styli.ink.v1.ConnectorEnd
+	22, // 28: styli.ink.v1.ConnectorSet.to:type_name -> styli.ink.v1.ConnectorEnd
+	4,  // 29: styli.ink.v1.ConnectorSet.from_head:type_name -> styli.ink.v1.Arrowhead
+	4,  // 30: styli.ink.v1.ConnectorSet.to_head:type_name -> styli.ink.v1.Arrowhead
+	2,  // 31: styli.ink.v1.ConnectorSet.line_style:type_name -> styli.ink.v1.LineStyle
+	5,  // 32: styli.ink.v1.ConnectorSet.route:type_name -> styli.ink.v1.ConnectorRoute
+	25, // 33: styli.ink.v1.FillSet.rings:type_name -> styli.ink.v1.Ring
+	6,  // 34: styli.ink.v1.ChartSeries.kind:type_name -> styli.ink.v1.ChartKind
+	6,  // 35: styli.ink.v1.ChartSet.kind:type_name -> styli.ink.v1.ChartKind
+	32, // 36: styli.ink.v1.ChartSet.series:type_name -> styli.ink.v1.ChartSeries
+	7,  // 37: styli.ink.v1.ChartSet.curve:type_name -> styli.ink.v1.ChartCurve
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_ink_proto_init() }
@@ -3634,6 +3779,8 @@ func file_ink_proto_init() {
 		(*Event_ImageRemoved)(nil),
 		(*Event_ChartSet)(nil),
 		(*Event_ChartRemoved)(nil),
+		(*Event_TextHighlightSet)(nil),
+		(*Event_TextHighlightRemoved)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -3641,7 +3788,7 @@ func file_ink_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ink_proto_rawDesc), len(file_ink_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   25,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

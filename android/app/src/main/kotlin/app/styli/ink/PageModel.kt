@@ -76,6 +76,9 @@ sealed interface Ev {
     data class ConnectorRemoved(val id: String) : Ev
     data class FillSet(val fill: Fill) : Ev
     data class FillRemoved(val id: String) : Ev
+    /** Words of a PDF page were highlighted (or such a highlight changed): the whole new state. */
+    data class HighlightSet(val highlight: TextHighlight) : Ev
+    data class HighlightRemoved(val id: String) : Ev
     /** A picture was added or changed (moved, resized, turned, cropped): the whole new state. */
     data class PictureSet(val picture: Picture) : Ev
     data class PictureRemoved(val id: String) : Ev
@@ -129,6 +132,10 @@ class PageModel(page: PageSet = A4_LINED) {
     var charts: List<Chart> = emptyList()
         private set
 
+    /** Words of the PDF page taken in with the highlighter. Drawn above the PDF and below the ink; not one of the layers, so not in [order]. */
+    var highlights: List<TextHighlight> = emptyList()
+        private set
+
     /**
      * Every object's ID (strokes, text boxes, tables, shapes, connectors, fills), bottom layer first: the drawing
      * order. A new stroke, text box, shape or connector goes on top and a new table or fill at the bottom;
@@ -178,8 +185,9 @@ class PageModel(page: PageSet = A4_LINED) {
     fun load(
         page: PageSet, items: List<Item>, texts: List<TextBox>, order: List<String>, tables: List<Table> = emptyList(),
         shapes: List<Shape> = emptyList(), connectors: List<Connector> = emptyList(), fills: List<Fill> = emptyList(),
-        pictures: List<Picture> = emptyList(), charts: List<Chart> = emptyList(),
+        pictures: List<Picture> = emptyList(), charts: List<Chart> = emptyList(), highlights: List<TextHighlight> = emptyList(),
     ) {
+        this.highlights = highlights
         this.page = page; this.items = items; this.texts = texts; this.order = order; this.tables = tables
         this.shapes = shapes; this.connectors = connectors; this.fills = fills; this.pictures = pictures; this.charts = charts
         undoStack.clear(); redoStack.clear(); log.clear(); revision++
@@ -191,12 +199,12 @@ class PageModel(page: PageSet = A4_LINED) {
     private data class Snap(
         val items: List<Item>, val texts: List<TextBox>, val tables: List<Table>,
         val shapes: List<Shape>, val connectors: List<Connector>, val fills: List<Fill>,
-        val order: List<String>, val page: PageSet, val pictures: List<Picture>, val charts: List<Chart>,
+        val order: List<String>, val page: PageSet, val pictures: List<Picture>, val charts: List<Chart>, val highlights: List<TextHighlight>,
     )
 
     private class Step(val before: Snap, val after: Snap, val tf: Tf? = null)
 
-    private fun now() = Snap(items, texts, tables, shapes, connectors, fills, order, page, pictures, charts)
+    private fun now() = Snap(items, texts, tables, shapes, connectors, fills, order, page, pictures, charts, highlights)
 
     private val undoStack = ArrayDeque<Step>()
     private val redoStack = ArrayDeque<Step>()
@@ -387,13 +395,15 @@ class PageModel(page: PageSet = A4_LINED) {
             listOf(0f to 0f, r to 0f, -r to 0f, 0f to r, 0f to -r).any { (dx, dy) -> f.contains(x + dx, y + dy) }
         }.mapTo(HashSet()) { it.id } else emptySet()
         val gone = goneTexts + goneShapes + goneConnectors + goneTables + goneFills
-        if (!strokesChanged && gone.isEmpty()) return false
+        val goneHighlights = if (only.highlights) highlights.filter { h -> h.rects.any { x >= it.l - r && x <= it.r + r && y >= it.t - r && y <= it.b + r } }.mapTo(HashSet()) { it.id } else emptySet()
+        if (!strokesChanged && gone.isEmpty() && goneHighlights.isEmpty()) return false
 
         if (openSnap == null) openSnap = before
         if (strokesChanged) items = out
         if (goneTexts.isNotEmpty()) texts = texts.filter { it.id !in goneTexts }
         if (goneTables.isNotEmpty()) tables = tables.filter { it.id !in goneTables }
         if (goneFills.isNotEmpty()) fills = fills.filter { it.id !in goneFills }
+        if (goneHighlights.isNotEmpty()) highlights = highlights.filter { it.id !in goneHighlights }
         if (goneShapes.isNotEmpty() || goneConnectors.isNotEmpty()) {
             val kept = withEndsFreed(connectors.filter { it.id !in goneConnectors }, goneShapes) // while the shapes can still be found
             connectors = kept
@@ -489,19 +499,27 @@ class PageModel(page: PageSet = A4_LINED) {
     }
 
     /**
-     * Deletes the strokes, text boxes, tables, shapes, connectors and fills [ids] (whole). A connector left
+     * Deletes the strokes, text boxes, tables, shapes, connectors, fills and text highlights [ids] (whole). A connector left
      * attached to a deleted shape stays, its end now free where it was. One undo step.
      */
     fun delete(ids: Set<String>): Boolean {
         endErase()
-        if (items.none { it.id in ids } && texts.none { it.id in ids } && tables.none { it.id in ids } &&
+        if (items.none { it.id in ids } && texts.none { it.id in ids } && tables.none { it.id in ids } && highlights.none { it.id in ids } &&
             shapes.none { it.id in ids } && connectors.none { it.id in ids } && fills.none { it.id in ids } && pictures.none { it.id in ids } && charts.none { it.id in ids }) return false
         val kept = withEndsFreed(connectors.filter { it.id !in ids }, shapes.filter { it.id in ids }.mapTo(HashSet()) { it.id })
         commit(now().copy(
             items = items.filter { it.id !in ids }, texts = texts.filter { it.id !in ids }, tables = tables.filter { it.id !in ids },
             shapes = shapes.filter { it.id !in ids }, connectors = kept, fills = fills.filter { it.id !in ids },
-            pictures = pictures.filter { it.id !in ids }, charts = charts.filter { it.id !in ids },
+            pictures = pictures.filter { it.id !in ids }, charts = charts.filter { it.id !in ids }, highlights = highlights.filter { it.id !in ids },
         ))
+        return true
+    }
+
+    /** Gives the text highlights [ids] the colour [color], in one undo step. False if none of them changes. */
+    fun recolorHighlights(ids: Set<String>, color: Int): Boolean {
+        endErase()
+        if (highlights.none { it.id in ids && it.color != color }) return false
+        commit(now().copy(highlights = highlights.map { if (it.id in ids) it.copy(color = color) else it }))
         return true
     }
 
@@ -581,6 +599,15 @@ class PageModel(page: PageSet = A4_LINED) {
 
     fun setConnector(c: Connector) = setConnectors(listOf(c))
 
+    /** Words of the PDF page highlighted: one box for each line ([rects], page units, already merged). Null (nothing added) if there are none. One undo step. */
+    fun addHighlight(color: Int, rects: List<HRect>, text: String): TextHighlight? {
+        endErase()
+        if (rects.isEmpty()) return null
+        val h = TextHighlight(newId(), color, rects, text)
+        commit(now().copy(highlights = highlights + h))
+        return h
+    }
+
     /** A new fill of [color] in [rings] (see [Fill]); it goes at the bottom. Null (nothing added) if there are no rings. One undo step. */
     fun addFill(color: Int, rings: List<List<Pair<Float, Float>>>): Fill? {
         endErase()
@@ -606,7 +633,7 @@ class PageModel(page: PageSet = A4_LINED) {
         val after = now()
         // commit() sets the new state and writes the log from the difference, so put the old one back first.
         items = before.items; texts = before.texts; tables = before.tables
-        shapes = before.shapes; connectors = before.connectors; fills = before.fills; order = before.order; pictures = before.pictures; charts = before.charts
+        shapes = before.shapes; connectors = before.connectors; fills = before.fills; order = before.order; pictures = before.pictures; charts = before.charts; highlights = before.highlights
         commit(after)
     }
 
@@ -648,7 +675,7 @@ class PageModel(page: PageSet = A4_LINED) {
         val before = now()
         val settled = relinked(before, if (after.order === before.order) after.copy(order = settle(before.order, after)) else after)
         if (before.items === settled.items && before.texts === settled.texts && before.tables === settled.tables &&
-            before.shapes === settled.shapes && before.connectors === settled.connectors && before.fills === settled.fills && before.pictures === settled.pictures && before.charts === settled.charts && before.order === settled.order && before.page == settled.page) return
+            before.shapes === settled.shapes && before.connectors === settled.connectors && before.fills === settled.fills && before.pictures === settled.pictures && before.charts === settled.charts && before.highlights === settled.highlights && before.order === settled.order && before.page == settled.page) return
         undoStack.addLast(Step(before, settled, tf))
         redoStack.clear()
         move(before, settled, tf)
@@ -742,6 +769,10 @@ class PageModel(page: PageSet = A4_LINED) {
         val chartWas = from.charts.associateBy { it.id }
         from.charts.filter { it.id !in chartNow }.forEach { log.add(Ev.ChartRemoved(it.id)) }
         to.charts.filter { chartWas[it.id] !== it }.forEach { log.add(Ev.ChartSet(it)) }
+        val highNow = to.highlights.mapTo(HashSet()) { it.id }
+        val highWas = from.highlights.associateBy { it.id }
+        from.highlights.filter { it.id !in highNow }.forEach { log.add(Ev.HighlightRemoved(it.id)) }
+        to.highlights.filter { highWas[it.id] !== it }.forEach { log.add(Ev.HighlightSet(it)) }
         if (toPage != from.page) log.add(Ev.PageChanged(toPage))
         logLayers(from, to)
         items = to.items
@@ -752,6 +783,7 @@ class PageModel(page: PageSet = A4_LINED) {
         fills = to.fills
         pictures = to.pictures
         charts = to.charts
+        highlights = to.highlights
         page = toPage
         order = to.order
         revision++

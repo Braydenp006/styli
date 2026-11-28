@@ -105,7 +105,6 @@ class PdfPages(private val file: File) : AutoCloseable {
                     out = all?.selectedTextContents?.flatMap { it.bounds }?.map { RectF(it.left / w, it.top / h, it.right / w, it.bottom / h) }.orEmpty()
                     via = "whole-page selection"
                 }
-                android.util.Log.d("PDFTEXT", "page $page ${p.width}x${p.height}pt: ${contents.size} text parts (${contents.sumOf { it.text.length }} chars), ${out.size} boxes via $via, first ${out.firstOrNull()}") // TEMP
                 out
             }
         } catch (e: Throwable) { android.util.Log.e("Pdf", "cannot read the text of page $page", e); null }
@@ -121,7 +120,7 @@ class PdfPages(private val file: File) : AutoCloseable {
                     ?: return null
                 val parts = sel.selectedTextContents
                 val lines = parts.flatMap { it.bounds }.map { RectF(it.left / w, it.top / h, it.right / w, it.bottom / h) }
-                if (lines.isEmpty()) null else TextPick(lines, parts.joinToString(" ") { it.text }.trim()).also { android.util.Log.d("PDFTEXT", "picked ${lines.size} boxes: ${it.text.take(60)}") } // TEMP
+                if (lines.isEmpty()) null else TextPick(lines, parts.joinToString(" ") { it.text }.trim())
             }
         } catch (e: Throwable) { android.util.Log.e("Pdf", "cannot select text on page ${q.page}", e); null }
     }

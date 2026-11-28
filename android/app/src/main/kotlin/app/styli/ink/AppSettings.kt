@@ -23,6 +23,7 @@ class AppSettings {
     var defPenWidth by mutableIntStateOf(40)
     var defHighlighterColor by mutableIntStateOf(0x99FFEB3B.toInt())
     var defHighlighterWidth by mutableIntStateOf(400)
+    var snapToPdfText by mutableStateOf(true) // the highlighter takes in the words of a PDF page instead of drawing freely
     val sidebar = androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(SidebarItems.DEFAULT) } // what is on the tool rail, in order
     val penSaved = androidx.compose.runtime.mutableStateListOf<Int>() // colours kept for the pen
     val highSaved = androidx.compose.runtime.mutableStateListOf<Int>() // colours kept for the highlighter
@@ -40,7 +41,7 @@ class AppSettings {
 
     /** The values to keep on disk (the group the screen shows is not one of them). */
     fun snapshot(): Map<String, Any?> = mapOf("pLines" to pLines, "pShapes" to pShapes, "pLevel" to pLevel, "pHold" to pHold, "solid" to solid, "gridScroll" to gridScroll, "scroll" to scroll,
-        "pens" to pens, "defPenColor" to defPenColor, "defPenWidth" to defPenWidth, "defHighlighterColor" to defHighlighterColor, "defHighlighterWidth" to defHighlighterWidth, "startFit" to startFit, "rail" to rail, "penClick" to penClick, "penHold" to penHold, "sidebarV" to 2, "inkSlots" to inkSlots.map { it.toString() }, "clipSamples" to clipSamples, "sidebar" to sidebar.toList(), "penSaved" to penSaved.map { it.toString() }, "highSaved" to highSaved.map { it.toString() },
+        "pens" to pens, "defPenColor" to defPenColor, "defPenWidth" to defPenWidth, "defHighlighterColor" to defHighlighterColor, "defHighlighterWidth" to defHighlighterWidth, "snapPdf" to snapToPdfText, "startFit" to startFit, "rail" to rail, "penClick" to penClick, "penHold" to penHold, "sidebarV" to 2, "inkSlots" to inkSlots.map { it.toString() }, "clipSamples" to clipSamples, "sidebar" to sidebar.toList(), "penSaved" to penSaved.map { it.toString() }, "highSaved" to highSaved.map { it.toString() },
         "penColor" to penColor, "penWidth" to penWidth, "highlighterColor" to highlighterColor, "highlighterWidth" to highlighterWidth)
 
     /** Takes back what [snapshot] made; a missing or out-of-range value keeps the default. */
@@ -57,6 +58,7 @@ class AppSettings {
         (m["penSaved"] as? List<*>)?.mapNotNull { (it as? String)?.toIntOrNull() }?.let { penSaved.clear(); penSaved.addAll(it.take(MAX_SAVED)) }
         (m["highSaved"] as? List<*>)?.mapNotNull { (it as? String)?.toIntOrNull() }?.let { highSaved.clear(); highSaved.addAll(it.take(MAX_SAVED)) }
         (m["startFit"] as? Boolean)?.let { startFit = it }
+        (m["snapPdf"] as? Boolean)?.let { snapToPdfText = it }
         (m["defPenColor"] as? Long)?.let { defPenColor = it.toInt() }; (m["defHighlighterColor"] as? Long)?.let { defHighlighterColor = it.toInt() }
         (m["defPenWidth"] as? Long)?.toInt()?.takeIf { it in 1..4000 }?.let { defPenWidth = it }
         (m["defHighlighterWidth"] as? Long)?.toInt()?.takeIf { it in 1..4000 }?.let { defHighlighterWidth = it }
@@ -69,6 +71,7 @@ class AppSettings {
     /** Gives a new canvas these settings (it starts with its own defaults). */
     fun applyTo(c: InkCanvasView, file: NoteFile? = null) {
         c.penmanship = penmanship()
+        c.snapToText = snapToPdfText
         c.scrollMode = if (gridScroll) ScrollMode.GRID else ScrollMode.SEAMLESS
         c.scrollIntensity = GLIDE[scroll]
         c.solidOutline = solid

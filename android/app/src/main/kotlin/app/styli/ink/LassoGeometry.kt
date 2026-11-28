@@ -221,6 +221,21 @@ object LassoGeometry {
 
     private const val FILL_GRID = 20
 
+    /** The text highlights more than half inside the loop by area (all their line bars together, judged on a grid over each bar). */
+    fun selectedHighlights(highlights: List<TextHighlight>, poly: FloatArray): Set<String> {
+        if (poly.size < 6) return emptySet()
+        return highlights.filter { h ->
+            var all = 0; var inside = 0
+            for (r in h.rects) for (i in 0 until HIGHLIGHT_GRID) for (j in 0 until HIGHLIGHT_GRID / 2) {
+                all++
+                if (contains(poly, r.l + (r.r - r.l) * (i + 0.5f) / HIGHLIGHT_GRID, r.t + (r.b - r.t) * (j + 0.5f) / (HIGHLIGHT_GRID / 2))) inside++
+            }
+            all > 0 && inside * 2 > all
+        }.mapTo(HashSet()) { it.id }
+    }
+
+    private const val HIGHLIGHT_GRID = 20
+
     /** The lines (ID and the points they run through) with more than half their length inside the loop. */
     fun selectedLines(lines: List<Pair<String, List<Pair<Float, Float>>>>, poly: FloatArray): Set<String> {
         if (poly.size < 6) return emptySet()

@@ -59,6 +59,8 @@ message Event {
     ImageRemoved image_removed = 26;
     ChartSet chart_set = 27;
     ChartRemoved chart_removed = 28;
+    TextHighlightSet text_highlight_set = 29;
+    TextHighlightRemoved text_highlight_removed = 30;
   }
 }
 
@@ -320,6 +322,20 @@ message FillSet {
 }
 
 message FillRemoved {}
+
+// Words of a PDF page taken in with the highlighter (the page's own pdf_page and
+// pdf_source say which page of which PDF). It is drawn above the PDF and below
+// the ink, blended in (multiplied) so the words stay readable, and it is not one
+// of the layers. rects is four numbers for each line of text in turn: left, top,
+// right and bottom, in page units. text is the quoted words, for turning
+// highlights into notes. A later TextHighlightSet for the same id replaces it.
+message TextHighlightSet {
+  uint32 color = 1;  // 0xAARRGGBB
+  repeated sint32 rects = 2 [packed = true];
+  string text = 3;
+}
+
+message TextHighlightRemoved {}
 
 // A picture on the page. The whole state of it, written like a shape (the last
 // event wins). The pixels are not in the log: the picture's own file (as it

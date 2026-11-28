@@ -176,6 +176,10 @@ func kind(e *inkpb.Event) string {
 		return "image-removed"
 	case *inkpb.Event_PageSet:
 		return "page-set"
+	case *inkpb.Event_TextHighlightSet:
+		return "text-highlight-set"
+	case *inkpb.Event_TextHighlightRemoved:
+		return "text-highlight-removed"
 	}
 	return "unknown"
 }
@@ -214,6 +218,9 @@ func detail(e *inkpb.Event) string {
 		return fmt.Sprintf("%s -> %s heads=%s,%s line=%08x/%d/%s route=%s bend=%d via=%d", end(c.From), end(c.To), strings.ToLower(strings.TrimPrefix(c.FromHead.String(), "ARROW_")), strings.ToLower(strings.TrimPrefix(c.ToHead.String(), "ARROW_")), c.Color, c.LineWidth, strings.ToLower(strings.TrimPrefix(c.LineStyle.String(), "LINE_")), strings.ToLower(strings.TrimPrefix(c.Route.String(), "ROUTE_")), c.Bend, len(c.Via)/2)
 	case *inkpb.Event_FillSet:
 		return fmt.Sprintf("color=%08x rings=%d", k.FillSet.Color, len(k.FillSet.Rings))
+	case *inkpb.Event_TextHighlightSet:
+		h := k.TextHighlightSet
+		return fmt.Sprintf("color=%08x lines=%d rects=%v %q", h.Color, len(h.Rects)/4, h.Rects, h.Text)
 	case *inkpb.Event_ChartSet:
 		c := k.ChartSet
 		src := "none"

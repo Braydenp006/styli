@@ -326,10 +326,6 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                     }
                     drawPage(canvas)
                 }
-                if ((made > 0 || waiting) && android.os.SystemClock.uptimeMillis() - lastOverviewLog > 500) { // TEMP
-                    lastOverviewLog = android.os.SystemClock.uptimeMillis()
-                    android.util.Log.d("OVERVIEW", "made=$made waiting=$waiting shown=${pages.size} of ${notebook.pages.size} cache=${pageCache.size() / 1048576}/${pageCache.maxSize() / 1048576} MB evicted=${pageCache.evictionCount()}")
-                } // TEMP
                 if (waiting) postInvalidateOnAnimation() // some pages still wait for a fresh picture: carry on next frame
                 activate(work)
                 if (sampling) { canvas.restore(); return } // the page as it is, with none of the tools' overlays
@@ -363,7 +359,6 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         override fun sizeOf(key: PageModel, value: PageShot) = value.bmp.byteCount
     }
     private val cachePaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private var lastOverviewLog = 0L // TEMP
     /** The width of a page's small picture: smaller for a long notebook, so all of its pages fit in the cache. */
     private fun cachePx() = if (notebook.pages.size > 60) CACHE_PX_LONG else CACHE_PX
 
@@ -421,6 +416,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         // The renderer does not apply the matrix, it only uses it to judge quality: apply it here too.
         canvas.save()
         canvas.concat(toScreen)
+        for (h in model.highlights) drawTextHighlight(canvas, h.color, h.rects) // above the PDF, below the ink
         val carried = dragMap != null && drag == Drag.MOVE // a dragged selection is drawn last, over every page (see [drawCarried])
         for (id in model.order) if (!(carried && id in selection)) drawObject(canvas, id, vl, vt, vr, vb) // bottom layer first
         canvas.restore()
@@ -931,7 +927,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         dottedPaths.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.items.map { it.id } })
         placed.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.items.map { it.id } })
         layouts.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.texts.map { it.id } })
-        selection.retainAll(model.items.mapTo(HashSet<String>()) { it.id } + model.texts.map { it.id } + model.tables.map { it.id } + model.shapes.map { it.id } + model.fills.map { it.id } + model.connectors.map { it.id } + model.pictures.map { it.id } + model.charts.map { it.id })
+        selection.retainAll(model.items.mapTo(HashSet<String>()) { it.id } + model.texts.map { it.id } + model.tables.map { it.id } + model.shapes.map { it.id } + model.fills.map { it.id } + model.highlights.map { it.id } + model.connectors.map { it.id } + model.pictures.map { it.id } + model.charts.map { it.id })
         fillPaths.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.fills.map { it.id } })
         shapeLayouts.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.shapes.map { it.id } })
         cellSel = cellSel?.takeIf { (r, c) -> lineTable()?.let { r < it.rows && c < it.cols } == true }
@@ -2158,6 +2154,8 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val text: Boolean, val shape: Boolean, val connector: Boolean,
         val route: Route? = null, val fromHead: Arrowhead? = null, val toHead: Arrowhead? = null, val hasVia: Boolean = false, // set when one connector is selected alone
         val cell: Boolean = false, // a table cell is chosen (rows and columns can be deleted)
+        val highlight: Boolean = false, // text highlights are selected (their colour can be changed)
+        val onlyHighlights: Boolean = false, // and nothing else is: no clip or layers for those
     )
 
     fun selectionInfo(): SelectionInfo? {
@@ -2176,6 +2174,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             text = model.texts.any { it.id in selection }, shape = model.shapes.any { it.id in selection }, connector = model.connectors.any { it.id in selection },
             route = alone?.route, fromHead = alone?.fromHead, toHead = alone?.toHead, hasVia = alone?.via?.isNotEmpty() == true,
             cell = lineTable() != null && cellSel != null,
+            highlight = model.highlights.any { it.id in selection }, onlyHighlights = onlyHighlights(),
         )
     }
 
@@ -2265,6 +2264,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val tables = model.tables.filter { it.id in selection }.map { linePreview?.takeIf { p -> p.id == it.id } ?: it }
         val shapes = model.shapes.filter { it.id in selection }
         val fills = model.fills.filter { it.id in selection }
+        val marks = model.highlights.filter { it.id in selection }.flatMap { h -> h.rects.map { Box(it.l.toDouble(), it.t.toDouble(), it.r.toDouble(), it.b.toDouble()) } }
         val conns = model.connectors.filter { it.id in selection }
         val pics = model.pictures.filter { it.id in selection }
         val charts = model.charts.filter { it.id in selection }
@@ -2272,7 +2272,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val base = if (strokes.isEmpty() && tables.isEmpty() && fills.isEmpty() && conns.isEmpty() && angles.isNotEmpty() && angles.all { LassoGeometry.sameTurn(it, angles[0]) }) {
             LassoGeometry.orientedQuad(boxes.flatMap { it.corners(layoutOf(it).height.toFloat()) } + shapes.flatMap { it.corners() } + pics.flatMap { it.corners() } + charts.flatMap { it.corners() }, angles[0])
         } else {
-            Quad.of(LassoGeometry.bounds(strokes, boxes.map(::textRect) + shapes.map(::shapeRect) + pics.mapNotNull { boxOf(it.id) } + charts.mapNotNull { boxOf(it.id) } + fills.mapNotNull { it.box() } + conns.mapNotNull { boxOf(it.id) } + tables.map { Box(it.x.toDouble(), it.y.toDouble(), (it.x + it.width).toDouble(), (it.y + it.height).toDouble()) }) ?: return null)
+            Quad.of(LassoGeometry.bounds(strokes, boxes.map(::textRect) + shapes.map(::shapeRect) + pics.mapNotNull { boxOf(it.id) } + charts.mapNotNull { boxOf(it.id) } + fills.mapNotNull { it.box() } + (if (onlyHighlights()) marks else emptyList()) + conns.mapNotNull { boxOf(it.id) } + tables.map { Box(it.x.toDouble(), it.y.toDouble(), (it.x + it.width).toDouble(), (it.y + it.height).toDouble()) }) ?: return null)
         }
         return dragMap?.let { base.map(it) } ?: base
     }
@@ -2310,6 +2310,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         outline.close()
         canvas.drawPath(outline, dashed)
         if (drag == Drag.ROTATE && dragMap != null) return // only the turned outline while turning
+        if (onlyHighlights()) return // a highlight stays with its words: no handles to move, resize or turn it
         if (canRotate()) { // a table has no angle, so no turning while one is selected
             val (rx, ry) = q.handle(ROTATE_STEM_PX / g.scale)
             val (tx, ty) = q.topMiddle
@@ -2405,13 +2406,22 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         return linePreview?.takeIf { it.id == t.id } ?: t
     }
 
+    /** True if what the lasso holds is text highlights and nothing else. */
+    private fun onlyHighlights() = selection.isNotEmpty() && model.highlights.any { it.id in selection } && selection.all { id -> model.highlights.any { it.id == id } }
+
+    /** The colour of the selected text highlights (the first one's), or 0 if there are none. */
+    fun selectedHighlightColor(): Int = model.highlights.firstOrNull { it.id in selection }?.color ?: 0
+
+    /** Gives the selected text highlights [color] (one undo step). */
+    fun recolorSelectedHighlights(color: Int) { if (model.recolorHighlights(selection, color)) changed(true) }
+
     private fun startLasso(event: MotionEvent, i: Int) {
         val g = geometry
         val sx = event.getX(i)
         val sy = event.getY(i)
         val px = g.toPageX(sx.toDouble())
         val py = g.toPageY(sy.toDouble())
-        val box = selectionQuad()
+        val box = if (onlyHighlights()) null else selectionQuad() // a highlight stays with its words: nothing to move, resize or turn
         dragMap = null
         linePreview = null
         connPreview = null
@@ -2593,10 +2603,10 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                         val tol = (TAP_PX * 2 / geometry.scale).toFloat()
                         val table = model.tables.lastOrNull { it.nearLine(loop[0], loop[1], tol) }
                         if (table != null) selection.add(table.id)
-                        else model.order.asReversed().firstOrNull { // a tap in a shape or a fill picks it, the topmost
+                        else (model.order.asReversed().firstOrNull { // a tap in a shape or a fill picks it, the topmost
                             model.shapeOf(it)?.contains(loop[0], loop[1]) == true || model.pictureOf(it)?.contains(loop[0], loop[1]) == true || model.chartOf(it)?.contains(loop[0], loop[1]) == true || model.fillOf(it)?.contains(loop[0], loop[1]) == true ||
                                 model.connectorOf(it)?.let { c -> LassoGeometry.distToPath(loop[0], loop[1], c.path(model::shapeOf)) <= tol } == true
-                        }?.let { selection.add(it) }
+                        } ?: model.highlights.lastOrNull { h -> h.rects.any { loop[0] >= it.l && loop[0] <= it.r && loop[1] >= it.t && loop[1] <= it.b } }?.id)?.let { selection.add(it) }
                     } else if (!cancelled) {
                         selection.addAll(LassoGeometry.selected(model.items, loop.toFloatArray()))
                         selection.addAll(LassoGeometry.selectedBoxes(model.texts.map { it to layoutOf(it).height.toFloat() }, loop.toFloatArray()))
@@ -2605,6 +2615,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                         selection.addAll(LassoGeometry.selectedPictures(model.pictures, loop.toFloatArray()))
                         selection.addAll(LassoGeometry.selectedCharts(model.charts, loop.toFloatArray()))
                         selection.addAll(LassoGeometry.selectedFills(model.fills, loop.toFloatArray()))
+                        selection.addAll(LassoGeometry.selectedHighlights(model.highlights, loop.toFloatArray()))
                         selection.addAll(LassoGeometry.selectedLines(model.connectors.map { c -> c.id to c.path(model::shapeOf) }, loop.toFloatArray()))
                     }
                     Drag.LINE -> if (!cancelled) linePreview?.takeIf { it !== lineBase }?.let { model.setTable(it) }
@@ -2761,7 +2772,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private val dottedPaths = HashMap<String, Triple<Item, android.graphics.Path, FloatArray>>() // each finished one's path and its box
 
     // ---- Highlighting PDF text: with the highlighter started on a word of a PDF page, the drag takes in the words from there to here,
-    // line by line, instead of drawing a stroke. (For now it is only shown, and the words say on lifting; keeping it comes next.) ----
+    // line by line, instead of drawing a stroke, and lifting keeps it as a text highlight (see [TextHighlight]). ----
 
     /** If true, a highlighter drag that starts on a word of a PDF page selects text; if false, or off the words, it draws as usual. */
     var snapToText = true
@@ -2772,8 +2783,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private var snapFromY = 0f
     private var snapAsked = 0 // numbers each request so a late answer to an old one is ignored
     private var snapPick: PdfPages.TextPick? = null
-    private val snapPaint = Paint().apply { style = Paint.Style.FILL }
-    private val clearSnap = Runnable { snapPick = null; pageLayer.invalidate() }
+    private var snapRects: List<HRect> = emptyList() // the picked words as one bar for each line, in page units
 
     /** Starts a text drag if the pen went down on a word of a PDF page; false (nothing done) otherwise. */
     private fun beginTextSnap(event: MotionEvent, i: Int): Boolean {
@@ -2784,8 +2794,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val slop = 0.004f // a little off the word still counts
         val words = src.textBoxes(n) ?: return false // not fetched yet: this one is drawn freely, and the next will snap
         if (words.none { nx >= it.left - slop && nx <= it.right + slop && ny >= it.top - slop && ny <= it.bottom + slop }) return false
-        removeCallbacks(clearSnap)
-        textSnapping = true; snapPage = n; snapSource = src; snapFromX = nx; snapFromY = ny; snapPick = null
+        textSnapping = true; snapPage = n; snapSource = src; snapFromX = nx; snapFromY = ny; snapPick = null; snapRects = emptyList()
         askSnap(nx, ny)
         return true
     }
@@ -2793,7 +2802,14 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun askSnap(nx: Float, ny: Float) {
         val src = snapSource ?: return
         val mine = ++snapAsked
-        src.pick(snapPage, snapFromX, snapFromY, nx, ny) { pick -> if (mine == snapAsked) { snapPick = pick; pageLayer.invalidate() } }
+        src.pick(snapPage, snapFromX, snapFromY, nx, ny) { pick ->
+            if (mine == snapAsked && textSnapping) { // an answer that comes after the pen lifted must not bring the preview back
+                snapPick = pick
+                val w = geometry.pageW.toFloat(); val h = geometry.pageH.toFloat()
+                snapRects = pick?.let { TextLines.merge(it.lines.map { r -> HRect(r.left * w, r.top * h, r.right * w, r.bottom * h) }) }.orEmpty()
+                pageLayer.invalidate()
+            }
+        }
     }
 
     private fun textSnapGesture(event: MotionEvent): Boolean {
@@ -2807,27 +2823,32 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 if (event.actionMasked == MotionEvent.ACTION_POINTER_UP && event.getPointerId(event.actionIndex) != pointerId) return true
                 textSnapping = false
-                val pick = snapPick
-                if (event.actionMasked == MotionEvent.ACTION_CANCEL || pick == null) snapPick = null
-                else {
-                    android.widget.Toast.makeText(context, "“" + pick.text.take(80) + "”", android.widget.Toast.LENGTH_SHORT).show()
-                    postDelayed(clearSnap, 1500)
-                }
+                snapAsked++ // any request still on its way is now out of date
+                val pick = snapPick; val rects = snapRects
+                snapPick = null; snapRects = emptyList()
+                if (event.actionMasked != MotionEvent.ACTION_CANCEL && pick != null && model.addHighlight(highlighterColor, rects, pick.text) != null) changed(true)
                 pageLayer.invalidate()
             }
         }
         return true
     }
 
+    private val highlightPaint = Paint().apply { style = Paint.Style.FILL; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DARKEN) } // the see-through colour over the page, but dark words stay dark (a multiply blend came out far too dark on the tablet)
+
+    /** One line-box bar for each of [rects] (page units: the canvas has the page matrix) in [color]. */
+    private fun drawTextHighlight(canvas: Canvas, color: Int, rects: List<HRect>) {
+        highlightPaint.color = color
+        for (r in rects) canvas.drawRect(r.l, r.t, r.r, r.b, highlightPaint)
+    }
+
     /** The words being taken in, as the highlighter colour over each line, on the page's PDF. */
     private fun drawTextSnap(canvas: Canvas) {
-        val pick = snapPick ?: return
+        if (!textSnapping || snapRects.isEmpty()) return // only while the drag lasts: what is kept is drawn with the page
         val g = geometry
-        snapPaint.color = highlighterColor
-        for (r in pick.lines) canvas.drawRect(
-            g.toScreenX(r.left * g.pageW.toDouble()).toFloat(), g.toScreenY(r.top * g.pageH.toDouble()).toFloat(),
-            g.toScreenX(r.right * g.pageW.toDouble()).toFloat(), g.toScreenY(r.bottom * g.pageH.toDouble()).toFloat(), snapPaint,
-        )
+        canvas.save()
+        canvas.translate(g.toScreenX(0.0).toFloat(), g.toScreenY(0.0).toFloat()); canvas.scale(g.scale.toFloat(), g.scale.toFloat()) // page units
+        drawTextHighlight(canvas, highlighterColor, snapRects)
+        canvas.restore()
     }
 
     private fun dotGesture(event: MotionEvent): Boolean {

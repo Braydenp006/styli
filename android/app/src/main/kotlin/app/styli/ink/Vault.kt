@@ -569,7 +569,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
                 add(Ev.PageChanged(p.page))
                 p.items.forEach { add(Ev.Added(it)) }; p.texts.forEach { add(Ev.TextSet(it)) }; p.tables.forEach { add(Ev.TableSet(it)) }
                 p.shapes.forEach { add(Ev.ShapeSet(it)) }; p.connectors.forEach { add(Ev.ConnectorSet(it)) }; p.fills.forEach { add(Ev.FillSet(it)) }
-                p.pictures.forEach { add(Ev.PictureSet(it)) }; p.charts.forEach { add(Ev.ChartSet(it)) }
+                p.pictures.forEach { add(Ev.PictureSet(it)) }; p.charts.forEach { add(Ev.ChartSet(it)) }; p.highlights.forEach { add(Ev.HighlightSet(it)) }
                 p.order.forEachIndexed { i, id -> add(Ev.ZMoved(id, if (i == 0) null else p.order[i - 1])) }
             }
             atomicWrite(File(dir, name), w.header() + w.encode(events))

@@ -503,6 +503,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     var hlInk by remember { mutableStateOf(settings.highlighterColor) }
     var penW by remember { mutableStateOf(settings.penWidth) }
     var hlW by remember { mutableStateOf(settings.highlighterWidth) }
+    var snapText by remember { mutableStateOf(settings.snapToPdfText) }
     var selPanel by remember { mutableStateOf<String?>(null) } // which settings panel is open under the selection
     var sel by remember { mutableStateOf<InkCanvasView.SelectionInfo?>(null) } // what the lasso holds, for the bar under it
     val hereState = remember { mutableStateOf<PageModel?>(null) } // the page in the middle of the screen (read only by the page bar, so scrolling does not redo this whole screen)
@@ -908,7 +909,10 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                                         listOf(Tool.HIGHLIGHTER, Tool.LINE_HIGHLIGHTER), tool, { choose(it) },
                                         hlInk, { setInk(true, it) }, settings.highSaved, { canvas?.startEyedropper { c -> setInk(true, c) } },
                                         hlW, listOf(300, 400, 600, 1000), 1200, { hlW = it; canvas?.highlighterWidth = it },
-                                        extra = { if (tool == Tool.LINE_HIGHLIGHTER) CheckRow("Show the angle (no snapping)", angleOn) { angleOn = !angleOn; canvas?.lineAngle = angleOn } },
+                                        extra = {
+                                            if (tool == Tool.LINE_HIGHLIGHTER) CheckRow("Show the angle (no snapping)", angleOn) { angleOn = !angleOn; canvas?.lineAngle = angleOn }
+                                            if (tool == Tool.HIGHLIGHTER && PdfPages.textSupported) CheckRow("Snap to PDF text", snapText) { snapText = !snapText; settings.snapToPdfText = snapText; canvas?.snapToText = snapText }
+                                        },
                                     )
                                     "ink0", "ink1", "ink2" -> {
                                         val i = which.removePrefix("ink").toInt()
@@ -999,12 +1003,13 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                                 Modifier.pointerInput(Unit) { detectTapGestures { } }.onSizeChanged { barW = it.width }, shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
                             ) {
-                                Column {
+                                Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) { // as wide as its buttons, not the whole screen
                                     DragHandle { barDrag += it }
                                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     OptionChip("Delete", Icons24.DELETE, false) { canvas?.deleteSelection() }
-                                    OptionChip("Save clip", Icons24.CLIPBOARD, false) { canvas?.saveSelection()?.let { clips = canvas!!.shelf.clips; naming = it; nameText = it.name } }
-                                    PanelChip("layers", "Layers", Icons24.LAYERS)
+                                    if (!info.onlyHighlights) OptionChip("Save clip", Icons24.CLIPBOARD, false) { canvas?.saveSelection()?.let { clips = canvas!!.shelf.clips; naming = it; nameText = it.name } }
+                                    if (info.highlight) OptionChip("Colour", Icons24.HIGHLIGHTER, false) { picking = 10 }
+                                    if (!info.onlyHighlights) PanelChip("layers", "Layers", Icons24.LAYERS)
                                     if (info.text) PanelChip("text", "Text", Icons24.TEXT)
                                     if (info.shape) PanelChip("shape", "Shape", Icons24.SHAPE)
                                     if (info.connector) PanelChip("connector", "Connector", Icons24.CONNECTOR)
@@ -1172,7 +1177,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         }
         if (picking != 0) {
             val text = picking == 1 || picking == 3 || picking == 5 // the palette that starts with the default ink colour, not "none"
-            val palette = when (picking) { 1, 3, 5 -> TEXT_COLOURS; 2 -> HIGHLIGHTS; 8 -> TEXT_COLOURS.drop(1); 9 -> HIGHLIGHTS.drop(1); else -> FILLS }
+            val palette = when (picking) { 1, 3, 5 -> TEXT_COLOURS; 2 -> HIGHLIGHTS; 8 -> TEXT_COLOURS.drop(1); 9, 10 -> HIGHLIGHTS.drop(1); else -> FILLS }
             // Gives the colour [argb] to whatever the picker was opened for (the same for a swatch and for the eyedropper).
             fun applyColour(code: Int, argb: Int) {
                 when (code) {
@@ -1184,6 +1189,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     7 -> { bColor = argb; canvas?.bucketColor = argb }
                     8 -> { shade = -1; canvas?.penColor = argb }
                     9 -> { shade = -1; canvas?.highlighterColor = (argb and 0xFFFFFF) or 0x99000000.toInt() } // see-through, so the writing shows
+                    10 -> canvas?.recolorSelectedHighlights((argb and 0xFFFFFF) or 0x99000000.toInt()) // the words of a PDF page that were highlighted
                     else -> { tFill = argb; canvas?.setTableStyle(null, argb, null) }
                 }
             }
@@ -1191,13 +1197,13 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 onDismissRequest = { picking = 0 },
                 confirmButton = { TextButton(onClick = { picking = 0 }) { Text("Close") } },
                 dismissButton = { TextButton(onClick = { val code = picking; picking = 0; canvas?.startEyedropper { applyColour(code, it) } }) { Text("Eyedropper") } },
-                title = { Text(when (picking) { 1 -> "Text colour"; 2 -> "Highlight"; 3 -> "Table lines colour"; 5 -> "Shape outline"; 6 -> "Shape fill"; 7 -> "Fill colour"; 8 -> "Pen colour"; 9 -> "Highlighter colour"; else -> "Table fill" }) },
+                title = { Text(when (picking) { 1 -> "Text colour"; 2 -> "Highlight"; 3 -> "Table lines colour"; 5 -> "Shape outline"; 6 -> "Shape fill"; 7 -> "Fill colour"; 8 -> "Pen colour"; 9 -> "Highlighter colour"; 10 -> "Highlight colour"; else -> "Table fill" }) },
                 text = {
                     Column {
                         palette.chunked(5).forEach { row ->
                             Row(Modifier.padding(bottom = 8.dp)) {
                                 row.forEach { argb ->
-                                    val chosen = argb == when (picking) { 1 -> textColor; 2 -> textHighlight; 3 -> tColor; 5 -> sColor; 6 -> sFill; 7 -> bColor; 8 -> canvas?.penColor; 9 -> canvas?.highlighterColor; else -> tFill }
+                                    val chosen = argb == when (picking) { 1 -> textColor; 2 -> textHighlight; 3 -> tColor; 5 -> sColor; 6 -> sFill; 7 -> bColor; 8 -> canvas?.penColor; 9 -> canvas?.highlighterColor; 10 -> canvas?.selectedHighlightColor(); else -> tFill }
                                     Box(
                                         Modifier.padding(end = 8.dp).size(44.dp).clip(CircleShape)
                                             .background(if (argb ushr 24 == 0) Color.White else Color(argb))

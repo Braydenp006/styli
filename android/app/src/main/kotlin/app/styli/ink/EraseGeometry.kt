@@ -28,6 +28,7 @@ enum class EraseOnly {
     val connectors get() = this == ALL || this == CONNECTORS
     val tables get() = this == ALL || this == TABLES
     val fills get() = this == ALL || this == FILLS
+    val highlights get() = this == ALL || this == HIGHLIGHTS
 }
 
 /** The filter the screen offers: any mix of kinds. Nothing ticked, or [EraseOnly.ALL] ticked, means everything. */
@@ -38,6 +39,7 @@ val Set<EraseOnly>.shapes: Boolean get() = everything() || EraseOnly.SHAPES in t
 val Set<EraseOnly>.connectors: Boolean get() = everything() || EraseOnly.CONNECTORS in this
 val Set<EraseOnly>.tables: Boolean get() = everything() || EraseOnly.TABLES in this
 val Set<EraseOnly>.fills: Boolean get() = everything() || EraseOnly.FILLS in this
+val Set<EraseOnly>.highlights: Boolean get() = everything() || EraseOnly.HIGHLIGHTS in this // a highlight on a PDF's words counts as a highlight
 
 /** Pure maths for the eraser. A "disc" is the eraser: centre (cx, cy), radius r, in page units. */
 object EraseGeometry {
