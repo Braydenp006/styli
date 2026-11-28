@@ -1685,8 +1685,11 @@ type PageSet struct {
 	// Where the page sits in its notebook's grid: column and row, counted from
 	// the first page at (0, 0), rows downward and columns to the right. Zero, and
 	// so absent in a log written before these were added, is that first cell.
-	Col           int32 `protobuf:"zigzag32,5,opt,name=col,proto3" json:"col,omitempty"`
-	Row           int32 `protobuf:"zigzag32,6,opt,name=row,proto3" json:"row,omitempty"`
+	Col int32 `protobuf:"zigzag32,5,opt,name=col,proto3" json:"col,omitempty"`
+	Row int32 `protobuf:"zigzag32,6,opt,name=row,proto3" json:"row,omitempty"`
+	// For a page of an imported PDF: which page of the note's source.pdf is drawn
+	// behind the ink, counted from 1. Zero, and so absent in older logs, is none.
+	PdfPage       uint32 `protobuf:"varint,7,opt,name=pdf_page,json=pdfPage,proto3" json:"pdf_page,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1759,6 +1762,13 @@ func (x *PageSet) GetCol() int32 {
 func (x *PageSet) GetRow() int32 {
 	if x != nil {
 		return x.Row
+	}
+	return 0
+}
+
+func (x *PageSet) GetPdfPage() uint32 {
+	if x != nil {
+		return x.PdfPage
 	}
 	return 0
 }
@@ -3276,14 +3286,15 @@ const file_ink_proto_rawDesc = "" +
 	"\tcol_align\x18\r \x03(\rB\x02\x10\x01R\bcolAlign\"\x0e\n" +
 	"\fTableRemoved\"\x1e\n" +
 	"\x06ZMoved\x12\x14\n" +
-	"\x05above\x18\x01 \x01(\fR\x05above\"\xab\x01\n" +
+	"\x05above\x18\x01 \x01(\fR\x05above\"\xc6\x01\n" +
 	"\aPageSet\x12\x14\n" +
 	"\x05width\x18\x01 \x01(\rR\x05width\x12\x16\n" +
 	"\x06height\x18\x02 \x01(\rR\x06height\x122\n" +
 	"\btemplate\x18\x03 \x01(\x0e2\x16.styli.ink.v1.TemplateR\btemplate\x12\x1a\n" +
 	"\binfinite\x18\x04 \x01(\bR\binfinite\x12\x10\n" +
 	"\x03col\x18\x05 \x01(\x11R\x03col\x12\x10\n" +
-	"\x03row\x18\x06 \x01(\x11R\x03row\"\xa0\x03\n" +
+	"\x03row\x18\x06 \x01(\x11R\x03row\x12\x19\n" +
+	"\bpdf_page\x18\a \x01(\rR\apdfPage\"\xa0\x03\n" +
 	"\bShapeSet\x12+\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x17.styli.ink.v1.ShapeKindR\x04kind\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x11R\x01x\x12\f\n" +

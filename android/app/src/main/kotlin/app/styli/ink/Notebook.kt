@@ -74,7 +74,7 @@ class Notebook(first: PageModel = PageModel()) {
     fun addAt(p: PageModel, col: Int, row: Int, look: PageSet? = null): PageModel? {
         require(p in all) { "not a page of this notebook" }
         if (at(col, row) != null) return null
-        val b = p.page.toBuilder().setCol(col).setRow(row)
+        val b = p.page.toBuilder().setCol(col).setRow(row).setPdfPage(0) // a new page is blank, whatever page it was added beside
         if (look != null && look.width > 0 && look.height > 0) b.setWidth(look.width).setHeight(look.height)
         val page = PageModel(b.build())
         all.add(page)

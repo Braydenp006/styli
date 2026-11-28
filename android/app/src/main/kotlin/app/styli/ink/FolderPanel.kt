@@ -62,7 +62,7 @@ internal fun FolderPanel(
                     .padding(start = (depth * 20 + 40).dp, end = StySize.space2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(file.name, Modifier.weight(1f), color = sty.ink, maxLines = 1)
+                Text(file.name, Modifier.weight(1f), color = sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (file.pinned) StyIcon(Ic.PIN, sty.honey, 20.dp)
             }
             DropdownMenu(menu, { menu = false }) {
@@ -96,7 +96,7 @@ internal fun FolderPanel(
                     contentAlignment = Alignment.Center,
                 ) { if (has) StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp) }
                 FolderIcon(folder.color?.let { Color(it) } ?: sty.borderStrong, Modifier.size(width = 24.dp, height = 19.dp))
-                Text(folder.name, Modifier.padding(start = StySize.space2).weight(1f), color = if (here === folder) sty.honeyText else sty.ink, maxLines = 1, style = MaterialTheme.typography.bodyLarge)
+                Text(folder.name, Modifier.padding(start = StySize.space2).weight(1f), color = if (here === folder) sty.honeyText else sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                 if (folder.pinned) StyIcon(Ic.PIN, sty.honey, 20.dp)
             }
             DropdownMenu(menu, { menu = false }) {

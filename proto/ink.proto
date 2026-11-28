@@ -193,6 +193,9 @@ message PageSet {
   // so absent in a log written before these were added, is that first cell.
   sint32 col = 5;
   sint32 row = 6;
+  // For a page of an imported PDF: which page of the note's source.pdf is drawn
+  // behind the ink, counted from 1. Zero, and so absent in older logs, is none.
+  uint32 pdf_page = 7;
 }
 
 enum LineStyle {

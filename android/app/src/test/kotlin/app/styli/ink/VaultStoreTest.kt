@@ -141,7 +141,7 @@ class VaultStoreTest {
         l.renameFile(l.root, n, "Renamed")
         File(dir, "Renamed.ink/file.json").writeText(info) // as if the app died before writing the new name
         val back = reload().root.files.single()
-        assertEquals("N", back.name) // the old name, in the new place
+        assertEquals("Renamed", back.name) // the new name on disk wins over the stale info file (the same as a rename outside the app)
         assertEquals(1, back.notebook!!.current.items.size)
     }
 

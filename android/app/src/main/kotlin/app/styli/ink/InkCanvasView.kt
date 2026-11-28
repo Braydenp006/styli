@@ -26,6 +26,7 @@ import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
 import androidx.ink.brush.Brush
+import kotlin.math.roundToInt
 import kotlin.math.cos
 import kotlin.math.sin
 import androidx.ink.brush.StockBrushes
@@ -382,8 +383,9 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         active = p
         geometry = PageView(tmp, 0.0, 0.0, ps.width, ps.height, false)
         cheap = p.items.size > CHEAP_STROKES
+        pdfWaiting = false
         try { drawPage(Canvas(bmp)) } finally { active = keepActive; geometry = keepGeometry; cheap = false }
-        return PageShot(bmp, p.revision).also { pageCache.put(p, it) }
+        return PageShot(bmp, if (pdfWaiting) -1 else p.revision).also { pageCache.put(p, it) } // -1: out of date at once, so it is made again when the PDF page arrives
     }
 
     /** Draws the active page: its sheet, template, strokes and text boxes, clipped to the sheet. */
@@ -396,6 +398,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 g.toScreenX(g.pageW.toDouble()).toFloat(), g.toScreenY(g.pageH.toDouble()).toFloat(),
             )
             canvas.drawRect(sheet, sheetFill)
+            drawPdf(canvas, sheet)
             canvas.drawRect(sheet, sheetEdge)
             canvas.clipRect(sheet)
         }
@@ -693,6 +696,21 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     private val sheetFill = Paint().apply { color = Color.WHITE }
 
+    /** The PDF behind the pages of a PDF note (set by the screen that shows it); never changed by anything drawn on it. */
+    var pdf: PdfPages? = null
+        set(v) { field = v; v?.onReady = { pageLayer.invalidate() }; pageLayer.invalidate() }
+    private var pdfWaiting = false // set while a picture of a PDF page is still being made, so a small picture of the page is not kept as final
+
+    /** The page's PDF page, if it has one, under the ink: the best picture there is now (a rougher one until the sharp one is made). */
+    private fun drawPdf(canvas: Canvas, sheet: RectF) {
+        val n = model.page.pdfPage; val src = pdf
+        if (n == 0 || src == null) return
+        val px = sheet.width().roundToInt()
+        val bmp = if (sampling) src.now(n, minOf(px, 1024)) else src.get(n, px)
+        if (!sampling && !src.broken && !src.has(n, px)) pdfWaiting = true
+        bmp?.let { canvas.drawBitmap(it, null, sheet, cachePaint) }
+    }
+
     private fun drawTemplate(canvas: Canvas) {
         val g = geometry
         val (vl, vt, vr, vb) = g.visible()
@@ -728,7 +746,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     /** Changes the working page's size, template or fixed-or-infinite (one undo step). */
     fun setPage(page: PageSet) {
         // A page's place in the grid is not part of its size and look: keep it.
-        work.setPage(page.toBuilder().setCol(work.page.col).setRow(work.page.row).build())
+        work.setPage(page.toBuilder().setCol(work.page.col).setRow(work.page.row).setPdfPage(work.page.pdfPage).build())
         if (!page.infinite) emptyLook = page
         rebuildLayout(false)
     }

@@ -44,7 +44,7 @@ object Covers {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** What the first page's picture is based on; it changes whenever the page does. */
-    fun version(file: NoteFile): Int = file.notebook?.pages?.first()?.let { if (it.order.isEmpty()) 0 else it.revision + 1 } ?: 0
+    fun version(file: NoteFile): Int = file.notebook?.pages?.first()?.let { if (it.order.isEmpty() && it.page.pdfPage == 0) 0 else it.revision + 1 } ?: 0
 
     /** The stored level that covers a [px]-wide drawing: the same choice [Pyramid.pick] makes when it draws. */
     fun bucket(px: Int): Int = when {
@@ -78,7 +78,10 @@ object Covers {
                 // into dots. Draw it large (a notebook of just this page, so the user's own place in the file is
                 // untouched), then halve it with smoothing. The pen lines are also drawn 2.5 times wider, as a
                 // thumbnail would, so they stay solid.
-                val big = InkCanvasView(context, Notebook(first)).snapshot(SNAPSHOT_PX, THICKEN)
+                // A PDF page is drawn first on a background thread, so the snapshot below finds it ready.
+                val pdf = if (first.page.pdfPage > 0) file.pdfFile?.takeIf { it.exists() }?.let { PdfPages(it) } else null
+                withContext(Dispatchers.Default) { pdf?.now(first.page.pdfPage, 1024) }
+                val big = try { InkCanvasView(context, Notebook(first)).also { it.pdf = pdf }.snapshot(SNAPSHOT_PX, THICKEN) } finally { pdf?.close() }
                 val levels = withContext(Dispatchers.Default) {
                     val out = ArrayList<ImageBitmap>()
                     var current = big

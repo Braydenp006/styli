@@ -30,8 +30,19 @@ class NoteFile(
     var loadError: String?
         get() = failed.value
         internal set(v) { failed.value = v }
+    /** True when this note's folder is gone from the disk (found by [Vault.rescan]): it is kept here, never written, until the person puts it back or forgets it. */
+    private val gone = androidx.compose.runtime.mutableStateOf(false)
+    var missing: Boolean
+        get() = gone.value
+        internal set(v) { gone.value = v }
+    /** Counts how often [Vault.rescan] threw the pages away to read them again, so a read that began before is not handed over. */
+    internal var stamp = 0
     /** Where this file is on disk now (set and moved by [Vault]); null until it is first saved. */
     internal var disk: java.io.File? = null
+    /** For a PDF note, the PDF it was made from: kept unchanged in the note's folder, drawn behind each page's ink. */
+    val pdfFile: java.io.File? get() = if (kind == FileKind.PDF) disk?.let { java.io.File(it, "source.pdf") } else null
+    /** True if this file has ink pages to open: an ink note, or a PDF that was imported (a PDF placeholder has none). */
+    val hasPages: Boolean get() = kind == FileKind.INK || (kind == FileKind.PDF && (notebook != null || disk != null))
     /** What is kept for this note beside its pages (see [NoteView]); null if nothing yet. */
     var view: Map<String, Any?>? = null
 
@@ -159,6 +170,18 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
     fun newFile(folder: Folder, name: String, look: NewFileLook = NewFileLook()): NoteFile =
         add(folder, name, FileKind.INK, Notebook(PageModel(look.pageSet())))
 
+    /**
+     * A new PDF note in [folder]: one page for each of [sizes] (width and height in page units), each drawing its own page of the
+     * PDF behind the ink, in a column. Its folder and info file are made now; [Vault.storePdf] then puts the PDF in it.
+     */
+    fun newPdf(folder: Folder, name: String, sizes: List<Pair<Int, Int>>): NoteFile {
+        require(sizes.isNotEmpty()) { "a PDF needs at least one page" }
+        fun page(i: Int) = PageModel(PageSet.newBuilder().setWidth(sizes[i].first).setHeight(sizes[i].second).setTemplate(Template.TEMPLATE_BLANK).setRow(i).setPdfPage(i + 1).build())
+        val nb = Notebook(page(0))
+        for (i in 1 until sizes.size) nb.adopt(page(i))
+        return add(folder, name, FileKind.PDF, nb)
+    }
+
     /** A file of another kind (Markdown or PDF), for the filter and later screens. */
     fun addFile(folder: Folder, name: String, kind: FileKind): NoteFile {
         require(kind != FileKind.INK) { "use newFile for ink" }
@@ -170,6 +193,19 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
         val now = clock()
         val file = NoteFile(unique(clean(name), folder.files.map { it.name }), kind, nb, now, now)
         return change(folder) { store?.fileAt(file, folder, file.name); folder.files.add(file); file }
+    }
+
+    /** Puts a note made by [Vault] (a copy of a changed one) in [folder] under a free name; on disk first, like the rest. */
+    internal fun adopt(folder: Folder, file: NoteFile) {
+        require(contains(folder)) { "not a folder of this library" }
+        file.name = unique(file.name, folder.files.map { it.name })
+        change(folder) { store?.fileAt(file, folder, file.name); folder.files.add(file) }
+    }
+
+    /** Drops a missing note from the list; there is nothing on disk to move or delete. */
+    fun forget(folder: Folder, file: NoteFile) {
+        require(file.missing && file in folder.files) { "only a missing note can be forgotten" }
+        folder.files.remove(file)
     }
 
     fun renameFile(folder: Folder, file: NoteFile, name: String) {

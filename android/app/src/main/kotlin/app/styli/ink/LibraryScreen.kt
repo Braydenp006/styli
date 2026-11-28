@@ -136,7 +136,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onOpen: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val drag = remember { DragState() }
@@ -166,7 +166,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     androidx.compose.runtime.LaunchedEffect(creating, action) { if (!creating && action == null) focus.clearFocus() }
 
     fun open(f: NoteFile) {
-        if (f.kind != FileKind.INK) { Toast.makeText(context, "${kindLabel(f.kind)} files open here later", Toast.LENGTH_SHORT).show(); return }
+        if (!f.hasPages) { Toast.makeText(context, "${kindLabel(f.kind)} files open here later", Toast.LENGTH_SHORT).show(); return }
         lib.open(f); onOpen(f)
     }
     fun moved(d: Dragged, to: Folder) {
@@ -301,7 +301,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                         if (!ui.panelOpen) Text("/", Modifier.padding(horizontal = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.titleMedium)
                                         if (i == trail.lastIndex) {
                                             f.color?.let { Box(Modifier.padding(end = StySize.space2).size(14.dp).clip(CircleShape).background(Color(it))) }
-                                            Text(f.name, color = sty.ink, fontFamily = DisplayFont, maxLines = 1, style = MaterialTheme.typography.headlineMedium)
+                                            Text(f.name, color = sty.ink, fontFamily = DisplayFont, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium)
                                         } else Crumb(f.name, hover === f, Modifier.dropTarget(drag, f)) { ui.openFolder = f }
                                     }
                                 }
@@ -406,7 +406,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             ) { StyIcon(Ic.PLUS, sty.ink, 28.dp) }
                             DropdownMenu(plusOpen, { plusOpen = false }) {
                                 DropdownMenuItem({ Text("New folder") }, { plusOpen = false; action = Action.NewFolder(here) })
-                                DropdownMenuItem({ Text("Add a file (PDF, Markdown): later") }, { plusOpen = false }, enabled = false)
+                                DropdownMenuItem({ Text("Add a PDF") }, { plusOpen = false; onAddPdf(here) })
+                                DropdownMenuItem({ Text("Add a Markdown file: later") }, { plusOpen = false }, enabled = false)
                                 DropdownMenuItem({ Text("Import notes from other services: later") }, { plusOpen = false }, enabled = false)
                             }
                         }
@@ -632,7 +633,7 @@ private fun PinBadge() {
     }
 }
 
-private fun cardSub(file: NoteFile, now: Long) = if (file.kind == FileKind.INK) agoText(now, file.opened) else kindLabel(file.kind)
+private fun cardSub(file: NoteFile, now: Long) = if (file.hasPages) agoText(now, file.opened) else kindLabel(file.kind)
 
 /** A file as a card (cover, name, when it was opened). Also what is shown lifted while it is dragged. */
 @Composable
@@ -647,8 +648,12 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
         Box {
             Cover(file, Modifier.fillMaxWidth().height(w * 1.1f).padding(top = StySize.space2))
             if (file.pinned) Box(Modifier.align(Alignment.TopEnd).padding(StySize.space1)) { PinBadge() }
+            if (file.missing) Box(
+                Modifier.align(Alignment.Center).clip(StyShapes.Md).background(sty.surface.copy(alpha = 0.9f)).border(1.dp, sty.danger, StyShapes.Md)
+                    .padding(horizontal = StySize.space3, vertical = StySize.space1),
+            ) { Text("Missing", color = sty.danger, style = MaterialTheme.typography.titleSmall) }
         }
-        Text(file.name, Modifier.padding(top = StySize.space2), color = sty.ink, maxLines = 1, style = MaterialTheme.typography.bodyLarge)
+        Text(file.name, Modifier.padding(top = StySize.space2), color = sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         Text(sub, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
     }
     picked?.let { SelectTab(it, Modifier.align(Alignment.TopCenter)) }
@@ -670,7 +675,7 @@ private fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modi
             FolderIcon(folder.color?.let { Color(it) } ?: sty.borderStrong, Modifier.width(w * 0.73f).height(w * 0.59f))
             if (folder.pinned) Box(Modifier.align(Alignment.TopEnd)) { PinBadge() }
         }
-        Text(folder.name, Modifier.padding(top = StySize.space2), color = sty.ink, maxLines = 1, style = MaterialTheme.typography.bodyLarge)
+        Text(folder.name, Modifier.padding(top = StySize.space2), color = sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         Text(if (total == 1) "1 file" else "$total files", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
     }
     picked?.let { SelectTab(it, Modifier.align(Alignment.TopCenter)) }

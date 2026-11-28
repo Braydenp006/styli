@@ -81,7 +81,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             if (d.name.endsWith(".ink")) { loadFile(d, found, pages)?.let { f.files.add(it) }; continue }
             // Remember what the info file says, so a save after launch does not rewrite it when nothing changed.
             val m = readInfo(File(d, ".folder.json"))
-            val child = Folder((m?.get("name") as? String) ?: d.name, (m?.get("color") as? Long)?.toInt())
+            val child = Folder(nameOf(d, "", m), (m?.get("color") as? Long)?.toInt())
             child.pinned = m?.get("pinned") == true
             child.parent = f; child.disk = d
             f.folders.add(child)
@@ -94,7 +94,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         val read = if (pages) try { readPages(d) } catch (e: IOException) { found.add(e.message ?: d.name); return null } else null
         val m = readInfo(File(d, "file.json"))
         val file = NoteFile(
-            (m?.get("name") as? String) ?: d.name.removeSuffix(".ink"), FileKind.INK, null,
+            nameOf(d, ".ink", m), if (m?.get("kind") == "pdf") FileKind.PDF else FileKind.INK, null,
             (m?.get("created") as? Long) ?: clock(), (m?.get("opened") as? Long) ?: clock(), m?.get("pinned") == true,
         )
         file.disk = d
@@ -127,8 +127,8 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
      * Hands pages read by [readPages] from [dir] to [file] (on the UI thread). False if they no longer fit, because the
      * note moved while they were read or already has pages: read it again.
      */
-    fun attachPages(file: NoteFile, dir: File, pages: Pages): Boolean {
-        if (file.disk != dir || file.notebook != null) return false
+    fun attachPages(file: NoteFile, dir: File, pages: Pages, stamp: Int = file.stamp): Boolean {
+        if (file.disk != dir || file.notebook != null || file.stamp != stamp) return false
         // A note that was saved stays saved: its pages arriving is not a change to write.
         val clean = savedNote[file]?.let { it == noteFingerprint(file, view = true) || it == noteFingerprint(file, view = false) } == true
         val withView = savedNote[file] == noteFingerprint(file, view = true)
@@ -154,6 +154,18 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         return try { MiniJson.parse(text) } catch (_: Exception) { null }
     }
 
+    /**
+     * The name to show for the folder [dir]: what its info file says, unless the folder was renamed outside the app (its name
+     * is not the one the app would have given it, with or without a " (2)"), in which case the new name on disk wins.
+     */
+    private fun nameOf(dir: File, suffix: String, info: Map<String, Any?>?): String {
+        val onDisk = dir.name.removeSuffix(suffix)
+        val saved = info?.get("name") as? String ?: return onDisk
+        if (dir.parentFile == trashDir) return saved // trashed folders are named "<time>-<name>"
+        val want = safe(saved)
+        return if (onDisk == want || Regex(Regex.escape(want) + " \\(\\d+\\)").matches(onDisk)) saved else onDisk
+    }
+
     private fun readMeta(f: File): Map<String, Any?>? =
         try { if (f.isFile) MiniJson.parse(f.readText()) else null } catch (_: Exception) { null }
 
@@ -161,7 +173,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
 
     /** True if something has changed that is not saved yet. Cheap: it only looks at memory. */
     fun dirty(lib: Library, open: NoteFile? = null): Boolean = retryAll || lib.root.allFolders().any { f ->
-        savedFolder[f] != folderFingerprint(f) || f.files.any { savedNote[it] != noteFingerprint(it, view = it !== open) }
+        savedFolder[f] != folderFingerprint(f) || f.files.any { !it.missing && savedNote[it] != noteFingerprint(it, view = it !== open) }
     }
 
     /**
@@ -179,7 +191,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         val dirtyNotes = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<NoteFile, Boolean>())
         for (f in lib.root.allFolders()) { // a folder before the folders inside it
             if (retryAll || savedFolder[f] != folderFingerprint(f)) dirtyFolders.add(f)
-            for (n in f.files) if (retryAll || savedNote[n] != noteFingerprint(n, view = n !== open)) dirtyNotes.add(n)
+            for (n in f.files) if (!n.missing && (retryAll || savedNote[n] != noteFingerprint(n, view = n !== open))) dirtyNotes.add(n)
         }
         if (dirtyFolders.isEmpty() && dirtyNotes.isEmpty()) return null
         val found = ArrayList<String>()
@@ -196,6 +208,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
 
     /** One folder's own children: each in its place, with its info file; the folders inside are synced if they changed. */
     private fun syncChildren(f: Folder, dir: File, dirtyNotes: Set<NoteFile>, done: MutableSet<NoteFile>, found: MutableList<String>) {
+        if (f !== working?.root && !dir.isDirectory) return // taken away outside the app: never made again behind the person's back (see [rescan])
         val used = HashSet<String>()
         for (c in f.folders) {
             val want = pick(dir, safe(c.name), "", c.disk, used)
@@ -203,6 +216,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             writeMeta(File(want, ".folder.json"), mapOf("name" to c.name, "color" to c.color?.toLong(), "pinned" to c.pinned))
         }
         for (file in f.files) {
+            if (file.missing) continue
             val want = pick(dir, safe(file.name), ".ink", file.disk, used)
             file.disk = place(file.disk, want) { old, new -> shiftFile(file, old, new) }
             if (file in dirtyNotes) { syncFile(file, want, found, later = true); done.add(file) }
@@ -233,6 +247,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
 
     /** One file's folder: its small info file, its pages, and no trace of having been in the trash. */
     private fun syncFile(file: NoteFile, dir: File, found: MutableList<String>, later: Boolean = false) {
+        if (file.notebook != null && file.loadError != null) return // changed outside the app while it had newer ink: left exactly as the disk has it
         if (dir.parentFile != trashDir) File(dir, "trash.json").delete() // in the trash it must stay: without it the file is not listed there
         writeMeta(File(dir, "file.json"), fileMeta(file, file.name))
         file.view?.let { writeMeta(File(dir, "view.json"), it) }
@@ -341,7 +356,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         return !d.exists() || d.delete() || (d.list()?.isNotEmpty() == true) // not empty: leave it, it holds something not ours
     }
 
-    private fun fileMeta(file: NoteFile, name: String) = mapOf("name" to name, "kind" to "ink", "created" to file.created, "opened" to file.opened, "pinned" to file.pinned)
+    private fun fileMeta(file: NoteFile, name: String) = mapOf("name" to name, "kind" to (if (file.kind == FileKind.PDF) "pdf" else "ink"), "created" to file.created, "opened" to file.opened, "pinned" to file.pinned)
 
     // ---- Changes made on the spot ----
     // Renaming, moving, making, deleting and restoring happen on disk the moment they are asked for (see [Store]); the
@@ -410,6 +425,212 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             val found = ArrayList<String>()
             if (!removeFromTrash(file, found)) throw IOException(found.firstOrNull() ?: "could not delete ${file.name}")
         }
+    }
+
+    // ---- Changes made outside the app ----
+    // Another app or a computer may change the folder while this one is in the background. On coming back, [rescan] compares
+    // the disk with the library and changes only the library in memory: it never writes, moves or deletes a file. A note
+    // whose folder is gone stays, marked missing and never written, until the person [putBack]s it or forgets it.
+
+    /** What [look] found: a signature (names, sizes, times) of every folder's info file and every note, and the ones too fresh to trust. */
+    class Seen(val sig: Map<File, String>, val fresh: Set<File>)
+
+    /** The signatures from the last [mark] (null until then, or while it is running): what the disk looked like when the app was left. */
+    @Volatile var baseline: Map<File, String>? = null
+
+    /** A file modified more recently than this (ms) may be half written, so it is left for the next scan. */
+    internal var settleMs = 2000L
+
+    /** Walks the disk and reads nothing but names and times. Safe on any thread. */
+    fun look(): Seen {
+        val sig = HashMap<File, String>(); val fresh = HashSet<File>()
+        val cutoff = System.currentTimeMillis() - settleMs
+        fun stat(f: File, into: StringBuilder, d: File) { if (f.isFile) { into.append(f.name).append(':').append(f.length()).append(':').append(f.lastModified()).append(';'); if (f.lastModified() > cutoff) fresh.add(d) } }
+        fun walk(dir: File) {
+            val kids = dir.listFiles() ?: return
+            val own = StringBuilder().also { stat(File(dir, ".folder.json"), it, dir) }
+            sig[dir] = own.toString()
+            for (d in kids) {
+                if (!d.isDirectory || d.name.startsWith(".")) continue
+                if (!d.name.endsWith(".ink")) { walk(d); continue }
+                val pages = d.listFiles { x -> x.isFile && PAGE.matches(x.name) }?.sortedBy { it.name } ?: continue
+                if (pages.isEmpty()) continue
+                val s = StringBuilder().also { stat(File(d, "file.json"), it, d) }
+                pages.forEach { stat(it, s, d) }
+                sig[d] = s.toString()
+            }
+        }
+        walk(root)
+        return Seen(sig, fresh)
+    }
+
+    /** Remembers what the disk looks like now (call on a background thread after [save], when the app is left). */
+    fun mark() { baseline = look().let { s -> s.sig.filterKeys { it !in s.fresh } } }
+
+    class Rescanned(
+        var changed: Boolean = false, var pending: Boolean = false, val reloaded: MutableList<NoteFile> = ArrayList(),
+        val conflicts: MutableList<NoteFile> = ArrayList(), // newer ink here that could not be saved as a copy: kept in memory, never written
+        val copies: MutableList<Pair<String, String>> = ArrayList(), // a note changed outside while holding newer ink: its name, and the name of the copy that kept the ink
+    )
+
+    private fun unsaved(n: NoteFile, open: NoteFile?) = savedNote[n] != noteFingerprint(n, view = n !== open)
+
+    /**
+     * Brings [lib] in line with [seen] (from [look]), on the UI thread. New folders and notes appear; a note whose files
+     * changed is read again (through the usual background reader) unless it holds ink not saved yet, in which case that ink is
+     * saved as a new note beside it ([Rescanned.copies]; if that fails it stays in memory, never written, in [Rescanned.conflicts]); a note found in a new place (same created time as a
+     * missing one) follows it; a note whose folder is gone is marked missing. Notes in the trash are not looked at.
+     */
+    fun rescan(lib: Library, seen: Seen, open: NoteFile?): Rescanned {
+        val out = Rescanned(pending = seen.fresh.isNotEmpty())
+        if (!root.isDirectory) return out // an unplugged card or a moved root: nothing to learn, and nothing is marked missing
+        flush()
+        val base = baseline
+        fun changedOnDisk(d: File) = base != null && base[d] != seen.sig[d]
+        val cleanFolders = lib.root.allFolders().filter { savedFolder[it] == folderFingerprint(it) }
+        val cleanNotes = lib.root.allFiles().map { it.second }.filter { !unsaved(it, open) }
+        val folders = HashMap<File, Folder>().apply { put(root, lib.root); lib.root.allFolders().forEach { f -> f.disk?.let { put(it, f) } } }
+        val touchedFolders = ArrayList<Folder>(); val touchedNotes = ArrayList<NoteFile>()
+
+        for (d in seen.sig.keys.filter { !it.name.endsWith(".ink") && it != root }.sortedBy { it.path.length }) {
+            val parent = folders[d.parentFile] ?: continue
+            val had = folders[d]
+            if (d in seen.fresh) continue
+            val m = readInfo(File(d, ".folder.json"))
+            if (had == null) {
+                val c = Folder(nameOf(d, "", m), (m?.get("color") as? Long)?.toInt())
+                c.pinned = m?.get("pinned") == true; c.parent = parent; c.disk = d
+                parent.folders.add(c); folders[d] = c; touchedFolders.add(parent); touchedFolders.add(c); out.changed = true
+            } else if (m != null && changedOnDisk(d)) {
+                had.name = nameOf(d, "", m); had.color = (m["color"] as? Long)?.toInt(); had.pinned = m["pinned"] == true
+                touchedFolders.add(had); touchedFolders.add(parent); out.changed = true
+            }
+        }
+
+        val known = HashMap<File, Pair<Folder, NoteFile>>()
+        for ((f, n) in lib.root.allFiles()) n.disk?.let { known[it] = f to n }
+        for ((d, fn) in known.toList()) {
+            val gone = d !in seen.sig
+            if (gone != fn.second.missing) { fn.second.missing = gone; out.changed = true }
+        }
+        fun reload(n: NoteFile) {
+            val d = n.disk!!
+            val mine = n.name
+            val dirty = n.notebook != null && unsaved(n, open) // asked before the name below changes, which changes the fingerprint
+            readInfo(File(d, "file.json"))?.let { m -> n.name = nameOf(d, ".ink", m); n.pinned = m["pinned"] == true; (m["opened"] as? Long)?.let { n.opened = it } }
+            out.changed = true; touchedNotes.add(n)
+            if (dirty) { // newer ink here and a different file there: this device's version is saved as a copy, the outside one is loaded
+                val folder = lib.root.allFiles().first { it.second === n }.first
+                val copy = saveCopy(lib, folder, n, mine)
+                if (copy == null) { // could not: keep ours in memory, write neither
+                    n.loadError = "it was changed outside the app, and this device has newer ink in it that is not saved"
+                    out.conflicts.add(n); return
+                }
+                out.copies.add(mine to copy.name); touchedNotes.add(copy); touchedFolders.add(folder)
+            }
+            n.notebook = null; n.pageNames.clear(); n.loadError = null; n.stamp++
+            savedNote[n] = noteFingerprint(n, view = n !== open)
+            out.reloaded.add(n)
+        }
+        for (d in seen.sig.keys.filter { it.name.endsWith(".ink") }.sorted()) {
+            if (d in seen.fresh) continue
+            val parent = folders[d.parentFile] ?: continue
+            val k = known[d]
+            if (k != null) { if (changedOnDisk(d)) reload(k.second); continue }
+            val m = readInfo(File(d, "file.json"))
+            val created = m?.get("created") as? Long
+            val moved = created?.let { c -> lib.root.allFiles().firstOrNull { it.second.missing && it.second.created == c } }
+            if (moved != null) { // the same note, found somewhere else
+                moved.first.files.remove(moved.second); parent.files.add(moved.second)
+                moved.second.disk = d; moved.second.missing = false; known[d] = parent to moved.second
+                touchedFolders.add(parent); touchedFolders.add(moved.first); reload(moved.second)
+            } else loadFile(d, ArrayList(), false)?.let { parent.files.add(it); known[d] = parent to it; touchedFolders.add(parent); touchedNotes.add(it); out.changed = true }
+        }
+        fun prune(f: Folder) { // a folder that is gone and holds nothing any more
+            f.folders.toList().forEach(::prune)
+            if (f.folders.removeAll { c -> c.disk != null && c.disk !in seen.sig && c.files.isEmpty() && c.folders.isEmpty() }) { touchedFolders.add(f); out.changed = true }
+        }
+        prune(lib.root)
+        // What this pass changed is not something to write: mark it saved, but only where nothing else was waiting to be saved.
+        val all = lib.root.allFolders()
+        for (f in touchedFolders.distinct()) if (f in all && (f in cleanFolders || savedFolder[f] == null)) savedFolder[f] = folderFingerprint(f)
+        for (n in touchedNotes.distinct()) if (n !in out.conflicts && (n in cleanNotes || savedNote[n] == null)) savedNote[n] = noteFingerprint(n, view = n !== open)
+        baseline = seen.sig.filterKeys { it !in seen.fresh }.let { now -> base?.let { b -> now + seen.fresh.mapNotNull { f -> b[f]?.let { f to it } } } ?: now }
+        return out
+    }
+
+    /** Writes every page of [nb] as a new log in [dir] (the whole state of each page, not just the unsaved events), pictures first. */
+    private fun writeWhole(file: NoteFile, nb: Notebook, dir: File) {
+        val w = InkLogWriter(device, seq, clock)
+        for (p in nb.pages) {
+            writePictures(nb, p, dir)
+            val name = nextPageName(dir, file); file.pageNames[p] = name
+            val events = ArrayList<Ev>().apply {
+                add(Ev.PageChanged(p.page))
+                p.items.forEach { add(Ev.Added(it)) }; p.texts.forEach { add(Ev.TextSet(it)) }; p.tables.forEach { add(Ev.TableSet(it)) }
+                p.shapes.forEach { add(Ev.ShapeSet(it)) }; p.connectors.forEach { add(Ev.ConnectorSet(it)) }; p.fills.forEach { add(Ev.FillSet(it)) }
+                p.pictures.forEach { add(Ev.PictureSet(it)) }; p.charts.forEach { add(Ev.ChartSet(it)) }
+                p.order.forEachIndexed { i, id -> add(Ev.ZMoved(id, if (i == 0) null else p.order[i - 1])) }
+            }
+            atomicWrite(File(dir, name), w.header() + w.encode(events))
+            p.log.clear(); sending.remove(p)
+        }
+        writeSeq(w.nextSeq); seq = w.nextSeq
+    }
+
+    /** Saves [n]'s pages as a new note "[name] (this device)" beside it, from memory. Null (and nothing left listed) if that fails. */
+    private fun saveCopy(lib: Library, folder: Folder, n: NoteFile, name: String): NoteFile? {
+        val nb = n.notebook ?: return null
+        val copy = NoteFile("$name (this device)", FileKind.INK, nb, clock(), n.opened)
+        copy.view = n.view
+        try { lib.adopt(folder, copy) } catch (_: IOException) { return null }
+        return try {
+            writeWhole(copy, nb, copy.disk!!)
+            copy.view?.let { writeMeta(File(copy.disk!!, "view.json"), it) }
+            savedNote[copy] = noteFingerprint(copy, view = true)
+            copy
+        } catch (_: IOException) { folder.files.remove(copy); null }
+    }
+
+    /**
+     * Writes a missing note back to disk from what is in memory (its folder too, if that is gone). Null if it worked,
+     * otherwise what went wrong. Needs the note's pages to have been read.
+     */
+    fun putBack(lib: Library, folder: Folder, file: NoteFile): String? {
+        val nb = file.notebook ?: return "its pages were not read before it went missing, so there is nothing to put back"
+        return try {
+            flush()
+            file.disk = null; file.pageNames.clear()
+            store.fileAt(file, folder, file.name) // makes the folders and writes file.json
+            val dir = file.disk!!
+            generateSequence(folder) { it.parent }.takeWhile { it !== lib.root }.forEach { f -> f.disk?.let { writeMeta(File(it, ".folder.json"), mapOf("name" to f.name, "color" to f.color?.toLong(), "pinned" to f.pinned)) } }
+            file.view?.let { writeMeta(File(dir, "view.json"), it) }
+            writeWhole(file, nb, dir)
+            file.missing = false
+            savedNote[file] = noteFingerprint(file, view = true)
+            null
+        } catch (e: IOException) { e.message ?: "could not write it" }
+    }
+
+    // ---- PDFs ----
+
+    /**
+     * Copies a PDF from [input] into [file]'s folder as `source.pdf` (the file made by [Library.newPdf]), never changing it. Call off the
+     * UI thread; the file is written whole or not at all. Throws if it cannot, and [discardNew] then takes the empty note back.
+     */
+    fun storePdf(file: NoteFile, input: java.io.InputStream) {
+        val dir = file.disk ?: throw IOException("the note has no folder yet")
+        val tmp = File(dir, ".source.pdf.tmp")
+        try {
+            FileOutputStream(tmp).use { out -> input.copyTo(out); out.fd.sync() }
+            if (!tmp.renameTo(File(dir, "source.pdf"))) throw IOException("could not write source.pdf")
+        } catch (e: IOException) { tmp.delete(); throw e }
+    }
+
+    /** Takes back a note that was just made and never got its content (see [storePdf]): only its own folder, which holds nothing of the person's. */
+    fun discardNew(lib: Library, file: NoteFile) {
+        lib.root.allFolders().firstOrNull { file in it.files }?.files?.remove(file)
+        file.disk?.takeIf { it.parentFile != trashDir }?.deleteRecursively()
     }
 
     // ---- The clip shelf ----

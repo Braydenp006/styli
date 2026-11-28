@@ -59,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.navigationBarsPadding
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.draw.clip
@@ -147,24 +148,51 @@ private fun Root() {
             }
         }
     }
+    var stopped by remember(vault) { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(owner, library) {
-        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf) } }
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); stopped = true; vault.baseline = null; Thread { vault.mark() }.apply { isDaemon = true }.start() } }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val ui = remember { LibUi() }
+    // "Add a PDF": the person picks one, and it becomes a note in the folder they were in (see importPdf).
+    var pdfFolder by remember { mutableStateOf<Folder?>(null) }
+    val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
+    val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val folder = pdfFolder
+        if (uri != null && folder != null && library.contains(folder)) pdfScope.launch { importPdf(context, vault, library, ui, folder, uri) }
+    }
+    // Coming back to the app: look at the folder again, in case another app or a computer changed it (see Vault.rescan).
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.DisposableEffect(owner, library) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stopped) scope.launch {
+                var tries = 0
+                while (true) {
+                    val seen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }
+                    val r = vault.rescan(library, seen, open)
+                    if (r.changed) ui.changed()
+                    r.copies.forEach { (was, copy) -> Toast.makeText(context, "\"$was\" was changed outside the app. Your newest ink is kept in \"$copy\".", Toast.LENGTH_LONG).show() }
+                    r.conflicts.forEach { Toast.makeText(context, "\"${it.name}\" was changed outside the app. Its newest ink is not saved, so it is left as the disk has it.", Toast.LENGTH_LONG).show() }
+                    if (!r.pending || ++tries > 3) break
+                    kotlinx.coroutines.delay(2500) // a file was being written: look again once it has settled
+                }
+            }
+        }
+        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
+    }
     // Each note's pages are read on a background thread once the library shows, most recently opened first; a note being
     // opened goes to the front. Reading makes only new objects; they are handed over here, on the UI thread.
     var wanted by remember(vault) { mutableStateOf<NoteFile?>(null) }
     androidx.compose.runtime.LaunchedEffect(library) {
-        fun waiting(f: NoteFile) = f.kind == FileKind.INK && f.notebook == null && f.loadError == null && f.disk != null
+        fun waiting(f: NoteFile) = f.hasPages && !f.missing && f.notebook == null && f.loadError == null && f.disk != null
         androidx.compose.runtime.snapshotFlow { ui.version to wanted }.conflate().collect { // a change to the library (a restore, say) may bring back a note to read
             while (true) {
                 val next = wanted?.takeIf(::waiting)
                     ?: (library.recent(Int.MAX_VALUE).map { it.second } + library.trash.map { it.file }).firstOrNull(::waiting)
                     ?: break
-                val dir = next.disk!!
+                val dir = next.disk!!; val stamp = next.stamp
                 val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vault.readPages(dir) } }
-                got.onSuccess { vault.attachPages(next, dir, it) }.onFailure { vault.pagesFailed(next, dir, it.message) } // moved meanwhile: read again
+                got.onSuccess { vault.attachPages(next, dir, it, stamp) }.onFailure { vault.pagesFailed(next, dir, it.message) } // moved meanwhile: read again
             }
         }
     }
@@ -216,16 +244,60 @@ private fun Root() {
         if (file == null) LibraryScreen(
             library, ui, settings,
             StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }),
+            { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
         ) { wanted = it; open = it }
         else {
             androidx.activity.compose.BackHandler { open = null }
             val why = file.loadError
             when {
+                file.missing -> MissingNote(file, library, vault, ui, { open = null })
                 // A new canvas view for each file, so it starts on that file's own pages.
                 file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf) { open = null } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
+        }
+    }
+}
+
+/** Makes a note from the PDF at [uri]: the pages first (a size for each), then the file copied in, off the UI thread. Anything that goes wrong leaves nothing behind. */
+private suspend fun importPdf(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, folder: Folder, uri: android.net.Uri) {
+    val io = kotlinx.coroutines.Dispatchers.IO
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val resolver = context.contentResolver
+    val name = kotlinx.coroutines.withContext(io) {
+        resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.trim()?.ifEmpty { null } ?: "PDF"
+    val sizes = kotlinx.coroutines.withContext(io) { resolver.openFileDescriptor(uri, "r")?.use { PdfPages.sizes(it) } }
+    if (sizes.isNullOrEmpty()) { say("That file could not be read as a PDF (it may be damaged or protected by a password)"); return }
+    val file = try { lib.newPdf(folder, name, sizes) } catch (e: java.io.IOException) { say("Could not add it: ${e.message}"); ui.changed(); return }
+    file.loadError = "it is still being copied" // nothing is written for it, and it cannot be opened, until the PDF is in
+    ui.changed()
+    try {
+        kotlinx.coroutines.withContext(io) { (resolver.openInputStream(uri) ?: throw java.io.IOException("could not open it")).use { vault.storePdf(file, it) } }
+    } catch (e: Exception) { vault.discardNew(lib, file); ui.changed(); say("Could not copy the PDF: ${e.message}"); return }
+    file.loadError = null
+    ui.changed()
+    say("Added \"${file.name}\" (${sizes.size} pages)")
+}
+
+/** A note whose folder was taken away outside the app: it can be written back from what the app still holds, or forgotten. */
+@Composable
+private fun MissingNote(file: NoteFile, lib: Library, vault: Vault, ui: LibUi, close: () -> Unit) {
+    val sty = LocalSty.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val folder = lib.root.allFiles().firstOrNull { it.second === file }?.first
+    Column(Modifier.fillMaxSize().background(sty.surface).padding(StySize.space6), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+        Text("\"${file.name}\" is missing", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Its files are no longer in the Tabularium folder: something outside Styli moved or deleted them. Nothing was deleted by the app. " +
+                if (file.notebook != null) "Styli still holds the note, so you can write it back." else "Styli had not read it yet, so it cannot be written back.",
+            Modifier.padding(vertical = StySize.space4), color = sty.inkMuted,
+        )
+        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3)) {
+            if (file.notebook != null && folder != null) Button({ vault.putBack(lib, folder, file)?.let { Toast.makeText(context, "Could not put it back: $it", Toast.LENGTH_LONG).show() }; ui.changed() }) { Text("Put it back") }
+            OutlinedButton({ if (folder != null) lib.forget(folder, file); ui.changed(); close() }) { Text("Forget it on this device") }
+            OutlinedButton(close) { Text("Close") }
         }
     }
 }
@@ -285,6 +357,8 @@ private fun AccessScreen() {
 @Composable
 private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, onLibrary: () -> Unit) {
     val notebook = file.notebook!!
+    val pdfPages = remember(file) { file.pdfFile?.takeIf { it.exists() }?.let { PdfPages(it) } } // the PDF behind a PDF note's pages
+    androidx.compose.runtime.DisposableEffect(pdfPages) { onDispose { pdfPages?.close() } }
     var latency by remember { mutableStateOf("Draw to measure latency") }
     var canvas by remember { mutableStateOf<InkCanvasView?>(null) }
     var infinite by remember { mutableStateOf(false) }
@@ -392,6 +466,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, o
             modifier = mod,
             factory = { context ->
                 InkCanvasView(context, notebook).also {
+                    it.pdf = pdfPages
                     it.shelf = shelf
                     settings.applyTo(it, file)
                     it.onLatency = { text -> latency = text }
