@@ -158,7 +158,8 @@ private fun Root() {
     var pdfFolder by remember { mutableStateOf<Folder?>(null) }
     // "Export as PDF": the person picks where it goes, then the pages are made one at a time with a progress box they can cancel (see PdfExport).
     var exportFile by remember { mutableStateOf<NoteFile?>(null) }
-    var exportProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var exportProgress by remember { mutableStateOf<ExportStatus?>(null) }
+    var exportItems by remember { mutableStateOf<List<Any>?>(null) } // notes and folders chosen in select mode, waiting for a place to put their PDFs
     var exportJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
     val createPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
@@ -167,15 +168,21 @@ private fun Root() {
             try { exportNote(context, f, uri) { exportProgress = it } } finally { exportProgress = null; exportJob = null }
         }
     }
+    val pickExportDir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        val items = exportItems; exportItems = null
+        if (tree != null && items != null && exportJob == null) exportJob = pdfScope.launch {
+            try { exportMany(context, items, tree) { exportProgress = it } } finally { exportProgress = null; exportJob = null }
+        }
+    }
     fun requestExport(f: NoteFile) {
         if (exportJob != null) Toast.makeText(context, "Another export is still running", Toast.LENGTH_SHORT).show()
         else if (f.notebook == null) Toast.makeText(context, "That note is still being opened. Try again in a moment", Toast.LENGTH_SHORT).show()
         else { exportFile = f; createPdf.launch("${f.name}.pdf") }
     }
-    exportProgress?.let { (done, total) ->
+    exportProgress?.let { st ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = {}, title = { Text("Exporting as PDF") },
-            text = { Column { Text("Page ${minOf(done + 1, total)} of $total"); androidx.compose.material3.LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.padding(top = StySize.space3)) } },
+            text = { Column { if (st.title.isNotEmpty()) Text(st.title); Text("Page ${minOf(st.done + 1, st.total)} of ${st.total}"); androidx.compose.material3.LinearProgressIndicator(progress = { st.done.toFloat() / st.total }, modifier = Modifier.padding(top = StySize.space3)) } },
             confirmButton = {}, dismissButton = { TextButton({ exportJob?.cancel() }) { Text("Cancel") } },
         )
     }
@@ -268,6 +275,7 @@ private fun Root() {
             StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }),
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
             ::requestExport,
+            { items -> exportItems = items; pickExportDir.launch(null) },
         ) { wanted = it; open = it }
         else {
             androidx.activity.compose.BackHandler { open = null }
@@ -283,14 +291,58 @@ private fun Root() {
     }
 }
 
+/** What the export box shows: a line saying which note (empty for one note), and the pages done of the total in that note. */
+private class ExportStatus(val title: String, val done: Int, val total: Int)
+
+/**
+ * Writes the chosen notes (and the notes in the chosen folders, as subfolders) into the folder [tree] the person picked, each as
+ * "<note name>.pdf" (the system adds " (1)" and so on if a name is taken). A note that fails is left out and named at the end; cancelling
+ * stops after removing the one being written, and keeps the ones already done. Notes whose pages are not read yet are skipped and named.
+ */
+private suspend fun exportMany(context: android.content.Context, items: List<Any>, tree: android.net.Uri, progress: (ExportStatus?) -> Unit) {
+    val resolver = context.contentResolver
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val jobs = ArrayList<Pair<List<String>, NoteFile>>() // the folders above a note (outermost first), and the note
+    fun collect(x: Any, path: List<String>) {
+        when (x) { is NoteFile -> if (x.hasPages) jobs.add(path to x); is Folder -> { x.files.forEach { collect(it, path + x.name) }; x.folders.forEach { collect(it, path + x.name) } } }
+    }
+    items.forEach { collect(it, emptyList()) }
+    if (jobs.isEmpty()) { say("Nothing to export"); return }
+    val root = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+    val dirs = HashMap<List<String>, android.net.Uri>().apply { put(emptyList(), root) }
+    fun dirFor(path: List<String>): android.net.Uri? = dirs[path] ?: dirFor(path.dropLast(1))?.let { parent ->
+        android.provider.DocumentsContract.createDocument(resolver, parent, android.provider.DocumentsContract.Document.MIME_TYPE_DIR, Vault.safe(path.last()))
+    }?.also { dirs[path] = it }
+    var done = 0; val failed = ArrayList<String>()
+    for ((i, job) in jobs.withIndex()) {
+        val (path, file) = job
+        if (file.notebook == null) { failed.add("${file.name} (still being opened)"); continue }
+        var doc: android.net.Uri? = null
+        try {
+            val dir = dirFor(path) ?: throw java.io.IOException("could not make the folder")
+            doc = android.provider.DocumentsContract.createDocument(resolver, dir, "application/pdf", Vault.safe(file.name)) ?: throw java.io.IOException("could not make the file")
+            val out = resolver.openOutputStream(doc) ?: throw java.io.IOException("could not open the file")
+            out.buffered().use { PdfExport.write(context, file, it) { d, t -> progress(ExportStatus("Note ${i + 1} of ${jobs.size}: ${file.name}", d, t)) } }
+            done++
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            doc?.let { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, it) } }
+            say("Export cancelled after $done of ${jobs.size}"); throw e
+        } catch (e: Exception) {
+            doc?.let { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, it) } }
+            failed.add("${file.name} (${e.message})")
+        }
+    }
+    say(if (failed.isEmpty()) "Exported $done notes" else "Exported $done of ${jobs.size}. Left out: ${failed.joinToString("; ")}")
+}
+
 /** Writes [file] as a PDF to [uri] (a document the person just made in the picker); a failed or cancelled export removes what it made. */
-private suspend fun exportNote(context: android.content.Context, file: NoteFile, uri: android.net.Uri, progress: (Pair<Int, Int>?) -> Unit) {
+private suspend fun exportNote(context: android.content.Context, file: NoteFile, uri: android.net.Uri, progress: (ExportStatus?) -> Unit) {
     val resolver = context.contentResolver
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     fun remove() { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) } }
     try {
         val out = resolver.openOutputStream(uri) ?: throw java.io.IOException("could not open the file")
-        out.buffered().use { PdfExport.write(context, file, it) { done, total -> progress(done to total) } }
+        out.buffered().use { PdfExport.write(context, file, it) { done, total -> progress(ExportStatus("", done, total)) } }
         say("Exported \"${file.name}\" (${file.notebook?.pages?.size ?: 0} pages)")
     } catch (e: kotlinx.coroutines.CancellationException) { remove(); say("Export cancelled"); throw e
     } catch (e: Exception) { remove(); say("Could not export: ${e.message}") }

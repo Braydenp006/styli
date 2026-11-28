@@ -293,6 +293,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         object : View(context) {
             override fun onDraw(canvas: Canvas) {
                 drawCount++
+                if (tool == Tool.HIGHLIGHTER && snapToText && work.page.pdfPage > 0) pdf?.get(work.page.pdfSource)?.textBoxes(work.page.pdfPage) // fetch the words ahead, so the first drag already snaps
                 // Room for a picture of every page of the notebook (a long one would otherwise throw pictures out as fast as it made them, and flicker).
                 (notebook.pages.size.toLong() * PAGE_PIC_BYTES).coerceIn(PAGE_CACHE_MIN.toLong(), PAGE_CACHE_MAX.toLong()).toInt().let { if (it != pageCache.maxSize()) pageCache.resize(it) }
                 activate(work)
@@ -337,6 +338,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 drawGuides(canvas)
                 drawLinePreview(canvas)
                 drawDottedPreview(canvas)
+                drawTextSnap(canvas)
                 drawSnapPreview(canvas)
                 drawTextDragPreview(canvas)
                 drawShapeDragPreview(canvas)
@@ -1159,6 +1161,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                     startLasso(event, i)
                     return true
                 }
+                if (tool == Tool.HIGHLIGHTER && beginTextSnap(event, i)) return true
                 val hl = tool == Tool.HIGHLIGHTER
                 liveTool = if (hl) StrokeTool.TOOL_HIGHLIGHTER else StrokeTool.TOOL_PEN
                 liveColor = if (hl) highlighterColor else penColor
@@ -1186,6 +1189,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         if (shaping) return shapeGesture(event)
         if (bucketing) return bucketGesture(event)
         if (connecting) return connectGesture(event)
+        if (textSnapping) return textSnapGesture(event)
         if (dotting) return dotGesture(event)
         return if (erasing) erase(event) else if (lassoing) lasso(event) else if (lining) line(event) else if (snapped != null) snapping(event) else if (strokeId != null) drawing(event) else moving(event)
     }
@@ -2755,6 +2759,76 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private val dotPaint = Paint().apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; isAntiAlias = true }
     private val dotFillPaint = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
     private val dottedPaths = HashMap<String, Triple<Item, android.graphics.Path, FloatArray>>() // each finished one's path and its box
+
+    // ---- Highlighting PDF text: with the highlighter started on a word of a PDF page, the drag takes in the words from there to here,
+    // line by line, instead of drawing a stroke. (For now it is only shown, and the words say on lifting; keeping it comes next.) ----
+
+    /** If true, a highlighter drag that starts on a word of a PDF page selects text; if false, or off the words, it draws as usual. */
+    var snapToText = true
+    private var textSnapping = false
+    private var snapPage = 0 // the PDF page of the drag
+    private var snapSource: PdfPages? = null
+    private var snapFromX = 0f
+    private var snapFromY = 0f
+    private var snapAsked = 0 // numbers each request so a late answer to an old one is ignored
+    private var snapPick: PdfPages.TextPick? = null
+    private val snapPaint = Paint().apply { style = Paint.Style.FILL }
+    private val clearSnap = Runnable { snapPick = null; pageLayer.invalidate() }
+
+    /** Starts a text drag if the pen went down on a word of a PDF page; false (nothing done) otherwise. */
+    private fun beginTextSnap(event: MotionEvent, i: Int): Boolean {
+        val n = model.page.pdfPage
+        val src = pdf?.get(model.page.pdfSource)
+        if (!snapToText || n == 0 || src == null || geometry.infinite || !PdfPages.textSupported) return false
+        val nx = (geometry.toPageX(event.getX(i).toDouble()) / geometry.pageW).toFloat(); val ny = (geometry.toPageY(event.getY(i).toDouble()) / geometry.pageH).toFloat()
+        val slop = 0.004f // a little off the word still counts
+        val words = src.textBoxes(n) ?: return false // not fetched yet: this one is drawn freely, and the next will snap
+        if (words.none { nx >= it.left - slop && nx <= it.right + slop && ny >= it.top - slop && ny <= it.bottom + slop }) return false
+        removeCallbacks(clearSnap)
+        textSnapping = true; snapPage = n; snapSource = src; snapFromX = nx; snapFromY = ny; snapPick = null
+        askSnap(nx, ny)
+        return true
+    }
+
+    private fun askSnap(nx: Float, ny: Float) {
+        val src = snapSource ?: return
+        val mine = ++snapAsked
+        src.pick(snapPage, snapFromX, snapFromY, nx, ny) { pick -> if (mine == snapAsked) { snapPick = pick; pageLayer.invalidate() } }
+    }
+
+    private fun textSnapGesture(event: MotionEvent): Boolean {
+        val i = event.findPointerIndex(pointerId)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> if (i >= 0) {
+                val nx = (geometry.toPageX(event.getX(i).toDouble()) / geometry.pageW).toFloat().coerceIn(0f, 1f)
+                val ny = (geometry.toPageY(event.getY(i).toDouble()) / geometry.pageH).toFloat().coerceIn(0f, 1f)
+                askSnap(nx, ny)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                if (event.actionMasked == MotionEvent.ACTION_POINTER_UP && event.getPointerId(event.actionIndex) != pointerId) return true
+                textSnapping = false
+                val pick = snapPick
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL || pick == null) snapPick = null
+                else {
+                    android.widget.Toast.makeText(context, "“" + pick.text.take(80) + "”", android.widget.Toast.LENGTH_SHORT).show()
+                    postDelayed(clearSnap, 1500)
+                }
+                pageLayer.invalidate()
+            }
+        }
+        return true
+    }
+
+    /** The words being taken in, as the highlighter colour over each line, on the page's PDF. */
+    private fun drawTextSnap(canvas: Canvas) {
+        val pick = snapPick ?: return
+        val g = geometry
+        snapPaint.color = highlighterColor
+        for (r in pick.lines) canvas.drawRect(
+            g.toScreenX(r.left * g.pageW.toDouble()).toFloat(), g.toScreenY(r.top * g.pageH.toDouble()).toFloat(),
+            g.toScreenX(r.right * g.pageW.toDouble()).toFloat(), g.toScreenY(r.bottom * g.pageH.toDouble()).toFloat(), snapPaint,
+        )
+    }
 
     private fun dotGesture(event: MotionEvent): Boolean {
         val i = event.findPointerIndex(pointerId)

@@ -136,7 +136,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, onOpen: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val drag = remember { DragState() }
@@ -283,6 +283,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             val allPinned = ui.selected.all { (it as? NoteFile)?.pinned ?: (it as Folder).pinned }
                             OutlinedButton({ ui.selected.forEach { if (it is NoteFile) lib.setPinned(it, !allPinned) else lib.setPinned(it as Folder, !allPinned) }; ui.changed() }, enabled = any) { Text(if (allPinned && any) "Unpin" else "Pin") }
                             OutlinedButton({ action = Action.MoveSelected }, enabled = any) { Text("Move") }
+                            OutlinedButton({ onExportMany(ui.selected.toList()); ui.stopSelect() }, enabled = any) { Text("Export as PDF") }
                             Button({ action = Action.DeleteSelected }, enabled = any, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete") }
                         } else Row(verticalAlignment = Alignment.CenterVertically) {
                             if (inFolder != null) Box(
