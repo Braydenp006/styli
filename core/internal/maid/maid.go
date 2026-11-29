@@ -78,6 +78,8 @@ type Maid struct {
 	v    *vault.Vault
 	s    *settings.Store
 	logf func(string, ...any)
+	// observe, if set, is told a line of plain text after each real run.
+	observe func(kind, text string)
 
 	now        func() time.Time
 	checkClock func(ctx context.Context, server string) (time.Duration, error)
@@ -100,6 +102,9 @@ func New(v *vault.Vault, s *settings.Store, logf func(string, ...any)) *Maid {
 	}
 	return m
 }
+
+// SetObserver sets a function told what each real run did (not previews).
+func (m *Maid) SetObserver(f func(kind, text string)) { m.observe = f }
 
 // Run runs the maid after startDelay and then every interval, until ctx ends.
 // Use StartDelay and Interval in the app.
@@ -255,6 +260,9 @@ func (m *Maid) finish(r Result) Result {
 	if r.NeedsAttention() && !r.Preview {
 		m.logf("maid: needs attention: %s", summary(r))
 	}
+	if m.observe != nil && !r.Preview {
+		m.observe("maid", describe(r))
+	}
 	return r
 }
 
@@ -282,4 +290,12 @@ func summary(r Result) string {
 		}
 	}
 	return strings.Join(parts, "; ")
+}
+
+// describe is one line saying what a run did, for the activity feed.
+func describe(r Result) string {
+	if s := summary(r); s != "" {
+		return "The maid ran and needs your attention: " + s + "."
+	}
+	return fmt.Sprintf("The maid ran: %d old versions and %d trash items deleted.", r.History.Deleted, r.Trash.Deleted)
 }

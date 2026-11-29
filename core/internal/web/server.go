@@ -20,6 +20,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"styli/core/internal/activity"
 	"styli/core/internal/browsers"
 	"styli/core/internal/devices"
 	"styli/core/internal/maid"
@@ -41,6 +42,8 @@ type Deps struct {
 	Settings *settings.Store
 	Maid     *maid.Maid
 	Logf     func(string, ...any)
+	// Activity is the event feed (nil drops events and lists none).
+	Activity *activity.Log
 	Version  string // the build version, shown on the dashboard
 	// Pairing, if set, lets the Settings screen pair new devices (nil when
 	// sync is off).
@@ -122,6 +125,7 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/missing", s.listMissing)
 	mux.HandleFunc("GET /api/status", s.status)
+	mux.HandleFunc("GET /api/activity", s.listActivity)
 	mux.HandleFunc("POST /api/sync/failed/{name}/dismiss", s.dismissFailedCommit)
 	mux.HandleFunc("GET /api/pairing", s.getPairing)
 	mux.HandleFunc("POST /api/pairing", s.openPairing)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"styli/core/internal/activity"
 	"sync"
 	"time"
 
@@ -184,6 +185,7 @@ func (s *server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Logf("web: a new browser was signed in: %q", b.Name)
+	s.Activity.Add(activity.Browser, "A new browser, “"+b.Name+"”, was signed in.")
 	setSession(w, r, secret)
 	writeJSON(w, http.StatusCreated, map[string]any{"browser": browserDTO{b.ID, b.Name, b.AddedAt, b.LastSeen, true}})
 }
@@ -229,6 +231,7 @@ func (s *server) signin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Logf("web: %q signed in with the password", b.Name)
+	s.Activity.Add(activity.Browser, "“"+b.Name+"” signed in with the password.")
 	setSession(w, r, secret)
 	writeJSON(w, http.StatusOK, map[string]any{"browser": browserDTO{b.ID, b.Name, b.AddedAt, b.LastSeen, true}})
 }

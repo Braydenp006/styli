@@ -297,7 +297,12 @@ type pendingApply struct {
 func (v *Vault) Apply(id string, base uint64, want Group) (Group, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.apply(id, base, want)
+	prev, _ := v.load(id) // a missing group reads as no conflict
+	g, err := v.apply(id, base, want)
+	if err == nil && g.Conflict && !prev.Conflict && g.Note != nil {
+		v.notify("conflict", "“"+noteName(g.Note.Path)+"” has a conflict to settle: two devices changed it at once.")
+	}
+	return g, err
 }
 
 func (v *Vault) apply(id string, base uint64, want Group) (Group, error) {
@@ -832,6 +837,11 @@ func (v *Vault) setAside(id string, journal []byte, reason string) error {
 	if err != nil {
 		return err
 	}
+	what := "a note"
+	if rec.NotePath != "" {
+		what = "“" + noteName(rec.NotePath) + "”"
+	}
+	v.notify("failed", "A change from a device to "+what+" could not be finished: "+reason+".")
 	name := fmt.Sprintf("%s-%013d.json", id, at.UnixMilli())
 	if _, err := writeAtomic(filepath.Join(v.root, idsDir, syncDir, failedDir, name), bytes.NewReader(b), false); err != nil {
 		return err

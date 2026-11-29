@@ -581,3 +581,16 @@ func TestWriteNoteMergedKeepsOldTextAndFlags(t *testing.T) {
 		t.Fatal("not cleared")
 	}
 }
+
+func TestObserverHearsAboutANewConflictOnce(t *testing.T) {
+	v, _ := open(t)
+	var got []string
+	v.SetObserver(func(kind, text string) { got = append(got, kind+": "+text) })
+	g := must(v.CreateNote("Sets.md", []byte("mine")))
+	_, ver, _ := v.ReadNote(g.ID)
+	ver, _ = v.WriteNoteMerged(g.ID, []byte("merged"), ver, true)
+	v.WriteNoteMerged(g.ID, []byte("merged again"), ver, true) // already flagged: no second event
+	if len(got) != 1 || !strings.Contains(got[0], "conflict") || !strings.Contains(got[0], "“Sets”") {
+		t.Fatalf("got %q", got)
+	}
+}

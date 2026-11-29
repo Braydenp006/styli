@@ -285,7 +285,6 @@ function devicesCard() {
 function soonCards() {
   return [
     soonCard("AI queue", "Handwriting waiting to be read, what is running now, and which machine is doing the work.", ["Pause queue", "Choose reader model", "Add a worker machine"]),
-    soonCard("Activity feed", "Conversions, sync failures, conflicts, pairing requests and warnings, newest first.", ["Filter by event", "Phone notifications…"]),
     soonCard("Atrium handover", "Move the atrium to another device, or rebuild it if this one is lost.", ["Promote a device…", "Restore from a backup…", "Rebuild from all devices…"]),
     soonCard("Backups", "Back up the vault folder from here. For now, backing it up is up to you.", ["Back up the vault now"]),
   ];

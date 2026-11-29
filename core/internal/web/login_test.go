@@ -220,3 +220,21 @@ func (e *tenv) joinNew(t *testing.T, name string) string {
 	}
 	return c.Value
 }
+
+// Signing a new browser in is an event, newest first, and the limit is honoured.
+func TestActivityFeed(t *testing.T) {
+	e := newEnv(t)
+	if ev := e.call(t, "GET", "/api/activity", nil, 200)["events"].([]any); len(ev) != 0 {
+		t.Fatalf("a new atrium has events: %v", ev)
+	}
+	e.joinNew(t, "Phone")
+	e.joinNew(t, "Laptop")
+	ev := e.call(t, "GET", "/api/activity?limit=1", nil, 200)["events"].([]any)
+	if len(ev) != 1 {
+		t.Fatalf("limit ignored: %v", ev)
+	}
+	first := ev[0].(map[string]any)
+	if first["kind"] != "browser" || !strings.Contains(first["text"].(string), "Laptop") {
+		t.Fatalf("newest event: %v", first)
+	}
+}

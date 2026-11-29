@@ -106,6 +106,26 @@ type Vault struct {
 
 	dels      map[string]uint64 // trashed group ID -> the delete's number
 	forgotten uint64            // see Forgotten
+
+	observe func(kind, text string) // see SetObserver
+}
+
+// SetObserver sets a function told (kind "conflict" or "failed", plus a line
+// of plain text) when a note is flagged as a conflict or a change from a
+// device is set aside. It only watches: it must be quick, must not call back
+// into the vault (it runs with the vault locked) and decides nothing. Call it
+// once, before the vault is used.
+func (v *Vault) SetObserver(f func(kind, text string)) { v.observe = f }
+
+func (v *Vault) notify(kind, text string) {
+	if v.observe != nil {
+		v.observe(kind, text)
+	}
+}
+
+// noteName is a note's file name without its folder or extension, for messages.
+func noteName(path string) string {
+	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 
 // Open opens (and if needed creates) a vault. Call Rescan afterwards to pick up
@@ -392,6 +412,9 @@ func (v *Vault) writeNote(id string, content []byte, base string, newVersion, al
 		return "", err
 	}
 	g.Note.Version = ver
+	if conflict && !g.Conflict {
+		v.notify("conflict", "“"+noteName(g.Note.Path)+"” has a conflict to settle: two devices changed it at once.")
+	}
 	g.Conflict = g.Conflict || conflict
 	return ver, v.save(&g)
 }

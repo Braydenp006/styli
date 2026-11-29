@@ -47,7 +47,13 @@ type Atrium struct {
 
 	mu sync.Mutex
 	s  *session
+
+	observe func(kind, text string) // see SetObserver
 }
+
+// SetObserver sets a function told when a device finishes pairing. Call it
+// once, before pairing starts.
+func (a *Atrium) SetObserver(f func(kind, text string)) { a.observe = f }
 
 type session struct {
 	words    string
@@ -217,6 +223,9 @@ func (a *Atrium) Approve(deviceID string) (Status, error) {
 			return a.status(), err
 		}
 		s.phase, s.key = Paired, nil
+		if a.observe != nil {
+			a.observe("device", "“"+s.name+"” was paired.")
+		}
 	}
 	return a.status(), nil
 }

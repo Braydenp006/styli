@@ -19,6 +19,7 @@ import { createFolderView } from "./folderview.js";
 import { createFolderTree } from "./foldertree.js";
 import * as trashPage from "./trash.js";
 import * as conflictsPage from "./conflicts.js";
+import * as activityPage from "./activity.js";
 import * as dashboardPage from "./dashboard.js";
 import * as settingsPage from "./settings.js";
 import * as soon from "./soon.js";
@@ -39,12 +40,13 @@ const PAGES = {
   "@trash": { title: "Trash", mod: trashPage, to: () => href.trash() },
   "@dashboard": { title: "Atrium", mod: dashboardPage, to: () => href.dashboard() },
   "@conflicts": { title: "Conflicts", mod: conflictsPage, to: () => href.conflicts() },
+  "@activity": { title: "Activity", mod: activityPage, to: () => href.activity() },
   "@nexus": { title: "Nexus", el: () => soon.view("Nexus", "Your notes as a map of links will live here."), to: () => href.nexus() },
   "@itinerarium": { title: "Itinerarium", el: () => soon.view("Itinerarium", "Paths through your notes will live here."), to: () => href.itinerarium() },
 };
 const isPage = (key) => key.startsWith("@");
 const hrefFor = (key) => (isPage(key) ? PAGES[key].to() : href.note(key));
-export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: "@dashboard", conflicts: "@conflicts", nexus: "@nexus", itinerarium: "@itinerarium" })[route.name] || null;
+export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: "@dashboard", conflicts: "@conflicts", activity: "@activity", nexus: "@nexus", itinerarium: "@itinerarium" })[route.name] || null;
 let tabs = prefs.get().tabs.filter((k) => !isPage(k) || PAGES[k]);
 
 const wide = () => window.matchMedia("(min-width: 900px)").matches;

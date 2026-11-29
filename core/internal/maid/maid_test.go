@@ -499,3 +499,15 @@ func TestCancelledRunDeletesNothing(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestObserverHearsRunsButNotPreviews(t *testing.T) {
+	e := setup(t, 30, 30, 40*day)
+	e.trashNotes(t, 3)
+	var got []string
+	e.m.SetObserver(func(kind, text string) { got = append(got, kind+": "+text) })
+	e.m.Preview(context.Background())
+	e.m.RunNow(context.Background(), false)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "maid: The maid ran: ") {
+		t.Fatalf("got %q", got)
+	}
+}

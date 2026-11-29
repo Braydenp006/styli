@@ -36,7 +36,7 @@ const TABS = [
   ["nexus", "Nexus", "nexus", href.nexus(), ["nexus"]],
   ["itinerarium", "Itinerarium", "itinerarium", href.itinerarium(), ["itinerarium"]],
   ["trash", "Trash", "trash", href.trash(), ["trash"]],
-  ["atrium", "Atrium", "atrium", href.dashboard(), ["dashboard", "conflicts"]],
+  ["atrium", "Atrium", "atrium", href.dashboard(), ["dashboard", "conflicts", "activity"]],
   ["settings", "Settings", "settings", href.settings(), ["settings"]],
 ];
 

@@ -4,7 +4,7 @@
 //   #/folder/<path>    one folder
 //   #/note/<id>        one note
 //   #/note/<id>/history   its saved versions
-//   #/trash  #/nexus  #/itinerarium  #/conflicts  #/dashboard  #/settings
+//   #/trash  #/nexus  #/itinerarium  #/conflicts  #/activity  #/dashboard  #/settings
 //   #/join/<secret>    a one-time sign-in link (see views/signin.js)
 export function parseRoute(hash) {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeSafe);
@@ -27,6 +27,7 @@ export function parseRoute(hash) {
     case "nexus":
     case "itinerarium":
     case "conflicts":
+    case "activity":
     case "dashboard":
       return rest.length === 0 ? { name } : { name: "notfound" };
     default:
@@ -51,6 +52,7 @@ export const href = {
   nexus: () => "#/nexus",
   itinerarium: () => "#/itinerarium",
   conflicts: () => "#/conflicts",
+  activity: () => "#/activity",
   dashboard: () => "#/dashboard",
   settings: () => "#/settings",
 };

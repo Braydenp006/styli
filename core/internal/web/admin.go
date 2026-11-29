@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path"
 	"runtime"
+	"strconv"
 	"time"
 
 	"styli/core/internal/maid"
@@ -223,6 +224,15 @@ type hubDTO struct {
 	Vault   string `json:"vault"` // the vault folder, so the dashboard can remind about backups
 	Notes   int    `json:"notes"`
 	Files   int    `json:"files"`
+}
+
+// listActivity is the feed, newest first. ?limit=N asks for fewer (up to 500).
+func (s *server) listActivity(w http.ResponseWriter, r *http.Request) {
+	limit := 200
+	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
+		limit = min(n, 500)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": s.Activity.Recent(limit)})
 }
 
 func (s *server) status(w http.ResponseWriter, r *http.Request) {

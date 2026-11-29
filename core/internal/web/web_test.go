@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"styli/core/internal/activity"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func newEnvWith(t *testing.T, ts *webtls.Setup) *tenv {
 	e.br = must(browsers.Open(e.root))
 	secret, _, _ := e.br.NewLink(browsers.LinkLife)
 	_, e.cookie, _ = e.br.Redeem(secret, "Test browser")
-	d := Deps{Vault: e.v, Store: e.st, Settings: e.set, Maid: m, Logf: t.Logf, Addr: e.host, Browsers: e.br}
+	d := Deps{Vault: e.v, Store: e.st, Settings: e.set, Maid: m, Logf: t.Logf, Addr: e.host, Browsers: e.br, Activity: activity.Open(t.TempDir())}
 	if ts != nil {
 		_, port, _ := net.SplitHostPort(e.host)
 		d.Names, d.LinkHost, d.CA = ts.Names, "styli-1a2b3c4d.local:"+port, &CA{ts.CADER, ts.Fingerprint}

@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"styli/core/internal/activity"
 
 	"styli/core/internal/devices"
 )
@@ -87,11 +88,26 @@ func (s *server) changeDevice(w http.ResponseWriter, r *http.Request, do func(st
 }
 
 func (s *server) revokeDevice(w http.ResponseWriter, r *http.Request) {
-	s.changeDevice(w, r, s.Devices.Revoke)
+	s.changeDevice(w, r, func(id string) error { return s.noteDevice(id, "was revoked", s.Devices.Revoke) })
 }
 
 func (s *server) unrevokeDevice(w http.ResponseWriter, r *http.Request) {
-	s.changeDevice(w, r, s.Devices.Unrevoke)
+	s.changeDevice(w, r, func(id string) error { return s.noteDevice(id, "was restored", s.Devices.Unrevoke) })
+}
+
+// noteDevice runs a device change and, if it worked, adds it to the feed.
+func (s *server) noteDevice(id, what string, do func(string) error) error {
+	name := "A device"
+	for _, d := range s.Devices.List() {
+		if d.ID == id {
+			name = "“" + d.Name + "”"
+		}
+	}
+	err := do(id)
+	if err == nil {
+		s.Activity.Add(activity.Device, name+" "+what+".")
+	}
+	return err
 }
 
 // syncStatus is how this device's sync with its atrium is going (404 on an

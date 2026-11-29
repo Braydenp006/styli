@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"styli/core/internal/activity"
 	"sync"
 	"time"
 
@@ -138,6 +139,9 @@ func Run(parent context.Context, cfg Config) error {
 	}
 	defer st.Close()
 	m := maid.New(v, set, cfg.Logf)
+	feed := activity.Open(cfg.ConfigDir)
+	m.SetObserver(feed.Add)
+	v.SetObserver(feed.Add)
 
 	ctx, cancel := context.WithCancel(parent)
 	var wg sync.WaitGroup
@@ -249,6 +253,7 @@ func Run(parent context.Context, cfg Config) error {
 		}
 		devList = devs
 		pair = pairing.NewAtrium(key.ID, devs)
+		pair.SetObserver(feed.Add)
 		ss := syncsrv.NewServer(syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair}, key, devs)
 		go func() { syncErr <- ss.Serve(sln) }()
 		defer func() {
@@ -356,7 +361,7 @@ func Run(parent context.Context, cfg Config) error {
 		scheme = "https"
 	}
 	srv := &http.Server{
-		Handler: web.New(web.Deps{Vault: v, Store: st, Settings: set, Maid: m, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Addr: addr, Browsers: brs,
+		Handler: web.New(web.Deps{Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Addr: addr, Browsers: brs,
 			Names: webNames, LinkHost: linkHost, CA: webCA}),
 		// No WriteTimeout: a big PDF must be able to stream.
 		ReadHeaderTimeout: 10 * time.Second,
