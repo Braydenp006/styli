@@ -131,10 +131,19 @@ private fun Root() {
             if (fresh && root == Storage.default() && it.root.folders.isEmpty() && it.root.files.isEmpty() && it.trash.isEmpty() && vault.problems.isEmpty()) { it.addSamples(); vault.save(it) }
         }
     }
+    val ui = remember { LibUi() }
     val settings = remember(vault) { AppSettings().also { s -> vault.readSettings()?.let(s::restore) } }
     // Sync with the atrium, through the Go core: opened in the background, running while the app is in front.
     val sync = remember(root) { SyncCore(context, root) }
-    LaunchedEffect(sync) { SyncCore.current = sync; kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { if (sync.open()) sync.start() } }
+    LaunchedEffect(sync, library) {
+        SyncCore.current = sync
+        val opened = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync.open().also { if (it) sync.start() } }
+        if (opened) { // from here synced Markdown files are deleted through the core, and its trash shows beside the app's own
+            vault.coreTrash = sync
+            val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() }
+            if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()
+        }
+    }
     androidx.compose.runtime.DisposableEffect(owner, sync) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             when (e) {
@@ -172,7 +181,6 @@ private fun Root() {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); vault.saveCovers(covers.shelf); stopped = true; vault.baseline = null; Thread { vault.mark() }.apply { isDaemon = true }.start() } }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    val ui = remember { LibUi() }
     // "Add a PDF": the person picks one, and it becomes a note in the folder they were in (see importPdf).
     var pdfFolder by remember { mutableStateOf<Folder?>(null) }
     // "Add a Markdown file": the same, for a text file (see importMarkdown).
@@ -222,6 +230,8 @@ private fun Root() {
         for (signal in sync.changes) {
             val seen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }
             if (vault.rescan(library, seen, open, foreground = true).changed) ui.changed()
+            val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() } // a delete may have come from the atrium
+            if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()
         }
     }
     androidx.compose.runtime.DisposableEffect(owner, library) {

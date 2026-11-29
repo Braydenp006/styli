@@ -400,7 +400,36 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
     private fun dirOf(f: Folder): File =
         if (f === working?.root) root else f.disk ?: throw IOException("the folder \"${f.name}\" is not saved yet")
 
+    /** The sync core's trash, once the app has one (set by the screen). Synced Markdown files are deleted through it. */
+    @Volatile var coreTrash: CoreTrash? = null
+    private val coreIds = java.util.IdentityHashMap<NoteFile, String>() // trashed files that live in the core's trash (UI thread only)
+    private val cleared = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<NoteFile, String>()) // files [Store.prepareClear] took off this device, waiting for [Store.toTrash]
+
+    private fun rel(f: File): String = f.relativeTo(root).invariantSeparatorsPath
+
+    /** Makes [lib]'s trash agree with the core's: notes it holds that the list lacks are added (a delete that came from the atrium), notes it no longer holds are dropped. UI thread. Returns whether anything changed. */
+    fun applyCoreTrash(lib: Library, entries: List<CoreTrashed>): Boolean {
+        val ids = entries.map { it.id }.toSet()
+        val had = lib.trash.mapNotNull { it.coreId }.toSet()
+        val gone = lib.trash.filter { it.coreId != null && it.coreId !in ids }
+        lib.trash.removeAll(gone.toSet()); gone.forEach { coreIds.remove(it.file) }
+        for (e in entries.filter { it.id !in had }) {
+            val file = NoteFile(e.name.removeSuffix(".md"), FileKind.MARKDOWN, null, e.deletedAt, e.deletedAt)
+            coreIds[file] = e.id
+            lib.trash.add(Trashed(file, e.folder.split('/').filter { it.isNotEmpty() && it != "." }, e.deletedAt, e.id, e.stillOnAtrium))
+        }
+        return gone.isNotEmpty() || entries.any { it.id !in had }
+    }
+
     private val store = object : Store {
+        override fun prepareClear(file: NoteFile) {
+            val d = file.disk; val core = coreTrash
+            if (file.kind != FileKind.MARKDOWN || core == null || d == null || !d.isFile) return
+            val id = core.idFor(rel(d)) ?: return
+            core.clearHere(id)
+            cleared[file] = id
+        }
+
         override fun begin(folders: List<Folder>, trash: Boolean) {
             settleFolders.clear(); settleOk = true
             // Only what was saved before the change can be marked saved after it: anything else still waits for [autosave].
@@ -425,17 +454,30 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         override fun fileAt(file: NoteFile, to: Folder, name: String) {
             val dir = dirOf(to)
             flush()
-            if (file.kind == FileKind.MARKDOWN) { file.disk = placeMarkdown(file, dir, safe(name), HashSet()); settleOk = false; return } // its details follow in the folders' info files: not settled, so [autosave] writes them
+            if (file.kind == FileKind.MARKDOWN) {
+                coreIds[file]?.let { id -> // in the core's trash: it puts the file back (and refuses if the name is taken); a different name is made after
+                    val core = coreTrash ?: throw IOException("sync is not available, so \"${file.name}\" cannot be brought back yet")
+                    val back = File(root, core.restore(id))
+                    coreIds.remove(file); file.disk = back; file.modified = back.lastModified()
+                }
+                file.disk = placeMarkdown(file, dir, safe(name), HashSet()); settleOk = false; return } // its details follow in the folders' info files: not settled, so [autosave] writes them
             val was = file.disk
             file.disk = place(was, pick(dir, safe(name), ".ink", was, HashSet())) { old, new -> shiftFile(file, old, new) }
             File(file.disk, "trash.json").delete() // out of the trash (if it was in it)
             try { writeMeta(File(file.disk, "file.json"), fileMeta(file, name)) } catch (_: IOException) { settleOk = false }
         }
 
-        override fun toTrash(file: NoteFile, from: List<String>, at: Long) {
+        override fun toTrash(file: NoteFile, from: List<String>, at: Long, scope: DeleteScope): String? {
             flush()
             val d = file.disk ?: throw IOException("\"${file.name}\" is not saved yet; try again in a moment") // autosave makes it within a second
-            if (file.kind == FileKind.MARKDOWN) { file.disk = trashMarkdown(file, d, from, at); settleOk = false; return }
+            if (file.kind == FileKind.MARKDOWN) {
+                // A synced file goes through the core's trash, because the sync's delete markers come from it: already taken off this
+                // device (prepareClear), or deleted everywhere now. Anything the core does not track keeps the app's own trash.
+                val core = coreTrash
+                val id = cleared.remove(file) ?: if (scope == DeleteScope.EVERYWHERE && core != null && d.isFile) core.idFor(rel(d))?.also { core.deleteEverywhere(it) } else null
+                if (id != null) { coreIds[file] = id; file.disk = null; settleOk = false; return id }
+                file.disk = trashMarkdown(file, d, from, at); settleOk = false; return null
+            }
             val found = ArrayList<String>()
             syncFile(file, d, found) // its ink so far goes with it
             if (found.isNotEmpty()) throw IOException(found.first())
@@ -445,12 +487,17 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             trashDir.mkdirs()
             try { file.disk = place(d, pick(trashDir, "$at-${safe(file.name)}", ".ink", d, HashSet())) { old, new -> shiftFile(file, old, new) } }
             catch (e: IOException) { mark.delete(); written.remove(mark); throw e }
+            return null
         }
 
         override fun removeFolder(f: Folder) { this@Vault.removeFolder(f) }
 
         override fun purge(file: NoteFile) {
             flush()
+            coreIds[file]?.let { id ->
+                (coreTrash ?: throw IOException("sync is not available, so \"${file.name}\" cannot be deleted for good yet")).forever(id)
+                coreIds.remove(file); return
+            }
             val found = ArrayList<String>()
             if (!removeFromTrash(file, found)) throw IOException(found.firstOrNull() ?: "could not delete ${file.name}")
         }

@@ -78,7 +78,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
             val from = "From " + (t.from.lastOrNull() ?: "Tabularium")
             Box {
                 CardFace(
-                    null, t.file, noteWidth(ui.noteSize), from + "\n" + agoText(now, t.at).replaceFirst("Edited", "Deleted"),
+                    null, t.file, noteWidth(ui.noteSize), from + "\n" + agoText(now, t.at).replaceFirst("Edited", "Deleted") + (if (t.stillOnAtrium) "\nStill on the atrium" else ""),
                     Modifier.combinedClickable(onClick = { if (selecting && !picked.remove(t)) picked.add(t) }, onLongClick = { if (!selecting) menu = true }),
                     picked = if (selecting) t in picked else null,
                 )
@@ -95,7 +95,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
         AlertDialog(
             onDismissRequest = { ask = null },
             title = { Text(if (list.size == 1) "Delete \"${list[0].file.name}\" for good?" else "Delete ${list.size} files for good?") },
-            text = { Text("This removes ${if (list.size == 1) "it" else "them"} from this device and cannot be undone. Nothing is deleted everywhere: sync does not exist yet.") },
+            text = { Text("This removes ${if (list.size == 1) "it" else "them"} from this device and cannot be undone." + if (list.any { it.stillOnAtrium }) " What is marked \"Still on the atrium\" stays there." else if (list.any { it.coreId != null }) " The atrium keeps its own copy in its trash until it is emptied there." else "") },
             confirmButton = {
                 Button({
                     ask = null; stop()

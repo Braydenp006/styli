@@ -22,6 +22,7 @@ type atrium struct {
 	p    *pairing.Atrium
 	devs *devices.List
 	addr string
+	stop func() // shuts the sync server down (a second call is harmless)
 }
 
 func startAtrium(t *testing.T) *atrium {
@@ -40,8 +41,9 @@ func startAtrium(t *testing.T) *atrium {
 	}
 	s := syncsrv.NewServer(syncsrv.Deps{Vault: v, Logf: t.Logf, Pairing: p}, key, devs)
 	go s.Serve(ln)
-	t.Cleanup(func() { s.Shutdown(context.Background()) })
-	return &atrium{v, p, devs, ln.Addr().String()}
+	stop := func() { s.Shutdown(context.Background()) }
+	t.Cleanup(stop)
+	return &atrium{v, p, devs, ln.Addr().String(), stop}
 }
 
 type listener struct {
@@ -279,5 +281,169 @@ func TestConfigFolderMustBeOutsideTheNotes(t *testing.T) {
 	notes := t.TempDir()
 	if _, err := Open(notes, filepath.Join(notes, "cfg"), "T", nil); err == nil {
 		t.Fatal("settings inside the notes folder were accepted")
+	}
+}
+
+// pairedTablet makes a tablet core with the given files, paired with a fresh atrium and synced once.
+func pairedTablet(t *testing.T, files map[string]string) (*atrium, *Core, string) {
+	t.Helper()
+	vault.Settle = 0
+	a := startAtrium(t)
+	notes, cfg := t.TempDir(), t.TempDir()
+	for p, body := range files {
+		write(t, notes, p, body)
+	}
+	c, err := Open(notes, cfg, "Tablet", logs{t})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	c.Start()
+	pair(t, a, c, "")
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	c.Stop() // no background syncing: each test decides when a pass runs
+	return a, c, notes
+}
+
+func atriumHas(t *testing.T, a *atrium, rel string) bool {
+	t.Helper()
+	if _, _, err := a.v.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	gs, _ := a.v.List()
+	for _, g := range gs {
+		if g.Note != nil && g.Note.Path == rel {
+			return true
+		}
+	}
+	return false
+}
+
+func exists(root, rel string) bool {
+	_, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+	return err == nil
+}
+
+func TestDeleteEverywhereReachesTheAtriumAndRestoreBringsItBack(t *testing.T) {
+	a, c, notes := pairedTablet(t, map[string]string{"Gone.md": "to delete", "Stays.md": "keep"})
+	id, err := c.IDForPath("Gone.md")
+	if err != nil || id == "" {
+		t.Fatalf("id: %q %v", id, err)
+	}
+	if id2, _ := c.IDForPath("Nope.md"); id2 != "" {
+		t.Fatalf("a file the core never saw has an id: %q", id2)
+	}
+	if err := c.DeleteEverywhere(id); err != nil {
+		t.Fatal(err)
+	}
+	if exists(notes, "Gone.md") {
+		t.Fatal("the file is still in the folder")
+	}
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	if atriumHas(t, a, "Gone.md") || !atriumHas(t, a, "Stays.md") {
+		t.Fatal("the delete did not reach the atrium, or took the wrong note")
+	}
+	var list []trashedJS
+	js, _ := c.TrashJSON()
+	if err := json.Unmarshal([]byte(js), &list); err != nil || len(list) != 1 || list[0].ID != id || list[0].LocalOnly || list[0].Name != "Gone.md" {
+		t.Fatalf("trash: %s %v", js, err)
+	}
+	// Restoring puts it back here, and the next sync makes it live on the atrium again.
+	restoreOK(t, c, id)
+	if b, _ := os.ReadFile(filepath.Join(notes, "Gone.md")); string(b) != "to delete" {
+		t.Fatalf("restored: %q", b)
+	}
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	if !atriumHas(t, a, "Gone.md") {
+		t.Fatal("the restored note did not come back on the atrium")
+	}
+}
+
+func TestClearHereOnlyWhenTheAtriumHoldsThatExactVersion(t *testing.T) {
+	a, c, notes := pairedTablet(t, map[string]string{"A.md": "one", "B.md": "two"})
+	idA, _ := c.IDForPath("A.md")
+	idB, _ := c.IDForPath("B.md")
+
+	// An edit the atrium has not got: refused, the file stays.
+	write(t, notes, "A.md", "one, edited here")
+	if err := c.ClearHere(idA); err == nil || !exists(notes, "A.md") {
+		t.Fatalf("cleared a note with an unsynced edit: %v", err)
+	}
+	if err := c.SyncNow(); err != nil { // now the atrium has it
+		t.Fatal(err)
+	}
+
+	// A newer version on the atrium that this device has not pulled: refused.
+	write(t, a.v.Root(), "B.md", "two, edited on the atrium")
+	if _, _, err := a.v.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ClearHere(idB); err == nil || !exists(notes, "B.md") {
+		t.Fatalf("cleared a note the atrium holds a newer version of: %v", err)
+	}
+
+	// Confirmed: the file leaves this device and stays on the atrium, marked as such in the trash.
+	if err := c.ClearHere(idA); err != nil {
+		t.Fatal(err)
+	}
+	if exists(notes, "A.md") || !atriumHas(t, a, "A.md") {
+		t.Fatal("clearing should remove it here only")
+	}
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	if !atriumHas(t, a, "A.md") {
+		t.Fatal("a sync after clearing sent a delete")
+	}
+	var list []trashedJS
+	js, _ := c.TrashJSON()
+	if err := json.Unmarshal([]byte(js), &list); err != nil || len(list) != 1 || !list[0].LocalOnly {
+		t.Fatalf("trash: %s %v", js, err)
+	}
+	// It can be brought back here and syncs again.
+	restoreOK(t, c, idA)
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(notes, "A.md") || !atriumHas(t, a, "A.md") {
+		t.Fatal("restored copy lost")
+	}
+}
+
+func TestClearHereRefusesWhenTheAtriumCannotBeReached(t *testing.T) {
+	a, c, notes := pairedTablet(t, map[string]string{"A.md": "one"})
+	id, _ := c.IDForPath("A.md")
+	a.stop()
+	if err := c.ClearHere(id); err == nil || !exists(notes, "A.md") {
+		t.Fatalf("cleared while offline: %v", err)
+	}
+	// Delete everywhere still works offline: it is only sent at the next sync.
+	if err := c.DeleteEverywhere(id); err != nil || exists(notes, "A.md") {
+		t.Fatalf("delete everywhere offline: %v", err)
+	}
+}
+
+func TestClearHereBeforePairingSaysSo(t *testing.T) {
+	c, err := Open(t.TempDir(), t.TempDir(), "Tablet", logs{t})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.ClearHere("x"); err == nil {
+		t.Fatal("expected an error")
+	}
+}
+
+func restoreOK(t *testing.T, c *Core, id string) {
+	t.Helper()
+	p, err := c.RestoreTrashed(id)
+	if err != nil || !strings.HasSuffix(p, ".md") {
+		t.Fatalf("restore: %q %v", p, err)
 	}
 }

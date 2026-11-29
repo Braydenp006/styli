@@ -1061,7 +1061,11 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     private fun buildStroke(item: Item): Stroke {
         val batch = MutableStrokeInputBatch()
-        for (p in item.pts) batch.add(InputToolType.STYLUS, p.x, p.y, p.t, StrokeInput.NO_STROKE_UNIT_LENGTH, p.p)
+        var last: Pt? = null
+        for (p in item.pts) {
+            if (last != null && last.x == p.x && last.y == p.y && last.t == p.t) continue // the library refuses a repeated point, and one bad stroke must not crash the page
+            batch.add(InputToolType.STYLUS, p.x, p.y, p.t, StrokeInput.NO_STROKE_UNIT_LENGTH, p.p); last = p
+        }
         val hl = item.tool == StrokeTool.TOOL_HIGHLIGHTER
         return Stroke(brushFor(if (hl) highlighterFamily else penFamily, item.color, (item.width * thicken).toInt()), batch)
     }

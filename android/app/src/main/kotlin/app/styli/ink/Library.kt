@@ -79,7 +79,10 @@ class Folder(var name: String, var color: Int? = null) { // color is ARGB, or nu
 }
 
 /** A deleted file, kept until it is brought back, with the folder path it came from (outermost first). */
-class Trashed(val file: NoteFile, val from: List<String>, val at: Long)
+class Trashed(val file: NoteFile, val from: List<String>, val at: Long, val coreId: String? = null, val stillOnAtrium: Boolean = false)
+
+/** Where a delete reaches. Only the atrium's sync can make it EVERYWHERE; without one, deleting is THIS_DEVICE. */
+enum class DeleteScope { THIS_DEVICE, EVERYWHERE }
 
 /** The starting look of a new ink file. Each page can change it later; this is only the first page. */
 data class NewFileLook(
@@ -109,8 +112,18 @@ interface Store {
     fun folderAt(f: Folder, to: Folder, name: String)
     /** Makes [file]'s folder (a new one, or one in the trash, too) be called [name] inside [to]. */
     fun fileAt(file: NoteFile, to: Folder, name: String)
-    /** Moves [file] into the trash, noting the folder path it came from and when. */
-    fun toTrash(file: NoteFile, from: List<String>, at: Long)
+    /**
+     * Moves [file] into the trash, noting the folder path it came from and when. Returns the ID the sync core gave the trashed
+     * note when it went through the core's trash (a synced Markdown file), otherwise null. See [prepareClear].
+     */
+    fun toTrash(file: NoteFile, from: List<String>, at: Long, scope: DeleteScope): String?
+    /**
+     * For a synced Markdown file and [DeleteScope.THIS_DEVICE]: asks the atrium whether it holds exactly this version and, only
+     * if so, removes the copy from this device (it then goes through [toTrash] without asking again). Talks to the network, so
+     * call it off the UI thread. Throws [java.io.IOException] with a sentence for the person if it cannot; does nothing for
+     * anything else.
+     */
+    fun prepareClear(file: NoteFile) {}
     /** Removes [f]'s now empty folder (its files are in the trash by now). One that holds something else is left. */
     fun removeFolder(f: Folder)
     /** Deletes a trashed file for good. */
@@ -258,18 +271,18 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
     fun open(file: NoteFile) { file.opened = clock() }
 
     /** Sends a file to the trash. */
-    fun delete(folder: Folder, file: NoteFile) {
+    fun delete(folder: Folder, file: NoteFile, scope: DeleteScope = DeleteScope.THIS_DEVICE) {
         require(file in folder.files) { "not in this folder" }
         val from = path(folder); val at = clock()
         change(folder, trash = true) {
-            store?.toTrash(file, from, at)
+            val id = store?.toTrash(file, from, at, scope)
             folder.files.remove(file)
-            trash.add(Trashed(file, from, at))
+            trash.add(Trashed(file, from, at, id, id != null && scope == DeleteScope.THIS_DEVICE))
         }
     }
 
     /** Sends every file below [folder] to the trash, then removes the folder and its subfolders. */
-    fun deleteFolder(folder: Folder) {
+    fun deleteFolder(folder: Folder, scope: DeleteScope = DeleteScope.THIS_DEVICE) {
         require(folder !== root && contains(folder)) { "not in this library" }
         val at = clock()
         val parent = folder.parent!!
@@ -277,9 +290,9 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
             // One file at a time: if one cannot move, the ones before it are in the trash and the rest stay where they are.
             for ((f, file) in folder.allFiles()) {
                 val from = path(f)
-                store?.toTrash(file, from, at)
+                val id = store?.toTrash(file, from, at, scope)
                 f.files.remove(file)
-                trash.add(Trashed(file, from, at))
+                trash.add(Trashed(file, from, at, id, id != null && scope == DeleteScope.THIS_DEVICE))
             }
             val all = folder.allFolders().asReversed() // deepest first, so each is empty when its turn comes
             store?.let { s -> all.forEach(s::removeFolder) }

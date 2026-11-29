@@ -32,7 +32,7 @@ sealed interface PairState {
  * folder and syncs it; this class starts it when the app is in front, stops it when it is not, holds the Wi-Fi lock
  * the network search needs, and keeps what the Settings screen shows. Everything that can block runs off the UI thread.
  */
-class SyncCore(private val context: Context, private val root: File) {
+class SyncCore(private val context: Context, private val root: File) : CoreTrash {
     var status by mutableStateOf(SyncStatus())
         private set
     var pairing by mutableStateOf<PairState>(PairState.Idle)
@@ -148,6 +148,26 @@ class SyncCore(private val context: Context, private val root: File) {
     fun dismissFailure() { if (pairing is PairState.Failed) pairing = PairState.Idle }
     /** After "revoked_key": make this device a new key (the old one is kept aside). */
     fun newKey(): String? = try { core?.newKey(); null } catch (e: Exception) { e.message }
+
+    // ---- Deleting synced Markdown files (see CoreTrash and core/mobile/trash.go). Not on the UI thread: they scan and may use the network. ----
+
+    private fun <T> asked(what: () -> T): T = try { what() } catch (e: java.io.IOException) { throw e } catch (e: Exception) { throw java.io.IOException(e.message ?: "the sync core refused") }
+
+    override fun idFor(rel: String): String? { val c = core ?: return null; return if (!c.paired()) null else asked { c.idForPath(rel) }.ifEmpty { null } }
+    override fun deleteEverywhere(id: String) { asked { core!!.deleteEverywhere(id) } }
+    override fun clearHere(id: String) { asked { core!!.clearHere(id) } }
+    override fun restore(id: String): String = asked { core!!.restoreTrashed(id) }
+    override fun forever(id: String) { asked { core!!.deleteForever(id) } }
+    override fun list(): List<CoreTrashed> {
+        val c = core ?: return emptyList()
+        return asked {
+            val a = org.json.JSONArray(c.trashJSON())
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                CoreTrashed(o.getString("id"), o.getString("name"), o.optString("folder"), runCatching { java.time.Instant.parse(o.getString("deleted_at")).toEpochMilli() }.getOrDefault(0L), o.optBoolean("local_only"))
+            }
+        }
+    }
 
     fun close() { stop(); core?.close(); core = null; if (current === this) current = null }
 }
