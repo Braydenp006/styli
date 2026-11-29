@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Notes are plain files in Documents/Tabularium, so any app or computer can read and copy them. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Sync with the atrium: the network, and the Wi-Fi multicast lock that finding the atrium by name needs. The app talks to
+         nothing but the one atrium it was paired with (checked by that atrium's key). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <application
         android:label="Styli ink test"
         android:theme="@style/Theme.Styli">

@@ -134,4 +134,19 @@ class VaultMarkdownTest {
         l.restore(l.trash.single()); assertTrue(v.save(l).isEmpty())
         assertTrue(vault().load().root.folders.first { it.name == "B" }.files.single().pinned)
     }
+
+    @Test fun theForegroundScanFollowsMarkdownButLeavesInkAlone() {
+        val v = vault(); val l = v.load()
+        val ink = l.newFile(l.root, "Draw"); ink.notebook!!.current.add(app.styli.ink.proto.Tool.TOOL_PEN, 0xFF000000.toInt(), 40, listOf(Pt(1f, 1f, 0, 0.5f), Pt(5f, 5f, 10, 0.5f)))
+        assertTrue(v.save(l).isEmpty()); v.mark()
+        // The app writes more ink, then a sync drops a Markdown file in.
+        ink.notebook!!.current.add(app.styli.ink.proto.Tool.TOOL_PEN, 0xFF000000.toInt(), 40, listOf(Pt(2f, 2f, 0, 0.5f), Pt(6f, 6f, 10, 0.5f)))
+        assertTrue(v.save(l).isEmpty())
+        File(dir, "Pulled.md").writeText("from the atrium")
+        val pages = ink.notebook
+        val r = v.rescan(l, v.look(), null, foreground = true)
+        assertTrue(r.changed)
+        assertEquals(setOf("Draw", "Pulled"), l.root.files.map { it.name }.toSet())
+        assertTrue("the ink was read again under the pen", ink.notebook === pages && r.reloaded.isEmpty())
+    }
 }

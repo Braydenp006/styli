@@ -132,6 +132,19 @@ private fun Root() {
         }
     }
     val settings = remember(vault) { AppSettings().also { s -> vault.readSettings()?.let(s::restore) } }
+    // Sync with the atrium, through the Go core: opened in the background, running while the app is in front.
+    val sync = remember(root) { SyncCore(context, root) }
+    LaunchedEffect(sync) { SyncCore.current = sync; kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { if (sync.open()) sync.start() } }
+    androidx.compose.runtime.DisposableEffect(owner, sync) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> Thread { sync.enter() }.start()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> sync.leave()
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs); Thread { sync.close() }.start() }
+    }
     val shelf = remember(vault) { vault.loadClips() }
     var open by remember(vault) { mutableStateOf<NoteFile?>(null) }
     var editingCover by remember(vault) { mutableStateOf<NoteFile?>(null) } // the note whose cover is being drawn
@@ -150,6 +163,7 @@ private fun Root() {
             vault.autosave(library, open)?.let { now ->
                 if (now.isNotEmpty() && now != told) android.widget.Toast.makeText(context, "Not saved: " + now.first(), android.widget.Toast.LENGTH_LONG).show()
                 told = now
+                if (now.isEmpty()) sync.rescan() // something was written: have the core look at the folder
             }
         }
     }
@@ -203,6 +217,13 @@ private fun Root() {
     }
     // Coming back to the app: look at the folder again, in case another app or a computer changed it (see Vault.rescan).
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // A sync pulled, moved or removed notes while the app is open: follow the Markdown files and folders (not the ink, which the app is writing).
+    LaunchedEffect(sync, library) {
+        for (signal in sync.changes) {
+            val seen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }
+            if (vault.rescan(library, seen, open, foreground = true).changed) ui.changed()
+        }
+    }
     androidx.compose.runtime.DisposableEffect(owner, library) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stopped) scope.launch {
@@ -289,6 +310,7 @@ private fun Root() {
             ::requestExport,
             { items -> exportItems = items; pickExportDir.launch(null) },
             covers,
+            sync,
         ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else { wanted = f; open = f } }
         else {
             androidx.activity.compose.BackHandler { open = null }

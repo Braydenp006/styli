@@ -110,7 +110,11 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 		if err != nil {
 			return err
 		}
-		found = append(found, entry{filepath.ToSlash(rel), fi.Size(), fi.ModTime()})
+		relSlash := filepath.ToSlash(rel)
+		if owner[relSlash] == nil && inInkFolder(relSlash) {
+			return nil // an ink notebook's files are the app's, not notes: never adopted one by one (see inInkFolder)
+		}
+		found = append(found, entry{relSlash, fi.Size(), fi.ModTime()})
 		return nil
 	})
 	if err != nil {
@@ -283,6 +287,20 @@ func (v *Vault) missingIn(groups []Group) []MissingGroup {
 		}
 	}
 	return out
+}
+
+// inInkFolder says whether rel sits inside a notebook folder (a folder named *.ink, which the tablet app keeps: one
+// page log per file, plus pictures). Until a notebook is synced as one group of its own, its files must not become a
+// group each, so Rescan leaves unrecorded ones alone. Files that already have a record are still followed, so nothing
+// recorded is ever reported missing because of this.
+func inInkFolder(rel string) bool {
+	parts := strings.Split(rel, "/")
+	for _, d := range parts[:len(parts)-1] {
+		if strings.HasSuffix(strings.ToLower(d), ".ink") {
+			return true
+		}
+	}
+	return false
 }
 
 // ignored names are never adopted: hidden files (including our temp files),

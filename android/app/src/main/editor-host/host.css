@@ -19,3 +19,5 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 #editor .cm-editor, #editor .cm-scroller, #editor .cm-content { min-height: 60vh; } /* a tap anywhere in the page puts the cursor in the text, even when it is empty */
 .seg button { height: 40px; }
 [hidden] { display: none !important; }
+#read { margin: 0 auto; padding: 16px 20px 40vh; box-sizing: border-box; }
+.prose a { color: var(--honey-text); }

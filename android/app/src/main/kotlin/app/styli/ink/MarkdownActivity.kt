@@ -33,9 +33,11 @@ class MarkdownActivity : ComponentActivity() {
     private inner class Bridge(private val doc: MarkdownDoc, private val first: String) {
         @JavascriptInterface fun load(): String { ready = true; return first }
         @JavascriptInterface fun title(): String = doc.file.name.removeSuffix(".md").removeSuffix(".MD")
-        @JavascriptInterface fun save(text: String, force: Boolean): String = try { doc.save(text, force) } catch (e: Exception) { e.message ?: "could not write the file" }
+        @JavascriptInterface fun save(text: String, force: Boolean): String = try { doc.save(text, force).also { if (it == MarkdownDoc.OK) SyncCore.current?.rescan() } } catch (e: Exception) { e.message ?: "could not write the file" }
         @JavascriptInterface fun theirs(): String? = try { doc.theirs() } catch (e: Exception) { null }
         @JavascriptInterface fun useTheirs(): String? = try { doc.useTheirs() } catch (e: Exception) { null }
+        /** The note's Markdown as safe HTML, from the Go core: the same renderer the atrium's web UI uses. Empty if it fails. */
+        @JavascriptInterface fun render(text: String): String = try { app.styli.core.mobile.Mobile.renderMarkdown(text) } catch (e: Exception) { "<p>This note could not be shown: ${android.text.Html.escapeHtml(e.message ?: "error")}</p>" }
         @JavascriptInterface fun close() { runOnUiThread { finish() } }
     }
 
@@ -57,8 +59,12 @@ class MarkdownActivity : ComponentActivity() {
             addJavascriptInterface(Bridge(doc, first), "Styli")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
-                // Only the app's own page; a link to anywhere else does nothing.
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.host != WebViewAssetLoader.DEFAULT_DOMAIN
+                // Only the app's own page loads here. A web link tapped in the Read view opens in the browser; anything else does nothing.
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.host == WebViewAssetLoader.DEFAULT_DOMAIN) return false
+                    if (request.hasGesture() && request.url.scheme in listOf("http", "https")) runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                    return true
+                }
             }
             loadUrl("https://${WebViewAssetLoader.DEFAULT_DOMAIN}/static/host/index.html")
         }
@@ -76,6 +82,9 @@ class MarkdownActivity : ComponentActivity() {
             override fun handleOnBackPressed() { if (ready) page.evaluateJavascript("window.styliLeave && window.styliLeave()", null) else finish() }
         })
     }
+
+    override fun onStart() { super.onStart(); SyncCore.current?.let { s -> Thread { s.enter() }.start() } } // the editor is part of the app: sync goes on while it is in front
+    override fun onStop() { SyncCore.current?.leave(); super.onStop() }
 
     override fun onPause() {
         // The page saves by itself when it is hidden, but a WebView that is paused may not run that in time: ask now.

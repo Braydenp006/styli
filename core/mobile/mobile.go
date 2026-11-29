@@ -1,0 +1,23 @@
+// Package mobile is the small public surface of the Go core for the Android app, built into an AAR with gomobile
+// (see android/README or the Makefile target). gomobile can only bind packages outside internal/, so this wraps the
+// pieces the app needs and nothing more; everything it calls stays in internal/. Only simple types cross the
+// boundary (strings, numbers, errors), which is what gomobile supports.
+package mobile
+
+import (
+	"runtime"
+
+	"styli/core/internal/mdrender"
+)
+
+// Version says which core is inside the app, for the Settings screen and bug reports.
+func Version() string {
+	return "styli core 0.1 (" + runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH + ")"
+}
+
+// RenderMarkdown turns a note's Markdown into a safe HTML fragment, the same renderer the atrium's web UI uses
+// (CommonMark, tables, task lists, strikethrough and $math$; raw HTML in the note is dropped).
+func RenderMarkdown(text string) (string, error) {
+	out, err := mdrender.Render([]byte(text))
+	return string(out), err
+}

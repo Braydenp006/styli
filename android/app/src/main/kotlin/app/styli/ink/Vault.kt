@@ -509,9 +509,11 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
      * Brings [lib] in line with [seen] (from [look]), on the UI thread. New folders and notes appear; a note whose files
      * changed is read again (through the usual background reader) unless it holds ink not saved yet, in which case that ink is
      * saved as a new note beside it ([Rescanned.copies]; if that fails it stays in memory, never written, in [Rescanned.conflicts]); a note found in a new place (same created time as a
-     * missing one) follows it; a note whose folder is gone is marked missing. Notes in the trash are not looked at.
+     * missing one) follows it; a note whose folder is gone is marked missing. Notes in the trash are not looked at. With
+     * [foreground] (the app is open, and a sync may have pulled files) ink notes are left alone and only Markdown files and
+     * folders are followed.
      */
-    fun rescan(lib: Library, seen: Seen, open: NoteFile?): Rescanned {
+    fun rescan(lib: Library, seen: Seen, open: NoteFile?, foreground: Boolean = false): Rescanned {
         val out = Rescanned(pending = seen.fresh.isNotEmpty())
         if (!root.isDirectory) return out // an unplugged card or a moved root: nothing to learn, and nothing is marked missing
         flush()
@@ -563,7 +565,9 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             savedNote[n] = noteFingerprint(n, view = n !== open)
             out.reloaded.add(n)
         }
-        for (d in seen.sig.keys.filter { it.name.endsWith(".ink") }.sorted()) {
+        // While the app is in front, its own saves change the ink files all the time: they must not look like outside changes
+        // (a note's pages would be read again under the person's pen). Only Markdown files and folders are followed then.
+        for (d in seen.sig.keys.filter { !foreground && it.name.endsWith(".ink") }.sorted()) {
             if (d in seen.fresh) continue
             val parent = folders[d.parentFile] ?: continue
             val k = known[d]

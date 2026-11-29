@@ -6,6 +6,7 @@ docs
 android/.gradle/
 android/build/
 android/app/build/
+android/app/libs/
 android/local.properties
 .idea/
 *.iml

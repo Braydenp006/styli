@@ -1,0 +1,153 @@
+package app.styli.ink
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.styli.core.mobile.ChangeListener
+import app.styli.core.mobile.Core
+import app.styli.core.mobile.Logger
+import app.styli.core.mobile.Mobile
+import app.styli.core.mobile.PairListener
+import java.io.File
+import kotlinx.coroutines.channels.Channel
+import org.json.JSONObject
+
+/** What the Sync settings show about this device's atrium. */
+data class SyncStatus(val paired: Boolean = false, val device: String = "", val atrium: String = "", val lastSync: String = "", val error: String = "", val waiting: Int = 0)
+
+/** Where pairing is: nothing going on, waiting for the atrium, the emoji to check, or why it stopped. */
+sealed interface PairState {
+    object Idle : PairState
+    object Working : PairState
+    class Emoji(val chars: String, val names: String) : PairState
+    class Failed(val code: String, val message: String) : PairState
+}
+
+/**
+ * This device's sync with its atrium, through the Go core inside the app (see core/mobile). The core scans the notes
+ * folder and syncs it; this class starts it when the app is in front, stops it when it is not, holds the Wi-Fi lock
+ * the network search needs, and keeps what the Settings screen shows. Everything that can block runs off the UI thread.
+ */
+class SyncCore(private val context: Context, private val root: File) {
+    var status by mutableStateOf(SyncStatus())
+        private set
+    var pairing by mutableStateOf<PairState>(PairState.Idle)
+        private set
+    /** Names and addresses of atriums found on the network (empty until a search). */
+    var found by mutableStateOf<List<Pair<String, String>>>(emptyList())
+        private set
+    var openError by mutableStateOf<String?>(null)
+        private set
+    var syncing by mutableStateOf(false)
+        private set
+    /** Gets a signal when the core changed notes on its own (a pull), so the library can look at the folder again. */
+    val changes = Channel<Unit>(Channel.CONFLATED)
+
+    companion object {
+        /** The one in use (made by the library screen), so the editor screen can tell it a file was saved and count itself as in front. */
+        @Volatile var current: SyncCore? = null
+    }
+
+    private var core: Core? = null
+    private var multicast: WifiManager.MulticastLock? = null
+    private val log = object : Logger { override fun log(line: String) { Log.d("StyliCore", line) } }
+
+    private val configDir get() = File(context.filesDir, "core")
+
+    /** Opens the core on this folder. Call off the UI thread; false (and [openError]) if it cannot. */
+    @Synchronized fun open(): Boolean {
+        if (core != null) return true
+        return try {
+            configDir.mkdirs()
+            val name = Build.MODEL.filter { !it.isISOControl() }.take(100).ifBlank { "Tablet" }
+            val c = Mobile.open(root.path, configDir.path, name, log)
+            c.setChangeListener(object : ChangeListener { override fun onChanged() { changes.trySend(Unit) } })
+            core = c
+            refresh()
+            true
+        } catch (e: Exception) { openError = e.message ?: "could not open the sync core"; false }
+    }
+
+    private var visible = 0 // screens of the app showing now (the library, the Markdown editor)
+
+    /** A screen of the app came to the front: scan and sync. Pair with [leave]. */
+    @Synchronized fun enter() { visible++; start() }
+
+    /** A screen left the front. Sync stops a few seconds later if no other screen of the app took its place (moving from the library to the editor must not stop it). */
+    fun leave() {
+        synchronized(this) { visible-- }
+        Thread {
+            Thread.sleep(3000)
+            synchronized(this) { if (visible <= 0) stop() }
+        }.start()
+    }
+
+    /** The app is in front: scan and sync. */
+    @Synchronized fun start() {
+        val c = core ?: return
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        if (multicast == null && wifi != null) runCatching { multicast = wifi.createMulticastLock("styli-discovery").apply { setReferenceCounted(false); acquire() } } // finding the atrium by name needs it; sync works without it
+        c.start()
+    }
+
+    /** The app left the front: stop, and let the Wi-Fi lock go. */
+    @Synchronized fun stop() {
+        core?.stop()
+        multicast?.let { if (it.isHeld) it.release() }
+        multicast = null
+    }
+
+    /** Something in the folder changed (the app saved or moved a file): have the core look. */
+    fun rescan() { core?.rescan() }
+
+    /** Reads the core's status into [status]. Call off the UI thread. */
+    fun refresh() {
+        val c = core ?: return
+        runCatching {
+            val j = JSONObject(c.status())
+            status = SyncStatus(j.optBoolean("paired"), j.optString("device"), j.optString("atrium"), j.optString("last_sync"), j.optString("error"), j.optJSONArray("waiting")?.length() ?: 0)
+        }
+    }
+
+    /** One sync pass now. Returns what went wrong, or null. Call off the UI thread. */
+    fun syncNow(): String? {
+        val c = core ?: return "the sync core is not open"
+        syncing = true
+        return try { c.syncNow(); null } catch (e: Exception) { e.message ?: "could not sync" } finally { syncing = false; refresh() }
+    }
+
+    /** Looks for atriums on the network for two seconds. Call off the UI thread. */
+    fun search() {
+        found = runCatching {
+            val a = org.json.JSONArray(Mobile.findAtriums())
+            (0 until a.length()).mapNotNull { i -> a.getJSONObject(i).let { o -> o.optJSONArray("addrs")?.optString(0)?.takeIf { it.isNotEmpty() }?.let { addr -> o.optString("name") to addr } } }
+        }.getOrDefault(emptyList())
+    }
+
+    /** What is wrong with the typed words, or "" if they are four of the magic words. */
+    fun checkWords(words: String): String = Mobile.checkWords(words)
+
+    /** Starts pairing; [typed] says the address was typed rather than found. Progress shows in [pairing]. */
+    fun pair(addr: String, words: String, typed: Boolean) {
+        val c = core ?: return
+        pairing = PairState.Working
+        try {
+            c.pair(addr, words, typed, object : PairListener {
+                override fun onEmoji(chars: String, names: String) { pairing = PairState.Emoji(chars, names) }
+                override fun onFinished(code: String, message: String) { pairing = if (code.isEmpty()) PairState.Idle else PairState.Failed(code, message); refresh(); if (code.isEmpty()) start() }
+            })
+        } catch (e: Exception) { pairing = PairState.Failed("error", e.message ?: "could not start pairing") }
+    }
+
+    fun confirmEmoji(match: Boolean) { core?.confirmEmoji(match); pairing = PairState.Working }
+    fun cancelPairing() { core?.cancelPair(); pairing = PairState.Idle }
+    fun dismissFailure() { if (pairing is PairState.Failed) pairing = PairState.Idle }
+    /** After "revoked_key": make this device a new key (the old one is kept aside). */
+    fun newKey(): String? = try { core?.newKey(); null } catch (e: Exception) { e.message }
+
+    fun close() { stop(); core?.close(); core = null; if (current === this) current = null }
+}

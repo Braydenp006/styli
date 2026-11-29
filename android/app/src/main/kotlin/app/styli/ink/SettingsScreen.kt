@@ -16,10 +16,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import kotlinx.coroutines.launch
+import android.widget.Toast
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,17 +35,17 @@ class StorageControls(val path: String, val isDefault: Boolean, val onChoose: ()
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
-    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), SELECTION("Selection"), TRASH("Trash"), STORAGE("Storage"), LATER("Coming later"),
+    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), SELECTION("Selection"), TRASH("Trash"), STORAGE("Storage"), SYNC("Sync"), ABOUT("About"), LATER("Coming later"),
 }
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right. */
 @Composable
-fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls) {
+fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore) {
     SettingsHeading()
     Row(Modifier.fillMaxWidth().padding(top = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space5)) {
         SettingsSidebar(s)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
-            SettingsContent(s, lib, ui, storage)
+            SettingsContent(s, lib, ui, storage, sync)
         }
     }
 }
@@ -73,7 +78,7 @@ private fun SettingsSidebar(s: AppSettings) {
 
 /** Each group is its own composable: a change in one group cannot invalidate the others. */
 @Composable
-private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls) {
+private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore) {
     val sty = LocalSty.current
     Text(s.section.label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
     when (s.section) {
@@ -83,6 +88,8 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.SELECTION -> SelectionSettings(s)
         SettingsSection.TRASH -> TrashSettings(lib, ui)
         SettingsSection.STORAGE -> StorageSettings(storage)
+        SettingsSection.SYNC -> SyncSettings(sync)
+        SettingsSection.ABOUT -> AboutSettings()
         SettingsSection.LATER -> Note("Device, storage per notebook, pen and palm rejection, tool rail position and pairing.")
     }
 }
@@ -155,6 +162,80 @@ private fun StorageSettings(storage: StorageControls) {
         OutlinedButton(storage.onDefault, enabled = !storage.isDefault) { Text("Use the default folder") }
     }
     Note("Changing folder asks first, and can move your notes across. The old folder is never deleted.")
+}
+
+/** Pairing this device with an atrium, and what sync is doing once it is. */
+@Composable
+private fun SyncSettings(sync: SyncCore) {
+    val sty = LocalSty.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val io = kotlinx.coroutines.Dispatchers.IO
+    val st = sync.status
+    androidx.compose.runtime.LaunchedEffect(sync) { while (true) { kotlinx.coroutines.withContext(io) { sync.refresh() }; kotlinx.coroutines.delay(3000) } }
+    sync.openError?.let { Note("The sync core could not start: $it"); return }
+    if (st.paired) {
+        Note("This device syncs its Markdown notes with your atrium. Ink notebooks do not sync yet.")
+        Text(st.atrium, color = sty.ink, style = MaterialTheme.typography.titleMedium)
+        Text("This device is called \"${st.device}\" on the atrium.", color = sty.inkMuted)
+        Text(if (st.lastSync.isEmpty()) "Not synced yet." else "Last synced ${relativeTimeText(st.lastSync)}.", color = sty.ink)
+        if (st.error.isNotEmpty()) Text("Last attempt failed: ${st.error}", color = sty.honeyText)
+        if (st.waiting > 0) Note("${st.waiting} ${if (st.waiting == 1) "note is" else "notes are"} waiting; nothing is lost, they sync when the problem clears.")
+        Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.syncNow() }?.let { Toast.makeText(context, "Could not sync: $it", Toast.LENGTH_LONG).show() } } }, enabled = !sync.syncing) { Text(if (sync.syncing) "Syncing…" else "Sync now") }
+        Note("The tablet syncs while the app is open.")
+        return
+    }
+    var addr by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    var words by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    var typed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+    Note("Pair this tablet with your atrium to sync your notes. On the atrium, open Settings, Devices, and choose Pair new device: it shows four magic words.")
+    androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() } } }) { Text("Look on this network") }
+        sync.found.forEach { (name, a) -> androidx.compose.material3.OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
+    }
+    androidx.compose.material3.OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    val problem = if (words.isBlank()) "" else sync.checkWords(words)
+    if (problem.isNotEmpty()) Text(problem, color = sty.honeyText)
+    val ready = addr.isNotEmpty() && words.isNotBlank() && problem.isEmpty() && sync.pairing is PairState.Idle
+    Button({ val a = if (':' in addr) addr else "$addr:7879"; scope.launch { kotlinx.coroutines.withContext(io) { sync.pair(a, words, typed) } } }, enabled = ready) { Text("Pair") }
+    when (val p = sync.pairing) {
+        is PairState.Working -> Text("Talking to the atrium…", color = sty.inkMuted)
+        is PairState.Failed -> {
+            Text(p.message, color = sty.honeyText)
+            Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                if (p.code == "revoked_key") Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.newKey() }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }; sync.dismissFailure() } }) { Text("Make a new key and try again") }
+                androidx.compose.material3.OutlinedButton({ sync.dismissFailure() }) { Text("OK") }
+            }
+        }
+        else -> {}
+    }
+    (sync.pairing as? PairState.Emoji)?.let { e ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {}, title = { Text("Do these match the atrium?") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                Text(e.chars, style = MaterialTheme.typography.displaySmall)
+                Text(e.names, color = sty.inkMuted)
+                Text("Check that the atrium shows the same six symbols in the same order, then approve there too.")
+            } },
+            confirmButton = { Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.confirmEmoji(true) } } }) { Text("They match") } },
+            dismissButton = { androidx.compose.material3.TextButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.confirmEmoji(false) } } }) { Text("They don't match") } },
+        )
+    }
+}
+
+/** "5 min ago" for an RFC 3339 time. */
+private fun relativeTimeText(rfc3339: String): String = runCatching {
+    val t = java.time.OffsetDateTime.parse(rfc3339).toInstant().toEpochMilli()
+    val m = (System.currentTimeMillis() - t) / 60000
+    when { m < 1 -> "just now"; m < 60 -> "$m min ago"; m < 1440 -> "${m / 60} h ago"; else -> "${m / 1440} days ago" }
+}.getOrDefault(rfc3339)
+
+@Composable
+private fun AboutSettings() {
+    val sty = LocalSty.current
+    Note("The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
+    Text(runCatching { app.styli.core.mobile.Mobile.version() }.getOrElse { "not available: ${it.message}" }, color = sty.ink, style = MaterialTheme.typography.titleMedium)
 }
 
 /** A line of explanation. [special] makes it honey, like the important settings it sits above. */

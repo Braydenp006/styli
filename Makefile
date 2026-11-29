@@ -1,7 +1,7 @@
 # Build and test the Go core. Run from the repo root.
 OUT := $(CURDIR)/out
 
-.PHONY: build test cross ui-assets proto
+.PHONY: build test cross ui-assets proto android-core
 build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
 
@@ -27,3 +27,13 @@ cross:
 # Needs protoc and protoc-gen-go v1.36.10: go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
 proto:
 	cd core && protoc -I ../proto --go_out=. --go_opt=module=styli/core ../proto/ink.proto
+
+# The Go core as an Android library (android/app/libs/stylicore.aar, not committed) for the tablet app, arm64 only.
+# Needs gomobile and the NDK on this machine: go install golang.org/x/mobile/cmd/gomobile@latest (and gobind), then
+# gomobile init, and the NDK unpacked at $(ANDROID_HOME)/ndk/$(NDK_VERSION). Run it again after changing core/mobile.
+ANDROID_HOME ?= $(HOME)/Android/Sdk
+NDK_VERSION ?= 27.3.13750724
+android-core:
+	mkdir -p android/app/libs
+	cd core && PATH="$$PATH:$$HOME/go/bin" ANDROID_HOME=$(ANDROID_HOME) ANDROID_NDK_HOME=$(ANDROID_HOME)/ndk/$(NDK_VERSION) \
+		gomobile bind -target=android/arm64 -androidapi 30 -javapkg app.styli.core -ldflags="-extldflags=-Wl,-z,max-page-size=16384" -o ../android/app/libs/stylicore.aar ./mobile

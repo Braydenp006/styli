@@ -11,12 +11,14 @@ val syncEditorAssets by tasks.registering(Copy::class) {
     val ui = rootProject.file("../core/internal/web/ui/static")
     into(editorAssets)
     from(ui.resolve("css")) { include("tokens.css", "fonts.css", "components.css", "editor.css"); into("css") }
-    from(ui.resolve("js")) { include("dom.js", "icons.js", "menu.js", "mdsettings.js", "formatbar.js"); into("js") }
+    from(ui.resolve("js")) { include("dom.js", "icons.js", "menu.js", "mdsettings.js", "formatbar.js", "rendermd.js"); into("js") }
     from(ui.resolve("fonts")) { into("fonts") }
     from(ui.resolve("vendor/editor")) { into("vendor/editor") }
+    from(ui.resolve("vendor/katex")) { into("vendor/katex") } // typesets the math in the Read view
     from("src/main/editor-host") { into("host") }
 }
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(syncEditorAssets) }
+// Anything that reads the assets (the merge, and lint's model of them) waits for the copy.
+tasks.matching { (it.name.startsWith("merge") && it.name.endsWith("Assets")) || it.name.contains("lint", ignoreCase = true) }.configureEach { dependsOn(syncEditorAssets) }
 
 android {
     namespace = "app.styli.ink"
@@ -51,6 +53,8 @@ android {
     }
 }
 
+if (!file("libs/stylicore.aar").exists()) throw GradleException("android/app/libs/stylicore.aar is missing: run `make android-core` from the repo root first (needs gomobile and the NDK, see the Makefile).")
+
 val protobufVersion = "4.31.1"
 protobuf {
     protoc { artifact = "com.google.protobuf:protoc:$protobufVersion" }
@@ -73,6 +77,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // The Go core (core/mobile), built by `make android-core` into libs/ (not committed).
+    implementation(files("libs/stylicore.aar"))
     implementation("androidx.webkit:webkit:1.14.0") // WebViewAssetLoader: serves the editor page from the app, no network
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("com.google.protobuf:protobuf-javalite:$protobufVersion")

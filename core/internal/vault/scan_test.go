@@ -214,3 +214,40 @@ func TestIdenticalContentDoesNotShareAnID(t *testing.T) {
 		t.Fatalf("got %+v", c)
 	}
 }
+
+func TestRescanLeavesInkNotebookFilesAlone(t *testing.T) {
+	v, root := open(t)
+	// The tablet app's layout: a notebook is a folder of page logs, a file.json and pictures.
+	write(t, root, "Maths/Algebra.ink/page-001.stylog", "log1")
+	write(t, root, "Maths/Algebra.ink/page-002.stylog", "log2")
+	write(t, root, "Maths/Algebra.ink/pictures/abc.png", "png")
+	write(t, root, "Maths/Algebra.ink/file.json", "{}")
+	write(t, root, "Plain.md", "a note")
+	write(t, root, "UPPER.INK/page-001.stylog", "log")
+	c := rescan(t, v)
+	if len(c) != 1 || c[0].Kind != Added {
+		t.Fatalf("only the plain note should be adopted, got %+v", c)
+	}
+	if gs, _ := v.List(); len(gs) != 1 || gs[0].Note == nil || gs[0].Note.Path != "Plain.md" {
+		t.Fatalf("groups: %+v", gs)
+	}
+	// Ink changing is no change to any group.
+	write(t, root, "Maths/Algebra.ink/page-001.stylog", "log1 and more")
+	if c := rescan(t, v); len(c) != 0 {
+		t.Fatalf("ink writes counted as changes: %+v", c)
+	}
+}
+
+func TestRescanStillFollowsRecordedFilesInsideAnInkFolder(t *testing.T) {
+	v, root := open(t)
+	g := must(v.ImportFile("Old.ink/source.pdf", strings.NewReader("pdf v1"))) // recorded before the folder rule existed
+	write(t, root, "Old.ink/source.pdf", "pdf v2")
+	if c := rescan(t, v); !reflect.DeepEqual(c, []Change{{Modified, g.ID}}) {
+		t.Fatalf("a recorded file in an ink folder must still be tracked, got %+v", c)
+	}
+	os.Remove(filepath.Join(root, "Old.ink", "source.pdf"))
+	rescan(t, v)
+	if m, _ := v.Missing(); len(m) != 1 {
+		t.Fatalf("a recorded file that vanished must still be reported, got %+v", m)
+	}
+}

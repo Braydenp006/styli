@@ -5,6 +5,7 @@ import { h } from "/static/js/dom.js";
 import { icon } from "/static/js/icons.js";
 import { showMenu, closeMenu } from "/static/js/menu.js";
 import { createFormatBar } from "/static/js/formatbar.js";
+import { renderHtml } from "/static/js/rendermd.js";
 import { loadMdSettings, saveMdSettings, mdMenuItems, MD_DEFAULTS, PAGE_WIDTHS } from "/static/js/mdsettings.js";
 
 const settings = () => ({ ...MD_DEFAULTS, ...loadMdSettings() });
@@ -12,12 +13,13 @@ let dirty = false;
 let timer = null;
 let blocked = false; // the file changed elsewhere and the person has not chosen yet: nothing is written
 let ed;
+let reading = false; // the Read view is showing: the text is rendered, not edited
 
 const status = h("span", { class: "status", role: "status", "aria-live": "polite" });
 const notice = document.getElementById("notice");
 const fmt = createFormatBar(() => ed);
 
-const modeBtns = [["document", "edit", "Document"], ["markdown", "newnote", "Markdown"]].map(([m, ic, label]) =>
+const modeBtns = [["document", "edit", "Document"], ["markdown", "newnote", "Markdown"], ["preview", "eye", "Read"]].map(([m, ic, label]) =>
   h("button", { type: "button", "data-mode": m, onclick: () => setMode(m) }, icon(ic, 16), label));
 const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Editor settings", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
 menuBtn.addEventListener("click", () => {
@@ -70,6 +72,13 @@ function conflict() {
 }
 
 function setMode(m) {
+  if (m === "preview") {
+    reading = true;
+    renderHtml(document.getElementById("read"), Styli.render(ed.getText()));
+    paint();
+    return;
+  }
+  reading = false;
   saveMdSettings({ mode: m });
   ed.setSettings({ docMode: m !== "markdown" });
   paint();
@@ -79,8 +88,12 @@ function setMode(m) {
 // Page width and which view is showing.
 function paint() {
   const s = settings();
-  for (const b of modeBtns) b.setAttribute("aria-pressed", String((b.dataset.mode === "markdown") === (s.mode === "markdown")));
-  document.getElementById("editor").style.maxWidth = PAGE_WIDTHS[s.pageWidth] || "none";
+  const shown = reading ? "preview" : s.mode === "markdown" ? "markdown" : "document";
+  for (const b of modeBtns) b.setAttribute("aria-pressed", String(b.dataset.mode === shown));
+  document.getElementById("editor").hidden = reading;
+  document.getElementById("read").hidden = !reading;
+  fmt.element.hidden = reading;
+  for (const id of ["editor", "read"]) document.getElementById(id).style.maxWidth = PAGE_WIDTHS[s.pageWidth] || "none";
 }
 
 // Leaving (the back button or the system's back): save first, and stay if that fails so nothing typed is lost.
