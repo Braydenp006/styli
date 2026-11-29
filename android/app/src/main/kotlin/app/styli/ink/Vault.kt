@@ -12,7 +12,7 @@ import java.io.IOException
  *   <root>/<Folder>/<Name>.md                     a Markdown file: a plain file, exactly the text; its pin and opened time are in
  *                                                 the folder's .folder.json ("files"), and the root's own .folder.json
  *   <root>/.trash/<time>-<Name>.mdnote/           a trashed Markdown file: the .md and a trash.json
- *   <root>/<Folder>/<File>.ink/page-001.stylog    one ink log per page (see InkLog.kt)
+ *   <root>/<Folder>/<File>.ink/page-001-<random>.stylog  one ink log per page (see InkLog.kt)
  *   <root>/<Folder>/<File>.ink/pictures/          the picked file of each picture, named <sha256>.<ext>
  *   <root>/<Folder>/<File>.ink/.deleted/          page logs of deleted pages (never erased)
  *   <root>/.trash/<time>-<File>.ink/              a deleted file, with trash.json (where it came from, when)
@@ -22,7 +22,7 @@ import java.io.IOException
  * [autosave] writes the rest as it changes: new ink, and the small info files. Nothing is ever deleted except what the
  * user chose "delete for good" on. No Android in here, so it is tested on the JVM.
  */
-class Vault(val root: File, private val device: String = DEVICE, private val clock: () -> Long = System::currentTimeMillis) {
+class Vault(val root: File, private val device: String = newWriter(), private val clock: () -> Long = System::currentTimeMillis) {
     private val meta = File(root, ".styli")
     private val trashDir = File(root, ".trash")
     private val written = HashMap<File, String>() // the last text written to each small file, so unchanged ones are not rewritten
@@ -140,7 +140,10 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             catch (e: Exception) { throw IOException("${dir.name}/$n could not be read (${e.message}); it is left as it is") }
         }
         val nb = Notebook(pages[0].second)
-        pages.drop(1).forEach { nb.adopt(it.second) }
+        // A page alone in its cell keeps it; one whose cell is taken is placed after, so it cannot push another out of its own.
+        val cells = HashSet<Pair<Int, Int>>()
+        val (own, clash) = pages.partition { cells.add(it.second.page.col to it.second.page.row) }
+        (own.drop(1) + clash).forEach { nb.adopt(it.second) }
         File(dir, PICTURES.trimEnd('/')).listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.forEach { nb.pictureFiles.put(it.readBytes()) }
         return Pages(nb, pages, readCover(dir))
     }
@@ -319,9 +322,19 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         val taken = HashSet<String>(file.pageNames.values)
         File(dir, ".deleted").list()?.let { taken.addAll(it) }
         dir.list()?.let { taken.addAll(it) }
-        var n = 1
-        while ("page-%03d.stylog".format(n) in taken) n++
-        return "page-%03d.stylog".format(n)
+        val numbers = taken.mapNotNull { PAGE.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.toSet()
+        // The number keeps the order the pages were made in; the random part keeps two devices that each add one while offline apart.
+        return "page-%03d-%s.stylog".format(generateSequence(1) { it + 1 }.first { it !in numbers }, newWriter())
+    }
+
+    /**
+     * Adds whole records to the end of a log. A record that a crash cut short is taken off first: written after it, the new ones
+     * could not be read, and neither could the note. A write that fails is taken back, so trying again cannot write them twice.
+     */
+    private fun append(log: File, bytes: ByteArray) = java.io.RandomAccessFile(log, "rw").use { f ->
+        val whole = InkLogReader.wholeLength(f)
+        try { f.setLength(whole); f.seek(whole); f.write(bytes); f.fd.sync() }
+        catch (e: IOException) { try { f.setLength(whole) } catch (_: IOException) {}; throw e }
     }
 
     /** Appends the page's new events to its log (the whole log, with a header, if it is new). */
@@ -332,9 +345,8 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         val w = InkLogWriter(device, seq, clock)
         val bytes = if (exists) w.encode(events) else w.header() + w.encode(listOf(Ev.PageChanged(p.page)) + events)
         // The numbers are reserved first: a crash can skip some but never use one twice.
-        writeSeq(w.nextSeq)
-        if (exists) FileOutputStream(target, true).use { it.write(bytes); it.fd.sync() } else atomicWrite(target, bytes)
-        seq = w.nextSeq
+        writeSeq(w.nextSeq); seq = w.nextSeq
+        if (exists) append(target, bytes) else atomicWrite(target, bytes)
         p.log.removeAll(events.toSet())
     }
 
@@ -357,7 +369,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
                 beforeWrite?.invoke()
                 if (exists && !target.exists()) throw IOException("${target.name} is missing") // its creation failed: the events go round again
                 writeSeq(next)
-                if (exists) FileOutputStream(target, true).use { it.write(bytes); it.fd.sync() } else atomicWrite(target, bytes)
+                if (exists) append(target, bytes) else atomicWrite(target, bytes)
                 done.add { mine.removeAll(sent); p.log.removeAll { it in sent }; if (created) creating.remove(target) }
             } catch (e: Exception) {
                 failures.add("${file.name}: ${e.message}")
@@ -402,8 +414,10 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
 
     /** The sync core's trash, once the app has one (set by the screen). Synced Markdown files are deleted through it. */
     @Volatile var coreTrash: CoreTrash? = null
-    private val coreIds = java.util.IdentityHashMap<NoteFile, String>() // trashed files that live in the core's trash (UI thread only)
-    private val cleared = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<NoteFile, String>()) // files [Store.prepareClear] took off this device, waiting for [Store.toTrash]
+    private val coreIds = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<NoteFile, String>()) // trashed files that live in the core's trash
+    private val restored = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<NoteFile, String>()) // put back by the core, waiting for [Store.fileAt]
+    private val purged = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.IdentityHashMap<NoteFile, Boolean>())) // deleted for good by the core, waiting for [Store.purge]
+    private val cleared = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<NoteFile, String>()) // files [Store.prepareDelete] moved to the core's trash, waiting for [Store.toTrash]
 
     private fun rel(f: File): String = f.relativeTo(root).invariantSeparatorsPath
 
@@ -422,12 +436,21 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
     }
 
     private val store = object : Store {
-        override fun prepareClear(file: NoteFile) {
+        override fun prepareDelete(file: NoteFile, scope: DeleteScope) {
             val d = file.disk; val core = coreTrash
-            if (file.kind != FileKind.MARKDOWN || core == null || d == null || !d.isFile) return
-            val id = core.idFor(rel(d)) ?: return
-            core.clearHere(id)
+            val id = if (file.kind == FileKind.MARKDOWN && core != null && d != null && d.isFile) core.idFor(rel(d)) else null
+            if (id == null) { if (scope == DeleteScope.EVERYWHERE) throw IOException("it does not sync, so it can only be deleted from this device"); return }
+            if (scope == DeleteScope.EVERYWHERE) core!!.deleteEverywhere(id) else core!!.clearHere(id)
             cleared[file] = id
+        }
+        override fun prepareRestore(file: NoteFile) {
+            val id = coreIds[file] ?: return
+            restored[file] = (coreTrash ?: throw IOException("sync is not available, so \"${file.name}\" cannot be brought back yet")).restore(id)
+        }
+        override fun preparePurge(file: NoteFile) {
+            val id = coreIds[file] ?: return
+            (coreTrash ?: throw IOException("sync is not available, so \"${file.name}\" cannot be deleted for good yet")).forever(id)
+            coreIds.remove(file); purged.add(file)
         }
 
         override fun begin(folders: List<Folder>, trash: Boolean) {
@@ -455,11 +478,10 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             val dir = dirOf(to)
             flush()
             if (file.kind == FileKind.MARKDOWN) {
-                coreIds[file]?.let { id -> // in the core's trash: it puts the file back (and refuses if the name is taken); a different name is made after
-                    val core = coreTrash ?: throw IOException("sync is not available, so \"${file.name}\" cannot be brought back yet")
-                    val back = File(root, core.restore(id))
-                    coreIds.remove(file); file.disk = back; file.modified = back.lastModified()
+                restored.remove(file)?.let { path -> // the core put it back (prepareRestore); a different name is made below
+                    coreIds.remove(file); file.disk = File(root, path); file.modified = file.disk!!.lastModified()
                 }
+                if (file in coreIds) throw IOException("it is in the sync core's trash") // never made again empty
                 file.disk = placeMarkdown(file, dir, safe(name), HashSet()); settleOk = false; return } // its details follow in the folders' info files: not settled, so [autosave] writes them
             val was = file.disk
             file.disk = place(was, pick(dir, safe(name), ".ink", was, HashSet())) { old, new -> shiftFile(file, old, new) }
@@ -473,8 +495,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             if (file.kind == FileKind.MARKDOWN) {
                 // A synced file goes through the core's trash, because the sync's delete markers come from it: already taken off this
                 // device (prepareClear), or deleted everywhere now. Anything the core does not track keeps the app's own trash.
-                val core = coreTrash
-                val id = cleared.remove(file) ?: if (scope == DeleteScope.EVERYWHERE && core != null && d.isFile) core.idFor(rel(d))?.also { core.deleteEverywhere(it) } else null
+                val id = cleared.remove(file)
                 if (id != null) { coreIds[file] = id; file.disk = null; settleOk = false; return id }
                 file.disk = trashMarkdown(file, d, from, at); settleOk = false; return null
             }
@@ -494,10 +515,8 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
 
         override fun purge(file: NoteFile) {
             flush()
-            coreIds[file]?.let { id ->
-                (coreTrash ?: throw IOException("sync is not available, so \"${file.name}\" cannot be deleted for good yet")).forever(id)
-                coreIds.remove(file); return
-            }
+            if (purged.remove(file)) return // the core deleted it (preparePurge)
+            if (file in coreIds) throw IOException("it is in the sync core's trash")
             val found = ArrayList<String>()
             if (!removeFromTrash(file, found)) throw IOException(found.firstOrNull() ?: "could not delete ${file.name}")
         }
@@ -975,8 +994,12 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
     }
 
     companion object {
-        /** The device name on every ink event until pairing gives each device a real one. */
-        const val DEVICE = "george"
+        /**
+         * Who writes the ink events: random, and new each time the app opens the folder. The merge takes two events with the same
+         * writer and number for one event, so a name kept on disk would be unsafe: a folder copied to another device, or put
+         * back from a backup, would give a number out twice. (Logs from before 2026-11-29 say "george".)
+         */
+        private fun newWriter() = "%016x".format(java.security.SecureRandom().nextLong())
 
         /** True if the app may use shared storage freely (the "all files" access), which the vault needs. */
         fun hasAccess() = android.os.Environment.isExternalStorageManager()
@@ -989,7 +1012,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${context.packageName}")),
         )
 
-        private val PAGE = Regex("page-\\d+\\.stylog")
+        private val PAGE = Regex("page-(\\d+)(?:-[0-9a-f]{16})?\\.stylog")
         private const val MDNOTE = ".mdnote"
 
         /** A Markdown file the app lists: a plain `.md` file that is not hidden. */

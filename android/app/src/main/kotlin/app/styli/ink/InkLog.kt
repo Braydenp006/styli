@@ -78,10 +78,14 @@ class InkLogWriter(private val device: String, private var seq: Long = 0, privat
 
     private fun stroke(item: Item): StrokeAdded {
         val b = StrokeAdded.newBuilder().setToolValue(item.tool.number).setColor(item.color).setWidth(item.width)
-        val xs = item.pts.map { it.x.roundToInt() }; val ys = item.pts.map { it.y.roundToInt() }
+        // Two samples that round to the same page unit at the same millisecond would be written as a repeated point, which the ink
+        // library refuses to draw (it crashed a page on reload): keep the first only.
+        val pts = ArrayList<Pt>()
+        for (p in item.pts) { val q = pts.lastOrNull(); if (q == null || p.x.roundToInt() != q.x.roundToInt() || p.y.roundToInt() != q.y.roundToInt() || p.t != q.t) pts.add(p) }
+        val xs = pts.map { it.x.roundToInt() }; val ys = pts.map { it.y.roundToInt() }
         b.setX0(xs[0]).setY0(ys[0])
-        for (i in 1 until xs.size) { b.addDx(xs[i] - xs[i - 1]); b.addDy(ys[i] - ys[i - 1]); b.addDt((item.pts[i].t - item.pts[i - 1].t).coerceAtLeast(0).toInt()) }
-        b.setPressure(ByteString.copyFrom(ByteArray(item.pts.size) { (item.pts[it].p.coerceIn(0f, 1f) * 255f).roundToInt().toByte() }))
+        for (i in 1 until xs.size) { b.addDx(xs[i] - xs[i - 1]); b.addDy(ys[i] - ys[i - 1]); b.addDt((pts[i].t - pts[i - 1].t).coerceAtLeast(0).toInt()) }
+        b.setPressure(ByteString.copyFrom(ByteArray(pts.size) { (pts[it].p.coerceIn(0f, 1f) * 255f).roundToInt().toByte() }))
         return b.build()
     }
 
@@ -157,6 +161,23 @@ class InkLogWriter(private val device: String, private var seq: Long = 0, privat
 object InkLogReader {
     /** What was read: the page, and the highest event number seen for [device] (so a writer carries on after it). */
     class Result(val page: PageModel, val lastSeq: Map<String, Long>)
+
+    /** How much of the log [f] is whole records: less than its length if a crash cut the last one. It reads only the lengths. */
+    fun wholeLength(f: java.io.RandomAccessFile): Long {
+        val size = f.length(); var at = 0L
+        val head = ByteArray(5)
+        while (at < size) {
+            f.seek(at)
+            val got = f.read(head)
+            var len = 0; var n = 0; var ended = false
+            while (n < got && !ended) { val b = head[n].toInt(); len = len or ((b and 0x7F) shl (7 * n)); n++; ended = b and 0x80 == 0 }
+            if (!ended && got == head.size || len < 0) throw java.io.IOException("a record in the log is damaged")
+            if (!ended || at + n + len > size) break
+            at += n + len
+        }
+        if (at == 0L) throw java.io.IOException("the log has no header") // not ours to cut down to nothing
+        return at
+    }
 
     fun read(bytes: ByteArray): Result {
         var at = 0

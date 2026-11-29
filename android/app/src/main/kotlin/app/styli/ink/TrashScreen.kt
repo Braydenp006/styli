@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 
 /**
  * The Trash tab: files deleted on this device, newest first, as cards like the Tabularium's. Select picks several to
@@ -45,12 +46,16 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
     val items = lib.trash.sortedByDescending { it.at }
 
     fun stop() { selecting = false; picked.clear() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun restore(list: List<Trashed>) {
-        val folders = ArrayList<Folder>()
-        if (!ui.attempt(context, "bring it back") { list.forEach { folders.add(lib.restore(it)) } } && folders.isEmpty()) return
-        val where = folders.map { lib.path(it).joinToString(" / ").ifEmpty { "Tabularium" } }.distinct()
-        Toast.makeText(context, (if (list.size == 1) "Restored" else "Restored ${list.size} files") + " to " + where.joinToString(", "), Toast.LENGTH_SHORT).show()
-        stop(); ui.changed()
+        scope.launch {
+            ui.working = true
+            val (folders, why) = try { restoreItems(lib, list, ui.disk) } finally { ui.working = false }
+            val where = folders.map { lib.path(it).joinToString(" / ").ifEmpty { "Tabularium" } }.distinct()
+            val done = if (folders.isEmpty()) "" else (if (folders.size == 1) "Restored" else "Restored ${folders.size} files") + " to " + where.joinToString(", ") + ". "
+            Toast.makeText(context, done + (why?.let { "Could not bring back $it" } ?: ""), Toast.LENGTH_LONG).show()
+            stop(); ui.changed()
+        }
     }
     androidx.activity.compose.BackHandler(selecting) { stop() }
 
@@ -99,7 +104,12 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
             confirmButton = {
                 Button({
                     ask = null; stop()
-                    ui.attempt(context, "delete it for good") { list.forEach { if (it in lib.trash) lib.purge(it) } }
+                    scope.launch {
+                        ui.working = true
+                        val why = try { purgeItems(lib, list, ui.disk) } finally { ui.working = false }
+                        if (why != null) Toast.makeText(context, "Could not delete for good: $why", Toast.LENGTH_LONG).show()
+                        ui.changed()
+                    }
                 }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete for good") }
             },
             dismissButton = { TextButton({ ask = null }) { Text("Cancel") } },

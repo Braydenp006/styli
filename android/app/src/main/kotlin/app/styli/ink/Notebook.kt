@@ -26,8 +26,16 @@ class Notebook(first: PageModel = PageModel()) {
 
     val pages: List<PageModel> get() = all.toList()
 
-    /** Adds a page that was loaded from disk, keeping its own place in the grid. */
-    internal fun adopt(p: PageModel) { all.add(p) }
+    /**
+     * Adds a page that was loaded from disk, keeping its own place in the grid. If a page is there already (two devices each
+     * added one while offline) it shows in the first free cell below, so neither is hidden; nothing is written for that.
+     */
+    internal fun adopt(p: PageModel) {
+        var row = p.page.row
+        while (at(p.page.col, row) != null) row++
+        if (row != p.page.row) p.showAt(p.page.col, row)
+        all.add(p)
+    }
 
     fun at(col: Int, row: Int): PageModel? = all.firstOrNull { it.page.col == col && it.page.row == row }
 

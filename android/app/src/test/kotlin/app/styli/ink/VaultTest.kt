@@ -50,7 +50,7 @@ class VaultTest {
         val f = l.newFile(l.root, "N"); val page = f.notebook!!.current
         page.add(Tool.TOOL_PEN, 0xFF000000.toInt(), 40, pts(1, 1, 5, 5))
         v.save(l)
-        val log = File(dir, "N.ink/page-001.stylog")
+        val log = pageFile(dir, "N.ink/page-001")
         val size1 = log.length()
         val s = page.add(Tool.TOOL_PEN, 0xFF000000.toInt(), 40, pts(9, 9, 12, 12))
         v.save(l)
@@ -67,10 +67,10 @@ class VaultTest {
         v.save(l)
         l.renameFile(a, f, "Renamed"); l.moveFile(a, f, b); l.renameFolder(b, "B2")
         v.save(l)
-        assertFalse(File(dir, "A/Note.ink").exists()); assertTrue(File(dir, "B2/Renamed.ink/page-001.stylog").exists())
+        assertFalse(File(dir, "A/Note.ink").exists()); assertTrue(pageFile(dir, "B2/Renamed.ink/page-001").exists())
         assertEquals(listOf("Renamed"), reload().root.folders.first { it.name == "B2" }.files.map { it.name })
         l.moveFolder(b, a); v.save(l) // a folder with a file in it moves as one
-        assertTrue(File(dir, "A/B2/Renamed.ink/page-001.stylog").exists())
+        assertTrue(pageFile(dir, "A/B2/Renamed.ink/page-001").exists())
         l.renameFile(b, f, "Again"); v.save(l) // and what is inside still follows
         assertTrue(File(dir, "A/B2/Again.ink").isDirectory)
     }
@@ -89,7 +89,7 @@ class VaultTest {
         assertEquals(listOf("A"), back.trash.first { it.file.name == "Keep" }.from)
         val vv = vault(); val l2 = vv.load()
         l2.restore(l2.trash.first { it.file.name == "Keep" }); vv.save(l2)
-        assertTrue(File(dir, "A/Keep.ink/page-001.stylog").exists()); assertFalse(File(dir, "A/Keep.ink/trash.json").exists())
+        assertTrue(pageFile(dir, "A/Keep.ink/page-001").exists()); assertFalse(File(dir, "A/Keep.ink/trash.json").exists())
         assertEquals(1, l2.trash.size)
         l2.purge(l2.trash.single()); vv.save(l2)
         assertEquals(0, File(dir, ".trash").listFiles()!!.size)
@@ -104,7 +104,7 @@ class VaultTest {
         v.save(l)
         assertEquals(2, reload().root.files.single().notebook!!.pages.size)
         nb.deletePage(p2); v.save(l)
-        assertTrue(File(dir, "N.ink/.deleted/page-002.stylog").exists())
+        assertTrue(pageFile(dir, "N.ink/.deleted/page-002").exists())
         assertEquals(1, reload().root.files.single().notebook!!.pages.size)
         nb.undoPage(); v.save(l)
         assertEquals(2, reload().root.files.single().notebook!!.pages.size)
@@ -123,7 +123,7 @@ class VaultTest {
         val v = vault(); val l = v.load()
         l.newFile(l.root, "Fine"); l.newFile(l.root, "Broken")
         v.save(l)
-        val broken = File(dir, "Broken.ink/page-001.stylog")
+        val broken = pageFile(dir, "Broken.ink/page-001")
         broken.writeBytes(byteArrayOf(1, 2, 3, 4))
         val v2 = vault(); val back = v2.load()
         assertEquals(listOf("Fine"), back.root.files.map { it.name })
@@ -139,7 +139,7 @@ class VaultTest {
         val l2 = vault().load(); val v2 = vault()
         l2.root.files.single().notebook!!.current.add(Tool.TOOL_PEN, 0xFF000000.toInt(), 40, pts(2, 2, 6, 6))
         v2.save(l2)
-        val numbers = File(dir, "N.ink/page-001.stylog").readBytes().let { InkLogReader.read(it).lastSeq["george"] }
+        val numbers = pageFile(dir, "N.ink/page-001").readBytes().let { InkLogReader.read(it).lastSeq.values.maxOrNull() }
         assertNotNull(numbers); assertTrue(numbers!! >= seq1) // the second run carried on after the first one's numbers
     }
 
@@ -444,9 +444,9 @@ class VaultTest {
         val p2 = nb.add(p1, Dir.RIGHT)!!; p2.add(Tool.TOOL_PEN, 0xFF000000.toInt(), 40, pts(7, 7, 9, 9))
         v.autosave(l, f); v.flush()
         nb.deletePage(p2); v.autosave(l, f); v.flush()
-        assertTrue(File(dir, "N.ink/.deleted/page-002.stylog").exists())
+        assertTrue(pageFile(dir, "N.ink/.deleted/page-002").exists())
         nb.undoPage(); v.autosave(l, f); v.flush()
-        assertTrue(File(dir, "N.ink/page-002.stylog").exists())
+        assertTrue(pageFile(dir, "N.ink/page-002").exists())
         assertEquals(2, reload().root.files.single().notebook!!.pages.size)
     }
 }

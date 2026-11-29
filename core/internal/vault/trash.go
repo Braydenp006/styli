@@ -129,6 +129,16 @@ func (v *Vault) verify(g Group) error {
 // exactly the version the caller checked. The entry is marked LocalOnly: sync
 // cleared it from this device only, and the note stays on the atrium.
 func (v *Vault) TrashIfVerified(id string, base uint64) error {
+	return v.trashVerified(id, base, true)
+}
+
+// TrashEverywhereIfVerified is the same check for a delete everywhere: the
+// trash never records one text while holding another.
+func (v *Vault) TrashEverywhereIfVerified(id string, base uint64) error {
+	return v.trashVerified(id, base, false)
+}
+
+func (v *Vault) trashVerified(id string, base uint64, localOnly bool) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	g, err := v.load(id)
@@ -141,7 +151,7 @@ func (v *Vault) TrashIfVerified(id string, base uint64) error {
 	if err := v.verify(g); err != nil {
 		return err
 	}
-	return v.trash(g, true)
+	return v.trash(g, localOnly)
 }
 
 func (v *Vault) trash(g Group, localOnly bool) error {

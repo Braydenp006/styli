@@ -49,6 +49,15 @@ class InkLogTest {
         assertSame(m, back)
     }
 
+    @Test fun twoSamplesThatRoundToTheSameUnitAtTheSameMillisecondAreSavedOnce() {
+        // The ink library refuses a repeated point, and page 2 of a real note crashed on reload because the log held one.
+        val m = PageModel()
+        m.add(Tool.TOOL_PEN, 0xFF000000.toInt(), 40, listOf(Pt(100f, 200f, 0, 1f), Pt(150.2f, 260.1f, 10, 1f), Pt(150.4f, 259.8f, 10, 1f), Pt(200f, 300f, 10, 1f), Pt(200f, 300f, 20, 1f)))
+        val s = InkLogReader.read(save(m)).page.items.single()
+        assertEquals(listOf(100f to 200f, 150f to 260f, 200f to 300f, 200f to 300f), s.pts.map { it.x to it.y })
+        assertEquals(listOf(0L, 10L, 10L, 20L), s.pts.map { it.t }) // the same spot at a later time is a different point
+    }
+
     @Test fun anUndoIsSavedAsOppositeEventsAndStillReadsRight() {
         val m = PageModel()
         m.add(Tool.TOOL_PEN, 0xFF000000.toInt(), 40, pts(1, 1, 2, 2))

@@ -183,40 +183,21 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     }
     fun parentOf(f: NoteFile): Folder? = lib.root.allFiles().firstOrNull { it.second === f }?.first
     val cscope = androidx.compose.runtime.rememberCoroutineScope()
-    /**
-     * Deletes [items] (files and folders) for [scope]. "This device" first asks the atrium about each synced Markdown file, off the
-     * UI thread; the first one it will not confirm stops everything after it, and what was already removed is kept in the trash.
-     */
-    fun deleteItems(items: List<Any>, scope: DeleteScope) {
-        val parents = items.filterIsInstance<NoteFile>().associateWith { parentOf(it) } // look up before any folder goes
-        val files = parents.keys.toList() + items.filterIsInstance<Folder>().flatMap { f -> f.allFiles().map { it.second } }
+    fun delete(items: List<Any>, scope: DeleteScope) {
         cscope.launch {
-            val taken = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<NoteFile, Boolean>())
-            var why: String? = null
-            if (scope == DeleteScope.THIS_DEVICE) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                for (f in files) try { lib.store?.prepareClear(f); taken.add(f) } catch (e: java.io.IOException) { why = "\"${f.name}\" was not removed: ${e.message}"; break }
-            }
-            if (why == null) {
-                each(parents.keys.toList() + items.filterIsInstance<Folder>(), "Moved to the trash:") { x ->
-                    if (x is NoteFile) parents[x]?.let { lib.delete(it, x, scope) } else if (lib.contains(x as Folder)) lib.deleteFolder(x, scope)
-                }
-            } else {
-                // Only the files the atrium confirmed go; folders stay, with whatever was not confirmed.
-                each(files.filter { it in taken }, "Moved to the trash:") { x -> (x as NoteFile).let { f -> lib.root.allFiles().firstOrNull { it.second === f }?.first?.let { lib.delete(it, f, scope) } } }
-                Toast.makeText(context, "$why Nothing after it was removed.", Toast.LENGTH_LONG).show()
-            }
+            ui.working = true
+            val why = try { deleteItems(lib, items, scope, ui.disk) } finally { ui.working = false }
+            if (why != null) Toast.makeText(context, "Not everything was deleted. $why", Toast.LENGTH_LONG).show()
             if (ui.selecting) ui.stopSelect()
             ui.changed()
         }
     }
+    if (ui.working) AlertDialog(onDismissRequest = {}, title = { Text("One moment…") }, text = { androidx.compose.material3.LinearProgressIndicator() }, confirmButton = {})
     fun trashed(d: Dragged) {
         val file = d.file
         if (file != null && d.from != null && sync.status.paired) action = Action.DeleteFile(d.from, file) // says where it reaches
         else if (file != null && d.from != null) {
-            ui.attempt(context, "move it to the trash") {
-                lib.delete(d.from, file)
-                Toast.makeText(context, "\"${file.name}\" moved to the trash on this device", Toast.LENGTH_SHORT).show()
-            }
+            delete(listOf(file), DeleteScope.THIS_DEVICE)
         } else if (d.folder != null) action = Action.DeleteFolder(d.folder) // a folder takes many files with it, so it asks
     }
     fun visible(files: List<NoteFile>) = lib.sorted(files.filter { ui.filter == null || it.kind == ui.filter }, ui.sort)
@@ -576,10 +557,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         is Action.RenameFolder -> NameDialog("Rename folder", a.folder.name, { action = null }) { action = null; ui.attempt(context, "rename it") { lib.renameFolder(a.folder, it) } }
         is Action.MoveFile -> MoveDialog(lib, null, { action = null }) { action = null; ui.attempt(context, "move it") { lib.moveFile(a.folder, a.file, it) } }
         is Action.MoveFolder -> MoveDialog(lib, a.folder, { action = null }) { action = null; ui.attempt(context, "move it") { lib.moveFolder(a.folder, it) } }
-        is Action.DeleteFile -> DeleteDialog("Delete \"${a.file.name}\"?", sync.status.paired, { action = null }) { action = null; deleteItems(listOf(a.file), it) }
+        is Action.DeleteFile -> DeleteDialog("Delete \"${a.file.name}\"?", sync.status.paired, listOf(a.file), { action = null }) { action = null; delete(listOf(a.file), it) }
         is Action.DeleteFolder -> DeleteDialog(
-            "Delete the folder \"${a.folder.name}\" and everything in it (${a.folder.allFiles().size} file(s))?", sync.status.paired, { action = null },
-        ) { action = null; deleteItems(listOf(a.folder), it) }
+            "Delete the folder \"${a.folder.name}\" and everything in it (${a.folder.allFiles().size} file(s))?", sync.status.paired, listOf(a.folder), { action = null },
+        ) { action = null; delete(listOf(a.folder), it) }
         is Action.ColourFolder -> AlertDialog(
             onDismissRequest = { action = null }, title = { Text("Colour for \"${a.folder.name}\"") },
             text = { Swatches(a.folder.color) { a.folder.color = it; action = null; ui.changed() } },
@@ -594,9 +575,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             if (refused > 0) Toast.makeText(context, "A folder cannot go inside itself", Toast.LENGTH_SHORT).show()
             action = null; ui.stopSelect(); ui.changed()
         }
-        Action.DeleteSelected -> DeleteDialog("Delete ${ui.selected.size} selected item(s)?", sync.status.paired, { action = null }) {
+        Action.DeleteSelected -> DeleteDialog("Delete ${ui.selected.size} selected item(s)?", sync.status.paired, ui.selected.toList(), { action = null }) {
             val items = ui.selected.toList()
-            action = null; deleteItems(items, it)
+            action = null; delete(items, it)
         }
         null -> {}
     }
@@ -831,18 +812,19 @@ private fun NameDialog(title: String, start: String, onDismiss: () -> Unit, onOk
 
 /** Deletes always say where they reach. Everywhere needs an atrium ([paired]); "this device" is the default button. */
 @Composable
-private fun DeleteDialog(title: String, paired: Boolean, onDismiss: () -> Unit, onDelete: (DeleteScope) -> Unit) {
+private fun DeleteDialog(title: String, paired: Boolean, items: List<Any>, onDismiss: () -> Unit, onDelete: (DeleteScope) -> Unit) {
     val sty = LocalSty.current
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text(title) },
         text = {
             Text(
-                if (paired) "From this device only: it is removed here once the atrium has this exact version, and stays on the atrium. Everywhere: it goes to the trash here and on the atrium, and on your other devices when they sync. Either way it goes to the trash first, so you can bring it back."
+                if (paired && !canDeleteEverywhere(items)) "Only Markdown files sync for now, so this can only be deleted from this device. It goes to the trash first, so you can bring it back."
+                else if (paired) "From this device only: it is removed here once the atrium has this exact version, and stays on the atrium. Everywhere: it goes to the trash here and on the atrium, and on your other devices when they sync. Either way it goes to the trash first, so you can bring it back."
                 else "It goes to the trash on this device first, so you can bring it back. \"Delete everywhere\" is not available until this device is paired with an atrium.",
             )
         },
         confirmButton = { Button({ onDelete(DeleteScope.THIS_DEVICE) }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete from this device") } },
-        dismissButton = { Row { TextButton({ onDelete(DeleteScope.EVERYWHERE) }, enabled = paired) { Text("Delete everywhere") }; TextButton(onDismiss) { Text("Cancel") } } },
+        dismissButton = { Row { TextButton({ onDelete(DeleteScope.EVERYWHERE) }, enabled = paired && canDeleteEverywhere(items)) { Text("Delete everywhere") }; TextButton(onDismiss) { Text("Cancel") } } },
     )
 }
 

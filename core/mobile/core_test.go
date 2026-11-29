@@ -447,3 +447,29 @@ func restoreOK(t *testing.T, c *Core, id string) {
 		t.Fatalf("restore: %q %v", p, err)
 	}
 }
+
+// An edit made a moment ago is too fresh for a scan to read. What goes to the trash must still be recorded as it is on disk.
+func TestDeleteEverywhereRecordsAnEditMadeAMomentAgo(t *testing.T) {
+	_, c, notes := pairedTablet(t, map[string]string{"A.md": "old"})
+	id, _ := c.IDForPath("A.md")
+	vault.Settle = 300 * time.Millisecond
+	defer func() { vault.Settle = 0 }()
+	write(t, notes, "A.md", "new text, just typed")
+	before, err := c.v.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteEverywhere(id); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := c.v.Trashed(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Group.Note.Version == before.Note.Version {
+		t.Fatal("the trash records the old text, but holds the new")
+	}
+	if b, _ := c.v.TrashedText(id, 100); string(b) != "new text, just typed" {
+		t.Fatalf("trash holds %q", b)
+	}
+}

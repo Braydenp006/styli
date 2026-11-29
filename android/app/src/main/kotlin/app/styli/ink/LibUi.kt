@@ -50,6 +50,11 @@ class LibUi {
         android.widget.Toast.makeText(context, "Could not $what: ${e.message}", android.widget.Toast.LENGTH_LONG).show(); false
     } finally { changed() }
 
+    /** Held while the disk and the library are being brought in line (a rescan, a delete), so two never interleave. */
+    val disk = kotlinx.coroutines.sync.Mutex()
+    /** A delete or restore is going on: the screen waits behind a box, so nothing else changes the same files. */
+    var working by androidx.compose.runtime.mutableStateOf(false)
+
     /** Call after changing the library, so lists redraw. Read [version] in a composable to depend on it. */
     fun changed() { tick++ }
     val version: Int get() = tick

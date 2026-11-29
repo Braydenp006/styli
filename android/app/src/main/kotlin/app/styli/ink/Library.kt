@@ -114,16 +114,17 @@ interface Store {
     fun fileAt(file: NoteFile, to: Folder, name: String)
     /**
      * Moves [file] into the trash, noting the folder path it came from and when. Returns the ID the sync core gave the trashed
-     * note when it went through the core's trash (a synced Markdown file), otherwise null. See [prepareClear].
+     * note when it went through the core's trash (a synced Markdown file), otherwise null. See [prepareDelete].
      */
     fun toTrash(file: NoteFile, from: List<String>, at: Long, scope: DeleteScope): String?
     /**
-     * For a synced Markdown file and [DeleteScope.THIS_DEVICE]: asks the atrium whether it holds exactly this version and, only
-     * if so, removes the copy from this device (it then goes through [toTrash] without asking again). Talks to the network, so
-     * call it off the UI thread. Throws [java.io.IOException] with a sentence for the person if it cannot; does nothing for
-     * anything else.
+     * Does the sync core's part of deleting [file] for [scope] (and of restoring or purging it, below), which can scan the folder
+     * and use the network: call these off the UI thread, then make the change itself on it. Each throws [java.io.IOException]
+     * with a sentence for the person, and does nothing for a file the core does not track. See [deleteItems].
      */
-    fun prepareClear(file: NoteFile) {}
+    fun prepareDelete(file: NoteFile, scope: DeleteScope) {}
+    fun prepareRestore(file: NoteFile) {}
+    fun preparePurge(file: NoteFile) {}
     /** Removes [f]'s now empty folder (its files are in the trash by now). One that holds something else is left. */
     fun removeFolder(f: Folder)
     /** Deletes a trashed file for good. */
@@ -301,11 +302,17 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
         }
     }
 
+    /** The folder [t] goes back to, made again where missing. */
+    fun homeFor(t: Trashed): Folder {
+        var folder = root
+        for (n in t.from) folder = folder.folders.firstOrNull { it.name == n } ?: newFolder(n, parent = folder)
+        return folder
+    }
+
     /** Brings a trashed file back to the folder path it came from (made again where missing). */
     fun restore(t: Trashed): Folder {
         require(t in trash) { "not in the trash" }
-        var folder = root
-        for (n in t.from) folder = folder.folders.firstOrNull { it.name == n } ?: newFolder(n, parent = folder)
+        val folder = homeFor(t)
         val n = unique(t.file.name, folder.files.map { it.name })
         val into = folder
         change(into, trash = true) {

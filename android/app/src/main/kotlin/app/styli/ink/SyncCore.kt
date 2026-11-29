@@ -153,7 +153,7 @@ class SyncCore(private val context: Context, private val root: File) : CoreTrash
 
     private fun <T> asked(what: () -> T): T = try { what() } catch (e: java.io.IOException) { throw e } catch (e: Exception) { throw java.io.IOException(e.message ?: "the sync core refused") }
 
-    override fun idFor(rel: String): String? { val c = core ?: return null; return if (!c.paired()) null else asked { c.idForPath(rel) }.ifEmpty { null } }
+    override fun idFor(rel: String): String? { val c = core ?: if (openError != null) return null else throw java.io.IOException("sync is still starting; try again in a moment"); return if (!c.paired()) null else asked { c.idForPath(rel) }.ifEmpty { null } }
     override fun deleteEverywhere(id: String) { asked { core!!.deleteEverywhere(id) } }
     override fun clearHere(id: String) { asked { core!!.clearHere(id) } }
     override fun restore(id: String): String = asked { core!!.restoreTrashed(id) }

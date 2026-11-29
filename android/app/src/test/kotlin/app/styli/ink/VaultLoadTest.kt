@@ -48,14 +48,14 @@ class VaultLoadTest {
 
     @Test fun aNoteWithUnreadablePagesStillListsWhenLoadedQuickly() {
         made()
-        File(dir, "Loose.ink/page-001.stylog").writeBytes(byteArrayOf(1, 2, 3))
+        pageFile(dir, "Loose.ink/page-001").writeBytes(byteArrayOf(1, 2, 3))
         val l = vault().load(pages = false)
         assertEquals(setOf("Loose"), l.root.files.map { it.name }.toSet()) // the full load would leave it out
     }
 
     @Test fun aNoteNotReadYetIsRenamedMovedTrashedAndRestoredWithoutItsPagesChanging() {
         made()
-        val before = File(dir, "F/N.ink/page-001.stylog").readBytes()
+        val before = pageFile(dir, "F/N.ink/page-001").readBytes()
         val v = vault(); val l = v.load(pages = false)
         val f = l.root.folders.single(); val n = f.files.single()
         l.renameFile(f, n, "N2"); v.autosave(l, null)
@@ -63,21 +63,21 @@ class VaultLoadTest {
         l.open(n); v.autosave(l, n); v.autosave(l, null) // opened (its info changes) and left
         l.delete(l.root, n); v.save(l)
         l.restore(l.trash.single()); v.save(l)
-        assertArrayEquals(before, File(dir, "N2.ink/page-001.stylog").readBytes())
+        assertArrayEquals(before, pageFile(dir, "N2.ink/page-001").readBytes())
         val back = vault().load()
         assertEquals(2, back.root.files.first { it.name == "N2" }.notebook!!.current.items.size)
     }
 
     @Test fun aNoteWhosePagesCannotBeReadIsNeverWritten() {
         made()
-        val bad = File(dir, "Loose.ink/page-001.stylog"); bad.writeBytes(byteArrayOf(1, 2, 3))
+        val bad = pageFile(dir, "Loose.ink/page-001"); bad.writeBytes(byteArrayOf(1, 2, 3))
         val v = vault(); val l = v.load(pages = false)
         val loose = l.root.files.single()
         try { v.readPages(loose.disk!!); fail("the broken page should not read") } catch (e: IOException) { v.pagesFailed(loose, loose.disk!!, e.message) }
         assertNotNull(loose.loadError); assertNull(loose.notebook)
         l.open(loose); l.setPinned(loose, true); l.renameFile(l.root, loose, "Still loose")
         assertTrue(v.save(l).isEmpty())
-        assertArrayEquals(byteArrayOf(1, 2, 3), File(dir, "Still loose.ink/page-001.stylog").readBytes())
+        assertArrayEquals(byteArrayOf(1, 2, 3), pageFile(dir, "Still loose.ink/page-001").readBytes())
         assertEquals(1, File(dir, "Still loose.ink").list()!!.count { it.endsWith(".stylog") })
     }
 

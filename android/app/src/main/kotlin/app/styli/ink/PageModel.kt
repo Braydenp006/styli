@@ -239,6 +239,9 @@ class PageModel(page: PageSet = A4_LINED) {
         log.add(Ev.PageChanged(page)); revision++
     }
 
+    /** Like [placeAt], but not an event: where a page is shown when another already has its cell (see [Notebook.adopt]). */
+    internal fun showAt(col: Int, row: Int) { page = page.toBuilder().setCol(col).setRow(row).build() }
+
     /** A new text box. One undo step. */
     fun addText(x: Float, y: Float, width: Float, fontSize: Float, text: String, color: Int = 0, highlight: Int = 0): TextBox {
         endErase()

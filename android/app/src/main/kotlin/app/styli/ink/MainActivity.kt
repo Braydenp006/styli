@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.navigationBarsPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.draw.clip
@@ -137,9 +138,9 @@ private fun Root() {
     val sync = remember(root) { SyncCore(context, root) }
     LaunchedEffect(sync, library) {
         SyncCore.current = sync
+        vault.coreTrash = sync // synced Markdown files are deleted through the core (refused while it is still opening)
         val opened = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync.open().also { if (it) sync.start() } }
-        if (opened) { // from here synced Markdown files are deleted through the core, and its trash shows beside the app's own
-            vault.coreTrash = sync
+        if (opened) ui.disk.withLock { // its trash shows beside the app's own
             val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() }
             if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()
         }
@@ -228,10 +229,12 @@ private fun Root() {
     // A sync pulled, moved or removed notes while the app is open: follow the Markdown files and folders (not the ink, which the app is writing).
     LaunchedEffect(sync, library) {
         for (signal in sync.changes) {
-            val seen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }
-            if (vault.rescan(library, seen, open, foreground = true).changed) ui.changed()
-            val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() } // a delete may have come from the atrium
-            if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()
+            ui.disk.withLock {
+                val seen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }
+                if (vault.rescan(library, seen, open, foreground = true).changed) ui.changed()
+                val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() } // a delete may have come from the atrium
+                if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()
+            }
         }
     }
     androidx.compose.runtime.DisposableEffect(owner, library) {
@@ -239,8 +242,7 @@ private fun Root() {
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stopped) scope.launch {
                 var tries = 0
                 while (true) {
-                    val seen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }
-                    val r = vault.rescan(library, seen, open)
+                    val r = ui.disk.withLock { vault.rescan(library, kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }, open) }
                     if (r.changed) ui.changed()
                     r.copies.forEach { (was, copy) -> Toast.makeText(context, "\"$was\" was changed outside the app. Your newest ink is kept in \"$copy\".", Toast.LENGTH_LONG).show() }
                     r.conflicts.forEach { Toast.makeText(context, "\"${it.name}\" was changed outside the app. Its newest ink is not saved, so it is left as the disk has it.", Toast.LENGTH_LONG).show() }

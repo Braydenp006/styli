@@ -44,7 +44,7 @@ class VaultRescanTest {
     @Test fun aNoteFolderWithNoPagesYetIsNotMissing() { // a new note, or a PDF being copied in: its pages are written a moment later
         made(); val (v, l) = left()
         val n = l.root.folders.single().files.single()
-        File(n.disk, "page-001.stylog").delete()
+        pageFile(n.disk, "page-001").delete()
         back(v, l)
         assertFalse(n.missing)
     }
@@ -146,7 +146,7 @@ class VaultRescanTest {
         val f = l.root.folders.single(); val n = f.files.single()
         v.attachPages(n, n.disk!!, v.readPages(n.disk!!))
         vault().let { o -> val ol = o.load(); ink(ol.root.folders.single().files.single(), 30); assertTrue(o.save(ol).isEmpty()) } // another app draws
-        val page = File(n.disk, "page-001.stylog"); val onDisk = page.readBytes()
+        val page = pageFile(n.disk, "page-001"); val onDisk = page.readBytes()
         ink(n, 50) // drawn here before the scan, not saved yet
         val r = back(v, l, open = n)
         assertEquals(listOf("N" to "N (this device)"), r.copies); assertTrue(r.conflicts.isEmpty())
@@ -165,7 +165,7 @@ class VaultRescanTest {
         val f = l.root.folders.single(); val n = f.files.single()
         v.attachPages(n, n.disk!!, v.readPages(n.disk!!))
         vault().let { o -> val ol = o.load(); ink(ol.root.folders.single().files.single(), 30); assertTrue(o.save(ol).isEmpty()) }
-        val page = File(n.disk, "page-001.stylog"); val onDisk = page.readBytes()
+        val page = pageFile(n.disk, "page-001"); val onDisk = page.readBytes()
         ink(n, 50)
         val blocker = File(dir, "F"); blocker.setWritable(false) // no new folder can be made in F
         org.junit.Assume.assumeFalse("running as root: permissions do not apply", File(blocker, "probe").let { it.mkdir().also { ok -> it.delete() } })

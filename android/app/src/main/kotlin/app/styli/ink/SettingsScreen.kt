@@ -140,13 +140,19 @@ private fun SelectionSettings(s: AppSettings) =
 
 @Composable
 private fun TrashSettings(lib: Library, ui: LibUi) {
+    val trashScope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val sty = LocalSty.current
     Note("Deleted files stay in the trash until you bring them back or delete them for good. Keeping them for a set time and then clearing them out is not built yet.")
     Text("${lib.trash.size} file(s) in the trash", color = sty.ink)
     // A destructive action: red, so it reads as special.
     Button(
-        { ui.attempt(context, "empty the trash") { lib.emptyTrash() } }, enabled = lib.trash.isNotEmpty(),
+        { trashScope.launch {
+            ui.working = true
+            val why = try { purgeItems(lib, lib.trash.toList(), ui.disk) } finally { ui.working = false }
+            if (why != null) android.widget.Toast.makeText(context, "Could not empty the trash: $why", android.widget.Toast.LENGTH_LONG).show()
+            ui.changed()
+        } }, enabled = lib.trash.isNotEmpty(),
         colors = ButtonDefaults.buttonColors(containerColor = sty.danger),
     ) { Text("Empty the trash for good") }
 }

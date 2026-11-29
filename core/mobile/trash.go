@@ -6,6 +6,8 @@ import (
 	"errors"
 	"path"
 	"time"
+
+	"styli/core/internal/vault"
 )
 
 // Deleting a synced Markdown file goes through the core's trash, because the sync protocol's delete markers come from
@@ -14,7 +16,7 @@ import (
 
 // IDForPath is the ID of the note at rel (a path inside the notes folder, with slashes), or "" if the core has none.
 func (c *Core) IDForPath(rel string) (string, error) {
-	if _, _, err := c.v.Rescan(); err != nil {
+	if err := c.settle(); err != nil {
 		return "", err
 	}
 	gs, err := c.v.List()
@@ -32,10 +34,32 @@ func (c *Core) IDForPath(rel string) (string, error) {
 // DeleteEverywhere moves the note to this device's trash. The delete reaches the atrium, and through it the other
 // devices, on the next sync. Edits not scanned yet are recorded first, so the trashed copy is the one the person saw.
 func (c *Core) DeleteEverywhere(id string) error {
-	if _, _, err := c.v.Rescan(); err != nil {
+	if err := c.settle(); err != nil {
 		return err
 	}
-	return c.v.Trash(id)
+	g, err := c.v.Get(id)
+	if err != nil {
+		return err
+	}
+	err = c.v.TrashEverywhereIfVerified(id, g.Rev)
+	if errors.Is(err, vault.ErrConflict) {
+		return errBusy
+	}
+	return err
+}
+
+var errBusy = errors.New("a file in the folder is still being written; try again in a moment")
+
+// settle scans until nothing is too fresh to read (see vault.Settle), so the records match what is on disk.
+func (c *Core) settle() error {
+	for range 4 {
+		_, pending, err := c.v.Rescan()
+		if err != nil || !pending {
+			return err
+		}
+		time.Sleep(vault.Settle + 50*time.Millisecond)
+	}
+	return errBusy
 }
 
 // ClearHere removes the note from this device only, and only if the atrium confirms, now, that it holds exactly this
@@ -47,7 +71,7 @@ func (c *Core) ClearHere(id string) error {
 	if e == nil {
 		return errors.New("this device is not paired with an atrium yet")
 	}
-	if _, _, err := c.v.Rescan(); err != nil {
+	if err := c.settle(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
