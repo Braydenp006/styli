@@ -415,7 +415,7 @@ func pairResult(err error) (code, msg string) {
 	case errors.Is(err, pairing.ErrCancelled), errors.Is(err, context.Canceled):
 		return "cancelled", "Pairing was cancelled. Nothing was saved."
 	case strings.Contains(err.Error(), "cannot reach"):
-		return "unreachable", "The atrium could not be reached. Check the address and that it is running on the same network."
+		return "unreachable", "The atrium could not be reached. Check the address and that it is running on the same network. (" + err.Error() + ")"
 	}
 	return "error", err.Error()
 }
