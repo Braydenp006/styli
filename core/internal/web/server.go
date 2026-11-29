@@ -113,6 +113,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tags", s.listTags)
 
 	mux.HandleFunc("GET /api/trash", s.listTrash)
+	mux.HandleFunc("GET /api/trash/{id}/text", s.trashText)
 	mux.HandleFunc("POST /api/trash/{id}/restore", s.restoreTrash)
 	mux.HandleFunc("POST /api/trash/{id}/delete-forever", s.deleteForever)
 	mux.HandleFunc("GET /api/recovery", s.listCandidates)

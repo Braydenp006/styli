@@ -43,6 +43,16 @@ func (s *server) listTrash(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"trash": out})
 }
 
+// trashText gives the start of a trashed note, so the trash can show covers.
+func (s *server) trashText(w http.ResponseWriter, r *http.Request) {
+	b, err := s.Vault.TrashedText(r.PathValue("id"), 4096)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": string(b)})
+}
+
 func (s *server) restoreTrash(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Folder string `json:"folder"` // "" restores each file to where it was

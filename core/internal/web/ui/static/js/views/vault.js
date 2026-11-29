@@ -56,10 +56,19 @@ function toggleTree() {
   else narrowTree = !narrowTree;
   drawLayout();
 }
-function drawLayout() {
-  const shown = wide() ? !prefs.get().treeHidden : narrowTree;
+// The folders only show when they matter: beside a folder or a note, not beside Settings or the Trash.
+function treeRelevant() {
+  if (view !== "note") return true;
+  const split = sideId && wide();
+  return [activeId, split ? sideId : null].some((k) => k && !isPage(k));
+}
+function applyTree() {
+  const shown = (wide() ? !prefs.get().treeHidden : narrowTree) && treeRelevant();
   element.classList.toggle("tree-shown", shown);
   tree.element.hidden = !shown;
+}
+function drawLayout() {
+  applyTree();
   drawPanes();
 }
 
@@ -160,6 +169,7 @@ function drawPanes() {
     e.wrap.style.order = id === sideId ? "1" : "0"; // the note in front on the left, the one beside it on the right
   }
   panes.classList.toggle("is-split", !!split);
+  applyTree();
 }
 
 // ---- the tab strip ----
@@ -167,58 +177,153 @@ const strip = h("div", { class: "tabstrip", role: "tablist", "aria-label": "Open
 const titleOf = (id) => (isPage(id) ? PAGES[id].title : prefs.get().titles[id] || "Note");
 
 const TAB_TYPE = "application/x-styli-tab";
-let dragging = false; // while a tab is being dragged, the strip must not be redrawn under the pointer
-function drawTabs() {
-  if (dragging) return;
-  strip.hidden = tabs.length === 0;
-  const items = tabs.map((id) => {
-    const on = id === activeId && view !== "list";
-    const side = id === sideId;
-    const e = pool.get(id);
-    const dirty = e?.inst ? e.inst.isDirty() : e?.page?.mod?.isDirty?.();
-    const main = h("button", { class: "tab-main", type: "button", role: "tab", "aria-selected": String(on), "data-tab-id": id, title: titleOf(id) },
-      dirty ? h("span", { class: "tab-dot", title: "Not saved yet" }) : null, side ? icon("panel", 14) : null, h("span", { class: "tab-title" }, titleOf(id)));
-    main.addEventListener("click", (e) => {
-      if (e.ctrlKey || e.metaKey) return openSide(id);
-      location.hash = hrefFor(id);
-    });
-    main.draggable = true;
-    main.addEventListener("dragstart", (e) => {
-      e.dataTransfer.setData(TAB_TYPE, id);
-      e.dataTransfer.effectAllowed = "move";
-      dragging = true;
-      document.body.classList.add("is-tab-dragging");
-    });
-    main.addEventListener("dragend", () => { dragging = false; document.body.classList.remove("is-tab-dragging"); drawTabs(); });
-    main.addEventListener("auxclick", (e) => { if (e.button === 1) { e.preventDefault(); closeTab(id); } });
-    main.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      showMenu([
-        { label: "Open to the side", icon: "panel", disabled: id === activeId || !wide(), onSelect: () => openSide(id) },
-        { label: "Close", icon: "close", onSelect: () => closeTab(id) },
-        { label: "Close others", disabled: tabs.length < 2, onSelect: async () => { for (const other of tabs.filter((x) => x !== id)) if (!(await closeTab(other, { stay: true }))) break; } },
-      ], { x: e.clientX, y: e.clientY });
-    });
-    const close = h("button", { class: "tab-close", type: "button", "aria-label": `Close ${titleOf(id)}`, onclick: () => closeTab(id) }, icon("close", 14));
-    const el = h("div", { class: "tab" + (on ? " is-active" : "") + (side ? " is-side" : "") }, main, close);
-    // Dropping another tab on this one puts it just before this one.
-    el.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes(TAB_TYPE)) { e.preventDefault(); el.classList.add("is-drop"); } });
-    el.addEventListener("dragleave", () => el.classList.remove("is-drop"));
-    el.addEventListener("drop", (e) => {
-      el.classList.remove("is-drop");
-      const key = e.dataTransfer.getData(TAB_TYPE);
-      if (!key || key === id || !tabs.includes(key)) return;
-      e.preventDefault();
-      tabs = tabs.filter((k) => k !== key);
-      tabs.splice(tabs.indexOf(id), 0, key);
-      prefs.set({ tabs });
-      dragging = false;
-      drawTabs();
-    });
-    return el;
+let dragging = false;
+const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const tabEls = new Map(); // key -> its <div class="tab">, kept between draws so tabs can slide, grow and shrink
+let tabsDrawn = false; // the first draw (restoring the tabs) does not animate
+const plus = h("button", { class: "tab-new", type: "button", "aria-label": "New note", title: "New note", onclick: () => workspace_.newNote() }, icon("plus", 16));
+const splitBtn = h("button", { class: "tab-split", type: "button", onclick: () => closeSide() }, icon("close", 14), "Close split");
+
+// Puts a tab before or after another. The strip animates the move.
+function moveTab(key, targetKey, after = false) {
+  if (key === targetKey || !tabs.includes(key) || !tabs.includes(targetKey)) return;
+  tabs = tabs.filter((k) => k !== key);
+  tabs.splice(tabs.indexOf(targetKey) + (after ? 1 : 0), 0, key);
+  prefs.set({ tabs });
+  drawTabs();
+}
+function moveToEnd(key) {
+  if (!tabs.includes(key)) return;
+  tabs = [...tabs.filter((k) => k !== key), key];
+  prefs.set({ tabs });
+  drawTabs();
+}
+
+function makeTab(id) {
+  const main = h("button", { class: "tab-main", type: "button", role: "tab" });
+  main.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey) return openSide(id);
+    location.hash = hrefFor(id);
   });
-  const plus = h("button", { class: "tab-new", type: "button", "aria-label": "New note", title: "New note", onclick: () => workspace_.newNote() }, icon("plus", 16));
-  setChildren(strip, items, plus, sideId && wide() ? h("button", { class: "tab-split", type: "button", onclick: closeSide }, icon("close", 14), "Close split") : null);
+  main.addEventListener("auxclick", (e) => { if (e.button === 1) { e.preventDefault(); closeTab(id); } });
+  main.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const i = tabs.indexOf(id);
+    showMenu([
+      { label: "Open to the side", icon: "panel", disabled: id === activeId || !wide(), onSelect: () => openSide(id) },
+      { label: "Move left", disabled: i <= 0, onSelect: () => moveTab(id, tabs[i - 1]) },
+      { label: "Move right", disabled: i < 0 || i >= tabs.length - 1, onSelect: () => moveTab(id, tabs[i + 1], true) },
+      { separator: true },
+      { label: "Close", icon: "close", onSelect: () => closeTab(id) },
+      { label: "Close others", disabled: tabs.length < 2, onSelect: async () => { for (const other of tabs.filter((x) => x !== id)) if (!(await closeTab(other, { stay: true }))) break; } },
+    ], { x: e.clientX, y: e.clientY });
+  });
+  const close = h("button", { class: "tab-close", type: "button", onclick: () => closeTab(id) }, icon("close", 14));
+  const el = h("div", { class: "tab", draggable: "true", "data-tab": id }, main, close);
+  el.addEventListener("dragstart", (e) => {
+    e.dataTransfer.setData(TAB_TYPE, id);
+    e.dataTransfer.effectAllowed = "move";
+    dragging = true;
+    document.body.classList.add("is-tab-dragging");
+    requestAnimationFrame(() => el.classList.add("is-lifted"));
+  });
+  el.addEventListener("dragend", () => {
+    dragging = false;
+    document.body.classList.remove("is-tab-dragging");
+    el.classList.remove("is-lifted");
+    for (const t of strip.querySelectorAll(".drop-before, .drop-after")) t.classList.remove("drop-before", "drop-after");
+  });
+  // Over the left half of a tab it goes before it, over the right half after it.
+  el.addEventListener("dragover", (e) => {
+    if (![...e.dataTransfer.types].includes(TAB_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const r = el.getBoundingClientRect();
+    const after = e.clientX > r.left + r.width / 2;
+    el.classList.toggle("drop-before", !after);
+    el.classList.toggle("drop-after", after);
+  });
+  el.addEventListener("dragleave", () => el.classList.remove("drop-before", "drop-after"));
+  el.addEventListener("drop", (e) => {
+    const after = el.classList.contains("drop-after");
+    el.classList.remove("drop-before", "drop-after");
+    const key = e.dataTransfer.getData(TAB_TYPE);
+    if (!key) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moveTab(key, id, after);
+  });
+  return el;
+}
+
+// Dropping on the empty part of the strip puts the tab last.
+strip.addEventListener("dragover", (e) => { if (e.target === strip && [...e.dataTransfer.types].includes(TAB_TYPE)) e.preventDefault(); });
+strip.addEventListener("drop", (e) => {
+  const key = e.dataTransfer.getData(TAB_TYPE);
+  if (key && (e.target === strip || e.target === plus)) { e.preventDefault(); moveToEnd(key); }
+});
+
+function drawTabs() {
+  strip.hidden = tabs.length === 0;
+  const animate = tabsDrawn && !calm();
+  const before = new Map([...tabEls].map(([k, el]) => [k, el.getBoundingClientRect().left]));
+
+  // Tabs that are gone shrink away, then leave the page.
+  for (const [key, el] of tabEls) {
+    if (tabs.includes(key)) continue;
+    tabEls.delete(key);
+    el.inert = true;
+    if (!animate) { el.remove(); continue; }
+    const w = el.getBoundingClientRect().width;
+    el.style.overflow = "hidden";
+    el.animate([{ maxWidth: w + "px", opacity: 1 }, { maxWidth: "0px", opacity: 0 }], { duration: 170, easing: "ease-in" }).finished.then(() => el.remove(), () => el.remove());
+  }
+
+  // New tabs grow in; every tab is brought up to date and put in order.
+  let prev = null;
+  for (const key of tabs) {
+    let el = tabEls.get(key);
+    const fresh = !el;
+    if (fresh) { el = makeTab(key); tabEls.set(key, el); }
+    const on = key === activeId && view !== "list";
+    const side = key === sideId;
+    const e = pool.get(key);
+    const dirty = e?.inst ? e.inst.isDirty() : e?.page?.mod?.isDirty?.();
+    el.classList.toggle("is-active", on);
+    el.classList.toggle("is-side", side);
+    const main = el.firstChild;
+    main.setAttribute("aria-selected", String(on));
+    main.title = titleOf(key);
+    const label = titleOf(key);
+    const sig = (dirty ? "•" : "") + (side ? "▯" : "") + label;
+    if (main.dataset.sig !== sig) {
+      main.dataset.sig = sig;
+      setChildren(main, dirty ? h("span", { class: "tab-dot", title: "Not saved yet" }) : null, side ? icon("panel", 14) : null, h("span", { class: "tab-title" }, label));
+    }
+    el.lastChild.setAttribute("aria-label", `Close ${label}`);
+    const wantAfter = prev ? prev.nextSibling : strip.firstChild;
+    if (el !== wantAfter || el.parentNode !== strip) strip.insertBefore(el, wantAfter);
+    if (fresh && animate) {
+      el.style.overflow = "hidden";
+      el.animate([{ maxWidth: "0px", opacity: 0 }, { maxWidth: "220px", opacity: 1 }], { duration: 190, easing: "ease-out" }).finished.then(() => { el.style.overflow = ""; }, () => { el.style.overflow = ""; });
+    }
+    prev = el;
+  }
+  // The new-tab and split buttons stay at the end.
+  let tail = prev ? prev.nextSibling : strip.firstChild;
+  while (tail && tail.classList?.contains("tab") && !tabEls.has(tail.dataset.tab)) tail = tail.nextSibling; // skip tabs still shrinking away
+  strip.insertBefore(plus, tail);
+  if (sideId && wide()) strip.append(splitBtn); else splitBtn.remove();
+
+  // Tabs that moved slide from where they were.
+  if (animate) {
+    for (const [key, el] of tabEls) {
+      if (!before.has(key)) continue;
+      const dx = before.get(key) - el.getBoundingClientRect().left;
+      if (Math.abs(dx) > 1) el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 170, easing: "cubic-bezier(.3,.9,.3,1)" });
+    }
+  }
+  tabsDrawn = true;
 }
 setInterval(() => { if (document.visibilityState === "visible" && tabs.length) drawTabs(); }, 800); // keeps the "not saved yet" dots honest
 
@@ -304,12 +409,14 @@ const panes = h("div", { class: "note-panes" });
 // While a tab is dragged, the window shows two drop areas: here, or beside.
 function dropArea(where, label) {
   const el = h("div", { class: "split-zone split-zone--" + where }, h("span", {}, label));
-  el.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes(TAB_TYPE)) { e.preventDefault(); el.classList.add("is-drop"); } });
+  // With nothing beside the open tab there is no "here" to drop on, so the left half stays quiet.
+  const accepts = () => where === "right" || !!(sideId && wide());
+  el.addEventListener("dragover", (e) => { if (accepts() && [...e.dataTransfer.types].includes(TAB_TYPE)) { e.preventDefault(); el.classList.add("is-drop"); } });
   el.addEventListener("dragleave", () => el.classList.remove("is-drop"));
   el.addEventListener("drop", (e) => {
     el.classList.remove("is-drop");
     const key = e.dataTransfer.getData(TAB_TYPE);
-    if (!key || !tabs.includes(key)) return;
+    if (!key || !tabs.includes(key) || !accepts()) return;
     e.preventDefault();
     dragging = false;
     document.body.classList.remove("is-tab-dragging");
@@ -414,6 +521,12 @@ const workspace_ = {
     openSide(tabs[(tabs.indexOf(activeId) + 1) % tabs.length]);
   },
   isSplit: () => !!sideId,
+  moveTab(d) {
+    const i = tabs.indexOf(activeId);
+    const j = i + d;
+    if (i < 0 || j < 0 || j >= tabs.length) return;
+    moveTab(activeId, tabs[j], d > 0);
+  },
   focusTree() {
     if (!wide() && !narrowTree) toggleTree();
     else if (wide() && prefs.get().treeHidden) toggleTree();

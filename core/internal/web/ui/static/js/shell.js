@@ -59,6 +59,8 @@ def("nav.commands", "Command palette", "Go", "Mod+Shift+p", () => openPalette({ 
 def("nav.search", "Search all notes", "Go", "Mod+Shift+f", () => ws.search());
 def("nav.nextTab", "Next tab", "Go", "Mod+Alt+ArrowRight", () => ws.nextTab(), ws.hasTabs);
 def("nav.prevTab", "Previous tab", "Go", "Mod+Alt+ArrowLeft", () => ws.prevTab(), ws.hasTabs);
+def("nav.moveTabLeft", "Move the tab left", "Go", "Mod+Shift+PageUp", () => ws.moveTab(-1), ws.hasActive);
+def("nav.moveTabRight", "Move the tab right", "Go", "Mod+Shift+PageDown", () => ws.moveTab(1), ws.hasActive);
 def("nav.tabularium", "Go to the Tabularium", "Go", "Alt+1", go(href.home()));
 def("nav.nexus", "Go to the Nexus", "Go", "Alt+2", go(href.nexus()));
 def("nav.itinerarium", "Go to the Itinerarium", "Go", "Alt+3", go(href.itinerarium()));
@@ -97,7 +99,7 @@ menubar = createMenuBar({
     ] },
     { label: "Go", items: () => [
       commandItem("nav.tabularium"), commandItem("nav.nexus"), commandItem("nav.itinerarium"), commandItem("nav.trash"), commandItem("nav.atrium"), commandItem("nav.settings"), { separator: true },
-      commandItem("nav.nextTab"), commandItem("nav.prevTab"), { separator: true }, commandItem("nav.quickOpen"), commandItem("nav.commands"), commandItem("nav.focusTree"), commandItem("nav.focusList"),
+      commandItem("nav.nextTab"), commandItem("nav.prevTab"), commandItem("nav.moveTabLeft"), commandItem("nav.moveTabRight"), { separator: true }, commandItem("nav.quickOpen"), commandItem("nav.commands"), commandItem("nav.focusTree"), commandItem("nav.focusList"),
     ] },
     { label: "Help", items: () => [commandItem("help.shortcuts")] },
   ],

@@ -394,3 +394,23 @@ func TestRestoreRefusesATakenNameForAMissingFile(t *testing.T) {
 		t.Fatal("trash entry lost")
 	}
 }
+
+func TestTrashedTextReadsTheStartOfTheNote(t *testing.T) {
+	v, _ := open(t)
+	g := group(t, v)
+	if _, err := v.TrashedText(g.ID, 100); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("live note: %v", err)
+	}
+	if err := v.Trash(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := v.TrashedText(g.ID, 100); err != nil || string(b) != "# Note\nsample" {
+		t.Fatalf("whole: %q %v", b, err)
+	}
+	if b, _ := v.TrashedText(g.ID, 6); string(b) != "# Note" {
+		t.Fatalf("cut: %q", b)
+	}
+	if _, err := v.TrashedText("nope", 10); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bad id: %v", err)
+	}
+}

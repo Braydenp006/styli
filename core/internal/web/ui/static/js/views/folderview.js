@@ -11,7 +11,7 @@ import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
 import { openDialog, textField, UserError } from "../dialogs.js";
 import { noteFileName, folderPath } from "../names.js";
-import { showMenu } from "../menu.js";
+import { showMenu, closeMenu } from "../menu.js";
 import { prefs } from "../prefs.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName } from "../folders.js";
@@ -57,6 +57,7 @@ export function createFolderView(host) {
     if (e.key === "ArrowDown") { e.preventDefault(); focusRow(0); }
   });
   menuBtn.addEventListener("click", () => {
+    if (menuBtn.getAttribute("aria-expanded") === "true") { closeMenu(); return; }
     menuBtn.setAttribute("aria-expanded", "true");
     menuBtn.replaceChildren(icon("close", 24));
     showMenu(listMenu(), { anchor: menuBtn, onClose: () => {

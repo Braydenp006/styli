@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -318,6 +319,35 @@ func (v *Vault) Trashed(id string) (TrashedGroup, error) {
 		return TrashedGroup{}, err
 	}
 	return TrashedGroup{r.Group, r.Folder, r.DeletedAt, r.DeletedRev, r.LocalOnly}, nil
+}
+
+// TrashedText returns up to max bytes from the start of a trashed note's
+// Markdown, for a cover preview. It only reads. A group with no note file (or
+// one already missing) gives ErrNotFound.
+func (v *Vault) TrashedText(id string, max int) ([]byte, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r, err := v.readTrash(id)
+	if err != nil {
+		return nil, err
+	}
+	if r.Group.Note == nil {
+		return nil, ErrNotFound
+	}
+	f, err := os.Open(filepath.Join(v.trashPath(id), "files", path.Base(r.Group.Note.Path)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, max)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	return buf[:n], nil
 }
 
 func (v *Vault) restore(id, folder string) error {

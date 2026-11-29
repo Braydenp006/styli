@@ -4,7 +4,7 @@
 // they open, so the key hints and the greyed-out items are always current.
 import { h } from "../dom.js";
 import { icon } from "../icons.js";
-import { showMenu } from "../menu.js";
+import { showMenu, closeMenu } from "../menu.js";
 import { bindingOf, formatCombo, runCommand, getCommand } from "../keys.js";
 
 // An item that runs a command, with its key shown beside it.
@@ -23,7 +23,7 @@ export function createMenuBar({ menus, openPalette }) {
       const r = b.getBoundingClientRect();
       showMenu(m.items(), { x: r.left, y: r.bottom + 2, onClose: () => b.setAttribute("aria-expanded", "false") });
     };
-    b.addEventListener("click", open);
+    b.addEventListener("click", () => { if (b.getAttribute("aria-expanded") === "true") closeMenu(); else open(); });
     // Moving along the bar while a menu is open swaps the menu, like a desktop app.
     b.addEventListener("pointerenter", () => { if (buttons.some((x) => x.getAttribute("aria-expanded") === "true") && b.getAttribute("aria-expanded") !== "true") open(); });
     return b;

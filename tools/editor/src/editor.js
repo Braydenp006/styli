@@ -7,9 +7,22 @@ import { markdown, markdownKeymap, markdownLanguage } from "@codemirror/lang-mar
 import { documentLook, documentClass } from "./doc.js";
 import * as cmd from "./commands.js";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
-import { syntaxHighlighting, defaultHighlightStyle, indentUnit } from "@codemirror/language";
+import { syntaxHighlighting, HighlightStyle, indentUnit } from "@codemirror/language";
+import { tags as t } from "@lezer/highlight";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { vim, Vim } from "@replit/codemirror-vim";
+
+// Colours come from the page's tokens, so they follow light and dark (the stock
+// highlight style is fixed light-mode colours and is hard to read on dark).
+const highlight = HighlightStyle.define([
+  { tag: [t.heading, t.strong], color: "var(--honey-text)", fontWeight: "700" },
+  { tag: t.emphasis, fontStyle: "italic" },
+  { tag: t.strikethrough, textDecoration: "line-through" },
+  { tag: [t.link, t.url], color: "var(--honey-text)" },
+  { tag: [t.monospace, t.keyword, t.string], color: "var(--ink)" },
+  { tag: [t.processingInstruction, t.meta, t.contentSeparator, t.punctuation, t.comment], color: "var(--ink-muted)" },
+  { tag: t.quote, color: "var(--ink-muted)", fontStyle: "italic" },
+]);
 
 // The editor's own shortcuts, in CodeMirror's spelling. The host passes the
 // person's choices in settings.keys (same names); a name missing there keeps its default.
@@ -64,7 +77,7 @@ export function createEditor(parent, opts = {}) {
     wrap: st.wrap ? EditorView.lineWrapping : [],
     gutter: st.lineNumbers ? lineNumbers() : [],
     theme: themeFor(st),
-    hl: st.docMode ? [] : syntaxHighlighting(defaultHighlightStyle, { fallback: true }), // Document mode draws its own formatting
+    hl: st.docMode ? [] : syntaxHighlighting(highlight), // Document mode draws its own formatting
     doc: st.docMode ? [documentLook, documentClass] : [],
     tab: [EditorState.tabSize.of(st.tabSize), indentUnit.of(" ".repeat(st.tabSize))],
     keys: keyExt(st.keys, opts),

@@ -25,7 +25,8 @@ export function createFolderTree(host) {
     const li = h("li", { role: "none", class: "ftree-group" });
     const btn = h("button", { class: "ftree-group-head", type: "button", "aria-expanded": String(isOpen) }, icon("chevron", 14), label);
     btn.addEventListener("click", () => { onToggle(!isOpen); draw(); });
-    li.append(btn, isOpen ? h("ul", { role: "group", class: "ftree-sub" }, children) : null);
+    li.append(btn);
+    if (isOpen) li.append(h("ul", { role: "group", class: "ftree-sub" }, children));
     return li;
   }
 

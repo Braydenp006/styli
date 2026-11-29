@@ -14,7 +14,7 @@ import { titleOf } from "../names.js";
 import { parseMarkers, clashCount, resolveClash } from "../markers.js";
 import { loadMdSettings, saveMdSettings, mdMenuItems, MD_DEFAULTS, PAGE_WIDTHS } from "../mdsettings.js";
 import { icon } from "../icons.js";
-import { showMenu } from "../menu.js";
+import { showMenu, closeMenu } from "../menu.js";
 import { showToast } from "../toast.js";
 import { crumbs } from "../folders.js";
 import { editorKeyMap } from "../editorkeys.js";
@@ -111,6 +111,7 @@ export function createNotePane(host) {
     c.els.format = formatBar(c);
     const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Note menu", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
     menuBtn.addEventListener("click", () => {
+    if (menuBtn.getAttribute("aria-expanded") === "true") { closeMenu(); return; }
       menuBtn.setAttribute("aria-expanded", "true");
       menuBtn.replaceChildren(icon("close", 24));
       showMenu(noteMenu(c), { anchor: menuBtn, onClose: () => {
