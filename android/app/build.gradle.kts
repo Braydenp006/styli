@@ -4,6 +4,20 @@ plugins {
     id("com.google.protobuf")
 }
 
+// One copy of the editor: its bundle, tokens, fonts and Document-view styles come from the web UI, laid out like the web
+// UI's /static/ so the stylesheets' absolute URLs work unchanged (the app serves assets under /static/).
+val editorAssets = file("build/generated/editorAssets")
+val syncEditorAssets by tasks.registering(Copy::class) {
+    val ui = rootProject.file("../core/internal/web/ui/static")
+    into(editorAssets)
+    from(ui.resolve("css")) { include("tokens.css", "fonts.css", "components.css", "editor.css"); into("css") }
+    from(ui.resolve("js")) { include("dom.js", "icons.js", "menu.js", "mdsettings.js", "formatbar.js"); into("js") }
+    from(ui.resolve("fonts")) { into("fonts") }
+    from(ui.resolve("vendor/editor")) { into("vendor/editor") }
+    from("src/main/editor-host") { into("host") }
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(syncEditorAssets) }
+
 android {
     namespace = "app.styli.ink"
     compileSdk = 37
@@ -19,6 +33,8 @@ android {
         // The ink format's schema and sample file are shared with the Go core.
         (getByName("main") as ExtensionAware).extensions.getByName<SourceDirectorySet>("proto").srcDir("../../proto")
         getByName("test").resources.srcDir("../../proto/testdata")
+        // The Markdown editor page (see src/main/editor-host) is the web UI's own editor, copied in at build time.
+        getByName("main").assets.srcDir(editorAssets)
     }
     buildTypes {
         // A release build for trying the app at real speed on the tablet: not debuggable, so ART can compile it
@@ -57,6 +73,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.webkit:webkit:1.14.0") // WebViewAssetLoader: serves the editor page from the app, no network
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("com.google.protobuf:protobuf-javalite:$protobufVersion")
     testImplementation("junit:junit:4.13.2")

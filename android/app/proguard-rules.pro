@@ -7,3 +7,6 @@
 
 # If the Go core is embedded with gomobile later, add targeted rules here for the generated go.** bindings, go.Seq
 # and any JNI callbacks. Do not add a blanket keep for app.styli.ink.** because that defeats R8.
+
+# The editor page calls these from JavaScript, by name.
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }

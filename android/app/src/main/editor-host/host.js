@@ -1,0 +1,96 @@
+// The tablet's editor page: the web UI's editor, format bar and settings menu, with the app handing it the text
+// (Styli.load) and taking every save (Styli.save). It has no other way to reach the device, and no network.
+import { createEditor } from "/static/vendor/editor/styli-editor.js";
+import { h } from "/static/js/dom.js";
+import { icon } from "/static/js/icons.js";
+import { showMenu, closeMenu } from "/static/js/menu.js";
+import { createFormatBar } from "/static/js/formatbar.js";
+import { loadMdSettings, saveMdSettings, mdMenuItems, MD_DEFAULTS, PAGE_WIDTHS } from "/static/js/mdsettings.js";
+
+const settings = () => ({ ...MD_DEFAULTS, ...loadMdSettings() });
+let dirty = false;
+let timer = null;
+let blocked = false; // the file changed elsewhere and the person has not chosen yet: nothing is written
+let ed;
+
+const status = h("span", { class: "status", role: "status", "aria-live": "polite" });
+const notice = document.getElementById("notice");
+const fmt = createFormatBar(() => ed);
+
+const modeBtns = [["document", "edit", "Document"], ["markdown", "newnote", "Markdown"]].map(([m, ic, label]) =>
+  h("button", { type: "button", "data-mode": m, onclick: () => setMode(m) }, icon(ic, 16), label));
+const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Editor settings", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
+menuBtn.addEventListener("click", () => {
+  if (menuBtn.getAttribute("aria-expanded") === "true") { closeMenu(); return; }
+  menuBtn.setAttribute("aria-expanded", "true");
+  menuBtn.replaceChildren(icon("close", 24));
+  showMenu(mdMenuItems((patch) => { saveMdSettings(patch); ed.setSettings(patch); paint(); }), { anchor: menuBtn, onClose: () => {
+    menuBtn.setAttribute("aria-expanded", "false");
+    menuBtn.replaceChildren(icon("menu", 24));
+  } });
+});
+document.getElementById("bar").append(
+  h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Close and go back", onclick: () => leave() }, icon("back", 22)),
+  h("div", { class: "titles" }, h("h1", {}, Styli.title())),
+  h("div", { class: "seg", role: "group", "aria-label": "View" }, modeBtns), status, menuBtn);
+document.getElementById("bar").after(fmt.element);
+
+ed = createEditor(document.getElementById("editor"), {
+  doc: Styli.load(),
+  settings: { ...settings(), docMode: settings().mode !== "markdown" },
+  onState: (st) => fmt.update(st),
+  onChange: () => { dirty = true; if (!blocked) { setStatus("Unsaved changes"); clearTimeout(timer); timer = setTimeout(() => save(), 1500); } },
+  onSave: () => save(),
+});
+
+function setStatus(text, error = false) { status.textContent = text; status.classList.toggle("is-error", error); }
+
+// Returns true if nothing is waiting to be written.
+function save(force = false) {
+  clearTimeout(timer);
+  if (!dirty) return true;
+  if (blocked && !force) return false;
+  const r = Styli.save(ed.getText(), force);
+  if (r === "ok") { dirty = false; blocked = false; notice.hidden = true; setStatus("Saved"); return true; }
+  if (r === "changed") { conflict(); return false; }
+  setStatus("Not saved: " + r, true);
+  return false;
+}
+
+// The file was changed somewhere else since this was opened. The person's text stays; nothing is written until they choose.
+function conflict() {
+  blocked = true;
+  setStatus("Changed elsewhere", true);
+  const theirs = Styli.theirs();
+  notice.replaceChildren(
+    h("span", { class: "grow" }, theirs === null ? "This file was moved or deleted somewhere else. Your text is kept here." : "This file was changed somewhere else. Your text is kept here and nothing was overwritten."),
+    theirs === null ? null : h("button", { type: "button", onclick: () => { const t = Styli.useTheirs(); if (t !== null) { ed.setText(t); dirty = false; blocked = false; notice.hidden = true; setStatus("Their version"); } } }, "Use their version"),
+    h("button", { type: "button", onclick: () => save(true) }, theirs === null ? "Save mine here again" : "Save mine anyway (keeps theirs as a copy)"));
+  notice.hidden = false;
+}
+
+function setMode(m) {
+  saveMdSettings({ mode: m });
+  ed.setSettings({ docMode: m !== "markdown" });
+  paint();
+  ed.focus();
+}
+
+// Page width and which view is showing.
+function paint() {
+  const s = settings();
+  for (const b of modeBtns) b.setAttribute("aria-pressed", String((b.dataset.mode === "markdown") === (s.mode === "markdown")));
+  document.getElementById("editor").style.maxWidth = PAGE_WIDTHS[s.pageWidth] || "none";
+}
+
+// Leaving (the back button or the system's back): save first, and stay if that fails so nothing typed is lost.
+function leave() {
+  if (save()) Styli.close(); else if (!blocked) setStatus("Not saved yet", true);
+}
+window.styliLeave = leave;
+// Switching apps or going home must not lose typing.
+document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+window.addEventListener("pagehide", () => save());
+paint();
+ed.focus();
+

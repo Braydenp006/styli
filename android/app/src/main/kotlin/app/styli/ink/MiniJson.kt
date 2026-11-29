@@ -2,7 +2,8 @@ package app.styli.ink
 
 /**
  * Just enough JSON for the small files beside the notes (`file.json`, `.folder.json`, `trash.json`): one object of
- * strings, whole numbers, true or false, null, and lists of strings. Written as readable, indented text. There is
+ * strings, whole numbers, true or false, null, lists of strings, and objects of those (the Markdown files' details in
+ * `.folder.json`). Written as readable, indented text. There is
  * no JSON library on the JVM test classpath, and these files are too small to need one.
  */
 object MiniJson {
@@ -13,6 +14,7 @@ object MiniJson {
         is Boolean, is Int, is Long -> v.toString()
         is String -> quote(v)
         is List<*> -> v.joinToString(", ", "[", "]") { quote(it as String) }
+        is Map<*, *> -> v.entries.joinToString(",\n    ", "{\n    ", "\n  }") { (k, x) -> "${quote(k as String)}: ${value(x)}" }
         else -> throw IllegalArgumentException("cannot write ${v::class.simpleName}")
     }
 
@@ -49,11 +51,25 @@ object MiniJson {
                 }
             }
         }
+        lateinit var valueFn: () -> Any? // objects hold values and values hold objects; local functions cannot see ahead
+        fun obj(): Map<String, Any?> {
+            val out = LinkedHashMap<String, Any?>()
+            expect('{'); ws()
+            if (i >= text.length) fail()
+            if (text[i] == '}') { i++; return out }
+            while (true) {
+                val k = str(); expect(':'); out[k] = valueFn(); ws()
+                if (i >= text.length) fail()
+                if (text[i] == ',') i++ else { expect('}'); break }
+            }
+            return out
+        }
         fun value(): Any? {
             ws()
             if (i >= text.length) fail()
             return when {
                 text[i] == '"' -> str()
+                text[i] == '{' -> obj()
                 text[i] == '[' -> {
                     i++; val out = ArrayList<String>(); ws()
                     if (text[i] == ']') { i++; return out }
@@ -70,13 +86,7 @@ object MiniJson {
                 }
             }
         }
-        val out = LinkedHashMap<String, Any?>()
-        expect('{'); ws()
-        if (text[i] == '}') return out
-        while (true) {
-            val k = str(); expect(':'); out[k] = value(); ws()
-            if (text[i] == ',') i++ else { expect('}'); break }
-        }
-        return out
+        valueFn = ::value
+        return obj()
     }
 }

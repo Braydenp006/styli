@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.styli.ink.proto.Template
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -136,7 +137,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onAddMarkdown: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, onOpen: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val drag = remember { DragState() }
@@ -149,6 +150,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var tab by remember { mutableIntStateOf(0) } // 0 Tabularium, 1 Nexus, 2 Itinerarium, 3 Trash, 4 Settings
     var menuOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
+    var newMarkdown by remember { mutableStateOf<Folder?>(null) } // the folder a new Markdown file is being named for
     // "Edited 5 min ago" only needs to move once a minute; recomputing it on every scroll frame was wasted work.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -167,7 +169,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     androidx.compose.runtime.LaunchedEffect(creating, action) { if (!creating && action == null) focus.clearFocus() }
 
     fun open(f: NoteFile) {
-        if (!f.hasPages) { Toast.makeText(context, "${kindLabel(f.kind)} files open here later", Toast.LENGTH_SHORT).show(); return }
+        if (!f.hasPages && f.kind != FileKind.MARKDOWN) { Toast.makeText(context, "${kindLabel(f.kind)} files open here later", Toast.LENGTH_SHORT).show(); return }
         lib.open(f); onOpen(f)
     }
     fun moved(d: Dragged, to: Folder) {
@@ -413,7 +415,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             DropdownMenu(plusOpen, { plusOpen = false }) {
                                 DropdownMenuItem({ Text("New folder") }, { plusOpen = false; action = Action.NewFolder(here) })
                                 DropdownMenuItem({ Text("Add a PDF") }, { plusOpen = false; onAddPdf(here) })
-                                DropdownMenuItem({ Text("Add a Markdown file: later") }, { plusOpen = false }, enabled = false)
+                                DropdownMenuItem({ Text("New Markdown file") }, { plusOpen = false; newMarkdown = here })
+                                DropdownMenuItem({ Text("Add a Markdown file") }, { plusOpen = false; onAddMarkdown(here) })
                                 DropdownMenuItem({ Text("Import notes from other services: later") }, { plusOpen = false }, enabled = false)
                             }
                         }
@@ -530,6 +533,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     }
 
     coverFor?.let { f -> CoverPicker(f, covers) { coverFor = null } }
+
+    newMarkdown?.let { folder ->
+        NameDialog("New Markdown file", "", { newMarkdown = null }) { name -> newMarkdown = null; ui.attempt(context, "make the file") { open(lib.addFile(folder, name, FileKind.MARKDOWN)) } }
+    }
 
     if (creating) NewFileDialog(lib, here, settings, onDismiss = { creating = false }) { name, folder, look ->
         creating = false
@@ -740,6 +747,7 @@ private fun DragGhost(drag: DragState, d: Dragged) {
 /** A tiny picture of the file: its first page for ink, text lines for Markdown, a page with a tag for a PDF. */
 @Composable
 internal fun Cover(file: NoteFile, modifier: Modifier) {
+    if (file.kind == FileKind.MARKDOWN) { MarkdownCover(file, modifier); return }
     val sty = LocalSty.current
     val p = Covers.shown(file)?.page
     val context = LocalContext.current
@@ -876,3 +884,23 @@ internal fun Chips(label: String, options: List<String>, chosen: Int, special: B
         options.forEachIndexed { i, o -> FilterChip(i == chosen, { onPick(i) }, { Text(o) }, Modifier.heightIn(min = StySize.touch), colors = colours) }
     }
 }
+
+/** A Markdown file's cover: a white page with the first lines of its text, read again whenever the file changes. */
+@Composable
+private fun MarkdownCover(file: NoteFile, modifier: Modifier) {
+    val sty = LocalSty.current
+    val text by produceState<String?>(null, file, file.modified) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { markdownCoverText(file) } }
+    BoxWithConstraints(modifier) {
+        val aspect = 0.75f
+        val h = minOf(maxHeight, maxWidth / aspect)
+        Box(Modifier.align(Alignment.Center).size(h * aspect, h).background(Color.White).border(1.dp, sty.border)) {
+            Text(text ?: "", Modifier.padding(h * 0.07f), color = Color(0xFF3A3630), fontSize = (h.value * 0.065f).sp, lineHeight = (h.value * 0.085f).sp, overflow = androidx.compose.ui.text.style.TextOverflow.Clip)
+        }
+    }
+}
+
+/** The first lines of [file] for its cover (marks like # and ** left in, as the desktop's covers have them). Empty if it cannot be read. */
+internal fun markdownCoverText(file: NoteFile): String = try {
+    file.disk?.let { d -> if (d.isDirectory) d.listFiles()?.firstOrNull(Vault::isMd) else d }?.takeIf { it.isFile }?.inputStream()?.use { ins -> val b = ByteArray(2048); String(b, 0, maxOf(0, ins.read(b)), Charsets.UTF_8) }
+        ?.replace(Regex("<!--[\\s\\S]*?-->"), "")?.lines()?.map { it.trimEnd() }?.fold(ArrayList<String>()) { out, l -> if (l.isNotEmpty() || (out.isNotEmpty() && out.last().isNotEmpty())) out.add(l); out }?.take(14)?.joinToString("\n") ?: ""
+} catch (_: Exception) { "" }

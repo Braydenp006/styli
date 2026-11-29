@@ -16,5 +16,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- A Markdown file in the editor. Not exported: only this app opens it, and only a file inside the notes folder. -->
+        <activity
+            android:name=".MarkdownActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode|keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="false" />
     </application>
 </manifest>

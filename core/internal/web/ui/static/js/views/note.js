@@ -15,6 +15,7 @@ import { parseMarkers, clashCount, resolveClash } from "../markers.js";
 import { loadMdSettings, saveMdSettings, mdMenuItems, MD_DEFAULTS, PAGE_WIDTHS } from "../mdsettings.js";
 import { icon } from "../icons.js";
 import { showMenu, closeMenu } from "../menu.js";
+import { createFormatBar } from "../formatbar.js";
 import { showToast } from "../toast.js";
 import { crumbs } from "../folders.js";
 import { editorKeyMap } from "../editorkeys.js";
@@ -95,7 +96,7 @@ export function createNotePane(host) {
     c.ed = editorMod.createEditor(c.els.text, {
       doc: c.draft,
       settings: { ...loadMdSettings(), keys: editorKeyMap(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
-      onState: (st) => drawFormat(c, st),
+      onState: (st) => c.fmt?.update(st),
       onChange: (text) => {
         if (c.setting) return; // we put the text there ourselves; it is already saved or handled
         c.draft = text;
@@ -108,10 +109,11 @@ export function createNotePane(host) {
     const modes = note.has_note
       ? h("div", { class: "seg", role: "group", "aria-label": "View" }, c.els.modeBtns)
       : null;
-    c.els.format = formatBar(c);
+    c.fmt = createFormatBar(() => c.ed);
+    c.els.format = c.fmt.element;
     const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Note menu", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
     menuBtn.addEventListener("click", () => {
-    if (menuBtn.getAttribute("aria-expanded") === "true") { closeMenu(); return; }
+      if (menuBtn.getAttribute("aria-expanded") === "true") { closeMenu(); return; }
       menuBtn.setAttribute("aria-expanded", "true");
       menuBtn.replaceChildren(icon("close", 24));
       showMenu(noteMenu(c), { anchor: menuBtn, onClose: () => {
@@ -170,34 +172,6 @@ export function createNotePane(host) {
   }
 
   // The formatting toolbar: every button only adds or removes Markdown characters.
-  function formatBar(c) {
-    const b = (name, label, content, arg) => h("button", { class: "fmt-btn", type: "button", "data-fmt": name + (arg ?? ""), title: label, "aria-label": label, "aria-pressed": "false",
-      onmousedown: (e) => e.preventDefault(), // keep the cursor in the text
-      onclick: () => c.ed.exec(name, arg) }, content);
-    const heading = h("select", { class: "fmt-select", "aria-label": "Paragraph style", title: "Paragraph style (Ctrl+Alt+1 to 3)",
-      onchange: (e) => { c.ed.exec("heading", Number(e.target.value)); c.ed.focus(); } },
-    ...[["0", "Paragraph"], ["1", "Heading 1"], ["2", "Heading 2"], ["3", "Heading 3"], ["4", "Heading 4"]].map(([v, l]) => h("option", { value: v }, l)));
-    const sep = () => h("span", { class: "fmt-sep", role: "separator" });
-    c.els.heading = heading;
-    return h("div", { class: "fmt-bar", role: "toolbar", "aria-label": "Formatting" },
-      b("undo", "Undo (Ctrl+Z)", icon("undo", 18)), b("redo", "Redo (Ctrl+Shift+Z)", icon("redo", 18)), sep(), heading, sep(),
-      b("bold", "Bold (Ctrl+B)", h("strong", {}, "B")), b("italic", "Italic (Ctrl+I)", h("em", {}, "I")), b("strike", "Strikethrough (Ctrl+Shift+X)", h("s", {}, "S")),
-      b("code", "Code (Ctrl+E)", "</>"), b("link", "Link (Ctrl+K)", icon("link", 18)), sep(),
-      b("bullet", "Bulleted list (Ctrl+Shift+8)", icon("bullets", 18)), b("number", "Numbered list (Ctrl+Shift+7)", icon("numbers", 18)),
-      b("task", "Checklist (Ctrl+Shift+9)", icon("tasks", 18)), b("quote", "Quote (Ctrl+Shift+.)", icon("quote", 18)), sep(),
-      b("table", "Insert a table", icon("table", 18)), b("rule", "Insert a divider", icon("rule", 18)), b("codeblock", "Insert a code block", "{ }"));
-  }
-
-  // Shows which formats are on at the cursor.
-  function drawFormat(c, st) {
-    if (!c.els.format) return;
-    for (const btn of c.els.format.querySelectorAll("[data-fmt]")) {
-      const key = btn.dataset.fmt;
-      if (st[key] !== undefined) btn.setAttribute("aria-pressed", String(!!st[key]));
-    }
-    c.els.heading.value = String(Math.min(st.heading, 4));
-  }
-
   async function drawPreview(c) {
     const seq = ++c.previewSeq;
     const parts = parseMarkers(c.draft);

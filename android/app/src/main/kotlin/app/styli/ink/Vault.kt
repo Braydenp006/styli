@@ -9,6 +9,9 @@ import java.io.IOException
  *
  *   <root>/<Folder>/.folder.json                  name, colour, pinned
  *   <root>/<Folder>/<File>.ink/file.json          name, created, opened, pinned
+ *   <root>/<Folder>/<Name>.md                     a Markdown file: a plain file, exactly the text; its pin and opened time are in
+ *                                                 the folder's .folder.json ("files"), and the root's own .folder.json
+ *   <root>/.trash/<time>-<Name>.mdnote/           a trashed Markdown file: the .md and a trash.json
  *   <root>/<Folder>/<File>.ink/page-001.stylog    one ink log per page (see InkLog.kt)
  *   <root>/<Folder>/<File>.ink/pictures/          the picked file of each picture, named <sha256>.<ext>
  *   <root>/<Folder>/<File>.ink/.deleted/          page logs of deleted pages (never erased)
@@ -65,9 +68,16 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
     fun load(pages: Boolean = true): Library {
         val lib = Library(clock)
         val found = ArrayList<String>()
-        loadFolder(lib.root, root, found, pages)
+        loadFolder(lib.root, root, found, pages, readInfo(File(root, ".folder.json")))
         trashDir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { d ->
             val m = readMeta(File(d, "trash.json")) ?: return@forEach
+            if (d.name.endsWith(MDNOTE)) {
+                val inner = d.listFiles()?.firstOrNull(::isMd) ?: return@forEach
+                val file = NoteFile(m["name"] as? String ?: inner.name.dropLast(3), FileKind.MARKDOWN, null, (m["created"] as? Long) ?: inner.lastModified(), (m["opened"] as? Long) ?: inner.lastModified(), m["pinned"] == true)
+                file.disk = d; file.modified = inner.lastModified()
+                lib.trash.add(Trashed(file, (m["from"] as? List<*>)?.map { it as String } ?: emptyList(), (m["at"] as? Long) ?: 0L))
+                return@forEach
+            }
             loadFile(d, found, pages)?.let { f -> lib.trash.add(Trashed(f, (m["from"] as? List<*>)?.map { it as String } ?: emptyList(), (m["at"] as? Long) ?: 0L)) }
         }
         problems = found
@@ -75,7 +85,8 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         return lib
     }
 
-    private fun loadFolder(f: Folder, dir: File, found: MutableList<String>, pages: Boolean) {
+    private fun loadFolder(f: Folder, dir: File, found: MutableList<String>, pages: Boolean, info: Map<String, Any?>?) {
+        loadMarkdown(f, dir, info)
         for (d in dir.listFiles()?.sortedBy { it.name.lowercase() } ?: emptyList()) {
             if (!d.isDirectory || d.name.startsWith(".")) continue
             if (d.name.endsWith(".ink")) { loadFile(d, found, pages)?.let { f.files.add(it) }; continue }
@@ -85,7 +96,18 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             child.pinned = m?.get("pinned") == true
             child.parent = f; child.disk = d
             f.folders.add(child)
-            loadFolder(child, d, found, pages)
+            loadFolder(child, d, found, pages, m)
+        }
+    }
+
+    /** The plain `.md` files in [dir], with their pin, created and opened times from the folder's info file ([info]). */
+    private fun loadMarkdown(f: Folder, dir: File, info: Map<String, Any?>?) {
+        val details = info?.get("files") as? Map<*, *>
+        for (x in dir.listFiles()?.filter(::isMd)?.sortedBy { it.name.lowercase() } ?: emptyList()) {
+            val e = details?.get(x.name) as? Map<*, *>
+            val file = NoteFile(x.name.dropLast(3), FileKind.MARKDOWN, null, (e?.get("created") as? Long) ?: x.lastModified(), (e?.get("opened") as? Long) ?: x.lastModified(), e?.get("pinned") == true)
+            file.disk = x; file.modified = x.lastModified()
+            f.files.add(file)
         }
     }
 
@@ -214,14 +236,17 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         for (c in f.folders) {
             val want = pick(dir, safe(c.name), "", c.disk, used)
             c.disk = place(c.disk, want) { old, new -> shift(c, old, new) }
-            writeMeta(File(want, ".folder.json"), mapOf("name" to c.name, "color" to c.color?.toLong(), "pinned" to c.pinned))
+            writeMeta(File(want, ".folder.json"), folderMeta(c))
         }
         for (file in f.files) {
             if (file.missing) continue
+            if (file.kind == FileKind.MARKDOWN) { file.disk = placeMarkdown(file, dir, safe(file.name), used); continue }
             val want = pick(dir, safe(file.name), ".ink", file.disk, used)
             file.disk = place(file.disk, want) { old, new -> shiftFile(file, old, new) }
             if (file in dirtyNotes) { syncFile(file, want, found, later = true); done.add(file) }
         }
+        // The Markdown files' details live in their folder's own info file (the root's too).
+        if (f === working?.root) writeRootMeta(f) else if (f.files.any { it.kind == FileKind.MARKDOWN }) writeMeta(File(dir, ".folder.json"), folderMeta(f))
     }
 
     /** What was saved, as of now: each folder's and note's fingerprint ([open]'s scroll position left out). */
@@ -248,6 +273,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
 
     /** One file's folder: its small info file, its pages, and no trace of having been in the trash. */
     private fun syncFile(file: NoteFile, dir: File, found: MutableList<String>, later: Boolean = false) {
+        if (file.kind == FileKind.MARKDOWN) return // plain text, written by the editor; only its details are kept here (see [folderMeta])
         if (file.notebook != null && file.loadError != null) return // changed outside the app while it had newer ink: left exactly as the disk has it
         if (dir.parentFile != trashDir) File(dir, "trash.json").delete() // in the trash it must stay: without it the file is not listed there
         writeMeta(File(dir, "file.json"), fileMeta(file, file.name))
@@ -392,13 +418,14 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             val fresh = f.disk == null
             f.disk = place(f.disk, pick(dir, safe(name), "", f.disk, HashSet())) { old, new -> shift(f, old, new) }
             if (fresh) settleFolders.add(f) // new and empty: nothing in it to write
-            try { writeMeta(File(f.disk, ".folder.json"), mapOf("name" to name, "color" to f.color?.toLong(), "pinned" to f.pinned)) }
+            try { writeMeta(File(f.disk, ".folder.json"), folderMeta(f).plus("name" to name)) }
             catch (_: IOException) { settleOk = false } // the move happened; [autosave] writes the info file again
         }
 
         override fun fileAt(file: NoteFile, to: Folder, name: String) {
             val dir = dirOf(to)
             flush()
+            if (file.kind == FileKind.MARKDOWN) { file.disk = placeMarkdown(file, dir, safe(name), HashSet()); settleOk = false; return } // its details follow in the folders' info files: not settled, so [autosave] writes them
             val was = file.disk
             file.disk = place(was, pick(dir, safe(name), ".ink", was, HashSet())) { old, new -> shiftFile(file, old, new) }
             File(file.disk, "trash.json").delete() // out of the trash (if it was in it)
@@ -408,6 +435,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         override fun toTrash(file: NoteFile, from: List<String>, at: Long) {
             flush()
             val d = file.disk ?: throw IOException("\"${file.name}\" is not saved yet; try again in a moment") // autosave makes it within a second
+            if (file.kind == FileKind.MARKDOWN) { file.disk = trashMarkdown(file, d, from, at); settleOk = false; return }
             val found = ArrayList<String>()
             syncFile(file, d, found) // its ink so far goes with it
             if (found.isNotEmpty()) throw IOException(found.first())
@@ -452,6 +480,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             val own = StringBuilder().also { stat(File(dir, ".folder.json"), it, dir) }
             sig[dir] = own.toString()
             for (d in kids) {
+                if (isMd(d)) { sig[d] = "${d.length()}:${d.lastModified()}"; if (d.lastModified() > cutoff) fresh.add(d); continue }
                 if (!d.isDirectory || d.name.startsWith(".")) continue
                 if (!d.name.endsWith(".ink")) { walk(d); continue }
                 val pages = d.listFiles { x -> x.isFile && PAGE.matches(x.name) }?.sortedBy { it.name } ?: continue
@@ -493,7 +522,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         val folders = HashMap<File, Folder>().apply { put(root, lib.root); lib.root.allFolders().forEach { f -> f.disk?.let { put(it, f) } } }
         val touchedFolders = ArrayList<Folder>(); val touchedNotes = ArrayList<NoteFile>()
 
-        for (d in seen.sig.keys.filter { !it.name.endsWith(".ink") && it != root }.sortedBy { it.path.length }) {
+        for (d in seen.sig.keys.filter { !it.name.endsWith(".ink") && it != root && it.isDirectory }.sortedBy { it.path.length }) {
             val parent = folders[d.parentFile] ?: continue
             val had = folders[d]
             if (d in seen.fresh) continue
@@ -511,6 +540,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         val known = HashMap<File, Pair<Folder, NoteFile>>()
         for ((f, n) in lib.root.allFiles()) n.disk?.let { known[it] = f to n }
         for ((d, fn) in known.toList()) {
+            if (fn.second.kind == FileKind.MARKDOWN) continue // a Markdown file that is gone is dropped below; there is nothing in memory to keep
             val gone = !d.isDirectory // a folder with no pages yet (a note being made, a PDF being copied in) is not gone
             if (gone != fn.second.missing) { fn.second.missing = gone; out.changed = true }
         }
@@ -546,6 +576,21 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
                 moved.second.disk = d; moved.second.missing = false; known[d] = parent to moved.second
                 touchedFolders.add(parent); touchedFolders.add(moved.first); reload(moved.second)
             } else loadFile(d, ArrayList(), false)?.let { parent.files.add(it); known[d] = parent to it; touchedFolders.add(parent); touchedNotes.add(it); out.changed = true }
+        }
+        // Markdown files: a new one appears, a changed one is looked at again (its cover), one that is gone from a folder that is still there is dropped.
+        for (x in seen.sig.keys.filter { !it.isDirectory && isMd(it) }.sorted()) {
+            if (x in seen.fresh) continue
+            val parent = folders[x.parentFile] ?: continue
+            val k = known[x]
+            if (k != null) { if (changedOnDisk(x)) { k.second.modified = x.lastModified(); out.changed = true }; continue }
+            val e = (readInfo(File(x.parentFile, ".folder.json"))?.get("files") as? Map<*, *>)?.get(x.name) as? Map<*, *>
+            val n = NoteFile(x.name.dropLast(3), FileKind.MARKDOWN, null, (e?.get("created") as? Long) ?: x.lastModified(), (e?.get("opened") as? Long) ?: x.lastModified(), e?.get("pinned") == true)
+            n.disk = x; n.modified = x.lastModified()
+            parent.files.add(n); known[x] = parent to n; touchedFolders.add(parent); touchedNotes.add(n); out.changed = true
+        }
+        for ((d, fn) in known.toList()) {
+            if (fn.second.kind != FileKind.MARKDOWN || d.isFile || d in seen.sig || !(fn.first.disk ?: root).isDirectory) continue
+            fn.first.files.remove(fn.second); touchedFolders.add(fn.first); out.changed = true
         }
         fun prune(f: Folder) { // a folder that is gone and holds nothing any more
             f.folders.toList().forEach(::prune)
@@ -598,7 +643,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
             file.disk = null; file.pageNames.clear()
             store.fileAt(file, folder, file.name) // makes the folders and writes file.json
             val dir = file.disk!!
-            generateSequence(folder) { it.parent }.takeWhile { it !== lib.root }.forEach { f -> f.disk?.let { writeMeta(File(it, ".folder.json"), mapOf("name" to f.name, "color" to f.color?.toLong(), "pinned" to f.pinned)) } }
+            generateSequence(folder) { it.parent }.takeWhile { it !== lib.root }.forEach { f -> f.disk?.let { writeMeta(File(it, ".folder.json"), folderMeta(f)) } }
             file.view?.let { writeMeta(File(dir, "view.json"), it) }
             writeWhole(file, nb, dir)
             file.missing = false
@@ -796,6 +841,53 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
     private var working: Library? = null // the attached library, so [dirOf] knows its root
     private fun shiftFile(file: NoteFile, old: File, new: File) { file.disk = new } // its pages are named relative to it
 
+    /** What a folder's info file says: its name, colour and pin, and the details of the Markdown files in it (they have no folder of their own to hold them). */
+    private fun folderMeta(f: Folder): Map<String, Any?> = mapOf("name" to f.name, "color" to f.color?.toLong(), "pinned" to f.pinned) + (mdDetails(f)?.let { mapOf("files" to it) } ?: emptyMap())
+
+    private fun mdDetails(f: Folder): Map<String, Any?>? =
+        f.files.filter { it.kind == FileKind.MARKDOWN && !it.missing && it.disk?.isFile == true }
+            .associate { it.disk!!.name to mapOf("created" to it.created, "opened" to it.opened, "pinned" to it.pinned) }.takeIf { it.isNotEmpty() }
+
+    /** The root has no folder info of its own, so its file is made only when it has Markdown files to remember (or already exists). */
+    private fun writeRootMeta(r: Folder) {
+        val d = mdDetails(r)
+        val f = File(root, ".folder.json")
+        if (d == null && !f.exists()) return
+        writeMeta(f, if (d == null) emptyMap() else mapOf("files" to d))
+    }
+
+    /**
+     * Puts the Markdown file in [dir] as [name].md (with " (2)" and so on if taken): makes it empty if it is new, otherwise moves it
+     * there, and out of the trash if it was in it. Never writes into a name that is taken.
+     */
+    private fun placeMarkdown(file: NoteFile, dir: File, name: String, used: MutableSet<String>): File {
+        val was = file.disk
+        val inTrash = was != null && was.isDirectory // a trashed one is kept inside a folder of its own
+        val source = if (inTrash) was!!.listFiles()?.firstOrNull(::isMd) ?: throw IOException("${file.name} is not in the trash any more") else was
+        val want = pick(dir, name, ".md", source, used)
+        if (source == null) { dir.mkdirs(); atomicWrite(want, ByteArray(0)); file.modified = want.lastModified(); return want }
+        if (source != want) {
+            want.parentFile?.mkdirs()
+            if (!source.renameTo(want)) throw IOException("could not move ${source.name} to ${want.parentFile?.name}/${want.name}")
+        }
+        if (inTrash) { File(was, "trash.json").delete(); written.remove(File(was, "trash.json")); was.delete() } // the wrapper is empty now
+        return want
+    }
+
+    /** Moves the Markdown file [d] into the trash, in a folder of its own with the details to bring it back. Returns that folder. */
+    private fun trashMarkdown(file: NoteFile, d: File, from: List<String>, at: Long): File {
+        if (!d.isFile) throw IOException("${file.name} is not there to move to the trash")
+        trashDir.mkdirs()
+        val wrap = File(trashDir, "$at-${safe(file.name)}$MDNOTE").let { w -> generateSequence(1) { it + 1 }.map { n -> if (n == 1) w else File(trashDir, "$at-${safe(file.name)} ($n)$MDNOTE") }.first { !it.exists() } }
+        if (!wrap.mkdirs()) throw IOException("could not make ${wrap.name}")
+        val mark = File(wrap, "trash.json")
+        try {
+            writeMeta(mark, mapOf("from" to from, "at" to at, "name" to file.name, "created" to file.created, "opened" to file.opened, "pinned" to file.pinned))
+            if (!d.renameTo(File(wrap, d.name))) throw IOException("could not move ${d.name} to the trash")
+        } catch (e: IOException) { mark.delete(); written.remove(mark); wrap.delete(); throw e }
+        return wrap
+    }
+
     private fun writeMeta(f: File, map: Map<String, Any?>) {
         val text = MiniJson.write(map)
         if (written[f] == text && f.exists()) return
@@ -827,7 +919,7 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         var h = 17
         fun mix(x: Any?) { h = h * 31 + (x?.hashCode() ?: 0) }
         for (c in f.folders) { mix(System.identityHashCode(c)); mix(c.name); mix(c.color); mix(c.pinned) }
-        for (n in f.files) { mix(System.identityHashCode(n)); mix(n.name) }
+        for (n in f.files) { mix(System.identityHashCode(n)); mix(n.name); if (n.kind == FileKind.MARKDOWN) { mix(n.pinned); mix(n.opened) } } // a Markdown file's pin and time are kept in the folder's file
         return h
     }
 
@@ -847,6 +939,10 @@ class Vault(val root: File, private val device: String = DEVICE, private val clo
         )
 
         private val PAGE = Regex("page-\\d+\\.stylog")
+        private const val MDNOTE = ".mdnote"
+
+        /** A Markdown file the app lists: a plain `.md` file that is not hidden. */
+        fun isMd(f: File) = f.isFile && !f.name.startsWith(".") && f.name.endsWith(".md", ignoreCase = true)
         const val COVER = "cover.stylog"
 
         /** A name safe to use as a file or folder name: no slashes or other characters some systems refuse, and not hidden. */

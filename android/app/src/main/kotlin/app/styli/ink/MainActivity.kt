@@ -161,6 +161,8 @@ private fun Root() {
     val ui = remember { LibUi() }
     // "Add a PDF": the person picks one, and it becomes a note in the folder they were in (see importPdf).
     var pdfFolder by remember { mutableStateOf<Folder?>(null) }
+    // "Add a Markdown file": the same, for a text file (see importMarkdown).
+    var mdFolder by remember { mutableStateOf<Folder?>(null) }
     // "Export as PDF": the person picks where it goes, then the pages are made one at a time with a progress box they can cancel (see PdfExport).
     var exportFile by remember { mutableStateOf<NoteFile?>(null) }
     var exportProgress by remember { mutableStateOf<ExportStatus?>(null) }
@@ -194,6 +196,10 @@ private fun Root() {
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val folder = pdfFolder
         if (uri != null && folder != null && library.contains(folder)) pdfScope.launch { importPdf(context, vault, library, ui, folder, uri) }
+    }
+    val pickMarkdown = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val folder = mdFolder
+        if (uri != null && folder != null && library.contains(folder)) pdfScope.launch { importMarkdown(context, vault, library, ui, folder, uri) }
     }
     // Coming back to the app: look at the folder again, in case another app or a computer changed it (see Vault.rescan).
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -279,10 +285,11 @@ private fun Root() {
             library, ui, settings,
             StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }),
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
+            { folder -> mdFolder = folder; pickMarkdown.launch(arrayOf("text/markdown", "text/plain", "text/x-markdown", "application/octet-stream")) },
             ::requestExport,
             { items -> exportItems = items; pickExportDir.launch(null) },
             covers,
-        ) { wanted = it; open = it }
+        ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else { wanted = f; open = f } }
         else {
             androidx.activity.compose.BackHandler { open = null }
             val why = file.loadError
@@ -395,6 +402,25 @@ private suspend fun importPdf(context: android.content.Context, vault: Vault, li
     file.loadError = null
     ui.changed()
     say("Added \"${file.name}\" (${sizes.size} pages)")
+}
+
+/** "Add a Markdown file": copies the text file at [uri] into [folder] as a new Markdown file. A file that is not valid text is refused. */
+private suspend fun importMarkdown(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, folder: Folder, uri: android.net.Uri) {
+    val io = kotlinx.coroutines.Dispatchers.IO
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val resolver = context.contentResolver
+    val name = kotlinx.coroutines.withContext(io) {
+        resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }?.replace(Regex("\\.(md|markdown|txt)$", RegexOption.IGNORE_CASE), "")?.trim()?.ifEmpty { null } ?: "Markdown"
+    val text = try {
+        kotlinx.coroutines.withContext(io) { (resolver.openInputStream(uri) ?: throw java.io.IOException("could not open it")).use { MarkdownDoc.decode(MarkdownDoc.readLimited(it)) } }
+    } catch (e: Exception) { say(e.message ?: "That file could not be read."); return }
+    val file = try { lib.addFile(folder, name, FileKind.MARKDOWN) } catch (e: java.io.IOException) { say("Could not add it: ${e.message}"); ui.changed(); return }
+    try {
+        kotlinx.coroutines.withContext(io) { MarkdownDoc(file.disk!!).also { it.load() }.save(text) }
+    } catch (e: Exception) { vault.discardNew(lib, file); ui.changed(); say("Could not copy the file: ${e.message}"); return }
+    ui.changed()
+    say("Added \"${file.name}\"")
 }
 
 /** A note whose folder was taken away outside the app: it can be written back from what the app still holds, or forgotten. */

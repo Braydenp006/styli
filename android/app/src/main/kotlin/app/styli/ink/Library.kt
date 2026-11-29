@@ -43,6 +43,11 @@ class NoteFile(
     fun pdfFile(source: Int = 0): java.io.File? = disk?.let { java.io.File(it, PdfSources.name(source)) }
     /** True if this file has ink pages to open: an ink note, or a PDF that was imported (a PDF placeholder has none). */
     val hasPages: Boolean get() = kind == FileKind.INK || (kind == FileKind.PDF && (notebook != null || disk != null))
+    /** When a Markdown file was last changed on disk (set by [Vault]); snapshot state, so its cover is read again when it changes. */
+    private val changed = androidx.compose.runtime.mutableLongStateOf(0L)
+    var modified: Long
+        get() = changed.longValue
+        internal set(v) { changed.longValue = v }
     /** The note's own cover page (see [CoverPage]), or null to show its first page. Snapshot state, so the Tabularium redraws when it changes. */
     private val coverPage = androidx.compose.runtime.mutableStateOf<PageModel?>(null)
     var cover: PageModel?

@@ -1,0 +1,103 @@
+package app.styli.ink
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewAssetLoader
+import java.io.File
+
+/**
+ * A Markdown file open in the editor: the web UI's own editor page (format bar, Document and Markdown views, vim keys and
+ * the rest of its settings), shown in a WebView that loads from the app's files and cannot reach the network. The page
+ * can read and write only the one file it was opened on, through [Bridge] and [MarkdownDoc], which never overwrites text
+ * it has not seen. The page's own back button, and the system's, save first and then close.
+ */
+class MarkdownActivity : ComponentActivity() {
+    private var web: WebView? = null
+    private var ready = false
+
+    private inner class Bridge(private val doc: MarkdownDoc, private val first: String) {
+        @JavascriptInterface fun load(): String { ready = true; return first }
+        @JavascriptInterface fun title(): String = doc.file.name.removeSuffix(".md").removeSuffix(".MD")
+        @JavascriptInterface fun save(text: String, force: Boolean): String = try { doc.save(text, force) } catch (e: Exception) { e.message ?: "could not write the file" }
+        @JavascriptInterface fun theirs(): String? = try { doc.theirs() } catch (e: Exception) { null }
+        @JavascriptInterface fun useTheirs(): String? = try { doc.useTheirs() } catch (e: Exception) { null }
+        @JavascriptInterface fun close() { runOnUiThread { finish() } }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val file = openable(intent.getStringExtra(PATH))
+        if (file == null) { Toast.makeText(this, "That file cannot be opened here.", Toast.LENGTH_LONG).show(); finish(); return }
+        val doc = MarkdownDoc(file)
+        val first = try { doc.load() } catch (e: Exception) { Toast.makeText(this, e.message ?: "Could not open the file.", Toast.LENGTH_LONG).show(); finish(); return }
+
+        val loader = WebViewAssetLoader.Builder().addPathHandler("/static/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+        val page = WebView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setBackgroundColor(Color.TRANSPARENT)
+            settings.javaScriptEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            addJavascriptInterface(Bridge(doc, first), "Styli")
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
+                // Only the app's own page; a link to anywhere else does nothing.
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.host != WebViewAssetLoader.DEFAULT_DOMAIN
+            }
+            loadUrl("https://${WebViewAssetLoader.DEFAULT_DOMAIN}/static/host/index.html")
+        }
+        web = page
+        // The padding goes on a frame around the page (a WebView ignores its own), so it stays inside the system bars and above the keyboard.
+        val frame = FrameLayout(this).apply { addView(page) }
+        setContentView(frame)
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
+            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        // Back saves first; the page closes the screen once the text is safely written, and stays if it could not be.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (ready) page.evaluateJavascript("window.styliLeave && window.styliLeave()", null) else finish() }
+        })
+    }
+
+    override fun onPause() {
+        // The page saves by itself when it is hidden, but a WebView that is paused may not run that in time: ask now.
+        web?.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'))", null)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val PATH = "path"
+
+        fun intent(context: Context, file: File) = Intent(context, MarkdownActivity::class.java).putExtra(PATH, file.path)
+
+        /** The file to open: only a `.md` inside the notes folder (so nothing else on the device can be read or written through here). */
+        internal fun openable(path: String?, root: File = Vault.rootDir()): File? {
+            val f = path?.let(::File)?.takeIf { Vault.isMd(it) } ?: return null
+            val inside = try { f.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()) } catch (_: Exception) { false }
+            return f.takeIf { inside }
+        }
+    }
+}

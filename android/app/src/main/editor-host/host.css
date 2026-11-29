@@ -1,0 +1,21 @@
+/* The tablet's editor page: a header, the formatting bar and the editor filling the rest. Colours come from the shared tokens. */
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 400 16px/1.5 var(--font-sans); -webkit-tap-highlight-color: transparent; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.bar .titles { flex: 1; min-width: 0; }
+.bar h1 { margin: 0; font: 400 22px/28px var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status { color: var(--ink-muted); font: 500 12px/16px var(--font-sans); min-width: 64px; text-align: right; }
+.status.is-error { color: var(--danger); }
+.fmt-bar { position: static; overflow-x: auto; flex-wrap: nowrap; padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.fmt-btn { min-width: 40px; height: 40px; flex: none; }
+.fmt-select { height: 40px; flex: none; }
+.fmt-bar[hidden] { display: none; }
+.notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--honey-tint); border-bottom: 1px solid var(--honey); font: 500 14px/20px var(--font-sans); }
+.notice[hidden] { display: none; }
+.notice .grow { flex: 1 1 240px; }
+.notice button { min-height: 40px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: 500 14px var(--font-sans); }
+#scroll { flex: 1; min-height: 0; overflow: auto; }
+#editor { margin: 0 auto; padding: 0 20px 40vh; box-sizing: border-box; }
+#editor .cm-editor, #editor .cm-scroller, #editor .cm-content { min-height: 60vh; } /* a tap anywhere in the page puts the cursor in the text, even when it is empty */
+.seg button { height: 40px; }
+[hidden] { display: none !important; }

@@ -27,7 +27,7 @@ Updated 2026-11-28 (end of the session). Read `CLAUDE.md`, then the parts of `do
 ## Next (ask the user which; none is started)
 
 1. **Try by hand** what is only unit-tested (list above, plus Put it back / Forget on a missing note, the copy on conflict, group export, a real lasso loop on highlights, a second PDF into a note that has one).
-2. **Markdown files** (the "add a file" and "import from other services" plus-menu entries are disabled placeholders), then **gomobile embedding of the Go core**.
+2. **Markdown files on the tablet are built** (see DESIGN.md, Tablet decisions; "import from other services" is still a disabled placeholder). Still to do there: the Read view, and trying a hardware keyboard and the S Pen in the editor. Next is **gomobile embedding of the Go core**.
 3. **PDF leftovers:** zoom past 2048 px wide is soft (tiles later); a password-protected PDF is refused; the "all pages" size setting would stretch a PDF page.
 4. **Sync merge of ink logs by stroke ID** needs its own plan and approval (sync code, Opus). Handwriting to text waits for the AI pipeline (phase 4).
 5. **Overview:** worst frames about 55 to 60 ms on heavy pages; the real fix is rendering page pictures on a background thread from a frozen copy (plan first). Pen feel: if the user still feels lag, measure with their pen (`gfxinfo`) before changing anything.
