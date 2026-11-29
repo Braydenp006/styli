@@ -5,14 +5,16 @@ import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { showToast } from "../toast.js";
+import { atriumTabs } from "../atriumparts.js";
 import { parseMarkers, clashCount, resolveClash } from "../markers.js";
 
 let items = [];
 let loadSeq = 0;
 const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
-const list = h("ul", { class: "trash-list" });
+const list = h("ul", { class: "trash-list conflict-list" });
 export const element = h("section", { class: "trash-view" },
-  h("h1", { class: "view-title" }, "Conflicts"),
+  h("header", { class: "fv-head" }, h("div", { class: "fv-titles" }, h("h1", { class: "view-title" }, "Atrium"))),
+  atriumTabs("conflicts"),
   h("p", { class: "view-sub" }, "Two devices changed these notes at once. Where they changed the same lines, both copies are shown here: keep one or both. The text you replace stays in the note's version history."),
   status, list);
 

@@ -7,6 +7,7 @@ import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
 import { openDialog, UserError } from "../dialogs.js";
 import { showToast } from "../toast.js";
+import { atriumTabs, soonCard } from "../atriumparts.js";
 import { attentionItems, describeJob, describeTimeCheck, describeOffset, baseName, recoveryWhy } from "../attention.js";
 
 const POLL_MS = 20000;
@@ -65,12 +66,14 @@ function draw() {
         h("span", { class: "view-sub" }, `Atrium · ${hub.os} · running${hub.version ? " · " + hub.version : ""}`)),
       h("span", { class: "dash-state " + (items.length ? "dash-state--bad" : "dash-state--good"), role: "status" },
         items.length ? `${items.length} ${items.length === 1 ? "thing needs" : "things need"} your attention` : "Nothing needs your attention")),
+    atriumTabs("dashboard"),
     h("div", { class: "banner", role: "note" },
       h("span", { class: "grow" },
         `This atrium holds the only full copy of your ${hub.notes} ${hub.notes === 1 ? "note" : "notes"}${hub.files ? ` and ${hub.files} attached ${hub.files === 1 ? "file" : "files"}` : ""}. Make sure your backups include the vault folder: `,
         h("code", {}, hub.vault), ".")),
     items.length ? attentionCard(items) : null,
-    h("div", { class: "dash-grid" }, maidCard(status), vaultCard(hub)));
+    h("div", { class: "dash-grid" }, maidCard(status), vaultCard(hub), devicesCard()),
+    h("div", { class: "dash-grid" }, ...soonCards()));
 }
 
 // ---- what needs attention ----
@@ -268,6 +271,24 @@ function vaultCard(hub) {
       h("dt", {}, "Vault folder"), h("dd", {}, h("code", {}, hub.vault)),
       h("dt", {}, "System"), h("dd", {}, hub.os),
       hub.version ? [h("dt", {}, "Version"), h("dd", {}, hub.version)] : null));
+}
+
+// ---- devices, and what is not built yet ----
+
+function devicesCard() {
+  return h("section", { class: "dash-card", "aria-labelledby": "devices-title" },
+    h("h2", { id: "devices-title" }, "Devices"),
+    h("p", { class: "hint" }, "Pair a tablet, laptop or phone, see which are paired, and revoke one that is lost."),
+    h("div", { class: "card-actions" }, h("a", { class: "sty-btn sty-btn--secondary", href: href.settings() }, "Manage devices in Settings")));
+}
+
+function soonCards() {
+  return [
+    soonCard("AI queue", "Handwriting waiting to be read, what is running now, and which machine is doing the work.", ["Pause queue", "Choose reader model", "Add a worker machine"]),
+    soonCard("Activity feed", "Conversions, sync failures, conflicts, pairing requests and warnings, newest first.", ["Filter by event", "Phone notifications…"]),
+    soonCard("Atrium handover", "Move the atrium to another device, or rebuild it if this one is lost.", ["Promote a device…", "Restore from a backup…", "Rebuild from all devices…"]),
+    soonCard("Backups", "Back up the vault folder from here. For now, backing it up is up to you.", ["Back up the vault now"]),
+  ];
 }
 
 function errorBanner(err, retry) {
