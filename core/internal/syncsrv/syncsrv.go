@@ -38,6 +38,9 @@ type Deps struct {
 	Store   *store.Store // optional; kept in step with commits
 	Logf    func(string, ...any)
 	Version string // the app's version
+	// Observe, if set, is told a line of plain text when a device connects
+	// after being quiet for a while (kind "device"). It only watches.
+	Observe func(kind, text string)
 	// Pairing, if set, serves the pairing endpoints (atrium only).
 	Pairing *pairing.Atrium
 	// Protocol is the protocol number the atrium reports; 0 means Protocol.

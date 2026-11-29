@@ -130,3 +130,21 @@ func TestUnrevoke(t *testing.T) {
 		t.Fatal("restore did not survive a reopen")
 	}
 }
+
+func TestSeenSaysWhenADeviceComesBack(t *testing.T) {
+	l, _ := open(t)
+	l.Add(idA, "Laptop")
+	now := time.Now()
+	if name, back := l.Seen(idA, now); name != "Laptop" || !back {
+		t.Fatalf("first request: %q %v", name, back)
+	}
+	if _, back := l.Seen(idA, now.Add(time.Minute)); back {
+		t.Fatal("a request a minute later counts as coming back")
+	}
+	if _, back := l.Seen(idA, now.Add(time.Minute+ReturnAfter)); !back {
+		t.Fatal("a request after a long quiet spell does not count as coming back")
+	}
+	if name, back := l.Seen(idB, now); name != "" || back {
+		t.Fatal("an unknown device was reported")
+	}
+}

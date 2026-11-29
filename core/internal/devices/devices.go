@@ -164,19 +164,27 @@ func (l *List) Trusted(id string) bool {
 	return ok && d.RevokedAt == nil
 }
 
-// Seen notes that a device just made a request.
-func (l *List) Seen(id string, now time.Time) {
+// ReturnAfter is how long a device must have been quiet for Seen to say it has
+// come back.
+const ReturnAfter = 30 * time.Minute
+
+// Seen notes that a device just made a request. It returns the device's name
+// and whether this is the first request in ReturnAfter (or ever), so the
+// caller can say "connected" once, not on every request.
+func (l *List) Seen(id string, now time.Time) (name string, back bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	d, ok := l.devs[id]
 	if !ok {
-		return
+		return "", false
 	}
+	back = d.LastSeen.IsZero() || now.Sub(d.LastSeen) >= ReturnAfter
 	d.LastSeen = now.UTC()
 	if now.Sub(l.saved[id]) >= SeenEvery {
 		l.saved[id] = now
 		l.save() // best effort: only the last-seen time is at stake
 	}
+	return d.Name, back
 }
 
 // List returns every device, revoked ones included, in pairing order.

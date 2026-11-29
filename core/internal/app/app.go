@@ -254,7 +254,7 @@ func Run(parent context.Context, cfg Config) error {
 		devList = devs
 		pair = pairing.NewAtrium(key.ID, devs)
 		pair.SetObserver(feed.Add)
-		ss := syncsrv.NewServer(syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair}, key, devs)
+		ss := syncsrv.NewServer(syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair}, key, devs)
 		go func() { syncErr <- ss.Serve(sln) }()
 		defer func() {
 			shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)

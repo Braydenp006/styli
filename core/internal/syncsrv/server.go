@@ -97,9 +97,10 @@ func DeviceID(ctx context.Context) string {
 
 // Server serves the sync API behind mutual TLS.
 type Server struct {
-	srv  *http.Server
-	devs *devices.List
-	logf func(string, ...any)
+	srv     *http.Server
+	devs    *devices.List
+	logf    func(string, ...any)
+	observe func(kind, text string)
 
 	mu    sync.Mutex
 	conns map[string]map[net.Conn]bool // device ID → its open connections
@@ -112,7 +113,7 @@ func NewServer(d Deps, key *devicekey.Key, devs *devices.List) *Server {
 	if d.Logf == nil {
 		d.Logf = log.Printf
 	}
-	s := &Server{devs: devs, logf: d.Logf, conns: map[string]map[net.Conn]bool{}, owner: map[net.Conn]string{}}
+	s := &Server{devs: devs, logf: d.Logf, observe: d.Observe, conns: map[string]map[net.Conn]bool{}, owner: map[net.Conn]string{}}
 	s.srv = &http.Server{
 		Handler: s.check(newHandler(d)),
 		TLSConfig: ServerTLS(key, func(id string) bool {
@@ -174,7 +175,9 @@ func (s *Server) check(next http.Handler) http.Handler {
 			fail(w, http.StatusForbidden, "not_paired", errUnknown.Error())
 			return
 		}
-		s.devs.Seen(id, time.Now())
+		if name, back := s.devs.Seen(id, time.Now()); back && s.observe != nil {
+			s.observe("device", "“"+name+"” connected to sync.")
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

@@ -41,9 +41,12 @@ export async function show() {
 async function load() {
   const mine = ++seq;
   try {
-    const [status, missing] = await Promise.all([api.get("/api/status"), api.get("/api/missing")]);
+    const [status, missing, devices] = await Promise.all([
+      api.get("/api/status"), api.get("/api/missing"),
+      api.get("/api/devices").then((r) => r.devices, () => null), // 404 when sync is off
+    ]);
     if (mine !== seq) return;
-    data = { status, missing: missing.missing };
+    data = { status, missing: missing.missing, devices };
     draw();
   } catch (err) {
     if (mine !== seq) return;
@@ -72,7 +75,7 @@ function draw() {
         `This atrium holds the only full copy of your ${hub.notes} ${hub.notes === 1 ? "note" : "notes"}${hub.files ? ` and ${hub.files} attached ${hub.files === 1 ? "file" : "files"}` : ""}. Make sure your backups include the vault folder: `,
         h("code", {}, hub.vault), ".")),
     items.length ? attentionCard(items) : null,
-    h("div", { class: "dash-grid" }, maidCard(status), vaultCard(hub), devicesCard()),
+    h("div", { class: "dash-grid" }, maidCard(status), vaultCard(hub), devicesCard(data.devices)),
     h("div", { class: "dash-grid" }, ...soonCards()));
 }
 
@@ -275,11 +278,22 @@ function vaultCard(hub) {
 
 // ---- devices, and what is not built yet ----
 
-function devicesCard() {
+function devicesCard(devices) {
+  const rows = (devices || []).map((d) => {
+    const revoked = !!d.revoked_at;
+    return h("li", { class: "device-row" + (revoked ? " is-revoked" : "") },
+      h("div", { class: "grow" },
+        h("strong", {}, d.name || "Unnamed device"),
+        h("div", { class: "hint" }, revoked
+          ? `Revoked ${relativeTime(d.revoked_at)}. It can't sync.`
+          : d.last_seen ? `Last seen ${relativeTime(d.last_seen)}.` : "Not seen yet.")));
+  });
   return h("section", { class: "dash-card", "aria-labelledby": "devices-title" },
     h("h2", { id: "devices-title" }, "Devices"),
-    h("p", { class: "hint" }, "Pair a tablet, laptop or phone, see which are paired, and revoke one that is lost."),
-    h("div", { class: "card-actions" }, h("a", { class: "sty-btn sty-btn--secondary", href: href.settings() }, "Manage devices in Settings")));
+    devices === null ? h("p", { class: "hint" }, "Sync is off on this atrium, so no devices can pair.")
+      : rows.length ? h("ul", { class: "device-rows", "aria-label": "Paired devices" }, rows)
+      : h("p", { class: "hint" }, "No devices are paired yet."),
+    h("div", { class: "card-actions" }, h("a", { class: "sty-btn sty-btn--secondary", href: href.settings() }, "Pair or revoke in Settings")));
 }
 
 function soonCards() {
