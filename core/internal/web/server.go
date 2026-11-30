@@ -103,6 +103,11 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/notes/{id}/trash", s.trashNote)
 	mux.HandleFunc("POST /api/notes/{id}/clear", s.clearNote)
 	mux.HandleFunc("GET /api/notes/{id}/files/{n}", s.getFile)
+	mux.HandleFunc("GET /api/notes/{id}/pages", s.listPages)
+	mux.HandleFunc("GET /api/notes/{id}/pages/{n}", s.getPage)
+	mux.HandleFunc("GET /api/notes/{id}/export.pdf", s.exportPDF)
+	mux.HandleFunc("GET /api/notes/{id}/clash/merged", s.clashMerged)
+	mux.HandleFunc("POST /api/notes/{id}/clash/settle", s.settleClash)
 	mux.HandleFunc("GET /api/notes/{id}/history", s.listVersions)
 	mux.HandleFunc("GET /api/notes/{id}/history/{vid}", s.getVersion)
 	mux.HandleFunc("POST /api/notes/{id}/history/{vid}/restore", s.restoreVersion)
@@ -161,7 +166,7 @@ func (s *server) guard(next http.Handler) http.Handler {
 		h := w.Header()
 		// Scripts only from our own origin; no framing; nothing sent anywhere else.
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
-			"img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+			"img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")

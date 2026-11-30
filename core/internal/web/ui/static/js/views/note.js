@@ -20,6 +20,7 @@ import { showToast } from "../toast.js";
 import { crumbs } from "../folders.js";
 import { editorKeyMap } from "../editorkeys.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
+import { notebookView, exportHref } from "./notebook.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
@@ -56,7 +57,7 @@ export function createNotePane(host) {
     }
     if (seq !== loadSeq) return;
     try {
-      editorMod ||= await import("../../vendor/editor/styli-editor.js"); // big, so only loaded when a note opens
+      if (!note.notebook) editorMod ||= await import("../../vendor/editor/styli-editor.js"); // big, so only loaded when a note opens
     } catch (err) {
       if (seq === loadSeq) drawLoadError(id, err);
       return;
@@ -74,7 +75,27 @@ export function createNotePane(host) {
           : errorBanner(err, () => open(id)));
   }
 
+  // A handwritten note: pictures of its pages, to look at and export. Nothing here can be edited or lost.
+  function startNotebook(note) {
+    const c = { id: note.id, note, notebook: true, els: {} };
+    cur = c;
+    host.noteShown?.(note);
+    const title = note.title || stripExt(basename(note.files[0]?.path ?? "")) || "Handwritten note";
+    document.title = `${title} — Styli`;
+    const exportLink = h("a", { class: "sty-btn sty-btn--secondary", href: exportHref(note.id), download: "" }, "Export as PDF");
+    const treeBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show or hide the folders", onclick: () => host.toggleTree?.() }, icon("panel", 22));
+    const back = h("a", { class: "sty-icon-btn", href: host.listHref(), "aria-label": "Back to the list" }, icon("back", 22));
+    setChildren(pane,
+      h("header", { class: "note-head" }, treeBtn, back,
+        h("div", { class: "note-titles" }, h("h1", { class: "note-title" }, title)),
+        h("div", { class: "note-tools" }, exportLink)),
+      h("p", { class: "view-sub note-sub" }, "Handwritten, on the tablet. Edited ", h("time", { datetime: note.modified, title: fullDate(note.modified) }, relativeTime(note.modified)), "."),
+      h("div", { class: "nb-sheet" }, notebookView(note)));
+    pane.style.setProperty("--sheet-width", "1000px");
+  }
+
   function start(note, edit) {
+    if (note.notebook) return startNotebook(note);
     const c = {
       id: note.id, note, text: note.text, draft: note.text, base: note.version,
       mode: "preview", timer: null, inflight: null, conflict: false, keepOld: false, settle: false, previewSeq: 0, els: {},
@@ -388,14 +409,14 @@ export function createNotePane(host) {
   // Saves what is pending. False means it could not be saved, so the caller
   // must stay on this note.
   async function flush() {
-    if (!cur) return true;
+    if (!cur || cur.notebook) return true;
     return save(cur);
   }
 
   // Called before the app moves away from this note. Moving to another view
   // is only allowed once everything typed is saved.
   async function canLeave(nextRoute) {
-    if (!cur) return true;
+    if (!cur || cur.notebook) return true;
     if (nextRoute?.name === "note" && nextRoute.id === cur.id) return true;
     const ok = await flush();
     if (!ok && cur) {
@@ -417,14 +438,14 @@ export function createNotePane(host) {
     if (cur?.ed && Object.keys(patch).length) { cur.ed.setSettings(patch); applyPage(); }
   });
 
-  const isDirty = () => !!cur && (cur.draft !== cur.text || !!cur.inflight || cur.conflict);
+  const isDirty = () => !!cur && !cur.notebook && (cur.draft !== cur.text || !!cur.inflight || cur.conflict);
 
   window.addEventListener("beforeunload", (e) => {
     if (isDirty()) { e.preventDefault(); e.returnValue = ""; }
   });
   // On a phone the tab can disappear without a warning: save as soon as it is hidden.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && cur && !cur.conflict) save(cur);
+    if (document.visibilityState === "hidden" && cur && !cur.notebook && !cur.conflict) save(cur);
   });
 
   function clear() {
@@ -505,9 +526,9 @@ export function createNotePane(host) {
     pane, open, clear, invalidate, canLeave, flush, isDirty,
     exec: (name, arg) => cur?.ed?.exec(name, arg),
     setKeys: (keys) => cur?.ed?.setSettings({ keys }),
-    setMode: (m) => { if (cur) setMode(cur, m); },
+    setMode: (m) => { if (cur && !cur.notebook) setMode(cur, m); },
     mode: () => cur?.mode,
-    menu: () => (cur ? noteMenu(cur) : []),
+    menu: () => (cur?.notebook ? [{ label: "Export as PDF", icon: "move", onSelect: () => { location.assign(exportHref(cur.id)); } }] : cur ? noteMenu(cur) : []),
   };
 }
 

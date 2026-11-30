@@ -1,0 +1,376 @@
+package web
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+
+	"styli/core/internal/ink"
+	"styli/core/internal/inkdraw"
+	"styli/core/internal/vault"
+)
+
+// A notebook (a handwritten note, a folder of page logs) is shown as pictures the atrium draws, and exported as a PDF.
+// Both are drawn from the logs by internal/inkdraw. Nothing here changes a notebook.
+
+const (
+	maxPageLog  = 64 << 20 // a page log over this is shown as unreadable
+	maxPicture  = 20 << 20
+	maxOriginal = 256 << 20 // an imported PDF put under the ink of an export
+)
+
+type nbPage struct {
+	index         int // in the group's files
+	name          string
+	page          *ink.Page // nil if the log could not be read
+	err           error
+	width, height int
+	col, row      int
+	pdfPage       int // the page of an imported PDF behind this one, counted from 1; 0 for none
+	source        int // that PDF's place in the group's files, -1 if it is not there
+}
+
+// pageLogs is a notebook's pages in reading order: row by row, left to right.
+func (s *server) pageLogs(g vault.Group) ([]nbPage, error) {
+	var out []nbPage
+	at := map[string]int{}
+	for i, f := range g.Files {
+		at[g.Name(f)] = i
+	}
+	for i, f := range g.Files {
+		name := g.Name(f)
+		if !vault.Deletable(name) || name == vault.Cover || strings.HasPrefix(name, vault.ConflictPrefix) {
+			continue
+		}
+		p := nbPage{index: i, name: name, width: 21000, height: 29700, source: -1}
+		p.page, p.err = s.readPage(g.ID, i)
+		if p.page != nil && p.page.Set != nil && p.page.Set.Width > 0 {
+			_, _, w, h := inkdraw.Frame(p.page)
+			p.width, p.height = int(w), int(h)
+			p.col, p.row = int(p.page.Set.Col), int(p.page.Set.Row)
+			if p.pdfPage = int(p.page.Set.PdfPage); p.pdfPage > 0 {
+				src := "source.pdf" // source-2.pdf and on for further PDFs of the note
+				if n := p.page.Set.PdfSource; n > 0 {
+					src = "source-" + strconv.Itoa(int(n)+1) + ".pdf"
+				}
+				if j, ok := at[src]; ok {
+					p.source = j
+				}
+			}
+		}
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.row != b.row {
+			return a.row < b.row
+		}
+		if a.col != b.col {
+			return a.col < b.col
+		}
+		return a.name < b.name
+	})
+	return out, nil
+}
+
+func (s *server) readPage(id string, index int) (*ink.Page, error) {
+	f, _, err := s.Vault.OpenFile(id, index)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxPageLog+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxPageLog {
+		return nil, vault.ErrTooLarge
+	}
+	return ink.ReadPage(b)
+}
+
+// picture finds a picture of a page among the notebook's own files, by the name the page gives it and its hash.
+func (s *server) pictures(g vault.Group) func(string, []byte) (inkdraw.Image, bool) {
+	return func(file string, sum []byte) (inkdraw.Image, bool) {
+		for i, f := range g.Files {
+			if g.Name(f) != path.Clean(file) || path.Dir(g.Name(f)) != "pictures" {
+				continue
+			}
+			r, _, err := s.Vault.OpenFile(g.ID, i)
+			if err != nil {
+				return inkdraw.Image{}, false
+			}
+			defer r.Close()
+			b, err := io.ReadAll(io.LimitReader(r, maxPicture+1))
+			if err != nil || len(b) > maxPicture {
+				return inkdraw.Image{}, false
+			}
+			if h := sha256.Sum256(b); len(sum) == sha256.Size && !bytes.Equal(h[:], sum) {
+				return inkdraw.Image{}, false
+			}
+			return inkdraw.Image{Key: f.Version, Data: b}, true
+		}
+		return inkdraw.Image{}, false
+	}
+}
+
+func (s *server) notebook(id string) (vault.Group, error) {
+	g, err := s.Vault.Get(id)
+	if err != nil {
+		return g, err
+	}
+	if g.Dir == "" {
+		return g, vault.ErrNotFound
+	}
+	return g, nil
+}
+
+type nbPageDTO struct {
+	Index   int    `json:"index"`
+	Name    string `json:"name"`
+	Width   int    `json:"width"` // page units, 0.01 mm
+	Height  int    `json:"height"`
+	PdfPage int    `json:"pdf_page,omitempty"`
+	Source  int    `json:"source"` // that PDF's place in the files, -1 if it is not there
+	Version string `json:"version"`
+	Error   string `json:"error,omitempty"`
+}
+
+// listPages: GET /api/notes/{id}/pages
+func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
+	g, err := s.notebook(r.PathValue("id"))
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	pages, err := s.pageLogs(g)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	out := make([]nbPageDTO, 0, len(pages))
+	pdf := -1
+	for i, f := range g.Files {
+		if g.Name(f) == "source.pdf" {
+			pdf = i
+		}
+	}
+	for _, p := range pages {
+		d := nbPageDTO{Index: p.index, Name: p.name, Width: p.width, Height: p.height, Version: g.Files[p.index].Version, PdfPage: p.pdfPage, Source: p.source}
+		if p.err != nil {
+			d.Error = "This page could not be read."
+		}
+		out = append(out, d)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"pages": out, "pdf": pdf, "conflict": g.Conflict})
+}
+
+// getPage: GET /api/notes/{id}/pages/{n}?dark=1, one page as an SVG picture. n is the page's place in the notebook's files.
+func (s *server) getPage(w http.ResponseWriter, r *http.Request) {
+	g, err := s.notebook(r.PathValue("id"))
+	n, nerr := strconv.Atoi(r.PathValue("n"))
+	if err != nil || nerr != nil || n < 0 || n >= len(g.Files) || !vault.Deletable(g.Name(g.Files[n])) {
+		s.failErr(w, vault.ErrNotFound)
+		return
+	}
+	dark := r.URL.Query().Get("dark") == "1"
+	behind := r.URL.Query().Get("behind") == "1"
+	tag := `"` + g.Files[n].Version[:16] + strconv.FormatBool(dark) + strconv.FormatBool(behind) + `"`
+	h := w.Header()
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("ETag", tag)
+	if r.Header.Get("If-None-Match") == tag { // the picture is made from the page's log alone, so its version says whether it changed
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	pg, err := s.readPage(g.ID, n)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	h.Set("Content-Type", "image/svg+xml")
+	w.Write(inkdraw.SVGOf(pg, inkdraw.Options{Dark: dark, Picture: s.pictures(g), PDFBehind: behind}))
+}
+
+// exportPDF: GET /api/notes/{id}/export.pdf, the notebook as a PDF, a page for each page, each its own size.
+func (s *server) exportPDF(w http.ResponseWriter, r *http.Request) {
+	g, err := s.notebook(r.PathValue("id"))
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	pages, err := s.pageLogs(g)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	for _, p := range pages {
+		if p.err != nil {
+			fail(w, http.StatusUnprocessableEntity, "unreadable", "A page of this notebook could not be read, so nothing was exported: "+p.name)
+			return
+		}
+	}
+	if len(pages) == 0 {
+		fail(w, http.StatusUnprocessableEntity, "empty", "This notebook has no pages to export yet.")
+		return
+	}
+	b, err := s.buildPDF(g, pages, true)
+	if err != nil { // an original PDF that cannot be put under the ink (it needs a password, say): the pages go out without it, and say so
+		s.Logf("web: export %s: %v", g.ID, err)
+		b, err = s.buildPDF(g, pages, false)
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	name := strings.TrimSuffix(path.Base(g.Dir), path.Ext(g.Dir))
+	h := w.Header()
+	h.Set("Content-Type", "application/pdf")
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name + ".pdf"}))
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("Content-Length", strconv.Itoa(len(b)))
+	w.Write(b)
+}
+
+// ---- settling a notebook's conflicts (DESIGN.md, Settling a conflict): the same choices as on the tablet ----
+
+type clashDTO struct {
+	Copy        string `json:"copy"`
+	CopyVersion string `json:"copy_version"`
+	CopyIndex   int    `json:"copy_index"` // the copy's place in the notebook's files, to draw it with /pages/{n}
+	Page        string `json:"page"`
+	PageVersion string `json:"page_version"` // "" if the page is not in the note any more
+	PageIndex   int    `json:"page_index"`   // -1 then
+	Deleted     bool   `json:"deleted"`      // the page was deleted on one side and changed on the other
+	Cover       bool   `json:"cover"`
+	CanMerge    bool   `json:"can_merge"`
+}
+
+func clashesOf(g vault.Group) []clashDTO {
+	at := map[string]int{}
+	for i, f := range g.Files {
+		at[g.Name(f)] = i
+	}
+	out := []clashDTO{}
+	for _, c := range g.Clashes() {
+		d := clashDTO{Copy: c.Copy, CopyVersion: c.CopyVersion, CopyIndex: at[c.Copy], Page: c.Page, PageVersion: c.PageVersion, PageIndex: -1, Deleted: c.Deleted, Cover: c.Page == vault.Cover}
+		if i, ok := at[c.Page]; ok && c.PageVersion != "" {
+			d.PageIndex = i
+		}
+		d.CanMerge = !c.Deleted && !d.Cover && c.PageVersion != ""
+		out = append(out, d)
+	}
+	return out
+}
+
+type clashReq struct {
+	Copy        string `json:"copy"`
+	CopyVersion string `json:"copy_version"`
+	Page        string `json:"page"`
+	PageVersion string `json:"page_version"`
+	Choice      string `json:"choice"`
+}
+
+func (q clashReq) clash() vault.Clash {
+	return vault.Clash{Copy: q.Copy, CopyVersion: q.CopyVersion, Page: q.Page, PageVersion: q.PageVersion, Deleted: strings.HasPrefix(q.Copy, vault.ConflictPrefix+"deleted-")}
+}
+
+// clashMerged: GET /api/notes/{id}/clash/merged?copy=&copy_version=&page=&page_version=, the page as "merge together" would make it.
+func (s *server) clashMerged(w http.ResponseWriter, r *http.Request) {
+	g, err := s.notebook(r.PathValue("id"))
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	q := r.URL.Query()
+	b, err := s.Vault.Merged(g.ID, clashReq{q.Get("copy"), q.Get("copy_version"), q.Get("page"), q.Get("page_version"), ""}.clash())
+	if err != nil {
+		s.settleErr(w, err)
+		return
+	}
+	pg, err := ink.ReadPage(b)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("Content-Type", "image/svg+xml")
+	w.Write(inkdraw.SVGOf(pg, inkdraw.Options{Dark: q.Get("dark") == "1", Picture: s.pictures(g)}))
+}
+
+// settleClash: POST /api/notes/{id}/clash/settle. Nothing is done if what the person saw is not what is there now.
+func (s *server) settleClash(w http.ResponseWriter, r *http.Request) {
+	var req clashReq
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := s.notebook(id); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	if _, err := s.Vault.SettleClash(id, req.clash(), vault.ClashChoice(req.Choice)); err != nil {
+		s.settleErr(w, err)
+		return
+	}
+	s.reindex(id)
+	g, _ := s.Vault.Get(id)
+	writeJSON(w, http.StatusOK, map[string]any{"clashes": clashesOf(g), "conflict": g.Conflict})
+}
+
+func (s *server) settleErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrMissingFile):
+		fail(w, http.StatusConflict, "changed", "This changed since you looked at it. Nothing was changed; it is shown again as it is now.")
+	case errors.Is(err, vault.ErrCannotSettle):
+		fail(w, http.StatusUnprocessableEntity, "cannot", "One of the two versions cannot be read, so only the other choices are possible.")
+	case errors.Is(err, vault.ErrBadChoice):
+		fail(w, http.StatusBadRequest, "bad_choice", "That choice is not possible for this one.")
+	case errors.Is(err, vault.ErrInUse):
+		fail(w, http.StatusConflict, "in_use", "The notebook is open on this device. Try again in a moment.")
+	default:
+		s.failErr(w, err)
+	}
+}
+
+// buildPDF is the notebook's pages as a PDF. With originals, the page of each imported PDF goes under the ink of its page.
+func (s *server) buildPDF(g vault.Group, pages []nbPage, originals bool) ([]byte, error) {
+	pdf := inkdraw.NewPDF()
+	opts := inkdraw.Options{Picture: s.pictures(g)}
+	under := map[int]inkdraw.Source{}
+	files := map[int][]byte{} // each original once
+	for i, p := range pages {
+		o := opts
+		if originals && p.pdfPage > 0 && p.source >= 0 {
+			b, ok := files[p.source]
+			if !ok {
+				f, _, err := s.Vault.OpenFile(g.ID, p.source)
+				if err != nil {
+					return nil, err
+				}
+				b, err = io.ReadAll(io.LimitReader(f, maxOriginal+1))
+				f.Close()
+				if err != nil || len(b) > maxOriginal {
+					return nil, errors.New("the original PDF is too large or cannot be read")
+				}
+				files[p.source] = b
+			}
+			o.PDFBehind = true
+			under[i+1] = inkdraw.Source{PDF: b, Page: p.pdfPage}
+		}
+		pdf.AddPage(p.page, o)
+	}
+	return inkdraw.Underlay(pdf.Bytes(), under)
+}

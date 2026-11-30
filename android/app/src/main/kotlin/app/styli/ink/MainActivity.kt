@@ -158,6 +158,7 @@ private fun Root() {
     val shelf = remember(vault) { vault.loadClips() }
     var open by remember(vault) { mutableStateOf<NoteFile?>(null) }
     var editingCover by remember(vault) { mutableStateOf<NoteFile?>(null) } // the note whose cover is being drawn
+    var settling by remember(vault) { mutableStateOf<NoteFile?>(null) } // the note whose conflicts are being settled
     val covers = remember(vault) { CoverControls(vault.loadCovers(), vault) { if (vault.lock.use(it)) editingCover = it else syncing(context, it) } }
     // Save about a second after anything changes, and always when the app is left. While a note is open only that note is saved; the rest waits for leaving it.
     androidx.compose.runtime.LaunchedEffect(library) {
@@ -325,6 +326,7 @@ private fun Root() {
             { items -> exportItems = items; pickExportDir.launch(null) },
             covers,
             sync,
+            { settling = it },
         ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }
         else {
             androidx.activity.compose.BackHandler { open = null }
@@ -339,6 +341,10 @@ private fun Root() {
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
         }
+    }
+    settling?.let { note ->
+        androidx.activity.compose.BackHandler { settling = null }
+        androidx.compose.runtime.key(note) { ClashScreen(note, root, library, ui, sync) { settling = null } }
     }
     // The cover editor takes over the whole screen (the page editor on the note's cover); what is drawn is saved as it goes.
     editingCover?.let { note ->

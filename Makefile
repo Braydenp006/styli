@@ -6,14 +6,14 @@ build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
 
 test:
-	cd core && go test ./...
+	cd core && go test $(TESTFLAGS) ./...
 	cd tools/uiassets && go test ./...
 	@if command -v node >/dev/null 2>&1; then NODE_NO_WARNINGS=1 node --test core/internal/web/uitest/; else echo "node not found: skipping the UI helper tests"; fi
 	@if [ -d tools/editor/node_modules ]; then cd tools/editor && NODE_NO_WARNINGS=1 node --test test/; else echo "tools/editor: run npm ci to test the editor commands"; fi
 
 # Every fault point and more random seeds (minutes): before installing sync changes.
 test-full:
-	STYLI_TEST_FULL=1 $(MAKE) test
+	STYLI_TEST_FULL=1 $(MAKE) test TESTFLAGS="-count=1 -timeout 60m" # never a cached run: Go does not see that the variable changed
 
 # Copy the design system (design/, which is not in the repo) into the web UI.
 # Only needed when the design changes; the output is committed.

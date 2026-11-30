@@ -191,5 +191,15 @@ class SyncCore(private val context: Context, private val root: File, private val
         }
     }
 
+    // ---- Settling conflicts (see ClashScreen and core/mobile/clash.go). Not on the UI thread. ----
+
+    private fun theCore() = core ?: throw java.io.IOException(openError ?: "sync is still starting; try again in a moment")
+
+    /** What is left to settle in the notebook at [rel] (a path inside the notes folder, with slashes). */
+    fun clashes(rel: String): Clashes = asked { Clashes.parse(theCore().clashesJSON(rel)) }
+    fun merged(id: String, c: Clash): ByteArray = asked { theCore().mergedPage(id, c.copy, c.copyVersion, c.page, c.pageVersion) }
+    fun settle(id: String, c: Clash, choice: String) { asked { theCore().settleClash(id, c.copy, c.copyVersion, c.page, c.pageVersion, choice) } }
+    fun markSettled(id: String) { asked { theCore().markSettled(id) } }
+
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }

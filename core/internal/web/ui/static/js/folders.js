@@ -9,8 +9,10 @@ export function childFolders(all, folder) {
 
 export const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
 
-export const dirname = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
-export const basename = (p) => p.slice(p.lastIndexOf("/") + 1);
+// A handwritten notebook is the folder Name.ink/ (its path is a file inside it), so it counts as one item, not a folder.
+const asItem = (p) => p.replace(/(\.ink)\/[^/]*$/, "$1");
+export const dirname = (p) => { p = asItem(p); return p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ""; };
+export const basename = (p) => { p = asItem(p); return p.slice(p.lastIndexOf("/") + 1); };
 
 // Folder colours come from a small palette, picked by the folder's name so a
 // folder keeps its colour (the tablet lets you choose; the web UI does not yet).

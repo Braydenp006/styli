@@ -7,6 +7,7 @@ import { href } from "../router.js";
 import { showToast } from "../toast.js";
 import { atriumTabs } from "../atriumparts.js";
 import { parseMarkers, clashCount, resolveClash } from "../markers.js";
+import { clashItem } from "./clashes.js";
 
 let items = [];
 let loadSeq = 0;
@@ -15,7 +16,7 @@ const list = h("ul", { class: "trash-list conflict-list" });
 export const element = h("section", { class: "trash-view" },
   h("header", { class: "fv-head" }, h("div", { class: "fv-titles" }, h("h1", { class: "view-title" }, "Atrium"))),
   atriumTabs("conflicts"),
-  h("p", { class: "view-sub" }, "Two devices changed these notes at once. Where they changed the same lines, both copies are shown here: keep one or both. The text you replace stays in the note's version history."),
+  h("p", { class: "view-sub" }, "Two devices changed these notes at once. Where they changed the same lines (or the same page of a handwritten note), both copies are shown here: keep one or both. What you replace stays in the note's version history, or beside the note for a page."),
   status, list);
 
 const changed = () => document.dispatchEvent(new CustomEvent("conflicts-changed", { detail: items.length }));
@@ -90,6 +91,7 @@ function clashActions(c, i) {
 }
 
 function item(c) {
+  if (c.notebook) return clashItem(c, { onSettled: (left) => { if (left) draw(); else { items = items.filter((x) => x.id !== c.id); draw(); changed(); } }, reload: show });
   const title = titleOf(c);
   const clashes = parseMarkers(c.text).filter((p) => p.type === "clash");
   const body = clashes.length

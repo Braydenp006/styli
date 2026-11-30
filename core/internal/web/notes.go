@@ -94,6 +94,7 @@ type noteDTO struct {
 	Files          []fileDTO `json:"files"`
 	HistoryEnabled bool      `json:"history_enabled"`
 	Conflict       bool      `json:"conflict"` // a sync merge left markers or kept both files
+	Notebook       bool      `json:"notebook"` // a handwritten note: shown as pictures, see notebook.go
 }
 
 func (s *server) getNote(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +104,7 @@ func (s *server) getNote(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	n := noteDTO{ID: id, Files: make([]fileDTO, 0, len(g.Files)), Tags: []string{}, Conflict: g.Conflict}
+	n := noteDTO{ID: id, Files: make([]fileDTO, 0, len(g.Files)), Tags: []string{}, Conflict: g.Conflict, Notebook: g.Dir != ""}
 	if info, err := s.Store.Note(id); err == nil { // the index may not know it yet; that is fine
 		n.Title, n.Modified, n.Tags = info.Title, info.Modified, info.Tags
 	}
@@ -359,6 +360,9 @@ type conflictDTO struct {
 	Title string `json:"title"`
 	Path  string `json:"path"`
 	Text  string `json:"text"` // with the merge's conflict markers; "" if only attached files clashed
+	// A notebook has no text: its pages that were changed on two devices at once, to choose between from pictures (see notebook.go).
+	Notebook bool       `json:"notebook"`
+	Clashes  []clashDTO `json:"clashes,omitempty"`
 }
 
 // listConflicts returns every flagged note with its text, for the Conflicts screen.
@@ -376,6 +380,11 @@ func (s *server) listConflicts(w http.ResponseWriter, r *http.Request) {
 		c := conflictDTO{ID: g.ID}
 		if info, err := s.Store.Note(g.ID); err == nil {
 			c.Title = info.Title
+		}
+		if g.Dir != "" {
+			c.Notebook, c.Path, c.Clashes = true, g.Dir, clashesOf(g)
+			out = append(out, c)
+			continue
 		}
 		if g.Note != nil {
 			c.Path = g.Note.Path

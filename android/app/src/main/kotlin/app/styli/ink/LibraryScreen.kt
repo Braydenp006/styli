@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -137,7 +138,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onAddMarkdown: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onAddMarkdown: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, onOpen: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val drag = remember { DragState() }
@@ -213,8 +214,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 Modifier.alpha(if (drag.item?.file === file) 0.3f else 1f) // the one being carried leaves a faint ghost behind
                     .dragSource(drag, item, { if (ui.selecting) ui.toggle(file) else open(file) }, { menu = true }, { moved(item, it) }, enabled = !ui.selecting, onTrash = { trashed(item) }),
                 picked = if (ui.selecting) file in ui.selected else null,
+                onConflict = if (ui.selecting) null else ({ onConflict(file) }),
             )
             DropdownMenu(menu, { menu = false }) {
+                if (file.contested && !file.missing) DropdownMenuItem({ Text("Settle conflict") }, { menu = false; onConflict(file) })
                 DropdownMenuItem({ Text("Select") }, { menu = false; ui.startSelect(file) })
                 DropdownMenuItem({ Text(if (file.pinned) "Unpin" else "Pin") }, { menu = false; lib.setPinned(file, !file.pinned); ui.changed() })
                 DropdownMenuItem({ Text("Rename") }, { menu = false; action = Action.RenameFile(folder, file) })
@@ -657,7 +660,7 @@ private fun cardSub(file: NoteFile, now: Long) = if (file.hasPages) agoText(now,
 
 /** A file as a card (cover, name, when it was opened). Also what is shown lifted while it is dragged. */
 @Composable
-internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier: Modifier, picked: Boolean? = null) {
+internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier: Modifier, picked: Boolean? = null, onConflict: (() -> Unit)? = null) {
     val sty = LocalSty.current
     Box(Modifier.width(w)) {
     Column(
@@ -670,6 +673,7 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
             if (file.pinned) Box(Modifier.align(Alignment.TopEnd).padding(StySize.space1)) { PinBadge() }
             (if (file.missing) "Missing" else if (file.contested) "Conflict" else null)?.let { label -> Box(
                 Modifier.align(Alignment.Center).clip(StyShapes.Md).background(sty.surface.copy(alpha = 0.9f)).border(1.dp, sty.danger, StyShapes.Md)
+                    .then(if (onConflict != null && file.contested && !file.missing) Modifier.clickable(onClickLabel = "Settle the conflict", onClick = onConflict).heightIn(min = StySize.touch).wrapContentHeight() else Modifier)
                     .padding(horizontal = StySize.space3, vertical = StySize.space1),
             ) { Text(label, color = sty.danger, style = MaterialTheme.typography.titleSmall) } }
         }

@@ -532,3 +532,25 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .act-chips .sty-chip { border: 1px solid transparent; cursor: pointer; }
 .act-chips .sty-chip[aria-pressed="true"] { background: var(--honey-tint); border-color: var(--honey); }
 .act-chips .sty-chip:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 1px; }
+
+/* A handwritten note: its pages as pictures, one under another. */
+.nb-sheet { width: 100%; max-width: var(--sheet-width); margin: 0 auto; padding-bottom: var(--space-6); }
+.nb-pages { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); }
+.nb-pages > .banner, .nb-pages > p { align-self: stretch; }
+.nb-figure { margin: 0; max-width: 100%; }
+.nb-page { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: 0 1px 3px #0000001f, 0 8px 28px #00000026; }
+.nb-broken { display: flex; align-items: center; justify-content: center; width: 100%; background: var(--surface); border: 1px dashed var(--danger); border-radius: var(--radius-md); color: var(--danger); padding: var(--space-4); }
+.nb-figure figcaption { margin-top: var(--space-2); text-align: center; font-size: 13px; color: var(--ink-muted); }
+
+/* Settling a handwritten note's conflicts: both versions of a page side by side. */
+.clash-one { margin: var(--space-4) 0; }
+.clash-pair { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-3) 0; }
+.clash-shot { margin: 0; flex: 1 1 260px; max-width: 420px; }
+.clash-shot figcaption { margin-bottom: var(--space-2); font-size: 13px; color: var(--ink-muted); }
+.clash-merge { margin-top: var(--space-3); }
+
+/* A page of an imported PDF: the original page under, the ink over it. */
+.nb-stack { position: relative; width: 100%; background: #fff; border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: 0 1px 3px #0000001f, 0 8px 28px #00000026; overflow: hidden; }
+.nb-stack .nb-under { position: absolute; inset: 0; width: 100%; height: 100%; }
+.nb-stack .nb-page { position: absolute; inset: 0; height: 100%; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+.nb-stack.is-plain .nb-page { position: static; height: auto; background: #fff; }
