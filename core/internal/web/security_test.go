@@ -78,7 +78,7 @@ func TestEveryWriteMethodIsGuarded(t *testing.T) {
 		{"POST", "/api/notes/" + id + "/trash"}, {"PUT", "/api/notes/" + id + "/history-enabled"},
 		{"DELETE", "/api/notes/" + id + "/conflict"},
 		{"POST", "/api/trash/" + id + "/restore"}, {"POST", "/api/trash/" + id + "/delete-forever"},
-		{"POST", "/api/maid/run"}, {"PUT", "/api/settings/hub"}, {"PUT", "/api/settings/device"},
+		{"POST", "/api/maid/run"}, {"POST", "/api/rollback"}, {"PUT", "/api/settings/hub"}, {"PUT", "/api/settings/device"},
 		{"POST", "/api/notes/" + id + "/history/1234567890123/restore"},
 	} {
 		for _, hdr := range [][]string{{"Origin", "http://evil.example.com"}, {"Content-Type", "text/plain"}, {"Host", "evil.example.com"}} {

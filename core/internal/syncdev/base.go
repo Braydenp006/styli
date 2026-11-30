@@ -38,6 +38,10 @@ type Base struct {
 	// another now, it was restored from a backup: see Engine.doubts.
 	Epoch string `json:"epoch,omitempty"`
 
+	// Choice is the newest choice about a rollback this device knew of when the
+	// base was agreed: only a later one can be about losing it.
+	Choice string `json:"choice,omitempty"`
+
 	// Parked is set while the engine has moved the group to a spare name to
 	// free its old one for another note (a swap of names on the atrium). It is
 	// written before the move, so a local copy at these paths is the engine's
@@ -99,12 +103,24 @@ type Cursor struct {
 	// Protocol is what this device spoke when it got this far (0: 1). A lower
 	// one may not have been shown everything up to Since.
 	Protocol int `json:"protocol,omitempty"`
+
+	// Until is set when a rollback is seen: what the atrium numbered up to it is
+	// surely from before the rollback. Rolling is set until the full check is over.
+	Until   uint64 `json:"until,omitempty"`
+	Rolling bool   `json:"rolling,omitempty"`
+
+	// Known is where each of the atrium's ranges started, when this device last
+	// synced: those it still has after a rollback are from before it.
+	Known []uint64 `json:"known,omitempty"`
 }
 
-type records struct{ dir string } // <vault>/.ids/sync
+type records struct {
+	dir           string // <vault>/.ids/sync
+	epoch, choice string // the atrium's, as of this pass
+}
 
 func newRecords(vaultRoot string) records {
-	return records{filepath.Join(vaultRoot, ".ids", "sync")}
+	return records{dir: filepath.Join(vaultRoot, ".ids", "sync")}
 }
 
 func (r records) basePath(id string) string { return filepath.Join(r.dir, "state", id) }
@@ -131,6 +147,9 @@ func (r records) base(id string) (*Base, error) {
 }
 
 func (r records) saveBase(id string, b Base) error {
+	if b.Epoch != "" && b.Epoch == r.epoch {
+		b.Choice = r.choice
+	}
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	if err := json.NewEncoder(zw).Encode(b); err != nil {

@@ -140,6 +140,9 @@ func (e *Engine) cleared(ctx context.Context, p *pass, id string, base *Base, lo
 		case "changed":
 			return held("the atrium is catching up on an edit made there; trying again soon")
 		case "not_found":
+			if e.asks() && e.doubts(base) {
+				break // decide asks
+			}
 			if p.restored || e.doubts(base) {
 				// The restored atrium's backup is older than this copy: send it as new.
 				e.logf("sync: %s is not on the restored atrium; sending it again", firstPath(local))

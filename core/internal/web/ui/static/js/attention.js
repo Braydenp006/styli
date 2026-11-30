@@ -7,10 +7,14 @@
 // "held" or "error".
 // A held-back cleanup is one item however many jobs were held, because one
 // approval covers them all.
-export function attentionItems({ run, missing = [], failed = [], recovery = [] }) {
+export function attentionItems({ run, missing = [], failed = [], recovery = [], rollback = [] }) {
   const items = missing.map((m) => ({ kind: "missing", id: m.id, paths: m.paths }));
   for (const f of failed) items.push({ kind: "failed", name: f.name, notePath: f.note_path || "", at: f.at, reason: f.reason });
   for (const c of recovery) items.push({ kind: "recovery", key: c.key, notePath: c.note_path || c.files[0] || "", why: c.why, from: c.from });
+  const asking = rollback.filter((r) => !r.chosen);
+  const following = rollback.filter((r) => r.chosen).map((r) => r.device);
+  if (asking.length) items.unshift({ kind: "rollback", lines: asking.map(rollbackLine), following });
+  else if (following.length) items.unshift({ kind: "rollback", lines: [], following });
   if (!run) return items;
   if (run.time_check === "wrong") items.push({ kind: "clock", offsetSeconds: run.clock_offset_seconds });
   const held = [];
@@ -23,8 +27,19 @@ export function attentionItems({ run, missing = [], failed = [], recovery = [] }
   return items;
 }
 
+// What one device found to differ since the atrium was rolled back.
+export function rollbackLine({ device, newer, only, back }) {
+  const notes = (n) => `${n} ${n === 1 ? "note" : "notes"}`;
+  const parts = [];
+  if (newer) parts.push(`has another version of ${notes(newer)}`);
+  if (only) parts.push(`has ${notes(only)} that ${only === 1 ? "is" : "are"} not here`);
+  if (back) parts.push(`had deleted ${notes(back)} that ${back === 1 ? "is" : "are"} back here`);
+  return `${device} ${parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts.at(-1) : parts[0]}.`;
+}
+
 // Why a recovery candidate exists, in one sentence.
 export function recoveryWhy({ why, from }) {
+  if (why === "replaced") return "Another version was chosen after a rollback. This one is kept.";
   return why === "deleted_while_changed"
     ? `Deleted everywhere from ${from}, which hadn't seen this newer version.`
     : `Changed on ${from} after it was deleted everywhere.`;

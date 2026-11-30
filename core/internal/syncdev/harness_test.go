@@ -501,3 +501,22 @@ func noWaiting(t *testing.T, s Status) {
 		t.Fatalf("waiting: %+v", s.Waiting)
 	}
 }
+
+// everyPoint runs every fault point and more random seeds (make test-full). A
+// plain test run takes a sample of the points: the first, one in the
+// middle and the last.
+var everyPoint = os.Getenv("STYLI_TEST_FULL") != ""
+
+func points(n int) (out []int) {
+	step := 1
+	if !everyPoint {
+		step = max(1, (n+1)/2)
+	}
+	for k := 1; k < n; k += step {
+		out = append(out, k)
+	}
+	if n > 0 {
+		out = append(out, n)
+	}
+	return out
+}

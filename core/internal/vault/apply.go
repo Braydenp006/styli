@@ -335,8 +335,9 @@ func newZombie(prev, g Group) bool {
 	return false
 }
 
-// ApplyKeeping is Apply for a notebook's merge: the version of every file it
-// replaces is kept, even when history is off (see keepReplaced).
+// ApplyKeeping is Apply, with the version of everything it replaces kept even
+// when history is off: a text and a notebook's files in their history, and a
+// note's attached files, which have none, as a recovery candidate.
 func (v *Vault) ApplyKeeping(id string, base uint64, want Group) (Group, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -486,8 +487,23 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 
 	// The text being replaced is kept in history before anything changes.
 	if noteText != nil {
-		if err := v.snapshot(want, noteText, seed, false); err != nil {
+		hg := want
+		if keep {
+			on := true
+			hg.History = &on
+		}
+		if err := v.snapshot(hg, noteText, seed, keep); err != nil {
 			return Group{}, err
+		}
+	}
+	if keep {
+		for i, s := range steps {
+			if s.Content && s.Src != "" && !(i == 0 && want.Note != nil) {
+				if err := v.keepCandidate(cur, "", Replaced); err != nil {
+					return Group{}, err
+				}
+				break
+			}
 		}
 	}
 	p := pendingApply{ID: id, Group: want, Steps: steps}

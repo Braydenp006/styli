@@ -55,6 +55,11 @@ type Engine struct {
 
 	passMu sync.Mutex // one sync pass or Clear at a time
 	epoch  string     // the atrium's, as of this pass
+
+	ranges   []vault.Range  // the numbers the atrium has handed out (none: an older one)
+	choices  []vault.Choice // what a person chose about each rollback
+	until    uint64         // see Cursor.Until
+	reported bool           // whether it may hold a report of a rollback from here
 }
 
 // Status is what the device's screens show about sync.
@@ -75,7 +80,7 @@ type Waiting struct {
 // New makes an engine for the vault v, talking to the atrium at addr with the
 // pinned TLS setup tc (see syncsrv.ClientTLS).
 func New(v *vault.Vault, st *store.Store, tc *tls.Config, addr string, logf func(string, ...any)) *Engine {
-	e := &Engine{v: v, st: st, c: newClient(tc, addr), rec: newRecords(v.Root()), logf: logf, status: Status{Atrium: addr, Waiting: []Waiting{}}}
+	e := &Engine{v: v, st: st, c: newClient(tc, addr), reported: true, rec: newRecords(v.Root()), logf: logf, status: Status{Atrium: addr, Waiting: []Waiting{}}}
 	e.Merge = e.mergeGroup
 	e.c.protocol = e.protocol
 	return e
@@ -169,6 +174,14 @@ type pass struct {
 	paths    map[string]string // local path -> group ID; built when a name clash needs it
 	merges   map[string]int    // group ID -> merge rounds this pass (see maxMerges)
 	restored bool              // the atrium was restored from a backup (a new epoch)
+
+	// Groups that differ because the atrium was rolled back, and how. They wait
+	// for a person to choose.
+	ask map[string]*int
+	dif vault.Differs
+
+	keep       bool // carrying out a choice: what is replaced is kept, on either side
+	unfinished bool // the full check could not finish with a group
 }
 
 // Sync runs one pass. It returns an error only when the pass could not reach
@@ -179,6 +192,14 @@ func (e *Engine) Sync(ctx context.Context) error {
 	defer e.passMu.Unlock()
 	p := &pass{waiting: map[string]string{}}
 	err := e.sync(ctx, p)
+	if err == nil && e.asks() && (p.dif.Any() || e.reported) {
+		// Only a notice: if it does not get there, the next pass sends it.
+		if rerr := e.c.reportRollback(ctx, p.dif); rerr != nil {
+			e.logf("sync: telling the atrium about the rollback: %v", rerr)
+		} else {
+			e.reported = p.dif.Any()
+		}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.status.Atrium = e.c.current()
@@ -218,10 +239,28 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	// means the cursor can't be trusted, a cursor below the atrium's forgotten
 	// number may have missed deletes, and one from before this device knew
 	// notebooks has missed those. Read every group from the start.
+	e.ranges, e.epoch = h.Ranges, h.Epoch
 	restored := cur.Epoch != h.Epoch || cur.Since > h.Seq
+	if e.asks() && cur.Epoch != "" {
+		restored = !vault.Handed(e.ranges, cur.Since, cur.Epoch)
+	}
 	full := restored || cur.Since < h.Forgotten || max(cur.Protocol, 1) < e.protocol()
-	p.restored, e.epoch = restored, h.Epoch
-	if restored {
+	p.restored = restored
+	e.choices, e.rec.epoch, e.rec.choice = h.Choices, h.Epoch, ""
+	if n := len(h.Choices); n > 0 {
+		e.rec.choice = h.Choices[n-1].ID
+	}
+	if e.asks() && restored && cur.Epoch != "" && !cur.Rolling {
+		if cur.Until, err = e.surelyBefore(cur.Known); err != nil {
+			return err
+		}
+		cur.Rolling = true // before anything is agreed anew, which would change the answer
+		if err := e.rec.saveCursor(cur); err != nil {
+			return err
+		}
+	}
+	e.until = cur.Until
+	if restored && !e.asks() {
 		if err := e.doubtBases(cur.Epoch); err != nil {
 			return err
 		}
@@ -269,13 +308,10 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	if err != nil {
 		return err
 	}
-	unfinished := false
 	if full {
-		before := len(p.waiting)
-		if err := e.gone(p, locals, seen, restored); err != nil {
+		if err := e.gone(p, locals, seen, restored, restored && cur.Epoch != ""); err != nil {
 			return err
 		}
-		unfinished = len(p.waiting) > before
 		if locals, err = e.v.List(); err != nil {
 			return err
 		}
@@ -283,8 +319,12 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 
 	// Only now: a full check cut short before here, or that could not finish
 	// with a group, is done again.
-	if (full && !unfinished) || !full && (done != cur.Since || max(cur.Protocol, 1) != e.protocol()) {
-		if err := e.rec.saveCursor(Cursor{Epoch: h.Epoch, Since: done, Protocol: e.protocol()}); err != nil {
+	var known []uint64
+	for _, r := range e.ranges {
+		known = append(known, r.From)
+	}
+	if (full && !p.unfinished) || !full && (done != cur.Since || !slices.Equal(cur.Known, known) || max(cur.Protocol, 1) != e.protocol()) {
+		if err := e.rec.saveCursor(Cursor{Epoch: h.Epoch, Since: done, Protocol: e.protocol(), Until: cur.Until, Known: known}); err != nil {
 			return err
 		}
 	}
@@ -328,7 +368,7 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 		if err != nil {
 			return err
 		}
-		if b == nil || b.Deleted != 0 || e.unshown(b.Group(id)) {
+		if b == nil || b.Deleted != 0 && !(e.asks() && e.doubts(b)) || e.unshown(b.Group(id)) {
 			continue
 		}
 		if err := e.group(ctx, p, id, nil); err != nil {
@@ -345,7 +385,60 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 // doubts reports whether the atrium was restored from a backup since b was
 // agreed. The atrium's copy may then be older than b, so one that differs is
 // never taken for a newer one: both are kept. And b's numbers mean nothing.
-func (e *Engine) doubts(b *Base) bool { return b != nil && b.Epoch != "" && b.Epoch != e.epoch }
+//
+// An atrium that lists its ranges is asked about the base's own number: one it
+// never handed out is from before it was rolled back.
+func (e *Engine) doubts(b *Base) bool {
+	if b == nil {
+		return false
+	}
+	if !e.asks() {
+		return b.Epoch != "" && b.Epoch != e.epoch
+	}
+	n := b.Rev
+	if b.Deleted != 0 && b.Deleted != forgottenDelete {
+		n = b.Deleted
+	}
+	if n == 0 { // never numbered
+		n = e.ranges[len(e.ranges)-1].To
+	}
+	return !vault.Handed(e.ranges, n, b.Epoch)
+}
+
+// asks reports whether the atrium can tell which numbers it handed out, and so
+// asks a person what to do about a rollback. With an older atrium both versions
+// are kept without asking.
+func (e *Engine) asks() bool { return len(e.ranges) > 0 }
+
+// How a group differs since a rollback (see vault.Differs).
+func newer(d *vault.Differs) *int { return &d.Newer }
+func only(d *vault.Differs) *int  { return &d.Only }
+func back(d *vault.Differs) *int  { return &d.Back }
+
+func how(there, here bool) func(*vault.Differs) *int {
+	switch {
+	case there && here:
+		return newer
+	case there:
+		return back
+	}
+	return only
+}
+
+// asking leaves a group as it is, here and on the atrium, until a person has
+// chosen. Its base stays doubted, so every pass comes back to it, and the
+// cursor need not wait for it.
+func (p *pass) asking(id string, how func(*vault.Differs) *int) error {
+	if p.ask == nil {
+		p.ask = map[string]*int{}
+	}
+	if at := p.ask[id]; at != nil {
+		*at-- // seen twice in one pass
+	}
+	p.ask[id] = how(&p.dif)
+	*p.ask[id]++
+	return &skip{"the atrium was rolled back to an older version; choose on the Atrium page which to keep", false}
+}
 
 // doubtBases makes the bases that do not say their epoch doubted, when a pass
 // finds the atrium restored (was is the epoch before). If the epoch is the same
@@ -378,7 +471,7 @@ func (e *Engine) doubtBases(was string) error {
 // was away and the delete was forgotten: an unchanged one goes to the trash
 // here; a changed one is left for step 2, whose push finds it gone and keeps
 // it on the atrium as a recovery candidate.
-func (e *Engine) gone(p *pass, locals []vault.Group, seen map[string]bool, restored bool) error {
+func (e *Engine) gone(p *pass, locals []vault.Group, seen map[string]bool, restored, rolledBack bool) error {
 	for _, l := range locals {
 		if seen[l.ID] || e.unshown(l) {
 			continue
@@ -391,6 +484,11 @@ func (e *Engine) gone(p *pass, locals []vault.Group, seen map[string]bool, resto
 			continue // a cleared copy that came back is checked in step 2
 		}
 		switch {
+		case e.asks() && (rolledBack || e.doubts(b)):
+			b.Epoch = "before" // doubted from now on, whatever its number: step 2 sees to it
+			if err := e.rec.saveBase(l.ID, *b); err != nil {
+				return err
+			}
 		case restored || e.doubts(b):
 			e.logf("sync: %s is not on the restored atrium; sending it again", firstPath(l))
 			if err := e.rec.removeBase(l.ID); err != nil {
@@ -399,6 +497,7 @@ func (e *Engine) gone(p *pass, locals []vault.Group, seen map[string]bool, resto
 		case b.Deleted == 0 && (vault.SameState(l, b.Group(l.ID)) || b.isParked(l)):
 			if _, err := e.v.TrashIf(l.ID, l.Rev); err != nil {
 				p.waiting[l.ID] = groupErr(err, "moving a note deleted everywhere to the trash failed").Error()
+				p.unfinished = true
 				continue
 			}
 			e.logf("sync: %s was deleted everywhere while this device was away; moved to the trash here", firstPath(l))
@@ -464,7 +563,7 @@ func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, loc
 		case err == nil:
 			remote = &now
 		case errors.As(err, &ae) && ae.Code == "not_found":
-			if hasLocal && base.Deleted == 0 {
+			if hasLocal && base.Deleted == 0 && !e.asks() {
 				e.logf("sync: %s is not on the restored atrium; sending it again", firstPath(local))
 				if err := e.rec.removeBase(id); err != nil {
 					return err
@@ -481,6 +580,38 @@ func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, loc
 		r = fromWire(*remote)
 	case base != nil:
 		r = base.Group(id)
+	}
+	if doubt && e.asks() {
+		there := remote != nil && !remote.Deleted
+		switch {
+		case there && hasLocal && vault.SameState(local, r):
+			return e.recordBase(id, r)
+		case there && base.Deleted == 0 && vault.SameState(r, base.Group(id)):
+			// The atrium has what both agreed on, under another number: good again.
+		case !there && !hasLocal && remote != nil: // deleted on both
+		case e.chosen(base) != "" && (there || hasLocal):
+			p.keep = true
+			defer func() { p.keep = false }()
+			if e.chosen(base) == vault.KeepDevices {
+				return e.rollForward(ctx, p, id, base, local, hasLocal, remote, r)
+			}
+			return e.rollBack(ctx, p, id, base, local, hasLocal, remote, r)
+		case (there || hasLocal) && !e.placed(base):
+			// Agreed under a choice that was rolled back with the rest: the next
+			// one made is about it.
+			base.Choice = e.rec.choice
+			if err := e.rec.saveBase(id, *base); err != nil {
+				return err
+			}
+			fallthrough
+		case there && hasLocal:
+			return p.asking(id, how(there, hasLocal))
+		case there || hasLocal:
+			return p.asking(id, how(there, hasLocal))
+		case remote == nil:
+			base.Rev, base.Deleted, base.Parked, base.TrashRev, base.Epoch = 0, forgottenDelete, nil, e.trashRev(id), e.epoch
+			return e.rec.saveBase(id, *base)
+		}
 	}
 
 	switch {
@@ -778,7 +909,7 @@ func (e *Engine) push(ctx context.Context, p *pass, id string, local vault.Group
 		return err
 	}
 	for try := 0; ; try++ {
-		got, err := e.c.commit(ctx, id, remote.Rev, local)
+		got, err := e.c.commit(ctx, id, remote.Rev, local, p.keep)
 		if err == nil {
 			return e.saveBase(id, fromWire(got), text)
 		}
@@ -809,6 +940,11 @@ func (e *Engine) push(ctx context.Context, p *pass, id string, local vault.Group
 		case ae.Code == "not_found" && base != nil:
 			// Deleted while this device was away and emptied since, but changed here.
 			return e.keepAsCandidate(ctx, p, id, local, base)
+		case ae.Code == "path_taken" && remote.Rev != 0 && p.keep:
+			if sameContent(local, remote) { // the atrium's name, then
+				return e.pull(ctx, p, id, &local, remote)
+			}
+			return e.merge(ctx, p, id, nil, local, remote)
 		case ae.Code == "path_taken" && remote.Rev == 0:
 			taken, err := e.atriumPaths()
 			if err != nil {
@@ -900,7 +1036,11 @@ func (e *Engine) pull(ctx context.Context, p *pass, id string, local *vault.Grou
 	}
 
 	for try := 0; ; try++ {
-		_, err := e.v.Apply(id, localRev, remote)
+		apply := e.v.Apply
+		if p.keep {
+			apply = e.v.ApplyKeeping
+		}
+		_, err := apply(id, localRev, remote)
 		if err == nil {
 			break
 		}
@@ -994,6 +1134,8 @@ func (e *Engine) clearPaths(p *pass, id string, remote vault.Group) error {
 		switch {
 		case b == nil:
 			err = e.renameLocal(p, g, taken)
+		case e.asks() && e.doubts(b) && e.chosen(b) == "":
+			err = held(fmt.Sprintf("%s is still taken here by a note that waits because the atrium was rolled back", at))
 		case vault.SameState(g, b.Group(other)) || b.isParked(g):
 			err = e.park(p, g, b, taken)
 		default:
@@ -1069,6 +1211,9 @@ func (e *Engine) park(p *pass, g vault.Group, b *Base, busy map[string]bool) err
 		want, free := e.renamed(g, busy, func(path string) string { return moving(path, n) })
 		if !free {
 			continue
+		}
+		if e.doubts(b) {
+			b.Epoch = "before" // it stays doubted, and of the choice it was
 		}
 		b.Parked = &Parked{Note: want.Note, Files: want.Files, Dir: want.Dir, Gone: want.Gone}
 		if err := e.rec.saveBase(g.ID, *b); err != nil {

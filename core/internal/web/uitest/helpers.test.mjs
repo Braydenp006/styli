@@ -546,3 +546,24 @@ test("settings has a keyboard shortcuts section, and nothing else below it", () 
   assert.deepEqual(parseRoute("#/settings/keys"), { name: "settings", section: "keys" });
   assert.deepEqual(parseRoute("#/settings/other"), { name: "notfound" });
 });
+
+import { rollbackLine } from "../ui/static/js/attention.js";
+
+test("attentionItems puts a rollback first, with a line for each device", () => {
+  const items = attentionItems({ run: null, missing: [{ id: "a", paths: ["x.md"] }], rollback: [{ device: "Tablet", newer: 2, only: 0, back: 0 }] });
+  assert.deepEqual(items.map((i) => i.kind), ["rollback", "missing"]);
+  assert.deepEqual(items[0].lines, ["Tablet has another version of 2 notes."]);
+});
+
+test("attentionItems says which devices have yet to follow a choice", () => {
+  const chosen = { device: "Phone", newer: 1, only: 0, back: 0, chosen: true };
+  assert.deepEqual(attentionItems({ run: null, rollback: [chosen] }), [{ kind: "rollback", lines: [], following: ["Phone"] }]);
+  const both = attentionItems({ run: null, rollback: [chosen, { device: "Tablet", newer: 1, only: 0, back: 0, chosen: false }] });
+  assert.deepEqual(both, [{ kind: "rollback", lines: ["Tablet has another version of 1 note."], following: ["Phone"] }]);
+});
+
+test("rollbackLine reads well for every mix", () => {
+  assert.equal(rollbackLine({ device: "T", newer: 1, only: 0, back: 0 }), "T has another version of 1 note.");
+  assert.equal(rollbackLine({ device: "T", newer: 0, only: 1, back: 2 }), "T has 1 note that is not here and had deleted 2 notes that are back here.");
+  assert.equal(rollbackLine({ device: "T", newer: 3, only: 2, back: 1 }), "T has another version of 3 notes, has 2 notes that are not here and had deleted 1 note that is back here.");
+});

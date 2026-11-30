@@ -108,6 +108,7 @@ func newHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /sync/v1/hello", s.hello)
 	mux.HandleFunc("GET /sync/v1/changes", s.changes)
+	mux.HandleFunc("POST /sync/v1/rollback", s.rollback)
 	mux.HandleFunc("GET /sync/v1/groups/{id}", s.known(s.getGroup))
 	mux.HandleFunc("GET /sync/v1/groups/{id}/note", s.known(s.getNote))
 	mux.HandleFunc("GET /sync/v1/groups/{id}/files/{n}", s.known(s.getFile))
@@ -156,10 +157,31 @@ func deletion(t vault.TrashedGroup) Group {
 }
 
 func (s *server) hello(w http.ResponseWriter, r *http.Request) {
+	choices, err := s.Vault.Choices()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"choices":  choices, // what to do about rollbacks
 		"protocol": s.protocol(), "version": s.Version, "epoch": s.Vault.Epoch(), "seq": s.Vault.Seq(),
 		"forgotten": s.Vault.Forgotten(), // a device whose cursor is below this does a full check
+		"ranges":    s.Vault.Ranges(),    // a device that has seen a number in none of them knows of a rollback
 	})
+}
+
+// rollback takes a device's count of the notes that differ since a rollback.
+func (s *server) rollback(w http.ResponseWriter, r *http.Request) {
+	var d vault.Differs
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&d); err != nil {
+		fail(w, http.StatusBadRequest, "bad_request", "the report is not valid JSON")
+		return
+	}
+	if err := s.Vault.ReportRollback(DeviceID(r.Context()), d); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // changes lists groups changed after ?since=N, oldest change first. With
@@ -398,7 +420,11 @@ func (s *server) commit(w http.ResponseWriter, r *http.Request) {
 	if !s.allowed(w, r, want) {
 		return
 	}
-	g, err := s.Vault.Apply(id, req.Base, want)
+	apply := s.Vault.Apply
+	if r.URL.Query().Has("keep") { // chosen after a rollback: what it replaces is kept
+		apply = s.Vault.ApplyKeeping
+	}
+	g, err := apply(id, req.Base, want)
 	if errors.Is(err, vault.ErrConflict) {
 		// The device pulls this, merges and pushes again.
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "conflict", "error": "the group changed on the atrium", "current": wire(g)})
@@ -475,6 +501,14 @@ func (s *server) recovery(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	want := vault.Group{Note: req.Note, Files: req.Files, Dir: req.Dir, Gone: req.Gone, History: req.History, Conflict: req.Conflict}
 	if !s.allowed(w, r, want) {
+		return
+	}
+	if r.URL.Query().Has("replaced") {
+		if err := s.Vault.AddReplaced(id, want, DeviceID(r.Context())); err != nil {
+			s.failErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
 	c, err := s.Vault.AddCandidate(id, want, DeviceID(r.Context()), vault.EditedAfterDelete)

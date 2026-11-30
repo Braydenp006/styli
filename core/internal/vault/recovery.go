@@ -31,6 +31,7 @@ const recoveryDir = "recovery"
 const (
 	EditedAfterDelete   = "edited_after_delete"   // a device changed it after it was deleted
 	DeletedWhileChanged = "deleted_while_changed" // a device deleted a version older than this one
+	Replaced            = "replaced"              // another version was chosen after a rollback
 )
 
 // Candidate is one recovery candidate.
@@ -141,30 +142,48 @@ func (v *Vault) TrashKeeping(id string, base uint64, device string) error {
 		return err
 	}
 	if g.Rev != base {
-		// Copied, not linked: files in the vault can be edited in place.
-		for _, f := range g.all() {
-			src, err := v.abs(f.Path)
-			if err != nil {
-				return err
-			}
-			r, err := os.Open(src)
-			if err != nil {
-				return err
-			}
-			err = v.StageBlob(f.Version, r, 1<<62) // no cap: it is already in the vault (and +1 must not overflow)
-			r.Close()
-			if errors.Is(err, ErrHashMismatch) {
-				return ErrConflict
-			}
-			if err != nil {
-				return err
-			}
-		}
-		if _, err := v.addCandidate(id, g, device, DeletedWhileChanged); err != nil {
+		if err := v.keepCandidate(g, device, DeletedWhileChanged); err != nil {
 			return err
 		}
 	}
 	return v.trash(g, false)
+}
+
+// keepCandidate keeps a live group as it is as a candidate.
+func (v *Vault) keepCandidate(g Group, device, why string) error {
+	// Copied, not linked: files in the vault can be edited in place.
+	for _, f := range g.all() {
+		src, err := v.abs(f.Path)
+		if err != nil {
+			return err
+		}
+		r, err := os.Open(src)
+		if err != nil {
+			return err
+		}
+		err = v.StageBlob(f.Version, r, 1<<62) // no cap: it is already in the vault (and +1 must not overflow)
+		r.Close()
+		if errors.Is(err, ErrHashMismatch) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err := v.addCandidate(g.ID, g, device, why)
+	return err
+}
+
+// AddReplaced keeps want, a device's copy that another version is chosen over,
+// as a candidate, the note live or not.
+func (v *Vault) AddReplaced(id string, want Group, device string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !idRe.MatchString(id) {
+		return ErrBadGroup
+	}
+	_, err := v.addCandidate(id, want, device, Replaced)
+	return err
 }
 
 // ListCandidates returns the candidates, oldest first.

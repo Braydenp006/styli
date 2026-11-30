@@ -197,12 +197,41 @@ type hello struct {
 	Seq      uint64 `json:"seq"`
 	// Forgotten: deletes up to this rev are no longer in the change feed.
 	Forgotten uint64 `json:"forgotten"`
+	// Ranges are the numbers it has handed out; none from an older atrium.
+	Ranges  []vault.Range  `json:"ranges"`
+	Choices []vault.Choice `json:"choices"`
 }
 
 func (c *client) hello(ctx context.Context) (hello, error) {
 	var h hello
 	_, err := c.getJSON(ctx, "/sync/v1/hello", &h)
 	return h, err
+}
+
+// replaced hands the atrium this device's copy, which another version is chosen
+// over, to keep as a recovery candidate.
+func (c *client) replaced(ctx context.Context, id string, g vault.Group) error {
+	b, err := json.Marshal(body(g))
+	if err != nil {
+		return err
+	}
+	res, err := c.do(ctx, http.MethodPost, "/sync/v1/groups/"+url.PathEscape(id)+"/recovery?replaced", bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
+}
+
+func (c *client) reportRollback(ctx context.Context, d vault.Differs) error {
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	res, err := c.do(ctx, http.MethodPost, "/sync/v1/rollback", bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
 }
 
 type page struct {
@@ -364,14 +393,18 @@ func body(g vault.Group) map[string]any {
 }
 
 // commit asks the atrium to make group id equal g, if its rev is still base.
-func (c *client) commit(ctx context.Context, id string, base uint64, g vault.Group) (syncsrv.Group, error) {
+func (c *client) commit(ctx context.Context, id string, base uint64, g vault.Group, keep bool) (syncsrv.Group, error) {
 	m := body(g)
 	m["base"] = base
 	b, err := json.Marshal(m)
 	if err != nil {
 		return syncsrv.Group{}, err
 	}
-	res, err := c.do(ctx, http.MethodPut, "/sync/v1/groups/"+url.PathEscape(id), bytes.NewReader(b), int64(len(b)))
+	q := ""
+	if keep { // the atrium saves what it replaces, even with history off
+		q = "?keep"
+	}
+	res, err := c.do(ctx, http.MethodPut, "/sync/v1/groups/"+url.PathEscape(id)+q, bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		return syncsrv.Group{}, err
 	}

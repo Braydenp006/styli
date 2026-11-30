@@ -288,7 +288,7 @@ func TestRestoredBackupWithFaults(t *testing.T) {
 			for target := 0; target < 2; target++ {
 				for _, kind := range []faultKind{dropRequest, dropReply, crash} {
 					n := runRestore(t, i, target == 1, target, kind, 0)
-					for k := 1; k <= n; k++ {
+					for _, k := range points(n) {
 						runRestore(t, i, target == 1, target, kind, k)
 					}
 				}
@@ -419,11 +419,11 @@ func surviving(saved []string, held string) (out []string) {
 // The random runs, with the atrium restored from a backup part way.
 func TestRestoredBackupRandomised(t *testing.T) {
 	seeds := uint64(30)
-	if testing.Short() {
-		seeds = 5
+	if !everyPoint {
+		seeds = 8
 	}
 	for seed := uint64(1); seed <= seeds; seed++ {
-		t.Run(fmt.Sprintf("notes_seed_%d", seed), func(t *testing.T) { randomRun(t, seed, 120, true) })
+		t.Run(fmt.Sprintf("notes_seed_%d", seed), func(t *testing.T) { randomRun(t, seed, 120, restored) })
 		t.Run(fmt.Sprintf("notebooks_seed_%d", seed), func(t *testing.T) {
 			withNotebooks(t)
 			notebooksRun(t, seed, 100, true)

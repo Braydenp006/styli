@@ -126,6 +126,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/missing", s.listMissing)
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/activity", s.listActivity)
+	mux.HandleFunc("POST /api/rollback", s.chooseRollback)
 	mux.HandleFunc("POST /api/sync/failed/{name}/dismiss", s.dismissFailedCommit)
 	mux.HandleFunc("GET /api/pairing", s.getPairing)
 	mux.HandleFunc("POST /api/pairing", s.openPairing)

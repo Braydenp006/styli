@@ -72,6 +72,9 @@ func (v *Vault) openRevs() error {
 		}
 	}
 
+	if err := v.openRanges(); err != nil {
+		return err
+	}
 	for _, id := range unnumbered {
 		g, err := v.load(id)
 		if err != nil {
@@ -180,7 +183,16 @@ func (v *Vault) SetSeqMirror(path string) (restored bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if copySeq > v.seq || copySeq == 0 && v.seq > 0 {
+	was := v.seq
+	if v.openedAt != nil {
+		was = *v.openedAt // the jump at Open must not hide that it went backwards
+	}
+	if copySeq > was || copySeq == 0 && was > 0 {
+		if v.jumps != nil && copySeq > v.seq {
+			if err := v.jump(copySeq); err != nil { // the numbers in between were another time's
+				return false, err
+			}
+		}
 		if err := v.newEpoch(); err != nil {
 			return false, err
 		}

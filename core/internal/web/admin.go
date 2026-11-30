@@ -88,7 +88,7 @@ type candidateDTO struct {
 	Folder    string    `json:"folder"`
 	Files     []string  `json:"files"`
 	From      string    `json:"from"` // the device's name
-	Why       string    `json:"why"`  // vault.EditedAfterDelete or vault.DeletedWhileChanged
+	Why       string    `json:"why"`  // vault.EditedAfterDelete, DeletedWhileChanged or Replaced
 	DeletedAt time.Time `json:"deleted_at,omitzero"`
 	AddedAt   time.Time `json:"added_at"`
 }
@@ -249,10 +249,71 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 		failed = []vault.FailedCommit{}
 	}
 	out := map[string]any{"maid_running": st.Running, "last_maid_run": nil, "hub": hub, "failed_commits": failed, "recovery": s.candidates()}
+	out["rollback"] = s.rollback()
 	if st.Last != nil {
 		out["last_maid_run"] = toRunDTO(*st.Last)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// rollbackDTO is what one device found to differ since the atrium was rolled back.
+type rollbackDTO struct {
+	Device string `json:"device"`
+	vault.Differs
+	Chosen bool `json:"chosen"` // a choice was made since; the device follows when it connects
+}
+
+// chooseRollback is a person's answer to a rollback.
+func (s *server) chooseRollback(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Keep string `json:"keep"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	asked := false
+	for _, d := range s.rollback() {
+		asked = asked || !d.Chosen
+	}
+	if !asked { // another browser was first, or it is settled
+		fail(w, http.StatusConflict, "settled", "There is nothing to choose any more.")
+		return
+	}
+	if req.Keep != vault.KeepDevices && req.Keep != vault.KeepAtrium {
+		fail(w, http.StatusBadRequest, "invalid", "Choose the devices' versions or the atrium's.")
+		return
+	}
+	if err := s.Vault.Choose(req.Keep); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) rollback() []rollbackDTO {
+	out := []rollbackDTO{}
+	if s.Devices == nil {
+		return out
+	}
+	all, err := s.Vault.Rollbacks()
+	if err != nil {
+		s.Logf("web: rollback: %v", err)
+	}
+	last := ""
+	cs, err := s.Vault.Choices()
+	if err != nil {
+		s.Logf("web: rollback: %v", err)
+	}
+	if len(cs) > 0 {
+		last = cs[len(cs)-1].ID
+	}
+	for _, d := range s.Devices.List() {
+		if found, ok := all[d.ID]; ok && d.RevokedAt == nil {
+			out = append(out, rollbackDTO{d.Name, found, found.After != last})
+		}
+	}
+	return out
 }
 
 func (s *server) maidPreview(w http.ResponseWriter, r *http.Request) {

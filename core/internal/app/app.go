@@ -128,6 +128,11 @@ func Run(parent context.Context, cfg Config) error {
 	}
 	// settings.Open made the config folder; the counter's copy lives there,
 	// outside the vault, so a vault restored from a backup is noticed.
+	if cfg.SyncAddr != "" && set.Device().Atrium == nil {
+		if err := v.StartRanges(); err != nil { // before the copy, which it would hide
+			return err
+		}
+	}
 	if restored, err := v.SetSeqMirror(filepath.Join(cfg.ConfigDir, "seq")); err != nil {
 		return err
 	} else if restored {

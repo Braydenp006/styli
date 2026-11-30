@@ -170,7 +170,7 @@ const setAtrium = () => { counts.atrium = attentionCount + conflictCount; drawTa
 async function refreshAttention() {
   try {
     const [status, missing] = await Promise.all([api.get("/api/status"), api.get("/api/missing")]);
-    attentionCount = attentionItems({ run: status.last_maid_run, missing: missing.missing, failed: status.failed_commits, recovery: status.recovery }).length;
+    attentionCount = attentionItems({ run: status.last_maid_run, missing: missing.missing, failed: status.failed_commits, recovery: status.recovery, rollback: status.rollback }).length;
     setAtrium();
   } catch {
     // keep the old number; the dashboard shows the real error if there is one

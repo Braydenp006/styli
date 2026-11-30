@@ -359,7 +359,7 @@ func TestNotebooksDroppedRequestsAndLostReplies(t *testing.T) {
 			for target := 0; target < 2; target++ {
 				n := sc.run(t, target, dropRequest, 0)
 				for _, kind := range []faultKind{dropRequest, dropReply, cutReply} {
-					for k := 1; k <= n; k++ {
+					for _, k := range points(n) {
 						t.Run(fmt.Sprintf("device %d, %s, request %d of %d", target+1, kind, k, n), func(t *testing.T) {
 							sc.run(t, target, kind, k)
 						})
@@ -376,7 +376,7 @@ func TestNotebooksCrashBeforeEveryWrite(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			for target := 0; target < 2; target++ {
 				n := sc.run(t, target, crash, 0)
-				for k := 1; k <= n; k++ {
+				for _, k := range points(n) {
 					t.Run(fmt.Sprintf("device %d, crash before write %d of %d", target+1, k, n), func(t *testing.T) {
 						sc.run(t, target, crash, k)
 					})
@@ -659,8 +659,8 @@ func TestLongPollSkipsNotebooks(t *testing.T) {
 func TestNotebooksRandomised(t *testing.T) {
 	withNotebooks(t)
 	seeds := uint64(40)
-	if testing.Short() {
-		seeds = 5
+	if !everyPoint {
+		seeds = 8
 	}
 	for seed := uint64(1); seed <= seeds; seed++ {
 		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) { notebooksRun(t, seed, 100, false) })

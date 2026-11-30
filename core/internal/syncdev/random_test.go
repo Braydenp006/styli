@@ -23,17 +23,31 @@ import (
 //     is live nowhere, unless a recovery candidate for it was restored.
 func TestRandomised(t *testing.T) {
 	seeds := 30
-	if testing.Short() {
-		seeds = 5
+	if !everyPoint {
+		seeds = 8
 	}
 	for seed := uint64(1); seed <= uint64(seeds); seed++ {
-		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) { randomRun(t, seed, 120, false) })
+		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) { randomRun(t, seed, 120, noRestore) })
 	}
 }
 
-func randomRun(t *testing.T, seed uint64, steps int, restore bool) {
+// restoreKind is what happens to the atrium part way through a random run.
+type restoreKind int
+
+const (
+	noRestore   restoreKind = iota
+	restored                // put back from a backup, which it sees
+	rolledBack              // put back with its config folder, which only devices see
+	thenDevices             // and the devices' versions are chosen at the end
+	thenAtrium              // or the atrium's
+)
+
+func randomRun(t *testing.T, seed uint64, steps int, restore restoreKind) {
 	rng := rand.New(rand.NewPCG(seed, 99))
 	a := newAtrium(t)
+	if restore >= rolledBack {
+		must(0, a.v.StartRanges())
+	}
 	devs := make([]*device, 3)
 	for i := range devs {
 		devs[i] = a.deviceWith(t, nil)
@@ -66,16 +80,16 @@ func randomRun(t *testing.T, seed uint64, steps int, restore bool) {
 
 	dir := ""
 	for step := 0; step < steps; step++ {
-		if restore && step == steps/3 {
+		if restore != noRestore && step == steps/3 {
 			dir = a.backup(t)
 		}
-		if restore && step == steps*2/3 {
+		if restore != noRestore && step == steps*2/3 {
 			held := anywhere(t, dir)
 			for _, d := range devs {
 				held += everything(t, d.v) // not what a crash left half downloaded
 			}
 			saved = surviving(saved, held)
-			a.restoreFrom(t, dir, true, devs)
+			a.restoreFrom(t, dir, restore == restored, devs)
 		}
 		m := rng.IntN(4)
 		v := vaultOf(m)
@@ -155,7 +169,15 @@ func randomRun(t *testing.T, seed uint64, steps int, restore bool) {
 		}
 	}
 
-	settle(t, a, devs...)
+	if restore == rolledBack {
+		rollbackSettle(t, a, devs)
+	} else {
+		if restore > rolledBack {
+			rollbackSettle(t, a, devs)
+			must(0, a.v.Choose(map[restoreKind]string{thenDevices: vault.KeepDevices, thenAtrium: vault.KeepAtrium}[restore]))
+		}
+		settle(t, a, devs...)
+	}
 	vs := []*vault.Vault{a.v}
 	for _, d := range devs {
 		vs = append(vs, d.v)
@@ -166,7 +188,7 @@ func randomRun(t *testing.T, seed uint64, steps int, restore bool) {
 			t.Fatalf("a line a user saved is gone from every note and every history: %s", tok)
 		}
 	}
-	if restore {
+	if restore != noRestore {
 		return // a backup brings deleted notes back
 	}
 	for id := range deleted {

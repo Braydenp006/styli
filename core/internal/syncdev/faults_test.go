@@ -308,7 +308,7 @@ func TestEveryDroppedRequestAndLostReply(t *testing.T) {
 					t.Fatalf("device %d made no requests", target+1)
 				}
 				for _, kind := range []faultKind{dropRequest, dropReply, cutReply} {
-					for k := 1; k <= n; k++ {
+					for _, k := range points(n) {
 						t.Run(fmt.Sprintf("device %d, %s, request %d of %d", target+1, kind, k, n), func(t *testing.T) {
 							sc.run(t, target, kind, k)
 						})
@@ -326,7 +326,7 @@ func TestEveryCrashBeforeAWrite(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			for target := 0; target < 2; target++ {
 				n := sc.run(t, target, crash, 0)
-				for k := 1; k <= n; k++ {
+				for _, k := range points(n) {
 					t.Run(fmt.Sprintf("device %d, crash before write %d of %d", target+1, k, n), func(t *testing.T) {
 						sc.run(t, target, crash, k)
 					})

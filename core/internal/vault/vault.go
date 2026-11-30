@@ -114,6 +114,9 @@ type Vault struct {
 	dels      map[string]uint64 // trashed group ID -> the delete's number
 	forgotten uint64            // see Forgotten
 
+	jumps    *jumps  // an atrium's ranges (see ranges.go); nil on a device
+	openedAt *uint64 // the counter as it was before Open jumped
+
 	observe func(kind, text string) // see SetObserver
 
 	notebooks bool     // see SetNotebooks

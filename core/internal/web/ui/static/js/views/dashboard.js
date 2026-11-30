@@ -59,7 +59,7 @@ function draw() {
   const { status } = data;
   const hub = status.hub;
   const run = status.last_maid_run;
-  const items = attentionItems({ run, missing: data.missing, failed: status.failed_commits, recovery: status.recovery });
+  const items = attentionItems({ run, missing: data.missing, failed: status.failed_commits, recovery: status.recovery, rollback: status.rollback });
   document.dispatchEvent(new CustomEvent("attention-count", { detail: items.length })); // keeps the sidebar badge in step
 
   setChildren(element,
@@ -122,6 +122,17 @@ function itemBody(item) {
           h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => { location.hash = href.trash(); } }, "Review in trash")),
       ];
     }
+    case "rollback":
+      return [
+        h("div", { class: "attention-text" },
+          h("strong", {}, item.lines.length ? "Rollback detected" : "Finishing a rollback"),
+          item.lines.length ? h("p", {}, "This atrium was put back to an older version, from a backup or a snapshot. ", item.lines.join(" ")) : null,
+          item.following.length ? h("p", {}, `Your choice is made. ${item.following.join(", ")} will follow when connected.`) : null,
+          item.lines.length ? h("p", { class: "hint" }, "Nothing is overwritten until you choose: these notes wait, and everything else keeps syncing. Devices that have not connected yet may add to this, and will follow your choice.") : null),
+        item.lines.length ? h("div", { class: "attention-actions" },
+          h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => chooseRollback("devices", item) }, "Use the devices' versions…"),
+          h("button", { class: "sty-btn sty-btn--danger", type: "button", onclick: () => chooseRollback("atrium", item) }, "Roll back the devices…")) : null,
+      ];
     case "held": {
       const lines = item.jobs.map((j) => `${j.wouldDelete} of ${j.total} ${j.label} (${Math.round((100 * j.wouldDelete) / Math.max(1, j.total))}%)`);
       return [
@@ -151,6 +162,24 @@ function itemBody(item) {
           h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: (e) => runMaid(e.currentTarget) }, "Try again")),
       ];
   }
+}
+
+function chooseRollback(keep, item) {
+  const devices = keep === "devices";
+  return openDialog({
+    title: devices ? "Use the devices' versions?" : "Roll back the devices too?",
+    description: item.lines.join(" ") + " " + (devices
+      ? "The devices' versions replace the ones here, notes that are only on a device come back, and notes deleted since are deleted everywhere again. A note edited here since the rollback keeps both versions. Everything replaced is kept."
+      : "Every device goes back to the versions here. Notes made since go to each device's trash, notes deleted since come back, and edits that never synced are kept as a conflict. Everything replaced is kept."),
+    submitLabel: devices ? "Use the devices' versions" : "Roll back the devices",
+    danger: !devices,
+    onSubmit: async () => {
+      await api.post("/api/rollback", { keep });
+      showToast("Each device follows when it next connects.");
+      changed();
+      load();
+    },
+  });
 }
 
 async function dismissFailed(item, button) {
