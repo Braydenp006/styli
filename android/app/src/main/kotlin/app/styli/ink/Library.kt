@@ -59,6 +59,10 @@ class NoteFile(
     var view: Map<String, Any?>? = null
 
     /** The page file name of each page of [notebook] (set by [Vault]). */
+    /** False if nothing on disk says when this note was made, so [created] is only a guess. */
+    internal var dated = true
+    /** The blank page shown because the note has none left (see [Vault.readPages]). */
+    internal var blank: PageModel? = null
     internal val pageNames = java.util.IdentityHashMap<PageModel, String>()
 }
 
@@ -114,7 +118,7 @@ interface Store {
     fun fileAt(file: NoteFile, to: Folder, name: String)
     /**
      * Moves [file] into the trash, noting the folder path it came from and when. Returns the ID the sync core gave the trashed
-     * note when it went through the core's trash (a synced Markdown file), otherwise null. See [prepareDelete].
+     * note when it went through the core's trash (a synced note), otherwise null. See [prepareDelete].
      */
     fun toTrash(file: NoteFile, from: List<String>, at: Long, scope: DeleteScope): String?
     /**
@@ -123,6 +127,8 @@ interface Store {
      * with a sentence for the person, and does nothing for a file the core does not track. See [deleteItems].
      */
     fun prepareDelete(file: NoteFile, scope: DeleteScope) {}
+    /** Puts on disk whatever is not yet. On the UI thread, before [prepareDelete]. */
+    fun saveAll() {}
     fun prepareRestore(file: NoteFile) {}
     fun preparePurge(file: NoteFile) {}
     /** Removes [f]'s now empty folder (its files are in the trash by now). One that holds something else is left. */

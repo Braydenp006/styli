@@ -34,6 +34,7 @@ func startAtrium(t *testing.T) *atrium {
 	}
 	devs, _ := devices.Open(root)
 	key, _ := devicekey.Load(t.TempDir())
+	v.SetNotebooks(notebooksOn)
 	p := pairing.NewAtrium(key.ID, devs)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -284,6 +285,12 @@ func TestConfigFolderMustBeOutsideTheNotes(t *testing.T) {
 	}
 }
 
+// notebooksOn and keeper are what startAtrium and pairedTablet set up with.
+var (
+	notebooksOn bool
+	keeper      NotebookKeeper
+)
+
 // pairedTablet makes a tablet core with the given files, paired with a fresh atrium and synced once.
 func pairedTablet(t *testing.T, files map[string]string) (*atrium, *Core, string) {
 	t.Helper()
@@ -293,10 +300,11 @@ func pairedTablet(t *testing.T, files map[string]string) (*atrium, *Core, string
 	for p, body := range files {
 		write(t, notes, p, body)
 	}
-	c, err := Open(notes, cfg, "Tablet", logs{t}, nil)
+	c, err := Open(notes, cfg, "Tablet", logs{t}, keeper)
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.v.SetNotebooks(notebooksOn)
 	t.Cleanup(c.Close)
 	c.Start()
 	pair(t, a, c, "")
@@ -314,7 +322,7 @@ func atriumHas(t *testing.T, a *atrium, rel string) bool {
 	}
 	gs, _ := a.v.List()
 	for _, g := range gs {
-		if g.Note != nil && g.Note.Path == rel {
+		if g.Note != nil && g.Note.Path == rel || g.Dir != "" && g.Dir == rel {
 			return true
 		}
 	}

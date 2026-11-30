@@ -8,7 +8,8 @@ import java.io.IOException
  * The Tabularium on disk: plain folders and files that any app or computer can read and copy.
  *
  *   <root>/<Folder>/.folder.json                  name, colour, pinned
- *   <root>/<Folder>/<File>.ink/file.json          name, created, opened, pinned
+ *   <root>/<Folder>/<File>.ink/note.json          what belongs to the note, and syncs: title, kind, made
+ *   <root>/<Folder>/<File>.ink/file.json          what is this device's: opened, pinned (and name, kind, created, for an older app)
  *   <root>/<Folder>/<Name>.md                     a Markdown file: a plain file, exactly the text; its pin and opened time are in
  *                                                 the folder's .folder.json ("files"), and the root's own .folder.json
  *   <root>/.trash/<time>-<Name>.mdnote/           a trashed Markdown file: the .md and a trash.json
@@ -80,10 +81,10 @@ class Vault(val root: File, private val device: String = newWriter(), private va
                 val inner = d.listFiles()?.firstOrNull(::isMd) ?: return@forEach
                 val file = NoteFile(m["name"] as? String ?: inner.name.dropLast(3), FileKind.MARKDOWN, null, (m["created"] as? Long) ?: inner.lastModified(), (m["opened"] as? Long) ?: inner.lastModified(), m["pinned"] == true)
                 file.disk = d; file.modified = inner.lastModified()
-                lib.trash.add(Trashed(file, (m["from"] as? List<*>)?.map { it as String } ?: emptyList(), (m["at"] as? Long) ?: 0L))
+                lib.trash.add(Trashed(file, (m["from"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(), (m["at"] as? Long) ?: 0L))
                 return@forEach
             }
-            loadFile(d, found, pages)?.let { f -> lib.trash.add(Trashed(f, (m["from"] as? List<*>)?.map { it as String } ?: emptyList(), (m["at"] as? Long) ?: 0L)) }
+            loadFile(d, found, pages)?.let { f -> lib.trash.add(Trashed(f, (m["from"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(), (m["at"] as? Long) ?: 0L)) }
         }
         problems = found
         attach(lib)
@@ -117,13 +118,14 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     }
 
     private fun loadFile(d: File, found: MutableList<String>, pages: Boolean): NoteFile? {
-        if (d.listFiles { x -> x.isFile && PAGE.matches(x.name) }.isNullOrEmpty()) return null
+        if (!isNote(d)) return null
         val read = if (pages) try { readPages(d) } catch (e: IOException) { found.add(e.message ?: d.name); return null } else null
-        val m = readInfo(File(d, "file.json"))
+        val m = noteInfo(d)
         val file = NoteFile(
             nameOf(d, ".ink", m), if (m?.get("kind") == "pdf") FileKind.PDF else FileKind.INK, null,
-            (m?.get("created") as? Long) ?: clock(), (m?.get("opened") as? Long) ?: clock(), m?.get("pinned") == true,
+            (m?.get("created") as? Long) ?: clock(), (m?.get("opened") as? Long) ?: (m?.get("created") as? Long) ?: clock(), m?.get("pinned") == true,
         )
+        file.dated = m?.get("created") is Long
         file.disk = d
         file.view = readInfo(File(d, "view.json"))
         read?.let { hand(file, it) }
@@ -131,7 +133,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     }
 
     /** A note's pages as read from disk, not yet handed to its [NoteFile]. */
-    class Pages internal constructor(internal val notebook: Notebook, internal val names: List<Pair<String, PageModel>>, internal val cover: PageModel? = null)
+    class Pages internal constructor(internal val notebook: Notebook, internal val names: List<Pair<String, PageModel>>, internal val cover: PageModel? = null, internal val blank: PageModel? = null)
 
     /**
      * Reads the pages (and pictures) of the note in [dir]. It makes only new objects and touches nothing shared, so it may
@@ -139,7 +141,11 @@ class Vault(val root: File, private val device: String = newWriter(), private va
      */
     fun readPages(dir: File): Pages {
         val names = dir.listFiles { x -> x.isFile && PAGE.matches(x.name) }?.map { it.name }?.sorted().orEmpty()
-        if (names.isEmpty()) throw IOException("${dir.name} has no pages")
+        if (names.isEmpty()) { // every page was deleted: a blank one to write on, not saved until the note is opened (see [waits])
+            if (!isNote(dir)) throw IOException("${dir.name} is not there any more")
+            val blank = PageModel()
+            return Pages(Notebook(blank), emptyList(), readCover(dir), blank)
+        }
         val pages = names.map { n ->
             try { n to InkLogReader.read(File(dir, n).readBytes()).page }
             catch (e: Exception) { throw IOException("${dir.name}/$n could not be read (${e.message}); it is left as it is") }
@@ -175,6 +181,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     private fun hand(file: NoteFile, pages: Pages) {
         file.notebook = pages.notebook
         pages.names.forEach { (n, p) -> file.pageNames[p] = n }
+        file.blank = pages.blank
         if (file.cover == null) file.cover = pages.cover
     }
 
@@ -183,6 +190,37 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         val text = try { if (f.isFile) f.readText() else null } catch (_: Exception) { null } ?: return null
         written[f] = text
         return try { MiniJson.parse(text) } catch (_: Exception) { null }
+    }
+
+    /** True for a notebook's folder: one with a page, or with none left but what says it is a note. */
+    private fun isNote(d: File) = File(d, NOTE).isFile || File(d, "file.json").isFile || !d.listFiles { x -> x.isFile && PAGE.matches(x.name) }.isNullOrEmpty()
+
+    /** What [d]'s file.json says (null if it has none), with what its note.json says in its place: the note's own name, kind and time. */
+    private fun noteInfo(d: File): Map<String, Any?>? {
+        val own = readInfo(File(d, "file.json"))
+        val note = readInfo(File(d, NOTE)) ?: return own
+        return HashMap(own ?: emptyMap()).apply {
+            (note["title"] as? String)?.takeIf { it.isNotBlank() }?.let { put("name", it) }
+            (note["kind"] as? String)?.let { put("kind", it) }
+            (note["made"] as? Long)?.let { put("created", it) }
+        }
+    }
+
+    /**
+     * Writes what belongs to [file] itself, only where it says something else: it syncs, so every write goes to every device.
+     * The kind and time never change, a time that is not known is not made up, and fields this app does not know are kept. A
+     * file that cannot be read is left alone. Unless the note is being [named], its title stays as long as it shows as it should.
+     */
+    private fun writeNote(file: NoteFile, dir: File, name: String, named: Boolean) {
+        val f = File(dir, NOTE)
+        if (!f.isFile) {
+            val made = if (file.dated) mapOf("made" to file.created) else emptyMap()
+            writeMeta(f, mapOf("title" to name, "kind" to (if (file.kind == FileKind.PDF) "pdf" else "ink")) + made)
+            return
+        }
+        val m = readInfo(f) ?: return
+        if (if (named) m["title"] == name else nameOf(dir, ".ink", noteInfo(dir)) == name) return
+        writeMeta(f, m + ("title" to name))
     }
 
     /**
@@ -242,7 +280,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     /** Lets the core have the closed notes that are wholly on disk. An event leaves its page's log only once it is written. */
     private fun letGo() {
         fun written(n: NoteFile, d: File, nb: Notebook) = n.loadError == null && savedNote[n] == noteFingerprint(n) &&
-            nb.pages.all { p -> p.log.isEmpty() && n.pageNames[p]?.let { File(d, it) }?.let { it !in creating && it.exists() } == true }
+            nb.pages.all { p -> waits(n, p) || p.log.isEmpty() && n.pageNames[p]?.let { File(d, it) }?.let { it !in creating && it.exists() } == true }
         if (lock.letGo { n -> val d = n.disk; val nb = n.notebook; d == null || nb == null || written(n, d, nb) }) onLetGo()
     }
 
@@ -297,11 +335,13 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         if (file.notebook != null && file.loadError != null) return // changed outside the app while it had newer ink: left exactly as the disk has it
         if (dir.parentFile != trashDir) File(dir, "trash.json").delete() // in the trash it must stay: without it the file is not listed there
         writeMeta(File(dir, "file.json"), fileMeta(file, file.name))
+        writeNote(file, dir, file.name, named = false)
         file.view?.let { writeMeta(File(dir, "view.json"), it) }
         val nb = file.notebook ?: return
         val live = nb.pages
         val gone = File(dir, ".deleted")
         for (p in live) {
+            if (waits(file, p)) continue
             // In the background pass, a page with nothing to send is already on disk: skip its file checks (slow on shared storage).
             // A page whose log was moved aside (deleted, then brought back by an undo) is never skipped: its file has to come back.
             if (later && p in file.pageNames && p !in aside && p.log.all { it in (sending[p] ?: emptySet<Ev>()) }) continue
@@ -320,6 +360,9 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             // a deleted page keeps its name, so undoing the delete finds its file again
         }
     }
+
+    /** True for the blank page shown in a note with none, until the note is opened or it is written on: or each device would add one. */
+    private fun waits(file: NoteFile, p: PageModel) = p === file.blank && p !in file.pageNames && p.log.isEmpty() && !lock.isOpen(file)
 
     /** Writes the files of the pictures on [p] (and any in its unsaved events) that are not on disk yet, before the log that names them. */
     private fun writePictures(nb: Notebook, p: PageModel, dir: File) {
@@ -421,7 +464,11 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     // writes the small info files and ink, and finds the folders already in place.
 
     /** Makes [lib]'s changes happen here on the spot. [load] does this; a library made in memory can be attached later. */
-    fun attach(lib: Library) { working = lib; lib.store = store; remember(lib, null) }
+    fun attach(lib: Library) {
+        working = lib; lib.store = store; remember(lib, null)
+        // A note from before there was a note.json gets one, so its kind and time reach the other devices with it.
+        for ((_, n) in lib.root.allFiles()) if (n.kind != FileKind.MARKDOWN && n.disk?.let { !File(it, NOTE).isFile } == true) savedNote.remove(n)
+    }
 
     private val settleFolders = ArrayList<Folder>()
     private var settleOk = true
@@ -429,7 +476,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     private fun dirOf(f: Folder): File =
         if (f === working?.root) root else f.disk ?: throw IOException("the folder \"${f.name}\" is not saved yet")
 
-    /** The sync core's trash, once the app has one (set by the screen). Synced Markdown files are deleted through it. */
+    /** The sync core's trash, once the app has one (set by the screen). Synced notes are deleted through it. */
     @Volatile var coreTrash: CoreTrash? = null
     private val coreIds = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<NoteFile, String>()) // trashed files that live in the core's trash
     private val restored = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<NoteFile, String>()) // put back by the core, waiting for [Store.fileAt]
@@ -445,17 +492,25 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         val gone = lib.trash.filter { it.coreId != null && it.coreId !in ids }
         lib.trash.removeAll(gone.toSet()); gone.forEach { coreIds.remove(it.file) }
         for (e in entries.filter { it.id !in had }) {
-            val file = NoteFile(e.name.removeSuffix(".md"), FileKind.MARKDOWN, null, e.deletedAt, e.deletedAt)
+            val file = if (e.dir == null) NoteFile(e.name.removeSuffix(".md"), FileKind.MARKDOWN, null, e.deletedAt, e.deletedAt)
+                else loadFile(File(root, e.dir), ArrayList(), false) ?: NoteFile(e.name.removeSuffix(".ink"), FileKind.INK, null, e.deletedAt, e.deletedAt).also { it.dated = false }
             coreIds[file] = e.id
             lib.trash.add(Trashed(file, e.folder.split('/').filter { it.isNotEmpty() && it != "." }, e.deletedAt, e.id, e.stillOnAtrium))
         }
         return gone.isNotEmpty() || entries.any { it.id !in had }
     }
 
+    /** Drops what is in memory of [n]'s pages, to be read again from the disk. */
+    private fun unread(n: NoteFile) {
+        n.notebook = null; n.pageNames.clear(); n.loadError = null; n.cover = null; n.coverStamp.intValue++; n.stamp++
+    }
+
     private val store = object : Store {
+        override fun saveAll() { working?.let { save(it) } }
+
         override fun prepareDelete(file: NoteFile, scope: DeleteScope) {
             val d = file.disk; val core = coreTrash
-            val id = if (file.kind == FileKind.MARKDOWN && core != null && d != null && d.isFile) core.idFor(rel(d)) else null
+            val id = if (core != null && d != null && d.exists()) core.idFor(rel(d)) else null
             if (id == null) { if (scope == DeleteScope.EVERYWHERE) throw IOException("it does not sync, so it can only be deleted from this device"); return }
             if (scope == DeleteScope.EVERYWHERE) core!!.deleteEverywhere(id) else core!!.clearHere(id)
             cleared[file] = id
@@ -493,6 +548,16 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         }
 
         override fun fileAt(file: NoteFile, to: Folder, name: String): Unit = synchronized(lock) {
+            if (file.kind != FileKind.MARKDOWN && file in coreIds) {
+                // The core put it back where it was (prepareRestore). Not touched here, since the core may have it again by now: a
+                // different name or folder is seen to by [autosave], once the folder is free.
+                val path = restored.remove(file) ?: throw IOException("it is in the sync core's trash")
+                coreIds.remove(file)
+                file.disk = File(root, path); file.missing = false
+                unread(file)
+                savedNote.remove(file); settleOk = false
+                return@synchronized
+            }
             lock.check(file.disk)
             val dir = dirOf(to)
             flush()
@@ -508,18 +573,17 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             if (was == null) lock.made(file)
             file.disk = place(was, want) { old, new -> shiftFile(file, old, new) }
             File(file.disk, "trash.json").delete() // out of the trash (if it was in it)
-            try { writeMeta(File(file.disk, "file.json"), fileMeta(file, name)) } catch (_: IOException) { settleOk = false }
+            try { writeMeta(File(file.disk, "file.json"), fileMeta(file, name)); writeNote(file, file.disk!!, name, named = true) } catch (_: IOException) { settleOk = false }
         }
 
         override fun toTrash(file: NoteFile, from: List<String>, at: Long, scope: DeleteScope): String? = synchronized(lock) {
+            // A synced note goes through the core's trash, because the sync's delete markers come from it: the core has already taken it
+            // (prepareDelete). Anything the core does not track keeps the app's own trash.
+            cleared.remove(file)?.let { id -> coreIds[file] = id; file.disk = null; settleOk = false; return@synchronized id }
             lock.check(file.disk)
             flush()
             val d = file.disk ?: throw IOException("\"${file.name}\" is not saved yet; try again in a moment") // autosave makes it within a second
             if (file.kind == FileKind.MARKDOWN) {
-                // A synced file goes through the core's trash, because the sync's delete markers come from it: already taken off this
-                // device (prepareClear), or deleted everywhere now. Anything the core does not track keeps the app's own trash.
-                val id = cleared.remove(file)
-                if (id != null) { coreIds[file] = id; file.disk = null; settleOk = false; return@synchronized id }
                 file.disk = trashMarkdown(file, d, from, at); settleOk = false; return@synchronized null
             }
             val found = ArrayList<String>()
@@ -573,8 +637,8 @@ class Vault(val root: File, private val device: String = newWriter(), private va
                 if (!d.isDirectory || d.name.startsWith(".")) continue
                 if (!d.name.endsWith(".ink")) { walk(d); continue }
                 val pages = d.listFiles { x -> x.isFile && PAGE.matches(x.name) }?.sortedBy { it.name } ?: continue
-                if (pages.isEmpty()) continue
-                val s = StringBuilder().also { stat(File(d, "file.json"), it, d) }
+                if (!isNote(d)) continue
+                val s = StringBuilder().also { stat(File(d, "file.json"), it, d); stat(File(d, NOTE), it, d) }
                 pages.forEach { stat(it, s, d) }
                 sig[d] = s.toString()
             }
@@ -640,7 +704,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             val d = n.disk!!
             val mine = n.name
             val dirty = n.notebook != null && unsaved(n, open) // asked before the name below changes, which changes the fingerprint
-            readInfo(File(d, "file.json"))?.let { m -> n.name = nameOf(d, ".ink", m); n.pinned = m["pinned"] == true; (m["opened"] as? Long)?.let { n.opened = it } }
+            noteInfo(d)?.let { m -> n.name = nameOf(d, ".ink", m); n.pinned = m["pinned"] == true; (m["opened"] as? Long)?.let { n.opened = it } }
             out.changed = true; touchedNotes.add(n)
             if (dirty) { // newer ink here and a different file there: this device's version is saved as a copy, the outside one is loaded
                 val folder = lib.root.allFiles().first { it.second === n }.first
@@ -662,7 +726,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             val parent = folders[d.parentFile] ?: continue
             val k = known[d]
             if (k != null) { if (changedOnDisk(d)) reload(k.second); continue }
-            val m = readInfo(File(d, "file.json"))
+            val m = noteInfo(d)
             val created = m?.get("created") as? Long
             val moved = created?.let { c -> lib.root.allFiles().firstOrNull { it.second.missing && it.second.created == c } }
             if (moved != null) { // the same note, found somewhere else
@@ -717,9 +781,9 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             fun readAgain(n: NoteFile, d: File) {
                 val mine = savedNote[n] != noteFingerprint(n) // a pin changed while the core had it, say: kept, and saved next
                 n.disk = d; n.missing = false
-                readInfo(File(d, "file.json"))?.let { m -> n.name = nameOf(d, ".ink", m); if (!mine) { n.pinned = m["pinned"] == true; (m["opened"] as? Long)?.let { n.opened = it } } }
+                noteInfo(d)?.let { m -> n.name = nameOf(d, ".ink", m); if (!mine) { n.pinned = m["pinned"] == true; (m["opened"] as? Long)?.let { n.opened = it } } }
                     ?: run { n.name = d.name.removeSuffix(".ink") }
-                n.notebook = null; n.pageNames.clear(); n.loadError = null; n.cover = null; n.coverStamp.intValue++; n.stamp++
+                unread(n)
                 n.view = readInfo(File(d, "view.json"))
                 if (mine) savedNote.remove(n) else savedNote[n] = noteFingerprint(n)
             }
@@ -1090,6 +1154,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
 
         /** A Markdown file the app lists: a plain `.md` file that is not hidden. */
         fun isMd(f: File) = f.isFile && !f.name.startsWith(".") && f.name.endsWith(".md", ignoreCase = true)
+        private const val NOTE = "note.json"
         const val COVER = "cover.stylog"
 
         /** A name safe to use as a file or folder name: no slashes or other characters some systems refuse, and not hidden. */

@@ -501,15 +501,24 @@ func (v *Vault) scanNotebooks(groups []Group, dirs map[string]bool, loose map[st
 			for j := range groups {
 				if h := &groups[j]; h.ID != g.ID && h.Dir != "" {
 					gone, _, err := v.deletedPages(h, g.Dir, s, now)
-					if err != nil || alike(h, s, gone) {
-						return err == nil, err
+					if err != nil {
+						return false, err
+					}
+					if same, err := v.alike(h, g.Dir, s, gone); err != nil || same {
+						return same, err
 					}
 				}
 			}
 			return false, nil
 		}
 		other := false
-		if len(s.files) > 0 && !s.fresh && !fresh && !alike(g, s, gone) {
+		same := true
+		if len(s.files) > 0 && !s.fresh && !fresh {
+			if same, err = v.alike(g, g.Dir, s, gone); err != nil {
+				return nil, false, err
+			}
+		}
+		if !same {
 			if other = !v.holds(g, s, gone); !other {
 				if other, err = lookalike(); err != nil {
 					return nil, false, err
@@ -552,7 +561,11 @@ func (v *Vault) scanNotebooks(groups []Group, dirs map[string]bool, loose map[st
 				return nil, false, err
 			}
 			pending = pending || fresh
-			if alike(g, s, gone) {
+			same, err := v.alike(g, dir, s, gone)
+			if err != nil {
+				return nil, false, err
+			}
+			if same {
 				goneIn[pair{g, dir}] = gone
 				matches[dir] = append(matches[dir], g)
 				taken[g] = append(taken[g], dir)
@@ -630,8 +643,9 @@ func (v *Vault) holds(g *Group, s scanned, gone map[string]string) bool {
 }
 
 // alike reports whether a folder is clearly the notebook g: more than half of
-// g's pages are in it under their names with the content they had, or deleted.
-func alike(g *Group, s scanned, gone map[string]string) bool {
+// g's pages are in it under their names with the content they had, perhaps with
+// more added since (written on and renamed before any scan), or deleted.
+func (v *Vault) alike(g *Group, dir string, s scanned, gone map[string]string) (bool, error) {
 	pages, same := 0, 0
 	for _, f := range g.Files {
 		name := g.name(f)
@@ -641,9 +655,21 @@ func alike(g *Group, s scanned, gone map[string]string) bool {
 		pages++
 		if s.files[name] == f.Version && s.sizes[name] >= trivialLog || gone[name] != "" {
 			same++
+		} else if h, there := s.files[name]; there && h != f.Version && s.sizes[name] > trivialLog {
+			p, err := v.abs(dir + "/" + name)
+			if err != nil {
+				return false, err
+			}
+			_, start, err := grewFrom(p, f.Version)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return false, err
+			}
+			if start >= trivialLog {
+				same++
+			}
 		}
 	}
-	return same*2 > pages
+	return same*2 > pages, nil
 }
 
 // update makes the record match what was found: content that changed and files

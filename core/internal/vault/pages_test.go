@@ -539,7 +539,8 @@ func TestGrewFrom(t *testing.T) {
 	full := logOf("one", "two", "three")
 	os.WriteFile(p, []byte(full), 0o600)
 	for n := 0; n <= len(full); n++ {
-		h, ok, err := grewFrom(p, hashBytes([]byte(full[:n])))
+		h, start, err := grewFrom(p, hashBytes([]byte(full[:n])))
+		ok := start >= 0
 		// Only whole records count: the cuts after each one.
 		want := n == len(logOf("one")) || n == len(logOf("one", "two")) || n == len(full)
 		if err != nil || h != hashBytes([]byte(full)) || ok != want {
@@ -550,8 +551,8 @@ func TestGrewFrom(t *testing.T) {
 		t.Error(err)
 	}
 	os.WriteFile(p, []byte("\xff\xff\xff\xff\xff\xff\xff\xff\x7f"), 0o600) // an absurd length
-	if _, ok, err := grewFrom(p, hashBytes(nil)); ok || err != nil {
-		t.Error(ok, err)
+	if _, start, err := grewFrom(p, hashBytes(nil)); start >= 0 || err != nil {
+		t.Error(start, err)
 	}
 }
 

@@ -8,16 +8,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** One note in the sync core's trash (see core/mobile/trash.go). [stillOnAtrium] is "this device only": the atrium has it. */
-class CoreTrashed(val id: String, val name: String, val folder: String, val deletedAt: Long, val stillOnAtrium: Boolean)
+/**
+ * One note in the sync core's trash (see core/mobile/trash.go). [stillOnAtrium] is "this device only": the atrium has it. For a
+ * notebook, [dir] is its folder there (inside the notes folder), to read it from; the app never writes in it.
+ */
+class CoreTrashed(val id: String, val name: String, val folder: String, val deletedAt: Long, val stillOnAtrium: Boolean, val dir: String? = null)
 
 /**
- * What [Vault] needs from the sync core to delete Markdown files the way DESIGN.md says (Deletes and trash). Every call that
+ * What [Vault] needs from the sync core to delete synced notes the way DESIGN.md says (Deletes and trash). Every call that
  * can fail throws [java.io.IOException] with a sentence for the person. Nothing here is called until the device is paired:
- * [idFor] gives null for a file the core does not track, and then the app's own trash is used.
+ * [idFor] gives null for a note the core does not track, and then the app's own trash is used.
  */
 interface CoreTrash {
-    /** The core's ID for the file at [rel] (a path inside the notes folder, with slashes), or null if it has none or there is no atrium. */
+    /** The core's ID for the note (a Markdown file or a notebook's folder) at [rel] (a path inside the notes folder, with slashes), or null if it has none or there is no atrium. */
     fun idFor(rel: String): String?
     /** Moves the note to the core's trash; the delete reaches the atrium on the next sync. */
     fun deleteEverywhere(id: String)
@@ -29,10 +32,10 @@ interface CoreTrash {
     fun forever(id: String)
 }
 
-/** Only Markdown files sync so far, so only they can be deleted everywhere. */
-fun canDeleteEverywhere(items: List<Any>): Boolean {
+/** Only what syncs can be deleted everywhere: Markdown files, and the rest if [notebooks] do. */
+fun canDeleteEverywhere(items: List<Any>, notebooks: Boolean): Boolean {
     val files = items.flatMap { if (it is Folder) it.allFiles().map { f -> f.second } else listOf(it as NoteFile) }
-    return files.isNotEmpty() && files.all { it.kind == FileKind.MARKDOWN }
+    return files.isNotEmpty() && files.all { notebooks || it.kind == FileKind.MARKDOWN }
 }
 
 /** Runs [slow] for each file off the UI thread until one refuses. Returns the ones that worked, and why it stopped (null: it did not). */
@@ -49,6 +52,7 @@ private suspend fun prepare(files: List<NoteFile>, io: CoroutineContext, slow: (
  */
 suspend fun deleteItems(lib: Library, items: List<Any>, scope: DeleteScope, lock: Mutex, io: CoroutineContext = Dispatchers.IO): String? = withContext(NonCancellable) {
     lock.withLock {
+        lib.store?.saveAll() // the core is not given a note that is not wholly on disk
         val folders = items.filterIsInstance<Folder>()
         val files = (items.filterIsInstance<NoteFile>() + folders.flatMap { f -> f.allFiles().map { it.second } }).distinct()
         val (ok, stopped) = prepare(files, io) { lib.store?.prepareDelete(it, scope) }

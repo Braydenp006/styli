@@ -557,9 +557,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         is Action.RenameFolder -> NameDialog("Rename folder", a.folder.name, { action = null }) { action = null; ui.attempt(context, "rename it") { lib.renameFolder(a.folder, it) } }
         is Action.MoveFile -> MoveDialog(lib, null, { action = null }) { action = null; ui.attempt(context, "move it") { lib.moveFile(a.folder, a.file, it) } }
         is Action.MoveFolder -> MoveDialog(lib, a.folder, { action = null }) { action = null; ui.attempt(context, "move it") { lib.moveFolder(a.folder, it) } }
-        is Action.DeleteFile -> DeleteDialog("Delete \"${a.file.name}\"?", sync.status.paired, listOf(a.file), { action = null }) { action = null; delete(listOf(a.file), it) }
+        is Action.DeleteFile -> DeleteDialog("Delete \"${a.file.name}\"?", sync.status.paired, sync.status.notebooks, listOf(a.file), { action = null }) { action = null; delete(listOf(a.file), it) }
         is Action.DeleteFolder -> DeleteDialog(
-            "Delete the folder \"${a.folder.name}\" and everything in it (${a.folder.allFiles().size} file(s))?", sync.status.paired, listOf(a.folder), { action = null },
+            "Delete the folder \"${a.folder.name}\" and everything in it (${a.folder.allFiles().size} file(s))?", sync.status.paired, sync.status.notebooks, listOf(a.folder), { action = null },
         ) { action = null; delete(listOf(a.folder), it) }
         is Action.ColourFolder -> AlertDialog(
             onDismissRequest = { action = null }, title = { Text("Colour for \"${a.folder.name}\"") },
@@ -575,7 +575,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             if (refused > 0) Toast.makeText(context, "A folder cannot go inside itself", Toast.LENGTH_SHORT).show()
             action = null; ui.stopSelect(); ui.changed()
         }
-        Action.DeleteSelected -> DeleteDialog("Delete ${ui.selected.size} selected item(s)?", sync.status.paired, ui.selected.toList(), { action = null }) {
+        Action.DeleteSelected -> DeleteDialog("Delete ${ui.selected.size} selected item(s)?", sync.status.paired, sync.status.notebooks, ui.selected.toList(), { action = null }) {
             val items = ui.selected.toList()
             action = null; delete(items, it)
         }
@@ -812,19 +812,19 @@ private fun NameDialog(title: String, start: String, onDismiss: () -> Unit, onOk
 
 /** Deletes always say where they reach. Everywhere needs an atrium ([paired]); "this device" is the default button. */
 @Composable
-private fun DeleteDialog(title: String, paired: Boolean, items: List<Any>, onDismiss: () -> Unit, onDelete: (DeleteScope) -> Unit) {
+private fun DeleteDialog(title: String, paired: Boolean, notebooks: Boolean, items: List<Any>, onDismiss: () -> Unit, onDelete: (DeleteScope) -> Unit) {
     val sty = LocalSty.current
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text(title) },
         text = {
             Text(
-                if (paired && !canDeleteEverywhere(items)) "Only Markdown files sync for now, so this can only be deleted from this device. It goes to the trash first, so you can bring it back."
+                if (paired && !canDeleteEverywhere(items, notebooks)) "Only Markdown files sync for now, so this can only be deleted from this device. It goes to the trash first, so you can bring it back."
                 else if (paired) "From this device only: it is removed here once the atrium has this exact version, and stays on the atrium. Everywhere: it goes to the trash here and on the atrium, and on your other devices when they sync. Either way it goes to the trash first, so you can bring it back."
                 else "It goes to the trash on this device first, so you can bring it back. \"Delete everywhere\" is not available until this device is paired with an atrium.",
             )
         },
         confirmButton = { Button({ onDelete(DeleteScope.THIS_DEVICE) }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete from this device") } },
-        dismissButton = { Row { TextButton({ onDelete(DeleteScope.EVERYWHERE) }, enabled = paired && canDeleteEverywhere(items)) { Text("Delete everywhere") }; TextButton(onDismiss) { Text("Cancel") } } },
+        dismissButton = { Row { TextButton({ onDelete(DeleteScope.EVERYWHERE) }, enabled = paired && canDeleteEverywhere(items, notebooks)) { Text("Delete everywhere") }; TextButton(onDismiss) { Text("Cancel") } } },
     )
 }
 

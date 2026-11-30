@@ -379,6 +379,12 @@ func (v *Vault) Restore(id, folder string) error {
 	return v.restore(id, folder)
 }
 
+// TrashedDir is where a trashed notebook's folder is, inside the vault's. It is
+// for looking at: only the vault changes anything there.
+func (v *Vault) TrashedDir(g Group) string {
+	return path.Join(idsDir, trashDir, g.ID, "files", path.Base(g.Dir))
+}
+
 // Trashed returns the trash entry of group id, or ErrNotFound.
 func (v *Vault) Trashed(id string) (TrashedGroup, error) {
 	v.mu.Lock()

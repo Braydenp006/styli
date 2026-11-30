@@ -292,3 +292,50 @@ func TestCrashThenOpened(t *testing.T) {
 		}
 	}
 }
+
+// Drawn on and renamed before any scan: the same notebook, or a second one would
+// reach every device beside the first.
+func TestDrawnOnThenRenamedIsTheSameNotebook(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		after func(n nb)
+		same  bool
+	}{
+		{"one page", func(n nb) {}, true},
+		{"and a new page", func(n nb) { must(0, os.WriteFile(n.path("Maths/M.ink/page-009.stylog"), []byte(realPage()), 0o644)) }, true},
+		{"and deleted", func(n nb) {
+			must(0, os.MkdirAll(n.path("Maths/M.ink/.deleted"), 0o755))
+			must(0, os.Rename(n.path("Maths/M.ink/page-001.stylog"), n.path("Maths/M.ink/.deleted/page-001.stylog")))
+		}, true},
+		{"another page under its name", func(n nb) {
+			must(0, os.WriteFile(n.path("Maths/M.ink/page-001.stylog"), []byte(strokeAt("other", 1)+strokeAt("other", 2)), 0o644))
+		}, false},
+		{"and copied: which it is cannot be told", func(n nb) {
+			must(0, os.MkdirAll(n.path("Copy.ink"), 0o755))
+			must(0, os.WriteFile(n.path("Copy.ink/page-001.stylog"), []byte(n.read("Maths/M.ink/page-001.stylog")), 0o644))
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			withNotebooks(t)
+			w := newWorld(t)
+			n := w.on(w.d1.v)
+			n.put(page1, blank)
+			w.syncAll()
+			id := n.group(inDir).ID
+			must(0, os.WriteFile(n.path(page1), []byte(n.read(page1)+strokeAt("ours", 0)), 0o644))
+			must(0, os.Rename(n.path(inDir), n.path("Maths/M.ink")))
+			c.after(n)
+			n.scan()
+			g := n.group("Maths/M.ink")
+			if same := g.ID == id; same != c.same {
+				t.Fatalf("the same notebook: %v, want %v", same, c.same)
+			}
+			if c.same {
+				settle(t, w.a, w.devices()...)
+				if gs := must(w.d2.v.List()); len(gs) != 1 || gs[0].Dir != "Maths/M.ink" || gs[0].ID != id {
+					t.Fatalf("on the other device: %+v", gs)
+				}
+			}
+		})
+	}
+}

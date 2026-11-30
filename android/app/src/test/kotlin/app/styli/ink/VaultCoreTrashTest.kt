@@ -142,12 +142,13 @@ class VaultCoreTrashTest {
         assertTrue(n in l.root.folders.single().files)
     }
 
-    @Test fun onlyMarkdownCanBeDeletedEverywhere() {
+    @Test fun onlyWhatSyncsCanBeDeletedEverywhere() {
         val (_, l, _) = setup()
         val f = l.newFolder("F"); l.addFile(f, "A", FileKind.MARKDOWN)
-        assertTrue(canDeleteEverywhere(listOf(f)))
+        assertTrue(canDeleteEverywhere(listOf(f), false)); assertTrue(canDeleteEverywhere(listOf(f), true))
         val ink = NoteFile("Ink", FileKind.INK, null, 1L, 1L).also { f.files.add(it) }
-        assertFalse(canDeleteEverywhere(listOf(f))); assertFalse(canDeleteEverywhere(listOf(ink)))
+        assertFalse(canDeleteEverywhere(listOf(f), false)); assertFalse(canDeleteEverywhere(listOf(ink), false))
+        assertTrue(canDeleteEverywhere(listOf(f), true)); assertTrue(canDeleteEverywhere(listOf(ink), true))
     }
 
     private fun del(l: Library, items: List<Any>, scope: DeleteScope = DeleteScope.THIS_DEVICE) = runBlocking { deleteItems(l, items, scope, Mutex(), Dispatchers.IO) }

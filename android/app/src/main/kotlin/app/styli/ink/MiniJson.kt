@@ -2,8 +2,8 @@ package app.styli.ink
 
 /**
  * Just enough JSON for the small files beside the notes (`file.json`, `.folder.json`, `trash.json`): one object of
- * strings, whole numbers, true or false, null, lists of strings, and objects of those (the Markdown files' details in
- * `.folder.json`). Written as readable, indented text. There is
+ * strings, numbers (whole ones are Long), true or false, null, lists, and objects of those (the Markdown files' details in
+ * `.folder.json`). A `note.json` may hold fields of a later version, so all of JSON is read and can be written back. Written as readable, indented text. There is
  * no JSON library on the JVM test classpath, and these files are too small to need one.
  */
 object MiniJson {
@@ -11,9 +11,9 @@ object MiniJson {
 
     private fun value(v: Any?): String = when (v) {
         null -> "null"
-        is Boolean, is Int, is Long -> v.toString()
+        is Boolean, is Int, is Long, is java.math.BigDecimal -> v.toString()
         is String -> quote(v)
-        is List<*> -> v.joinToString(", ", "[", "]") { quote(it as String) }
+        is List<*> -> v.joinToString(", ", "[", "]") { value(it) }
         is Map<*, *> -> v.entries.joinToString(",\n    ", "{\n    ", "\n  }") { (k, x) -> "${quote(k as String)}: ${value(x)}" }
         else -> throw IllegalArgumentException("cannot write ${v::class.simpleName}")
     }
@@ -45,6 +45,7 @@ object MiniJson {
                 if (i >= text.length) fail()
                 when (val e = text[i++]) {
                     'n' -> sb.append('\n'); 't' -> sb.append('\t'); 'r' -> sb.append('\r')
+                    'b' -> sb.append('\b'); 'f' -> sb.append('\u000c')
                     'u' -> { if (i + 4 > text.length) fail(); sb.append(text.substring(i, i + 4).toInt(16).toChar()); i += 4 }
                     '"', '\\', '/' -> sb.append(e)
                     else -> fail()
@@ -71,9 +72,9 @@ object MiniJson {
                 text[i] == '"' -> str()
                 text[i] == '{' -> obj()
                 text[i] == '[' -> {
-                    i++; val out = ArrayList<String>(); ws()
+                    i++; val out = ArrayList<Any?>(); ws(); if (i >= text.length) fail()
                     if (text[i] == ']') { i++; return out }
-                    while (true) { out.add(str()); ws(); if (text[i] == ',') i++ else { expect(']'); break } }
+                    while (true) { out.add(valueFn()); ws(); if (i >= text.length) fail(); if (text[i] == ',') i++ else { expect(']'); break } }
                     out
                 }
                 text.startsWith("true", i) -> { i += 4; true }
@@ -81,8 +82,8 @@ object MiniJson {
                 text.startsWith("null", i) -> { i += 4; null }
                 else -> {
                     val start = i
-                    while (i < text.length && (text[i] == '-' || text[i].isDigit())) i++
-                    text.substring(start, i).toLongOrNull() ?: fail()
+                    while (i < text.length && (text[i] in "+-.eE" || text[i].isDigit())) i++
+                    text.substring(start, i).let { it.toLongOrNull() ?: it.toBigDecimalOrNull() } ?: fail()
                 }
             }
         }

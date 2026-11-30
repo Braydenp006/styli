@@ -18,7 +18,7 @@ import kotlinx.coroutines.channels.Channel
 import org.json.JSONObject
 
 /** What the Sync settings show about this device's atrium. */
-data class SyncStatus(val paired: Boolean = false, val device: String = "", val atrium: String = "", val lastSync: String = "", val error: String = "", val waiting: Int = 0)
+data class SyncStatus(val paired: Boolean = false, val device: String = "", val atrium: String = "", val lastSync: String = "", val error: String = "", val waiting: Int = 0, val notebooks: Boolean = false)
 
 /** Where pairing is: nothing going on, waiting for the atrium, the emoji to check, or why it stopped. */
 sealed interface PairState {
@@ -131,7 +131,7 @@ class SyncCore(private val context: Context, private val root: File, private val
         val c = core ?: return
         runCatching {
             val j = JSONObject(c.status())
-            status = SyncStatus(j.optBoolean("paired"), j.optString("device"), j.optString("atrium"), j.optString("last_sync"), j.optString("error"), j.optJSONArray("waiting")?.length() ?: 0)
+            status = SyncStatus(j.optBoolean("paired"), j.optString("device"), j.optString("atrium"), j.optString("last_sync"), j.optString("error"), j.optJSONArray("waiting")?.length() ?: 0, j.optBoolean("notebooks"))
         }
     }
 
@@ -171,7 +171,7 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** After "revoked_key": make this device a new key (the old one is kept aside). */
     fun newKey(): String? = try { core?.newKey(); null } catch (e: Exception) { e.message }
 
-    // ---- Deleting synced Markdown files (see CoreTrash and core/mobile/trash.go). Not on the UI thread: they scan and may use the network. ----
+    // ---- Deleting synced notes (see CoreTrash and core/mobile/trash.go). Not on the UI thread: they scan and may use the network. ----
 
     private fun <T> asked(what: () -> T): T = try { what() } catch (e: java.io.IOException) { throw e } catch (e: Exception) { throw java.io.IOException(e.message ?: "the sync core refused") }
 
@@ -186,7 +186,7 @@ class SyncCore(private val context: Context, private val root: File, private val
             val a = org.json.JSONArray(c.trashJSON())
             (0 until a.length()).map { i ->
                 val o = a.getJSONObject(i)
-                CoreTrashed(o.getString("id"), o.getString("name"), o.optString("folder"), runCatching { java.time.Instant.parse(o.getString("deleted_at")).toEpochMilli() }.getOrDefault(0L), o.optBoolean("local_only"))
+                CoreTrashed(o.getString("id"), o.getString("name"), o.optString("folder"), runCatching { java.time.Instant.parse(o.getString("deleted_at")).toEpochMilli() }.getOrDefault(0L), o.optBoolean("local_only"), o.optString("dir").ifEmpty { null })
             }
         }
     }

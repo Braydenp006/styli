@@ -54,6 +54,8 @@ class NotebookLock(private val root: File) {
         return true
     }
 
+    @Synchronized fun isOpen(f: NoteFile) = f in opened
+
     /** [f] is off the screen; the core can have it once it is saved. */
     @Synchronized fun leave(f: NoteFile) { if (opened.remove(f)) saving.add(f) }
 

@@ -10,8 +10,8 @@ import (
 	"styli/core/internal/vault"
 )
 
-// Deleting a synced Markdown file goes through the core's trash, because the sync protocol's delete markers come from
-// it (DESIGN.md, Deletes and trash). The app asks IDForPath first: "" means the core has no record of that file (never
+// Deleting a synced note (a Markdown file, or a notebook's folder) goes through the core's trash, because the sync protocol's delete markers come from
+// it (DESIGN.md, Deletes and trash). The app asks IDForPath first: "" means the core has no record of it (never
 // scanned, so never synced), and the app then uses its own trash as before.
 
 // IDForPath is the ID of the note at rel (a path inside the notes folder, with slashes), or "" if the core has none.
@@ -24,7 +24,7 @@ func (c *Core) IDForPath(rel string) (string, error) {
 		return "", err
 	}
 	for _, g := range gs {
-		if g.Note != nil && g.Note.Path == rel {
+		if g.Note != nil && g.Note.Path == rel || g.Dir != "" && g.Dir == rel {
 			return g.ID, nil
 		}
 	}
@@ -44,6 +44,14 @@ func (c *Core) DeleteEverywhere(id string) error {
 	err = c.v.TrashEverywhereIfVerified(id, g.Rev)
 	if errors.Is(err, vault.ErrConflict) {
 		return errBusy
+	}
+	return plain(err)
+}
+
+// plain puts what the app's own lock refused into words for the person.
+func plain(err error) error {
+	if errors.Is(err, vault.ErrInUse) {
+		return errors.New("it is open, or still being saved; try again in a moment")
 	}
 	return err
 }
@@ -76,7 +84,7 @@ func (c *Core) ClearHere(id string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return e.Clear(ctx, id)
+	return plain(e.Clear(ctx, id))
 }
 
 type trashedJS struct {
@@ -85,11 +93,12 @@ type trashedJS struct {
 	Path      string `json:"path"`
 	Folder    string `json:"folder"`
 	DeletedAt string `json:"deleted_at"`
+	Dir       string `json:"dir"`        // a notebook's folder in the trash, inside the notes folder; "" for a Markdown file
 	LocalOnly bool   `json:"local_only"` // removed from this device only: still on the atrium
 }
 
 // TrashJSON lists this device's trash as a JSON array of
-// {"id","name","path","folder","deleted_at" (RFC3339),"local_only"}. Only notes with a Markdown file are listed.
+// {"id","name","path","folder","dir","deleted_at" (RFC3339),"local_only"}. Only Markdown notes and notebooks are listed.
 func (c *Core) TrashJSON() (string, error) {
 	ts, err := c.v.ListTrash()
 	if err != nil {
@@ -97,23 +106,32 @@ func (c *Core) TrashJSON() (string, error) {
 	}
 	out := []trashedJS{}
 	for _, t := range ts {
-		if t.Group.Note == nil {
+		var p, dir string
+		switch {
+		case t.Group.Dir != "":
+			p = t.Group.Dir
+			dir = c.v.TrashedDir(t.Group)
+		case t.Group.Note != nil:
+			p = t.Group.Note.Path
+		default:
 			continue
 		}
-		p := t.Group.Note.Path
-		out = append(out, trashedJS{t.Group.ID, path.Base(p), p, t.Folder, t.DeletedAt.Format(time.RFC3339), t.LocalOnly})
+		out = append(out, trashedJS{t.Group.ID, path.Base(p), p, t.Folder, t.DeletedAt.Format(time.RFC3339), dir, t.LocalOnly})
 	}
 	b, err := json.Marshal(out)
 	return string(b), err
 }
 
-// RestoreTrashed puts a trashed note back where it was and returns its path. It refuses rather than overwrite a name
+// RestoreTrashed puts a trashed note back where it was and returns its path (a notebook's folder). It refuses rather than overwrite a name
 // that is taken.
 func (c *Core) RestoreTrashed(id string) (string, error) {
 	if err := c.v.Restore(id, ""); err != nil {
-		return "", err
+		return "", plain(err)
 	}
 	g, err := c.v.Get(id)
+	if err == nil && g.Dir != "" {
+		return g.Dir, nil
+	}
 	if err != nil || g.Note == nil {
 		return "", errors.New("restored, but the note's file could not be found")
 	}

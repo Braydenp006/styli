@@ -72,11 +72,11 @@ func (v *Vault) deletedPages(g *Group, dir string, s scanned, now time.Time) (go
 				fresh = true
 				continue
 			}
-			h, ok, err := grewFrom(p, f.Version)
+			h, start, err := grewFrom(p, f.Version)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return nil, false, err
 			}
-			if ok {
+			if start >= 0 {
 				gone[name] = h
 				break
 			}
@@ -94,31 +94,41 @@ func (v *Vault) deletedPages(g *Group, dir string, s scanned, now time.Time) (go
 	return gone, fresh, nil
 }
 
-// grewFrom returns the hash of the log p, and whether it is the version ver or
-// ver with whole records added: the log up to the end of some record is ver.
-func grewFrom(p, ver string) (string, bool, error) {
+// grewFrom returns the hash of the log p, and how long its start that is the
+// version ver is: all of it, or up to the end of some record; -1 if ver is neither.
+func grewFrom(p, ver string) (string, int64, error) {
 	f, err := os.Open(p)
 	if err != nil {
-		return "", false, err
+		return "", -1, err
 	}
 	defer f.Close()
 	h := sha256.New()
 	r := bufio.NewReader(f)
-	ok := false
+	start, at := int64(-1), int64(0)
 	for {
 		n, err := binary.ReadUvarint(r) // each record is its length, then itself
 		if err != nil || n > 1<<40 {
 			break
 		}
-		h.Write(binary.AppendUvarint(nil, n))
+		head := binary.AppendUvarint(nil, n)
+		h.Write(head)
+		at += int64(len(head)) + int64(n)
 		if _, err := io.CopyN(h, r, int64(n)); err != nil {
 			break
 		}
-		ok = ok || hex.EncodeToString(h.Sum(nil)) == ver // Sum leaves h as it is
+		if hex.EncodeToString(h.Sum(nil)) == ver { // Sum leaves h as it is
+			start = at
+			break
+		}
 	}
 	// A cut record at the end stops the walk, so the whole file is hashed apart.
 	whole, err := hashFile(p)
-	return whole, ok || whole == ver, err
+	if whole == ver {
+		if fi, serr := f.Stat(); serr == nil {
+			start = fi.Size()
+		}
+	}
+	return whole, start, err
 }
 
 func deletedPath(page string) string {

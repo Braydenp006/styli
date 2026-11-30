@@ -295,7 +295,7 @@ func (c *Core) SyncNow() error {
 }
 
 // Status is a JSON object for the Sync settings screen:
-// {"paired":bool,"device":"name","atrium":"host:port","last_sync":"RFC3339 or empty","error":"","waiting":[{"path":"..","reason":".."}]}
+// {"paired":bool,"device":"name","atrium":"host:port","last_sync":"RFC3339 or empty","error":"","waiting":[{"path":"..","reason":".."}],"notebooks":bool}
 func (c *Core) Status() string {
 	c.mu.Lock()
 	e := c.engine
@@ -307,7 +307,9 @@ func (c *Core) Status() string {
 		LastSync string      `json:"last_sync,omitempty"`
 		Error    string      `json:"error,omitempty"`
 		Waiting  []waitingJS `json:"waiting"`
-	}{Device: c.DeviceName(), Waiting: []waitingJS{}}
+		// Notebooks says whether notebooks sync.
+		Notebooks bool `json:"notebooks"`
+	}{Device: c.DeviceName(), Notebooks: c.v.Notebooks(), Waiting: []waitingJS{}}
 	if e != nil {
 		s := e.Status()
 		out.Paired, out.Atrium, out.Error = true, s.Atrium, s.Error
