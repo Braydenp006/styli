@@ -24,6 +24,7 @@ for the infinate canvas:
 
 other ideas:
 - way to transfer in notes from other notes apps
+- need to make a way to share the notes and have them be editable
 
 in landscape mode the right side of the screen can't scroll in the tabularium, and the animated hightlight button is choppy, and the folder section coming out for the first time is choppy, the overview transitions are basically perfect but could use a little more polish, mark it as a later thing the delete row or coloumn doens't delete the selected coloumn, when these menus like the table menu come out, I should be able to drag it all with my pen to move it out of the way, there should be a higher limit than 20 for both rows and coloumns because why not, the pen button is bieng a little finicky, and those settings can be moved into penmanship, clicking the pen button sometimes brings up some android UI, can that be disabled within my app?
 

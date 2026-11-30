@@ -58,6 +58,7 @@ func TestALinkWorksOnceAndMakesATrustedBrowser(t *testing.T) {
 		t.Fatal("a secret was written to disk")
 	}
 	l2 := must(Open(root))
+	l2.now = l.now
 	if _, _, ok := l2.Check(session); !ok || l2.Count() != 1 {
 		t.Fatal("the browser was not kept across a restart")
 	}
@@ -110,7 +111,9 @@ func TestSessionsEndUnlessUsed(t *testing.T) {
 	if !ok || !renewed || !b.SessionExpires.Equal(now.Add(SessionLife)) || !b.LastSeen.Equal(*now) {
 		t.Fatalf("a day on: %+v ok %v renewed %v", b, ok, renewed)
 	}
-	if b2, _, _ := must(Open(root)).Check(session); !b2.SessionExpires.Equal(b.SessionExpires) {
+	again := must(Open(root))
+	again.now = l.now // today's date would renew it once more
+	if b2, _, _ := again.Check(session); !b2.SessionExpires.Equal(b.SessionExpires) {
 		t.Fatal("the renewal was not saved")
 	}
 
