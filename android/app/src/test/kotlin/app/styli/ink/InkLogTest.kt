@@ -171,4 +171,13 @@ class InkLogTest {
         assertEquals(21000, got.page.page.width)
         assertTrue(got.page.items.isEmpty()) // the sample draws a stroke then erases it
     }
+
+    // A log with every kind of event, and what it shows as the Go core plays it back (core/internal/ink, TestSharedReplay).
+    // The sync merge checks its result with that replay, so the app must read it the same way.
+    @Test fun playsALogBackAsTheGoCoreDoes() {
+        fun file(name: String) = javaClass.classLoader!!.getResourceAsStream(name)!!.readBytes()
+        val page = InkLogReader.read(file("replay.stylog")).page
+        val shown = page.order.map { id -> page.itemOf(id)?.let { "$id ${it.pts[0].x.toInt()} ${it.pts[0].y.toInt()}" } ?: id }
+        assertEquals(file("replay.txt").decodeToString().trim().lines(), shown + "row ${page.page.row}")
+    }
 }
