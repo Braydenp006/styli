@@ -43,9 +43,9 @@ object Covers {
     private val pending = HashMap<Key, CompletableDeferred<Pyramid?>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** What the first page's picture is based on; it changes whenever the page does. */
-    fun version(file: NoteFile): Int = file.cover?.let { c -> file.coverStamp.intValue.let { COVER_BASE + c.revision } } // the note's own cover is always drawn
-        ?: file.notebook?.pages?.first()?.let { if (it.order.isEmpty() && it.page.pdfPage == 0) 0 else it.revision + 1 } ?: 0
+    /** What the first page's picture is based on; it changes whenever the page does. (A page read again counts from the start, so how often that was is part of it.) */
+    fun version(file: NoteFile): Int = (file.stamp shl 21).let { read -> file.cover?.let { c -> file.coverStamp.intValue.let { read + COVER_BASE + c.revision } } // the note's own cover is always drawn
+        ?: file.notebook?.pages?.first()?.let { if (it.order.isEmpty() && it.page.pdfPage == 0) 0 else read + it.revision + 1 } ?: 0 }
 
     private const val COVER_BASE = 1_000_000 // keeps a cover's version apart from a first page's, so switching between them draws again
 

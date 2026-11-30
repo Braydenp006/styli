@@ -87,6 +87,7 @@ func Open(vaultDir, configDir, deviceName string, log Logger, keeper NotebookKee
 	if err != nil {
 		return nil, err
 	}
+	v.SetNotebooks(true)
 	set, err := settings.Open(vaultDir, configDir)
 	if err != nil {
 		return nil, err

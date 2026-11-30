@@ -35,8 +35,7 @@ const restoringMark = ".styli-restoring"
 const trivialLog = 16
 
 // SetNotebooks turns notebooks on: Rescan then makes each Name.ink folder one
-// group. It is off until the app and the sync engine can both handle them.
-// Call it once, before the vault is used.
+// group. Only tests leave it off, to stand in for an older build. Call it once, before the vault is used.
 func (v *Vault) SetNotebooks(on bool) { v.notebooks = on }
 
 // Notebooks reports whether notebooks are on.

@@ -165,6 +165,25 @@ class VaultNoteJsonTest {
 
     @Test fun conflictLogsAreNotPages() {
         made(); File(dir, "N.ink/${pages().single()}").copyTo(File(dir, "N.ink/conflict-page-001-abc.stylog"))
-        assertEquals(1, one().notebook!!.pages.size)
+        assertEquals(1, one().notebook!!.pages.size); assertTrue(one().contested)
+    }
+
+    @Test fun aConflictShowsWhenTheSyncMakesOneAndNoLongerOnceSettled() {
+        made(); val v = vault(); val l = v.load(); val n = l.root.files.single()
+        assertFalse(n.contested)
+        fun core(change: () -> Unit) { assertTrue(v.lock.hold("N.ink")); change(); v.lock.release("N.ink", ""); v.afterCore(l) }
+        val copy = File(dir, "N.ink/conflict-page-001-abc.stylog")
+        core { File(dir, "N.ink/${pages().single()}").copyTo(copy) }
+        assertTrue(n.contested)
+        core { copy.delete() }
+        assertFalse(n.contested)
+    }
+
+    @Test fun thePictureIsMadeAgainWhenTheSyncChangedThePage() { // a page read again counts its changes from the start
+        made(); val v = vault(); val l = v.load(); val n = l.root.files.single()
+        val before = Covers.version(n)
+        v.lock.hold("N.ink"); v.lock.release("N.ink", ""); v.afterCore(l)
+        v.attachPages(n, n.disk!!, v.readPages(n.disk!!))
+        assertTrue(Covers.version(n) != before)
     }
 }

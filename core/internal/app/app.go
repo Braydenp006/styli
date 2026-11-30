@@ -119,6 +119,7 @@ func Run(parent context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	v.SetNotebooks(true)
 	set, err := settings.Open(cfg.Vault, cfg.ConfigDir)
 	if err != nil {
 		return err

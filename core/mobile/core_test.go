@@ -137,6 +137,7 @@ func TestTabletPairsAndSyncsMarkdownBothWaysAndLeavesInkAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.v.SetNotebooks(false) // an older build
 	defer c.Close()
 	heard := changeCounter{make(chan struct{}, 1)}
 	c.SetChangeListener(heard)

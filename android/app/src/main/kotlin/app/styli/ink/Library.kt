@@ -1,5 +1,7 @@
 package app.styli.ink
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.styli.ink.proto.PageSet
 import app.styli.ink.proto.Template
 
@@ -8,13 +10,16 @@ enum class FileKind { INK, MARKDOWN, PDF }
 
 /** One file: a name, a kind, and for ink its pages ([notebook]). [opened] is when it was last opened. */
 class NoteFile(
-    var name: String,
+    name: String,
     val kind: FileKind,
     notebook: Notebook?, // null unless kind is INK (and until its pages are read, see below)
     val created: Long,
     var opened: Long,
     var pinned: Boolean = false,
 ) {
+    // Snapshot state, so its card redraws when it is renamed, here or by a sync.
+    var name by androidx.compose.runtime.mutableStateOf(name)
+
     /**
      * For ink, its pages. A note read from disk starts without them: the library shows first, then [Vault] reads every
      * note's pages in the background and hands them over here. Until then nothing writes this note's pages.
@@ -35,6 +40,11 @@ class NoteFile(
     var missing: Boolean
         get() = gone.value
         internal set(v) { gone.value = v }
+    /** True while a page of this note is kept in two versions that a person must choose between (a sync could not merge them). */
+    private val twice = androidx.compose.runtime.mutableStateOf(false)
+    var contested: Boolean
+        get() = twice.value
+        internal set(v) { twice.value = v }
     /** Counts how often [Vault.rescan] threw the pages away to read them again, so a read that began before is not handed over. */
     internal var stamp = 0
     /** Where this file is on disk now (set and moved by [Vault]); null until it is first saved. */

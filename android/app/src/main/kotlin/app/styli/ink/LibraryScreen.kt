@@ -668,10 +668,10 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
         Box {
             Cover(file, Modifier.fillMaxWidth().height(w * 1.1f).padding(top = StySize.space2))
             if (file.pinned) Box(Modifier.align(Alignment.TopEnd).padding(StySize.space1)) { PinBadge() }
-            if (file.missing) Box(
+            (if (file.missing) "Missing" else if (file.contested) "Conflict" else null)?.let { label -> Box(
                 Modifier.align(Alignment.Center).clip(StyShapes.Md).background(sty.surface.copy(alpha = 0.9f)).border(1.dp, sty.danger, StyShapes.Md)
                     .padding(horizontal = StySize.space3, vertical = StySize.space1),
-            ) { Text("Missing", color = sty.danger, style = MaterialTheme.typography.titleSmall) }
+            ) { Text(label, color = sty.danger, style = MaterialTheme.typography.titleSmall) } }
         }
         Text(file.name, Modifier.padding(top = StySize.space2), color = sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         Text(sub, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
