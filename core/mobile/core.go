@@ -26,6 +26,15 @@ type Logger interface{ Log(line string) }
 // the app can look at the folder again. It is called from a background thread, at most about once a second.
 type ChangeListener interface{ OnChanged() }
 
+// NotebookKeeper is the app's side of the lock on the notebooks' folders, which both write in (see vault.Keeper). Folders
+// are paths inside the notes folder, with slashes. It is called from background threads with the core locked: it must
+// answer at once, and not call the core.
+type NotebookKeeper interface {
+	Free(dir string) bool
+	Hold(dir string) bool
+	Release(from string, to string)
+}
+
 // PairListener hears how a pairing goes. OnEmoji is called once the words matched: the person must check that the
 // atrium shows the same six symbols and answer with Core.ConfirmEmoji. OnFinished is called once, at the end, with an
 // empty code if the device is now paired, otherwise a short code ("wrong_words", "no_pairing", "known_key",
@@ -63,8 +72,8 @@ type pairSession struct {
 
 // Open opens the notes folder vaultDir for syncing. configDir holds this device's key and settings and must NOT be
 // inside the notes folder (use the app's private storage). deviceName is what the atrium will call this device; it
-// is only used the first time. Nothing runs until Start.
-func Open(vaultDir, configDir, deviceName string, log Logger) (*Core, error) {
+// is only used the first time. keeper is asked before a notebook is changed. Nothing runs until Start.
+func Open(vaultDir, configDir, deviceName string, log Logger, keeper NotebookKeeper) (*Core, error) {
 	c := &Core{configDir: configDir, poke: make(chan struct{}, 1)}
 	c.logf = func(f string, a ...any) {
 		if log != nil {
@@ -74,7 +83,7 @@ func Open(vaultDir, configDir, deviceName string, log Logger) (*Core, error) {
 	if within(vaultDir, configDir) {
 		return nil, errors.New("the settings folder must not be inside the notes folder")
 	}
-	v, err := vault.Open(vaultDir)
+	v, err := vault.OpenWith(vaultDir, keeper)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +226,12 @@ func (c *Core) Rescan() {
 	case c.poke <- struct{}{}:
 	default:
 	}
+}
+
+// NotebookClosed says the app let a notebook go, so what waited for it is tried now. It returns at once.
+func (c *Core) NotebookClosed() {
+	c.Rescan()
+	go c.v.Wake()
 }
 
 // scanLoop notices what the app changed in the folder: on Rescan, every 20 seconds, and soon after a pass found files

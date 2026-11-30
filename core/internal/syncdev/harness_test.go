@@ -73,6 +73,7 @@ type device struct {
 	net   *faultNet
 	merge MergeFunc
 	old   bool // notebooks stay off on this one
+	app   *app // the app on this device, if it has one
 }
 
 // notebooksOn turns notebooks on for the atrium and devices a test makes.
@@ -105,7 +106,11 @@ func (a *atrium) deviceWith(t *testing.T, merge MergeFunc) *device {
 // build opens the device's vault and makes a fresh engine: what a restart does
 // (opening the vault finishes any commit a crash left half done).
 func (d *device) build() {
-	d.v = must(vault.Open(d.root))
+	if d.app != nil {
+		d.v = must(vault.OpenWith(d.root, d.app))
+	} else {
+		d.v = must(vault.Open(d.root))
+	}
 	d.v.SetNotebooks(notebooksOn && !d.old)
 	d.v.SetHistoryWindow(0)
 	// The app scans at start, which picks up a note file a crash wrote before

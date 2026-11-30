@@ -363,6 +363,11 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 			if base == 0 || base != rec.DeletedRev {
 				return Group{}, ErrTrashed
 			}
+			release, err := v.take(rec.Dir, want.Dir) // the restore and the push, as one
+			if err != nil {
+				return Group{}, err
+			}
+			defer release()
 			// The device saw this delete (its base is the delete's number) and
 			// restored the note there: restore it here, then apply its push.
 			if err := v.restore(id, ""); err != nil {
@@ -553,6 +558,11 @@ func (v *Vault) Adopt(from, id string, want Group) (Group, error) {
 		return cur, ErrConflict
 	}
 	want.ID, want.Rev = id, 0
+	release, err := v.take(cur.Dir, want.Dir)
+	if err != nil {
+		return Group{}, err
+	}
+	defer release()
 	if cur.Dir != "" {
 		want = keepRest(cur, want) // pages deleted only here stay deleted, and sync
 	}
@@ -831,6 +841,11 @@ func (v *Vault) finishPending(id string) error {
 	if err := json.Unmarshal(b, &p); err != nil || p.ID != id {
 		return errors.Join(ErrBadGroup, err)
 	}
+	release, err := v.takeFor(p)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := v.carryOut(p); err != nil && !errors.Is(err, ErrConflict) {
 		return err
 	}
@@ -893,6 +908,14 @@ func (v *Vault) pendingPaths() map[string]bool {
 // read, it is set aside in .ids/sync/failed/ for the dashboard to show, and
 // the next scan tidies any half-moved files.
 func (v *Vault) openApply() error {
+	if err := v.resumeApplies(); err != nil {
+		return err
+	}
+	_, err := v.cleanBlobs(time.Now())
+	return err
+}
+
+func (v *Vault) resumeApplies() error {
 	ids, err := v.pendingIDs()
 	if err != nil {
 		return err
@@ -909,7 +932,13 @@ func (v *Vault) openApply() error {
 			}
 			continue
 		}
+		release, err := v.takeFor(p)
+		if err != nil {
+			v.refused = true // not a failed attempt: a scan finishes it once the notebook is closed
+			continue
+		}
 		err = v.carryOut(p)
+		release()
 		switch {
 		case err == nil, errors.Is(err, ErrConflict): // finished, or set aside
 		case p.Attempts >= 1:
@@ -924,8 +953,7 @@ func (v *Vault) openApply() error {
 			}
 		}
 	}
-	_, err = v.cleanBlobs(time.Now())
-	return err
+	return nil
 }
 
 // CleanBlobs removes uploads that no commit used within StaleBlobAge (the

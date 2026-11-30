@@ -663,14 +663,33 @@ func TestNotebooksRandomised(t *testing.T) {
 		seeds = 8
 	}
 	for seed := uint64(1); seed <= seeds; seed++ {
-		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) { notebooksRun(t, seed, 100, false) })
+		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) { notebooksRun(t, seed, 100, false, false) })
 	}
 }
 
-func notebooksRun(t *testing.T, seed uint64, steps int, restore bool) {
+// The same, with an app on every device that opens and closes notebooks. What
+// is open changes only by the app's own hand.
+func TestNotebooksRandomisedWithTheApp(t *testing.T) {
+	withNotebooks(t)
+	seeds := uint64(40)
+	if !everyPoint {
+		seeds = 8
+	}
+	for seed := uint64(1); seed <= seeds; seed++ {
+		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) { notebooksRun(t, seed, 140, false, true) })
+	}
+}
+
+func notebooksRun(t *testing.T, seed uint64, steps int, restore, apps bool) {
 	rng := rand.New(rand.NewPCG(seed, 7))
 	a := newAtrium(t)
 	devs := []*device{a.deviceWith(t, nil), a.deviceWith(t, nil), a.deviceWith(t, nil)}
+	if apps {
+		for _, d := range devs {
+			d.app = newApp(d)
+			d.build()
+		}
+	}
 	machine := func(m int) nb {
 		if m == 3 {
 			return nb{t, a.v}
@@ -720,6 +739,19 @@ func notebooksRun(t *testing.T, seed uint64, steps int, restore bool) {
 			p = ps[rng.IntN(len(ps))]
 		}
 		gs := must(n.v.List())
+		if apps && m < 3 && rng.IntN(3) == 0 {
+			if ap := devs[m].app; len(ap.open) > 0 && rng.IntN(2) == 0 {
+				ap.closeAll()
+			} else if len(gs) > 0 {
+				ap.opens(gs[rng.IntN(len(gs))].Dir)
+			}
+			continue
+		}
+		before := ""
+		if apps && m < 3 {
+			before = devs[m].app.shown()
+		}
+		core := false
 		switch op := rng.IntN(16); {
 		case op == 0: // a new notebook, unique names so no clashes here
 			n.put(fmt.Sprintf("n%d.ink/page-001.stylog", step), realPage()+strokeAt(token(), 0))
@@ -744,11 +776,15 @@ func notebooksRun(t *testing.T, seed uint64, steps int, restore bool) {
 				}
 			}
 		case op == 8 && len(gs) > 0:
-			if err := n.v.Move(gs[rng.IntN(len(gs))].ID, []string{"", "A", "B"}[rng.IntN(3)]); err != nil && !errors.Is(err, vault.ErrExists) && !errors.Is(err, fs.ErrNotExist) {
+			core = true
+			if err := n.v.Move(gs[rng.IntN(len(gs))].ID, []string{"", "A", "B"}[rng.IntN(3)]); err != nil && !errors.Is(err, vault.ErrExists) && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, vault.ErrInUse) {
 				t.Fatalf("step %d: move: %v", step, err)
 			}
 		case op == 9 && len(gs) > 0 && rng.IntN(2) == 0:
-			must(0, n.v.Trash(gs[rng.IntN(len(gs))].ID))
+			core = true
+			if err := n.v.Trash(gs[rng.IntN(len(gs))].ID); err != nil && !errors.Is(err, vault.ErrInUse) {
+				t.Fatal(err)
+			}
 		case op == 10:
 			if ts := must(n.v.ListTrash()); len(ts) > 0 {
 				n.v.Restore(ts[rng.IntN(len(ts))].Group.ID, "")
@@ -759,6 +795,7 @@ func notebooksRun(t *testing.T, seed uint64, steps int, restore bool) {
 			if m == 3 {
 				continue
 			}
+			core = true
 			d := devs[m]
 			switch rng.IntN(6) {
 			case 0:
@@ -772,6 +809,17 @@ func notebooksRun(t *testing.T, seed uint64, steps int, restore bool) {
 			}
 			d.trySync()
 			d.net.reset()
+		}
+		if core && apps && m < 3 {
+			if now := devs[m].app.shown(); now != before {
+				t.Fatalf("step %d: an open notebook changed:\n%s\nnow:\n%s", step, before, now)
+			}
+		}
+	}
+	if apps {
+		for _, d := range devs {
+			d.app.closeAll()
+			must2(d.v.Rescan())
 		}
 	}
 	settle(t, a, devs...)

@@ -426,7 +426,7 @@ func TestRestoredBackupRandomised(t *testing.T) {
 		t.Run(fmt.Sprintf("notes_seed_%d", seed), func(t *testing.T) { randomRun(t, seed, 120, restored) })
 		t.Run(fmt.Sprintf("notebooks_seed_%d", seed), func(t *testing.T) {
 			withNotebooks(t)
-			notebooksRun(t, seed, 100, true)
+			notebooksRun(t, seed, 100, true, false)
 		})
 	}
 }

@@ -132,7 +132,7 @@ func TestTabletPairsAndSyncsMarkdownBothWaysAndLeavesInkAlone(t *testing.T) {
 	write(t, notes, "Maths/Algebra.ink/file.json", "{}")
 	write(t, notes, "Maths/.folder.json", "{}")
 
-	c, err := Open(notes, cfg, "Tablet", logs{t})
+	c, err := Open(notes, cfg, "Tablet", logs{t}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func mustList(t *testing.T, v *vault.Vault) []vault.Group {
 func TestPairingWithWrongWordsFailsAndSavesNothing(t *testing.T) {
 	a := startAtrium(t)
 	a.p.Open()
-	c, err := Open(t.TempDir(), t.TempDir(), "Tablet", logs{t})
+	c, err := Open(t.TempDir(), t.TempDir(), "Tablet", logs{t}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestCheckWordsAndTheEmojiNoAnswerCancels(t *testing.T) {
 		t.Fatal("two words are not four")
 	}
 	a := startAtrium(t)
-	c, _ := Open(t.TempDir(), t.TempDir(), "Tablet", logs{t})
+	c, _ := Open(t.TempDir(), t.TempDir(), "Tablet", logs{t}, nil)
 	defer c.Close()
 	words := a.p.Open().Words
 	if CheckWords(words) != "" {
@@ -279,7 +279,7 @@ func TestCheckWordsAndTheEmojiNoAnswerCancels(t *testing.T) {
 
 func TestConfigFolderMustBeOutsideTheNotes(t *testing.T) {
 	notes := t.TempDir()
-	if _, err := Open(notes, filepath.Join(notes, "cfg"), "T", nil); err == nil {
+	if _, err := Open(notes, filepath.Join(notes, "cfg"), "T", nil, nil); err == nil {
 		t.Fatal("settings inside the notes folder were accepted")
 	}
 }
@@ -293,7 +293,7 @@ func pairedTablet(t *testing.T, files map[string]string) (*atrium, *Core, string
 	for p, body := range files {
 		write(t, notes, p, body)
 	}
-	c, err := Open(notes, cfg, "Tablet", logs{t})
+	c, err := Open(notes, cfg, "Tablet", logs{t}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestClearHereRefusesWhenTheAtriumCannotBeReached(t *testing.T) {
 }
 
 func TestClearHereBeforePairingSaysSo(t *testing.T) {
-	c, err := Open(t.TempDir(), t.TempDir(), "Tablet", logs{t})
+	c, err := Open(t.TempDir(), t.TempDir(), "Tablet", logs{t}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

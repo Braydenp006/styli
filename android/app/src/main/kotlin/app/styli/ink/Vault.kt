@@ -23,6 +23,11 @@ import java.io.IOException
  * user chose "delete for good" on. No Android in here, so it is tested on the JVM.
  */
 class Vault(val root: File, private val device: String = newWriter(), private val clock: () -> Long = System::currentTimeMillis) {
+    /** Shared with the sync core, which changes the notebooks' folders too. */
+    val lock = NotebookLock(root)
+    /** Called when a note the core may be waiting for was let go of. */
+    var onLetGo: () -> Unit = {}
+    private var skipped = false // the last [autosave] left something for the core's sake
     private val meta = File(root, ".styli")
     private val trashDir = File(root, ".trash")
     private val written = HashMap<File, String>() // the last text written to each small file, so unchanged ones are not rewritten
@@ -213,23 +218,32 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         val failed = drain()
         if (failed.isNotEmpty()) { problems = failed; return failed } // the events are still in the log: the next call sends them again
         working = lib
+        skipped = false
         val dirtyFolders = ArrayList<Folder>()
         val dirtyNotes = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<NoteFile, Boolean>())
         for (f in lib.root.allFolders()) { // a folder before the folders inside it
             if (retryAll || savedFolder[f] != folderFingerprint(f)) dirtyFolders.add(f)
             for (n in f.files) if (!n.missing && (retryAll || savedNote[n] != noteFingerprint(n, view = n !== open))) dirtyNotes.add(n)
         }
-        if (dirtyFolders.isEmpty() && dirtyNotes.isEmpty()) return null
+        if (dirtyFolders.isEmpty() && dirtyNotes.isEmpty()) { letGo(); return null }
         val found = ArrayList<String>()
-        try {
+        synchronized(lock) { try {
             if (dirtyFolders.isNotEmpty()) { root.mkdirs(); meta.mkdirs(); File(root, ".nomedia").let { if (!it.exists()) it.createNewFile() } }
             val done = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<NoteFile, Boolean>())
             for (f in dirtyFolders) syncChildren(f, if (f === lib.root) root else f.disk ?: continue, dirtyNotes, done, found)
-            for (n in dirtyNotes) if (n !in done) n.disk?.let { syncFile(n, it, found, later = true) }
-        } catch (e: IOException) { found.add("could not save: ${e.message}") }
+            for (n in dirtyNotes) if (n !in done) n.disk?.let { if (lock.held(it)) skipped = true else syncFile(n, it, found, later = true) }
+        } catch (e: IOException) { found.add("could not save: ${e.message}") } }
         problems = found
-        if (found.isEmpty()) { remember(lib, open); retryAll = false }
+        if (found.isEmpty() && !skipped) { remember(lib, open); retryAll = false }
+        letGo()
         return found
+    }
+
+    /** Lets the core have the closed notes that are wholly on disk. An event leaves its page's log only once it is written. */
+    private fun letGo() {
+        fun written(n: NoteFile, d: File, nb: Notebook) = n.loadError == null && savedNote[n] == noteFingerprint(n) &&
+            nb.pages.all { p -> p.log.isEmpty() && n.pageNames[p]?.let { File(d, it) }?.let { it !in creating && it.exists() } == true }
+        if (lock.letGo { n -> val d = n.disk; val nb = n.notebook; d == null || nb == null || written(n, d, nb) }) onLetGo()
     }
 
     /** One folder's own children: each in its place, with its info file; the folders inside are synced if they changed. */
@@ -238,6 +252,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         val used = HashSet<String>()
         for (c in f.folders) {
             val want = pick(dir, safe(c.name), "", c.disk, used)
+            if (want != c.disk && c.disk?.let(lock::held) == true) { skipped = true; continue }
             c.disk = place(c.disk, want) { old, new -> shift(c, old, new) }
             writeMeta(File(want, ".folder.json"), folderMeta(c))
         }
@@ -245,6 +260,8 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             if (file.missing) continue
             if (file.kind == FileKind.MARKDOWN) { file.disk = placeMarkdown(file, dir, safe(file.name), used); continue }
             val want = pick(dir, safe(file.name), ".ink", file.disk, used)
+            if (lock.held(want) || file.disk?.let(lock::held) == true) { skipped = true; done.add(file); continue }
+            if (file.disk == null) lock.made(file)
             file.disk = place(file.disk, want) { old, new -> shiftFile(file, old, new) }
             if (file in dirtyNotes) { syncFile(file, want, found, later = true); done.add(file) }
         }
@@ -270,7 +287,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         val found = ArrayList(autosave(lib, null) ?: emptyList())
         found.addAll(flush())
         problems = found
-        if (found.isEmpty()) remember(lib, null) // the writes are confirmed: their pages' logs are empty now
+        if (found.isEmpty()) { if (!skipped) remember(lib, null); letGo() } // the writes are confirmed: their pages' logs are empty now
         return found
     }
 
@@ -464,7 +481,8 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             settleFolders.clear()
         }
 
-        override fun folderAt(f: Folder, to: Folder, name: String) {
+        override fun folderAt(f: Folder, to: Folder, name: String): Unit = synchronized(lock) {
+            lock.check(f.disk)
             val dir = dirOf(to)
             flush() // nothing may still be on its way into the old place
             val fresh = f.disk == null
@@ -474,7 +492,8 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             catch (_: IOException) { settleOk = false } // the move happened; [autosave] writes the info file again
         }
 
-        override fun fileAt(file: NoteFile, to: Folder, name: String) {
+        override fun fileAt(file: NoteFile, to: Folder, name: String): Unit = synchronized(lock) {
+            lock.check(file.disk)
             val dir = dirOf(to)
             flush()
             if (file.kind == FileKind.MARKDOWN) {
@@ -482,22 +501,26 @@ class Vault(val root: File, private val device: String = newWriter(), private va
                     coreIds.remove(file); file.disk = File(root, path); file.modified = file.disk!!.lastModified()
                 }
                 if (file in coreIds) throw IOException("it is in the sync core's trash") // never made again empty
-                file.disk = placeMarkdown(file, dir, safe(name), HashSet()); settleOk = false; return } // its details follow in the folders' info files: not settled, so [autosave] writes them
+                file.disk = placeMarkdown(file, dir, safe(name), HashSet()); settleOk = false; return@synchronized } // its details follow in the folders' info files: not settled, so [autosave] writes them
             val was = file.disk
-            file.disk = place(was, pick(dir, safe(name), ".ink", was, HashSet())) { old, new -> shiftFile(file, old, new) }
+            val want = pick(dir, safe(name), ".ink", was, HashSet())
+            lock.check(want) // the core may be about to make it
+            if (was == null) lock.made(file)
+            file.disk = place(was, want) { old, new -> shiftFile(file, old, new) }
             File(file.disk, "trash.json").delete() // out of the trash (if it was in it)
             try { writeMeta(File(file.disk, "file.json"), fileMeta(file, name)) } catch (_: IOException) { settleOk = false }
         }
 
-        override fun toTrash(file: NoteFile, from: List<String>, at: Long, scope: DeleteScope): String? {
+        override fun toTrash(file: NoteFile, from: List<String>, at: Long, scope: DeleteScope): String? = synchronized(lock) {
+            lock.check(file.disk)
             flush()
             val d = file.disk ?: throw IOException("\"${file.name}\" is not saved yet; try again in a moment") // autosave makes it within a second
             if (file.kind == FileKind.MARKDOWN) {
                 // A synced file goes through the core's trash, because the sync's delete markers come from it: already taken off this
                 // device (prepareClear), or deleted everywhere now. Anything the core does not track keeps the app's own trash.
                 val id = cleared.remove(file)
-                if (id != null) { coreIds[file] = id; file.disk = null; settleOk = false; return id }
-                file.disk = trashMarkdown(file, d, from, at); settleOk = false; return null
+                if (id != null) { coreIds[file] = id; file.disk = null; settleOk = false; return@synchronized id }
+                file.disk = trashMarkdown(file, d, from, at); settleOk = false; return@synchronized null
             }
             val found = ArrayList<String>()
             syncFile(file, d, found) // its ink so far goes with it
@@ -508,7 +531,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             trashDir.mkdirs()
             try { file.disk = place(d, pick(trashDir, "$at-${safe(file.name)}", ".ink", d, HashSet())) { old, new -> shiftFile(file, old, new) } }
             catch (e: IOException) { mark.delete(); written.remove(mark); throw e }
-            return null
+            null
         }
 
         override fun removeFolder(f: Folder) { this@Vault.removeFolder(f) }
@@ -579,9 +602,9 @@ class Vault(val root: File, private val device: String = newWriter(), private va
      * [foreground] (the app is open, and a sync may have pulled files) ink notes are left alone and only Markdown files and
      * folders are followed.
      */
-    fun rescan(lib: Library, seen: Seen, open: NoteFile?, foreground: Boolean = false): Rescanned {
+    fun rescan(lib: Library, seen: Seen, open: NoteFile?, foreground: Boolean = false): Rescanned = synchronized(lock) {
         val out = Rescanned(pending = seen.fresh.isNotEmpty())
-        if (!root.isDirectory) return out // an unplugged card or a moved root: nothing to learn, and nothing is marked missing
+        if (!root.isDirectory) return@synchronized out // an unplugged card or a moved root: nothing to learn, and nothing is marked missing
         flush()
         val base = baseline
         fun changedOnDisk(d: File) = base != null && base[d] != seen.sig[d]
@@ -609,6 +632,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         for ((f, n) in lib.root.allFiles()) n.disk?.let { known[it] = f to n }
         for ((d, fn) in known.toList()) {
             if (fn.second.kind == FileKind.MARKDOWN) continue // a Markdown file that is gone is dropped below; there is nothing in memory to keep
+            if (lock.held(d)) { out.pending = true; continue } // the core is at it, or was: see [afterCore]
             val gone = !d.isDirectory // a folder with no pages yet (a note being made, a PDF being copied in) is not gone
             if (gone != fn.second.missing) { fn.second.missing = gone; out.changed = true }
         }
@@ -634,7 +658,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         // While the app is in front, its own saves change the ink files all the time: they must not look like outside changes
         // (a note's pages would be read again under the person's pen). Only Markdown files and folders are followed then.
         for (d in seen.sig.keys.filter { !foreground && it.name.endsWith(".ink") }.sorted()) {
-            if (d in seen.fresh) continue
+            if (d in seen.fresh || lock.held(d) || !d.isDirectory) continue
             val parent = folders[d.parentFile] ?: continue
             val k = known[d]
             if (k != null) { if (changedOnDisk(d)) reload(k.second); continue }
@@ -672,7 +696,51 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         for (f in touchedFolders.distinct()) if (f in all && (f in cleanFolders || savedFolder[f] == null)) savedFolder[f] = folderFingerprint(f)
         for (n in touchedNotes.distinct()) if (n !in out.conflicts && (n in cleanNotes || savedNote[n] == null)) savedNote[n] = noteFingerprint(n, view = n !== open)
         baseline = seen.sig.filterKeys { it !in seen.fresh }.let { now -> base?.let { b -> now + seen.fresh.mapNotNull { f -> b[f]?.let { f to it } } } ?: now }
-        return out
+        out
+    }
+
+    /**
+     * Follows what the sync core did in the notebooks' folders (a pull, a merge, a move, a delete): a note that changed is read
+     * again, one that moved goes along, a new one appears and one that is gone leaves the list. None of them was open or
+     * unsaved (the core was not let in otherwise), so nothing in memory is lost. UI thread. Returns whether anything changed.
+     */
+    fun afterCore(lib: Library): Boolean {
+        var any = false
+        if (!root.isDirectory) return false
+        lock.catchUp { e ->
+            val clean = lib.root.allFolders().filter { savedFolder[it] == folderFingerprint(it) }
+            fun at(d: File?) = d?.let { x -> lib.root.allFiles().firstOrNull { it.second.disk == x } }
+            fun home(d: File): Folder? = if (d.parentFile == root) lib.root else lib.root.allFolders().firstOrNull { it.disk == d.parentFile }
+            val dirs = listOfNotNull(e.from, e.to)
+            val now = dirs.filter { it.isDirectory }
+            if (now.any { home(it) == null }) return@catchUp false // its folder is new too: [rescan] finds that first
+            fun readAgain(n: NoteFile, d: File) {
+                val mine = savedNote[n] != noteFingerprint(n) // a pin changed while the core had it, say: kept, and saved next
+                n.disk = d; n.missing = false
+                readInfo(File(d, "file.json"))?.let { m -> n.name = nameOf(d, ".ink", m); if (!mine) { n.pinned = m["pinned"] == true; (m["opened"] as? Long)?.let { n.opened = it } } }
+                    ?: run { n.name = d.name.removeSuffix(".ink") }
+                n.notebook = null; n.pageNames.clear(); n.loadError = null; n.cover = null; n.coverStamp.intValue++; n.stamp++
+                n.view = readInfo(File(d, "view.json"))
+                if (mine) savedNote.remove(n) else savedNote[n] = noteFingerprint(n)
+            }
+            val was = at(e.from)
+            if (was != null && e.from !in now) { // moved, or gone
+                was.first.files.remove(was.second)
+                val to = e.to?.takeIf { it in now && at(it) == null }
+                if (to != null) { home(to)!!.files.add(was.second); was.second.disk = to }
+                else { savedNote.remove(was.second); was.second.disk = null }
+            }
+            for (d in now) {
+                val n = at(d)?.second
+                if (n != null) readAgain(n, d)
+                else loadFile(d, ArrayList(), false)?.let { home(d)!!.files.add(it); savedNote[it] = noteFingerprint(it) }
+            }
+            for (f in lib.root.allFolders()) if (f in clean) savedFolder[f] = folderFingerprint(f)
+            baseline = baseline?.let { b -> b - dirs.toSet() }
+            any = true
+            true
+        }
+        return any
     }
 
     /** Writes every page of [nb] as a new log in [dir] (the whole state of each page, not just the unsaved events), pictures first. */
@@ -765,16 +833,20 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     /** Writes [page] as the whole cover of [file] (replacing the file in one step), and keeps it as [NoteFile.cover]. */
     fun writeCover(file: NoteFile, page: PageModel) {
         val dir = file.disk ?: return
+        synchronized(lock) {
+        lock.check(dir)
         val w = InkLogWriter(device, seq, clock)
         atomicWrite(File(dir, COVER), CoverPage.encode(page, w))
         writeSeq(w.nextSeq); seq = w.nextSeq
         page.log.clear()
         file.cover = page
         file.coverStamp.intValue++
+        }
     }
 
     /** Takes the cover off [file] (the first page shows again). The cover file is not deleted: it goes into the note's `.deleted` folder. */
-    fun removeCover(file: NoteFile) {
+    fun removeCover(file: NoteFile): Unit = synchronized(lock) {
+        lock.check(file.disk)
         val dir = file.disk
         val f = dir?.let { File(it, COVER) }
         if (f != null && f.isFile) {
@@ -979,6 +1051,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         var h = 17
         fun mix(x: Any?) { h = h * 31 + (x?.hashCode() ?: 0) }
         mix(file.name); mix(file.pinned); mix(file.opened); if (view) mix(file.view)
+        if (file.notebook != null) mix(file.loadError) // its pages were held back (a PDF being copied in): they are written once it is gone
         // the last event too: a write finishing while a new stroke is added would otherwise leave the size the same
         file.notebook?.pages?.forEach { mix(System.identityHashCode(it)); mix(it.log.size); mix(it.log.lastOrNull()?.let(System::identityHashCode)) }
         return h

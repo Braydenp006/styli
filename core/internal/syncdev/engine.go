@@ -118,6 +118,10 @@ type skip struct {
 
 func (s *skip) Error() string { return s.reason }
 
+func heldOpen() error {
+	return held("open on this device; what changed on the atrium comes once it is closed")
+}
+
 func held(reason string) error { return &skip{reason, true} }
 
 // groupErr turns an error about one group into a skip, or leaves it as an
@@ -131,7 +135,7 @@ func groupErr(err error, reason string) error {
 		return held(fmt.Sprintf("%s (%s)", reason, ae.Code))
 	}
 	for _, known := range []error{vault.ErrConflict, vault.ErrExists, vault.ErrTrashed, vault.ErrMissingFile, vault.ErrNotFound,
-		vault.ErrNoNote, vault.ErrBadPath, vault.ErrBadGroup, vault.ErrTooLarge, vault.ErrHashMismatch} {
+		vault.ErrNoNote, vault.ErrBadPath, vault.ErrBadGroup, vault.ErrTooLarge, vault.ErrHashMismatch, vault.ErrInUse} {
 		if errors.Is(err, known) {
 			return held(fmt.Sprintf("%s (%v)", reason, err))
 		}
@@ -788,6 +792,9 @@ func (e *Engine) pushDelete(ctx context.Context, p *pass, id string, base *Base,
 // for someone to restore or delete. Only once the atrium has confirmed it does
 // this device let the delete stand too (its copy goes to the trash here).
 func (e *Engine) keepAsCandidate(ctx context.Context, p *pass, id string, local vault.Group, base *Base) error {
+	if e.v.InUse(local) {
+		return heldOpen() // or the atrium would be sent a candidate on every pass
+	}
 	if _, err := e.upload(ctx, id, local, vault.Group{}); err != nil {
 		return err
 	}
@@ -883,6 +890,9 @@ func (e *Engine) unindex(id string) {
 func (e *Engine) merge(ctx context.Context, p *pass, id string, base *Base, local, remote vault.Group) error {
 	if e.Merge == nil {
 		return held("changed here and on the atrium; waiting for merging, which isn't built yet")
+	}
+	if e.v.InUse(local) {
+		return heldOpen()
 	}
 	if p.merges == nil {
 		p.merges = map[string]int{}
@@ -1016,6 +1026,9 @@ func (e *Engine) pull(ctx context.Context, p *pass, id string, local *vault.Grou
 	var localRev uint64
 	if local != nil {
 		have, localRev = *local, local.Rev
+		if e.v.InUse(have) {
+			return heldOpen() // before anything is downloaded
+		}
 	} else if g, ok, err := e.adoptable(p, remote); err != nil {
 		return err
 	} else if ok {

@@ -84,12 +84,27 @@ func (v *Vault) Trash(id string) error {
 func (v *Vault) TrashIf(id string, base uint64) (Group, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.refused { // or the rest of an interrupted commit would land after the trashing
+		if err := v.finishPending(id); err != nil {
+			return Group{}, err
+		}
+	}
 	g, err := v.load(id)
 	if err != nil {
 		return Group{}, err
 	}
 	if base != 0 && g.Rev != base {
 		return g, ErrConflict
+	}
+	release, err := v.take(g.Dir, "")
+	if err != nil {
+		return g, err
+	}
+	defer release()
+	if base != 0 {
+		if err := v.unscanned(g); err != nil {
+			return g, err
+		}
 	}
 	return Group{}, v.trash(g, false)
 }
@@ -146,6 +161,11 @@ func (v *Vault) TrashEverywhereIfVerified(id string, base uint64) error {
 func (v *Vault) trashVerified(id string, base uint64, localOnly bool) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.refused { // or the rest of an interrupted commit would land after the trashing
+		if err := v.finishPending(id); err != nil {
+			return err
+		}
+	}
 	g, err := v.load(id)
 	if err != nil {
 		return err
@@ -153,6 +173,11 @@ func (v *Vault) trashVerified(id string, base uint64, localOnly bool) error {
 	if g.Rev != base {
 		return ErrConflict
 	}
+	release, err := v.take(g.Dir, "")
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := v.verify(g); err != nil {
 		return err
 	}
@@ -160,6 +185,11 @@ func (v *Vault) trashVerified(id string, base uint64, localOnly bool) error {
 }
 
 func (v *Vault) trash(g Group, localOnly bool) error {
+	release, err := v.take(g.Dir, "")
+	if err != nil {
+		return err
+	}
+	defer release()
 	id := g.ID
 	files := g.all()
 	tdir := v.trashPath(id)
@@ -308,7 +338,9 @@ func (v *Vault) openRestores() error {
 			v.dropTrash(id) // the live record was saved; only the entry was left
 			continue
 		}
-		v.restore(id, "")
+		if errors.Is(v.restore(id, ""), ErrInUse) {
+			v.refused = true
+		}
 	}
 	return nil
 }
@@ -396,6 +428,11 @@ func (v *Vault) restore(id, folder string) error {
 	if resuming {
 		folder = *rec.Restoring // some files may be there already
 	}
+	release, err := v.takeRestore(rec, folder)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if rec.Dir != "" {
 		g, err := v.restoreNotebook(rec, folder)
 		if err != nil {

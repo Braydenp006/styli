@@ -224,6 +224,11 @@ func (v *Vault) applyNotebook(cur, want Group, keep bool) (Group, error) {
 	if err := v.checkNotebook(cur, want); err != nil {
 		return Group{}, err
 	}
+	release, err := v.take(cur.Dir, want.Dir)
+	if err != nil {
+		return Group{}, err
+	}
+	defer release()
 	want.Files = append([]File(nil), want.Files...)
 	want.Gone = append([]File(nil), want.Gone...)
 	sortFiles(want.Files)

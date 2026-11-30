@@ -11,6 +11,7 @@ import app.styli.core.mobile.ChangeListener
 import app.styli.core.mobile.Core
 import app.styli.core.mobile.Logger
 import app.styli.core.mobile.Mobile
+import app.styli.core.mobile.NotebookKeeper
 import app.styli.core.mobile.PairListener
 import java.io.File
 import kotlinx.coroutines.channels.Channel
@@ -32,7 +33,7 @@ sealed interface PairState {
  * folder and syncs it; this class starts it when the app is in front, stops it when it is not, holds the Wi-Fi lock
  * the network search needs, and keeps what the Settings screen shows. Everything that can block runs off the UI thread.
  */
-class SyncCore(private val context: Context, private val root: File) : CoreTrash {
+class SyncCore(private val context: Context, private val root: File, private val lock: NotebookLock) : CoreTrash {
     var status by mutableStateOf(SyncStatus())
         private set
     var pairing by mutableStateOf<PairState>(PairState.Idle)
@@ -50,6 +51,8 @@ class SyncCore(private val context: Context, private val root: File) : CoreTrash
     companion object {
         /** The one in use (made by the library screen), so the editor screen can tell it a file was saved and count itself as in front. */
         @Volatile var current: SyncCore? = null
+        private var running: SyncCore? = null // only one core at a time may be at the folder (the screen can be made anew before the last one is closed)
+        private val one = Any()
     }
 
     private var core: Core? = null
@@ -59,12 +62,28 @@ class SyncCore(private val context: Context, private val root: File) : CoreTrash
     private val configDir get() = File(context.filesDir, "core")
 
     /** Opens the core on this folder. Call off the UI thread; false (and [openError]) if it cannot. */
-    @Synchronized fun open(): Boolean {
+    fun open(): Boolean = synchronized(one) {
+        running?.takeIf { it !== this }?.close()
+        running = this
+        openAlone()
+    }
+
+    /** The app's side of the lock on the notebooks' folders. The core is locked while it calls these, so they only note what it says. */
+    private val keeper = object : NotebookKeeper {
+        override fun free(dir: String) = lock.free(dir)
+        override fun hold(dir: String) = lock.hold(dir)
+        override fun release(from: String, to: String) { lock.release(from, to); changes.trySend(Unit) }
+    }
+
+    private var closed = false
+
+    @Synchronized private fun openAlone(): Boolean {
+        if (closed) return false
         if (core != null) return true
         return try {
             configDir.mkdirs()
             val name = Build.MODEL.filter { !it.isISOControl() }.take(100).ifBlank { "Tablet" }
-            val c = Mobile.open(root.path, configDir.path, name, log)
+            val c = Mobile.open(root.path, configDir.path, name, log, keeper)
             c.setChangeListener(object : ChangeListener { override fun onChanged() { changes.trySend(Unit) } })
             core = c
             refresh()
@@ -103,6 +122,9 @@ class SyncCore(private val context: Context, private val root: File) : CoreTrash
 
     /** Something in the folder changed (the app saved or moved a file): have the core look. */
     fun rescan() { core?.rescan() }
+
+    /** The app let a notebook go: what waited for it can come. */
+    fun notebookClosed() { core?.notebookClosed() }
 
     /** Reads the core's status into [status]. Call off the UI thread. */
     fun refresh() {
@@ -169,5 +191,5 @@ class SyncCore(private val context: Context, private val root: File) : CoreTrash
         }
     }
 
-    fun close() { stop(); core?.close(); core = null; if (current === this) current = null }
+    @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }

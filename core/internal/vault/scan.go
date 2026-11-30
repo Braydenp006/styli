@@ -62,6 +62,9 @@ var emptyHash = hashBytes(nil)
 func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if err := v.finishRefused(); err != nil {
+		return nil, false, err
+	}
 	groups, err := v.list()
 	if err != nil {
 		return nil, false, err

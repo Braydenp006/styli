@@ -135,7 +135,7 @@ private fun Root() {
     val ui = remember { LibUi() }
     val settings = remember(vault) { AppSettings().also { s -> vault.readSettings()?.let(s::restore) } }
     // Sync with the atrium, through the Go core: opened in the background, running while the app is in front.
-    val sync = remember(root) { SyncCore(context, root) }
+    val sync = remember(vault) { SyncCore(context, root, vault.lock).also { s -> vault.onLetGo = s::notebookClosed } }
     LaunchedEffect(sync, library) {
         SyncCore.current = sync
         vault.coreTrash = sync // synced Markdown files are deleted through the core (refused while it is still opening)
@@ -153,12 +153,12 @@ private fun Root() {
                 else -> {}
             }
         }
-        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs); Thread { sync.close() }.start() }
+        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs); vault.lock.shut(); Thread { sync.close() }.start() }
     }
     val shelf = remember(vault) { vault.loadClips() }
     var open by remember(vault) { mutableStateOf<NoteFile?>(null) }
     var editingCover by remember(vault) { mutableStateOf<NoteFile?>(null) } // the note whose cover is being drawn
-    val covers = remember(vault) { CoverControls(vault.loadCovers(), vault) { editingCover = it } }
+    val covers = remember(vault) { CoverControls(vault.loadCovers(), vault) { if (vault.lock.use(it)) editingCover = it else syncing(context, it) } }
     // Save about a second after anything changes, and always when the app is left. While a note is open only that note is saved; the rest waits for leaving it.
     androidx.compose.runtime.LaunchedEffect(library) {
         var told = emptyList<String>()
@@ -167,6 +167,7 @@ private fun Root() {
         var lastCovers = covers.shelf.version
         while (true) {
             kotlinx.coroutines.delay(1000)
+            if (vault.lock.waiting) sync.changes.trySend(Unit) // for what could not be followed yet (a note moved to a folder just made)
             settings.snapshot().let { if (it != lastSettings) { vault.writeSettings(it); lastSettings = it } }
             if (shelf.version != lastShelf) { vault.saveClips(shelf); lastShelf = shelf.version }
             if (covers.shelf.version != lastCovers) { vault.saveCovers(covers.shelf); lastCovers = covers.shelf.version }
@@ -232,6 +233,7 @@ private fun Root() {
             ui.disk.withLock {
                 val seen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }
                 if (vault.rescan(library, seen, open, foreground = true).changed) ui.changed()
+                if (vault.afterCore(library)) ui.changed() // the ink the core changed
                 val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() } // a delete may have come from the atrium
                 if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()
             }
@@ -242,7 +244,7 @@ private fun Root() {
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stopped) scope.launch {
                 var tries = 0
                 while (true) {
-                    val r = ui.disk.withLock { vault.rescan(library, kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }, open) }
+                    val r = ui.disk.withLock { if (vault.afterCore(library)) ui.changed(); vault.rescan(library, kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }, open) }
                     if (r.changed) ui.changed()
                     r.copies.forEach { (was, copy) -> Toast.makeText(context, "\"$was\" was changed outside the app. Your newest ink is kept in \"$copy\".", Toast.LENGTH_LONG).show() }
                     r.conflicts.forEach { Toast.makeText(context, "\"${it.name}\" was changed outside the app. Its newest ink is not saved, so it is left as the disk has it.", Toast.LENGTH_LONG).show() }
@@ -323,9 +325,11 @@ private fun Root() {
             { items -> exportItems = items; pickExportDir.launch(null) },
             covers,
             sync,
-        ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else { wanted = f; open = f } }
+        ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }
         else {
             androidx.activity.compose.BackHandler { open = null }
+            // The core may have it once it is off the screen (the closing animation included) and saved.
+            androidx.compose.runtime.DisposableEffect(file) { onDispose { if (open !== file && editingCover !== file) vault.lock.leave(file) } }
             val why = file.loadError
             when {
                 file.missing -> MissingNote(file, library, vault, ui, { open = null })
@@ -339,6 +343,7 @@ private fun Root() {
     // The cover editor takes over the whole screen (the page editor on the note's cover); what is drawn is saved as it goes.
     editingCover?.let { note ->
         androidx.activity.compose.BackHandler { editingCover = null }
+        androidx.compose.runtime.DisposableEffect(note) { onDispose { if (open !== note) vault.lock.leave(note) } }
         androidx.compose.runtime.key(note) { CoverEditor(note, settings, shelf, vault, covers) { editingCover = null } }
     }
 }
@@ -456,6 +461,9 @@ private suspend fun importMarkdown(context: android.content.Context, vault: Vaul
     ui.changed()
     say("Added \"${file.name}\"")
 }
+
+private fun syncing(context: android.content.Context, f: NoteFile) =
+    Toast.makeText(context, "\"${f.name}\" is being synced. Try again in a moment.", Toast.LENGTH_SHORT).show()
 
 /** A note whose folder was taken away outside the app: it can be written back from what the app still holds, or forgotten. */
 @Composable

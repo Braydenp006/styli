@@ -121,6 +121,10 @@ type Vault struct {
 
 	notebooks bool     // see SetNotebooks
 	loose     []string // see LooseNotebooks
+
+	keeper  Keeper          // nil: nobody else writes in the notebooks
+	held    map[string]bool // folders the keeper has given
+	refused bool            // see finishRefused
 }
 
 // SetObserver sets a function told (kind "conflict" or "failed", plus a line
@@ -143,7 +147,11 @@ func noteName(path string) string {
 
 // Open opens (and if needed creates) a vault. Call Rescan afterwards to pick up
 // anything that changed while the app was not running.
-func Open(root string) (*Vault, error) {
+func Open(root string) (*Vault, error) { return OpenWith(root, nil) }
+
+// OpenWith is Open for a folder the app k writes in too. Opening already
+// changes notebooks (it finishes what a crash interrupted), so it asks k.
+func OpenWith(root string, k Keeper) (*Vault, error) {
 	// .ids holds the records, history and trash: private to this user, even
 	// if it already existed with looser permissions.
 	ids := filepath.Join(root, idsDir)
@@ -161,6 +169,7 @@ func Open(root string) (*Vault, error) {
 		root: root, dirMode: fi.Mode().Perm(), seen: map[string]cached{}, missing: map[string]bool{},
 		historyOn: true, historyWindow: 30 * time.Minute, loc: time.Local, now: time.Now,
 		parts: map[string]*partLock{}, revs: map[string]uint64{}, changed: make(chan struct{}), dels: map[string]uint64{},
+		keeper: k, held: map[string]bool{},
 	}
 	if err := v.openRevs(); err != nil {
 		return nil, err
@@ -463,6 +472,11 @@ func (v *Vault) Move(id, folder string) error {
 	}
 	if g.Dir != "" {
 		to := path.Join(folder, path.Base(g.Dir))
+		if release, err := v.take(g.Dir, to); err != nil {
+			return err
+		} else {
+			defer release()
+		}
 		if to == g.Dir {
 			return nil
 		}
