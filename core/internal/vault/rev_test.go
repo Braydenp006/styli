@@ -197,6 +197,20 @@ func TestRestoredVaultGetsNewEpoch(t *testing.T) {
 	}
 }
 
+// A rebuilt machine has the vault from a backup and no copy of the counter.
+func TestVaultWithoutItsMirrorGetsNewEpoch(t *testing.T) {
+	v, root := open(t)
+	must(v.CreateNote("a.md", nil))
+	mirror := filepath.Join(t.TempDir(), "seq")
+	r := must(Open(root))
+	if !must(r.SetSeqMirror(mirror)) || r.Epoch() == v.Epoch() || r.Seq() != v.Seq() {
+		t.Fatalf("%s %d", r.Epoch(), r.Seq())
+	}
+	if must(must(Open(root)).SetSeqMirror(mirror)) {
+		t.Fatal("restore reported twice")
+	}
+}
+
 func TestDamagedMirrorIsAnError(t *testing.T) {
 	v, _ := open(t)
 	mirror := filepath.Join(t.TempDir(), "seq")

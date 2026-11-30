@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// Version history keeps older text of a note (the Markdown only; ink has its
-// own stroke log and PDFs never change). Each version is a gzip full copy:
+// Version history keeps older text of a note (a notebook's files follow the
+// same rules, see notebook.go). Each version is a gzip full copy:
 //
 //	<root>/.ids/history/<id>/<unix milliseconds>.gz
 //
@@ -218,8 +218,10 @@ func addVersion(dir string, content []byte, at time.Time) error {
 			ms = last + 1
 		}
 	}
-	return writeGz(filepath.Join(dir, fmt.Sprintf("%013d.gz", ms)), content, false)
+	return writeGz(filepath.Join(dir, versionName(ms)), content, false)
 }
+
+func versionName(ms int64) string { return fmt.Sprintf("%013d.gz", ms) }
 
 // listVersions returns the versions in dir, oldest first.
 func listVersions(dir string) ([]Version, error) {
@@ -317,11 +319,17 @@ func (v *Vault) PruneHistory(now time.Time, dryRun bool) (deleted, total int, er
 	}
 	var errs []error
 	for _, g := range groups {
-		n, t, err := v.pruneDir(v.historyPath(g.ID), v.historyPolicy, now, dryRun)
-		deleted += n
-		total += t
+		dirs, err := v.historyDirs(g.ID)
 		if err != nil {
 			errs = append(errs, err)
+		}
+		for _, dir := range dirs {
+			n, t, err := v.pruneDir(dir, v.historyPolicy, now, dryRun)
+			deleted += n
+			total += t
+			if err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 	return deleted, total, errors.Join(errs...)

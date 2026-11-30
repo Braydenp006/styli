@@ -284,6 +284,8 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 		fail(w, http.StatusNotFound, "missing", "This file is missing from your vault folder.")
 	case errors.Is(err, vault.ErrConflict):
 		fail(w, http.StatusConflict, "conflict", "This note changed since you opened it.")
+	case errors.Is(err, vault.ErrContested):
+		fail(w, http.StatusConflict, "contested", "This notebook still has pages with two versions. Choose one for each page first.")
 	case errors.Is(err, vault.ErrExists), errors.Is(err, vault.ErrHasNote):
 		fail(w, http.StatusConflict, "exists", "Something with that name is already there.")
 	case errors.Is(err, vault.ErrBadPath):

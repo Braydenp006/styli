@@ -47,7 +47,7 @@ func (e *Engine) Clear(ctx context.Context, id string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
-	if err := checkProtocol(h.Protocol); err != nil {
+	if err := e.checkProtocol(h.Protocol); err != nil {
 		return err
 	}
 	r, err := e.c.group(ctx, id)
@@ -83,6 +83,41 @@ func (e *Engine) Clear(ctx context.Context, id string) error {
 	return nil
 }
 
+// clearedInDoubt handles a group cleared from this device when the atrium has
+// been restored from a backup since. It was cleared because the atrium held it;
+// if it does not hold that version now, the copy comes back out of this device's
+// trash and syncs, before someone empties it.
+func (e *Engine) clearedInDoubt(ctx context.Context, p *pass, id string, base *Base, remote *syncsrv.Group) error {
+	if remote == nil {
+		now, err := e.c.group(ctx, id)
+		var ae *apiError
+		switch {
+		case err == nil:
+			remote = &now
+		case errors.As(err, &ae) && ae.Code == "not_found":
+		default:
+			return groupErr(err, "asking the restored atrium about a note removed from this device failed")
+		}
+	}
+	if remote != nil && !remote.Deleted && vault.SameState(fromWire(*remote), base.Group(id)) {
+		base.Rev, base.Epoch = remote.Rev, e.epoch
+		return e.rec.saveBase(id, *base)
+	}
+	if _, err := e.v.Trashed(id); errors.Is(err, vault.ErrNotFound) {
+		return nil // emptied from the trash here: there is nothing to bring back
+	}
+	if err := e.v.Restore(id, ""); err != nil {
+		return groupErr(err, "putting back a note the restored atrium does not hold failed")
+	}
+	local, err := e.v.Get(id)
+	if err != nil {
+		return err
+	}
+	e.logf("sync: the restored atrium does not hold %s as it was when it was removed from this device; putting it back", firstPath(local))
+	e.refresh(id)
+	return e.cleared(ctx, p, id, base, local)
+}
+
 // cleared handles a group cleared from this device whose copy is here again:
 // restored from this device's trash, or a crash between marking the base and
 // moving the copy. Nothing about it synced while it was cleared, so the atrium
@@ -105,7 +140,7 @@ func (e *Engine) cleared(ctx context.Context, p *pass, id string, base *Base, lo
 		case "changed":
 			return held("the atrium is catching up on an edit made there; trying again soon")
 		case "not_found":
-			if p.restored {
+			if p.restored || e.doubts(base) {
 				// The restored atrium's backup is older than this copy: send it as new.
 				e.logf("sync: %s is not on the restored atrium; sending it again", firstPath(local))
 				if err := e.rec.removeBase(id); err != nil {

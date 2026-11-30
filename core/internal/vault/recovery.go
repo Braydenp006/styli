@@ -239,12 +239,25 @@ func (v *Vault) RestoreCandidate(key, folder string) (Group, error) {
 		n := *want.Note
 		want.Note = &n
 	}
-	if folder != "" {
+	if folder != "" && want.Dir != "" {
+		want.setDir(path.Join(folder, path.Base(want.Dir)))
+	} else if folder != "" {
 		for _, f := range want.all() {
 			f.Path = path.Join(folder, path.Base(f.Path))
 		}
 	}
 	// Free names are checked before anything moves.
+	if want.Dir != "" {
+		dst, err := v.abs(want.Dir)
+		if err != nil {
+			return Group{}, err
+		}
+		if cur, err := v.load(id); err != nil || cur.Dir != want.Dir {
+			if _, err := os.Lstat(dst); err == nil {
+				return Group{}, ErrExists
+			}
+		}
+	}
 	for _, f := range want.all() {
 		dst, err := v.abs(f.Path)
 		if err != nil {
@@ -265,7 +278,7 @@ func (v *Vault) RestoreCandidate(key, folder string) (Group, error) {
 		base = cur.Rev
 		want = keepRest(cur, want)
 	} else if _, err := v.readTrash(id); err == nil {
-		if err := v.restore(id, path.Dir(want.all()[0].Path)); err != nil {
+		if err := v.restore(id, want.folder()); err != nil {
 			return Group{}, err
 		}
 		cur, err := v.load(id)
@@ -275,7 +288,7 @@ func (v *Vault) RestoreCandidate(key, folder string) (Group, error) {
 		base = cur.Rev
 		want = keepRest(cur, want)
 	}
-	g, err := v.apply(id, base, want)
+	g, err := v.apply(id, base, want, false)
 	if err != nil {
 		return Group{}, err
 	}
@@ -300,6 +313,29 @@ func (v *Vault) ownsPath(id, p string) bool {
 // keepRest adds to want what cur has and want lacks (a push never removes
 // anything), moved into want's folder: nothing is dropped by a restore.
 func keepRest(cur, want Group) Group {
+	if want.Dir != "" {
+		c := want
+		have := want.byName()
+		for name, f := range cur.byName() {
+			if _, ok := have[name]; !ok {
+				want.Files = append(want.Files, File{want.Dir + "/" + name, f.Version})
+			}
+		}
+		want.Gone = nil // what is live in either stays live, the rest stays deleted
+		have = want.byName()
+		for _, g := range []Group{cur, c} {
+			for _, f := range g.Gone {
+				name := g.name(f)
+				if _, ok := have[name]; !ok {
+					have[name] = f
+					want.Gone = append(want.Gone, File{want.Dir + "/" + name, f.Version})
+				}
+			}
+		}
+		sortFiles(want.Gone)
+		sortFiles(want.Files)
+		return want
+	}
 	dir := path.Dir(want.all()[0].Path)
 	if want.Note == nil && cur.Note != nil {
 		n := *cur.Note

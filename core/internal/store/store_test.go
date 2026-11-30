@@ -328,3 +328,15 @@ func TestRelativeDataDir(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A notebook is listed once, by its folder's name, in the folder it is in.
+func TestNotebookIsListedAsOneItem(t *testing.T) {
+	g := vault.Group{Dir: "Maths/Algebra.ink", Files: []vault.File{{Path: "Maths/Algebra.ink/cover.stylog"}, {Path: "Maths/Algebra.ink/pictures/a.jpg"}}}
+	if titleOf(g, nil) != "Algebra" || folderOf(g) != "Maths" {
+		t.Error(titleOf(g, nil), folderOf(g))
+	}
+	g.Dir = "Algebra.ink"
+	if folderOf(g) != "" {
+		t.Error(folderOf(g))
+	}
+}

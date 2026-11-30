@@ -170,8 +170,9 @@ func (v *Vault) nextRev() (uint64, error) {
 
 // SetSeqMirror keeps a copy of the counter at path, a file outside the vault
 // (the device's config folder). If the copy is ahead of the vault's counter,
-// the vault was restored from a backup and a new epoch is picked. It reports
-// whether that happened.
+// the vault was restored from a backup and a new epoch is picked. So it is if
+// there is no copy (a rebuilt machine, say): it cannot be told, and a new epoch
+// costs no more than a full check. It reports whether that happened.
 func (v *Vault) SetSeqMirror(path string) (restored bool, err error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -179,16 +180,16 @@ func (v *Vault) SetSeqMirror(path string) (restored bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if copySeq > v.seq {
+	if copySeq > v.seq || copySeq == 0 && v.seq > 0 {
 		if err := v.newEpoch(); err != nil {
 			return false, err
 		}
 		// Jump past the numbers the lost changes used, so no number is
 		// ever handed out twice and the copy is never ahead again.
-		if err := writeSeq(filepath.Join(v.root, idsDir, syncDir, seqFile), copySeq); err != nil {
+		if err := writeSeq(filepath.Join(v.root, idsDir, syncDir, seqFile), max(copySeq, v.seq)); err != nil {
 			return true, err
 		}
-		v.seq, restored = copySeq, true
+		v.seq, restored = max(copySeq, v.seq), true
 	}
 	if err := writeSeq(path, v.seq); err != nil {
 		return restored, err

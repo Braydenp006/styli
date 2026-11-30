@@ -28,7 +28,10 @@ import (
 type client struct {
 	hc *http.Client
 
-	mu    sync.Mutex
+	mu sync.Mutex
+	// protocol is what this device speaks, sent with every request.
+	protocol func() int
+
 	last  string   // the address that last worked: tried first
 	given []string // the addresses the person gave, in order; always kept
 	// find returns where the atrium is on the network now (nil: nobody looks).
@@ -152,6 +155,9 @@ func (c *client) send(ctx context.Context, addr, method, path string, body io.Re
 	req, err := http.NewRequestWithContext(ctx, method, "https://"+addr+path, body)
 	if err != nil {
 		return nil, true, err // nothing to retry with another address
+	}
+	if c.protocol != nil {
+		req.Header.Set(syncsrv.ProtocolHeader, strconv.Itoa(c.protocol()))
 	}
 	for k, v := range hdr {
 		req.Header[k] = v
@@ -325,11 +331,7 @@ func (c *client) deleteGroup(ctx context.Context, id string, base uint64) (syncs
 // returns the delete's number on the atrium, or 0 if it has been emptied from
 // the trash there.
 func (c *client) recovery(ctx context.Context, id string, g vault.Group) (uint64, error) {
-	files := g.Files
-	if files == nil {
-		files = []vault.File{}
-	}
-	b, err := json.Marshal(map[string]any{"note": g.Note, "files": files, "history": g.History, "conflict": g.Conflict})
+	b, err := json.Marshal(body(g))
 	if err != nil {
 		return 0, err
 	}
@@ -347,13 +349,25 @@ func (c *client) recovery(ctx context.Context, id string, g vault.Group) (uint64
 	return out.DeletedRev, nil
 }
 
-// commit asks the atrium to make group id equal g, if its rev is still base.
-func (c *client) commit(ctx context.Context, id string, base uint64, g vault.Group) (syncsrv.Group, error) {
+// body is a group as a commit or a candidate carries it. Only a notebook has
+// the fields an older atrium does not know.
+func body(g vault.Group) map[string]any {
 	files := g.Files
 	if files == nil {
 		files = []vault.File{}
 	}
-	b, err := json.Marshal(map[string]any{"base": base, "note": g.Note, "files": files, "history": g.History, "conflict": g.Conflict})
+	m := map[string]any{"note": g.Note, "files": files, "history": g.History, "conflict": g.Conflict}
+	if g.Dir != "" {
+		m["dir"], m["gone"] = g.Dir, g.Gone
+	}
+	return m
+}
+
+// commit asks the atrium to make group id equal g, if its rev is still base.
+func (c *client) commit(ctx context.Context, id string, base uint64, g vault.Group) (syncsrv.Group, error) {
+	m := body(g)
+	m["base"] = base
+	b, err := json.Marshal(m)
 	if err != nil {
 		return syncsrv.Group{}, err
 	}

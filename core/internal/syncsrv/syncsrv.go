@@ -22,7 +22,20 @@ import (
 )
 
 // Protocol is the sync protocol version, bumped on any incompatible change.
-const Protocol = 1
+// 2 added notebooks. A device says which it speaks in ProtocolHeader (none: 1,
+// from before there was one), and one that speaks 1 is not shown notebooks.
+const Protocol = 2
+
+const ProtocolHeader = "Styli-Protocol"
+
+// ProtocolOf is the protocol a vault's sync speaks. While notebooks are off it
+// is the one without them, on an atrium and on a device.
+func ProtocolOf(v *vault.Vault) int {
+	if !v.Notebooks() {
+		return 1
+	}
+	return Protocol
+}
 
 var (
 	MaxBody     int64 = 8 << 20 // a commit's JSON
@@ -43,7 +56,7 @@ type Deps struct {
 	Observe func(kind, text string)
 	// Pairing, if set, serves the pairing endpoints (atrium only).
 	Pairing *pairing.Atrium
-	// Protocol is the protocol number the atrium reports; 0 means Protocol.
+	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
 	// Only tests set it, to stand in for an atrium that is newer or older.
 	Protocol int
 }
@@ -54,7 +67,38 @@ func (s *server) protocol() int {
 	if s.Deps.Protocol != 0 {
 		return s.Deps.Protocol
 	}
-	return Protocol
+	return ProtocolOf(s.Vault)
+}
+
+// notebooks says whether the calling device may be shown notebooks.
+func (s *server) notebooks(r *http.Request) bool {
+	n, _ := strconv.Atoi(r.Header.Get(ProtocolHeader)) // none or nonsense: an old device
+	return n >= 2 && s.protocol() >= 2
+}
+
+// known wraps a handler for one group: a notebook is refused to a device that
+// does not know notebooks, so it can never change, delete or take one apart.
+func (s *server) known(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.notebooks(r) {
+			id := r.PathValue("id")
+			g, err := s.Vault.Get(id)
+			if errors.Is(err, vault.ErrNotFound) {
+				var t vault.TrashedGroup
+				t, err = s.Vault.Trashed(id)
+				g = t.Group
+			}
+			if err != nil && !errors.Is(err, vault.ErrNotFound) {
+				s.failErr(w, err)
+				return
+			}
+			if g.Dir != "" {
+				fail(w, http.StatusConflict, "update", "this is a notebook; update Styli on this device, or turn notebooks on")
+				return
+			}
+		}
+		h(w, r)
+	}
 }
 
 // newHandler returns the sync API's handlers, with no checks of who is
@@ -64,14 +108,14 @@ func newHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /sync/v1/hello", s.hello)
 	mux.HandleFunc("GET /sync/v1/changes", s.changes)
-	mux.HandleFunc("GET /sync/v1/groups/{id}", s.getGroup)
-	mux.HandleFunc("GET /sync/v1/groups/{id}/note", s.getNote)
-	mux.HandleFunc("GET /sync/v1/groups/{id}/files/{n}", s.getFile)
+	mux.HandleFunc("GET /sync/v1/groups/{id}", s.known(s.getGroup))
+	mux.HandleFunc("GET /sync/v1/groups/{id}/note", s.known(s.getNote))
+	mux.HandleFunc("GET /sync/v1/groups/{id}/files/{n}", s.known(s.getFile))
 	mux.HandleFunc("PUT /sync/v1/blobs/{hash}", s.putBlob)
 	mux.HandleFunc("HEAD /sync/v1/blobs/{hash}", s.headBlob)
-	mux.HandleFunc("PUT /sync/v1/groups/{id}", s.commit)
-	mux.HandleFunc("DELETE /sync/v1/groups/{id}", s.deleteGroup)
-	mux.HandleFunc("POST /sync/v1/groups/{id}/recovery", s.recovery)
+	mux.HandleFunc("PUT /sync/v1/groups/{id}", s.known(s.commit))
+	mux.HandleFunc("DELETE /sync/v1/groups/{id}", s.known(s.deleteGroup))
+	mux.HandleFunc("POST /sync/v1/groups/{id}/recovery", s.known(s.recovery))
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
 	}
@@ -89,6 +133,8 @@ type Group struct {
 	Rev      uint64       `json:"rev"`
 	Note     *vault.File  `json:"note,omitempty"`
 	Files    []vault.File `json:"files"`
+	Dir      string       `json:"dir,omitempty"`  // a notebook's folder
+	Gone     []vault.File `json:"gone,omitempty"` // its deleted pages
 	History  *bool        `json:"history,omitempty"`
 	Conflict bool         `json:"conflict,omitempty"`
 	// Deleted marks a deletion: the group as it was when trashed, and Rev is
@@ -100,7 +146,7 @@ func wire(g vault.Group) Group {
 	if g.Files == nil {
 		g.Files = []vault.File{}
 	}
-	return Group{g.ID, g.Rev, g.Note, g.Files, g.History, g.Conflict, g.Deleted}
+	return Group{g.ID, g.Rev, g.Note, g.Files, g.Dir, g.Gone, g.History, g.Conflict, g.Deleted}
 }
 
 func deletion(t vault.TrashedGroup) Group {
@@ -136,14 +182,20 @@ func (s *server) changes(w http.ResponseWriter, r *http.Request) {
 			s.failErr(w, err)
 			return
 		}
-		left := time.Until(deadline)
-		if len(gs) > 0 || left <= 0 {
-			out := make([]Group, len(gs))
-			next := since
-			for i, g := range gs {
-				out[i] = wire(g)
-				next = g.Rev
+		out := []Group{}
+		next := since
+		for _, g := range gs {
+			next = g.Rev
+			if g.Dir == "" || s.notebooks(r) {
+				out = append(out, wire(g))
 			}
+		}
+		left := time.Until(deadline)
+		if len(out) == 0 && len(gs) > 0 && left > 0 {
+			since = next // only changes this device is not shown: look further
+			continue
+		}
+		if len(out) > 0 || left <= 0 {
 			writeJSON(w, http.StatusOK, map[string]any{"groups": out, "next": next, "more": more})
 			return
 		}
@@ -303,11 +355,27 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// allowed refuses a notebook from a device, or to an atrium, without them, and
+// deleted pages of anything else.
+func (s *server) allowed(w http.ResponseWriter, r *http.Request, want vault.Group) bool {
+	switch {
+	case want.Dir == "" && len(want.Gone) > 0:
+		fail(w, http.StatusBadRequest, "bad_request", "only a notebook has deleted pages")
+		return false
+	case want.Dir != "" && !s.notebooks(r):
+		fail(w, http.StatusConflict, "update", "this is a notebook; update Styli on both sides, or turn notebooks on")
+		return false
+	}
+	return true
+}
+
 func (s *server) commit(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Base     uint64       `json:"base"`
 		Note     *vault.File  `json:"note"`
 		Files    []vault.File `json:"files"`
+		Dir      string       `json:"dir"`
+		Gone     []vault.File `json:"gone"`
 		History  *bool        `json:"history"`
 		Conflict bool         `json:"conflict"`
 	}
@@ -326,7 +394,11 @@ func (s *server) commit(w http.ResponseWriter, r *http.Request) {
 		req.Files = []vault.File{}
 	}
 	id := r.PathValue("id")
-	g, err := s.Vault.Apply(id, req.Base, vault.Group{Note: req.Note, Files: req.Files, History: req.History, Conflict: req.Conflict})
+	want := vault.Group{Note: req.Note, Files: req.Files, Dir: req.Dir, Gone: req.Gone, History: req.History, Conflict: req.Conflict}
+	if !s.allowed(w, r, want) {
+		return
+	}
+	g, err := s.Vault.Apply(id, req.Base, want)
 	if errors.Is(err, vault.ErrConflict) {
 		// The device pulls this, merges and pushes again.
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "conflict", "error": "the group changed on the atrium", "current": wire(g)})
@@ -386,6 +458,8 @@ func (s *server) recovery(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Note     *vault.File  `json:"note"`
 		Files    []vault.File `json:"files"`
+		Dir      string       `json:"dir"`
+		Gone     []vault.File `json:"gone"`
 		History  *bool        `json:"history"`
 		Conflict bool         `json:"conflict"`
 	}
@@ -399,7 +473,11 @@ func (s *server) recovery(w http.ResponseWriter, r *http.Request) {
 		req.Files = []vault.File{}
 	}
 	id := r.PathValue("id")
-	c, err := s.Vault.AddCandidate(id, vault.Group{Note: req.Note, Files: req.Files, History: req.History, Conflict: req.Conflict}, DeviceID(r.Context()), vault.EditedAfterDelete)
+	want := vault.Group{Note: req.Note, Files: req.Files, Dir: req.Dir, Gone: req.Gone, History: req.History, Conflict: req.Conflict}
+	if !s.allowed(w, r, want) {
+		return
+	}
+	c, err := s.Vault.AddCandidate(id, want, DeviceID(r.Context()), vault.EditedAfterDelete)
 	if errors.Is(err, vault.ErrConflict) {
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "conflict", "error": "the group is live on the atrium", "current": wire(c.Group)})
 		return

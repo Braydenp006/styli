@@ -34,7 +34,7 @@ func TestAnAtriumNewerThanTheDeviceSyncs(t *testing.T) {
 // A device newer than the atrium sends nothing, and says why. Once the atrium
 // is updated the same device syncs, with nothing lost.
 func TestADeviceNewerThanTheAtriumPausesAndResumes(t *testing.T) {
-	a := newAtrium(t) // protocol syncsrv.Protocol
+	a := newAtrium(t) // protocol 1: its notebooks are off
 	d := a.deviceWith(t, nil)
 	asBuild(t, syncsrv.Protocol+1)
 	g := must(d.v.CreateNote("New.md", []byte("written by a newer build\n")))
@@ -54,7 +54,7 @@ func TestADeviceNewerThanTheAtriumPausesAndResumes(t *testing.T) {
 		t.Fatal("the paused device lost its note")
 	}
 
-	asBuild(t, syncsrv.Protocol) // the atrium is updated: the same device now syncs
+	asBuild(t, 1) // the atrium is updated: the same device now syncs
 	noWaiting(t, d.sync(t))
 	if _, err := a.v.Get(g.ID); err != nil {
 		t.Fatalf("after the update the note did not reach the atrium: %v", err)
@@ -81,7 +81,7 @@ func TestClearIsRefusedByANewerDevice(t *testing.T) {
 func TestCheckProtocol(t *testing.T) {
 	asBuild(t, 3)
 	for atrium, wantErr := range map[int]bool{0: true, 2: true, 3: false, 4: false, 99: false} {
-		if err := checkProtocol(atrium); (err != nil) != wantErr {
+		if err := new(Engine).checkProtocol(atrium); (err != nil) != wantErr {
 			t.Errorf("device 3, atrium %d: err %v", atrium, err)
 		}
 	}

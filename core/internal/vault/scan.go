@@ -66,9 +66,15 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	owner := map[string]*File{} // path → record entry
+	owner := map[string]*File{} // path → record entry; a notebook's files are scanNotebooks' business
 	groupOf := map[string]int{}
+	inkDirs, loose := map[string]bool{}, map[string]bool{}
+	ours := map[string]bool{} // notebooks that are groups, whether or not new ones become groups
 	for i := range groups {
+		if groups[i].Dir != "" {
+			ours[groups[i].Dir] = true
+			continue
+		}
 		for _, f := range groups[i].all() {
 			owner[f.Path], groupOf[f.Path] = f, i
 		}
@@ -94,6 +100,11 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 			if strings.HasPrefix(d.Name(), ".") { // .ids and other hidden folders
 				return fs.SkipDir
 			}
+			if rel, err := filepath.Rel(v.root, p); err == nil && isInk(d.Name()) && !ignored(d.Name()) && notebookOf(filepath.ToSlash(rel)) == "" {
+				if r := filepath.ToSlash(rel); v.notebooks || ours[r] {
+					inkDirs[r] = true
+				}
+			}
 			return nil
 		}
 		if !d.Type().IsRegular() || ignored(d.Name()) {
@@ -111,8 +122,11 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 			return err
 		}
 		relSlash := filepath.ToSlash(rel)
-		if owner[relSlash] == nil && inInkFolder(relSlash) {
-			return nil // an ink notebook's files are the app's, not notes: never adopted one by one (see inInkFolder)
+		if owner[relSlash] == nil && notebookOf(relSlash) != "" {
+			return nil // a notebook's files are the app's, never notes of their own (see scanNotebooks)
+		}
+		if nb := notebookOf(relSlash); nb != "" {
+			loose[nb] = true
 		}
 		found = append(found, entry{relSlash, fi.Size(), fi.ModTime()})
 		return nil
@@ -127,6 +141,17 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 	var cands []entry // new files not in any record
 	candHash := map[string]string{}
 	inCommit := v.pendingPaths()
+	changes, pending, err = v.scanNotebooks(groups, inkDirs, loose, inCommit, now, seen)
+	if err != nil {
+		return nil, false, err
+	}
+	v.loose = v.loose[:0]
+	for dir := range inkDirs {
+		if loose[dir] {
+			v.loose = append(v.loose, dir)
+		}
+	}
+	sort.Strings(v.loose)
 	for _, e := range found {
 		if inCommit[e.rel] && owner[e.rel] == nil {
 			continue // written by a sync commit that has not finished yet
@@ -287,20 +312,6 @@ func (v *Vault) missingIn(groups []Group) []MissingGroup {
 		}
 	}
 	return out
-}
-
-// inInkFolder says whether rel sits inside a notebook folder (a folder named *.ink, which the tablet app keeps: one
-// page log per file, plus pictures). Until a notebook is synced as one group of its own, its files must not become a
-// group each, so Rescan leaves unrecorded ones alone. Files that already have a record are still followed, so nothing
-// recorded is ever reported missing because of this.
-func inInkFolder(rel string) bool {
-	parts := strings.Split(rel, "/")
-	for _, d := range parts[:len(parts)-1] {
-		if strings.HasSuffix(strings.ToLower(d), ".ink") {
-			return true
-		}
-	}
-	return false
 }
 
 // ignored names are never adopted: hidden files (including our temp files),

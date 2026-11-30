@@ -14,3 +14,5 @@ out
 tools/readtest/readtest
 .playwright-mcp/
 node_modules/
+
+core/graphify-out

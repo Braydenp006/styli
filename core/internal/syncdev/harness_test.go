@@ -49,6 +49,7 @@ func newAtriumProtocol(t *testing.T, p int) *atrium {
 	t.Helper()
 	root := t.TempDir()
 	v := must(vault.Open(root))
+	v.SetNotebooks(notebooksOn)
 	v.SetHistoryWindow(0) // every save is its own version, so none can fold away unseen
 	devs := must(devices.Open(root))
 	key := must(devicekey.Load(t.TempDir()))
@@ -71,6 +72,15 @@ type device struct {
 	e     *Engine
 	net   *faultNet
 	merge MergeFunc
+	old   bool // notebooks stay off on this one
+}
+
+// notebooksOn turns notebooks on for the atrium and devices a test makes.
+var notebooksOn bool
+
+func withNotebooks(t *testing.T) {
+	notebooksOn = true
+	t.Cleanup(func() { notebooksOn = false })
 }
 
 // device makes a paired device whose merge fails the test if it is called.
@@ -96,6 +106,7 @@ func (a *atrium) deviceWith(t *testing.T, merge MergeFunc) *device {
 // (opening the vault finishes any commit a crash left half done).
 func (d *device) build() {
 	d.v = must(vault.Open(d.root))
+	d.v.SetNotebooks(notebooksOn && !d.old)
 	d.v.SetHistoryWindow(0)
 	// The app scans at start, which picks up a note file a crash wrote before
 	// its record.
@@ -312,7 +323,7 @@ func tree(t *testing.T, root string) map[string]string {
 		}
 		rel := must(filepath.Rel(root, p))
 		if de.IsDir() {
-			if rel == ".ids" {
+			if rel == ".ids" || de.Name() == ".deleted" { // a notebook's deleted pages stay on the device
 				return fs.SkipDir
 			}
 			return nil

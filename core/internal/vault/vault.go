@@ -57,6 +57,13 @@ type Group struct {
 	Note  *File  `json:"note,omitempty"`
 	Files []File `json:"files"`
 
+	// Dir is a notebook's folder (see notebook.go); "" for any other group.
+	Dir string `json:"dir,omitempty"`
+
+	// Gone lists a notebook's deleted pages: where each was, and the version
+	// deleted. The logs are in the notebook's .deleted folder (see pages.go).
+	Gone []File `json:"gone,omitempty"`
+
 	// History overrides the vault's default for this note: nil follows the
 	// default, otherwise true or false. See history.go.
 	History *bool `json:"history,omitempty"`
@@ -108,6 +115,9 @@ type Vault struct {
 	forgotten uint64            // see Forgotten
 
 	observe func(kind, text string) // see SetObserver
+
+	notebooks bool     // see SetNotebooks
+	loose     []string // see LooseNotebooks
 }
 
 // SetObserver sets a function told (kind "conflict" or "failed", plus a line
@@ -193,6 +203,9 @@ func (v *Vault) create(p string, r io.Reader, content []byte, isNote bool) (Grou
 	abs, err := v.abs(p)
 	if err != nil {
 		return Group{}, err
+	}
+	if v.strays(p) {
+		return Group{}, ErrBadPath
 	}
 	g := Group{ID: newID(), Files: []File{}}
 	if isNote {
@@ -291,6 +304,9 @@ func (v *Vault) inGroupFolder(id, name string) (Group, string, error) {
 	if err != nil {
 		return Group{}, "", err
 	}
+	if g.Dir != "" {
+		return Group{}, "", ErrBadPath // a notebook's files are the app's
+	}
 	return g, path.Join(path.Dir(g.all()[0].Path), name), nil
 }
 
@@ -363,7 +379,11 @@ func (v *Vault) WriteNoteMerged(id string, content []byte, base string, conflict
 	return v.writeNote(id, content, base, true, true, conflict)
 }
 
-// SetConflict sets or clears a note's conflict flag.
+// ErrContested means a notebook still has pages with two versions to choose from.
+var ErrContested = errors.New("vault: the notebook still has pages to settle")
+
+// SetConflict sets or clears a note's conflict flag. A notebook's is cleared
+// only once no conflict copy of a page is left.
 func (v *Vault) SetConflict(id string, on bool) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -373,6 +393,9 @@ func (v *Vault) SetConflict(id string, on bool) error {
 	}
 	if g.Conflict == on {
 		return nil
+	}
+	if !on && g.Contested() {
+		return ErrContested
 	}
 	g.Conflict = on
 	return v.save(&g)
@@ -435,6 +458,33 @@ func (v *Vault) Move(id, folder string) error {
 	if err != nil {
 		return err
 	}
+	if g.Dir != "" {
+		to := path.Join(folder, path.Base(g.Dir))
+		if to == g.Dir {
+			return nil
+		}
+		if notebookOf(to) != "" {
+			return ErrBadPath // not inside another notebook
+		}
+		if _, err := v.abs(to); err != nil {
+			return err
+		}
+		if taken, err := v.nameTaken(id, to); err != nil {
+			return err
+		} else if taken {
+			return ErrExists
+		}
+		if src, err := v.abs(g.Dir); err != nil {
+			return err
+		} else if _, err := os.Lstat(src); err != nil {
+			return err
+		}
+		if err := v.moveNotebook(g.Dir, to); err != nil {
+			return err
+		}
+		g.setDir(to)
+		return v.save(&g)
+	}
 	type mv struct {
 		f        *File
 		to       string
@@ -446,6 +496,9 @@ func (v *Vault) Move(id, folder string) error {
 		to := path.Join(folder, path.Base(f.Path))
 		if to == f.Path {
 			continue
+		}
+		if v.strays(to) {
+			return ErrBadPath
 		}
 		from, err := v.abs(f.Path)
 		if err != nil {

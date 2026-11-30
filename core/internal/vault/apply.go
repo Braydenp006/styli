@@ -267,6 +267,12 @@ type applyStep struct {
 	Dst     string `json:"dst"`
 	Ver     string `json:"ver"`
 	Content bool   `json:"content,omitempty"`
+	Was     string `json:"was,omitempty"` // the version it replaces; "" for a new file
+
+	// For a notebook's pages: Gone moves Dst to .deleted, and Back (with
+	// Content) brings it back from there if that is the version wanted.
+	Gone bool `json:"gone,omitempty"`
+	Back bool `json:"back,omitempty"`
 }
 
 // pendingApply is the journal of a commit in progress. It is written before
@@ -280,6 +286,10 @@ type pendingApply struct {
 	// From is set when the commit gives an existing group the ID ID (see
 	// Adopt): its history moves along and its record is removed.
 	From string `json:"from,omitempty"`
+
+	// DirFrom is the folder a notebook is in before the commit, which first
+	// moves it to Group.Dir. "" if it is new, or not a notebook.
+	DirFrom string `json:"dir_from,omitempty"`
 
 	// Attempts counts the starts that could not finish it. After two it is
 	// set aside (see openApply).
@@ -298,14 +308,42 @@ func (v *Vault) Apply(id string, base uint64, want Group) (Group, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	prev, _ := v.load(id) // a missing group reads as no conflict
-	g, err := v.apply(id, base, want)
-	if err == nil && g.Conflict && !prev.Conflict && g.Note != nil {
-		v.notify("conflict", "“"+noteName(g.Note.Path)+"” has a conflict to settle: two devices changed it at once.")
+	g, err := v.apply(id, base, want, false)
+	if err == nil && g.Conflict && !prev.Conflict && (g.Note != nil || g.Dir != "") {
+		name := g.Dir
+		if g.Note != nil {
+			name = g.Note.Path
+		}
+		v.notify("conflict", "“"+noteName(name)+"” has a conflict to settle: two devices changed it at once.")
+	}
+	if err == nil && newZombie(prev, g) {
+		v.notify("zombie", "Zombie file in “"+noteName(g.Dir)+"”: a deleted page came back, because another copy of it had changed or still had it.")
 	}
 	return g, err
 }
 
-func (v *Vault) apply(id string, base uint64, want Group) (Group, error) {
+// newZombie reports whether g has a page that was deleted and came back in a
+// merge, and prev did not have it.
+func newZombie(prev, g Group) bool {
+	had := prev.byName()
+	for _, f := range g.Files {
+		name := g.name(f)
+		if _, old := had[name]; g.Dir != "" && !old && strings.HasPrefix(name, ConflictPrefix+"deleted-") {
+			return true
+		}
+	}
+	return false
+}
+
+// ApplyKeeping is Apply for a notebook's merge: the version of every file it
+// replaces is kept, even when history is off (see keepReplaced).
+func (v *Vault) ApplyKeeping(id string, base uint64, want Group) (Group, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.apply(id, base, want, true)
+}
+
+func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, error) {
 	if !idRe.MatchString(id) {
 		return Group{}, ErrBadGroup
 	}
@@ -347,21 +385,21 @@ func (v *Vault) apply(id string, base uint64, want Group) (Group, error) {
 			return cur, ErrConflict
 		}
 	}
+	if want.Dir != "" {
+		return v.applyNotebook(cur, want, keep)
+	}
 	if err := v.checkShape(cur, want); err != nil {
 		return Group{}, err
 	}
 
 	// Plan the steps, note first.
 	var steps []applyStep
-	var was []string // the recorded version each step replaces
 	add := func(from *File, to File) {
 		s := applyStep{Dst: to.Path, Ver: to.Version, Content: true}
-		w := ""
 		if from != nil {
-			s.Src, s.Content, w = from.Path, from.Version != to.Version, from.Version
+			s.Src, s.Content, s.Was = from.Path, from.Version != to.Version, from.Version
 		}
 		steps = append(steps, s)
-		was = append(was, w)
 	}
 	if want.Note != nil {
 		add(cur.Note, *want.Note)
@@ -435,13 +473,13 @@ func (v *Vault) apply(id string, base uint64, want Group) (Group, error) {
 			if err != nil {
 				return Group{}, err
 			}
-			if hashBytes(old) != was[i] {
+			if hashBytes(old) != s.Was {
 				return cur, ErrConflict
 			}
 			seed = &historySeed{old, fi.ModTime()}
 		} else if h, err := hashFile(src); err != nil {
 			return Group{}, err
-		} else if h != was[i] {
+		} else if h != s.Was {
 			return cur, ErrConflict
 		}
 	}
@@ -460,8 +498,8 @@ func (v *Vault) apply(id string, base uint64, want Group) (Group, error) {
 	if _, err := writeAtomic(v.pendingPath(id), bytes.NewReader(b), true); err != nil {
 		return Group{}, err
 	}
-	if err := v.runApply(p); err != nil {
-		return Group{}, err // the journal stays; the next Apply or Open finishes it
+	if err := v.carryOut(p); err != nil {
+		return cur, err // the journal stays, unless set aside; the next Apply or Open finishes it
 	}
 	return v.load(id)
 }
@@ -495,10 +533,13 @@ func (v *Vault) Adopt(from, id string, want Group) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	if !SameFiles(cur, want) {
+	if !SameLive(cur, want) {
 		return cur, ErrConflict
 	}
 	want.ID, want.Rev = id, 0
+	if cur.Dir != "" {
+		want = keepRest(cur, want) // pages deleted only here stay deleted, and sync
+	}
 	p := pendingApply{ID: id, Group: want, Steps: []applyStep{}, From: from}
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -525,6 +566,12 @@ func fsyncDir(dir string) error {
 // checkShape refuses a group that is malformed or drops something the
 // current one has.
 func (v *Vault) checkShape(cur, want Group) error {
+	if want.Dir != "" {
+		return v.checkNotebook(cur, want)
+	}
+	if cur.Dir != "" {
+		return ErrBadGroup // a notebook stays one
+	}
 	all := want.all()
 	if len(all) == 0 || (cur.Note != nil && want.Note == nil) || len(want.Files) < len(cur.Files) {
 		return ErrBadGroup
@@ -538,7 +585,7 @@ func (v *Vault) checkShape(cur, want Group) error {
 		if !hashRe.MatchString(f.Version) {
 			return ErrBadGroup
 		}
-		if _, err := v.abs(f.Path); err != nil || f.Path == "." {
+		if _, err := v.abs(f.Path); err != nil || f.Path == "." || v.strays(f.Path) {
 			return ErrBadPath
 		}
 		if path.Dir(f.Path) != dir || names[path.Base(f.Path)] {
@@ -558,10 +605,28 @@ func (v *Vault) checkShape(cur, want Group) error {
 // on disk first, so running it again after a crash or an error just finishes
 // the job. Call with the lock held.
 func (v *Vault) runApply(p pendingApply) error {
+	if err := v.moveNotebook(p.DirFrom, p.Group.Dir); err != nil {
+		return err
+	}
+	if p.Group.Dir == "" {
+		if err := v.changedSince(p); err != nil {
+			return err
+		}
+	} else if dir, err := v.abs(p.Group.Dir); err != nil {
+		return err
+	} else if err := v.mkdirs(dir); err != nil { // even one with no files left
+		return err
+	}
 	for _, s := range p.Steps {
 		dst, err := v.abs(s.Dst)
 		if err != nil {
 			return err
+		}
+		if s.Gone {
+			if err := v.setPageAside(dst, s.Was); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := v.mkdirs(filepath.Dir(dst)); err != nil {
 			return err
@@ -582,14 +647,27 @@ func (v *Vault) runApply(p pendingApply) error {
 		if !s.Content {
 			continue
 		}
-		if h, err := hashFile(dst); err == nil && h == s.Ver {
+		h, err := hashFile(dst)
+		switch {
+		case err == nil && h == s.Ver:
 			continue // written before an interruption
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
+			return err
+		case h != s.Was: // h is "" if the file is not there
+			return ErrConflict // changed since the interruption: never written over
+		}
+		if s.Back {
+			if back, err := v.bringPageBack(dst, s.Ver); err != nil {
+				return err
+			} else if back {
+				continue
+			}
 		}
 		f, err := os.Open(v.blobPath(s.Ver))
 		if err != nil {
 			return err
 		}
-		h, err := writeAtomic(dst, f, true)
+		h, err = writeAtomic(dst, f, true)
 		f.Close()
 		if err != nil {
 			return err
@@ -634,6 +712,92 @@ func (v *Vault) runApply(p pendingApply) error {
 	return nil
 }
 
+// changedSince returns ErrConflict if a commit's files are not as an
+// interruption would leave them: someone wrote to them since. It looks at all
+// of them before runApply touches any.
+func (v *Vault) changedSince(p pendingApply) error {
+	for _, s := range p.Steps {
+		at, err := v.abs(s.Dst)
+		if err != nil {
+			return err
+		}
+		if s.Src != "" && s.Src != s.Dst {
+			src, err := v.abs(s.Src)
+			if err != nil {
+				return err
+			}
+			_, serr := os.Lstat(src)
+			_, derr := os.Lstat(at)
+			switch {
+			case serr == nil && derr == nil:
+				return ErrConflict // two files: one is not ours
+			case serr == nil:
+				at = src // not moved yet
+			}
+		}
+		if !s.Content {
+			if _, err := os.Lstat(at); errors.Is(err, fs.ErrNotExist) {
+				return ErrConflict // moved, deleted or trashed since
+			}
+			continue
+		}
+		h, err := hashFile(at)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if h != s.Ver && h != s.Was {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
+// carryOut is runApply for a commit that gives way: if something it would
+// replace has changed since, the commit is set aside (and ErrConflict
+// returned). The device still has its version and merges it with what is here.
+func (v *Vault) carryOut(p pendingApply) error {
+	err := v.runApply(p)
+	if !errors.Is(err, ErrConflict) {
+		return err
+	}
+	// Files it had renamed go back to the names the record has for them, so the
+	// scan sees an edited note and not a new one. A commit whose record was
+	// saved is finished: its names stay.
+	if cur, lerr := v.load(p.ID); lerr == nil && p.Group.Dir == "" {
+		have := map[string]bool{}
+		for _, f := range cur.all() {
+			have[f.Path] = true
+		}
+		for _, s := range p.Steps {
+			src, serr := v.abs(s.Src)
+			dst, derr := v.abs(s.Dst)
+			if s.Src == s.Dst || !have[s.Src] || serr != nil || derr != nil {
+				continue
+			}
+			if _, e := os.Lstat(src); !errors.Is(e, fs.ErrNotExist) {
+				continue
+			}
+			if _, e := os.Lstat(dst); e != nil {
+				continue
+			}
+			if e := v.mkdirs(filepath.Dir(src)); e != nil {
+				return e
+			}
+			if e := os.Rename(dst, src); e != nil {
+				return e
+			}
+		}
+	}
+	b, merr := json.Marshal(p)
+	if merr != nil {
+		return merr
+	}
+	if aerr := v.setAside(p.ID, b, plainReason(err)); aerr != nil {
+		return aerr
+	}
+	return err
+}
+
 func (v *Vault) pendingPath(id string) string {
 	return filepath.Join(v.root, idsDir, syncDir, pendingDir, id)
 }
@@ -651,7 +815,10 @@ func (v *Vault) finishPending(id string) error {
 	if err := json.Unmarshal(b, &p); err != nil || p.ID != id {
 		return errors.Join(ErrBadGroup, err)
 	}
-	return v.runApply(p)
+	if err := v.carryOut(p); err != nil && !errors.Is(err, ErrConflict) {
+		return err
+	}
+	return nil // finished, or set aside
 }
 
 // pendingIDs lists the groups with a commit in progress.
@@ -687,6 +854,12 @@ func (v *Vault) pendingPaths() map[string]bool {
 			for _, s := range p.Steps {
 				out[s.Dst] = true
 			}
+			if p.Group.Dir != "" {
+				out[p.Group.Dir] = true
+				if p.DirFrom != "" {
+					out[p.DirFrom] = true
+				}
+			}
 		}
 	}
 	v.restoringPaths(out)
@@ -720,9 +893,9 @@ func (v *Vault) openApply() error {
 			}
 			continue
 		}
-		err = v.runApply(p)
+		err = v.carryOut(p)
 		switch {
-		case err == nil:
+		case err == nil, errors.Is(err, ErrConflict): // finished, or set aside
 		case p.Attempts >= 1:
 			if err := v.setAside(id, b, plainReason(err)); err != nil {
 				return err
@@ -802,7 +975,13 @@ func SameFiles(a, b Group) bool {
 	if (a.Note == nil) != (b.Note == nil) || (a.Note != nil && *a.Note != *b.Note) {
 		return false
 	}
-	return slices.Equal(a.Files, b.Files)
+	return a.Dir == b.Dir && slices.Equal(a.Files, b.Files) && slices.Equal(a.Gone, b.Gone)
+}
+
+// SameLive is SameFiles whatever pages were deleted.
+func SameLive(a, b Group) bool {
+	a.Gone, b.Gone = nil, nil
+	return SameFiles(a, b)
 }
 
 // FailedCommit is a change from a device that could not be finished and was
@@ -895,6 +1074,8 @@ func plainReason(err error) string {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "the content the device uploaded is gone"
+	case errors.Is(err, ErrConflict):
+		return "it was changed here in the meantime"
 	case errors.Is(err, ErrHashMismatch):
 		return "the content the device uploaded was damaged"
 	default:

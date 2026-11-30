@@ -54,6 +54,7 @@ type Engine struct {
 	status Status
 
 	passMu sync.Mutex // one sync pass or Clear at a time
+	epoch  string     // the atrium's, as of this pass
 }
 
 // Status is what the device's screens show about sync.
@@ -76,6 +77,7 @@ type Waiting struct {
 func New(v *vault.Vault, st *store.Store, tc *tls.Config, addr string, logf func(string, ...any)) *Engine {
 	e := &Engine{v: v, st: st, c: newClient(tc, addr), rec: newRecords(v.Root()), logf: logf, status: Status{Atrium: addr, Waiting: []Waiting{}}}
 	e.Merge = e.mergeGroup
+	e.c.protocol = e.protocol
 	return e
 }
 
@@ -132,9 +134,19 @@ func groupErr(err error, reason string) error {
 	return err
 }
 
-// protocolHere is the sync protocol this build speaks. A variable only so
-// tests can stand in for a newer build.
-var protocolHere = syncsrv.Protocol
+// protocolHere, if set, is the sync protocol this device speaks instead of its
+// vault's own. Only tests set it, to stand in for another build.
+var protocolHere int
+
+func (e *Engine) protocol() int {
+	if protocolHere != 0 {
+		return protocolHere
+	}
+	return syncsrv.ProtocolOf(e.v)
+}
+
+// unshown says whether g is a notebook this device does not sync (they are off).
+func (e *Engine) unshown(g vault.Group) bool { return g.Dir != "" && e.protocol() < 2 }
 
 // ErrNewerDevice means this device speaks a newer sync protocol than the
 // atrium. Nothing is sent until the atrium is updated: older devices keep
@@ -143,11 +155,12 @@ var ErrNewerDevice = errors.New("this device is newer than the atrium")
 
 // checkProtocol allows a pass when the atrium speaks at least this device's
 // protocol. An atrium that is newer is fine; an older one pauses sync.
-func checkProtocol(atrium int) error {
-	if atrium >= protocolHere {
+func (e *Engine) checkProtocol(atrium int) error {
+	here := e.protocol()
+	if atrium >= here {
 		return nil
 	}
-	return fmt.Errorf("%w (sync protocol %d; the atrium has %d). Update the atrium to sync. Nothing was sent", ErrNewerDevice, protocolHere, atrium)
+	return fmt.Errorf("%w (sync protocol %d; the atrium has %d). Update the atrium to sync. Nothing was sent", ErrNewerDevice, here, atrium)
 }
 
 // pass is the state of one sync pass.
@@ -194,7 +207,7 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	if err != nil {
 		return fmt.Errorf("cannot reach the atrium: %w", err)
 	}
-	if err := checkProtocol(h.Protocol); err != nil {
+	if err := e.checkProtocol(h.Protocol); err != nil {
 		return err
 	}
 	cur, err := e.rec.cursor()
@@ -202,11 +215,17 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 		return err
 	}
 	// Full check: a new epoch (restored atrium) or a cursor ahead of the atrium
-	// means the cursor can't be trusted, and a cursor below the atrium's
-	// forgotten number may have missed deletes. Read every group from the start.
+	// means the cursor can't be trusted, a cursor below the atrium's forgotten
+	// number may have missed deletes, and one from before this device knew
+	// notebooks has missed those. Read every group from the start.
 	restored := cur.Epoch != h.Epoch || cur.Since > h.Seq
-	full := restored || cur.Since < h.Forgotten
-	p.restored = restored
+	full := restored || cur.Since < h.Forgotten || max(cur.Protocol, 1) < e.protocol()
+	p.restored, e.epoch = restored, h.Epoch
+	if restored {
+		if err := e.doubtBases(cur.Epoch); err != nil {
+			return err
+		}
+	}
 	since := cur.Since
 	if full {
 		since = 0
@@ -246,35 +265,40 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	if !holding {
 		done = max(done, pos)
 	}
-	if full || done != cur.Since {
-		if err := e.rec.saveCursor(Cursor{Epoch: h.Epoch, Since: done}); err != nil {
-			return err
-		}
-	}
-
 	locals, err := e.v.List()
 	if err != nil {
 		return err
 	}
+	unfinished := false
 	if full {
+		before := len(p.waiting)
 		if err := e.gone(p, locals, seen, restored); err != nil {
 			return err
 		}
+		unfinished = len(p.waiting) > before
 		if locals, err = e.v.List(); err != nil {
+			return err
+		}
+	}
+
+	// Only now: a full check cut short before here, or that could not finish
+	// with a group, is done again.
+	if (full && !unfinished) || !full && (done != cur.Since || max(cur.Protocol, 1) != e.protocol()) {
+		if err := e.rec.saveCursor(Cursor{Epoch: h.Epoch, Since: done, Protocol: e.protocol()}); err != nil {
 			return err
 		}
 	}
 
 	// 2. What changed here and wasn't handled above.
 	for _, l := range locals {
-		if seen[l.ID] {
+		if seen[l.ID] || e.unshown(l) {
 			continue
 		}
 		b, err := e.rec.base(l.ID)
 		if err != nil {
 			return err
 		}
-		if b != nil && b.Deleted == 0 && !b.Cleared && vault.SameState(l, b.Group(l.ID)) {
+		if b != nil && b.Deleted == 0 && !b.Cleared && !e.doubts(b) && vault.SameState(l, b.Group(l.ID)) {
 			continue // a base marked deleted with a live copy: restored here
 		}
 		if err := e.group(ctx, p, l.ID, nil); err != nil {
@@ -304,7 +328,7 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 		if err != nil {
 			return err
 		}
-		if b == nil || b.Deleted != 0 {
+		if b == nil || b.Deleted != 0 || e.unshown(b.Group(id)) {
 			continue
 		}
 		if err := e.group(ctx, p, id, nil); err != nil {
@@ -313,6 +337,35 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 				return err
 			}
 			p.waiting[id] = sk.reason
+		}
+	}
+	return nil
+}
+
+// doubts reports whether the atrium was restored from a backup since b was
+// agreed. The atrium's copy may then be older than b, so one that differs is
+// never taken for a newer one: both are kept. And b's numbers mean nothing.
+func (e *Engine) doubts(b *Base) bool { return b != nil && b.Epoch != "" && b.Epoch != e.epoch }
+
+// doubtBases makes the bases that do not say their epoch doubted, when a pass
+// finds the atrium restored (was is the epoch before). If the epoch is the same
+// all the same (the atrium could not tell), all of them are. The cursor moves
+// only after the full check, so one cut short does this again.
+func (e *Engine) doubtBases(was string) error {
+	ids, err := e.rec.baseIDs()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		b, err := e.rec.base(id)
+		if err != nil {
+			return err
+		}
+		if b != nil && (b.Epoch == "" || was == e.epoch && b.Epoch == e.epoch) {
+			b.Epoch = "before"
+			if err := e.rec.saveBase(id, *b); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -327,7 +380,7 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 // it on the atrium as a recovery candidate.
 func (e *Engine) gone(p *pass, locals []vault.Group, seen map[string]bool, restored bool) error {
 	for _, l := range locals {
-		if seen[l.ID] {
+		if seen[l.ID] || e.unshown(l) {
 			continue
 		}
 		b, err := e.rec.base(l.ID)
@@ -338,7 +391,7 @@ func (e *Engine) gone(p *pass, locals []vault.Group, seen map[string]bool, resto
 			continue // a cleared copy that came back is checked in step 2
 		}
 		switch {
-		case restored:
+		case restored || e.doubts(b):
 			e.logf("sync: %s is not on the restored atrium; sending it again", firstPath(l))
 			if err := e.rec.removeBase(l.ID); err != nil {
 				return err
@@ -392,6 +445,9 @@ func (e *Engine) group(ctx context.Context, p *pass, id string, remote *syncsrv.
 			nb.Cleared = false
 			return e.decide(ctx, p, id, &nb, local, false, remote)
 		}
+		if e.doubts(base) {
+			return e.clearedInDoubt(ctx, p, id, base, remote)
+		}
 		return nil // cleared from this device: it stays on the atrium only
 	}
 	return e.decide(ctx, p, id, base, local, hasLocal, remote)
@@ -399,6 +455,26 @@ func (e *Engine) group(ctx context.Context, p *pass, id string, remote *syncsrv.
 
 // decide is the decision table for one group (see group).
 func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, local vault.Group, hasLocal bool, remote *syncsrv.Group) error {
+	doubt := e.doubts(base)
+	if doubt && remote == nil {
+		// Not in this pass's part of the feed, so what the atrium has is not known.
+		now, err := e.c.group(ctx, id)
+		var ae *apiError
+		switch {
+		case err == nil:
+			remote = &now
+		case errors.As(err, &ae) && ae.Code == "not_found":
+			if hasLocal && base.Deleted == 0 {
+				e.logf("sync: %s is not on the restored atrium; sending it again", firstPath(local))
+				if err := e.rec.removeBase(id); err != nil {
+					return err
+				}
+				base, doubt = nil, false
+			}
+		default:
+			return groupErr(err, "asking the restored atrium about a note failed")
+		}
+	}
 	var r vault.Group
 	switch {
 	case remote != nil:
@@ -412,7 +488,20 @@ func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, loc
 		return e.deletedThere(ctx, p, id, base, local, hasLocal, r)
 	case !hasLocal && base != nil && base.Deleted == 0:
 		// Synced, then trashed (or emptied from the trash) here.
-		return e.pushDelete(ctx, p, id, base, base.Rev)
+		rev := base.Rev
+		if doubt && vault.SameState(r, base.Group(id)) {
+			rev = r.Rev
+		} else if doubt {
+			rev = unknownRev
+		}
+		return e.pushDelete(ctx, p, id, base, rev)
+	case !hasLocal && base != nil && remote != nil && doubt:
+		// Deleted since the backup was made, which brings it back. If this
+		// device's trash has another version, that one comes back too.
+		if t, err := e.v.Trashed(id); err != nil || vault.SameFiles(t.Group, r) {
+			return e.pullRestored(ctx, p, id, r)
+		}
+		return e.mergeTrashed(ctx, p, id, nil, r)
 	case !hasLocal && base != nil && remote != nil:
 		// Restored on the atrium after a delete this device had applied,
 		// unless someone here restored and trashed it again since: then this
@@ -434,7 +523,8 @@ func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, loc
 			if !vault.SameFiles(t.Group, r) {
 				rev = unknownRev
 			}
-			return e.pushDelete(ctx, p, id, &Base{Rev: r.Rev, Note: r.Note, Files: r.Files, History: r.History, Conflict: r.Conflict}, rev)
+			nb := e.baseOf(r, nil)
+			return e.pushDelete(ctx, p, id, &nb, rev)
 		}
 		return e.pull(ctx, p, id, nil, r)
 	case base != nil && base.Deleted != 0 && remote == nil:
@@ -464,13 +554,19 @@ func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, loc
 		// A restored atrium renumbered it, or a park was written down but the
 		// move never happened (a crash in between), or both sides restored it
 		// after a delete: tidy the base.
-		if r.Rev != base.Rev || base.Parked != nil || base.Deleted != 0 {
-			base.Rev, base.Parked, base.Deleted = r.Rev, nil, 0
+		if r.Rev != base.Rev || base.Parked != nil || base.Deleted != 0 || doubt {
+			base.Rev, base.Parked, base.Deleted, base.Epoch = r.Rev, nil, 0, e.epoch
 			return e.rec.saveBase(id, *base)
 		}
 		return nil
+	case lChanged && !rChanged && drops(r, local):
+		return e.merge(ctx, p, id, base, local, r)
 	case lChanged && !rChanged:
 		return e.push(ctx, p, id, local, base, r)
+	case doubt && !vault.SameState(local, r):
+		return e.merge(ctx, p, id, nil, local, r)
+	case !lChanged && drops(local, r):
+		return e.merge(ctx, p, id, base, local, r)
 	case !lChanged:
 		return e.pull(ctx, p, id, &local, r)
 	case vault.SameState(local, r):
@@ -485,22 +581,27 @@ func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, loc
 // last agreed on goes to the trash; a changed copy is first kept on the atrium
 // as a recovery candidate.
 func (e *Engine) deletedThere(ctx context.Context, p *pass, id string, base *Base, local vault.Group, hasLocal bool, r vault.Group) error {
+	doubt := e.doubts(base)
 	if !hasLocal {
 		// Trashed here too, or never here.
+		if doubt && base.Deleted != 0 {
+			base.Deleted, base.Epoch = r.Rev, e.epoch
+			return e.rec.saveBase(id, *base)
+		}
 		if base == nil || base.Deleted == r.Rev {
 			return nil
 		}
 		// Deleted here too, before this device knew of the delete there.
 		// TrashRev 0 marks the trash entry as this person's own delete, which
 		// no one restoring elsewhere has seen: such a restore waits here.
-		base.Deleted, base.Parked, base.TrashRev = r.Rev, nil, 0
+		base.Deleted, base.Parked, base.TrashRev, base.Epoch = r.Rev, nil, 0, e.epoch
 		return e.rec.saveBase(id, *base)
 	}
-	if base != nil && base.Deleted == r.Rev {
+	if base != nil && (base.Deleted == r.Rev || doubt && base.Deleted != 0) {
 		// Restored here after this very delete: restore it everywhere.
 		return e.push(ctx, p, id, local, base, vault.Group{Rev: r.Rev})
 	}
-	unchanged := vault.SameState(local, r) || (base != nil && (vault.SameState(local, base.Group(id)) || base.isParked(local)))
+	unchanged := vault.SameState(local, r) || (base != nil && !doubt && (vault.SameState(local, base.Group(id)) || base.isParked(local)))
 	if !unchanged {
 		return e.keepAsCandidate(ctx, p, id, local, base)
 	}
@@ -510,16 +611,16 @@ func (e *Engine) deletedThere(ctx context.Context, p *pass, id string, base *Bas
 	e.logf("sync: %s was deleted everywhere; moved to the trash here", firstPath(local))
 	e.unindex(id)
 	if p.paths != nil {
-		for _, f := range allFiles(local) {
-			delete(p.paths, f.Path)
+		for _, at := range places(local) {
+			delete(p.paths, at)
 		}
 	}
-	nb := Base{Rev: r.Rev, Note: r.Note, Files: r.Files, History: r.History, Conflict: r.Conflict}
+	nb := e.baseOf(r, nil)
 	if base != nil {
 		nb = *base
 		nb.Parked = nil
 	}
-	nb.Deleted, nb.TrashRev = r.Rev, e.trashRev(id)
+	nb.Deleted, nb.TrashRev, nb.Epoch = r.Rev, e.trashRev(id), e.epoch
 	return e.rec.saveBase(id, nb)
 }
 
@@ -527,9 +628,12 @@ func (e *Engine) deletedThere(ctx context.Context, p *pass, id string, base *Bas
 // rev. The delete stands; if the atrium has a newer version, it keeps that as
 // a recovery candidate first.
 func (e *Engine) pushDelete(ctx context.Context, p *pass, id string, base *Base, rev uint64) error {
+	if rev == 0 {
+		rev = unknownRev // a base that was never numbered (see keepAsCandidate)
+	}
 	got, err := e.c.deleteGroup(ctx, id, rev)
 	if err == nil {
-		base.Deleted, base.Parked, base.TrashRev = got.Rev, nil, e.trashRev(id)
+		base.Deleted, base.Parked, base.TrashRev, base.Epoch = got.Rev, nil, e.trashRev(id), e.epoch
 		return e.rec.saveBase(id, *base)
 	}
 	var ae *apiError
@@ -539,7 +643,7 @@ func (e *Engine) pushDelete(ctx context.Context, p *pass, id string, base *Base,
 	switch ae.Code {
 	case "not_found":
 		// Already emptied from the atrium's trash.
-		base.Deleted, base.Parked, base.TrashRev = forgottenDelete, nil, e.trashRev(id)
+		base.Deleted, base.Parked, base.TrashRev, base.Epoch = forgottenDelete, nil, e.trashRev(id), e.epoch
 		return e.rec.saveBase(id, *base)
 	case "changed":
 		return held("the atrium is catching up on an edit made there; trying again soon")
@@ -571,16 +675,17 @@ func (e *Engine) keepAsCandidate(ctx context.Context, p *pass, id string, local 
 	e.logf("sync: %s was deleted everywhere; the copy changed here is kept on the atrium for review", firstPath(local))
 	e.unindex(id)
 	if p.paths != nil {
-		for _, f := range allFiles(local) {
-			delete(p.paths, f.Path)
+		for _, at := range places(local) {
+			delete(p.paths, at)
 		}
 	}
-	nb := Base{Note: local.Note, Files: local.Files, History: local.History, Conflict: local.Conflict}
+	nb := e.baseOf(local, nil)
+	nb.Rev = 0
 	if base != nil {
 		nb = *base
 		nb.Parked = nil
 	}
-	nb.Deleted, nb.TrashRev = deletedRev, e.trashRev(id)
+	nb.Deleted, nb.TrashRev, nb.Epoch = deletedRev, e.trashRev(id), e.epoch
 	if deletedRev == 0 {
 		nb.Deleted = forgottenDelete
 	}
@@ -598,6 +703,32 @@ func (e *Engine) pullRestored(ctx context.Context, p *pass, id string, r vault.G
 	have := t.Group
 	have.Rev = t.DeletedRev
 	return e.pull(ctx, p, id, &have, r)
+}
+
+// mergeTrashed takes a group the atrium has out of this device's trash, and
+// merges the two: what is in the trash must not be lost to a pull.
+func (e *Engine) mergeTrashed(ctx context.Context, p *pass, id string, base *Base, r vault.Group) error {
+	if err := e.v.Restore(id, ""); err != nil {
+		return groupErr(err, "taking a note the atrium has out of the trash here failed")
+	}
+	back, err := e.v.Get(id)
+	if err != nil {
+		return err
+	}
+	return e.merge(ctx, p, id, base, back, r)
+}
+
+// drops reports whether the notebook g would lose one of its pages if it became
+// to: one that to never had (a copy kept as a candidate, perhaps, or an older
+// one restored). No record may drop a page, so the two are merged instead.
+func drops(g, to vault.Group) bool {
+	has := inkSideOf(to)
+	for _, f := range append(slices.Clone(g.Files), g.Gone...) {
+		if g.Dir != "" && has.state(g.Name(f)) == (fileState{}) {
+			return true
+		}
+	}
+	return false
 }
 
 // trashRev is this device's number for its trash entry of id, or 0.
@@ -714,7 +845,7 @@ func (e *Engine) upload(ctx context.Context, id string, local, remote vault.Grou
 		}
 	}
 	for i, f := range local.Files {
-		if i < len(remote.Files) && remote.Files[i].Version == f.Version {
+		if versionThere(remote, local, i) == f.Version {
 			continue
 		}
 		if err := e.uploadFile(ctx, id, i, f.Version); err != nil {
@@ -760,7 +891,7 @@ func (e *Engine) pull(ctx context.Context, p *pass, id string, local *vault.Grou
 		}
 	}
 	for i, f := range remote.Files {
-		if i < len(have.Files) && have.Files[i].Version == f.Version {
+		if versionThere(have, remote, i) == f.Version {
 			continue
 		}
 		if err := e.download(ctx, id, i, f.Version); err != nil {
@@ -843,8 +974,8 @@ func (e *Engine) clearPaths(p *pass, id string, remote vault.Group) error {
 	if err != nil {
 		return err
 	}
-	for _, f := range allFiles(remote) {
-		other, ok := paths[f.Path]
+	for _, at := range places(remote) {
+		other, ok := paths[at]
 		if !ok || other == id {
 			continue
 		}
@@ -857,8 +988,8 @@ func (e *Engine) clearPaths(p *pass, id string, remote vault.Group) error {
 			return groupErr(err, "cannot read the note in the way")
 		}
 		taken := map[string]bool{}
-		for _, f := range allFiles(remote) {
-			taken[f.Path] = true
+		for _, at := range places(remote) {
+			taken[at] = true
 		}
 		switch {
 		case b == nil:
@@ -866,7 +997,7 @@ func (e *Engine) clearPaths(p *pass, id string, remote vault.Group) error {
 		case vault.SameState(g, b.Group(other)) || b.isParked(g):
 			err = e.park(p, g, b, taken)
 		default:
-			err = held(fmt.Sprintf("%s is still taken here by a note with changes on this device; waiting for it to sync", f.Path))
+			err = held(fmt.Sprintf("%s is still taken here by a note with changes on this device; waiting for it to sync", at))
 		}
 		if err != nil {
 			return err
@@ -885,8 +1016,8 @@ func (e *Engine) pathMap(p *pass) (map[string]string, error) {
 		}
 		p.paths = map[string]string{}
 		for _, g := range gs {
-			for _, f := range allFiles(g) {
-				p.paths[f.Path] = g.ID
+			for _, at := range places(g) {
+				p.paths[at] = g.ID
 			}
 		}
 	}
@@ -912,7 +1043,7 @@ func (e *Engine) adoptable(p *pass, remote vault.Group) (vault.Group, bool, erro
 	if err != nil {
 		return vault.Group{}, false, nil // gone since the map was built; the pull decides
 	}
-	return g, vault.SameFiles(g, remote), nil
+	return g, vault.SameLive(g, remote), nil
 }
 
 // adopt gives the never-synced local group g the atrium's ID id, since it
@@ -939,7 +1070,7 @@ func (e *Engine) park(p *pass, g vault.Group, b *Base, busy map[string]bool) err
 		if !free {
 			continue
 		}
-		b.Parked = &Parked{Note: want.Note, Files: want.Files}
+		b.Parked = &Parked{Note: want.Note, Files: want.Files, Dir: want.Dir, Gone: want.Gone}
 		if err := e.rec.saveBase(g.ID, *b); err != nil {
 			return err
 		}
@@ -994,6 +1125,10 @@ func (e *Engine) renameLocal(p *pass, g vault.Group, busy map[string]bool) error
 // renamed returns g with every path passed through name, and whether all
 // the new paths are free here and not in busy.
 func (e *Engine) renamed(g vault.Group, busy map[string]bool, name func(string) string) (vault.Group, bool) {
+	if g.Dir != "" {
+		to := name(g.Dir)
+		return g.InDir(to), !busy[to] && !exists(e.v.Root(), to)
+	}
 	want := g
 	want.Files = slices.Clone(g.Files)
 	if g.Note != nil {
@@ -1011,11 +1146,11 @@ func (e *Engine) renamed(g vault.Group, busy map[string]bool, name func(string) 
 // moved updates the pass's path map and the search index after a local move.
 func (e *Engine) moved(p *pass, from, to vault.Group) {
 	if p.paths != nil {
-		for _, f := range allFiles(from) {
-			delete(p.paths, f.Path)
+		for _, at := range places(from) {
+			delete(p.paths, at)
 		}
-		for _, f := range allFiles(to) {
-			p.paths[f.Path] = to.ID
+		for _, at := range places(to) {
+			p.paths[at] = to.ID
 		}
 	}
 	e.refresh(to.ID)
@@ -1034,8 +1169,8 @@ func (e *Engine) atriumPaths() (map[string]bool, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range allFiles(b.Group(id)) {
-			out[f.Path] = true
+		for _, at := range places(b.Group(id)) {
+			out[at] = true
 		}
 	}
 	return out, nil
@@ -1057,7 +1192,10 @@ func (e *Engine) recordBase(id string, r vault.Group) error {
 }
 
 func (e *Engine) saveBase(id string, g vault.Group, text []byte) error {
-	return e.rec.saveBase(id, Base{Rev: g.Rev, Note: g.Note, Files: g.Files, History: g.History, Conflict: g.Conflict, Text: text})
+	if g.Dir != "" {
+		text = e.noteText(g)
+	}
+	return e.rec.saveBase(id, e.baseOf(g, text))
 }
 
 func (e *Engine) refresh(id string) {
@@ -1076,7 +1214,7 @@ func fromWire(g syncsrv.Group) vault.Group {
 	if files == nil {
 		files = []vault.File{}
 	}
-	return vault.Group{ID: g.ID, Rev: g.Rev, Note: g.Note, Files: files, History: g.History, Conflict: g.Conflict, Deleted: g.Deleted}
+	return vault.Group{ID: g.ID, Rev: g.Rev, Note: g.Note, Files: files, Dir: g.Dir, Gone: g.Gone, History: g.History, Conflict: g.Conflict, Deleted: g.Deleted}
 }
 
 // allFiles returns pointers to the group's files, note first.
@@ -1091,7 +1229,39 @@ func allFiles(g vault.Group) []*vault.File {
 	return out
 }
 
+// places returns the names g takes up: a notebook's folder, or a note's files.
+func places(g vault.Group) []string {
+	if g.Dir != "" {
+		return []string{g.Dir}
+	}
+	var out []string
+	for _, f := range allFiles(g) {
+		out = append(out, f.Path)
+	}
+	return out
+}
+
+// versionThere is the version in has of g's i-th file ("" if it lacks it): the
+// file of the same name for a notebook, at the same position otherwise.
+func versionThere(has, g vault.Group, i int) string {
+	if g.Dir != "" {
+		for _, f := range has.Files {
+			if has.Name(f) == g.Name(g.Files[i]) {
+				return f.Version
+			}
+		}
+		return ""
+	}
+	if i < len(has.Files) {
+		return has.Files[i].Version
+	}
+	return ""
+}
+
 func firstPath(g vault.Group) string {
+	if g.Dir != "" {
+		return g.Dir
+	}
 	if fs := allFiles(g); len(fs) > 0 {
 		return fs[0].Path
 	}

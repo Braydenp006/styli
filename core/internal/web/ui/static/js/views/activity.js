@@ -5,7 +5,7 @@ import { h, setChildren } from "../dom.js";
 import { relativeTime, fullDate } from "../time.js";
 import { atriumTabs, soonButton } from "../atriumparts.js";
 
-const KINDS = [["all", "Everything"], ["maid", "Cleanup"], ["device", "Devices"], ["browser", "Browsers"], ["conflict", "Conflicts"], ["failed", "Failed changes"]];
+const KINDS = [["all", "Everything"], ["maid", "Cleanup"], ["device", "Devices"], ["browser", "Browsers"], ["conflict", "Conflicts"], ["zombie", "Zombie files"], ["failed", "Failed changes"]];
 let events = [];
 let kind = "all";
 let seq = 0;

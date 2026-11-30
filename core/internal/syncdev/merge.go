@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/epiclabs-io/diff3"
@@ -29,6 +30,9 @@ const maxMerges = 5
 // text still unmerged and merges it again. (A crash after it, before the push,
 // can merge the merged text a second time: nested markers, nothing lost.)
 func (e *Engine) mergeGroup(ctx context.Context, id string, base *Base, local, remote vault.Group) error {
+	if local.Dir != "" || remote.Dir != "" {
+		return e.mergeNotebook(ctx, id, base, local, remote)
+	}
 	var b vault.Group
 	if base != nil {
 		b = base.Group(id)
@@ -59,8 +63,8 @@ func (e *Engine) mergeGroup(ctx context.Context, id string, base *Base, local, r
 		switch {
 		case bytes.Equal(mine, theirs):
 			merged = mine
-		case base != nil && bytes.Equal(mine, baseText):
-			merged = theirs
+		case base != nil && bytes.Equal(mine, baseText), base == nil && bytes.Equal(markedSide(theirs), mine):
+			merged = theirs // the second: this device's text is in there already, as one side
 		case base != nil && bytes.Equal(theirs, baseText):
 			merged = mine
 		default:
@@ -133,8 +137,11 @@ func (e *Engine) mergeGroup(ctx context.Context, id string, base *Base, local, r
 					if err := e.stageLocal(id, i, lf.Version); err != nil {
 						return err
 					}
-					extra = append(extra, vault.File{Path: lf.Path, Version: lf.Version})
 					fileConflict = true
+					// Unless another device that had it too has kept it there.
+					if !slices.ContainsFunc(remote.Files, func(f vault.File) bool { return f.Version == lf.Version }) {
+						extra = append(extra, vault.File{Path: lf.Path, Version: lf.Version})
+					}
 				}
 			}
 		}
@@ -221,6 +228,31 @@ func merge3(mine, base, theirs []byte) ([]byte, bool) {
 		s += "\n"
 	}
 	return []byte(s), conflict
+}
+
+// markedSide is a text merge3 left markers in, with only the device's side of
+// each clash kept.
+func markedSide(text []byte) []byte {
+	var out []string
+	skip := false
+	for _, l := range lines(text) {
+		switch l {
+		case "<<<<<<< this device":
+		case "=======":
+			skip = true
+		case ">>>>>>> atrium":
+			skip = false
+		default:
+			if !skip {
+				out = append(out, l)
+			}
+		}
+	}
+	s := strings.Join(out, "\n")
+	if bytes.HasSuffix(text, []byte("\n")) {
+		s += "\n"
+	}
+	return []byte(s)
 }
 
 // lines splits text into lines without the final newline's empty last line.

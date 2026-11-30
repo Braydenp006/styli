@@ -190,6 +190,8 @@ func (s *Store) refresh(v *vault.Vault, g vault.Group) error {
 func folderOf(g vault.Group) string {
 	p := ""
 	switch {
+	case g.Dir != "":
+		p = g.Dir
 	case g.Note != nil:
 		p = g.Note.Path
 	case len(g.Files) > 0:
@@ -211,6 +213,8 @@ func titleOf(g vault.Group, content []byte) string {
 	}
 	p := ""
 	switch {
+	case g.Dir != "":
+		p = g.Dir
 	case g.Note != nil:
 		p = g.Note.Path
 	case len(g.Files) > 0:

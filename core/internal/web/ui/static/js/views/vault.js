@@ -34,19 +34,31 @@ let sideId = null; // the note beside it (split view), if any
 let view = "list";
 const pool = new Map(); // tab key -> { inst, wrap, opened } for a note, { page, wrap, opened } for a page
 
+// The Atrium is one tab: Overview, Conflicts and Activity show in place of one another.
+const ATRIUM = "@dashboard";
+const atriumPages = { dashboard: dashboardPage, conflicts: conflictsPage, activity: activityPage };
+let atriumPage = "dashboard"; // the one last shown, so the tab comes back to it
+const atrium = {
+  element: h("div", { class: "atrium-page" }),
+  show(route) {
+    if (route) atriumPage = route.name;
+    const page = atriumPages[atriumPage];
+    if (atrium.element.firstChild !== page.element) setChildren(atrium.element, page.element);
+    page.show();
+  },
+};
+
 // Besides notes, these open as tabs too, so any of them can sit beside a note in a split.
 const PAGES = {
   "@settings": { title: "Settings", mod: settingsPage, to: () => href.settings() },
   "@trash": { title: "Trash", mod: trashPage, to: () => href.trash() },
-  "@dashboard": { title: "Atrium", mod: dashboardPage, to: () => href.dashboard() },
-  "@conflicts": { title: "Conflicts", mod: conflictsPage, to: () => href.conflicts() },
-  "@activity": { title: "Activity", mod: activityPage, to: () => href.activity() },
+  [ATRIUM]: { title: "Atrium", mod: atrium, to: () => href[atriumPage]() },
   "@nexus": { title: "Nexus", el: () => soon.view("Nexus", "Your notes as a map of links will live here."), to: () => href.nexus() },
   "@itinerarium": { title: "Itinerarium", el: () => soon.view("Itinerarium", "Paths through your notes will live here."), to: () => href.itinerarium() },
 };
 const isPage = (key) => key.startsWith("@");
 const hrefFor = (key) => (isPage(key) ? PAGES[key].to() : href.note(key));
-export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: "@dashboard", conflicts: "@conflicts", activity: "@activity", nexus: "@nexus", itinerarium: "@itinerarium" })[route.name] || null;
+export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: ATRIUM, conflicts: ATRIUM, activity: ATRIUM, nexus: "@nexus", itinerarium: "@itinerarium" })[route.name] || null;
 let tabs = prefs.get().tabs.filter((k) => !isPage(k) || PAGES[k]);
 
 const wide = () => window.matchMedia("(min-width: 900px)").matches;
@@ -459,8 +471,9 @@ export function show(route) {
   if (page) {
     view = "note";
     element.dataset.view = "note";
+    // Choosing a page of an Atrium shown beside a note keeps the note in view.
+    if (sideId === page) sideId = page === ATRIUM && activeId !== page ? activeId : null;
     activeId = page;
-    if (sideId === page) sideId = null;
     addTab(page);
     ensureOpen(page, false, route);
     if (sideId) ensureOpen(sideId);

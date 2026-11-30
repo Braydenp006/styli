@@ -418,7 +418,7 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 .page-pane { background: var(--bg); }
 .page { width: 100%; max-width: 980px; margin: 0 auto; padding: var(--space-5) var(--space-4) var(--space-7); display: flex; flex-direction: column; gap: var(--space-4); }
 @media (min-width: 900px) { .page { padding: var(--space-5) var(--space-6) var(--space-7); } }
-.page > .settings-view, .page > .trash-view, .page > .dashboard { max-width: none; width: 100%; }
+.page > .settings-view, .page > .trash-view, .page > .atrium-page, .atrium-page > * { max-width: none; width: 100%; }
 
 /* ---- dragging a tab to a side ---- */
 .split-drop { display: none; position: absolute; inset: 0; z-index: 25; }
@@ -526,7 +526,7 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .act-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .act-item { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-3); }
 .act-kind { font: 600 12px/16px var(--font-sans); color: var(--ink-muted); }
-.act-kind--failed, .act-kind--conflict { color: var(--danger); }
+.act-kind--failed, .act-kind--conflict, .act-kind--zombie { color: var(--danger); }
 .act-text { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .act-item { grid-template-columns: minmax(0, 1fr) auto; } .act-kind { grid-column: 1 / -1; } }
 .act-chips .sty-chip { border: 1px solid transparent; cursor: pointer; }

@@ -108,6 +108,11 @@ func (v *Vault) Verify(id string) (Group, error) {
 }
 
 func (v *Vault) verify(g Group) error {
+	if g.Dir != "" {
+		if err := v.verifyNotebook(g); err != nil {
+			return err
+		}
+	}
 	for _, f := range g.all() {
 		src, err := v.abs(f.Path)
 		if err != nil {
@@ -164,6 +169,9 @@ func (v *Vault) trash(g Group, localOnly bool) error {
 	var mvs []mv
 	names := map[string]bool{}
 	for _, f := range files {
+		if g.Dir != "" {
+			break // its whole folder moves at once, below
+		}
 		base := path.Base(f.Path)
 		if names[base] { // two files would land on one trash name
 			return ErrExists
@@ -187,7 +195,7 @@ func (v *Vault) trash(g Group, localOnly bool) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(trashRecord{Group: g, Folder: path.Dir(files[0].Path), DeletedAt: time.Now().UTC(), DeletedRev: rev, LocalOnly: localOnly})
+	b, err := json.Marshal(trashRecord{Group: g, Folder: g.folder(), DeletedAt: time.Now().UTC(), DeletedRev: rev, LocalOnly: localOnly})
 	if err != nil {
 		return err
 	}
@@ -195,6 +203,15 @@ func (v *Vault) trash(g Group, localOnly bool) error {
 	// either still live or restorable from the trash.
 	if _, err := writeAtomic(filepath.Join(tdir, "record.json"), bytes.NewReader(b), true); err != nil {
 		return err
+	}
+	if g.Dir != "" {
+		if err := v.trashNotebook(g, fdir); err != nil {
+			if os.Remove(fdir) == nil { // only if empty, as below
+				os.Remove(filepath.Join(tdir, "record.json"))
+				os.Remove(tdir)
+			}
+			return err
+		}
 	}
 	for i, m := range mvs {
 		if err := os.Rename(m.src, m.dst); err != nil {
@@ -284,7 +301,10 @@ func (v *Vault) openRestores() error {
 		if err != nil || r.Restoring == nil {
 			continue
 		}
-		if _, err := v.load(id); err == nil {
+		if g, err := v.load(id); err == nil {
+			if g.Dir != "" {
+				v.unmark(g)
+			}
 			v.dropTrash(id) // the live record was saved; only the entry was left
 			continue
 		}
@@ -299,6 +319,13 @@ func (v *Vault) restoringPaths(out map[string]bool) {
 	for _, id := range ids {
 		r, err := v.readTrash(id)
 		if err != nil || r.Restoring == nil {
+			continue
+		}
+		if r.Dir != "" {
+			if *r.Restoring != "" {
+				r.setDir(path.Join(*r.Restoring, path.Base(r.Dir)))
+			}
+			out[r.Dir] = true
 			continue
 		}
 		for _, f := range r.Group.all() {
@@ -369,6 +396,19 @@ func (v *Vault) restore(id, folder string) error {
 	if resuming {
 		folder = *rec.Restoring // some files may be there already
 	}
+	if rec.Dir != "" {
+		g, err := v.restoreNotebook(rec, folder)
+		if err != nil {
+			return err
+		}
+		if err := v.save(&g); err != nil {
+			return err
+		}
+		v.unmark(g)
+		delete(v.dels, id)
+		v.dropTrash(id)
+		return nil
+	}
 	g := rec.Group
 	fdir := filepath.Join(v.trashPath(id), "files")
 
@@ -388,6 +428,9 @@ func (v *Vault) restore(id, folder string) error {
 		dst, err := v.abs(to)
 		if err != nil {
 			return err
+		}
+		if folder != "" && v.strays(to) {
+			return ErrBadPath
 		}
 		if taken[to] {
 			return ErrExists

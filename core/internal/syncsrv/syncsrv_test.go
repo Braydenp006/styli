@@ -84,7 +84,7 @@ func TestPushThenPull(t *testing.T) {
 	e := setup(t)
 	var hello map[string]any
 	res := e.do(t, "GET", "/sync/v1/hello", "", &hello)
-	if hello["protocol"] != float64(Protocol) || hello["epoch"] != e.v.Epoch() || res.Header.Get("Styli-Epoch") != e.v.Epoch() {
+	if hello["protocol"] != float64(1) || hello["epoch"] != e.v.Epoch() || res.Header.Get("Styli-Epoch") != e.v.Epoch() {
 		t.Fatalf("hello: %v", hello)
 	}
 

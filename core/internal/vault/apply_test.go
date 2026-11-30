@@ -219,8 +219,8 @@ func TestInterruptedApplyIsFinishedOnOpen(t *testing.T) {
 	two := stage(t, v, "two")
 	want := Group{Note: &File{"x/a.md", two}, Files: []File{{"x/pic.png", g.Files[0].Version}}}
 	p := pendingApply{ID: g.ID, Group: want, Steps: []applyStep{
-		{Src: "a.md", Dst: "x/a.md", Ver: two, Content: true},
-		{Src: "pic.png", Dst: "x/pic.png", Ver: g.Files[0].Version},
+		{Src: "a.md", Dst: "x/a.md", Ver: two, Content: true, Was: g.Note.Version},
+		{Src: "pic.png", Dst: "x/pic.png", Ver: g.Files[0].Version, Was: g.Files[0].Version},
 	}}
 	writeJSONFile(t, v.pendingPath(g.ID), p)
 	// The crash happened after the note was moved, before anything else.
@@ -403,7 +403,7 @@ func TestUnfinishableCommitIsSetAside(t *testing.T) {
 	two := hashBytes([]byte("two")) // never uploaded: the blob is "lost"
 	want := Group{Note: &File{"x/a.md", two}, Files: []File{}}
 	writeJSONFile(t, v.pendingPath(g.ID), pendingApply{ID: g.ID, Group: want, Steps: []applyStep{
-		{Src: "a.md", Dst: "x/a.md", Ver: two, Content: true},
+		{Src: "a.md", Dst: "x/a.md", Ver: two, Content: true, Was: g.Note.Version},
 	}})
 
 	v2 := must(Open(root)) // first start: kept for another try

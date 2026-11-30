@@ -27,11 +27,11 @@ func TestRandomised(t *testing.T) {
 		seeds = 5
 	}
 	for seed := uint64(1); seed <= uint64(seeds); seed++ {
-		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) { randomRun(t, seed, 120) })
+		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) { randomRun(t, seed, 120, false) })
 	}
 }
 
-func randomRun(t *testing.T, seed uint64, steps int) {
+func randomRun(t *testing.T, seed uint64, steps int, restore bool) {
 	rng := rand.New(rand.NewPCG(seed, 99))
 	a := newAtrium(t)
 	devs := make([]*device, 3)
@@ -64,7 +64,19 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 		return out
 	}
 
+	dir := ""
 	for step := 0; step < steps; step++ {
+		if restore && step == steps/3 {
+			dir = a.backup(t)
+		}
+		if restore && step == steps*2/3 {
+			held := anywhere(t, dir)
+			for _, d := range devs {
+				held += everything(t, d.v) // not what a crash left half downloaded
+			}
+			saved = surviving(saved, held)
+			a.restoreFrom(t, dir, true, devs)
+		}
 		m := rng.IntN(4)
 		v := vaultOf(m)
 		switch op := rng.IntN(11); {
@@ -153,6 +165,9 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 		if !strings.Contains(all, tok+"\n") {
 			t.Fatalf("a line a user saved is gone from every note and every history: %s", tok)
 		}
+	}
+	if restore {
+		return // a backup brings deleted notes back
 	}
 	for id := range deleted {
 		for _, v := range vs {

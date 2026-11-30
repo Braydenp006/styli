@@ -23,14 +23,20 @@ import (
 
 // Base is the last state of one group that this device and the atrium agreed
 // on: the atrium's rev for it, its paths and hashes, and the note's text then
-// (a merge needs it).
+// (a notebook's note.json), which a merge needs.
 type Base struct {
 	Rev      uint64       `json:"rev"`
 	Note     *vault.File  `json:"note,omitempty"`
 	Files    []vault.File `json:"files"`
+	Dir      string       `json:"dir,omitempty"`
+	Gone     []vault.File `json:"gone,omitempty"`
 	History  *bool        `json:"history,omitempty"`
 	Conflict bool         `json:"conflict,omitempty"`
 	Text     []byte       `json:"text,omitempty"`
+
+	// Epoch is the numbering Rev and Deleted belong to. If the atrium's is
+	// another now, it was restored from a backup: see Engine.doubts.
+	Epoch string `json:"epoch,omitempty"`
 
 	// Parked is set while the engine has moved the group to a spare name to
 	// free its old one for another note (a swap of names on the atrium). It is
@@ -61,6 +67,8 @@ type Base struct {
 type Parked struct {
 	Note  *vault.File  `json:"note,omitempty"`
 	Files []vault.File `json:"files"`
+	Dir   string       `json:"dir,omitempty"`
+	Gone  []vault.File `json:"gone,omitempty"`
 }
 
 // isParked reports whether local is the base, moved to its parked paths.
@@ -68,13 +76,18 @@ func (b *Base) isParked(local vault.Group) bool {
 	if b.Parked == nil {
 		return false
 	}
-	g := vault.Group{Note: b.Parked.Note, Files: b.Parked.Files, History: b.History, Conflict: b.Conflict}
+	g := vault.Group{Note: b.Parked.Note, Files: b.Parked.Files, Dir: b.Parked.Dir, Gone: b.Parked.Gone, History: b.History, Conflict: b.Conflict}
 	return vault.SameState(local, g)
+}
+
+// baseOf is the base of a group both sides agree on; text is its note's.
+func (e *Engine) baseOf(g vault.Group, text []byte) Base {
+	return Base{Epoch: e.epoch, Rev: g.Rev, Note: g.Note, Files: g.Files, Dir: g.Dir, Gone: g.Gone, History: g.History, Conflict: g.Conflict, Text: text}
 }
 
 // Group returns the base as a vault group, for comparing states.
 func (b *Base) Group(id string) vault.Group {
-	return vault.Group{ID: id, Note: b.Note, Files: b.Files, History: b.History, Conflict: b.Conflict, Rev: b.Rev}
+	return vault.Group{ID: id, Note: b.Note, Files: b.Files, Dir: b.Dir, Gone: b.Gone, History: b.History, Conflict: b.Conflict, Rev: b.Rev}
 }
 
 // Cursor is the newest atrium change this device has handled, and which epoch
@@ -82,6 +95,10 @@ func (b *Base) Group(id string) vault.Group {
 type Cursor struct {
 	Epoch string `json:"epoch"`
 	Since uint64 `json:"since"`
+
+	// Protocol is what this device spoke when it got this far (0: 1). A lower
+	// one may not have been shown everything up to Since.
+	Protocol int `json:"protocol,omitempty"`
 }
 
 type records struct{ dir string } // <vault>/.ids/sync
