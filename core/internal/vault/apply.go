@@ -291,6 +291,10 @@ type pendingApply struct {
 	// moves it to Group.Dir. "" if it is new, or not a notebook.
 	DirFrom string `json:"dir_from,omitempty"`
 
+	// NoteFrom is what a notebook's Markdown was called on disk before the
+	// commit. "" if it had none.
+	NoteFrom string `json:"note_from,omitempty"`
+
 	// Attempts counts the starts that could not finish it. After two it is
 	// set aside (see openApply).
 	Attempts int `json:"attempts,omitempty"`
@@ -642,9 +646,13 @@ func (v *Vault) runApply(p pendingApply) error {
 		return err
 	} else if err := v.mkdirs(dir); err != nil { // even one with no files left
 		return err
+	} else if p.NoteFrom != "" {
+		if err := renameIn(dir, p.NoteFrom, p.Group.noteDisk()); err != nil {
+			return err
+		}
 	}
 	for _, s := range p.Steps {
-		dst, err := v.abs(s.Dst)
+		dst, err := v.absOf(&p.Group, s.Dst)
 		if err != nil {
 			return err
 		}

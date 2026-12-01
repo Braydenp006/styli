@@ -291,7 +291,7 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, vault.ErrConflict):
 		fail(w, http.StatusConflict, "conflict", "This note changed since you opened it.")
 	case errors.Is(err, vault.ErrContested):
-		fail(w, http.StatusConflict, "contested", "This notebook still has pages with two versions. Choose one for each page first.")
+		fail(w, http.StatusConflict, "contested", "This notebook still has pages with two versions, or text marked as changed on two devices. Settle those first.")
 	case errors.Is(err, vault.ErrExists), errors.Is(err, vault.ErrHasNote):
 		fail(w, http.StatusConflict, "exists", "Something with that name is already there.")
 	case errors.Is(err, vault.ErrBadPath):

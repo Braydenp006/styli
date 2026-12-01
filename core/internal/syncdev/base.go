@@ -34,6 +34,10 @@ type Base struct {
 	Conflict bool         `json:"conflict,omitempty"`
 	Text     []byte       `json:"text,omitempty"`
 
+	// NoteText is a notebook's Markdown then. A merge uses it only if it is the
+	// version Files names.
+	NoteText []byte `json:"note_text,omitempty"`
+
 	// Epoch is the numbering Rev and Deleted belong to. If the atrium's is
 	// another now, it was restored from a backup: see Engine.doubts.
 	Epoch string `json:"epoch,omitempty"`

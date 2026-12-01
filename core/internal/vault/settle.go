@@ -236,7 +236,7 @@ func (v *Vault) SettleClash(id string, c Clash, choice ClashChoice) (Group, erro
 	}
 	sortFiles(want.Files)
 	sortFiles(want.Gone)
-	want.Conflict = want.Contested() || slices.ContainsFunc(want.Files, func(f File) bool { return twiceRe.MatchString(want.name(f)) })
+	want.Conflict = want.Contested() || v.marked(&g) || slices.ContainsFunc(want.Files, func(f File) bool { return twiceRe.MatchString(want.name(f)) })
 	return v.apply(id, g.Rev, want, true)
 }
 

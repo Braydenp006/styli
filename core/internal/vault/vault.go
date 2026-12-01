@@ -391,7 +391,8 @@ func (v *Vault) WriteNoteMerged(id string, content []byte, base string, conflict
 	return v.writeNote(id, content, base, true, true, conflict)
 }
 
-// ErrContested means a notebook still has pages with two versions to choose from.
+// ErrContested means a notebook still has pages with two versions to choose
+// from, or a merge's markers in its Markdown.
 var ErrContested = errors.New("vault: the notebook still has pages to settle")
 
 // SetConflict sets or clears a note's conflict flag. A notebook's is cleared
@@ -406,7 +407,7 @@ func (v *Vault) SetConflict(id string, on bool) error {
 	if g.Conflict == on {
 		return nil
 	}
-	if !on && g.Contested() {
+	if !on && (g.Contested() || v.marked(&g)) {
 		return ErrContested
 	}
 	g.Conflict = on
@@ -680,7 +681,7 @@ func (v *Vault) OpenFile(id string, index int) (*os.File, string, error) {
 	if index < 0 || index >= len(g.Files) {
 		return nil, "", ErrNotFound
 	}
-	abs, err := v.abs(g.Files[index].Path)
+	abs, err := v.absOf(&g, g.Files[index].Path)
 	if err != nil {
 		return nil, "", err
 	}

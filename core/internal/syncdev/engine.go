@@ -1350,10 +1350,11 @@ func (e *Engine) recordBase(id string, r vault.Group) error {
 }
 
 func (e *Engine) saveBase(id string, g vault.Group, text []byte) error {
+	b := e.baseOf(g, text)
 	if g.Dir != "" {
-		text = e.noteText(g)
+		b.Text, b.NoteText = e.noteText(g), e.fileText(g, vault.NoteMD)
 	}
-	return e.rec.saveBase(id, e.baseOf(g, text))
+	return e.rec.saveBase(id, b)
 }
 
 func (e *Engine) refresh(id string) {

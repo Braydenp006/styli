@@ -61,6 +61,13 @@ func realNotebook(w *world) {
 	n.put("Maths/N.ink/source.pdf", "a pdf")
 }
 
+const md = "Maths/N.ink/N.md"
+
+func noted(w *world) {
+	realNotebook(w)
+	w.on(w.d1.v).put(md, "one\ntwo\nthree\nfour\nfive\n")
+}
+
 func (n nb) add(rel, more string) { n.t.Helper(); n.put(rel, n.read(rel)+more) }
 
 // both makes one change on each device while apart. d1 syncs first unless the
@@ -279,6 +286,71 @@ var mergeScenarios = []scenario{
 			has(t, f, p1, blank+strokeAt("one", 2000))
 			contains(t, f, p2, strokeAt("three", 2000))
 			onlyFiles(t, f, 6)
+		},
+	},
+	{
+		name:  "the Markdown, different lines",
+		setup: noted,
+		act: bothDo(func(n nb) { n.put(md, "ONE\ntwo\nthree\nfour\nfive\n") },
+			func(n nb) { n.put(md, "one\ntwo\nthree\nfour\nFIVE\n") }),
+		want: func(t *testing.T, f map[string]string) {
+			has(t, f, md, "ONE\ntwo\nthree\nfour\nFIVE\n")
+			onlyFiles(t, f, 7)
+		},
+	},
+	{
+		name:  "the Markdown, the same line",
+		setup: noted,
+		act: bothDo(func(n nb) { n.put(md, "ONE\ntwo\nthree\nfour\nfive\n") },
+			func(n nb) { n.put(md, "UNO\ntwo\nthree\nfour\nfive\n") }),
+		want: func(t *testing.T, f map[string]string) {
+			contains(t, f, md, "ONE", "UNO", "<<<<<<< this device")
+			onlyFiles(t, f, 7)
+		},
+	},
+	{
+		name:  "the Markdown on one, ink on the other",
+		setup: noted,
+		act: bothDo(func(n nb) { n.put(md, "new text\n") },
+			func(n nb) { n.add(p1, strokeAt("two", 2000)) }),
+		want: func(t *testing.T, f map[string]string) {
+			has(t, f, md, "new text\n")
+			has(t, f, p1, blank+strokeAt("two", 2000))
+			onlyFiles(t, f, 7)
+		},
+	},
+	{
+		name:  "the notebook renamed by hand on one, its Markdown edited on the other",
+		setup: noted,
+		act: bothDo(func(n nb) {
+			must(0, os.Rename(n.path("Maths/N.ink"), n.path("Maths/M.ink")))
+			n.scan()
+		}, func(n nb) { n.put(md, "new text\n") }),
+		want: func(t *testing.T, f map[string]string) {
+			has(t, f, "Maths/M.ink/M.md", "new text\n")
+			onlyFiles(t, f, 7)
+		},
+	},
+	{
+		name:  "renamed and its Markdown edited on one, edited on the other",
+		setup: noted,
+		act: bothDo(func(n nb) {
+			must(0, os.Rename(n.path("Maths/N.ink"), n.path("Maths/M.ink")))
+			n.put("Maths/M.ink/N.md", "ONE\ntwo\nthree\nfour\nfive\n")
+		}, func(n nb) { n.put(md, "one\ntwo\nthree\nfour\nFIVE\n") }),
+		want: func(t *testing.T, f map[string]string) {
+			has(t, f, "Maths/M.ink/M.md", "ONE\ntwo\nthree\nfour\nFIVE\n")
+			onlyFiles(t, f, 7)
+		},
+	},
+	{
+		name:  "the Markdown made on both",
+		setup: realNotebook,
+		act: bothDo(func(n nb) { n.put(md, "from one\n") },
+			func(n nb) { n.put(md, "from two\n") }),
+		want: func(t *testing.T, f map[string]string) {
+			contains(t, f, md, "from one", "from two")
+			onlyFiles(t, f, 7)
 		},
 	},
 }
@@ -856,4 +928,58 @@ func TestInkZombieIsToldOf(t *testing.T) {
 			t.Fatalf("zombie %v, told %d times", zombie, told)
 		}
 	}
+}
+
+// Without the text both sides had, nothing of either is dropped and it is flagged
+// until no marker is left.
+func TestInkNoteWithoutItsBase(t *testing.T) {
+	withNotebooks(t)
+	w := newWorld(t)
+	noted(w)
+	settle(t, w.a, w.devices()...)
+	a, b := w.on(w.d1.v), w.on(w.d2.v)
+	id := a.group("Maths/N.ink").ID
+	base := must(w.d2.e.rec.base(id))
+	if string(base.NoteText) != a.read(md) {
+		t.Fatalf("the base has %q", base.NoteText)
+	}
+	base.NoteText = []byte("damaged")
+	must(0, w.d2.e.rec.saveBase(id, *base))
+	a.put(md, "from one\n")
+	w.d1.sync(t)
+	b.put(md, "from two\n")
+	settle(t, w.a, w.devices()...)
+	got := a.read(md)
+	if !strings.Contains(got, "from one") || !strings.Contains(got, "from two") || !a.group("Maths/N.ink").Conflict {
+		t.Fatalf("%q", got)
+	}
+	if err := a.v.SetConflict(id, false); !errors.Is(err, vault.ErrContested) {
+		t.Fatal("cleared with markers left:", err)
+	}
+	a.put(md, "from one and two\n")
+	must(0, a.v.SetConflict(id, false))
+	settle(t, w.a, w.devices()...)
+	if b.read(md) != "from one and two\n" || b.group("Maths/N.ink").Conflict {
+		t.Fatal("not settled on the other device")
+	}
+}
+
+// A delete everywhere never takes an edit made meanwhile with it.
+func TestInkNoteDeletedAndEdited(t *testing.T) {
+	withNotebooks(t)
+	w := newWorld(t)
+	noted(w)
+	settle(t, w.a, w.devices()...)
+	a, b := w.on(w.d1.v), w.on(w.d2.v)
+	b.put(md, "edited while away\n")
+	must(0, a.v.Trash(a.group("Maths/N.ink").ID))
+	settle(t, w.a, w.devices()...)
+	for _, c := range must(w.a.v.ListCandidates()) {
+		for _, f := range c.Group.Files {
+			if c.Group.Name(f) == vault.NoteMD && f.Version == hash([]byte("edited while away\n")) {
+				return
+			}
+		}
+	}
+	t.Fatal("the edit is in no candidate")
 }

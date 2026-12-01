@@ -268,6 +268,15 @@ func (v *Vault) applyNotebook(cur, want Group, keep bool) (Group, error) {
 		}
 	}
 	p := pendingApply{ID: want.ID, Group: want, Steps: []applyStep{}, DirFrom: cur.Dir}
+	if cur.noteVersion() != "" {
+		p.NoteFrom = cur.noteDisk()
+		if to := want.noteDisk(); to != p.NoteFrom { // its name follows the folder's, over nothing
+			si, serr := os.Lstat(filepath.Join(from, p.NoteFrom))
+			if di, err := os.Lstat(filepath.Join(from, to)); err == nil && (serr != nil || !os.SameFile(si, di)) {
+				return Group{}, ErrExists
+			}
+		}
+	}
 	old := cur.byName()
 	wasGone := map[string]bool{}
 	for _, f := range cur.Gone {
@@ -285,6 +294,12 @@ func (v *Vault) applyNotebook(cur, want Group, keep bool) (Group, error) {
 			return Group{}, err
 		}
 		on := filepath.Join(from, filepath.FromSlash(name))
+		if name == NoteMD {
+			on = filepath.Join(from, want.noteDisk())
+			if known {
+				on = filepath.Join(from, cur.noteDisk())
+			}
+		}
 		if known {
 			// Only replace what the record says is there (see apply).
 			fi, err := os.Lstat(on)
@@ -327,9 +342,24 @@ func (v *Vault) applyNotebook(cur, want Group, keep bool) (Group, error) {
 	for _, s := range p.Steps {
 		name := strings.TrimPrefix(s.Dst, want.Dir+"/")
 		if _, known := old[name]; known && s.Content {
+			if name == NoteMD {
+				continue // below, a new one too
+			}
 			if err := v.keepReplaced(want, name, filepath.Join(from, filepath.FromSlash(name)), v.blobPath(s.Ver), keep); err != nil {
 				return Group{}, err
 			}
+		}
+	}
+	for _, s := range p.Steps {
+		if s.Dst != want.Dir+"/"+NoteMD {
+			continue
+		}
+		old := want.noteDisk()
+		if p.NoteFrom != "" {
+			old = p.NoteFrom
+		}
+		if err := v.keepNote(want, filepath.Join(from, old), v.blobPath(s.Ver), keep); err != nil {
+			return Group{}, err
 		}
 	}
 	b, err := json.Marshal(p)
@@ -376,12 +406,13 @@ func (v *Vault) moveNotebook(from, to string) error {
 
 // filesOnDisk lists the files in a notebook's folder that belong to its group,
 // by name. A folder that is not there has none.
-func (v *Vault) filesOnDisk(dir string) (map[string]fs.FileInfo, error) {
+func (v *Vault) filesOnDisk(g *Group) (map[string]fs.FileInfo, error) {
 	out := map[string]fs.FileInfo{}
-	root, err := v.abs(dir)
+	root, err := v.abs(g.Dir)
 	if err != nil {
 		return nil, err
 	}
+	note := g.noteDisk()
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -406,6 +437,12 @@ func (v *Vault) filesOnDisk(dir string) (map[string]fs.FileInfo, error) {
 		if !d.Type().IsRegular() || !inNotebook(name) {
 			return nil
 		}
+		switch name {
+		case note:
+			name = NoteMD
+		case NoteMD:
+			return nil // until a scan gives it a name of its own (see tidyNote)
+		}
 		fi, err := d.Info()
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -427,10 +464,10 @@ type scanned struct {
 	fresh bool            // some file was too fresh
 }
 
-// readNotebook hashes the files of one notebook folder, using and filling the scan's cache.
-func (v *Vault) readNotebook(dir string, now time.Time, seen map[string]cached) (scanned, error) {
+// readNotebook hashes the files in g's folder, using and filling the scan's cache.
+func (v *Vault) readNotebook(g *Group, now time.Time, seen map[string]cached) (scanned, error) {
 	s := scanned{files: map[string]string{}, sizes: map[string]int64{}, on: map[string]bool{}}
-	infos, err := v.filesOnDisk(dir)
+	infos, err := v.filesOnDisk(g)
 	if err != nil {
 		return s, err
 	}
@@ -440,7 +477,7 @@ func (v *Vault) readNotebook(dir string, now time.Time, seen map[string]cached) 
 			s.fresh = true
 			continue
 		}
-		rel := dir + "/" + name
+		rel := g.onDisk(g.Dir + "/" + name)
 		c, hit := v.seen[rel]
 		if !hit || c.size != fi.Size() || !c.mod.Equal(fi.ModTime()) {
 			h, err := hashFile(filepath.Join(v.root, filepath.FromSlash(rel)))
@@ -468,7 +505,20 @@ func (v *Vault) scanNotebooks(groups []Group, dirs map[string]bool, loose map[st
 		if loose[dir] {
 			continue
 		}
-		s, err := v.readNotebook(dir, now, seen)
+		g := &Group{Dir: dir}
+		for i := range groups {
+			if groups[i].Dir == dir {
+				g = &groups[i]
+			}
+		}
+		if !inCommit[dir] && g.ID != "" { // one with no record may be a renamed one, matched below
+			wait, err := v.tidyNote(g)
+			if err != nil {
+				return nil, false, err
+			}
+			pending = pending || wait
+		}
+		s, err := v.readNotebook(g, now, seen)
 		if err != nil {
 			return nil, false, err
 		}
@@ -529,7 +579,11 @@ func (v *Vault) scanNotebooks(groups []Group, dirs map[string]bool, loose map[st
 			continue
 		}
 		owned[g.Dir] = true
+		was := g.noteVersion()
 		if update(g, s, gone) {
+			if err := v.noteScanned(g, was); err != nil {
+				return nil, false, err
+			}
 			if err := v.save(g); err != nil {
 				return nil, false, err
 			}
@@ -584,9 +638,27 @@ func (v *Vault) scanNotebooks(groups []Group, dirs map[string]bool, loose map[st
 		for _, dir := range free {
 			if m := matches[dir]; len(m) == 1 && len(taken[m[0]]) == 1 && !owned[dir] && !claimed[dir] {
 				g := m[0]
-				delete(claimed, g.Dir)
+				old, was, named := g.Dir, g.noteVersion(), g.noteDisk()
 				g.setDir(dir)
-				update(g, found[dir], goneIn[pair{g, dir}])
+				wait, err := v.noteFollows(g, named)
+				if err != nil {
+					return nil, false, err
+				}
+				if wait { // the app has it: as it was, until a scan finds it closed
+					g.setDir(old)
+					pending, owned[dir] = true, true
+					continue
+				}
+				delete(claimed, old)
+				s, err := v.readNotebook(g, now, seen) // the Markdown's name is known only now
+				if err != nil {
+					return nil, false, err
+				}
+				pending = pending || s.fresh
+				update(g, s, goneIn[pair{g, dir}])
+				if err := v.noteScanned(g, was); err != nil {
+					return nil, false, err
+				}
 				if err := v.save(g); err != nil {
 					return nil, false, err
 				}
@@ -611,6 +683,10 @@ func (v *Vault) scanNotebooks(groups []Group, dirs map[string]bool, loose map[st
 		if v.checkNotebook(Group{}, g) != nil {
 			loose[dir] = true // two names that differ only in case, for example
 			continue
+		}
+		pending = pending || v.stranger(&g) // the next scan sees to it
+		if err := v.noteScanned(&g, ""); err != nil {
+			return nil, false, err
 		}
 		if err := v.save(&g); err != nil {
 			return nil, false, err
@@ -718,11 +794,11 @@ func (v *Vault) LooseNotebooks() []string {
 
 // verifyNotebook is verify for a notebook: its files on disk are exactly the record's.
 func (v *Vault) verifyNotebook(g Group) error {
-	disk, err := v.filesOnDisk(g.Dir)
+	disk, err := v.filesOnDisk(&g)
 	if err != nil {
 		return err
 	}
-	if len(disk) != len(g.Files) {
+	if len(disk) != len(g.Files) || v.stranger(&g) {
 		return ErrConflict
 	}
 	return nil // verify compares each file's content

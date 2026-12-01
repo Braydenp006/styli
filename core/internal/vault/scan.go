@@ -306,7 +306,7 @@ func (v *Vault) missingIn(groups []Group) []MissingGroup {
 	for i := range groups {
 		m := MissingGroup{ID: groups[i].ID}
 		for _, f := range groups[i].all() {
-			if _, err := os.Lstat(filepath.Join(v.root, filepath.FromSlash(f.Path))); errors.Is(err, fs.ErrNotExist) {
+			if _, err := os.Lstat(filepath.Join(v.root, filepath.FromSlash(groups[i].onDisk(f.Path)))); errors.Is(err, fs.ErrNotExist) {
 				m.Paths = append(m.Paths, f.Path)
 			}
 		}

@@ -75,10 +75,7 @@ func (s *Store) Upsert(g vault.Group, content []byte, modified time.Time) error 
 		return err
 	}
 	if content != nil {
-		folder := ""
-		if g.Note != nil && path.Dir(g.Note.Path) != "." {
-			folder = path.Dir(g.Note.Path)
-		}
+		folder := folderOf(g)
 		if _, err := tx.Exec(`INSERT INTO notes_fts (rowid, title, body, folder) VALUES (?, ?, ?, ?)`,
 			n, title, string(content), folder); err != nil {
 			return err
@@ -168,6 +165,16 @@ func (s *Store) Refresh(v *vault.Vault, id string) error {
 func (s *Store) refresh(v *vault.Vault, g vault.Group) error {
 	var content []byte
 	var mod time.Time
+	if g.Dir != "" {
+		b, _, err := v.NotebookNote(g.ID)
+		switch {
+		case err == nil:
+			content = b
+		case errors.Is(err, vault.ErrNoNote), errors.Is(err, fs.ErrNotExist), errors.Is(err, vault.ErrTooLarge):
+		default:
+			return err
+		}
+	}
 	if g.Note != nil {
 		b, ver, err := v.ReadNote(g.ID)
 		switch {
@@ -207,6 +214,9 @@ func folderOf(g vault.Group) string {
 // else (no note yet) the first source file's name without its extension.
 func titleOf(g vault.Group, content []byte) string {
 	for _, line := range strings.Split(string(content), "\n") {
+		if g.Dir != "" {
+			break // a notebook's name is its folder's, whatever was read from its pages
+		}
 		if t, ok := strings.CutPrefix(line, "# "); ok && strings.TrimSpace(t) != "" {
 			return strings.TrimSpace(t)
 		}

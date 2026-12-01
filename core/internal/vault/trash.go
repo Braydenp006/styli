@@ -129,7 +129,7 @@ func (v *Vault) verify(g Group) error {
 		}
 	}
 	for _, f := range g.all() {
-		src, err := v.abs(f.Path)
+		src, err := v.absOf(&g, f.Path)
 		if err != nil {
 			return err
 		}

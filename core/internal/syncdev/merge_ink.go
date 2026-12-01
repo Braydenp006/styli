@@ -134,6 +134,8 @@ func (m *inkMerge) file(name string) error {
 		return m.deletedAndChanged(name, b, l, r)
 	case name == noteJSON:
 		return m.fields(name)
+	case name == vault.NoteMD:
+		return m.text(name, b, l, r)
 	case vault.Deletable(name) && name != vault.Cover:
 		return m.page(name, b, l, r)
 	}
@@ -347,6 +349,31 @@ func (m *inkMerge) fields(name string) error {
 	return m.stage(name, text)
 }
 
+// text merges the notebook's Markdown as a note's text is merged (see
+// mergeGroup). Without the text both sides had, all of both is kept, marked.
+func (m *inkMerge) text(name string, b, l, r fileState) error {
+	mine, err := m.mine(name)
+	if err != nil {
+		return err
+	}
+	theirs, err := m.theirs(name)
+	if err != nil {
+		return err
+	}
+	if max(len(mine), len(theirs)) > int(vault.MaxNoteSize) {
+		return m.both(name, l, r)
+	}
+	var base []byte
+	if m.base != nil && hash(m.base.NoteText) == b.ver {
+		base = m.base.NoteText
+	} else if bytes.Equal(markedSide(theirs), mine) {
+		return m.take(name, r) // this device's text is in there already, as one side
+	}
+	merged, clash := merge3(mine, base, theirs)
+	m.contested = m.contested || clash
+	return m.stage(name, merged)
+}
+
 // jsonFields is a JSON object's fields, each as compact JSON.
 func jsonFields(text []byte) (map[string]string, bool) {
 	var raw map[string]json.RawMessage
@@ -390,19 +417,22 @@ func hash(b []byte) string {
 
 // noteText is the notebook's note.json as it is here, if that is g's version: a
 // merge needs the one both sides had. Without it, the atrium's fields win.
-func (e *Engine) noteText(g vault.Group) []byte {
+func (e *Engine) noteText(g vault.Group) []byte { return e.fileText(g, noteJSON) }
+
+// fileText is a small file of the notebook as it is here, if that is g's version.
+func (e *Engine) fileText(g vault.Group, name string) []byte {
 	here, err := e.v.Get(g.ID)
 	if err != nil {
 		return nil
 	}
 	ver := ""
 	for _, f := range g.Files {
-		if g.Name(f) == noteJSON {
+		if g.Name(f) == name {
 			ver = f.Version
 		}
 	}
 	for i, f := range here.Files {
-		if here.Name(f) != noteJSON {
+		if here.Name(f) != name {
 			continue
 		}
 		r, _, err := e.v.OpenFile(g.ID, i)

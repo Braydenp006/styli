@@ -153,7 +153,7 @@ func (v *Vault) TrashKeeping(id string, base uint64, device string) error {
 func (v *Vault) keepCandidate(g Group, device, why string) error {
 	// Copied, not linked: files in the vault can be edited in place.
 	for _, f := range g.all() {
-		src, err := v.abs(f.Path)
+		src, err := v.absOf(&g, f.Path)
 		if err != nil {
 			return err
 		}
@@ -278,7 +278,7 @@ func (v *Vault) RestoreCandidate(key, folder string) (Group, error) {
 		}
 	}
 	for _, f := range want.all() {
-		dst, err := v.abs(f.Path)
+		dst, err := v.absOf(&want, f.Path)
 		if err != nil {
 			return Group{}, err
 		}

@@ -101,13 +101,16 @@ func (v *Vault) unscanned(g Group) error {
 	if g.Dir == "" {
 		return nil
 	}
-	disk, err := v.filesOnDisk(g.Dir)
+	disk, err := v.filesOnDisk(&g)
 	if err != nil {
 		return err
 	}
+	if v.stranger(&g) {
+		return ErrConflict
+	}
 	has := g.byName()
 	for name := range disk {
-		p, err := v.abs(g.Dir + "/" + name)
+		p, err := v.absOf(&g, g.Dir+"/"+name)
 		if err != nil {
 			return err
 		}
