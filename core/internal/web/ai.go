@@ -117,6 +117,19 @@ func (s *server) getAI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
+// stopAll: POST /api/ai/stop, ends "convert all".
+func (s *server) stopAll(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	if err := q.StopAll(); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	s.getAI(w, r)
+}
+
 // convertAll: POST /api/ai/convert-all
 func (s *server) convertAll(w http.ResponseWriter, r *http.Request) {
 	q := s.queue(w)

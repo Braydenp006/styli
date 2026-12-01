@@ -298,3 +298,30 @@ func TestNotebookNoteHistoryOffKeepsWhatAMergeReplaces(t *testing.T) {
 	}
 	t.Fatal("the text the merge replaced is gone")
 }
+
+// An edit soon after the reader wrote is a version of its own: the reading stays to go back to. Later edits fold as ever.
+func TestNotebookNoteReadingIsNotFoldedInto(t *testing.T) {
+	n := newNb(t)
+	n.whole("A.ink")
+	n.scan()
+	id := n.only().ID
+	ver, err := n.WriteNotebookNoteKeeping(id, []byte("the reading"), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"an edit", "and another"} {
+		if ver, err = n.WriteNotebookNote(id, []byte(text), ver); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var all []string
+	for _, x := range must(n.History(id)) {
+		all = append(all, string(must(n.ReadVersion(id, x.ID))))
+	}
+	if got := strings.Join(all, ","); got != "and another,the reading" {
+		t.Fatal(got)
+	}
+	if _, _, err := n.PruneHistory(n.now(), false); err != nil {
+		t.Fatal(err)
+	}
+}

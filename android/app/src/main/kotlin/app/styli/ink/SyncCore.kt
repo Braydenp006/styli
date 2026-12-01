@@ -21,7 +21,7 @@ import org.json.JSONObject
 data class SyncStatus(val paired: Boolean = false, val device: String = "", val atrium: String = "", val lastSync: String = "", val error: String = "", val waiting: Int = 0, val notebooks: Boolean = false)
 
 /** How far the atrium's reading of a notebook is: [converting] while it is read or next, [waiting] while it is left for later; [done] of [total] pages. */
-data class Conversion(val reader: Boolean, val converting: Boolean, val waiting: Boolean, val done: Int, val total: Int, val failed: Int)
+data class Conversion(val reader: Boolean, val converting: Boolean, val waiting: Boolean, val done: Int, val total: Int, val failed: Int, val retrying: Boolean = false)
 
 /** Where pairing is: nothing going on, waiting for the atrium, the emoji to check, or why it stopped. */
 sealed interface PairState {
@@ -212,7 +212,7 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun conversionOf(id: String): Conversion = asked { conversion(theCore().conversion(id)) }
     /** Stops the reading; the reader comes back once the notebook has been left alone. */
     fun convertLater(id: String): Conversion = asked { conversion(theCore().convertLater(id)) }
-    private fun conversion(json: String) = JSONObject(json).let { Conversion(it.optBoolean("reader"), it.optBoolean("converting"), it.optBoolean("waiting"), it.optInt("done"), it.optInt("total"), it.optInt("failed")) }
+    private fun conversion(json: String) = JSONObject(json).let { Conversion(it.optBoolean("reader"), it.optBoolean("converting"), it.optBoolean("waiting"), it.optInt("done"), it.optInt("total"), it.optInt("failed"), it.optBoolean("retrying")) }
 
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }

@@ -168,6 +168,14 @@ class VaultNoteJsonTest {
         assertEquals(1, one().notebook!!.pages.size); assertTrue(one().contested)
     }
 
+    @Test fun aClashInTheNotebooksMarkdownMakesTheCardContested() {
+        made(); val md = File(dir, "N.ink/N.md")
+        md.writeText("# T\n\nfine\n"); assertFalse(one().contested)
+        md.writeText("# T\n<<<<<<< this device\nmine\n=======\ntheirs\n>>>>>>> atrium\n"); assertTrue(one().contested)
+        md.writeText("# T\nwrote <<<<<<< this device in a sentence\n"); assertFalse(one().contested) // only a line that starts with it
+        File(dir, "N.ink/Other.md").writeText("<<<<<<< this device\n"); assertFalse(one().contested) // only the file named after the folder
+    }
+
     @Test fun aConflictShowsWhenTheSyncMakesOneAndNoLongerOnceSettled() {
         made(); val v = vault(); val l = v.load(); val n = l.root.files.single()
         assertFalse(n.contested)

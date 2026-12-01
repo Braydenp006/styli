@@ -4,6 +4,7 @@ import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { showToast } from "../toast.js";
+import { parseMarkers, clashCount, resolveClash } from "../markers.js";
 
 const darkNow = () => matchMedia("(prefers-color-scheme: dark)").matches;
 const dark = () => (darkNow() ? "&dark=1" : "");
@@ -31,16 +32,64 @@ export function clashItem(c, { onSettled, reload }) {
   const title = c.title || c.path.slice(c.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "") || "Handwritten note";
   const base = `/api/notes/${encodeURIComponent(c.id)}`;
   const body = h("div", { class: "clash-list" });
-  const state = { clashes: c.clashes };
+  const state = { clashes: c.clashes ?? [], // left out when only the text clashes
+    text: c.text ?? "", version: c.version ?? "" }; // text: the notebook's Markdown, when it has markers
+  const markers = () => (state.text ? parseMarkers(state.text).filter((p) => p.type === "clash") : []);
+
+  const side = (label, lines) => h("div", { class: "clash-side" }, h("strong", {}, label), h("pre", {}, lines.join("\n") || "(nothing)"));
+
+  // Keeps one copy (or both) of text clash i. It works on the Markdown this screen showed: if that changed since,
+  // nothing is written and the list is loaded again. The replaced text is kept as a version (settle).
+  async function settleText(i, choice) {
+    const nb = await api.get(`${base}/markdown`);
+    const next = nb.exists && nb.text === state.text ? resolveClash(nb.text, i, choice) : null;
+    if (next === null) {
+      showToast("This note changed. Showing it as it is now.");
+      reload();
+      return;
+    }
+    const res = await api.put(`${base}/markdown`, { text: next, base: nb.version, settle: true });
+    state.text = next;
+    state.version = res.version;
+    if (!markers().length && !state.clashes.length) {
+      await api.delete(`${base}/conflict`);
+      showToast(`“${title}” is settled.`);
+      onSettled(false);
+      return;
+    }
+    draw();
+  }
+
+  function textClash(p, i) {
+    const buttons = [["Keep device copy", "device"], ["Keep atrium copy", "atrium"], ["Keep both", "both"]].map(([label, choice]) =>
+      h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: async () => {
+        buttons.forEach((b) => { b.disabled = true; });
+        try {
+          await settleText(i, choice);
+        } catch (err) {
+          buttons.forEach((b) => { b.disabled = false; });
+          showToast(err instanceof ApiError ? err.message : "Couldn't save the note.");
+        }
+      } }, label));
+    return h("div", { class: "clash-one" },
+      h("p", { class: "view-sub" }, "The text was changed on two devices at once."),
+      h("div", { class: "clash" }, side("Device copy", p.mine), side("Atrium copy", p.theirs)),
+      h("div", { class: "banner-actions clash-actions", role: "group", "aria-label": `Text clash ${i + 1}` }, buttons));
+  }
 
   function draw() {
+    const texts = markers().map(textClash);
+    if (!state.clashes.length && texts.length) {
+      setChildren(body, ...texts);
+      return;
+    }
     if (!state.clashes.length) {
       setChildren(body,
         h("p", { class: "view-sub" }, "A picture or a PDF was changed on two devices. Both are kept in the note's folder."),
         markButton());
       return;
     }
-    setChildren(body, ...state.clashes.map(one));
+    setChildren(body, ...texts, ...state.clashes.map(one));
   }
 
   function markButton() {
@@ -70,7 +119,7 @@ export function clashItem(c, { onSettled, reload }) {
       try {
         const res = await api.post(`${base}/clash/settle`, { copy: k.copy, copy_version: k.copy_version, page: k.page, page_version: k.page_version, choice });
         state.clashes = res.clashes;
-        if (!res.clashes.length && !res.conflict) { showToast(`“${title}” is settled.`); onSettled(false); return; }
+        if (!res.clashes.length && !res.conflict && !markers().length) { showToast(`“${title}” is settled.`); onSettled(false); return; }
         draw();
       } catch (err) {
         showToast(err instanceof ApiError ? err.message : "Nothing was changed.");
@@ -109,7 +158,7 @@ export function clashItem(c, { onSettled, reload }) {
   return h("li", { class: "trash-item conflict-item" },
     h("div", { class: "trash-item-text" },
       h("span", { class: "note-item-title" }, title),
-      h("span", { class: "note-item-meta" }, c.clashes.length ? `${c.clashes.length} ${c.clashes.length === 1 ? "page" : "pages"} to settle` : "Attached file"),
+      h("span", { class: "note-item-meta" }, [markers().length ? `${markers().length} text ${markers().length === 1 ? "clash" : "clashes"}` : "", state.clashes.length ? `${state.clashes.length} ${state.clashes.length === 1 ? "page" : "pages"} to settle` : ""].filter(Boolean).join(", ") || "Attached file"),
       body),
     h("div", { class: "trash-actions" }, h("a", { class: "sty-btn sty-btn--secondary", href: href.note(c.id) }, "Open note")));
 }

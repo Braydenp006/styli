@@ -300,10 +300,17 @@ test("baseName", () => {
   assert.equal(baseName("c.md"), "c.md");
 });
 
-import { toForm, toSettings, sameForm, DEFAULT_TIME_SERVER } from "../ui/static/js/settingsform.js";
+import { toForm, toSettings, sameForm, describeAIProgress, DEFAULT_TIME_SERVER } from "../ui/static/js/settingsform.js";
 
 const stored = (o = {}) => ({
-  hub: { name: "Home", history: { on: true, window_minutes: 30, max_versions: 0, max_age_days: 0, per_period: 0, period: "" }, trash_retention_days: 30, time_check: { on: false, server: "pool.ntp.org" }, ...o.hub },
+  hub: {
+    name: "Home",
+    history: { on: true, window_minutes: 30, max_versions: 0, max_age_days: 0, per_period: 0, period: "" },
+    trash_retention_days: 30,
+    time_check: { on: false, server: "pool.ntp.org" },
+    ai: { conversion: { server: "", model: "" }, filing: { server: "", model: "" }, linking: { server: "", model: "" }, filer_on: false, idle_minutes: 0 },
+    ...o.hub,
+  },
   device: { name: "", ...o.device },
 });
 
@@ -395,8 +402,86 @@ test("device trash retention: the atrium's, a number of days, or forever", () =>
 test("sameForm notices any change", () => {
   const a = toForm(stored());
   assert.equal(sameForm(a, { ...a }), true);
+  assert.equal(sameForm(a, toForm(stored())), true);
   assert.equal(sameForm(a, { ...a, historyOn: false }), false);
   assert.equal(sameForm(a, { ...a, hubName: "Other" }), false);
+  assert.equal(sameForm(a, { ...a, aiServer: "http://localhost:11434/v1" }), false);
+  assert.equal(sameForm(a, { ...a, aiModel: "qwen3-vl:8b" }), false);
+  assert.equal(sameForm(a, { ...a, aiIdleMinutes: "10" }), false);
+});
+
+test("AI reader settings: both empty turns off, one missing is an error, other fields kept", () => {
+  const s = stored({
+    hub: {
+      name: "Home",
+      history: { on: true, window_minutes: 30, max_versions: 0, max_age_days: 0, per_period: 0, period: "" },
+      trash_retention_days: 30,
+      time_check: { on: false, server: "pool.ntp.org" },
+      ai: {
+        conversion: { server: "http://localhost:11434/v1", model: "qwen3-vl:8b" },
+        filing: { server: "http://filer.local/v1", model: "llama3" },
+        linking: { server: "http://linker.local/v1", model: "embed" },
+        filer_on: true,
+        idle_minutes: 15,
+        extra_future_field: "keep-me",
+      },
+    },
+  });
+
+  const f = toForm(s);
+  assert.equal(f.aiServer, "http://localhost:11434/v1");
+  assert.equal(f.aiModel, "qwen3-vl:8b");
+  assert.equal(f.aiIdleMinutes, "15");
+
+  // Unchanged round-trip keeps every other field of hub.ai as it came.
+  assert.deepEqual(toSettings(f).hub.ai, s.hub.ai);
+
+  // Both empty turns the reader off while keeping the other fields of hub.ai.
+  const off = toSettings({ ...f, aiServer: "  ", aiModel: "  ", aiIdleMinutes: "" });
+  assert.equal(off.errors, undefined);
+  assert.deepEqual(off.hub.ai, {
+    conversion: { server: "", model: "" },
+    filing: { server: "http://filer.local/v1", model: "llama3" },
+    linking: { server: "http://linker.local/v1", model: "embed" },
+    filer_on: true,
+    idle_minutes: 0,
+    extra_future_field: "keep-me",
+  });
+
+  // One without the other is an error on the missing field.
+  const missingModel = toSettings({ ...f, aiServer: "http://localhost:11434/v1", aiModel: "  " });
+  assert.ok(missingModel.errors.aiModel);
+  assert.equal(missingModel.errors.aiServer, undefined);
+
+  const missingServer = toSettings({ ...f, aiServer: "  ", aiModel: "qwen3-vl:8b" });
+  assert.ok(missingServer.errors.aiServer);
+  assert.equal(missingServer.errors.aiModel, undefined);
+
+  // Invalid address, model, or idle minutes report on their own field.
+  assert.ok(toSettings({ ...f, aiServer: "localhost:11434/v1", aiModel: "m" }).errors.aiServer);
+  assert.ok(toSettings({ ...f, aiServer: "ftp://host/v1", aiModel: "m" }).errors.aiServer);
+  assert.ok(toSettings({ ...f, aiServer: "http://localhost:11434/v1", aiModel: "m".repeat(201) }).errors.aiModel);
+  assert.ok(toSettings({ ...f, aiIdleMinutes: "1441" }).errors.aiIdleMinutes);
+  assert.ok(toSettings({ ...f, aiIdleMinutes: "-1" }).errors.aiIdleMinutes);
+  assert.equal(toSettings({ ...f, aiIdleMinutes: "0" }).hub.ai.idle_minutes, 0);
+  assert.equal(toSettings({ ...f, aiIdleMinutes: "1440" }).hub.ai.idle_minutes, 1440);
+});
+
+test("toForm handles omitted hub.ai or omitted idle_minutes", () => {
+  const s = stored();
+  delete s.hub.ai;
+  const f = toForm(s);
+  assert.equal(f.aiServer, "");
+  assert.equal(f.aiModel, "");
+  assert.equal(f.aiIdleMinutes, "0");
+});
+
+test("describeAIProgress formats page counts and failed pages", () => {
+  assert.equal(describeAIProgress({ done: 12, total: 40, failed: 0 }), "12 of 40 pages");
+  assert.equal(describeAIProgress({ done: 0, total: 1, failed: 0 }), "0 of 1 page");
+  assert.equal(describeAIProgress({ done: 1, total: 1, failed: 0 }), "1 of 1 page");
+  assert.equal(describeAIProgress({ done: 12, total: 40, failed: 3 }), "12 of 40 pages (3 failed)");
+  assert.equal(describeAIProgress({ done: 5, total: 10, failed: 1 }), "5 of 10 pages (1 failed)");
 });
 
 import { describePairing, minutesLeft } from "../ui/static/js/pairingtext.js";
@@ -566,4 +651,25 @@ test("rollbackLine reads well for every mix", () => {
   assert.equal(rollbackLine({ device: "T", newer: 1, only: 0, back: 0 }), "T has another version of 1 note.");
   assert.equal(rollbackLine({ device: "T", newer: 0, only: 1, back: 2 }), "T has 1 note that is not here and had deleted 2 notes that are back here.");
   assert.equal(rollbackLine({ device: "T", newer: 3, only: 2, back: 1 }), "T has another version of 3 notes, has 2 notes that are not here and had deleted 1 note that is back here.");
+});
+
+// views/notebook.js touches the DOM only when it is used, so its plain helpers can be loaded here.
+test("a notebook is looked at again every 2 s while converting, slowly otherwise, and not when hidden", async () => {
+  const { convertPollDelay } = await import("../ui/static/js/views/notebook.js");
+  assert.equal(convertPollDelay({ state: { reader: true, converting: true }, onScreen: true }), 2000);
+  assert.equal(convertPollDelay({ state: { reader: true, waiting: true }, onScreen: true }), 15000);
+  assert.equal(convertPollDelay({ state: { reader: false }, onScreen: true }), 0);
+  assert.equal(convertPollDelay({ state: { reader: true, converting: true }, onScreen: false }), 0);
+  assert.equal(convertPollDelay({ state: { reader: true, converting: true }, onScreen: true, visible: false }), 0);
+});
+
+test("the text is loaded again only when a conversion ended, and never over unsaved edits", async () => {
+  const { convertOutcome } = await import("../ui/static/js/views/notebook.js");
+  const end = { reader: true };
+  assert.deepEqual(convertOutcome({ wasBusy: true, state: end, hasUnsavedEdits: false }), { reload: true, notifyNewVersion: false });
+  assert.deepEqual(convertOutcome({ wasBusy: true, state: end, hasUnsavedEdits: true }), { reload: false, notifyNewVersion: true });
+  for (const st of [{ converting: true }, { waiting: true }, { retrying: true }]) {
+    assert.deepEqual(convertOutcome({ wasBusy: true, state: st, hasUnsavedEdits: false }), { reload: false, notifyNewVersion: false });
+  }
+  assert.deepEqual(convertOutcome({ wasBusy: false, state: end, hasUnsavedEdits: false }), { reload: false, notifyNewVersion: false });
 });

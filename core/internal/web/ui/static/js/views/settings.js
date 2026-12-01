@@ -7,16 +7,31 @@ import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { openDialog } from "../dialogs.js";
 import { showToast } from "../toast.js";
-import { toForm, toSettings, sameForm, NAME_MAX } from "../settingsform.js";
+import { toForm, toSettings, sameForm, describeAIProgress, NAME_MAX } from "../settingsform.js";
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { markdownCard, shortcutsCard } from "./devicesettings.js";
+
+const AI_POLL_MS = 2000;
 
 let saved = null; // the form values as the atrium has them
 let form = null; // the form values as they are on screen
 let fields = {}; // form key -> its input
 let seq = 0;
 let nextId = 0;
+
+let aiCard = null;
+let aiStatus = null;
+let aiState = null;
+let aiError = null;
+let aiFinishedNotice = "";
+let aiStopBusy = false;
+let aiStopRequested = false;
+let aiStopError = "";
+let aiTimer = null;
+let aiLoading = false;
+let aiSeq = 0;
+let paneObserver = null;
 
 export const element = h("form", { class: "settings-view", novalidate: true, autocomplete: "off" });
 element.addEventListener("submit", (e) => { e.preventDefault(); save(); });
@@ -28,6 +43,8 @@ export const isDirty = dirty;
 window.addEventListener("beforeunload", (e) => {
   if (element.isConnected && dirty()) { e.preventDefault(); e.returnValue = ""; }
 });
+document.addEventListener("visibilitychange", () => { if (aiCard) syncAIPoll(); });
+window.addEventListener("hashchange", () => { if (aiCard) syncAIPoll(); });
 
 // Called by the app before it leaves this screen.
 export async function canLeave(nextRoute) {
@@ -46,10 +63,12 @@ export async function show(route) {
   if (dirty()) { // unsaved edits stay: coming back to this tab must not reload over them
     const keys = section === "keys" && element.querySelector("#card-keyboard-shortcuts");
     if (keys) showGroup(keys);
+    syncAIPoll();
     return;
   }
   const mine = ++seq;
   document.title = "Settings — Styli";
+  stopAIPoll();
   setChildren(element, h("h1", { class: "view-title" }, "Settings"), h("p", { class: "view-sub", role: "status" }, "Loading…"));
   try {
     const s = await api.get("/api/settings");
@@ -73,7 +92,8 @@ function field({ key, label, help, type = "text", width = "", suffix }) {
   const helpId = id();
   const input = h("input", {
     class: "sty-input" + (width ? " " + width : ""), id: inputId, type: "text", value: form[key], autocomplete: "off", spellcheck: "false",
-    inputmode: type === "number" ? "numeric" : false, "aria-describedby": help ? helpId : false, maxlength: type === "number" ? "7" : key.endsWith("Name") ? String(NAME_MAX * 2) : "255",
+    inputmode: type === "number" ? "numeric" : false, "aria-describedby": help ? helpId : false,
+    maxlength: type === "number" ? "7" : key.endsWith("Name") ? String(NAME_MAX * 2) : key === "aiServer" ? "300" : "255",
   });
   input.addEventListener("input", () => { form[key] = input.value; touched(); });
   fields[key] = input;
@@ -121,6 +141,9 @@ let hubOption; // the "use the atrium's setting" choice, whose label shows the a
 const hubTrashText = () => (Number(saved.trashDays) === 0 ? "until deleted by hand" : `${saved.trashDays} days`);
 
 function draw() {
+  stopAIPoll();
+  aiSeq++;
+  aiLoading = false;
   fields = {};
   const deviceDays = field({ key: "deviceDays", label: "Days to keep items on this device", type: "number", width: "narrow", suffix: "days" });
   deviceDaysField = deviceDays;
@@ -139,6 +162,16 @@ function draw() {
     h("div", { class: "save-bar-actions" },
       h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: discard }, "Discard"),
       h("button", { class: "sty-btn sty-btn--primary", type: "submit" }, "Save changes")));
+
+  aiStatus = h("div", { class: "ai-status" });
+  aiCard = card("AI", "Turn handwritten notebooks into Markdown using a local AI model (the reader). Leave both the address and model empty to turn the reader off.",
+    field({ key: "aiServer", label: "Reader address",
+      help: "An OpenAI-compatible server with http or https, such as localhost:11434/v1 for Ollama." }),
+    field({ key: "aiModel", label: "Model",
+      help: "The reader's context length must be 8192 or more (for Ollama, OLLAMA_CONTEXT_LENGTH)." }),
+    field({ key: "aiIdleMinutes", label: "Wait before converting, in minutes", type: "number", width: "narrow",
+      help: "How long a notebook must be left alone before the reader converts it. 0 means 20 minutes." }),
+    aiStatus);
 
   setChildren(element,
     h("h1", { class: "view-title" }, "Settings"),
@@ -174,6 +207,8 @@ function draw() {
         help: "This contacts the server below. It sends none of your notes: it only tells that server this address asked for the time." }),
       field({ key: "timeServer", label: "Time server", help: "A name or address, like pool.ntp.org. Use your router's address to keep the check on your own network." })),
 
+    aiCard,
+
     browsersCard(),
     pairingCard(),
 
@@ -181,7 +216,9 @@ function draw() {
       field({ key: "deviceName", label: "Device name", help: "How this device is shown in the atrium." }),
       deviceMode, deviceDays)),
     ), bar);
+  drawAIStatus();
   buildNav();
+  observePane();
   syncDeviceDays();
 }
 
@@ -194,6 +231,7 @@ function showGroup(card) {
   activeGroup = groupTitle(card);
   for (const c of element.querySelectorAll(".settings-card")) c.classList.toggle("is-off", c !== card); // not "hidden": some cards show and hide themselves
   for (const b of nav.querySelectorAll("button")) b.setAttribute("aria-current", String(b.dataset.title === activeGroup));
+  syncAIPoll();
 }
 
 function buildNav() {
@@ -266,6 +304,7 @@ async function save() {
     // A hidden "days" box that is not in use must not block saving; toSettings already ignores it.
     return showErrors(out.errors);
   }
+  const wasReaderOff = !saved.aiServer && !saved.aiModel;
   const buttons = bar.querySelectorAll("button");
   buttons.forEach((b) => (b.disabled = true));
   try {
@@ -275,14 +314,248 @@ async function save() {
   } catch (err) {
     setChildren(errorSlot, errorBanner(err, save, "Your changes haven't been fully saved."));
     buttons.forEach((b) => (b.disabled = false));
+    if (saved.aiServer && aiOnScreen()) refreshAI({ force: true });
     return;
   }
+  const turnedReaderOn = wasReaderOff && !!saved.aiServer;
   form = { ...saved };
   setValues();
   bar.hidden = true;
   buttons.forEach((b) => (b.disabled = false));
   showToast("Settings saved.");
   await showPreview();
+  if (turnedReaderOn) {
+    const st = await refreshAI({ force: true });
+    if (st && st.held > 0) {
+      await askConvertAll(st.held, { cancelLabel: "Only from now on" });
+    } else if (!st && aiError && !aiError.noReader && !aiOnScreen()) {
+      setChildren(errorSlot, errorBanner(new ApiError(0, "ai", aiError.message), () => refreshAI({ force: true })));
+    }
+  } else if (aiOnScreen() || !saved.aiServer) {
+    await refreshAI({ force: true });
+  }
+}
+
+// ---- the AI reader status, convert-all prompt and progress polling ----
+
+const aiOnScreen = () => !!aiCard && aiCard.isConnected && !aiCard.classList.contains("is-off") && !aiCard.closest("[hidden]");
+const canPollAI = () => aiOnScreen() && document.visibilityState !== "hidden";
+
+function observePane() {
+  paneObserver?.disconnect();
+  paneObserver = null;
+  const pane = element.closest("[data-note]");
+  if (!pane) return;
+  paneObserver = new MutationObserver(syncAIPoll);
+  paneObserver.observe(pane, { attributes: true, attributeFilter: ["hidden"] });
+}
+
+function stopAIPoll() {
+  clearTimeout(aiTimer);
+  aiTimer = null;
+}
+
+function scheduleAIPoll() {
+  stopAIPoll();
+  if (!aiState?.converting || !canPollAI()) return;
+  aiTimer = setTimeout(() => {
+    aiTimer = null;
+    if (!canPollAI()) return;
+    refreshAI();
+  }, AI_POLL_MS);
+}
+
+function syncAIPoll() {
+  if (!canPollAI()) {
+    stopAIPoll();
+    return;
+  }
+  refreshAI();
+}
+
+async function refreshAI({ force = false } = {}) {
+  if (aiLoading && !force) return null;
+  const mine = ++aiSeq;
+  aiLoading = true;
+  try {
+    const st = await api.get("/api/ai");
+    if (mine !== aiSeq) return null;
+    applyAIState(st);
+    return st;
+  } catch (err) {
+    if (mine !== aiSeq) return null;
+    stopAIPoll();
+    if (err instanceof ApiError && err.code === "no_reader") {
+      aiState = null;
+      aiError = { message: err.message, noReader: true };
+    } else {
+      aiError = { message: err instanceof ApiError ? err.message : "Something went wrong.", noReader: false };
+    }
+    drawAIStatus();
+    return null;
+  } finally {
+    if (mine === aiSeq) aiLoading = false;
+  }
+}
+
+function applyAIState(st) {
+  const wasConverting = !!aiState?.converting;
+  aiError = null;
+  aiState = st;
+  if (!st.converting) aiStopError = "";
+  if (st.converting) {
+    aiFinishedNotice = "";
+  } else if (aiStopRequested && wasConverting) {
+    aiStopRequested = false;
+    const left = st.held || 0;
+    aiFinishedNotice = left > 0
+      ? `Stopped. ${left} ${left === 1 ? "notebook was" : "notebooks were"} left unconverted.`
+      : "Stopped. No notebooks were left unconverted.";
+  } else if (wasConverting && st.total > 0) {
+    const ok = st.total - (st.failed || 0);
+    aiFinishedNotice = st.failed > 0
+      ? `Converted ${ok} of ${st.total} ${st.total === 1 ? "page" : "pages"} (${st.failed} failed).`
+      : `Finished converting ${st.total} ${st.total === 1 ? "page" : "pages"}.`;
+  }
+  drawAIStatus();
+  scheduleAIPoll();
+}
+
+function drawAIStatus() {
+  if (!aiStatus) return;
+  if (aiError) {
+    aiStatus.dataset.held = "0";
+    if (aiError.noReader) {
+      setChildren(aiStatus, h("p", { class: "hint" }, aiError.message));
+      return;
+    }
+    setChildren(aiStatus, h("div", { class: "ai-status-error" },
+      h("p", { class: "field-error", role: "alert" }, aiError.message),
+      h("div", { class: "banner-actions" },
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => refreshAI({ force: true }) }, "Try again"))));
+    return;
+  }
+  if (!aiState) {
+    aiStatus.dataset.held = "0";
+    setChildren(aiStatus);
+    return;
+  }
+  const held = aiState.held || 0;
+  const shownHeld = aiState.reader && held > 0 ? held : 0;
+  const existingProgress = aiStatus.querySelector("progress");
+  // Update the progress bar in place while polling so keyboard focus isn't lost every 2 s.
+  if (aiState.converting && existingProgress && Number(aiStatus.dataset.held || 0) === shownHeld) {
+    const text = describeAIProgress(aiState);
+    if (aiState.total > 0) {
+      existingProgress.max = aiState.total;
+      existingProgress.value = aiState.done;
+    } else {
+      existingProgress.max = 1;
+      existingProgress.removeAttribute("value");
+    }
+    existingProgress.setAttribute("aria-valuetext", text);
+    existingProgress.textContent = text;
+    aiStatus.querySelector(".ai-progress-text").textContent = text;
+    const stopBtn = aiStatus.querySelector(".ai-stop");
+    if (stopBtn) stopBtn.disabled = aiStopBusy;
+    return;
+  }
+
+  aiStatus.dataset.held = String(shownHeld);
+  const parts = [];
+  if (aiState.converting) {
+    const progressId = id();
+    const text = describeAIProgress(aiState);
+    const attrs = { class: "sty-progress", id: progressId, max: String(aiState.total > 0 ? aiState.total : 1), "aria-valuetext": text };
+    if (aiState.total > 0) attrs.value = String(aiState.done);
+    parts.push(h("div", { class: "ai-progress" },
+      h("div", { class: "ai-progress-head" },
+        h("label", { for: progressId }, "Converting notebooks"),
+        h("span", { class: "ai-progress-text" }, text),
+        h("button", { class: "sty-btn sty-btn--secondary ai-stop", type: "button", disabled: aiStopBusy, onclick: stopConvertAll }, "Stop")),
+      h("progress", attrs, text),
+      aiStopError ? h("p", { class: "field-error", role: "alert" }, aiStopError) : null));
+  } else if (aiFinishedNotice) {
+    parts.push(h("p", { class: "hint", role: "status" }, aiFinishedNotice));
+  }
+  if (shownHeld > 0) {
+    const msg = shownHeld === 1 ? "1 notebook has not been converted yet." : `${shownHeld} notebooks have not been converted yet.`;
+    parts.push(h("div", { class: "ai-convert-all" },
+      h("p", { class: "hint" }, msg),
+      h("div", { class: "banner-actions" },
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => askConvertAll(shownHeld, { cancelLabel: "Cancel" }) }, "Convert all notebooks"))));
+  }
+  setChildren(aiStatus, ...parts);
+}
+
+// Ends "convert all". The page being read right now may finish first, so the notice comes when the bar goes.
+async function stopConvertAll() {
+  if (aiStopBusy) return;
+  aiStopBusy = true;
+  aiStopError = "";
+  drawAIStatus();
+  try {
+    const st = await api.post("/api/ai/stop");
+    aiStopRequested = true;
+    aiStopBusy = false;
+    applyAIState(st);
+  } catch (err) {
+    aiStopBusy = false;
+    aiStopError = err instanceof ApiError ? err.message : "Couldn't stop converting. Try again.";
+    aiStatus.dataset.held = "-1"; // forces a full redraw so the error shows
+    drawAIStatus();
+  }
+}
+
+function askConvertAll(held, { cancelLabel = "Only from now on" } = {}) {
+  const title = held === 1
+    ? "Convert the 1 notebook you already have?"
+    : `Convert the ${held} notebooks you already have?`;
+  return openChoiceDialog({
+    title,
+    description: "The reader will turn your existing handwritten pages into Markdown in the background.",
+    submitLabel: "Convert all now",
+    cancelLabel,
+    onSubmit: async () => {
+      const st = await api.post("/api/ai/convert-all");
+      applyAIState(st);
+    },
+  });
+}
+
+function openChoiceDialog({ title, description, submitLabel, cancelLabel, onSubmit }) {
+  return new Promise((resolve) => {
+    const titleId = id();
+    const error = h("p", { class: "dialog-error", role: "alert", hidden: true });
+    const submit = h("button", { class: "sty-btn sty-btn--primary", type: "submit" }, submitLabel);
+    const cancel = h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => dlg.close() }, cancelLabel);
+    const dlgForm = h("form", { class: "dialog-form", method: "dialog" },
+      h("h2", { id: titleId }, title),
+      description ? h("p", { class: "dialog-text" }, description) : null,
+      error,
+      h("div", { class: "dialog-actions" }, cancel, submit));
+    const dlg = h("dialog", { class: "dialog", "aria-labelledby": titleId }, dlgForm);
+    dlgForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      submit.disabled = cancel.disabled = true;
+      error.hidden = true;
+      try {
+        await onSubmit();
+        dlg.close("ok");
+        return;
+      } catch (err) {
+        error.textContent = err instanceof ApiError ? err.message : "Something went wrong.";
+        error.hidden = false;
+      }
+      submit.disabled = cancel.disabled = false;
+    });
+    dlg.addEventListener("close", () => {
+      dlg.remove();
+      resolve(dlg.returnValue === "ok");
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
 }
 
 // What the next cleanup would delete under the settings just saved.

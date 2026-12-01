@@ -1,5 +1,6 @@
 package app.styli.ink
 
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.conflate
 
 import android.os.Bundle
@@ -336,7 +337,7 @@ private fun Root() {
             when {
                 file.missing -> MissingNote(file, library, vault, ui, { open = null })
                 // A new canvas view for each file, so it starts on that file's own pages.
-                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { requestExport(file) }) { open = null } }
+                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { requestExport(file) }, convertSave = { vault.save(library) }) { open = null } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
@@ -545,7 +546,7 @@ private fun AccessScreen() {
 
 // Phase 0a prototype only: not styled with the Styli design system on purpose.
 @Composable
-private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: () -> Unit, cover: CoverEdit? = null, onLibrary: () -> Unit) {
+private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: () -> Unit, cover: CoverEdit? = null, convertSave: () -> List<String> = { emptyList() }, onLibrary: () -> Unit) {
     val notebook = file.notebook!!
     val pdfPages = remember(file) { file.disk?.let { PdfSources(it) } } // the PDFs behind this note's pages, opened as they are needed
     androidx.compose.runtime.DisposableEffect(pdfPages) { onDispose { pdfPages?.close() } }
@@ -631,6 +632,23 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
     val pickPdfInto = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) pdfScope.launch { addPdfPages(context, vault, file, canvas, uri) }
+    }
+
+    // "Convert now": the reader's progress, polled while this note is open and the app is in front. It never writes into the note's folder.
+    val convert = remember(file) { ConvertController(pdfScope, vault.root, { file.disk }, convertSave) { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+    val lifeOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    if (cover == null) LaunchedEffect(convert, lifeOwner) {
+        lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { convert.poll { SyncCore.current?.status?.paired == true } }
+    }
+    // The text the reader wrote, read when the sheet is open and again when the file changes (looked at every 2 s: only a stat).
+    val convertedText by androidx.compose.runtime.produceState<String?>(null, file, sheetOpen) {
+        if (!sheetOpen) return@produceState
+        var seen: ConvertState.Stamp? = null; var first = true
+        while (true) {
+            val (stamp, text) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { val d = file.disk; val st = ConvertState.stampOf(ConvertState.markdownOf(d)); st to (if (first || st != seen) ConvertState.readText(d) else value) }
+            value = text; first = false; seen = stamp
+            kotlinx.coroutines.delay(2000)
+        }
     }
 
     // The camera: the phone's own camera app takes the photo into a file made for it, which is read and then deleted.
@@ -1136,7 +1154,10 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         }
         Column(Modifier.fillMaxSize().background(sty.bg).statusBarsPadding().navigationBarsPadding()) {
             if (!full) NoteHeader(if (cover != null) "Cover of ${cover.note.name}" else file.name, if (cover != null) "Everything you draw is saved as you go" else latency, onLibrary, { full = true }, { open = if (open == "page") null else "page" }, { open = if (open == "add") null else "add" },
-                if (cover == null) null else ({ CoverHeaderActions({ coverName = "" }, { full = true }, onLibrary) }))
+                if (cover == null) null else ({ CoverHeaderActions({ coverName = "" }, { full = true }, onLibrary) }),
+                status = ConvertState.headerStatus(convert.conv),
+                convertWhyNot = ConvertState.whyNot(SyncCore.current?.status?.paired == true, convert.conv, file.kind == FileKind.PDF, convert.busy),
+                onConvert = convert::convertNow, onConvertBlocked = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() })
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val rail: @Composable (Modifier) -> Unit = { m -> ToolRail(side, entries, m) { k, r -> btnRects[k] = r } }
                 if (full) canvasBox(Modifier.fillMaxSize())
@@ -1149,7 +1170,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
             if (!full && cover == null) {
                 PageBarHost(pagesState, hereState, infinite, canvas)
-                ConvertedSheet(sheetOpen, { sheetOpen = !sheetOpen }, highlightsState.value) { canvas?.showPage(it.page) }
+                ConvertedSheet(sheetOpen, { sheetOpen = !sheetOpen }, highlightsState.value, text = convertedText, ended = convert.ended) { canvas?.showPage(it.page) }
             }
         }
         // Adding things (a picture, a photo), from the plus button in the header.
@@ -1228,6 +1249,10 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp), shape = StyShapes.Md,
             color = LocalSty.current.surface, shadowElevation = 4.dp, border = androidx.compose.foundation.BorderStroke(1.dp, LocalSty.current.border),
         ) { IconBtn("Exit full screen", Icons24.EXIT_FULL, onClick = { full = false }) }
+        // Over the page, under the header, so the page does not move while someone draws; only its own box takes touches.
+        convert.conv?.takeIf { it.converting && !full && cover == null }?.let { c ->
+            ConvertBar(c, !convert.busy, convert::cancel, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 61.dp + StySize.space2, start = StySize.space2, end = StySize.space2))
+        }
         placing?.let { c ->
             Surface(Modifier.align(Alignment.TopCenter).padding(16.dp), shape = StyShapes.Xl, tonalElevation = 6.dp, shadowElevation = 4.dp) {
                 Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1554,6 +1579,6 @@ private fun CoverEditor(note: NoteFile, settings: AppSettings, shelf: ClipShelf,
     }
     androidx.compose.runtime.DisposableEffect(page) { onDispose { save() } }
     Surface(Modifier.fillMaxSize(), color = LocalSty.current.surface) {
-        InkScreen(stand, settings, shelf, vault, {}, CoverEdit(note, covers), onClose)
+        InkScreen(stand, settings, shelf, vault, {}, cover = CoverEdit(note, covers), onLibrary = onClose)
     }
 }

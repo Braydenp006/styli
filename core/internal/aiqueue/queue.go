@@ -52,12 +52,14 @@ type Queue struct {
 	poll   time.Duration
 	wake   chan struct{}
 	wrote  func(noteID string)
+	silent bool   // the reader gives no answer, and the feed was told so
 	told   string // the last trouble put in the feed, so that it is there once and not every minute
 
 	scanning sync.Mutex
 
 	mu     sync.Mutex
 	nowID  string             // the note being read, "" for none
+	now1   string             // and its page
 	cancel context.CancelFunc // stops reading it
 }
 
@@ -98,8 +100,9 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 	}
 	// An ai.db from before a column existed gets it (shortcut: guarded ALTERs instead of a migration list). live is 0 for
 	// a page that is not in the vault now (trashed, deleted, or its notebook has a PDF): its output is kept in case it returns.
-	// round is 1 for the pages a note's progress counts, batch for those "convert all" does.
-	for col, def := range map[string]int{"landscape": 0, "live": 1, "round": 0, "batch": 0} {
+	// round is 1 for the pages a note's progress counts, batch for those "convert all" does, swept for those of them it
+	// took that were held, and that go back to being held if it is stopped.
+	for col, def := range map[string]int{"landscape": 0, "live": 1, "round": 0, "batch": 0, "swept": 0} {
 		var has int
 		err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('pages') WHERE name=?`, col).Scan(&has)
 		if err == nil && has == 0 {
@@ -230,7 +233,7 @@ func (q *Queue) Scan() error {
 		state = "held"
 	}
 	if !on {
-		if _, err := tx.Exec(`UPDATE pages SET state='held', force=0, round=0, batch=0 WHERE state='pending'`); err != nil {
+		if _, err := tx.Exec(`UPDATE pages SET state='held', force=0, round=0, batch=0, swept=0 WHERE state='pending'`); err != nil {
 			return err
 		}
 	}
@@ -241,7 +244,7 @@ func (q *Queue) Scan() error {
 			have[[2]string{g.ID, name}] = true
 			// Insert a new page; a changed one waits again with a fresh idle clock; an unchanged one is left alone.
 			if _, err := tx.Exec(`INSERT INTO pages (note_id, name, version, seen_at, state) VALUES (?,?,?,?,?)
-				ON CONFLICT (note_id, name) DO UPDATE SET version=excluded.version, seen_at=excluded.seen_at, state=excluded.state, attempts=0, next_try=0, error='', force=0, batch=0
+				ON CONFLICT (note_id, name) DO UPDATE SET version=excluded.version, seen_at=excluded.seen_at, state=excluded.state, attempts=0, next_try=0, error='', force=0, batch=0, swept=0
 				WHERE pages.version <> excluded.version`, g.ID, name, f.Version, now, state); err != nil {
 				return err
 			}
@@ -367,11 +370,11 @@ func (q *Queue) step(ctx context.Context) (bool, error) {
 	jctx, stop := context.WithCancel(ctx)
 	defer stop()
 	q.mu.Lock()
-	q.nowID, q.cancel = j.noteID, stop
+	q.nowID, q.now1, q.cancel = j.noteID, j.name, stop
 	q.mu.Unlock()
 	md, trunc, wide, err := q.convert(jctx, ai.Conversion, j)
 	q.mu.Lock()
-	q.nowID, q.cancel = "", nil
+	q.nowID, q.now1, q.cancel = "", "", nil
 	q.mu.Unlock()
 	md = tame(md)
 	switch {
@@ -400,7 +403,9 @@ func (q *Queue) step(ctx context.Context) (bool, error) {
 			q.log("ai", fmt.Sprintf("Page %d of %s may be cut off: raise the reader's context length", n, title))
 		}
 	}
-	q.told = ""
+	if err == nil {
+		q.told, q.silent = "", false
+	}
 	return true, nil
 }
 
@@ -421,6 +426,10 @@ func (q *Queue) fail(j job, title string, n int, err error) error {
 	}
 	next := q.now().Add(backoff[attempts-1]).Unix()
 	_, dbErr := q.db.Exec(`UPDATE pages SET state='pending', attempts=?, next_try=?, error=? WHERE note_id=? AND name=?`, attempts, next, err.Error(), j.noteID, j.name)
+	if dbErr == nil && !q.silent { // once, and not for every page
+		q.silent = true
+		q.log("ai", "The reader gave no good answer, so pages are waiting. They are tried again by themselves; if it goes on, look at the reader in Settings")
+	}
 	return dbErr
 }
 

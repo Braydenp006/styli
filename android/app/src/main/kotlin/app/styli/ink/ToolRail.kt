@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -202,7 +204,8 @@ fun ToolRail(side: RailSide, entries: List<RailEntry>, modifier: Modifier = Modi
 
 /** The bar over the page: back to the library, the note's name, and the buttons that are planned but not built. */
 @Composable
-fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, coverActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null, modifier: Modifier = Modifier) {
+fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, coverActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null, modifier: Modifier = Modifier,
+    status: String? = null, convertWhyNot: String? = null, onConvert: () -> Unit = {}, onConvertBlocked: (String) -> Unit = {}) {
     val sty = LocalSty.current
     Column(modifier.background(sty.surface)) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -212,19 +215,41 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
                 Text(subtitle, color = sty.inkMuted, fontSize = 12.sp, maxLines = 1)
             }
             if (coverActions != null) coverActions() else {
-            Text("Not synced yet", color = sty.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            if (status != null) Text(status, color = sty.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             IconBtn("Lock: the AI won't change this note (not built yet)", Icons24.LOCK, enabled = false, onClick = {})
             IconBtn("Add an image or a photo", Icons24.PLUS, onClick = onAdd)
             IconBtn("Full screen", Icons24.FULL, onClick = onFull)
-            // The one honey button of the screen; it waits for the AI reading (phase 4).
+            // The one honey button of the screen. When it cannot be used it says why (a tap shows the reason too).
             Box(
-                Modifier.height(40.dp).alpha(0.4f).clip(StyShapes.Md).background(sty.honey).padding(horizontal = 16.dp),
+                Modifier.height(40.dp).alpha(if (convertWhyNot == null) 1f else 0.4f).clip(StyShapes.Md).background(sty.honey)
+                    .clickable(role = Role.Button, onClick = { if (convertWhyNot == null) onConvert() else onConvertBlocked(convertWhyNot) })
+                    .semantics { contentDescription = if (convertWhyNot == null) "Convert now" else "Convert now, not available: $convertWhyNot"; if (convertWhyNot != null) disabled() }
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Convert now", color = sty.onHoney, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
             }
             IconBtn("Page settings and more", Icons24.MENU, onClick = onMenu)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(sty.border))
+    }
+}
+
+/** "The reader is converting this notebook": a small card under the header with the progress and Cancel. Drawing stays possible; it takes input only inside itself. */
+@Composable
+fun ConvertBar(c: Conversion, canCancel: Boolean, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    val sty = LocalSty.current
+    Surface(modifier.widthIn(max = 520.dp), shape = StyShapes.Md, color = sty.surface, shadowElevation = 4.dp, border = BorderStroke(1.dp, sty.border)) {
+        Row(Modifier.padding(start = StySize.space4, end = StySize.space2, top = StySize.space2, bottom = StySize.space2), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(ConvertState.barTitle(), color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { ConvertState.barFraction(c) }, color = sty.honey, trackColor = sty.border,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = StySize.space2).semantics { contentDescription = "Converting: ${ConvertState.barCount(c)}" },
+                )
+                Text(ConvertState.barCount(c), color = sty.inkMuted, fontSize = 12.sp)
+            }
+            TextButton(onCancel, enabled = canCancel) { Text("Cancel", color = sty.ink, fontSize = 14.sp) }
+        }
     }
 }
 
@@ -266,11 +291,11 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
 }
 
 /**
- * The converted text under the page; it folds down to a slim bar. Nothing fills it until the AI reading exists. A "Highlights" button
+ * The converted text under the page ([text], read from the note's Markdown; a placeholder when there is none); it folds down to a slim bar. A "Highlights" button
  * (shown only when the note has some) swaps the text for the list of the note's PDF highlights; tapping a row goes to its page.
  */
 @Composable
-fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, onGo: (HighlightRow) -> Unit) {
+fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
     var showList by remember { mutableStateOf(false) }
     val listing = showList && highlights.isNotEmpty()
@@ -298,10 +323,10 @@ fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<Highlig
                         Text(h.text, Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            } else if (open) Text(
-                "Nothing converted yet. When the AI reading is set up, your handwriting turns into plain Markdown here.",
-                Modifier.padding(top = 4.dp), color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium,
-            )
+            } else if (open) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
+                if (ended) Text(ConvertState.CLOSE_TO_BRING_IN, Modifier.padding(bottom = 8.dp), color = sty.honeyText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(text ?: ConvertState.NO_TEXT, color = if (text == null) sty.inkMuted else sty.ink, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

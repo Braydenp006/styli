@@ -45,7 +45,7 @@ design/      Design system: tokens, components, logos
 docs/        DESIGN.md and other docs
 ```
 
-## If you are a handoff worker (Gemini Hydrogen, Copilot, any non-Claude agent)
+## If you are a handoff worker (Gemini Hydrogen, Mistral Vibe, Copilot, any non-Claude agent)
 
 - Do exactly the task in the brief, inside its Scope. Do not touch anything else.
 - Never commit, push, merge or switch branches: git refuses it, and the user makes every commit.

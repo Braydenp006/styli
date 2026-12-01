@@ -2,8 +2,26 @@
 // another in reading order. The atrium also turns it into a PDF (the Export as PDF link).
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
+import { describeAIProgress } from "../settingsform.js";
 
 const darkNow = () => matchMedia("(prefers-color-scheme: dark)").matches;
+
+// Pure helpers for the notebook conversion bar and polling lifecycle.
+export const CONVERT_SLOW_MS = 15000; // while it is not converting: it may begin by itself
+
+export const convertProgressText = (p) => describeAIProgress(p);
+
+// How long until the next look, in milliseconds: 0 is not at all. A notebook that is not being converted may begin to be by itself.
+export function convertPollDelay({ state, onScreen, visible = true }) {
+  if (!onScreen || !visible || !state?.reader) return 0;
+  return state.converting ? 2000 : CONVERT_SLOW_MS;
+}
+
+// wasBusy: it was converting, or waiting to, when it was last looked at.
+export function convertOutcome({ wasBusy, state, hasUnsavedEdits }) {
+  const ended = Boolean(wasBusy && !state?.converting && !state?.waiting && !state?.retrying);
+  return { reload: ended && !hasUnsavedEdits, notifyNewVersion: ended && Boolean(hasUnsavedEdits) };
+}
 
 // pdf.js (vendored) draws the original PDF page that an imported PDF's page has behind its ink. It is big, so it is
 // loaded the first time such a page comes into view.

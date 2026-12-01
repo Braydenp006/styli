@@ -200,6 +200,9 @@ func (v *Vault) saveVersion(g Group, content []byte, seed *historySeed, force bo
 		vs = append(vs, Version{})
 	}
 	if len(vs) > 0 {
+		if sealed, err := os.ReadFile(filepath.Join(dir, sealFile)); err == nil && string(sealed) == vs[len(vs)-1].ID {
+			force = true // what the reader or a person's choice put there is not folded into
+		}
 		if bytes.Equal(prev, content) {
 			return nil
 		}
@@ -209,6 +212,17 @@ func (v *Vault) saveVersion(g Group, content []byte, seed *historySeed, force bo
 		}
 	}
 	return addVersion(dir, content, now)
+}
+
+// sealFile names the version that later edits are not folded into.
+const sealFile = "sealed"
+
+// seal keeps the newest version of a note as it is. Best effort: without it, an edit soon after is folded into it.
+func (v *Vault) seal(id string) {
+	dir := v.historyPath(id)
+	if vs, err := listVersions(dir); err == nil && len(vs) > 0 {
+		writeAtomic(filepath.Join(dir, sealFile), strings.NewReader(vs[len(vs)-1].ID), true)
+	}
 }
 
 // addVersion writes a new version, bumping its timestamp so versions stay

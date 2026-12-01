@@ -324,6 +324,9 @@ func (v *Vault) writeNotebookFile(id, name string, content []byte, base string, 
 	if _, err := v.apply(id, g.Rev, want, keep); err != nil {
 		return "", err
 	}
+	if keep {
+		v.seal(id)
+	}
 	return ver, nil
 }
 

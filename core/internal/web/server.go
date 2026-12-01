@@ -115,6 +115,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/notes/{id}/convert/later", s.convert(func(q *aiqueue.Queue, id string) error { return q.Later(id) }))
 	mux.HandleFunc("GET /api/ai", s.getAI)
 	mux.HandleFunc("POST /api/ai/convert-all", s.convertAll)
+	mux.HandleFunc("POST /api/ai/stop", s.stopAll)
 	mux.HandleFunc("GET /api/notes/{id}/export.pdf", s.exportPDF)
 	mux.HandleFunc("GET /api/notes/{id}/clash/merged", s.clashMerged)
 	mux.HandleFunc("POST /api/notes/{id}/clash/settle", s.settleClash)
@@ -296,7 +297,7 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 		fail(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("This note is too large to open here (over %d MB).", vault.MaxNoteSize>>20))
 	case errors.Is(err, vault.ErrNotFound), errors.Is(err, vault.ErrNoNote):
 		fail(w, http.StatusNotFound, "not_found", "That note wasn't found.")
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, vault.ErrMissingFile):
 		fail(w, http.StatusNotFound, "missing", "This file is missing from your vault folder.")
 	case errors.Is(err, vault.ErrConflict):
 		fail(w, http.StatusConflict, "conflict", "This note changed since you opened it.")

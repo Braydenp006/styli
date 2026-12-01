@@ -196,8 +196,8 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     /** True for a notebook's folder: one with a page, or with none left but what says it is a note. */
     private fun isNote(d: File) = File(d, NOTE).isFile || File(d, "file.json").isFile || !d.listFiles { x -> x.isFile && PAGE.matches(x.name) }.isNullOrEmpty()
 
-    /** True if the sync kept a log in the notebook [d] in two versions (see ConflictPrefix in the core). */
-    private fun contested(d: File) = d.list()?.any { it.startsWith("conflict-") && it.endsWith(".stylog") } == true
+    /** True if the sync kept a log in the notebook [d] in two versions (see ConflictPrefix in the core), or its Markdown has a clash in it. */
+    private fun contested(d: File) = d.list()?.any { it.startsWith("conflict-") && it.endsWith(".stylog") } == true || ConvertState.markdownContested(d)
 
     /** What [d]'s file.json says (null if it has none), with what its note.json says in its place: the note's own name, kind and time. */
     private fun noteInfo(d: File): Map<String, Any?>? {

@@ -21,7 +21,7 @@ export function createHistoryPane(host) {
     document.title = "Version history — Styli";
     setChildren(pane, h("p", { class: "view-sub", role: "status" }, "Loading…"));
     try {
-      const [note, hist] = await Promise.all([api.get("/api/notes/" + encodeURIComponent(id)), api.get(`/api/notes/${encodeURIComponent(id)}/history`)]);
+      const [note, hist] = await Promise.all([noteOf(id), api.get(`/api/notes/${encodeURIComponent(id)}/history`)]);
       if (mine !== seq) return;
       s = { id, note, versions: hist.versions, texts: new Map(), selected: null, mode: "since" };
       document.title = `Version history — ${note.title || "note"} — Styli`;
@@ -33,6 +33,18 @@ export function createHistoryPane(host) {
         ? h("div", { class: "empty" }, h("h2", {}, "Note not found"), h("p", {}, "It may have been moved to the trash or deleted from your vault."))
         : errorBanner(err, () => show(id)));
     }
+  }
+
+  // The note, with its text. A notebook's is its Markdown, which is kept apart from its ink.
+  async function noteOf(id) {
+    const url = "/api/notes/" + encodeURIComponent(id);
+    const note = await api.get(url);
+    if (note.notebook) {
+      const md = await api.get(url + "/markdown");
+      note.text = md.text ?? "";
+      note.version = md.version ?? "";
+    }
+    return note;
   }
 
   const backLink = (id) => h("a", { class: "history-back", href: href.note(id) }, "← Back to the note");
@@ -137,7 +149,7 @@ export function createHistoryPane(host) {
     button.disabled = true;
     try {
       // Restore against the note's current version, so a change made elsewhere meanwhile is not overwritten blindly.
-      const current = await api.get("/api/notes/" + encodeURIComponent(s.id));
+      const current = await noteOf(s.id);
       await api.post(`/api/notes/${encodeURIComponent(s.id)}/history/${version.id}/restore`, { base: current.version });
     } catch (err) {
       button.disabled = false;

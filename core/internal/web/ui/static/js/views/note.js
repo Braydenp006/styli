@@ -20,7 +20,7 @@ import { showToast } from "../toast.js";
 import { crumbs } from "../folders.js";
 import { editorKeyMap } from "../editorkeys.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
-import { notebookView, exportHref } from "./notebook.js";
+import { notebookView, exportHref, convertProgressText, convertPollDelay, convertOutcome } from "./notebook.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
@@ -37,14 +37,26 @@ export function createNotePane(host) {
   let cur = null; // the open note's state, or null
   let loadSeq = 0;
 
+  // Where a note's text lives: a notebook keeps its Markdown apart from its ink.
+  const textUrl = (c) => `/api/notes/${encodeURIComponent(c.id)}${c.notebook ? "/markdown" : ""}`;
+  // Typed text that is not saved yet (a notebook with no editor has none).
+  const isNoteDirty = (c) => !!c.ed && (c.draft !== c.text || !!c.inflight || c.conflict);
+
+  function cleanupCur() {
+    if (!cur) return;
+    stopConvertPoll(cur);
+    cur.paneObserver?.disconnect();
+  }
+
   // ---- opening ----
 
   async function open(id, { edit = false } = {}) {
     if (cur && cur.id === id) {
-      if (edit) setMode(cur, "edit");
+      if (edit && (!cur.notebook || (cur.nbView === "markdown" && cur.ed))) setMode(cur, "edit");
       return;
     }
     const seq = ++loadSeq;
+    cleanupCur();
     cur = null;
     document.title = "Styli";
     setChildren(pane, backLink(), h("p", { class: "view-sub", role: "status" }, "Loading…"));
@@ -75,23 +87,473 @@ export function createNotePane(host) {
           : errorBanner(err, () => open(id)));
   }
 
-  // A handwritten note: pictures of its pages, to look at and export. Nothing here can be edited or lost.
+  // A handwritten note: ink pages by default, with a toggle to its converted Markdown and a convert bar.
   function startNotebook(note) {
-    const c = { id: note.id, note, notebook: true, els: {} };
+    const title = note.title || stripExt(basename(note.files[0]?.path ?? "")) || "Handwritten note";
+    const c = {
+      id: note.id, note, notebook: true, nbView: "ink", title,
+      mdLoaded: false, mdExists: null, mdSeq: 0,
+      text: "", draft: "", base: "", mode: null,
+      timer: null, inflight: null, conflict: false, keepOld: false, settle: false, previewSeq: 0,
+      convert: null, convertError: null, convertBusy: false, convertTimer: null, convertSeq: 0,
+      wasConverting: false, noReaderReason: "", newVersionReady: false,
+      els: {},
+    };
     cur = c;
     host.noteShown?.(note);
-    const title = note.title || stripExt(basename(note.files[0]?.path ?? "")) || "Handwritten note";
     document.title = `${title} — Styli`;
-    const exportLink = h("a", { class: "sty-btn sty-btn--secondary", href: exportHref(note.id), download: "" }, "Export as PDF");
+
+    const nbBtn = (view, label) => h("button", { type: "button", "data-nb": view, "aria-pressed": String(view === "ink"), onclick: () => switchNbView(c, view) }, label);
+    c.els.nbBtns = [nbBtn("ink", "Ink"), nbBtn("markdown", "Markdown")];
+    const toggle = h("div", { class: "seg", role: "group", "aria-label": "Notebook view" }, c.els.nbBtns);
+    c.els.status = h("span", { class: "save-status", role: "status", "aria-live": "polite", hidden: true });
+    c.els.modified = h("time", { datetime: note.modified, title: fullDate(note.modified) }, relativeTime(note.modified));
+    c.els.convertSlot = h("div", { class: "nb-convert-slot" });
+    c.els.inkWrap = h("div", { class: "nb-sheet" }, notebookView(note));
+
+    c.els.disputed = h("div", { class: "conflict-slot" });
+    c.els.newVersionSlot = h("div", { class: "conflict-slot" });
+    c.els.banner = h("div", { class: "conflict-slot" });
+    c.els.mdBar = h("div", { class: "note-bar nb-md-bar", hidden: true });
+    c.els.formatSlot = h("div");
+    c.els.sheet = h("div", { class: "note-sheet" });
+    c.els.mdWrap = h("div", { class: "nb-md-wrap", hidden: true },
+      c.els.disputed, c.els.newVersionSlot, c.els.banner, c.els.mdBar, c.els.formatSlot, c.els.sheet);
+
     const treeBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show or hide the folders", onclick: () => host.toggleTree?.() }, icon("panel", 22));
     const back = h("a", { class: "sty-icon-btn", href: host.listHref(), "aria-label": "Back to the list" }, icon("back", 22));
     setChildren(pane,
       h("header", { class: "note-head" }, treeBtn, back,
         h("div", { class: "note-titles" }, h("h1", { class: "note-title" }, title)),
-        h("div", { class: "note-tools" }, exportLink)),
-      h("p", { class: "view-sub note-sub" }, "Handwritten, on the tablet. Edited ", h("time", { datetime: note.modified, title: fullDate(note.modified) }, relativeTime(note.modified)), "."),
-      h("div", { class: "nb-sheet" }, notebookView(note)));
+        h("div", { class: "note-tools" }, toggle, c.els.status, makeMenuBtn(c))),
+      h("p", { class: "view-sub note-sub" }, "Handwritten, on the tablet. Edited ", c.els.modified, "."),
+      c.els.convertSlot,
+      c.els.inkWrap,
+      c.els.mdWrap);
     pane.style.setProperty("--sheet-width", "1000px");
+
+    drawConvertBar(c);
+    observePaneVisibility(c);
+    refreshConvert(c);
+  }
+
+  function buildEditor(c) {
+    c.els.prose = h("div", { class: "prose" });
+    c.els.text = h("div", { class: "editor-text", hidden: true });
+    c.ed = editorMod.createEditor(c.els.text, {
+      doc: c.draft,
+      settings: { ...loadMdSettings(), keys: editorKeyMap(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
+      onState: (st) => c.fmt?.update(st),
+      onChange: (text) => {
+        if (c.setting) return; // we put the text there ourselves; it is already saved or handled
+        c.draft = text;
+        if (!c.conflict) markUnsaved(c);
+      },
+      onSave: () => save(c),
+    });
+    const modeBtn = (mode, ic, label) => h("button", { type: "button", "data-mode": mode, onclick: () => setMode(c, mode) }, icon(ic, 16), label);
+    c.els.modeBtns = [modeBtn("document", "edit", "Document"), modeBtn("markdown", "newnote", "Markdown"), modeBtn("preview", "eye", "Read")];
+    c.fmt = createFormatBar(() => c.ed);
+    c.els.format = c.fmt.element;
+  }
+
+  function makeMenuBtn(c) {
+    const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Note menu", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
+    menuBtn.addEventListener("click", () => {
+      if (menuBtn.getAttribute("aria-expanded") === "true") { closeMenu(); return; }
+      menuBtn.setAttribute("aria-expanded", "true");
+      menuBtn.replaceChildren(icon("close", 24));
+      showMenu(c.notebook ? notebookMenu(c) : noteMenu(c), { anchor: menuBtn, onClose: () => {
+        menuBtn.setAttribute("aria-expanded", "false");
+        menuBtn.replaceChildren(icon("menu", 24));
+      } });
+    });
+    return menuBtn;
+  }
+
+  async function switchNbView(c, view) {
+    if (cur !== c || !c.notebook || c.nbView === view) return;
+    if (view === "ink" && c.ed) {
+      const ok = await save(c);
+      if (cur !== c) return;
+      if (!ok) {
+        setMode(c, "edit");
+        c.ed.focus();
+        return;
+      }
+    }
+    c.nbView = view;
+    for (const b of c.els.nbBtns) b.setAttribute("aria-pressed", String(b.dataset.nb === view));
+    const md = view === "markdown";
+    c.els.inkWrap.hidden = md;
+    c.els.mdWrap.hidden = !md;
+    if (!md) {
+      c.mdSeq++;
+      c.els.status.hidden = true;
+      pane.style.setProperty("--sheet-width", "1000px");
+      return;
+    }
+    applyPage();
+    await loadNotebookMarkdown(c);
+  }
+
+  async function loadNotebookMarkdown(c) {
+    if (cur !== c || c.nbView !== "markdown") return;
+    const seq = ++c.mdSeq;
+    if (!c.mdLoaded) {
+      c.els.mdBar.hidden = true;
+      c.els.formatSlot.hidden = true;
+      c.els.status.hidden = true;
+      setChildren(c.els.sheet, h("p", { class: "view-sub", role: "status" }, "Loading…"));
+    }
+    let res;
+    try {
+      res = await api.get(`/api/notes/${encodeURIComponent(c.id)}/markdown`);
+    } catch (err) {
+      if (cur !== c || seq !== c.mdSeq || c.nbView !== "markdown") return;
+      if (!c.mdLoaded) setChildren(c.els.sheet, errorBanner(err, () => loadNotebookMarkdown(c)));
+      else setStatus(c, err instanceof ApiError ? err.message : "Couldn't load the Markdown.", "error");
+      return;
+    }
+    if (cur !== c || seq !== c.mdSeq || c.nbView !== "markdown") return;
+    await applyLoadedMarkdown(c, res, seq);
+  }
+
+  async function reloadNotebookMarkdown(c) {
+    if (cur !== c) return;
+    if (c.inflight) { await c.inflight; if (cur !== c) return; } // our own save first, so it is not taken for a new version
+    const seq = ++c.mdSeq;
+    let res;
+    try {
+      res = await api.get(`/api/notes/${encodeURIComponent(c.id)}/markdown`);
+    } catch {
+      return; // leave whatever is on screen untouched
+    }
+    if (cur !== c || seq !== c.mdSeq) return;
+    await applyLoadedMarkdown(c, res, seq); // it checks for unsaved edits itself, after every await
+  }
+
+  // Unsaved edits stay; when the file moved on, say so.
+  function keepEditsOver(c, res) {
+    if (res.version !== c.base && !c.conflict) {
+      c.newVersionReady = true;
+      drawNewVersionBanner(c);
+    }
+  }
+
+  async function applyLoadedMarkdown(c, res, seq) {
+    if (!res.exists && isNoteDirty(c)) {
+      setStatus(c, "This notebook's Markdown is gone, but your text is still here.", "error");
+      return;
+    }
+    if (!res.exists) {
+      c.mdExists = false;
+      c.mdLoaded = false;
+      c.ed = null;
+      c.fmt = null;
+      c.text = c.draft = c.base = "";
+      c.conflict = false;
+      c.newVersionReady = false;
+      c.note.conflict = false;
+      c.els.mdBar.hidden = true;
+      c.els.formatSlot.hidden = true;
+      c.els.status.hidden = true;
+      setChildren(c.els.disputed);
+      setChildren(c.els.newVersionSlot);
+      setChildren(c.els.banner);
+      setChildren(c.els.sheet, h("div", { class: "empty" },
+        h("h2", {}, "Nothing converted yet"),
+        h("p", {}, c.convert?.reader === false
+          ? "Set up a reader in Settings to turn handwritten pages into Markdown."
+          : "Use Convert now above to turn this notebook's pages into Markdown.")));
+      return;
+    }
+
+    c.mdExists = true;
+    if (!editorMod) {
+      try {
+        editorMod = await import("../../vendor/editor/styli-editor.js");
+      } catch (err) {
+        if (cur === c && seq === c.mdSeq && c.nbView === "markdown" && !c.mdLoaded) {
+          setChildren(c.els.sheet, errorBanner(err, () => loadNotebookMarkdown(c)));
+        }
+        return;
+      }
+      if (cur !== c || seq !== c.mdSeq) return;
+    }
+
+    if (isNoteDirty(c)) return keepEditsOver(c, res);
+
+    c.note.conflict = !!res.conflict;
+    if (!c.mdLoaded) {
+      c.text = c.draft = res.text;
+      c.base = res.version;
+      buildEditor(c);
+      c.mdLoaded = true;
+      setChildren(c.els.mdBar, h("div", { class: "seg", role: "group", "aria-label": "View" }, c.els.modeBtns));
+      setChildren(c.els.formatSlot, c.els.format);
+      setChildren(c.els.sheet, c.els.prose, c.els.text);
+    } else if (res.version !== c.base || res.text !== c.text) {
+      c.text = c.draft = res.text;
+      c.base = res.version;
+      c.conflict = false;
+      c.newVersionReady = false;
+      setChildren(c.els.banner);
+      setChildren(c.els.newVersionSlot);
+      setEditorText(c, res.text);
+      setStatus(c, "Saved");
+    }
+
+    if (c.nbView === "markdown") {
+      c.els.mdBar.hidden = false;
+      c.els.formatSlot.hidden = false;
+      c.els.status.hidden = false;
+      drawDisputed(c);
+      drawNewVersionBanner(c);
+      setMode(c, clashCount(parseMarkers(c.draft)) ? "preview" : (c.mode || "edit"));
+    }
+  }
+
+  // ---- notebook conversion polling, progress bar and cancel ----
+
+  const isNotebookOnScreen = (c) => cur === c && pane.isConnected && !pane.closest("[hidden]");
+
+  function observePaneVisibility(c) {
+    const wrap = pane.closest("[data-note]");
+    if (!wrap) return;
+    c.paneObserver = new MutationObserver(() => syncConvertPoll(c));
+    c.paneObserver.observe(wrap, { attributes: true, attributeFilter: ["hidden"] });
+  }
+
+  function stopConvertPoll(c) {
+    clearTimeout(c.convertTimer);
+    c.convertTimer = null;
+  }
+
+  function scheduleConvertPoll(c) {
+    stopConvertPoll(c);
+    const wait = convertPollDelay({ state: c.convert, onScreen: isNotebookOnScreen(c), visible: document.visibilityState !== "hidden" });
+    if (!wait) return;
+    c.convertTimer = setTimeout(() => {
+      c.convertTimer = null;
+      if (cur !== c || !isNotebookOnScreen(c) || document.visibilityState === "hidden") return;
+      refreshConvert(c);
+    }, wait);
+  }
+
+  function syncConvertPoll(c) {
+    if (!c || cur !== c || !c.notebook) return;
+    if (!isNotebookOnScreen(c) || document.visibilityState === "hidden") {
+      stopConvertPoll(c);
+      return;
+    }
+    refreshConvert(c); // coming back to the notebook: the reader may have been set up or finished meanwhile
+  }
+
+  async function refreshConvert(c) {
+    if (cur !== c) return;
+    const seq = ++c.convertSeq;
+    try {
+      const st = await api.get(`/api/notes/${encodeURIComponent(c.id)}/convert`);
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.convertError = null;
+      c.noReaderReason = "";
+      applyConvertState(c, st);
+    } catch (err) {
+      if (cur !== c || seq !== c.convertSeq) return;
+      stopConvertPoll(c);
+      if (err instanceof ApiError && err.code === "no_reader") {
+        c.convert = { reader: false, converting: false, waiting: false, done: 0, total: 0, failed: 0 };
+        c.noReaderReason = err.message;
+        c.convertError = null;
+      } else {
+        c.convertError = err instanceof ApiError ? err.message : "Couldn't check conversion status.";
+      }
+      drawConvertBar(c);
+    }
+  }
+
+  async function startConvert(c) {
+    if (cur !== c || c.convertBusy) return;
+    c.convertBusy = true;
+    c.convertError = null;
+    c.postponed = false;
+    drawConvertBar(c);
+    const seq = ++c.convertSeq;
+    try {
+      const st = await api.post(`/api/notes/${encodeURIComponent(c.id)}/convert`);
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.convertBusy = false;
+      applyConvertState(c, st);
+    } catch (err) {
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.convertBusy = false;
+      if (err instanceof ApiError && err.code === "no_reader") {
+        c.convert = { ...(c.convert || {}), reader: false, converting: false, waiting: false };
+        c.noReaderReason = err.message;
+      } else {
+        c.convertError = err instanceof ApiError ? err.message : "Couldn't start converting.";
+      }
+      drawConvertBar(c);
+    }
+  }
+
+  async function cancelConvert(c) {
+    if (cur !== c || c.convertBusy) return;
+    c.convertBusy = true;
+    c.convertError = null;
+    stopConvertPoll(c);
+    const seq = ++c.convertSeq;
+    try {
+      const st = await api.post(`/api/notes/${encodeURIComponent(c.id)}/convert/later`);
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.convertBusy = false;
+      c.wasConverting = false;
+      c.postponed = true;
+      applyConvertState(c, st);
+    } catch (err) {
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.convertBusy = false;
+      c.convertError = err instanceof ApiError ? err.message : "Couldn't pause converting.";
+      drawConvertBar(c);
+      scheduleConvertPoll(c);
+    }
+  }
+
+  function applyConvertState(c, st) {
+    const wasBusy = c.wasConverting;
+    c.convert = st;
+    if (st?.converting) c.postponed = false;
+    const outcome = convertOutcome({
+      wasBusy,
+      state: st,
+      hasUnsavedEdits: isNoteDirty(c),
+    });
+    c.wasConverting = Boolean(st?.converting || st?.waiting || st?.retrying);
+    if (wasBusy && !c.wasConverting) c.postponed = false;
+    drawConvertBar(c);
+    scheduleConvertPoll(c);
+    if (outcome.reload) {
+      if (c.nbView === "markdown" || c.mdLoaded) reloadNotebookMarkdown(c);
+    } else if (outcome.notifyNewVersion && c.mdLoaded && !c.conflict) {
+      c.newVersionReady = true;
+      drawNewVersionBanner(c);
+    }
+  }
+
+  function drawConvertBar(c) {
+    if (cur !== c || !c.els.convertSlot) return;
+    const st = c.convert;
+    const slot = c.els.convertSlot;
+    const existing = slot.querySelector(".nb-convert-bar");
+
+    if (st?.converting) {
+      const text = convertProgressText(st);
+      if (existing) {
+        const prog = existing.querySelector("progress");
+        const txt = existing.querySelector(".ai-progress-text");
+        const cancelBtn = existing.querySelector("button");
+        const errEl = slot.querySelector(".nb-convert-error");
+        if (prog && txt) {
+          if (st.total > 0) {
+            prog.max = st.total;
+            prog.value = st.done;
+          } else {
+            prog.max = 1;
+            prog.removeAttribute("value");
+          }
+          prog.setAttribute("aria-valuetext", text);
+          prog.textContent = text;
+          txt.textContent = text;
+          if (cancelBtn) cancelBtn.disabled = c.convertBusy;
+          if (errEl) { errEl.textContent = c.convertError || ""; errEl.hidden = !c.convertError; }
+          return;
+        }
+      }
+      const attrs = { class: "sty-progress", max: String(st.total > 0 ? st.total : 1), "aria-valuetext": text };
+      if (st.total > 0) attrs.value = String(st.done);
+      const cancelBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", disabled: c.convertBusy, onclick: () => cancelConvert(c) }, "Cancel");
+      setChildren(slot,
+        h("div", { class: "nb-convert-bar", role: "status" },
+          h("div", { class: "nb-convert-head" },
+            h("span", {}, "The reader is converting this notebook"),
+            h("div", { class: "nb-convert-meta" },
+              h("span", { class: "ai-progress-text" }, text),
+              cancelBtn)),
+          h("progress", attrs, text)),
+        h("p", { class: "field-error nb-convert-error", role: "alert", hidden: !c.convertError }, c.convertError || ""));
+      return;
+    }
+
+    const noReader = !!st && !st.reader;
+    const btn = h("button", {
+      class: "sty-btn sty-btn--secondary",
+      type: "button",
+      disabled: !st || noReader || c.convertBusy,
+      "aria-disabled": noReader ? "true" : false,
+      onclick: () => startConvert(c),
+    }, "Convert now");
+    const exportLink = h("a", { class: "sty-btn sty-btn--secondary", href: exportHref(c.id), download: "" }, "Export as PDF");
+    const reason = noReader
+      ? (c.noReaderReason || "No reader is set up yet. Add one in Settings, AI.")
+      : st?.retrying
+        ? "The reader gave no good answer. It is tried again by itself."
+      : st?.waiting || c.postponed
+        ? "The reader will come back once you leave this notebook alone"
+        : "";
+
+    setChildren(slot,
+      h("div", { class: "nb-actions" },
+        btn,
+        exportLink,
+        reason ? h("span", { class: "nb-reason", role: "status" }, reason) : null),
+      c.convertError ? h("p", { class: "field-error nb-convert-error", role: "alert" }, c.convertError) : null);
+  }
+
+  function drawNewVersionBanner(c) {
+    if (cur !== c || !c.els.newVersionSlot) return;
+    if (!c.newVersionReady) { setChildren(c.els.newVersionSlot); return; }
+    const previewBox = h("div", { class: "theirs", hidden: true });
+    const showBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Show new version");
+    showBtn.addEventListener("click", async () => {
+      if (!previewBox.hidden) { previewBox.hidden = true; showBtn.textContent = "Show new version"; return; }
+      try {
+        const latest = await fetchTheirs(c);
+        setChildren(previewBox, h("h3", {}, "New version"), h("pre", {}, latest.text));
+        previewBox.hidden = false;
+        showBtn.textContent = "Hide new version";
+      } catch (err) {
+        setChildren(previewBox, errorBanner(err, () => showBtn.click()));
+        previewBox.hidden = false;
+      }
+    });
+    const useBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: async () => {
+      try {
+        const latest = await fetchTheirs(c);
+        if (cur !== c) return;
+        c.text = c.draft = latest.text;
+        c.base = latest.version;
+        c.newVersionReady = false;
+        c.conflict = false;
+        setEditorText(c, latest.text);
+        setChildren(c.els.banner);
+        drawNewVersionBanner(c);
+        setStatus(c, "Saved");
+        if (c.mode === "preview") drawPreview(c);
+      } catch (err) {
+        setStatus(c, msgOf(err, "Couldn't load the new version."), "error");
+      }
+    } }, "Use new version");
+    const dismissBtn = h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => {
+      c.newVersionReady = false;
+      drawNewVersionBanner(c);
+    } }, "Dismiss");
+    setChildren(c.els.newVersionSlot, h("div", { class: "banner", role: "status" },
+      h("div", { class: "grow" },
+        h("strong", {}, "There is a new version from the reader."),
+        h("p", { class: "banner-text" }, "You have unsaved edits, so your text was kept."),
+        h("div", { class: "banner-actions" }, showBtn, useBtn, dismissBtn)),
+      previewBox));
   }
 
   function start(note, edit) {
@@ -175,7 +637,7 @@ export function createNotePane(host) {
 
   // mode: "document" (formatted as you type), "markdown" (the raw text) or "preview" (read only).
   function setMode(c, mode) {
-    if (cur !== c || !c.note.has_note) return;
+    if (cur !== c || !c.ed || (!c.notebook && !c.note.has_note)) return;
     if (mode === "edit") mode = { ...MD_DEFAULTS, ...loadMdSettings() }.mode; // older callers ask for "edit"
     c.mode = mode;
     const editing = mode !== "preview";
@@ -250,7 +712,7 @@ export function createNotePane(host) {
     setEditorText(c, next);
     c.settle = true;
     if (!(await save(c))) return; // a clash with another save shows its own banner
-    if (c.note.conflict && !clashCount(parseMarkers(next))) {
+    if (!c.notebook && c.note.conflict && !clashCount(parseMarkers(next))) {
       try {
         await markSettled(c);
       } catch (err) {
@@ -280,6 +742,10 @@ export function createNotePane(host) {
     if (c.inflight) return c.inflight.then((ok) => (ok ? save(c) : false));
     if (c.conflict) return Promise.resolve(false);
     if (c.draft === c.text) return Promise.resolve(true);
+    if (c.notebook && !c.base) { // never send a save with no base: it would overwrite whatever is there
+      setStatus(c, "Not saved: this notebook's Markdown isn't loaded. Your text is still here.", "error");
+      return Promise.resolve(false);
+    }
     c.inflight = doSave(c).finally(() => { c.inflight = null; });
     return c.inflight;
   }
@@ -290,7 +756,7 @@ export function createNotePane(host) {
       setStatus(c, "Saving…");
       try {
         // After a conflict, "save mine anyway" asks the server to keep the text it replaces as its own version.
-        const res = await api.put(`/api/notes/${encodeURIComponent(c.id)}`, { text: sent, base: c.base, keep_old: c.keepOld || undefined, settle: c.settle || undefined });
+        const res = await api.put(textUrl(c), { text: sent, base: c.base, keep_old: c.keepOld || undefined, settle: c.settle || undefined });
         c.base = res.version;
         c.text = sent;
         c.keepOld = c.settle = false;
@@ -310,7 +776,7 @@ export function createNotePane(host) {
         c.els.modified.textContent = relativeTime(now);
         c.els.modified.dateTime = now.toISOString();
       }
-      const title = titleOf(sent);
+      const title = c.notebook ? "" : titleOf(sent); // a notebook keeps its own title
       if (title) c.title = title;
       host.noteChanged(c.id, { title: c.title, modified: now.toISOString() });
     }
@@ -322,6 +788,12 @@ export function createNotePane(host) {
 
   function drawDisputed(c) {
     if (!c.note.conflict) { setChildren(c.els.disputed); return; }
+    if (c.notebook) { // pages may clash too, so settling is done where both are shown
+      setChildren(c.els.disputed, h("div", { class: "banner", role: "note" },
+        h("div", { class: "grow" }, h("strong", {}, "This notebook is disputed: two devices changed it at once. "),
+          h("a", { href: "#/conflicts" }, "Settle it on the Conflicts page"))));
+      return;
+    }
     const msg = h("p", { class: "sty-help", role: "status", "aria-live": "polite" });
     const btn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: async () => {
       btn.disabled = true;
@@ -351,6 +823,8 @@ export function createNotePane(host) {
 
   function drawConflict(c) {
     if (cur !== c) return;
+    c.newVersionReady = false; // the conflict banner offers the same choices
+    drawNewVersionBanner(c);
     const history = c.note.history_enabled;
     const theirsBox = h("div", { class: "theirs", hidden: true });
     const showBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Show their version");
@@ -374,7 +848,7 @@ export function createNotePane(host) {
         setEditorText(c, theirs.text);
         resolveConflict(c);
         if (c.mode === "preview") drawPreview(c);
-      } catch (err) { setStatus(c, err instanceof ApiError ? err.message : "Couldn't load their version.", "error"); }
+      } catch (err) { setStatus(c, msgOf(err, "Couldn't load their version."), "error"); }
     } }, "Use their version");
     const mineBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: async () => {
       try {
@@ -382,7 +856,7 @@ export function createNotePane(host) {
         c.keepOld = true;
         resolveConflict(c);
         await save(c);
-      } catch (err) { setStatus(c, err instanceof ApiError ? err.message : "Couldn't save.", "error"); }
+      } catch (err) { setStatus(c, msgOf(err, "Couldn't save."), "error"); }
     } }, "Save mine anyway");
     setChildren(c.els.banner, h("div", { class: "banner banner--danger", role: "alert" },
       h("div", { class: "grow" },
@@ -394,7 +868,8 @@ export function createNotePane(host) {
   }
 
   async function fetchTheirs(c) {
-    const n = await api.get("/api/notes/" + encodeURIComponent(c.id));
+    const n = await api.get(textUrl(c));
+    if (c.notebook && !n.exists) throw new UserError("This notebook has no Markdown any more.");
     return { text: n.text, version: n.version };
   }
 
@@ -409,19 +884,20 @@ export function createNotePane(host) {
   // Saves what is pending. False means it could not be saved, so the caller
   // must stay on this note.
   async function flush() {
-    if (!cur || cur.notebook) return true;
+    if (!cur) return true;
     return save(cur);
   }
 
   // Called before the app moves away from this note. Moving to another view
   // is only allowed once everything typed is saved.
   async function canLeave(nextRoute) {
-    if (!cur || cur.notebook) return true;
+    if (!cur) return true;
     if (nextRoute?.name === "note" && nextRoute.id === cur.id) return true;
     const ok = await flush();
     if (!ok && cur) {
+      if (cur.notebook && cur.nbView !== "markdown") switchNbView(cur, "markdown");
       setMode(cur, "edit");
-      cur.ed.focus();
+      cur.ed?.focus();
     }
     return ok;
   }
@@ -429,6 +905,7 @@ export function createNotePane(host) {
   // Forget the open note, so the next open() loads it again from the server
   // (after a restore, for example). Only call this when nothing is unsaved.
   function invalidate() {
+    cleanupCur();
     cur = null;
   }
 
@@ -438,17 +915,19 @@ export function createNotePane(host) {
     if (cur?.ed && Object.keys(patch).length) { cur.ed.setSettings(patch); applyPage(); }
   });
 
-  const isDirty = () => !!cur && !cur.notebook && (cur.draft !== cur.text || !!cur.inflight || cur.conflict);
+  const isDirty = () => !!cur && isNoteDirty(cur);
 
   window.addEventListener("beforeunload", (e) => {
     if (isDirty()) { e.preventDefault(); e.returnValue = ""; }
   });
   // On a phone the tab can disappear without a warning: save as soon as it is hidden.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && cur && !cur.notebook && !cur.conflict) save(cur);
+    if (document.visibilityState === "hidden" && cur && !cur.conflict) save(cur);
+    if (cur?.notebook) syncConvertPoll(cur); // stops the poll while hidden, catches up when shown again
   });
 
   function clear() {
+    cleanupCur();
     cur = null;
     loadSeq++;
     document.title = "Styli";
@@ -457,6 +936,7 @@ export function createNotePane(host) {
 
   // The page sheet's width follows the Page width setting.
   function applyPage() {
+    if (cur?.notebook && cur.nbView === "ink") return; // the ink pages keep their own width
     const w = { ...MD_DEFAULTS, ...loadMdSettings() }.pageWidth;
     pane.style.setProperty("--sheet-width", PAGE_WIDTHS[w] || PAGE_WIDTHS.wide);
   }
@@ -482,6 +962,13 @@ export function createNotePane(host) {
     items.push(
       { label: "Move…", icon: "move", onSelect: () => moveDialog(c) },
       { label: "Move to trash…", icon: "trash", danger: true, onSelect: () => trashDialog(c) });
+    return items;
+  }
+
+  function notebookMenu(c) {
+    const items = [{ label: "Export as PDF", icon: "move", onSelect: () => { location.assign(exportHref(c.id)); } }];
+    items.push({ label: "See saved versions", icon: "history", onSelect: () => { location.hash = href.history(c.id); } });
+    if (c.ed) items.push({ separator: true }, { label: "Editor settings", items: mdMenuItems((patch) => { saveMdSettings(patch); c.ed.setSettings(patch); applyPage(); }) });
     return items;
   }
 
@@ -526,9 +1013,9 @@ export function createNotePane(host) {
     pane, open, clear, invalidate, canLeave, flush, isDirty,
     exec: (name, arg) => cur?.ed?.exec(name, arg),
     setKeys: (keys) => cur?.ed?.setSettings({ keys }),
-    setMode: (m) => { if (cur && !cur.notebook) setMode(cur, m); },
+    setMode: (m) => { if (cur) setMode(cur, m); },
     mode: () => cur?.mode,
-    menu: () => (cur?.notebook ? [{ label: "Export as PDF", icon: "move", onSelect: () => { location.assign(exportHref(cur.id)); } }] : cur ? noteMenu(cur) : []),
+    menu: () => (cur ? (cur.notebook ? notebookMenu(cur) : noteMenu(cur)) : []),
   };
 }
 
@@ -536,9 +1023,11 @@ function emptyBlock(title, text) {
   return h("div", { class: "empty" }, h("h2", {}, title), h("p", {}, text));
 }
 
+const msgOf = (err, fallback) => (err instanceof ApiError || err instanceof UserError ? err.message : fallback);
+
 function errorBanner(err, retry) {
   return h("div", { class: "banner banner--danger", role: "alert" },
-    h("span", { class: "grow" }, err instanceof ApiError ? err.message : "Something went wrong."),
+    h("span", { class: "grow" }, msgOf(err, "Something went wrong.")),
     h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: retry }, "Try again"));
 }
 

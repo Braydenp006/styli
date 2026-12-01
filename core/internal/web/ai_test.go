@@ -46,11 +46,27 @@ func TestMarkdownOfANotebook(t *testing.T) {
 	if m := e.call(t, "GET", url, nil, 200); m["text"] != want {
 		t.Fatal(m, want)
 	}
+	// A Markdown file taken away by hand is said to be missing, and is not a server error.
+	must(0, os.Remove(filepath.Join(e.root, "Maths/N.ink/N.md")))
+	ver = e.call(t, "PUT", url, map[string]any{"text": "x", "base": e.mdVersion(t, id)}, 404)["code"].(string)
+	if ver != "missing" {
+		t.Fatal(ver)
+	}
 	// A note that is not a notebook has none of this.
 	note := e.create(t, "a.md", "text")
 	e.call(t, "GET", "/api/notes/"+note+"/markdown", nil, 404)
 	e.call(t, "PUT", "/api/notes/"+note+"/markdown", map[string]any{"text": "x", "base": "y"}, 404)
 	e.call(t, "POST", "/api/notes/"+note+"/convert", nil, 404)
+}
+
+func (e *tenv) mdVersion(t *testing.T, id string) string {
+	g := must(e.v.Get(id))
+	for _, f := range g.Files {
+		if g.Name(f) == "note.md" {
+			return f.Version
+		}
+	}
+	return ""
 }
 
 func TestMarkdownClashIsOnTheConflictsPage(t *testing.T) {
@@ -91,6 +107,10 @@ func TestConvertFromTheWeb(t *testing.T) {
 	if m := e.call(t, "POST", "/api/ai/convert-all", nil, 200); m["total"] != 2.0 || m["done"] != 0.0 || m["converting"] != true {
 		t.Fatal(m)
 	}
+	if m := e.call(t, "POST", "/api/ai/stop", nil, 200); m["total"] != 0.0 || m["held"] != 1.0 || m["converting"] != false {
+		t.Fatal(m)
+	}
+	e.call(t, "POST", "/api/ai/convert-all", nil, 200)
 	if m := e.call(t, "GET", "/api/notes/"+id+"/convert", nil, 200); m["converting"] != true || m["total"] != 2.0 {
 		t.Fatal(m)
 	}
@@ -115,7 +135,7 @@ func TestConvertFromTheWeb(t *testing.T) {
 
 func TestReaderCallsNeedASignIn(t *testing.T) {
 	e, id := notebookEnv(t)
-	for _, c := range [][2]string{{"GET", "/api/ai"}, {"POST", "/api/ai/convert-all"}, {"GET", "/api/notes/" + id + "/markdown"}, {"PUT", "/api/notes/" + id + "/markdown"},
+	for _, c := range [][2]string{{"GET", "/api/ai"}, {"POST", "/api/ai/convert-all"}, {"POST", "/api/ai/stop"}, {"GET", "/api/notes/" + id + "/markdown"}, {"PUT", "/api/notes/" + id + "/markdown"},
 		{"GET", "/api/notes/" + id + "/convert"}, {"POST", "/api/notes/" + id + "/convert"}, {"POST", "/api/notes/" + id + "/convert/later"}} {
 		if resp, _ := e.as(t, "", c[0], c[1], nil); resp.StatusCode != 401 {
 			t.Errorf("%s %s: %d", c[0], c[1], resp.StatusCode)
