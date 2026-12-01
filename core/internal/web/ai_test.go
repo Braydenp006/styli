@@ -142,3 +142,42 @@ func TestReaderCallsNeedASignIn(t *testing.T) {
 		}
 	}
 }
+
+func TestLockANotebookFromTheWeb(t *testing.T) {
+	e, id := notebookEnv(t)
+	url := "/api/notes/" + id + "/ai-lock"
+	if m := e.call(t, "PUT", url, map[string]any{"locked": true}, 200); m["locked"] != true {
+		t.Fatal(m)
+	}
+	if m := e.call(t, "GET", "/api/notes/"+id+"/convert", nil, 200); m["locked"] != true {
+		t.Fatal(m)
+	}
+	if m := e.call(t, "PUT", url, map[string]any{"locked": false}, 200); m["locked"] != nil {
+		t.Fatal(m)
+	}
+	e.call(t, "PUT", "/api/notes/"+e.create(t, "a.md", "x")+"/ai-lock", map[string]any{"locked": true}, 404)
+}
+
+func TestProfileOfANotebookFromTheWeb(t *testing.T) {
+	e, id := notebookEnv(t)
+	url := "/api/notes/" + id + "/ai-profile"
+	if m := e.call(t, "PUT", url, map[string]any{"profile": "slides"}, 200); m["profile"] != "slides" {
+		t.Fatal(m)
+	}
+	e.call(t, "PUT", url, map[string]any{"profile": "nonsense"}, 400)
+	if m := e.call(t, "PUT", url, map[string]any{"profile": ""}, 200); m["profile"] != nil {
+		t.Fatal(m)
+	}
+}
+
+func TestPinAndMovesFromTheWeb(t *testing.T) {
+	e, id := notebookEnv(t)
+	if m := e.call(t, "PUT", "/api/notes/"+id+"/ai-pin", map[string]any{"pinned": true}, 200); m["pinned"] != true {
+		t.Fatal(m)
+	}
+	if m := e.call(t, "GET", "/api/ai/moves", nil, 200); m["moves"] == nil {
+		t.Fatal(m)
+	}
+	e.call(t, "POST", "/api/ai/moves/999/undo", nil, 409)
+	e.call(t, "POST", "/api/ai/moves/x/undo", nil, 400)
+}

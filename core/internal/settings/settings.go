@@ -75,6 +75,9 @@ type AI struct {
 	FilerOn    bool   `json:"filer_on"` // off by default (design, 2026-12-01)
 	// IdleMinutes is how long a page must go unchanged before it converts; 0 means DefaultIdleMinutes.
 	IdleMinutes int `json:"idle_minutes,omitempty"`
+	// DefaultProfile is the kind of notebook the reader is told about when a notebook has none of its own: "page",
+	// "slides" or "textbook" (aiqueue.Profiles); empty means "page".
+	DefaultProfile string `json:"default_profile,omitempty"`
 }
 
 // DefaultIdleMinutes is the design's 20 minutes without use.

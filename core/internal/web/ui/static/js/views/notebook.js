@@ -2,7 +2,7 @@
 // another in reading order. The atrium also turns it into a PDF (the Export as PDF link).
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
-import { describeAIProgress } from "../settingsform.js";
+import { describeAIProgress, PROFILE_LABELS } from "../settingsform.js";
 
 const darkNow = () => matchMedia("(prefers-color-scheme: dark)").matches;
 
@@ -15,6 +15,47 @@ export const convertProgressText = (p) => describeAIProgress(p);
 export function convertPollDelay({ state, onScreen, visible = true }) {
   if (!onScreen || !visible || !state?.reader) return 0;
   return state.converting ? 2000 : CONVERT_SLOW_MS;
+}
+
+// The reason line under the convert buttons. The lock wins over every other reason; "" is nothing to say.
+export const AI_LOCK_REASON = "The AI is kept out of this notebook. It will not read it or change its Markdown.";
+
+export function convertReason({ state, noReaderReason = "", postponed = false }) {
+  if (state?.locked) return AI_LOCK_REASON;
+  if (state && !state.reader) return noReaderReason || "No reader is set up yet. Add one in Settings, AI.";
+  if (state?.retrying) return "The reader gave no good answer. It is tried again by itself.";
+  if (state?.waiting || postponed) return "The reader will come back once you leave this notebook alone";
+  return "";
+}
+
+// What to send to PUT /api/notes/{id}/ai-lock: the other of locked and unlocked. A state without `locked` is unlocked.
+export const nextLockValue = (state) => !state?.locked;
+
+// What to send to PUT /api/notes/{id}/ai-pin: the other of kept here and free to be filed. Absent `pinned` is not kept.
+export const nextPinValue = (state) => !state?.pinned;
+
+// A folder as plain words: "." and "" are the top level of the vault.
+export function folderLabel(dir) {
+  const path = typeof dir === "string" ? dir.trim() : "";
+  return path === "" || path === "." ? "Top level" : path;
+}
+
+// One line of the list of what the AI moved: "Maths: from Top level to Algebra".
+export function moveText(move) {
+  const title = typeof move?.title === "string" ? move.title.trim() : "";
+  return `${title || "Untitled"}: from ${folderLabel(move?.from)} to ${folderLabel(move?.to)}`;
+}
+
+// The kinds of notebook the reader can be told to expect, as the bar's select shows them: the default first, then one per
+// kind the atrium lists, named in sentence case. `current` is the notebook's own kind, absent when it follows the default;
+// one the list does not know is shown as the default.
+export function profileOptions(profiles, current = "") {
+  const kinds = (Array.isArray(profiles) ? profiles : []).filter((p) => typeof p === "string" && p !== "");
+  const chosen = kinds.includes(current) ? current : "";
+  return [
+    { value: "", label: "Default", selected: chosen === "" },
+    ...kinds.map((p) => ({ value: p, label: PROFILE_LABELS[p] || p.charAt(0).toUpperCase() + p.slice(1), selected: p === chosen })),
+  ];
 }
 
 // wasBusy: it was converting, or waiting to, when it was last looked at.

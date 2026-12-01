@@ -7,7 +7,7 @@ import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { openDialog } from "../dialogs.js";
 import { showToast } from "../toast.js";
-import { toForm, toSettings, sameForm, describeAIProgress, NAME_MAX } from "../settingsform.js";
+import { toForm, toSettings, sameForm, describeAIProgress, NAME_MAX, PROFILE_LABELS } from "../settingsform.js";
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { markdownCard, shortcutsCard } from "./devicesettings.js";
@@ -93,7 +93,7 @@ function field({ key, label, help, type = "text", width = "", suffix }) {
   const input = h("input", {
     class: "sty-input" + (width ? " " + width : ""), id: inputId, type: "text", value: form[key], autocomplete: "off", spellcheck: "false",
     inputmode: type === "number" ? "numeric" : false, "aria-describedby": help ? helpId : false,
-    maxlength: type === "number" ? "7" : key.endsWith("Name") ? String(NAME_MAX * 2) : key === "aiServer" ? "300" : "255",
+    maxlength: type === "number" ? "7" : key.endsWith("Name") ? String(NAME_MAX * 2) : key === "aiServer" || key === "aiFilingServer" ? "300" : "255",
   });
   input.addEventListener("input", () => { form[key] = input.value; touched(); });
   fields[key] = input;
@@ -171,6 +171,14 @@ function draw() {
       help: "The reader's context length must be 8192 or more (for Ollama, OLLAMA_CONTEXT_LENGTH)." }),
     field({ key: "aiIdleMinutes", label: "Wait before converting, in minutes", type: "number", width: "narrow",
       help: "How long a notebook must be left alone before the reader converts it. 0 means 20 minutes." }),
+    select({ key: "aiProfile", label: "Default kind of notebook", options: Object.entries(PROFILE_LABELS) }),
+    h("h3", {}, "Filing"),
+    toggle({ key: "aiFilerOn", label: "Let the AI file notes" }),
+    h("p", { class: "hint" }, "When this is on, the AI files notes you put in the Inbox folder and handwritten notebooks you leave at the top level, using the reader. It never moves a note you moved yourself, a note you keep in its folder, or a locked note. Everything it moves is listed under Activity, with Undo."),
+    field({ key: "aiFilingServer", label: "Filing reader address",
+      help: "Leave empty to use the reader above." }),
+    field({ key: "aiFilingModel", label: "Filing model",
+      help: "Leave empty to use the reader above." }),
     aiStatus);
 
   setChildren(element,

@@ -36,6 +36,7 @@ func (q *Queue) ConvertAll() (int, error) {
 }
 
 func (q *Queue) force(where string, batch int, args ...any) (int, error) {
+	where += ` AND note_id NOT IN (SELECT note_id FROM notes WHERE locked=1)` // a locked note is left alone
 	tx, err := q.db.Begin()
 	if err != nil {
 		return 0, err
@@ -139,6 +140,58 @@ type Progress struct {
 	Retrying bool `json:"retrying,omitempty"`
 	// Held, for all notes only, is how many notebooks have never been read and will not be by themselves.
 	Held int `json:"held,omitempty"`
+	// Locked: the person told the AI to leave this note alone, so nothing is read or written until they unlock it.
+	Locked bool `json:"locked,omitempty"`
+	// Profile is the kind of notebook the person chose for it ("" means the default; aiqueue.Profiles lists them).
+	Pinned  bool   `json:"pinned,omitempty"` // the person took charge of where it lives, so the AI never moves it
+	Profile string `json:"profile,omitempty"`
+}
+
+// EffectiveProfile is the profile a note is read with: its own, else the default from settings, else "page".
+func (q *Queue) EffectiveProfile(noteID string) string {
+	var own string
+	q.db.QueryRow(`SELECT profile FROM notes WHERE note_id=?`, noteID).Scan(&own)
+	for _, c := range []string{own, q.set.Hub().AI.DefaultProfile} {
+		if validProfile(c) {
+			return c
+		}
+	}
+	return Profiles[0]
+}
+
+func validProfile(p string) bool {
+	for _, c := range Profiles {
+		if p == c {
+			return true
+		}
+	}
+	return false
+}
+
+// SetProfile chooses how a note is read; "" goes back to the default. It applies to the next page read, and does not
+// have pages already read read again.
+func (q *Queue) SetProfile(noteID, profile string) error {
+	if profile != "" && !validProfile(profile) {
+		return errors.New("unknown profile " + profile)
+	}
+	_, err := q.db.Exec(`INSERT INTO notes (note_id, profile) VALUES (?, ?) ON CONFLICT (note_id) DO UPDATE SET profile=excluded.profile`, noteID, profile)
+	return err
+}
+
+// Locked is whether the AI is told to leave a note alone.
+func (q *Queue) Locked(noteID string) (bool, error) {
+	var n int
+	err := q.db.QueryRow(`SELECT coalesce(max(locked), 0) FROM notes WHERE note_id=?`, noteID).Scan(&n)
+	return n == 1, err
+}
+
+// SetLocked locks or unlocks a note. Unlocking pokes the loop, so what waited is written or read at once.
+func (q *Queue) SetLocked(noteID string, locked bool) error {
+	if _, err := q.db.Exec(`INSERT INTO notes (note_id, locked, dirty) VALUES (?, ?, ?) ON CONFLICT (note_id) DO UPDATE SET locked=excluded.locked, dirty=CASE WHEN excluded.locked=0 THEN 1 ELSE dirty END`, noteID, b2i(locked), 0); err != nil {
+		return err
+	}
+	q.poke()
+	return nil
 }
 
 // NoteProgress is the progress of one note.
@@ -167,6 +220,14 @@ func (q *Queue) NoteProgress(noteID string) (Progress, error) {
 		}
 	}
 	p.Waiting = p.Reader && left > 0 && due == 0
+	if err != nil {
+		return p, err
+	}
+	p.Pinned, _ = q.Pinned(noteID)
+	q.db.QueryRow(`SELECT profile FROM notes WHERE note_id=?`, noteID).Scan(&p.Profile)
+	if p.Locked, err = q.Locked(noteID); p.Locked {
+		p.Converting, p.Waiting = false, false
+	}
 	return p, err
 }
 

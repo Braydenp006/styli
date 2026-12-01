@@ -476,6 +476,64 @@ test("toForm handles omitted hub.ai or omitted idle_minutes", () => {
   assert.equal(f.aiIdleMinutes, "0");
 });
 
+test("the filing switch is off unless the atrium says it is on, and is saved as it is shown", () => {
+  assert.equal(toForm(stored()).aiFilerOn, false);
+  assert.equal(toForm(stored({ hub: { ai: { filer_on: true } } })).aiFilerOn, true);
+  const set = toForm(stored({ hub: { ai: { filing: { server: "http://filer.local/v1", model: "llama3" } } } }));
+  assert.deepEqual([set.aiFilingServer, set.aiFilingModel], ["http://filer.local/v1", "llama3"]);
+  const f = toForm(stored());
+  assert.equal(toSettings({ ...f, aiFilerOn: true }).hub.ai.filer_on, true);
+  assert.equal(toSettings({ ...f, aiFilerOn: false }).hub.ai.filer_on, false);
+  assert.equal(toSettings({ ...f, aiFilerOn: undefined }).hub.ai.filer_on, false);
+});
+
+test("filing reader: both empty is fine, one missing is an error, other ai fields kept", () => {
+  const s = stored({
+    hub: {
+      ai: {
+        conversion: { server: "http://localhost:11434/v1", model: "qwen3-vl:8b" },
+        filing: { server: "", model: "" },
+        linking: { server: "http://linker.local/v1", model: "embed" },
+        filer_on: true,
+        idle_minutes: 15,
+        extra_future_field: "keep-me",
+      },
+    },
+  });
+  const f = toForm(s);
+  assert.deepEqual([f.aiFilingServer, f.aiFilingModel], ["", ""]);
+
+  // Both empty: the filing reader falls back to the reader above, so nothing is wrong.
+  const empty = toSettings(f);
+  assert.equal(empty.errors, undefined);
+  assert.deepEqual(empty.hub.ai.filing, { server: "", model: "" });
+
+  // One without the other is an error on the field it is missing from, and only there.
+  const noModel = toSettings({ ...f, aiFilingServer: "http://filer.local/v1" });
+  assert.ok(noModel.errors.aiFilingModel);
+  assert.equal(noModel.errors.aiFilingServer, undefined);
+  const noServer = toSettings({ ...f, aiFilingModel: "llama3" });
+  assert.ok(noServer.errors.aiFilingServer);
+  assert.equal(noServer.errors.aiFilingModel, undefined);
+
+  // Both set is saved trimmed, and every other field of hub.ai is kept as it came.
+  const both = toSettings({ ...f, aiFilingServer: " http://filer.local/v1 ", aiFilingModel: " llama3 " });
+  assert.equal(both.errors, undefined);
+  assert.deepEqual(both.hub.ai, {
+    conversion: { server: "http://localhost:11434/v1", model: "qwen3-vl:8b" },
+    filing: { server: "http://filer.local/v1", model: "llama3" },
+    linking: { server: "http://linker.local/v1", model: "embed" },
+    filer_on: true,
+    idle_minutes: 15,
+    extra_future_field: "keep-me",
+  });
+
+  // A bad filing address is reported on its own field, not on the reader above.
+  const bad = toSettings({ ...f, aiFilingServer: "filer.local/v1", aiFilingModel: "llama3" });
+  assert.ok(bad.errors.aiFilingServer);
+  assert.equal(bad.errors.aiServer, undefined);
+});
+
 test("describeAIProgress formats page counts and failed pages", () => {
   assert.equal(describeAIProgress({ done: 12, total: 40, failed: 0 }), "12 of 40 pages");
   assert.equal(describeAIProgress({ done: 0, total: 1, failed: 0 }), "0 of 1 page");
@@ -653,6 +711,30 @@ test("rollbackLine reads well for every mix", () => {
   assert.equal(rollbackLine({ device: "T", newer: 3, only: 2, back: 1 }), "T has another version of 3 notes, has 2 notes that are not here and had deleted 1 note that is back here.");
 });
 
+test("the AI lock is what the convert bar says and what the toggle sends", async () => {
+  const { convertReason, nextLockValue, AI_LOCK_REASON } = await import("../ui/static/js/views/notebook.js");
+  const reader = { reader: true, locked: true };
+  assert.equal(convertReason({ state: reader }), AI_LOCK_REASON);
+  // The lock wins over every other reason, including a reader that is not set up or one being retried.
+  assert.equal(convertReason({ state: { reader: false, locked: true }, noReaderReason: "No reader." }), AI_LOCK_REASON);
+  assert.equal(convertReason({ state: { reader: true, locked: true, retrying: true } }), AI_LOCK_REASON);
+  assert.equal(convertReason({ state: { reader: true, locked: true, waiting: true }, postponed: true }), AI_LOCK_REASON);
+
+  // Unlocked, or a state without `locked`, says what it said before.
+  assert.equal(convertReason({ state: { reader: true } }), "");
+  assert.equal(convertReason({ state: { reader: true }, postponed: true }), "The reader will come back once you leave this notebook alone");
+  assert.equal(convertReason({ state: { reader: true, retrying: true } }), "The reader gave no good answer. It is tried again by itself.");
+  assert.equal(convertReason({ state: { reader: false } }), "No reader is set up yet. Add one in Settings, AI.");
+  assert.equal(convertReason({ state: { reader: false }, noReaderReason: "No reader." }), "No reader.");
+  assert.equal(convertReason({}), "");
+
+  // A locked notebook is unlocked, and an absent `locked` counts as unlocked.
+  assert.equal(nextLockValue({ locked: true }), false);
+  assert.equal(nextLockValue({ locked: false }), true);
+  assert.equal(nextLockValue({ reader: true }), true);
+  assert.equal(nextLockValue(null), true);
+});
+
 // views/notebook.js touches the DOM only when it is used, so its plain helpers can be loaded here.
 test("a notebook is looked at again every 2 s while converting, slowly otherwise, and not when hidden", async () => {
   const { convertPollDelay } = await import("../ui/static/js/views/notebook.js");
@@ -672,4 +754,73 @@ test("the text is loaded again only when a conversion ended, and never over unsa
     assert.deepEqual(convertOutcome({ wasBusy: true, state: st, hasUnsavedEdits: false }), { reload: false, notifyNewVersion: false });
   }
   assert.deepEqual(convertOutcome({ wasBusy: false, state: end, hasUnsavedEdits: false }), { reload: false, notifyNewVersion: false });
+});
+
+test("profileOptions names every kind in sentence case, the default first", async () => {
+  const { profileOptions } = await import("../ui/static/js/views/notebook.js");
+  const opts = profileOptions(["page", "slides", "textbook"], "slides");
+  assert.deepEqual(opts.map((o) => [o.value, o.label]), [["", "Default"], ["page", "Page"], ["slides", "Slides"], ["textbook", "Textbook"]]);
+  assert.deepEqual(opts.filter((o) => o.selected).map((o) => o.value), ["slides"]);
+
+  // An absent kind, and one the atrium's list does not know, are shown as the default.
+  for (const cur of [undefined, "", "essay"]) {
+    assert.deepEqual(profileOptions(["page", "slides"], cur).filter((o) => o.selected).map((o) => o.value), [""], String(cur));
+  }
+  assert.deepEqual(profileOptions(undefined, "slides").map((o) => o.value), [""]);
+
+  // A kind the labels do not name yet still reads well.
+  assert.deepEqual(profileOptions(["page", "essay"], "").map((o) => o.label), ["Default", "Page", "Essay"]);
+});
+
+test("the default kind of notebook: absent and unknown are Page, and Page is saved as absent", () => {
+  const conversion = { server: "http://localhost:11434/v1", model: "qwen3-vl:8b" };
+  const filing = { server: "http://filer.local/v1", model: "llama3" };
+  const withProfile = (profile) => stored({ hub: { ai: {
+    conversion, filing, filer_on: true, idle_minutes: 15,
+    ...(profile === undefined ? {} : { default_profile: profile }),
+  } } });
+
+  for (const absent of [undefined, "", "essay"]) assert.equal(toForm(withProfile(absent)).aiProfile, "page", String(absent));
+  assert.equal(toForm(withProfile("slides")).aiProfile, "slides");
+  assert.equal(toForm(withProfile("textbook")).aiProfile, "textbook");
+
+  // Page, the default, is saved by leaving the field out; the other kinds are saved as they are.
+  assert.deepEqual(toSettings(toForm(withProfile("page"))).hub.ai, { conversion, filing, filer_on: true, idle_minutes: 15 });
+  assert.equal(toSettings({ ...toForm(stored()), aiProfile: "slides" }).hub.ai.default_profile, "slides");
+  for (const odd of ["essay", ""]) {
+    assert.equal("default_profile" in toSettings({ ...toForm(stored()), aiProfile: odd }).hub.ai, false, odd);
+  }
+
+  // Every other field of hub.ai comes back as it came.
+  const textbook = withProfile("textbook");
+  assert.deepEqual(toSettings(toForm(textbook)).hub.ai, textbook.hub.ai);
+});
+
+test("a folder is named as a person reads it, with the top level as words", async () => {
+  const { folderLabel } = await import("../ui/static/js/views/notebook.js");
+  assert.equal(folderLabel("."), "Top level");
+  assert.equal(folderLabel(""), "Top level");
+  assert.equal(folderLabel("   "), "Top level");
+  assert.equal(folderLabel(undefined), "Top level");
+  assert.equal(folderLabel(null), "Top level");
+  assert.equal(folderLabel("Maths"), "Maths");
+  assert.equal(folderLabel("Science/Bio"), "Science/Bio");
+});
+
+test("a move reads as one line: the note, where it came from and where it went", async () => {
+  const { moveText } = await import("../ui/static/js/views/notebook.js");
+  assert.equal(moveText({ title: "Maths", from: ".", to: "Algebra" }), "Maths: from Top level to Algebra");
+  assert.equal(moveText({ title: "Plan", from: "Work/2026", to: "" }), "Plan: from Work/2026 to Top level");
+  assert.equal(moveText({ title: "Cells", from: "Science/Bio", to: "Science/Bio/Cells" }), "Cells: from Science/Bio to Science/Bio/Cells");
+  assert.equal(moveText({ title: "", from: ".", to: "Ideas" }), "Untitled: from Top level to Ideas");
+  assert.equal(moveText({}), "Untitled: from Top level to Top level");
+});
+
+test("the pin toggle sends the other of kept here and free, an absent pin counting as free", async () => {
+  const { nextPinValue } = await import("../ui/static/js/views/notebook.js");
+  assert.equal(nextPinValue({ pinned: false }), true);
+  assert.equal(nextPinValue({ pinned: true }), false);
+  assert.equal(nextPinValue({ reader: true }), true);
+  assert.equal(nextPinValue(undefined), true);
+  assert.equal(nextPinValue(null), true);
 });

@@ -1,0 +1,274 @@
+package aiqueue
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"path"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"styli/core/internal/reader"
+	"styli/core/internal/settings"
+	"styli/core/internal/vault"
+)
+
+// The AI filer (design: "the AI files Inbox notes and new handwritten notes"). Once no page is waiting, the loop asks
+// the reader for a folder for a few notes at a time, checks the answer, and moves the note with Put, which refuses what
+// the person took charge of and logs the move. A note is filed out of the Inbox, or a new notebook away from the top
+// level, and never anything else. It runs only while AI.FilerOn is set and a reader is, and never fails the loop then.
+
+// maxFilerAsk is how many notes the filer asks the reader about per pass of the loop, so a vault of many Inbox notes
+// does not hog the reader.
+const maxFilerAsk = 3
+
+// filerNote is one note the filer may ask the reader about.
+type filerNote struct {
+	id    string
+	title string
+	text  string
+	hash  string // sha256 of the text, as kept in filed
+	once  bool   // a new notebook at the top level: asked once, then never again
+}
+
+// file is one pass of the filer. It does nothing, and is never an error, while the filer is off or no reader is set.
+func (q *Queue) file(ctx context.Context) error {
+	ai := q.set.Hub().AI
+	if !ai.FilerOn || ctx.Err() != nil {
+		return nil
+	}
+	cfg := ai.Filing
+	if cfg.Server == "" {
+		cfg = ai.Conversion
+	}
+	if cfg.Server == "" {
+		return nil
+	}
+	groups, err := q.v.List()
+	if err != nil {
+		return err
+	}
+	if err := q.filerBaseline(groups); err != nil {
+		return err
+	}
+	folders := filingFolders(groups)
+	now, idle := q.now().Unix(), int64(ai.Idle()/time.Second)
+	var asked int
+	for _, g := range groups {
+		if asked == maxFilerAsk {
+			return nil
+		}
+		fn, ok, err := q.filerNote(g)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		due := fn.once // a new notebook needs no idle wait: the reading waited for the notebook to be left alone
+		if !due {
+			if due, err = q.filerDue(fn, now, idle); err != nil {
+				return err
+			}
+		}
+		if !due {
+			continue
+		}
+		if err := q.fileNote(ctx, cfg, fn, folders); err != nil {
+			return err
+		}
+		asked++
+	}
+	return nil
+}
+
+// filerNote is the note to file, or ok false when the group is not a candidate: only a note in the Inbox, or a new
+// notebook at the top level whose Markdown is written, is ever filed; a note in another folder was put there by the
+// person, and never a note that is pinned or locked.
+func (q *Queue) filerNote(g vault.Group) (filerNote, bool, error) {
+	if g.Dir == "" && g.Note == nil {
+		return filerNote{}, false, nil
+	}
+	pinned, err := q.Pinned(g.ID)
+	if err != nil {
+		return filerNote{}, false, err
+	}
+	locked, err := q.Locked(g.ID)
+	if err != nil {
+		return filerNote{}, false, err
+	}
+	if pinned || locked {
+		return filerNote{}, false, nil
+	}
+	fn := filerNote{id: g.ID, title: filingTitle(g), once: g.Dir != "" && folderOf(g) == "."}
+	switch {
+	case g.Dir != "": // a notebook: its Markdown is its text
+		b, _, err := q.v.NotebookNote(g.ID)
+		if err != nil || len(b) == 0 {
+			return filerNote{}, false, nil
+		}
+		fn.text = string(b)
+		if fn.once { // asked once only, so a notebook that was looked at is not a candidate again
+			var has int
+			if err := q.db.QueryRow(`SELECT count(*) FROM filed WHERE note_id=?`, g.ID).Scan(&has); err != nil {
+				return filerNote{}, false, err
+			}
+			if has > 0 {
+				return filerNote{}, false, nil
+			}
+		}
+	case folderOf(g) == "Inbox":
+		b, _, err := q.v.ReadNote(g.ID)
+		if err != nil {
+			return filerNote{}, false, nil
+		}
+		fn.text = string(b)
+	default:
+		return filerNote{}, false, nil
+	}
+	sum := sha256.Sum256([]byte(fn.text))
+	fn.hash = hex.EncodeToString(sum[:])
+	return fn, true, nil
+}
+
+// filerDue is whether the note is to be asked about now: its text unchanged for the idle time, and not the very text
+// the reader was asked about already. The first look starts the clock.
+func (q *Queue) filerDue(fn filerNote, now, idle int64) (bool, error) {
+	var seen int64
+	var hash, tried string
+	err := q.db.QueryRow(`SELECT seen_at, hash, tried FROM filed WHERE note_id=?`, fn.id).Scan(&seen, &hash, &tried)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err = q.db.Exec(`INSERT INTO filed (note_id, seen_at, hash) VALUES (?,?,?)`, fn.id, now, fn.hash)
+		return false, err
+	}
+	if err != nil {
+		return false, err
+	}
+	if hash != fn.hash { // written on since: the clock starts again
+		_, err = q.db.Exec(`INSERT INTO filed (note_id, seen_at, hash) VALUES (?,?,?) ON CONFLICT (note_id) DO UPDATE SET seen_at=excluded.seen_at, hash=excluded.hash`, fn.id, now, fn.hash)
+		return false, err
+	}
+	return tried != fn.hash && seen+idle <= now, nil
+}
+
+// fileNote asks the reader for a folder for the note, checks the answer, and moves the note with Put. The text is asked
+// about is recorded however the answer comes out, so the reader is not asked about the same text again; an answer that
+// is no folder leaves the note where it is.
+func (q *Queue) fileNote(ctx context.Context, cfg settings.Reader, fn filerNote, folders []string) error {
+	list := "(none)"
+	if len(folders) > 0 {
+		list = strings.Join(folders, "\n")
+	}
+	text := fn.title + "\n\n" + clip(fn.text, 1500) + "\n\nFolders:\n" + list
+	answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, promptFor("filer"), text)
+	if err != nil {
+		return err
+	}
+	if _, err := q.db.Exec(`INSERT INTO filed (note_id, tried) VALUES (?,?) ON CONFLICT (note_id) DO UPDATE SET tried=excluded.tried`, fn.id, fn.hash); err != nil {
+		return err
+	}
+	folder := filingFolder(answer, folders)
+	if folder == "" {
+		q.log("ai", "Left “"+fn.title+"” where it is: the reader gave no folder")
+		return nil
+	}
+	if err := q.Put(fn.id, folder); errors.Is(err, ErrKept) {
+		return nil // pinned or locked since it was chosen: dropped silently, as Put refused it
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// filingFolders is what the filer offers the reader: every folder a note lives in, except the Inbox (notes are filed
+// out of it, never into it) and the app's own, which start with a dot.
+func filingFolders(groups []vault.Group) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, g := range groups {
+		f := folderOf(g)
+		if f == "Inbox" || strings.HasPrefix(f, ".") || seen[f] {
+			continue
+		}
+		seen[f] = true
+		out = append(out, f)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// filingFolder is the folder the reader chose, or "" for none: one line that is either a folder from the list, or NEW
+// with one new name of one path segment. Anything else means leave the note where it is; a folder that does not exist
+// is made by Put's move.
+func filingFolder(answer string, folders []string) string {
+	line := strings.TrimSpace(answer)
+	if strings.ContainsAny(line, "\r\n") { // one line, as the prompt asks, or nothing
+		return ""
+	}
+	for _, f := range folders {
+		if line == f {
+			return f
+		}
+	}
+	name, ok := strings.CutPrefix(line, "NEW: ")
+	if !ok {
+		return ""
+	}
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "" || name == "Inbox" || len(name) > 60,
+		strings.ContainsAny(name, `/\`) || strings.Contains(name, ".."),
+		strings.HasPrefix(name, "."):
+		return ""
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return ""
+		}
+	}
+	return name
+}
+
+// filingTitle is what the filer calls the note, in the feed: as Put's own log does.
+func filingTitle(g vault.Group) string {
+	return path.Base(noteTitle(g))
+}
+
+// clip is s cut to at most n bytes, on a rune boundary.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// filerBaseline runs once, the first time the filer is on: every notebook already at the top level with its Markdown is
+// recorded as looked at, so turning the filer on never moves what was there. Only notebooks made after that, and notes
+// put in the Inbox, are filed.
+func (q *Queue) filerBaseline(groups []vault.Group) error {
+	var done int
+	if err := q.db.QueryRow(`SELECT count(*) FROM meta WHERE k='filer_baseline'`).Scan(&done); err != nil {
+		return err
+	}
+	if done > 0 {
+		return nil
+	}
+	for _, g := range groups {
+		if g.Dir == "" || folderOf(g) != "." {
+			continue
+		}
+		if _, err := q.db.Exec(`INSERT OR IGNORE INTO filed (note_id) VALUES (?)`, g.ID); err != nil {
+			return err
+		}
+	}
+	_, err := q.db.Exec(`INSERT INTO meta (k, v) VALUES ('filer_baseline', '1')`)
+	return err
+}

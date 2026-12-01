@@ -51,6 +51,41 @@ func TestRead(t *testing.T) {
 	}
 }
 
+func TestAsk(t *testing.T) {
+	// Text only: what the filer sends. The same request as Read, without an image.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		var req struct {
+			Model           string                               `json:"model"`
+			Temperature     float64                              `json:"temperature"`
+			ReasoningEffort string                               `json:"reasoning_effort"`
+			Messages        []struct{ Content []map[string]any } `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		if req.Model != "m" || req.Temperature != 0 || req.ReasoningEffort != "none" {
+			t.Errorf("model %q temperature %v effort %q", req.Model, req.Temperature, req.ReasoningEffort)
+		}
+		c := req.Messages[0].Content
+		if len(c) != 2 || c[0]["type"] != "text" || c[0]["text"] != "p" || c[1]["type"] != "text" || c[1]["text"] != "the note" {
+			t.Errorf("content %v", c)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
+			"finish_reason": "stop", "message": map[string]string{"content": "  Maths\n"}}}})
+	}))
+	t.Cleanup(srv.Close)
+	answer, err := Client{}.Ask(context.Background(), Config{Server: srv.URL + "/v1", Model: "m"}, "p", "the note")
+	if err != nil || answer != "Maths" {
+		t.Fatalf("%q %v", answer, err)
+	}
+	if _, err = (Client{}).Ask(context.Background(), fake(t, 200, " ", "stop"), "p", "x"); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("empty: %v", err)
+	}
+}
+
 func TestReadTimeout(t *testing.T) {
 	release := make(chan struct{}) // the server only notices a closed connection after reading the body, so let it go ourselves
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

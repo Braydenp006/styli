@@ -11,7 +11,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"errors"
 	"fmt"
 	"io"
@@ -29,8 +29,20 @@ import (
 	"styli/core/internal/vault"
 )
 
-//go:embed prompt.txt
-var prompt string
+//go:embed prompts/*.txt
+var promptFiles embed.FS
+
+// Profiles are the kinds of notebook the reader can be told about, the first being the default.
+var Profiles = []string{"page", "slides", "textbook"}
+
+// promptFor is the prompt of a profile; a name that is not one (or empty) gets the default.
+func promptFor(profile string) string {
+	b, err := promptFiles.ReadFile("prompts/" + profile + ".txt")
+	if err != nil {
+		b, _ = promptFiles.ReadFile("prompts/page.txt")
+	}
+	return string(b)
+}
 
 const (
 	maxPageLog  = 64 << 20 // as the web UI: a log over this is not read
@@ -125,6 +137,50 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		after   TEXT NOT NULL DEFAULT '',
 		aside   TEXT NOT NULL DEFAULT '',
 		told    TEXT NOT NULL DEFAULT '')`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// locked is 1 for a note the person told the AI not to read or write (shortcut: guarded ALTER, as for pages above).
+	var hasLocked int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('notes') WHERE name='locked'`).Scan(&hasLocked); err == nil && hasLocked == 0 {
+		_, err = db.Exec(`ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0`)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+	} else if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(initFiling); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// The filer keeps in filed when it first saw a note's text (seen_at, hash) and the text it last asked the reader
+	// about (tried), so an unchanged note is not asked again (shortcut: guarded ALTERs, as for notes above).
+	for col, def := range map[string]string{
+		"seen_at": "INTEGER NOT NULL DEFAULT 0",
+		"hash":    "TEXT NOT NULL DEFAULT ''",
+		"tried":   "TEXT NOT NULL DEFAULT ''",
+	} {
+		var has int
+		err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('filed') WHERE name=?`, col).Scan(&has)
+		if err == nil && has == 0 {
+			_, err = db.Exec(fmt.Sprintf(`ALTER TABLE filed ADD COLUMN %s %s`, col, def))
+		}
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	var hasProfile int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('notes') WHERE name='profile'`).Scan(&hasProfile); err == nil && hasProfile == 0 {
+		_, err = db.Exec(`ALTER TABLE notes ADD COLUMN profile TEXT NOT NULL DEFAULT ''`) // '' is the default profile
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+	} else if err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -296,7 +352,10 @@ func (q *Queue) Scan() error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return q.TrackMoves() // a note found where the AI did not put it was moved by a person: it is pinned
 }
 
 type job struct{ noteID, name, version string }
@@ -308,6 +367,7 @@ func (q *Queue) claim(idle time.Duration) (job, bool, error) {
 	err := q.db.QueryRow(`UPDATE pages SET state='running' WHERE (note_id, name) = (
 			SELECT p.note_id, p.name FROM pages p
 			WHERE p.state='pending' AND p.live=1 AND p.next_try<=?
+			AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.note_id=p.note_id AND n.locked=1)
 			AND (p.force=1 OR (SELECT max(seen_at) FROM pages WHERE note_id=p.note_id AND live=1)+?<=?)
 			ORDER BY p.force DESC, p.seen_at, p.name LIMIT 1)
 		RETURNING note_id, name, version`, now, int64(idle/time.Second), now).Scan(&j.noteID, &j.name, &j.version)
@@ -340,6 +400,9 @@ func (q *Queue) Run(ctx context.Context) {
 		}
 		if err == nil {
 			more, err = q.step(ctx)
+		}
+		if err == nil && !more { // the filer, once no page is waiting
+			err = q.file(ctx)
 		}
 		if more { // looked at anew between pages: a long run must see what was changed, trashed or asked for meanwhile
 			continue
@@ -479,7 +542,7 @@ func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (md str
 	if err != nil {
 		return "", false, false, err
 	}
-	md, truncated, err = q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, prompt, img)
+	md, truncated, err = q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, promptFor(q.EffectiveProfile(j.noteID)), img)
 	return md, truncated, landscape, err
 }
 

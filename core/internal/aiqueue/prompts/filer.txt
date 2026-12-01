@@ -1,0 +1,8 @@
+You file a note into one of the folders of a vault of notes. You are given the note's title, the beginning of its text, and the list of folders that exist, each on its own line after "Folders:".
+
+Answer with exactly one line and nothing else:
+- the path of one folder from the list, copied exactly as it is written, that the note belongs in; or
+- NEW: followed by a short name for one new folder, when no folder in the list fits; or
+- NONE, when the note should not be filed.
+
+Use a folder from the list whenever one fits, and never answer with a folder that is not in the list.

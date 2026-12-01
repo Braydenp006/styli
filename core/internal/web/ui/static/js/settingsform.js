@@ -20,6 +20,17 @@ const LIMITS = {
 export const NAME_MAX = 100;
 export const DEFAULT_TIME_SERVER = "pool.ntp.org";
 
+// The kinds of notebook the reader can be told to expect, and how each is named. The atrium's default is "page", and it
+// is stored by leaving the setting out. A kind this screen does not know is shown, and saved, as the default.
+export const PROFILE_LABELS = { page: "Page", slides: "Slides", textbook: "Textbook" };
+export const DEFAULT_PROFILE = "page";
+
+// The kind of notebook stored (`""` or absent) as the dropdown's value.
+export const profileFormValue = (name) => (PROFILE_LABELS[name] ? name : DEFAULT_PROFILE);
+
+// What to store for the dropdown's value: the default kind is stored as absent.
+export const profileSetting = (value) => (PROFILE_LABELS[value] && value !== DEFAULT_PROFILE ? value : "");
+
 const utf8Bytes = (s) => new TextEncoder().encode(s).length;
 const hasControl = (s) => /[\x00-\x1f\x7f]/.test(s);
 
@@ -29,7 +40,8 @@ export function toForm(s) {
   const own = s.device.trash_retention_days;
   const ai = h.ai ?? {};
   const conv = ai.conversion ?? {};
-  const { conversion: _conv, idle_minutes: _idle, ...aiRest } = ai;
+  const filing = ai.filing ?? {};
+  const { conversion: _conv, filing: _filing, filer_on: filerOn, idle_minutes: _idle, default_profile: profile, ...aiRest } = ai;
   return {
     hubName: h.name,
     historyOn: h.history.on,
@@ -44,6 +56,10 @@ export function toForm(s) {
     aiServer: conv.server || "",
     aiModel: conv.model || "",
     aiIdleMinutes: String(ai.idle_minutes ?? 0),
+    aiProfile: profileFormValue(profile),
+    aiFilerOn: filerOn === true,
+    aiFilingServer: filing.server || "",
+    aiFilingModel: filing.model || "",
     aiRest,
     deviceName: s.device.name,
     deviceMode: own == null ? "hub" : own === 0 ? "forever" : "days",
@@ -62,6 +78,30 @@ function wholeNumber(text, key, errors) {
   const n = Number(t);
   if (n < min || n > max) errors[key] = `${what} must be between ${min} and ${max}${unit}.`;
   return n;
+}
+
+// An address and a model go together: both empty leaves that reader off, one without the other is an error on the field
+// it is missing from. The reader above, the filing reader and the linking reader are all checked the same way.
+function checkReader(server, model, serverKey, modelKey, errors) {
+  if (server && !model) {
+    errors[modelKey] = "Enter a model name, or clear the reader address to turn the reader off.";
+  } else if (!server && model) {
+    errors[serverKey] = "Enter the reader address, or clear the model to turn the reader off.";
+  }
+  if (server) {
+    let ok = false;
+    try {
+      const u = new URL(server);
+      ok = (u.protocol === "http:" || u.protocol === "https:") && !!u.hostname;
+    } catch {
+      ok = false;
+    }
+    if (!ok || hasControl(server)) errors[serverKey] = "Enter a full address starting with http or https and a host name.";
+    else if (utf8Bytes(server) > 300) errors[serverKey] = "The reader address must be 300 characters or fewer.";
+  }
+  if (model && (hasControl(model) || utf8Bytes(model) > 200)) {
+    errors[modelKey] = "The model name must be 200 characters or fewer, with no control characters.";
+  }
 }
 
 // Returns { hub, device } to send, or { errors } keyed by form field.
@@ -85,25 +125,13 @@ export function toSettings(f) {
   const aiServer = (f.aiServer ?? "").trim();
   const aiModel = (f.aiModel ?? "").trim();
   const aiIdleMinutes = wholeNumber(f.aiIdleMinutes ?? "", "aiIdleMinutes", errors);
-  if (aiServer && !aiModel) {
-    errors.aiModel = "Enter a model name, or clear the reader address to turn the reader off.";
-  } else if (!aiServer && aiModel) {
-    errors.aiServer = "Enter the reader address, or clear the model to turn the reader off.";
-  }
-  if (aiServer) {
-    let ok = false;
-    try {
-      const u = new URL(aiServer);
-      ok = (u.protocol === "http:" || u.protocol === "https:") && !!u.hostname;
-    } catch {
-      ok = false;
-    }
-    if (!ok || hasControl(aiServer)) errors.aiServer = "Enter a full address starting with http or https and a host name.";
-    else if (utf8Bytes(aiServer) > 300) errors.aiServer = "The reader address must be 300 characters or fewer.";
-  }
-  if (aiModel && (hasControl(aiModel) || utf8Bytes(aiModel) > 200)) {
-    errors.aiModel = "The model name must be 200 characters or fewer, with no control characters.";
-  }
+  const aiProfile = profileSetting(f.aiProfile);
+  checkReader(aiServer, aiModel, "aiServer", "aiModel", errors);
+
+  const aiFilerOn = f.aiFilerOn === true;
+  const aiFilingServer = (f.aiFilingServer ?? "").trim();
+  const aiFilingModel = (f.aiFilingModel ?? "").trim();
+  checkReader(aiFilingServer, aiFilingModel, "aiFilingServer", "aiFilingModel", errors);
 
   let deviceDays = null;
   if (f.deviceMode === "days") deviceDays = wholeNumber(f.deviceDays, "deviceDays", errors);
@@ -125,7 +153,10 @@ export function toSettings(f) {
       time_check: { on: f.timeOn, server },
       ai: {
         ...(f.aiRest || {}),
+        ...(aiProfile ? { default_profile: aiProfile } : {}),
         conversion: { server: aiServer, model: aiModel },
+        filing: { server: aiFilingServer, model: aiFilingModel },
+        filer_on: aiFilerOn,
         idle_minutes: aiIdleMinutes,
       },
     },

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,11 +24,13 @@ type wrig struct {
 	says   []string
 	during func() // run while a page is being read
 	finish string
+	hits   atomic.Int32 // how many times the reader was called, conversion or filer
 }
 
 func newWrig(t *testing.T, says ...string) *wrig {
 	w := &wrig{rig: newRig(t, true), says: says, finish: "stop"}
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		w.hits.Add(1)
 		if f := w.during; f != nil {
 			w.during = nil
 			f()

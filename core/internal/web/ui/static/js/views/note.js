@@ -20,10 +20,11 @@ import { showToast } from "../toast.js";
 import { crumbs } from "../folders.js";
 import { editorKeyMap } from "../editorkeys.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
-import { notebookView, exportHref, convertProgressText, convertPollDelay, convertOutcome } from "./notebook.js";
+import { notebookView, exportHref, convertProgressText, convertPollDelay, convertOutcome, convertReason, nextLockValue, nextPinValue, profileOptions } from "./notebook.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
+let pickerSeq = 0; // keeps each "Kind of notebook" select's label pointing at its own select
 
 // host is the list view, which the note pane tells about changes:
 //   host.folders()               the folder names, for suggestions
@@ -95,7 +96,7 @@ export function createNotePane(host) {
       mdLoaded: false, mdExists: null, mdSeq: 0,
       text: "", draft: "", base: "", mode: null,
       timer: null, inflight: null, conflict: false, keepOld: false, settle: false, previewSeq: 0,
-      convert: null, convertError: null, convertBusy: false, convertTimer: null, convertSeq: 0,
+      convert: null, convertError: null, convertBusy: false, lockBusy: false, profileBusy: false, convertTimer: null, convertSeq: 0,
       wasConverting: false, noReaderReason: "", newVersionReady: false,
       els: {},
     };
@@ -420,6 +421,86 @@ export function createNotePane(host) {
     }
   }
 
+  // Keeps the AI out of this notebook, or lets it back in. Nothing else about the bar changes until the answer arrives.
+  async function toggleLock(c) {
+    if (cur !== c || c.lockBusy) return;
+    c.lockBusy = true;
+    c.convertError = null;
+    drawConvertBar(c);
+    const seq = ++c.convertSeq;
+    try {
+      const st = await api.put(`/api/notes/${encodeURIComponent(c.id)}/ai-lock`, { locked: nextLockValue(c.convert) });
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.lockBusy = false;
+      applyConvertState(c, st);
+    } catch (err) {
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.lockBusy = false;
+      c.convertError = err instanceof ApiError ? err.message : "Couldn't change that.";
+      drawConvertBar(c);
+    }
+  }
+
+  // Keeps this notebook in the folder it is in, or lets the AI file it again. Nothing else about the bar changes until
+  // the answer arrives.
+  async function togglePin(c) {
+    if (cur !== c || c.pinBusy) return;
+    c.pinBusy = true;
+    c.convertError = null;
+    drawConvertBar(c);
+    const seq = ++c.convertSeq;
+    try {
+      const st = await api.put(`/api/notes/${encodeURIComponent(c.id)}/ai-pin`, { pinned: nextPinValue(c.convert) });
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.pinBusy = false;
+      applyConvertState(c, st);
+    } catch (err) {
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.pinBusy = false;
+      c.convertError = err instanceof ApiError ? err.message : "Couldn't change that.";
+      drawConvertBar(c);
+    }
+  }
+
+  // Tells the reader what kind of notebook this is ("" for the atrium's default). The answer is the notebook's state,
+  // as after a lock change, so the bar and the polling catch up with it.
+  async function setProfile(c, select) {
+    if (cur !== c || c.profileBusy) return;
+    c.profileBusy = true;
+    c.convertError = null;
+    drawConvertBar(c); // the select waits, disabled, for the answer
+    const seq = ++c.convertSeq;
+    try {
+      const st = await api.put(`/api/notes/${encodeURIComponent(c.id)}/ai-profile`, { profile: select.value });
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.profileBusy = false;
+      applyConvertState(c, st);
+    } catch (err) {
+      if (cur !== c || seq !== c.convertSeq) return;
+      c.profileBusy = false;
+      c.convertError = err instanceof ApiError ? err.message : "Couldn't change that.";
+      drawConvertBar(c); // the select shows the kind the notebook had again
+    }
+  }
+
+  // The "Kind of notebook" select. It is kept between redraws, so redrawing the bar never takes the focus away from it.
+  function profilePicker(c) {
+    const options = profileOptions(c.convert?.profiles, c.convert?.profile);
+    let select = c.els.profile;
+    if (!select) {
+      select = h("select", { class: "sty-input nb-profile", id: `nb-profile-${++pickerSeq}` });
+      select.addEventListener("change", () => setProfile(c, select));
+      c.els.profile = select;
+    }
+    setChildren(select, ...options.map((o) => h("option", { value: o.value, selected: o.selected }, o.label)));
+    select.value = options.find((o) => o.selected)?.value ?? "";
+    select.disabled = !c.convert || c.profileBusy;
+    return h("div", { class: "nb-profile-field" },
+      h("label", { for: select.id }, "Kind of notebook"),
+      select,
+      h("span", { class: "nb-profile-hint" }, "Changes how the reader is told to read the next pages. Pages already read are not read again."));
+  }
+
   function applyConvertState(c, st) {
     const wasBusy = c.wasConverting;
     c.convert = st;
@@ -447,7 +528,7 @@ export function createNotePane(host) {
     const slot = c.els.convertSlot;
     const existing = slot.querySelector(".nb-convert-bar");
 
-    if (st?.converting) {
+    if (st?.converting && !st?.locked) {
       const text = convertProgressText(st);
       if (existing) {
         const prog = existing.querySelector("progress");
@@ -486,26 +567,40 @@ export function createNotePane(host) {
     }
 
     const noReader = !!st && !st.reader;
+    const locked = !!st?.locked;
     const btn = h("button", {
       class: "sty-btn sty-btn--secondary",
       type: "button",
-      disabled: !st || noReader || c.convertBusy,
+      disabled: !st || noReader || locked || c.convertBusy,
       "aria-disabled": noReader ? "true" : false,
       onclick: () => startConvert(c),
     }, "Convert now");
     const exportLink = h("a", { class: "sty-btn sty-btn--secondary", href: exportHref(c.id), download: "" }, "Export as PDF");
-    const reason = noReader
-      ? (c.noReaderReason || "No reader is set up yet. Add one in Settings, AI.")
-      : st?.retrying
-        ? "The reader gave no good answer. It is tried again by itself."
-      : st?.waiting || c.postponed
-        ? "The reader will come back once you leave this notebook alone"
-        : "";
+    const lockBtn = h("button", {
+      class: "sty-btn sty-btn--secondary nb-lock",
+      type: "button",
+      "aria-pressed": String(locked),
+      disabled: !st || c.lockBusy,
+      onclick: () => toggleLock(c),
+    }, "Keep the AI out");
+    const pinField = h("div", { class: "nb-pin-field" },
+      h("button", {
+        class: "sty-btn sty-btn--secondary nb-pin",
+        type: "button",
+        "aria-pressed": String(Boolean(st?.pinned)),
+        disabled: !st || c.pinBusy,
+        onclick: () => togglePin(c),
+      }, "Keep it in this folder"),
+      h("span", { class: "nb-pin-hint" }, "The AI never moves a notebook that is kept here. Moving it yourself keeps it too."));
+    const reason = convertReason({ state: st, noReaderReason: c.noReaderReason, postponed: c.postponed });
 
     setChildren(slot,
       h("div", { class: "nb-actions" },
         btn,
         exportLink,
+        lockBtn,
+        pinField,
+        profilePicker(c),
         reason ? h("span", { class: "nb-reason", role: "status" }, reason) : null),
       c.convertError ? h("p", { class: "field-error nb-convert-error", role: "alert" }, c.convertError) : null);
   }

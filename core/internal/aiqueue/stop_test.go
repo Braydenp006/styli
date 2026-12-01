@@ -181,3 +181,66 @@ func TestReaderThatDoesNotAnswer(t *testing.T) {
 	}
 	w.want(m1 + "one\n\n" + m2 + "one\n\n")
 }
+
+// A locked note is neither read nor written, and "convert now" and "convert all" pass it by; unlocking lets it through.
+func TestLockedNoteIsLeftAlone(t *testing.T) {
+	w := newWrig(t, "text")
+	w.put(page, pageLog(t, false, 1))
+	id := ""
+	gs, _ := w.v.List()
+	for _, g := range gs {
+		if g.Dir == "N.ink" {
+			id = g.ID
+		}
+	}
+	if err := w.q.SetLocked(id, true); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(20 * time.Minute)
+	w.q.ConvertNow(id)
+	w.q.ConvertAll()
+	w.drain()
+	w.want("")
+	if p, _ := w.q.NoteProgress(id); !p.Locked || p.Converting || p.Waiting {
+		t.Fatal(p)
+	}
+	if err := w.q.SetLocked(id, false); err != nil {
+		t.Fatal(err)
+	}
+	w.drain()
+	w.want(m1 + "text\n\n")
+}
+
+// The profile of a note picks the prompt the reader is given: its own, else the default from settings, else "page".
+func TestProfilePicksThePrompt(t *testing.T) {
+	w := newWrig(t, "text")
+	w.put(page, pageLog(t, false, 1))
+	gs, _ := w.v.List()
+	id := gs[0].ID
+	if got := w.q.EffectiveProfile(id); got != "page" {
+		t.Fatal(got)
+	}
+	h := w.set.Hub()
+	h.AI.DefaultProfile = "slides"
+	w.set.SetHub(h)
+	if got := w.q.EffectiveProfile(id); got != "slides" {
+		t.Fatal(got)
+	}
+	if err := w.q.SetProfile(id, "textbook"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.q.EffectiveProfile(id); got != "textbook" {
+		t.Fatal(got)
+	}
+	if w.q.SetProfile(id, "nonsense") == nil {
+		t.Fatal("accepted")
+	}
+	for _, p := range Profiles {
+		if len(promptFor(p)) < 100 || (p != "page" && promptFor(p) == promptFor("page")) {
+			t.Fatal("prompt of", p)
+		}
+	}
+	if promptFor("x") != promptFor("page") {
+		t.Fatal("fallback")
+	}
+}

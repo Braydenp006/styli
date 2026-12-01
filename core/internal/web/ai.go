@@ -1,7 +1,12 @@
 package web
 
 import (
+	"errors"
 	"net/http"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
 
 	"styli/core/internal/aiqueue"
 )
@@ -99,7 +104,7 @@ func (s *server) convert(do func(q *aiqueue.Queue, id string) error) http.Handle
 			s.failErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, p)
+		writeJSON(w, http.StatusOK, withProfiles(p))
 	}
 }
 
@@ -114,7 +119,7 @@ func (s *server) getAI(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	writeJSON(w, http.StatusOK, withProfiles(p))
 }
 
 // stopAll: POST /api/ai/stop, ends "convert all".
@@ -145,4 +150,154 @@ func (s *server) convertAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.getAI(w, r)
+}
+
+// setLock: PUT /api/notes/{id}/ai-lock {"locked":bool}, tell the AI to leave a notebook alone, or let it back. Answers
+// with the notebook's progress, which says whether it is locked.
+func (s *server) setLock(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	var req struct {
+		Locked bool `json:"locked"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	g, err := s.notebook(r.PathValue("id"))
+	if err == nil {
+		err = q.SetLocked(g.ID, req.Locked)
+	}
+	var p aiqueue.Progress
+	if err == nil {
+		p, err = q.NoteProgress(g.ID)
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, withProfiles(p))
+}
+
+// setProfile: PUT /api/notes/{id}/ai-profile {"profile":"slides"}, how the reader is told to read a notebook ("" is the
+// default from Settings). Answers with the notebook's progress.
+func (s *server) setProfile(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	var req struct {
+		Profile string `json:"profile"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	g, err := s.notebook(r.PathValue("id"))
+	if err == nil {
+		if req.Profile != "" && !slices.Contains(aiqueue.Profiles, req.Profile) {
+			fail(w, http.StatusBadRequest, "bad_request", "That kind of notebook is not known.")
+			return
+		}
+		err = q.SetProfile(g.ID, req.Profile)
+	}
+	var p aiqueue.Progress
+	if err == nil {
+		p, err = q.NoteProgress(g.ID)
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, withProfiles(p))
+}
+
+// setPin: PUT /api/notes/{id}/ai-pin {"pinned":bool}, pin a notebook where it is, or hand it back to the AI's filing.
+func (s *server) setPin(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	var req struct {
+		Pinned bool `json:"pinned"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	g, err := s.notebook(r.PathValue("id"))
+	if err == nil {
+		err = q.SetPinned(g.ID, req.Pinned)
+	}
+	var p aiqueue.Progress
+	if err == nil {
+		p, err = q.NoteProgress(g.ID)
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, withProfiles(p))
+}
+
+// getMoves: GET /api/ai/moves, what the AI moved, newest first, with each note's title for the list.
+func (s *server) getMoves(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	ms, err := q.Moves(100)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	type row struct {
+		aiqueue.Move
+		Title string `json:"title"`
+	}
+	out := []row{}
+	for _, m := range ms {
+		t := ""
+		if g, err := s.Vault.Get(m.NoteID); err == nil {
+			t = strings.TrimSuffix(path.Base(g.Dir), ".ink")
+			if g.Dir == "" && g.Note != nil {
+				t = strings.TrimSuffix(path.Base(g.Note.Path), ".md")
+			}
+		}
+		out = append(out, row{m, t})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"moves": out})
+}
+
+// undoMove: POST /api/ai/moves/{id}/undo, put a note back where it was and pin it there.
+func (s *server) undoMove(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "bad_request", "That is not a move.")
+		return
+	}
+	err = q.Undo(id)
+	if errors.Is(err, aiqueue.ErrKept) {
+		fail(w, http.StatusConflict, "kept", "That note is not where the AI put it any more, or this was already undone.")
+		return
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// withProfiles is a notebook's progress plus the kinds it can be read as, for the select in the notebook.
+func withProfiles(p aiqueue.Progress) any {
+	return struct {
+		aiqueue.Progress
+		Profiles []string `json:"profiles"`
+	}{p, aiqueue.Profiles}
 }

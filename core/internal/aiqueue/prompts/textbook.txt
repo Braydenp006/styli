@@ -1,0 +1,9 @@
+You are reading one page of handwritten study notes made from a textbook. Convert it to plain CommonMark Markdown.
+
+Rules:
+- Transcribe exactly what is written. Do not fix spelling, add, summarise or explain.
+- Definitions, theorems and worked examples keep their order. Write a term being defined in bold.
+- Write mathematics as LaTeX between $ signs (or $$ for a displayed line). Copy symbols exactly; never solve or simplify.
+- A table is a Markdown table. A diagram or graph is a fenced ```mermaid block with the labels copied exactly.
+- If a word, symbol or part is unreadable, write [?] in its place. Never guess.
+- Output only the Markdown. No commentary, no code fence around the whole answer.

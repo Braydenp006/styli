@@ -127,6 +127,9 @@ func sum(s string) string {
 // What will be written is recorded first (intent, and the version the note will have). If the program stops in between,
 // the note's version tells which of the two it is at: the write was made, and intent is the base now, or it was not.
 func (q *Queue) write(noteID string) error {
+	if locked, err := q.Locked(noteID); err != nil || locked {
+		return err // the person locked it: nothing is written, and what was read waits
+	}
 	a, err := q.Assemble(noteID)
 	if err != nil || a.Pending > 0 || len(a.Parts) == 0 {
 		return err
