@@ -31,6 +31,28 @@ export const profileFormValue = (name) => (PROFILE_LABELS[name] ? name : DEFAULT
 // What to store for the dropdown's value: the default kind is stored as absent.
 export const profileSetting = (value) => (PROFILE_LABELS[value] && value !== DEFAULT_PROFILE ? value : "");
 
+// How alike two notes must be before the AI puts them together. The usual value is the atrium's own default, and it is
+// stored by leaving the setting out.
+export const LINK_THRESHOLD_MIN = 0.3;
+export const LINK_THRESHOLD_MAX = 0.99;
+export const LINK_THRESHOLD_USUAL = 0.75;
+
+// The threshold field as the number to store: {} means the usual value, which is saved by leaving the field out.
+// { value } is another number, and { error } says what is wrong with what was typed.
+export function linkThresholdSetting(text) {
+  const t = String(text ?? "").trim();
+  if (t === "") return {}; // empty is the usual value
+  if (!/^\d+(\.\d+)?$/.test(t)) return { error: "Enter a number between 0.30 and 0.99, like 0.75." };
+  const n = Number(t);
+  if (n < LINK_THRESHOLD_MIN || n > LINK_THRESHOLD_MAX) {
+    return { error: `How alike notes must be works from ${LINK_THRESHOLD_MIN.toFixed(2)} to ${LINK_THRESHOLD_MAX.toFixed(2)}. ${LINK_THRESHOLD_USUAL} suits most notes.` };
+  }
+  return n === LINK_THRESHOLD_USUAL ? {} : { value: n };
+}
+
+// A stored threshold as the field holds it: the usual value when it is absent.
+export const linkThresholdFormValue = (n) => (typeof n === "number" && n !== LINK_THRESHOLD_USUAL ? String(n) : String(LINK_THRESHOLD_USUAL));
+
 const utf8Bytes = (s) => new TextEncoder().encode(s).length;
 const hasControl = (s) => /[\x00-\x1f\x7f]/.test(s);
 
@@ -41,7 +63,9 @@ export function toForm(s) {
   const ai = h.ai ?? {};
   const conv = ai.conversion ?? {};
   const filing = ai.filing ?? {};
-  const { conversion: _conv, filing: _filing, filer_on: filerOn, idle_minutes: _idle, default_profile: profile, ...aiRest } = ai;
+  const linking = ai.linking ?? {};
+  const { conversion: _conv, filing: _filing, linking: _linking, filer_on: filerOn, idle_minutes: _idle,
+    default_profile: profile, linker_on: linkerOn, link_threshold: threshold, ...aiRest } = ai;
   return {
     hubName: h.name,
     historyOn: h.history.on,
@@ -60,6 +84,10 @@ export function toForm(s) {
     aiFilerOn: filerOn === true,
     aiFilingServer: filing.server || "",
     aiFilingModel: filing.model || "",
+    aiLinkerOn: linkerOn === true,
+    aiLinkingServer: linking.server || "",
+    aiLinkingModel: linking.model || "",
+    aiLinkThreshold: linkThresholdFormValue(threshold),
     aiRest,
     deviceName: s.device.name,
     deviceMode: own == null ? "hub" : own === 0 ? "forever" : "days",
@@ -133,6 +161,13 @@ export function toSettings(f) {
   const aiFilingModel = (f.aiFilingModel ?? "").trim();
   checkReader(aiFilingServer, aiFilingModel, "aiFilingServer", "aiFilingModel", errors);
 
+  const aiLinkerOn = f.aiLinkerOn === true;
+  const aiLinkingServer = (f.aiLinkingServer ?? "").trim();
+  const aiLinkingModel = (f.aiLinkingModel ?? "").trim();
+  checkReader(aiLinkingServer, aiLinkingModel, "aiLinkingServer", "aiLinkingModel", errors);
+  const linkThreshold = linkThresholdSetting(f.aiLinkThreshold ?? "");
+  if (linkThreshold.error) errors.aiLinkThreshold = linkThreshold.error;
+
   let deviceDays = null;
   if (f.deviceMode === "days") deviceDays = wholeNumber(f.deviceDays, "deviceDays", errors);
   if (f.deviceMode === "forever") deviceDays = 0;
@@ -158,6 +193,9 @@ export function toSettings(f) {
         filing: { server: aiFilingServer, model: aiFilingModel },
         filer_on: aiFilerOn,
         idle_minutes: aiIdleMinutes,
+        linker_on: aiLinkerOn,
+        linking: { server: aiLinkingServer, model: aiLinkingModel },
+        ...(linkThreshold.value === undefined ? {} : { link_threshold: linkThreshold.value }),
       },
     },
     device: { name: deviceName, trash_retention_days: deviceDays },

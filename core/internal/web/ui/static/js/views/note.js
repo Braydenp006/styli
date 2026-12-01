@@ -20,7 +20,7 @@ import { showToast } from "../toast.js";
 import { crumbs } from "../folders.js";
 import { editorKeyMap } from "../editorkeys.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
-import { notebookView, exportHref, convertProgressText, convertPollDelay, convertOutcome, convertReason, nextLockValue, nextPinValue, profileOptions } from "./notebook.js";
+import { notebookView, exportHref, convertProgressText, convertPollDelay, convertOutcome, convertReason, nextLockValue, nextPinValue, profileOptions, folderLabel, relatedPanel, relatedReasonText } from "./notebook.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
@@ -98,6 +98,7 @@ export function createNotePane(host) {
       timer: null, inflight: null, conflict: false, keepOld: false, settle: false, previewSeq: 0,
       convert: null, convertError: null, convertBusy: false, lockBusy: false, profileBusy: false, convertTimer: null, convertSeq: 0,
       wasConverting: false, noReaderReason: "", newVersionReady: false,
+      related: null,
       els: {},
     };
     cur = c;
@@ -120,6 +121,7 @@ export function createNotePane(host) {
     c.els.sheet = h("div", { class: "note-sheet" });
     c.els.mdWrap = h("div", { class: "nb-md-wrap", hidden: true },
       c.els.disputed, c.els.newVersionSlot, c.els.banner, c.els.mdBar, c.els.formatSlot, c.els.sheet);
+    c.els.related = h("section", { class: "related" });
 
     const treeBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show or hide the folders", onclick: () => host.toggleTree?.() }, icon("panel", 22));
     const back = h("a", { class: "sty-icon-btn", href: host.listHref(), "aria-label": "Back to the list" }, icon("back", 22));
@@ -130,12 +132,14 @@ export function createNotePane(host) {
       h("p", { class: "view-sub note-sub" }, "Handwritten, on the tablet. Edited ", c.els.modified, "."),
       c.els.convertSlot,
       c.els.inkWrap,
-      c.els.mdWrap);
+      c.els.mdWrap,
+      c.els.related);
     pane.style.setProperty("--sheet-width", "1000px");
 
     drawConvertBar(c);
     observePaneVisibility(c);
     refreshConvert(c);
+    loadRelated(c);
   }
 
   function buildEditor(c) {
@@ -655,7 +659,8 @@ export function createNotePane(host) {
     if (note.notebook) return startNotebook(note);
     const c = {
       id: note.id, note, text: note.text, draft: note.text, base: note.version,
-      mode: "preview", timer: null, inflight: null, conflict: false, keepOld: false, settle: false, previewSeq: 0, els: {},
+      mode: "preview", timer: null, inflight: null, conflict: false, keepOld: false, settle: false, previewSeq: 0,
+      related: null, els: {},
     };
     cur = c;
     host.noteShown?.(note);
@@ -671,6 +676,7 @@ export function createNotePane(host) {
     drawDisputed(c);
     c.els.prose = h("div", { class: "prose" });
     c.els.text = h("div", { class: "editor-text", id: "note-text", hidden: true });
+    c.els.related = h("section", { class: "related" });
     c.ed = editorMod.createEditor(c.els.text, {
       doc: c.draft,
       settings: { ...loadMdSettings(), keys: editorKeyMap(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
@@ -711,7 +717,8 @@ export function createNotePane(host) {
         h("div", { class: "note-titles" }, where, h("h1", { class: "note-title" }, c.title)),
         h("div", { class: "note-tools" }, modes, c.els.status, menuBtn)),
       h("p", { class: "view-sub note-sub" }, "Edited ", c.els.modified, chips),
-      c.els.disputed, c.els.banner, c.els.format, h("div", { class: "note-sheet" }, c.els.prose, c.els.text));
+      c.els.disputed, c.els.banner, c.els.format, h("div", { class: "note-sheet" }, c.els.prose, c.els.text),
+      c.els.related);
     applyPage();
 
     if (note.has_note) {
@@ -720,6 +727,7 @@ export function createNotePane(host) {
     } else {
       setChildren(c.els.prose, h("h1", {}, c.title), h("p", {}, "This is a file in your vault with no note yet."));
     }
+    loadRelated(c);
   }
 
   // Replaces the editor's text without it counting as typing.
@@ -972,6 +980,71 @@ export function createNotePane(host) {
     c.conflict = false;
     setChildren(c.els.banner);
     setStatus(c, c.draft === c.text ? "Saved" : "Unsaved changes");
+  }
+
+  // ---- related notes: what the AI found to be about the same thing ----
+
+  // Looked at once when a note opens, and again only when another note opens: never in the background.
+  async function loadRelated(c) {
+    let res = null;
+    let error = "";
+    try {
+      res = await api.get(`/api/notes/${encodeURIComponent(c.id)}/related`);
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : "Couldn't look for related notes.";
+    }
+    if (cur !== c) return; // another note was opened meanwhile
+    c.related = { ...relatedPanel(res), error };
+    drawRelated(c);
+  }
+
+  function drawRelated(c) {
+    if (!c.els.related || cur !== c) return;
+    const st = c.related;
+    if (!st) { setChildren(c.els.related); return; } // not looked at yet
+    if (st.error) { setChildren(c.els.related, h("p", { class: "related-line" }, st.error)); return; }
+    if (!st.show) { setChildren(c.els.related); return; } // nothing found and nothing waiting: the feature may be off
+    if (!st.rows.length) { setChildren(c.els.related, h("p", { class: "related-line" }, st.waitingText)); return; }
+    setChildren(c.els.related, h("details", { class: "related-panel" },
+      h("summary", {}, "Related notes"),
+      h("ul", { class: "related-list" }, st.rows.map((r) => relatedRow(c, r))),
+      st.waitingText ? h("p", { class: "related-line" }, st.waitingText) : null));
+  }
+
+  // One note the AI put with this one: where it is, why, and a way to say the two are not related.
+  function relatedRow(c, r) {
+    const title = typeof r.title === "string" && r.title.trim() ? r.title.trim() : "Untitled";
+    const reason = relatedReasonText(r.reason);
+    const error = h("span", { class: "field-error related-error", role: "alert", hidden: true });
+    const btn = h("button", {
+      class: "sty-btn sty-btn--ghost related-dismiss",
+      type: "button",
+      "aria-label": `Not related: ${title}`,
+      onclick: () => dismissRelated(c, r, btn, error),
+    }, "Not related");
+    return h("li", { class: "related-row" },
+      h("a", { class: "related-title", href: href.note(r.id) }, title),
+      h("span", { class: "related-folder" }, folderLabel(r.folder)),
+      reason ? h("span", { class: "related-reason" }, reason) : null,
+      btn, error);
+  }
+
+  async function dismissRelated(c, r, btn, error) {
+    btn.disabled = true;
+    error.hidden = true;
+    try {
+      await api.post(`/api/notes/${encodeURIComponent(c.id)}/related/${encodeURIComponent(r.id)}/dismiss`);
+    } catch (err) {
+      if (cur !== c) return;
+      btn.disabled = false;
+      error.textContent = err instanceof ApiError ? err.message : "Couldn't dismiss it. Try again.";
+      error.hidden = false;
+      return;
+    }
+    if (cur !== c) return;
+    const rows = c.related.rows.filter((x) => x.id !== r.id);
+    c.related = { ...c.related, rows, show: rows.length > 0 || c.related.waiting > 0 };
+    drawRelated(c); // the row goes; an empty list with nothing waiting says nothing at all
   }
 
   // ---- leaving ----

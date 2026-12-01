@@ -300,7 +300,7 @@ test("baseName", () => {
   assert.equal(baseName("c.md"), "c.md");
 });
 
-import { toForm, toSettings, sameForm, describeAIProgress, DEFAULT_TIME_SERVER } from "../ui/static/js/settingsform.js";
+import { toForm, toSettings, sameForm, describeAIProgress, linkThresholdSetting, DEFAULT_TIME_SERVER } from "../ui/static/js/settingsform.js";
 
 const stored = (o = {}) => ({
   hub: {
@@ -308,7 +308,7 @@ const stored = (o = {}) => ({
     history: { on: true, window_minutes: 30, max_versions: 0, max_age_days: 0, per_period: 0, period: "" },
     trash_retention_days: 30,
     time_check: { on: false, server: "pool.ntp.org" },
-    ai: { conversion: { server: "", model: "" }, filing: { server: "", model: "" }, linking: { server: "", model: "" }, filer_on: false, idle_minutes: 0 },
+    ai: { conversion: { server: "", model: "" }, filing: { server: "", model: "" }, linking: { server: "", model: "" }, filer_on: false, idle_minutes: 0, linker_on: false },
     ...o.hub,
   },
   device: { name: "", ...o.device },
@@ -424,6 +424,7 @@ test("AI reader settings: both empty turns off, one missing is an error, other f
         filer_on: true,
         idle_minutes: 15,
         extra_future_field: "keep-me",
+        linker_on: false,
       },
     },
   });
@@ -446,6 +447,7 @@ test("AI reader settings: both empty turns off, one missing is an error, other f
     filer_on: true,
     idle_minutes: 0,
     extra_future_field: "keep-me",
+    linker_on: false,
   });
 
   // One without the other is an error on the missing field.
@@ -526,6 +528,7 @@ test("filing reader: both empty is fine, one missing is an error, other ai field
     filer_on: true,
     idle_minutes: 15,
     extra_future_field: "keep-me",
+    linker_on: false,
   });
 
   // A bad filing address is reported on its own field, not on the reader above.
@@ -776,7 +779,7 @@ test("the default kind of notebook: absent and unknown are Page, and Page is sav
   const conversion = { server: "http://localhost:11434/v1", model: "qwen3-vl:8b" };
   const filing = { server: "http://filer.local/v1", model: "llama3" };
   const withProfile = (profile) => stored({ hub: { ai: {
-    conversion, filing, filer_on: true, idle_minutes: 15,
+    conversion, filing, linking: { server: "", model: "" }, filer_on: true, idle_minutes: 15, linker_on: false,
     ...(profile === undefined ? {} : { default_profile: profile }),
   } } });
 
@@ -785,7 +788,7 @@ test("the default kind of notebook: absent and unknown are Page, and Page is sav
   assert.equal(toForm(withProfile("textbook")).aiProfile, "textbook");
 
   // Page, the default, is saved by leaving the field out; the other kinds are saved as they are.
-  assert.deepEqual(toSettings(toForm(withProfile("page"))).hub.ai, { conversion, filing, filer_on: true, idle_minutes: 15 });
+  assert.deepEqual(toSettings(toForm(withProfile("page"))).hub.ai, { conversion, filing, linking: { server: "", model: "" }, filer_on: true, idle_minutes: 15, linker_on: false });
   assert.equal(toSettings({ ...toForm(stored()), aiProfile: "slides" }).hub.ai.default_profile, "slides");
   for (const odd of ["essay", ""]) {
     assert.equal("default_profile" in toSettings({ ...toForm(stored()), aiProfile: odd }).hub.ai, false, odd);
@@ -823,4 +826,124 @@ test("the pin toggle sends the other of kept here and free, an absent pin counti
   assert.equal(nextPinValue({ reader: true }), true);
   assert.equal(nextPinValue(undefined), true);
   assert.equal(nextPinValue(null), true);
+});
+
+test("how alike notes must be: the usual value is saved by leaving it out, anything else must be in range", () => {
+  assert.equal(linkThresholdSetting("").value, undefined);
+  assert.equal(linkThresholdSetting("  ").value, undefined);
+  assert.equal(linkThresholdSetting("0.75").value, undefined); // the atrium's own default
+  assert.equal(linkThresholdSetting("0.5").value, 0.5);
+  assert.equal(linkThresholdSetting(" 0.5 ").value, 0.5);
+  assert.equal(linkThresholdSetting("0.30").value, 0.3);
+  assert.equal(linkThresholdSetting("0.99").value, 0.99);
+  for (const bad of ["0.2", "0.29", "1.2", "1", "0", "2", "-0.5"]) assert.ok(linkThresholdSetting(bad).error, bad);
+  for (const bad of ["text", "0.7.5", "half", "1e-1", "٥٠", "0.5 extra"]) assert.ok(linkThresholdSetting(bad).error, bad);
+  assert.match(linkThresholdSetting("1.2").error, /0\.30 to 0\.99/);
+  assert.match(linkThresholdSetting("text").error, /0\.75/);
+});
+
+test("the threshold field shows the usual value, and is stored only when it is another number", () => {
+  const f = toForm(stored());
+  assert.equal(f.aiLinkThreshold, "0.75");
+  assert.equal("link_threshold" in toSettings(f).hub.ai, false);
+  assert.equal("link_threshold" in toSettings({ ...f, aiLinkThreshold: "  " }).hub.ai, false);
+  assert.equal(toSettings({ ...f, aiLinkThreshold: "0.5" }).hub.ai.link_threshold, 0.5);
+  assert.ok(toSettings({ ...f, aiLinkThreshold: "0.2" }).errors.aiLinkThreshold);
+  assert.ok(toSettings({ ...f, aiLinkThreshold: "much" }).errors.aiLinkThreshold);
+
+  // A threshold the atrium already holds is shown as it is, and comes back unchanged.
+  const held = toForm(stored({ hub: { ai: { link_threshold: 0.4 } } }));
+  assert.equal(held.aiLinkThreshold, "0.4");
+  assert.equal(toSettings(held).hub.ai.link_threshold, 0.4);
+});
+
+test("linking reader: both empty turns it off, one missing is an error, other ai fields kept", () => {
+  const s = stored({
+    hub: { ai: {
+      conversion: { server: "http://localhost:11434/v1", model: "qwen3-vl:8b" },
+      filing: { server: "http://filer.local/v1", model: "llama3" },
+      linking: { server: "http://linker.local/v1", model: "nomic-embed-text" },
+      linker_on: true,
+      link_threshold: 0.5,
+      filer_on: true,
+      idle_minutes: 15,
+      extra_future_field: "keep-me",
+    } },
+  });
+  const f = toForm(s);
+  assert.deepEqual([f.aiLinkingServer, f.aiLinkingModel, f.aiLinkerOn, f.aiLinkThreshold],
+    ["http://linker.local/v1", "nomic-embed-text", true, "0.5"]);
+
+  // Unchanged, every field of hub.ai comes back as it came.
+  assert.deepEqual(toSettings(f).hub.ai, s.hub.ai);
+
+  // Both empty turns the linking reader off, and changes nothing else.
+  const off = toSettings({ ...f, aiLinkingServer: "  ", aiLinkingModel: "" });
+  assert.equal(off.errors, undefined);
+  assert.deepEqual(off.hub.ai.linking, { server: "", model: "" });
+  assert.equal(off.hub.ai.linker_on, true);
+  assert.equal(off.hub.ai.link_threshold, 0.5);
+
+  // One without the other is an error on the field it is missing from, and only there.
+  const noModel = toSettings({ ...f, aiLinkingModel: "  " });
+  assert.ok(noModel.errors.aiLinkingModel);
+  assert.equal(noModel.errors.aiLinkingServer, undefined);
+  const noServer = toSettings({ ...f, aiLinkingServer: "" });
+  assert.ok(noServer.errors.aiLinkingServer);
+  assert.equal(noServer.errors.aiLinkingModel, undefined);
+
+  // Both set is saved trimmed.
+  const both = toSettings({ ...f, aiLinkingServer: " http://linker.local/v1 ", aiLinkingModel: " nomic-embed-text " });
+  assert.equal(both.errors, undefined);
+  assert.deepEqual(both.hub.ai.linking, { server: "http://linker.local/v1", model: "nomic-embed-text" });
+
+  // A bad linking address is reported on its own field, not on the reader above.
+  const bad = toSettings({ ...f, aiLinkingServer: "linker.local/v1" });
+  assert.ok(bad.errors.aiLinkingServer);
+  assert.equal(bad.errors.aiServer, undefined);
+});
+
+test("the linking switch is saved as ai.linker_on, and is off unless the atrium says it is on", () => {
+  const f = toForm(stored());
+  assert.equal(f.aiLinkerOn, false);
+  assert.equal(toForm(stored({ hub: { ai: { linker_on: true } } })).aiLinkerOn, true);
+  assert.equal(toForm(stored({ hub: { ai: { linker_on: "yes" } } })).aiLinkerOn, false);
+  assert.equal(toSettings({ ...f, aiLinkerOn: true }).hub.ai.linker_on, true);
+  assert.equal(toSettings({ ...f, aiLinkerOn: false }).hub.ai.linker_on, false);
+  assert.equal(toSettings({ ...f, aiLinkerOn: undefined }).hub.ai.linker_on, false);
+});
+
+test("the panel says how many pairs are still to be looked at, and nothing when there are none", async () => {
+  const { relatedWaitingText, relatedPanel } = await import("../ui/static/js/views/notebook.js");
+  assert.equal(relatedWaitingText(0), "");
+  assert.equal(relatedWaitingText(undefined), "");
+  assert.equal(relatedWaitingText(1), "Looking for related notes: 1 pair to check.");
+  assert.equal(relatedWaitingText(2), "Looking for related notes: 2 pairs to check.");
+  assert.equal(relatedWaitingText(37), "Looking for related notes: 37 pairs to check.");
+
+  // Nothing found and nothing waiting: the feature may be off, so the panel says nothing at all.
+  assert.equal(relatedPanel({ related: [], waiting: 0 }).show, false);
+  assert.equal(relatedPanel(undefined).show, false);
+  assert.equal(relatedPanel(undefined).waitingText, "");
+  assert.equal(relatedPanel({ related: [], waiting: 3 }).show, true);
+  assert.equal(relatedPanel({ related: [], waiting: 3 }).waitingText, "Looking for related notes: 3 pairs to check.");
+});
+
+test("the panel lists a short list, closest first, and keeps every other answer of the atrium", async () => {
+  const { relatedPanel, RELATED_MAX } = await import("../ui/static/js/views/notebook.js");
+  const many = Array.from({ length: 9 }, (_, i) => ({ id: String(i), title: `Note ${i}`, folder: "Maths", reason: "same topic", score: 1 - i / 10 }));
+  const p = relatedPanel({ related: many, waiting: 2 });
+  assert.equal(p.rows.length, RELATED_MAX);
+  assert.deepEqual(p.rows.map((r) => r.id), ["0", "1", "2", "3", "4"]);
+  assert.equal(p.waiting, 2);
+  assert.equal(p.show, true);
+  assert.deepEqual(relatedPanel({ related: [] }).rows, []);
+});
+
+test("the reason a note is related reads as a sentence", async () => {
+  const { relatedReasonText } = await import("../ui/static/js/views/notebook.js");
+  assert.equal(relatedReasonText("same topic"), "Same topic");
+  assert.equal(relatedReasonText("  shared sources  "), "Shared sources");
+  assert.equal(relatedReasonText("Already capital"), "Already capital");
+  for (const empty of ["", "   ", undefined, null, 7]) assert.equal(relatedReasonText(empty), "", String(empty));
 });

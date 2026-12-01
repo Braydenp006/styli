@@ -105,35 +105,48 @@ func (q *Queue) filerNote(g vault.Group) (filerNote, bool, error) {
 	if pinned || locked {
 		return filerNote{}, false, nil
 	}
-	fn := filerNote{id: g.ID, title: filingTitle(g), once: g.Dir != "" && folderOf(g) == "."}
-	switch {
-	case g.Dir != "": // a notebook: its Markdown is its text
-		b, _, err := q.v.NotebookNote(g.ID)
-		if err != nil || len(b) == 0 {
-			return filerNote{}, false, nil
-		}
-		fn.text = string(b)
-		if fn.once { // asked once only, so a notebook that was looked at is not a candidate again
-			var has int
-			if err := q.db.QueryRow(`SELECT count(*) FROM filed WHERE note_id=?`, g.ID).Scan(&has); err != nil {
-				return filerNote{}, false, err
-			}
-			if has > 0 {
-				return filerNote{}, false, nil
-			}
-		}
-	case folderOf(g) == "Inbox":
-		b, _, err := q.v.ReadNote(g.ID)
-		if err != nil {
-			return filerNote{}, false, nil
-		}
-		fn.text = string(b)
-	default:
+	fn := filerNote{id: g.ID, once: g.Dir != "" && folderOf(g) == "."}
+	if g.Dir == "" && folderOf(g) != "Inbox" { // a note in another folder was put there by the person
 		return filerNote{}, false, nil
+	}
+	title, text, ok := q.noteText(g)
+	if !ok {
+		return filerNote{}, false, nil
+	}
+	fn.title, fn.text = title, text
+	if fn.once { // asked once only, so a notebook that was looked at is not a candidate again
+		var has int
+		if err := q.db.QueryRow(`SELECT count(*) FROM filed WHERE note_id=?`, g.ID).Scan(&has); err != nil {
+			return filerNote{}, false, err
+		}
+		if has > 0 {
+			return filerNote{}, false, nil
+		}
 	}
 	sum := sha256.Sum256([]byte(fn.text))
 	fn.hash = hex.EncodeToString(sum[:])
 	return fn, true, nil
+}
+
+// noteText is a note's title and text, or ok false when there is none to work on: a notebook's Markdown is its text, a
+// note's whatever it holds. A notebook whose Markdown cannot be read, or is empty, has none; nor does a group that is
+// neither. The filer and the linker share it.
+func (q *Queue) noteText(g vault.Group) (title, text string, ok bool) {
+	if g.Dir == "" && g.Note == nil {
+		return "", "", false
+	}
+	var b []byte
+	var err error
+	if g.Dir != "" {
+		if b, _, err = q.v.NotebookNote(g.ID); err != nil || len(b) == 0 {
+			return "", "", false
+		}
+	} else {
+		if b, _, err = q.v.ReadNote(g.ID); err != nil {
+			return "", "", false
+		}
+	}
+	return filingTitle(g), string(b), true
 }
 
 // filerDue is whether the note is to be asked about now: its text unchanged for the idle time, and not the very text

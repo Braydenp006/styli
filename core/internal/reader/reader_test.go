@@ -86,6 +86,47 @@ func TestAsk(t *testing.T) {
 	}
 }
 
+func TestEmbed(t *testing.T) {
+	// What the linker sends: one text, no image, to the embeddings endpoint.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/embeddings" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		var req struct {
+			Model string `json:"model"`
+			Input string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		if req.Model != "m" {
+			t.Errorf("model %q", req.Model)
+		}
+		switch req.Input {
+		case "empty":
+			json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"embedding": []float32{}}}})
+		case "down":
+			http.Error(w, "down", 500)
+		case "the note":
+			json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"embedding": []float32{1, 2.5}}}})
+		default:
+			t.Errorf("input %q", req.Input)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	cfg := Config{Server: srv.URL + "/v1", Model: "m"}
+	v, err := Client{}.Embed(context.Background(), cfg, "the note")
+	if err != nil || len(v) != 2 || v[0] != 1 || v[1] != 2.5 {
+		t.Fatalf("%v %v", v, err)
+	}
+	if _, err = (Client{}).Embed(context.Background(), cfg, "empty"); !errors.Is(err, ErrEmptyVector) {
+		t.Fatalf("empty: %v", err)
+	}
+	if _, err = (Client{}).Embed(context.Background(), cfg, "down"); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("500: %v", err)
+	}
+}
+
 func TestReadTimeout(t *testing.T) {
 	release := make(chan struct{}) // the server only notices a closed connection after reading the body, so let it go ourselves
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

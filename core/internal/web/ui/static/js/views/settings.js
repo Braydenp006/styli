@@ -87,13 +87,16 @@ export async function show(route) {
 
 function id() { return `setting-${++nextId}`; }
 
-function field({ key, label, help, type = "text", width = "", suffix }) {
+function field({ key, label, help, type = "text", width = "", suffix, step, min, max }) {
   const inputId = id();
   const helpId = id();
   const input = h("input", {
-    class: "sty-input" + (width ? " " + width : ""), id: inputId, type: "text", value: form[key], autocomplete: "off", spellcheck: "false",
-    inputmode: type === "number" ? "numeric" : false, "aria-describedby": help ? helpId : false,
-    maxlength: type === "number" ? "7" : key.endsWith("Name") ? String(NAME_MAX * 2) : key === "aiServer" || key === "aiFilingServer" ? "300" : "255",
+    class: "sty-input" + (width ? " " + width : ""), id: inputId, type: step ? "number" : "text", value: form[key],
+    autocomplete: "off", spellcheck: "false",
+    inputmode: type === "number" ? (step ? "decimal" : "numeric") : false,
+    step: step ?? false, min: min ?? false, max: max ?? false,
+    "aria-describedby": help ? helpId : false,
+    maxlength: step ? false : type === "number" ? "7" : key.endsWith("Name") ? String(NAME_MAX * 2) : key === "aiServer" || key === "aiFilingServer" || key === "aiLinkingServer" ? "300" : "255",
   });
   input.addEventListener("input", () => { form[key] = input.value; touched(); });
   fields[key] = input;
@@ -179,6 +182,15 @@ function draw() {
       help: "Leave empty to use the reader above." }),
     field({ key: "aiFilingModel", label: "Filing model",
       help: "Leave empty to use the reader above." }),
+    h("h3", {}, "Linking"),
+    toggle({ key: "aiLinkerOn", label: "Find related notes",
+      help: "Looks for notes about the same thing and lists them under each note. It changes nothing in your notes." }),
+    field({ key: "aiLinkingServer", label: "Linking reader address",
+      help: "An OpenAI-compatible server that can embed text, with http or https, such as localhost:11434/v1 for Ollama. Leave both empty to turn linking off." }),
+    field({ key: "aiLinkingModel", label: "Linking model",
+      help: "An embedding model, for example nomic-embed-text. Notes are sent only to this address." }),
+    field({ key: "aiLinkThreshold", label: "How alike notes must be", type: "number", width: "narrow", step: "0.01", min: "0.30", max: "0.99",
+      help: "Higher finds fewer, closer notes. 0.75 suits most." }),
     aiStatus);
 
   setChildren(element,

@@ -116,6 +116,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/notes/{id}/ai-lock", s.setLock)
 	mux.HandleFunc("PUT /api/notes/{id}/ai-profile", s.setProfile)
 	mux.HandleFunc("PUT /api/notes/{id}/ai-pin", s.setPin)
+	mux.HandleFunc("GET /api/notes/{id}/related", s.related)
+	mux.HandleFunc("POST /api/notes/{id}/related/{other}/dismiss", s.dismissRelated)
 	mux.HandleFunc("GET /api/ai/moves", s.getMoves)
 	mux.HandleFunc("POST /api/ai/moves/{id}/undo", s.undoMove)
 	mux.HandleFunc("GET /api/ai", s.getAI)

@@ -72,9 +72,13 @@ type AI struct {
 	Conversion Reader `json:"conversion"`
 	Filing     Reader `json:"filing"`
 	Linking    Reader `json:"linking"`
-	FilerOn    bool   `json:"filer_on"` // off by default (design, 2026-12-01)
+	FilerOn    bool   `json:"filer_on"`  // off by default (design, 2026-12-01)
+	LinkerOn   bool   `json:"linker_on"` // off by default: the linker embeds notes so the later passes can link them
 	// IdleMinutes is how long a page must go unchanged before it converts; 0 means DefaultIdleMinutes.
 	IdleMinutes int `json:"idle_minutes,omitempty"`
+	// LinkThreshold is how alike two notes must be, between 0 and 1, for the linker to call them linked; 0 means
+	// DefaultLinkThreshold.
+	LinkThreshold float64 `json:"link_threshold,omitempty"`
 	// DefaultProfile is the kind of notebook the reader is told about when a notebook has none of its own: "page",
 	// "slides" or "textbook" (aiqueue.Profiles); empty means "page".
 	DefaultProfile string `json:"default_profile,omitempty"`
@@ -89,6 +93,17 @@ func (a AI) Idle() time.Duration {
 		return DefaultIdleMinutes * time.Minute
 	}
 	return time.Duration(a.IdleMinutes) * time.Minute
+}
+
+// DefaultLinkThreshold is the design's likeness for two notes to be called linked.
+const DefaultLinkThreshold = 0.75
+
+// Threshold is how alike two notes must be to be linked.
+func (a AI) Threshold() float64 {
+	if a.LinkThreshold == 0 {
+		return DefaultLinkThreshold
+	}
+	return a.LinkThreshold
 }
 
 // Hub is the vault-wide settings.
@@ -381,6 +396,8 @@ func validateHub(h Hub) error {
 		return invalid("time server must be a host name or address, with an optional :port")
 	case h.AI.IdleMinutes < 0 || h.AI.IdleMinutes > 24*60:
 		return invalid("idle time must be between 0 minutes and 24 hours")
+	case h.AI.LinkThreshold != 0 && (h.AI.LinkThreshold < 0.3 || h.AI.LinkThreshold > 0.99):
+		return invalid("link threshold must be between 0.3 and 0.99")
 	case !validReader(h.AI.Conversion) || !validReader(h.AI.Filing) || !validReader(h.AI.Linking):
 		return invalid("a reader needs an http or https address and a model name of 200 characters or fewer")
 	}

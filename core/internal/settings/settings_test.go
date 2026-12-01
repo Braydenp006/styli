@@ -94,6 +94,8 @@ func TestInvalidValuesAreRejectedAndWriteNothing(t *testing.T) {
 		"per period no period": bad(func(h *Hub) { h.History.PerPeriod = 1 }),
 		"bad period":           bad(func(h *Hub) { h.History.PerPeriod = 1; h.History.Period = "year" }),
 		"negative retention":   bad(func(h *Hub) { h.TrashRetentionDays = -5 }),
+		"low link threshold":   bad(func(h *Hub) { h.AI.LinkThreshold = 0.2 }),
+		"high link threshold":  bad(func(h *Hub) { h.AI.LinkThreshold = 1 }),
 		"time check no server": bad(func(h *Hub) { h.TimeCheck = TimeCheck{On: true} }),
 		"time server spaces":   bad(func(h *Hub) { h.TimeCheck.Server = "pool ntp org" }),
 		"time server url":      bad(func(h *Hub) { h.TimeCheck.Server = "http://x/y" }),
@@ -374,6 +376,20 @@ func TestAIDefaultsOffAndSaves(t *testing.T) {
 	}
 	h := DefaultHub()
 	h.AI = AI{Conversion: Reader{Server: "http://localhost:11434/v1", Model: "qwen3-vl:8b-instruct"}}
+	if err := validateHub(h); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLinkThreshold(t *testing.T) {
+	if th := (AI{}).Threshold(); th != 0.75 || DefaultLinkThreshold != 0.75 {
+		t.Fatalf("the default threshold is %v", th)
+	}
+	if th := (AI{LinkThreshold: 0.5}).Threshold(); th != 0.5 {
+		t.Fatalf("the set threshold is %v", th)
+	}
+	h := DefaultHub()
+	h.AI.LinkThreshold = 0.9
 	if err := validateHub(h); err != nil {
 		t.Fatal(err)
 	}

@@ -181,3 +181,14 @@ func TestPinAndMovesFromTheWeb(t *testing.T) {
 	e.call(t, "POST", "/api/ai/moves/999/undo", nil, 409)
 	e.call(t, "POST", "/api/ai/moves/x/undo", nil, 400)
 }
+
+func TestRelatedFromTheWeb(t *testing.T) {
+	e, id := notebookEnv(t)
+	m := e.call(t, "GET", "/api/notes/"+id+"/related", nil, 200)
+	if r, ok := m["related"].([]any); !ok || len(r) != 0 {
+		t.Fatal(m)
+	}
+	other := e.create(t, "b.md", "text")
+	e.call(t, "POST", "/api/notes/"+id+"/related/"+other+"/dismiss", nil, 200)
+	e.call(t, "POST", "/api/notes/"+id+"/related/nope/dismiss", nil, 404)
+}

@@ -1,0 +1,481 @@
+package aiqueue
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"math"
+	"strings"
+	"time"
+
+	"styli/core/internal/reader"
+	"styli/core/internal/settings"
+	"styli/core/internal/vault"
+)
+
+// The AI linker (design: "notes that belong together are linked"). Once no page is waiting, the loop asks the linking
+// reader for a vector for a few notes at a time, each one's text embedded once it has been left alone for the idle
+// time, and keeps the vector in ai.db. Every pair of stored vectors alike enough (AI.Threshold) becomes a candidate,
+// and the reader is asked about the best of them: its answer, one line YES with a reason or NO, is kept in links. It
+// runs only while AI.LinkerOn is set and a linking reader is; its errors are the queue's trouble, never its end.
+
+// maxLinkAsk is how many notes the linker embeds per pass of the loop, so a vault of many notes does not hog the reader.
+const maxLinkAsk = 3
+
+// maxLinkConfirm is how many pairs the linker asks the reader about per pass, for the same reason.
+const maxLinkConfirm = 5
+
+const initLinking = `
+CREATE TABLE IF NOT EXISTS vectors (
+	note_id TEXT PRIMARY KEY,
+	hash    TEXT NOT NULL DEFAULT '', -- sha256 of the text the vector was made from
+	model   TEXT NOT NULL DEFAULT '', -- the model that made it: another model's vector is not one to compare with
+	dim     INTEGER NOT NULL DEFAULT 0,
+	vec     BLOB NOT NULL DEFAULT '', -- L2-normalised, little-endian float32
+	seen_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS link_candidates (
+	a      TEXT NOT NULL, -- the two notes, a < b, so a pair is kept once
+	b      TEXT NOT NULL,
+	score  REAL NOT NULL DEFAULT 0, -- how alike: the dot of their vectors
+	hash_a TEXT NOT NULL DEFAULT '', -- the text each was when the score was made
+	hash_b TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (a, b));
+CREATE TABLE IF NOT EXISTS links (
+	a      TEXT NOT NULL,
+	b      TEXT NOT NULL,
+	state  TEXT NOT NULL, -- confirmed, rejected or dismissed
+	reason TEXT NOT NULL DEFAULT '', -- why the reader linked them (confirmed only)
+	score  REAL NOT NULL DEFAULT 0,
+	hash_a TEXT NOT NULL DEFAULT '',
+	hash_b TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (a, b))`
+
+// link is one pass of the linker. It does nothing, and is never an error, while the linker is off or no linking
+// reader is set.
+func (q *Queue) link(ctx context.Context) error {
+	ai := q.set.Hub().AI
+	if !ai.LinkerOn || ctx.Err() != nil {
+		return nil
+	}
+	cfg := ai.Linking
+	if cfg.Server == "" {
+		return nil
+	}
+	groups, err := q.v.List()
+	if err != nil {
+		return err
+	}
+	if err := q.dropVectors(groups); err != nil {
+		return err
+	}
+	now, idle := q.now().Unix(), int64(ai.Idle()/time.Second)
+	threshold := ai.Threshold()
+	var linked int
+	for _, g := range groups {
+		if linked == maxLinkAsk {
+			break
+		}
+		locked, err := q.Locked(g.ID)
+		if err != nil {
+			return err
+		}
+		if locked {
+			continue
+		}
+		title, text, ok := q.noteText(g)
+		if !ok {
+			continue
+		}
+		sum := sha256.Sum256([]byte(text))
+		hash := hex.EncodeToString(sum[:])
+		due, err := q.linkDue(g.ID, hash, cfg.Model, now, idle)
+		if err != nil {
+			return err
+		}
+		if !due {
+			continue
+		}
+		vec, err := q.client.Embed(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, title+"\n\n"+clip(text, 1500))
+		if err != nil {
+			return err
+		}
+		if err := q.keepVector(g.ID, hash, cfg.Model, vec); err != nil {
+			return err
+		}
+		if err := q.findCandidates(g.ID, hash, unit(vec), cfg.Model, threshold); err != nil {
+			return err
+		}
+		linked++
+	}
+	return q.confirmLinks(ctx, cfg)
+}
+
+// linkDue is whether the note is to be embedded now: its text unchanged for the idle time, and not already embedded as
+// it stands by this model. The first look starts the clock.
+func (q *Queue) linkDue(id, hash, model string, now, idle int64) (bool, error) {
+	var seen int64
+	var have, haveModel string
+	err := q.db.QueryRow(`SELECT seen_at, hash, model FROM vectors WHERE note_id=?`, id).Scan(&seen, &have, &haveModel)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err = q.db.Exec(`INSERT INTO vectors (note_id, seen_at, hash) VALUES (?,?,?)`, id, now, hash)
+		return false, err
+	}
+	if err != nil {
+		return false, err
+	}
+	if have != hash { // written on since: the clock starts again, and the stored vector is of the old text
+		_, err = q.db.Exec(`INSERT INTO vectors (note_id, seen_at, hash) VALUES (?,?,?) ON CONFLICT (note_id) DO UPDATE SET seen_at=excluded.seen_at, hash=excluded.hash, model='', vec=''`, id, now, hash)
+		return false, err
+	}
+	return haveModel != model && seen+idle <= now, nil
+}
+
+// findCandidates comes after a note is embedded: its old candidates go, so do the links of its last text (a pair whose
+// note changed is asked about again; a dismissed one never is, whatever the hashes), and every other stored vector of
+// the same model that is alike enough becomes a candidate. There is no cut-off: every pair over the threshold waits.
+// A pair that was linked, or rejected, as both notes stand is not asked about again.
+func (q *Queue) findCandidates(id, hash string, vec []float32, model string, threshold float64) error {
+	if _, err := q.db.Exec(`DELETE FROM link_candidates WHERE a=? OR b=?`, id, id); err != nil {
+		return err
+	}
+	if _, err := q.db.Exec(`DELETE FROM links WHERE ((a=? AND hash_a<>?) OR (b=? AND hash_b<>?)) AND state<>'dismissed'`, id, hash, id, hash); err != nil {
+		return err
+	}
+	rows, err := q.db.Query(`SELECT note_id, hash, vec FROM vectors WHERE model=? AND note_id<>?`, model, id)
+	if err != nil {
+		return err
+	}
+	type other struct {
+		id, hash string
+		vec      []float32
+	}
+	var others []other
+	for rows.Next() {
+		var o other
+		var b []byte
+		if err := rows.Scan(&o.id, &o.hash, &b); err != nil {
+			rows.Close()
+			return err
+		}
+		o.vec = decodeVec(b)
+		others = append(others, o)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, o := range others {
+		score := dot(vec, o.vec)
+		if float64(score) < threshold {
+			continue
+		}
+		a, b, hA, hB := id, o.id, hash, o.hash
+		if a > b {
+			a, b, hA, hB = b, a, hB, hA
+		}
+		err := q.db.QueryRow(`SELECT 1 FROM links WHERE a=? AND b=? AND (state='dismissed' OR (hash_a=? AND hash_b=?))`, a, b, hA, hB).Scan(new(int))
+		if err == nil {
+			continue // linked, rejected or dismissed as the notes stand: not asked about again
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if _, err := q.db.Exec(`INSERT INTO link_candidates (a, b, score, hash_a, hash_b) VALUES (?,?,?,?,?)
+			ON CONFLICT (a, b) DO UPDATE SET score=excluded.score, hash_a=excluded.hash_a, hash_b=excluded.hash_b`,
+			a, b, score, hA, hB); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cand is one pair waiting to be asked about.
+type cand struct {
+	a, b         string
+	hashA, hashB string
+	score        float32
+}
+
+// confirmLinks asks the linking reader about the best candidates, at most maxLinkConfirm a pass, and keeps the answer
+// in links: YES with a reason is confirmed, anything else is rejected. A reader error is returned, as the filer's is,
+// leaving the candidate for the next pass.
+func (q *Queue) confirmLinks(ctx context.Context, cfg settings.Reader) error {
+	rows, err := q.db.Query(`SELECT a, b, score, hash_a, hash_b FROM link_candidates ORDER BY score DESC, a, b LIMIT ?`, maxLinkConfirm)
+	if err != nil {
+		return err
+	}
+	var cs []cand
+	for rows.Next() {
+		var c cand
+		if err := rows.Scan(&c.a, &c.b, &c.score, &c.hashA, &c.hashB); err != nil {
+			rows.Close()
+			return err
+		}
+		cs = append(cs, c)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, c := range cs {
+		text, ok, err := q.linkText(c.a, c.b)
+		if err != nil {
+			return err
+		}
+		if !ok { // a note gone, or holding no text any more: the pair is dropped, not asked about
+			if _, err := q.db.Exec(`DELETE FROM link_candidates WHERE a=? AND b=?`, c.a, c.b); err != nil {
+				return err
+			}
+			continue
+		}
+		answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, promptFor("link"), text)
+		if err != nil {
+			return err
+		}
+		state, reason := "rejected", ""
+		if yes, why := linkAnswer(answer); yes {
+			state, reason = "confirmed", why
+		}
+		if _, err := q.db.Exec(`INSERT INTO links (a, b, state, reason, score, hash_a, hash_b) VALUES (?,?,?,?,?,?,?)
+			ON CONFLICT (a, b) DO UPDATE SET state=excluded.state, reason=excluded.reason, score=excluded.score, hash_a=excluded.hash_a, hash_b=excluded.hash_b`,
+			c.a, c.b, state, reason, c.score, c.hashA, c.hashB); err != nil {
+			return err
+		}
+		if _, err := q.db.Exec(`DELETE FROM link_candidates WHERE a=? AND b=?`, c.a, c.b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// linkText is the two notes as the linking reader sees them: titles and the first 600 bytes of each. ok false when
+// either is gone from the vault or holds no text, so the pair is dropped rather than asked about.
+func (q *Queue) linkText(a, b string) (string, bool, error) {
+	var parts [2]string
+	for i, id := range [2]string{a, b} {
+		g, err := q.v.Get(id)
+		if err != nil {
+			return "", false, nil
+		}
+		title, text, ok := q.noteText(g)
+		if !ok {
+			return "", false, nil
+		}
+		parts[i] = title + "\n\n" + clip(text, 600)
+	}
+	return "Note 1: " + parts[0] + "\n\nNote 2: " + parts[1], true, nil
+}
+
+// linkAnswer is the reader's answer to a link question: yes and why, or no. Anything else — a second line, a YES
+// without a reason — counts as no. The reason is cut to 120 bytes on a rune boundary.
+func linkAnswer(answer string) (bool, string) {
+	line := strings.TrimSpace(answer)
+	if strings.ContainsAny(line, "\r\n") {
+		return false, ""
+	}
+	reason, ok := strings.CutPrefix(line, "YES: ")
+	if !ok {
+		return false, ""
+	}
+	if reason = strings.TrimSpace(reason); reason == "" {
+		return false, ""
+	}
+	return true, clip(reason, 120)
+}
+
+// keepVector stores a note's vector, L2-normalised, so how alike two notes are is one dot product.
+func (q *Queue) keepVector(id, hash, model string, vec []float32) error {
+	_, err := q.db.Exec(`INSERT INTO vectors (note_id, hash, model, dim, vec) VALUES (?,?,?,?,?)
+		ON CONFLICT (note_id) DO UPDATE SET hash=excluded.hash, model=excluded.model, dim=excluded.dim, vec=excluded.vec`,
+		id, hash, model, len(vec), encodeVec(unit(vec)))
+	return err
+}
+
+// dropVectors deletes the vectors of notes that are gone from the vault, and of locked ones, with their candidates and
+// links: neither is linked, and a locked note is none of the linker's business.
+func (q *Queue) dropVectors(groups []vault.Group) error {
+	here := map[string]bool{}
+	for _, g := range groups {
+		here[g.ID] = true
+	}
+	rows, err := q.db.Query(`SELECT note_id FROM vectors`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if here[id] {
+			locked, err := q.Locked(id)
+			if err != nil {
+				return err
+			}
+			if !locked {
+				continue
+			}
+		}
+		if _, err := q.db.Exec(`DELETE FROM vectors WHERE note_id=?`, id); err != nil {
+			return err
+		}
+		for _, s := range []string{
+			`DELETE FROM link_candidates WHERE a=? OR b=?`,
+			`DELETE FROM links WHERE a=? OR b=?`,
+		} {
+			if _, err := q.db.Exec(s, id, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// loadVector is a note's stored vector, for the passes that link notes (L2); ok false when there is none, or it was made
+// by another model, so it is missing.
+func (q *Queue) loadVector(id string) ([]float32, bool, error) {
+	var model string
+	var b []byte
+	err := q.db.QueryRow(`SELECT model, vec FROM vectors WHERE note_id=?`, id).Scan(&model, &b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if len(b) == 0 || model != q.set.Hub().AI.Linking.Model {
+		return nil, false, nil
+	}
+	return decodeVec(b), true, nil
+}
+
+// Related is one note linked to another, for the API.
+type Related struct {
+	ID     string  `json:"id"`
+	Reason string  `json:"reason"`
+	Score  float32 `json:"score"`
+}
+
+// Related is the note's confirmed links, best first: only those whose other note is still in the vault and not locked,
+// so nothing the person took charge of shows.
+func (q *Queue) Related(noteID string) ([]Related, error) {
+	rows, err := q.db.Query(`SELECT a, b, reason, score FROM links WHERE (a=? OR b=?) AND state='confirmed' ORDER BY score DESC, a, b`, noteID, noteID)
+	if err != nil {
+		return nil, err
+	}
+	type link struct {
+		other, reason string
+		score         float32
+	}
+	var ls []link
+	for rows.Next() {
+		var a, b, reason string
+		var score float32
+		if err := rows.Scan(&a, &b, &reason, &score); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		other := a
+		if other == noteID {
+			other = b
+		}
+		ls = append(ls, link{other, reason, score})
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	groups, err := q.v.List()
+	if err != nil {
+		return nil, err
+	}
+	here := map[string]bool{}
+	for _, g := range groups {
+		here[g.ID] = true
+	}
+	var out []Related
+	for _, l := range ls {
+		if !here[l.other] {
+			continue
+		}
+		locked, err := q.Locked(l.other)
+		if err != nil {
+			return nil, err
+		}
+		if locked {
+			continue
+		}
+		out = append(out, Related{ID: l.other, Reason: l.reason, Score: l.score})
+	}
+	return out, nil
+}
+
+// Dismiss puts a pair of notes out of the linker's mind for good, even before it was ever asked about: it is never
+// linked, and never asked about, whatever happens to the notes.
+func (q *Queue) Dismiss(a, b string) error {
+	if a > b {
+		a, b = b, a
+	}
+	if _, err := q.db.Exec(`DELETE FROM link_candidates WHERE a=? AND b=?`, a, b); err != nil {
+		return err
+	}
+	_, err := q.db.Exec(`INSERT INTO links (a, b, state) VALUES (?,?,'dismissed') ON CONFLICT (a, b) DO UPDATE SET state='dismissed', reason=''`, a, b)
+	return err
+}
+
+// LinkProgress is how many pairs are waiting to be asked about, for the API.
+func (q *Queue) LinkProgress() (waiting int, err error) {
+	err = q.db.QueryRow(`SELECT count(*) FROM link_candidates`).Scan(&waiting)
+	return
+}
+
+// dot is how alike two unit vectors are: their dot product, 1 for the same direction.
+func dot(a, b []float32) float32 {
+	var s float32
+	for i := 0; i < len(a) && i < len(b); i++ {
+		s += a[i] * b[i]
+	}
+	return s
+}
+
+// unit is v scaled to length 1; one of no length is left alone.
+func unit(v []float32) []float32 {
+	var sum float64
+	for _, x := range v {
+		sum += float64(x) * float64(x)
+	}
+	if sum == 0 {
+		return v
+	}
+	n := float32(math.Sqrt(sum))
+	out := make([]float32, len(v))
+	for i, x := range v {
+		out[i] = x / n
+	}
+	return out
+}
+
+// encodeVec is a vector as little-endian float32, and decodeVec is it back.
+func encodeVec(v []float32) []byte {
+	b := make([]byte, 4*len(v))
+	for i, x := range v {
+		binary.LittleEndian.PutUint32(b[4*i:], math.Float32bits(x))
+	}
+	return b
+}
+
+func decodeVec(b []byte) []float32 {
+	out := make([]float32, len(b)/4)
+	for i := range out {
+		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
+	}
+	return out
+}

@@ -156,6 +156,10 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(initLinking); err != nil {
+		db.Close()
+		return nil, err
+	}
 	// The filer keeps in filed when it first saw a note's text (seen_at, hash) and the text it last asked the reader
 	// about (tried), so an unchanged note is not asked again (shortcut: guarded ALTERs, as for notes above).
 	for col, def := range map[string]string{
@@ -403,6 +407,9 @@ func (q *Queue) Run(ctx context.Context) {
 		}
 		if err == nil && !more { // the filer, once no page is waiting
 			err = q.file(ctx)
+		}
+		if err == nil && !more { // then the linker, in the same lull
+			err = q.link(ctx)
 		}
 		if more { // looked at anew between pages: a long run must see what was changed, trashed or asked for meanwhile
 			continue

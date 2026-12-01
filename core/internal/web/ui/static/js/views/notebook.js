@@ -64,6 +64,33 @@ export function convertOutcome({ wasBusy, state, hasUnsavedEdits }) {
   return { reload: ended && !hasUnsavedEdits, notifyNewVersion: ended && Boolean(hasUnsavedEdits) };
 }
 
+// ---- related notes: the notes the AI found to be about the same thing ----
+
+// How many notes the panel lists at most: a short list, the closest first.
+export const RELATED_MAX = 5;
+
+// The line that stands next to the list (or in its place while it is empty): how many pairs the AI still has to look at.
+// "" is nothing to say.
+export function relatedWaitingText(waiting) {
+  const n = Number(waiting) || 0;
+  if (n <= 0) return "";
+  return `Looking for related notes: ${n} ${n === 1 ? "pair" : "pairs"} to check.`;
+}
+
+// Why two notes were put together, as a sentence: the atrium sends it in lower case.
+export function relatedReasonText(reason) {
+  const text = typeof reason === "string" ? reason.trim() : "";
+  return text === "" ? "" : text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// What the panel shows for GET /api/notes/{id}/related: the rows, how many pairs still wait, and `show`, which is false
+// when there is nothing found and nothing waiting (the feature may be off, and then the panel says nothing at all).
+export function relatedPanel(res) {
+  const rows = (Array.isArray(res?.related) ? res.related : []).slice(0, RELATED_MAX);
+  const waiting = Number(res?.waiting) || 0;
+  return { rows, waiting, waitingText: relatedWaitingText(waiting), show: rows.length > 0 || waiting > 0 };
+}
+
 // pdf.js (vendored) draws the original PDF page that an imported PDF's page has behind its ink. It is big, so it is
 // loaded the first time such a page comes into view.
 let pdfjs = null;

@@ -26,6 +26,10 @@ type Config struct {
 // that spent its whole token limit).
 var ErrEmpty = errors.New("reader: empty answer")
 
+// ErrEmptyVector means the server answered with an embedding that is not
+// one (no numbers in it).
+var ErrEmptyVector = errors.New("reader: empty embedding")
+
 // Client sends requests; the zero value works. Tests set HTTP.
 type Client struct {
 	HTTP *http.Client
@@ -51,6 +55,46 @@ func (c Client) Ask(ctx context.Context, cfg Config, prompt, text string) (strin
 		map[string]any{"type": "text", "text": text},
 	})
 	return strings.TrimSpace(md), err
+}
+
+// Embed sends one piece of text to the embeddings endpoint and returns its
+// vector, as the server made it. An empty vector is an error. The same reader
+// as Ask, asked for an embedding rather than an answer.
+func (c Client) Embed(ctx context.Context, cfg Config, text string) ([]float32, error) {
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 10 * time.Minute}
+	}
+	body, _ := json.Marshal(map[string]any{"model": cfg.Model, "input": text})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(cfg.Server, "/")+"/embeddings", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("reader: server said %d: %.200s", resp.StatusCode, data)
+	}
+	var r struct {
+		Data []struct {
+			Embedding []float32 `json:"embedding"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil || len(r.Data) == 0 {
+		return nil, errors.New("reader: the server sent a reply that is not an embedding")
+	}
+	if len(r.Data[0].Embedding) == 0 {
+		return nil, ErrEmptyVector
+	}
+	return r.Data[0].Embedding, nil
 }
 
 // ask posts one chat completion and returns the answer, untrimmed, and why it

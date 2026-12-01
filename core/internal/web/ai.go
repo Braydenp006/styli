@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"styli/core/internal/aiqueue"
+	"styli/core/internal/vault"
 )
 
 // The reader in the web UI: a notebook's Markdown, converting one now or later, and all of them.
@@ -300,4 +301,66 @@ func withProfiles(p aiqueue.Progress) any {
 		aiqueue.Progress
 		Profiles []string `json:"profiles"`
 	}{p, aiqueue.Profiles}
+}
+
+// related: GET /api/notes/{id}/related, the notes the AI found to be about the same thing (and confirmed), best first,
+// and how many pairs still wait to be looked at. Any note, not only a notebook.
+func (s *server) related(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	g, err := s.Vault.Get(r.PathValue("id"))
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	rel, err := q.Related(g.ID)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	waiting, err := q.LinkProgress()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	type row struct {
+		aiqueue.Related
+		Title  string `json:"title"`
+		Folder string `json:"folder"`
+	}
+	out := []row{}
+	for _, x := range rel {
+		o, err := s.Vault.Get(x.ID)
+		if err != nil {
+			continue
+		}
+		t, folder := strings.TrimSuffix(path.Base(o.Dir), ".ink"), path.Dir(o.Dir)
+		if o.Dir == "" && o.Note != nil {
+			t, folder = strings.TrimSuffix(path.Base(o.Note.Path), ".md"), path.Dir(o.Note.Path)
+		}
+		out = append(out, row{x, t, folder})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"related": out, "waiting": waiting})
+}
+
+// dismissRelated: POST /api/notes/{id}/related/{other}/dismiss, never suggest this pair again.
+func (s *server) dismissRelated(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	a, err := s.Vault.Get(r.PathValue("id"))
+	if err == nil {
+		var b vault.Group
+		if b, err = s.Vault.Get(r.PathValue("other")); err == nil {
+			err = q.Dismiss(a.ID, b.ID)
+		}
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
