@@ -22,7 +22,7 @@ type Assembled struct {
 // shortcut: pages are in file-name order, not in the row and column order the web UI uses for PDF pages; revisit with PDF
 // profiles. A page the reader cut off is only warned about in the feed, not marked in the note.
 func (q *Queue) Assemble(noteID string) (Assembled, error) {
-	rows, err := q.db.Query(`SELECT state, done_version<>'', result, landscape FROM pages WHERE note_id=? ORDER BY name`, noteID)
+	rows, err := q.db.Query(`SELECT state, done_version<>'', result, landscape FROM pages WHERE note_id=? AND live=1 ORDER BY name`, noteID)
 	if err != nil {
 		return Assembled{}, err
 	}

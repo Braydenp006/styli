@@ -34,11 +34,11 @@ var prompt string
 const (
 	maxPageLog  = 64 << 20 // as the web UI: a log over this is not read
 	maxPicture  = 20 << 20
-	maxAttempts = 3
+	maxAttempts = 4
 )
 
-// backoff is how long a page waits after its first and second failure; the third is final.
-var backoff = [maxAttempts - 1]time.Duration{time.Minute, 5 * time.Minute}
+// backoff is how long a page waits after each failure; the one after the last wait is final.
+var backoff = [maxAttempts - 1]time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute}
 
 // Queue is the list and its loop.
 type Queue struct {
@@ -50,6 +50,7 @@ type Queue struct {
 	now    func() time.Time
 	poll   time.Duration
 	wake   chan struct{}
+	told   string // the last trouble put in the feed, so that it is there once and not every minute
 }
 
 // Options are for tests; the zero value is the real thing.
@@ -84,14 +85,24 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		db.Close()
 		return nil, err
 	}
-	// An ai.db from before the column existed gets it (shortcut: one guarded ALTER instead of a migration list).
-	var has int
-	db.QueryRow(`SELECT count(*) FROM pragma_table_info('pages') WHERE name='landscape'`).Scan(&has)
-	if has == 0 {
-		if _, err := db.Exec(`ALTER TABLE pages ADD COLUMN landscape INTEGER NOT NULL DEFAULT 0`); err != nil {
+	// An ai.db from before a column existed gets it (shortcut: guarded ALTERs instead of a migration list). live is 0 for
+	// a page that is not in the vault now (trashed, deleted, or its notebook has a PDF): its output is kept in case it returns.
+	for col, def := range map[string]int{"landscape": 0, "live": 1} {
+		var has int
+		err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('pages') WHERE name=?`, col).Scan(&has)
+		if err == nil && has == 0 {
+			_, err = db.Exec(fmt.Sprintf(`ALTER TABLE pages ADD COLUMN %s INTEGER NOT NULL DEFAULT %d`, col, def))
+		}
+		if err != nil {
 			db.Close()
 			return nil, err
 		}
+	}
+	// What was last written into each note: the base a later merge with the person's edits needs. A page's result is
+	// replaced as soon as it is read again, so that cannot be it.
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS written (note_id TEXT PRIMARY KEY, markdown TEXT NOT NULL)`); err != nil {
+		db.Close()
+		return nil, err
 	}
 	// A page that was being read when the program stopped starts again.
 	if _, err := db.Exec(`UPDATE pages SET state='pending' WHERE state='running'`); err != nil {
@@ -134,9 +145,24 @@ func (q *Queue) Result(noteID, name string) (Output, bool) {
 	return o, err == nil
 }
 
+// Written returns the Markdown the AI last wrote into a note, if it has written any.
+func (q *Queue) Written(noteID string) (md string, ok bool, err error) {
+	err = q.db.QueryRow(`SELECT markdown FROM written WHERE note_id=?`, noteID).Scan(&md)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return md, err == nil, err
+}
+
+// SetWritten records what was just written into a note.
+func (q *Queue) SetWritten(noteID, md string) error {
+	_, err := q.db.Exec(`INSERT INTO written (note_id, markdown) VALUES (?,?) ON CONFLICT (note_id) DO UPDATE SET markdown=excluded.markdown`, noteID, md)
+	return err
+}
+
 // ConvertNow lets the waiting and failed pages of a note go now, without the idle wait, and returns how many.
 func (q *Queue) ConvertNow(noteID string) (int, error) {
-	res, err := q.db.Exec(`UPDATE pages SET force=1, state='pending', attempts=0, next_try=0, error='' WHERE note_id=? AND state IN ('pending','failed')`, noteID)
+	res, err := q.db.Exec(`UPDATE pages SET force=1, state='pending', attempts=0, next_try=0, error='' WHERE note_id=? AND live=1 AND state IN ('pending','failed')`, noteID)
 	if err != nil {
 		return 0, err
 	}
@@ -169,11 +195,23 @@ func pageFiles(g vault.Group) []vault.File {
 	return out
 }
 
-// Scan brings the table in line with the vault: new pages and changed pages wait, pages that are gone are forgotten.
+// Scan brings the table in line with the vault: new pages and changed pages wait. Pages that are not there are only set
+// aside, with their output; they are forgotten when the note is in neither the vault nor its trash.
 func (q *Queue) Scan() error {
 	groups, err := q.v.List()
 	if err != nil {
 		return err
+	}
+	trash, err := q.v.ListTrash()
+	if err != nil {
+		return err // not knowing what is in the trash, nothing is forgotten
+	}
+	known := map[string]bool{}
+	for _, g := range groups {
+		known[g.ID] = true
+	}
+	for _, t := range trash {
+		known[t.Group.ID] = true
 	}
 	now := q.now().Unix()
 	tx, err := q.db.Begin()
@@ -194,24 +232,31 @@ func (q *Queue) Scan() error {
 			}
 		}
 	}
-	rows, err := tx.Query(`SELECT note_id, name FROM pages`)
+	rows, err := tx.Query(`SELECT note_id, name FROM pages UNION SELECT note_id, '' FROM written`)
 	if err != nil {
 		return err
 	}
-	var gone [][2]string
+	var keys [][2]string
 	for rows.Next() {
 		var k [2]string
 		if err := rows.Scan(&k[0], &k[1]); err != nil {
 			rows.Close()
 			return err
 		}
-		if !have[k] {
-			gone = append(gone, k)
-		}
+		keys = append(keys, k)
 	}
 	rows.Close()
-	for _, k := range gone {
-		if _, err := tx.Exec(`DELETE FROM pages WHERE note_id=? AND name=?`, k[0], k[1]); err != nil {
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if !known[k[0]] {
+			for _, table := range []string{"pages", "written"} {
+				if _, err := tx.Exec(`DELETE FROM `+table+` WHERE note_id=?`, k[0]); err != nil {
+					return err
+				}
+			}
+		} else if _, err := tx.Exec(`UPDATE pages SET live=? WHERE note_id=? AND name=?`, b2i(have[k]), k[0], k[1]); err != nil {
 			return err
 		}
 	}
@@ -221,26 +266,43 @@ func (q *Queue) Scan() error {
 type job struct{ noteID, name, version string }
 
 // claim takes the next page that is due, oldest first (pages someone asked for go first), and marks it running.
-func (q *Queue) claim(idle time.Duration) (job, bool) {
+func (q *Queue) claim(idle time.Duration) (job, bool, error) {
 	now := q.now().Unix()
 	var j job
 	err := q.db.QueryRow(`UPDATE pages SET state='running' WHERE (note_id, name) = (
 			SELECT p.note_id, p.name FROM pages p
-			WHERE p.state='pending' AND p.next_try<=?
-			AND (p.force=1 OR (SELECT max(seen_at) FROM pages WHERE note_id=p.note_id)+?<=?)
+			WHERE p.state='pending' AND p.live=1 AND p.next_try<=?
+			AND (p.force=1 OR (SELECT max(seen_at) FROM pages WHERE note_id=p.note_id AND live=1)+?<=?)
 			ORDER BY p.force DESC, p.seen_at, p.name LIMIT 1)
 		RETURNING note_id, name, version`, now, int64(idle/time.Second), now).Scan(&j.noteID, &j.name, &j.version)
-	return j, err == nil
+	if errors.Is(err, sql.ErrNoRows) {
+		return j, false, nil
+	}
+	return j, err == nil, err
+}
+
+// trouble puts something that is wrong with the queue itself in the feed, once.
+func (q *Queue) trouble(err error) {
+	if text := "AI queue: " + err.Error(); text != q.told {
+		q.told = text
+		q.log("ai", text)
+	}
 }
 
 // Run reads pages as they fall due, until ctx ends. It scans first, then again whenever the vault changes.
 func (q *Queue) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		changed := q.v.Changed() // before scanning, so a change during it is not missed
-		if err := q.Scan(); err != nil {
-			q.log("ai", "AI queue could not look at the vault: "+err.Error())
+		// A page whose outcome could not be saved is still marked as being read. Only this loop reads, so it is not.
+		_, err := q.db.Exec(`UPDATE pages SET state='pending' WHERE state='running'`)
+		if err == nil {
+			err = q.Scan()
 		}
-		for q.step(ctx) {
+		for more := err == nil; more; {
+			more, err = q.step(ctx)
+		}
+		if err != nil && ctx.Err() == nil {
+			q.trouble(err) // and it is tried again after the wait
 		}
 		select {
 		case <-ctx.Done():
@@ -251,46 +313,57 @@ func (q *Queue) Run(ctx context.Context) {
 	}
 }
 
-// step reads one due page and says whether there was one.
-func (q *Queue) step(ctx context.Context) bool {
+// step reads one due page and says whether there was one. An error is the queue's own, not the page's.
+func (q *Queue) step(ctx context.Context) (bool, error) {
 	ai := q.set.Hub().AI
 	if ai.Conversion.Server == "" || ctx.Err() != nil {
-		return false
+		return false, nil
 	}
-	j, ok := q.claim(ai.Idle())
-	if !ok {
-		return false
+	j, ok, err := q.claim(ai.Idle())
+	if !ok || err != nil {
+		return false, err
 	}
 	title, n := q.describe(j)
 	md, trunc, wide, err := q.convert(ctx, ai.Conversion, j)
 	switch {
 	case ctx.Err() != nil: // stopping is not the page's fault
-		q.db.Exec(`UPDATE pages SET state='pending' WHERE note_id=? AND name=? AND state='running'`, j.noteID, j.name)
-		return false
+		_, err := q.db.Exec(`UPDATE pages SET state='pending' WHERE note_id=? AND name=? AND state='running'`, j.noteID, j.name)
+		return false, err
 	case err != nil:
-		q.fail(j, title, n, err)
+		if err := q.fail(j, title, n, err); err != nil {
+			return false, err
+		}
 	default:
-		q.db.Exec(`UPDATE pages SET state='done', done_version=?, result=?, truncated=?, landscape=?, attempts=0, error='', force=0 WHERE note_id=? AND name=?`,
+		_, err := q.db.Exec(`UPDATE pages SET state='done', done_version=?, result=?, truncated=?, landscape=?, attempts=0, error='', force=0 WHERE note_id=? AND name=?`,
 			j.version, md, b2i(trunc), b2i(wide), j.noteID, j.name)
+		if err != nil {
+			return false, err
+		}
 		q.log("ai", fmt.Sprintf("Converted page %d of %s", n, title))
 		if trunc {
 			q.log("ai", fmt.Sprintf("Page %d of %s may be cut off: raise the reader's context length", n, title))
 		}
 	}
-	return true
+	q.told = ""
+	return true, nil
 }
 
-func (q *Queue) fail(j job, title string, n int, err error) {
+func (q *Queue) fail(j job, title string, n int, err error) error {
 	var attempts int
-	q.db.QueryRow(`SELECT attempts FROM pages WHERE note_id=? AND name=?`, j.noteID, j.name).Scan(&attempts)
+	if err := q.db.QueryRow(`SELECT attempts FROM pages WHERE note_id=? AND name=?`, j.noteID, j.name).Scan(&attempts); err != nil {
+		return err
+	}
 	attempts++
 	if attempts >= maxAttempts {
-		q.db.Exec(`UPDATE pages SET state='failed', attempts=?, error=?, force=0 WHERE note_id=? AND name=?`, attempts, err.Error(), j.noteID, j.name)
+		if _, err := q.db.Exec(`UPDATE pages SET state='failed', attempts=?, error=?, force=0 WHERE note_id=? AND name=?`, attempts, err.Error(), j.noteID, j.name); err != nil {
+			return err
+		}
 		q.log("ai", fmt.Sprintf("Could not convert page %d of %s: %v", n, title, err))
-		return
+		return nil
 	}
 	next := q.now().Add(backoff[attempts-1]).Unix()
-	q.db.Exec(`UPDATE pages SET state='pending', attempts=?, next_try=?, error=? WHERE note_id=? AND name=?`, attempts, next, err.Error(), j.noteID, j.name)
+	_, dbErr := q.db.Exec(`UPDATE pages SET state='pending', attempts=?, next_try=?, error=? WHERE note_id=? AND name=?`, attempts, next, err.Error(), j.noteID, j.name)
+	return dbErr
 }
 
 // describe is the notebook's name and the page's place among its pages, for the feed.

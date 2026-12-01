@@ -122,12 +122,19 @@ func (r *rig) put(rel, content string) {
 	}
 }
 
-func (r *rig) step() bool { return r.q.step(context.Background()) }
+func (r *rig) step() bool {
+	r.t.Helper()
+	ok, err := r.q.step(context.Background())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return ok
+}
 
 func (r *rig) advance(d time.Duration) { r.now = r.now.Add(d) }
 
 func (r *rig) count(state string) (n int) {
-	r.q.db.QueryRow(`SELECT count(*) FROM pages WHERE state=?`, state).Scan(&n)
+	r.q.db.QueryRow(`SELECT count(*) FROM pages WHERE live=1 AND state=?`, state).Scan(&n)
 	return
 }
 
@@ -222,8 +229,16 @@ func TestFailuresBackOffThenStop(t *testing.T) {
 		t.Fatal("retried before 5 minutes")
 	}
 	r.advance(time.Minute)
+	if !r.step() || r.count("pending") != 1 {
+		t.Fatal("the third failure should leave it waiting")
+	}
+	r.advance(29 * time.Minute)
+	if r.step() {
+		t.Fatal("retried before 30 minutes")
+	}
+	r.advance(time.Minute)
 	if !r.step() || r.count("failed") != 1 {
-		t.Fatal("third failure should be final")
+		t.Fatal("fourth failure should be final")
 	}
 	if last := r.feed[len(r.feed)-1]; !strings.HasPrefix(last, "ai: Could not convert page 1 of N") {
 		t.Fatalf("feed %q", r.feed)
@@ -243,11 +258,9 @@ func TestPageBeingReadWhenStoppedStartsAgain(t *testing.T) {
 	r := newRig(t, true)
 	r.put(page, pageLog(t, false, 2000))
 	r.advance(20 * time.Minute)
-	if _, ok := r.q.claim(20 * time.Minute); !ok || r.count("running") != 1 {
+	if _, ok, _ := r.q.claim(20 * time.Minute); !ok || r.count("running") != 1 {
 		t.Fatal("claim")
 	}
-	dir := r.q.db
-	_ = dir
 	// Reopen the same file: Open does the reset.
 	var path string
 	r.q.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&path)
@@ -396,5 +409,148 @@ func TestNotebookWaitsForItsNewestPage(t *testing.T) {
 	before := r.calls.Load()
 	if !r.step() || r.step() || r.calls.Load() != before+1 {
 		t.Fatal("only the changed page should be read again")
+	}
+}
+
+// What the AI made is kept while the note can still come back, and only then.
+func TestOutputOutlivesTheTrash(t *testing.T) {
+	r := newRig(t, true)
+	const name = "page-001-aaaaaaaaaaaaaaaa.stylog"
+	r.put(page, pageLog(t, false, 2000))
+	r.advance(20 * time.Minute)
+	r.step()
+	id := r.noteID()
+	if err := r.q.SetWritten(id, "written text"); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(when string, want bool) {
+		t.Helper()
+		if err := r.q.Scan(); err != nil {
+			t.Fatal(err)
+		}
+		_, page := r.q.Result(id, name)
+		md, note, err := r.q.Written(id)
+		if err != nil || page != want || note != want || want && md != "written text" {
+			t.Fatalf("%s: page %v, note %v %q, %v", when, page, note, md, err)
+		}
+	}
+	if err := r.v.Trash(id); err != nil {
+		t.Fatal(err)
+	}
+	kept("in the trash", true)
+	if a, _ := r.q.Assemble(id); a.Markdown != "" {
+		t.Fatal("a trashed page was put in the note")
+	}
+	if err := r.v.Restore(id, ""); err != nil {
+		t.Fatal(err)
+	}
+	kept("restored", true)
+	r.advance(time.Hour)
+	if r.step() || r.count("done") != 1 {
+		t.Fatal("an unchanged page was read again after a restore")
+	}
+	r.put("N.ink/source.pdf", "%PDF-1.4 sample")
+	kept("a PDF was added", true)
+	r.v.Trash(id)
+	if err := r.v.DeleteForever(id); err != nil {
+		t.Fatal(err)
+	}
+	kept("deleted for good", false)
+}
+
+// What was written stays the base while a page is read again.
+func TestWrittenIsNotReplacedByAReading(t *testing.T) {
+	r := newRig(t, true)
+	r.put(page, pageLog(t, false, 2000))
+	r.advance(20 * time.Minute)
+	r.step()
+	a, _ := r.q.Assemble(r.noteID())
+	r.q.SetWritten(r.noteID(), a.Markdown)
+	r.put(page, pageLog(t, false, 4000))
+	r.advance(20 * time.Minute)
+	r.step()
+	b, _ := r.q.Assemble(r.noteID())
+	if md, ok, err := r.q.Written(r.noteID()); !ok || err != nil || md != a.Markdown || md == b.Markdown {
+		t.Fatalf("%q %v %v", md, ok, err)
+	}
+}
+
+// An outcome that cannot be saved is said once, and the page is read again when it can be.
+func TestUnsavedOutcomeIsToldAndTriedAgain(t *testing.T) {
+	for what, code := range map[string]int32{"a result": 0, "a failure": 500} {
+		t.Run(what, func(t *testing.T) {
+			r := newRig(t, true)
+			r.code.Store(code)
+			r.put(page, pageLog(t, false, 2000))
+			r.advance(20 * time.Minute)
+			sql := func(s string) {
+				t.Helper()
+				if _, err := r.q.db.Exec(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sql(`CREATE TRIGGER full BEFORE UPDATE OF attempts ON pages BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+			run := func(until func() bool) {
+				t.Helper()
+				ctx, cancel := context.WithCancel(context.Background())
+				done := make(chan struct{})
+				go func() { r.q.Run(ctx); close(done) }()
+				for end := time.Now().Add(5 * time.Second); !until() && time.Now().Before(end); {
+					time.Sleep(5 * time.Millisecond)
+				}
+				cancel()
+				<-done
+				if !until() {
+					t.Fatal("it never happened")
+				}
+			}
+			run(func() bool { return r.calls.Load() >= 3 })
+			if len(r.feed) != 1 || !strings.Contains(r.feed[0], "disk full") {
+				t.Fatalf("feed %q", r.feed)
+			}
+			sql(`DROP TRIGGER full`)
+			r.code.Store(0)
+			run(func() bool { return r.count("done") == 1 })
+		})
+	}
+}
+
+// A waiting page of a trashed note is not read.
+func TestTrashedPageIsNotRead(t *testing.T) {
+	r := newRig(t, true)
+	r.put(page, pageLog(t, false, 2000))
+	id := r.noteID()
+	if err := r.v.Trash(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	r.advance(time.Hour)
+	if n, _ := r.q.ConvertNow(id); n != 0 || r.step() {
+		t.Fatal("a trashed page was taken")
+	}
+}
+
+// A deleted page is neither read nor waited for.
+func TestDeletedPageIsNotReadOrWaitedFor(t *testing.T) {
+	r := newRig(t, true)
+	r.put(page, pageLog(t, false, 2000))
+	r.advance(15 * time.Minute)
+	const second = "page-002-bbbbbbbbbbbbbbbb.stylog"
+	r.put("N.ink/"+second, pageLog(t, false, 3000))
+	os.MkdirAll(filepath.Join(r.root, "N.ink/.deleted"), 0o755)
+	os.Rename(filepath.Join(r.root, "N.ink", second), filepath.Join(r.root, "N.ink/.deleted", second))
+	r.v.Rescan()
+	if err := r.q.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	r.advance(5 * time.Minute)
+	if !r.step() {
+		t.Fatal("the page left waits for one that was deleted")
+	}
+	r.advance(time.Hour)
+	if r.step() || r.calls.Load() != 1 {
+		t.Fatal("a deleted page was read")
 	}
 }

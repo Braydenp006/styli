@@ -44,9 +44,9 @@ func TestAssembleFailedPages(t *testing.T) {
 	r.code.Store(500)
 	r.put(p1, pageLog(t, false, 2000))
 	r.advance(20 * time.Minute)
-	for range 3 { // three failures, with the waits between them
+	for range 4 { // four failures, with the waits between them
 		r.step()
-		r.advance(5 * time.Minute)
+		r.advance(30 * time.Minute)
 	}
 	got, _ := r.q.Assemble(r.noteID())
 	if got.Failed != 1 || !strings.Contains(got.Markdown, "[PAGE 1 FAILED:") {
@@ -61,9 +61,9 @@ func TestAssembleFailedPages(t *testing.T) {
 	r.put(p1, pageLog(t, false, 6000))
 	r.code.Store(500)
 	r.advance(20 * time.Minute)
-	for range 3 {
+	for range 4 {
 		r.step()
-		r.advance(5 * time.Minute)
+		r.advance(30 * time.Minute)
 	}
 	got, _ = r.q.Assemble(r.noteID())
 	if got.Failed != 0 || !strings.Contains(got.Markdown, "# reading") || strings.Contains(got.Markdown, "FAILED") {
