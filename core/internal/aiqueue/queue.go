@@ -75,6 +75,7 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		done_version TEXT NOT NULL DEFAULT '',-- the version result was made from
 		result       TEXT NOT NULL DEFAULT '',
 		truncated    INTEGER NOT NULL DEFAULT 0,
+		landscape    INTEGER NOT NULL DEFAULT 0,
 		attempts     INTEGER NOT NULL DEFAULT 0,
 		next_try     INTEGER NOT NULL DEFAULT 0,
 		error        TEXT NOT NULL DEFAULT '',
@@ -82,6 +83,15 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		PRIMARY KEY (note_id, name))`); err != nil {
 		db.Close()
 		return nil, err
+	}
+	// An ai.db from before the column existed gets it (shortcut: one guarded ALTER instead of a migration list).
+	var has int
+	db.QueryRow(`SELECT count(*) FROM pragma_table_info('pages') WHERE name='landscape'`).Scan(&has)
+	if has == 0 {
+		if _, err := db.Exec(`ALTER TABLE pages ADD COLUMN landscape INTEGER NOT NULL DEFAULT 0`); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	// A page that was being read when the program stopped starts again.
 	if _, err := db.Exec(`UPDATE pages SET state='pending' WHERE state='running'`); err != nil {
@@ -252,7 +262,7 @@ func (q *Queue) step(ctx context.Context) bool {
 		return false
 	}
 	title, n := q.describe(j)
-	md, trunc, err := q.convert(ctx, ai.Conversion, j)
+	md, trunc, wide, err := q.convert(ctx, ai.Conversion, j)
 	switch {
 	case ctx.Err() != nil: // stopping is not the page's fault
 		q.db.Exec(`UPDATE pages SET state='pending' WHERE note_id=? AND name=? AND state='running'`, j.noteID, j.name)
@@ -260,8 +270,8 @@ func (q *Queue) step(ctx context.Context) bool {
 	case err != nil:
 		q.fail(j, title, n, err)
 	default:
-		q.db.Exec(`UPDATE pages SET state='done', done_version=?, result=?, truncated=?, attempts=0, error='', force=0 WHERE note_id=? AND name=?`,
-			j.version, md, b2i(trunc), j.noteID, j.name)
+		q.db.Exec(`UPDATE pages SET state='done', done_version=?, result=?, truncated=?, landscape=?, attempts=0, error='', force=0 WHERE note_id=? AND name=?`,
+			j.version, md, b2i(trunc), b2i(wide), j.noteID, j.name)
 		q.log("ai", fmt.Sprintf("Converted page %d of %s", n, title))
 		if trunc {
 			q.log("ai", fmt.Sprintf("Page %d of %s may be cut off: raise the reader's context length", n, title))
@@ -298,10 +308,10 @@ func (q *Queue) describe(j job) (string, int) {
 }
 
 // convert draws the page and has the reader read it. A page with nothing on it is not sent anywhere.
-func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (md string, truncated bool, err error) {
+func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (md string, truncated, landscape bool, err error) {
 	g, err := q.v.Get(j.noteID)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	index := -1
 	for i, f := range g.Files {
@@ -310,24 +320,27 @@ func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (md str
 		}
 	}
 	if index < 0 {
-		return "", false, errors.New("the page is gone")
+		return "", false, false, errors.New("the page is gone")
 	}
 	b, err := q.readFile(g.ID, index, maxPageLog)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	pg, err := ink.ReadPage(b)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
+	_, _, w, h := inkdraw.Frame(pg)
+	landscape = w > h
 	if len(pg.Layers) == 0 && len(pg.Highlights) == 0 {
-		return "", false, nil
+		return "", false, landscape, nil
 	}
 	img, err := inkdraw.PNGOf(pg, inkdraw.Options{Picture: q.pictures(g)}, 0)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
-	return q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, prompt, img)
+	md, truncated, err = q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, prompt, img)
+	return md, truncated, landscape, err
 }
 
 func (q *Queue) readFile(id string, index int, max int64) ([]byte, error) {

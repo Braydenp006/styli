@@ -22,7 +22,10 @@ import (
 )
 
 // pageLog is a page log with one stroke at x (or none if blank), so different x give different versions.
-func pageLog(t *testing.T, blank bool, x int32) string {
+func pageLog(t *testing.T, blank bool, x int32) string { return pageLogW(t, blank, x, 21000, 29700) }
+
+// pageLogW is pageLog on a sheet of the given size in page units.
+func pageLogW(t *testing.T, blank bool, x, w, h int32) string {
 	t.Helper()
 	var b bytes.Buffer
 	rec := func(body any) {
@@ -38,7 +41,7 @@ func pageLog(t *testing.T, blank bool, x int32) string {
 		}
 	}
 	rec(&inkpb.Header{Version: 1})
-	rec(&inkpb.Event{Device: "t", Seq: 1, Kind: &inkpb.Event_PageSet{PageSet: &inkpb.PageSet{Width: 21000, Height: 29700}}})
+	rec(&inkpb.Event{Device: "t", Seq: 1, Kind: &inkpb.Event_PageSet{PageSet: &inkpb.PageSet{Width: uint32(w), Height: uint32(h)}}})
 	if !blank {
 		rec(&inkpb.Event{Device: "t", Seq: 2, Id: []byte("s"), Kind: &inkpb.Event_StrokeAdded{StrokeAdded: &inkpb.StrokeAdded{
 			Color: 0xFF000000, Width: 100, X0: x, Y0: 5000, Dx: []int32{3000}, Dy: []int32{0}}}})
