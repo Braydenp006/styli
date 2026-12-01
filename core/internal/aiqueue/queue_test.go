@@ -372,3 +372,26 @@ func TestRealReader(t *testing.T) {
 		t.Error("the reader did not read the page")
 	}
 }
+
+func TestNotebookWaitsForItsNewestPage(t *testing.T) {
+	r := newRig(t, true)
+	r.put(page, pageLog(t, false, 2000))
+	r.advance(15 * time.Minute)
+	r.put("N.ink/page-002-bbbbbbbbbbbbbbbb.stylog", pageLog(t, false, 3000)) // still writing
+	r.advance(10 * time.Minute)                                              // page 1 is 25 minutes old, page 2 is 10
+	if r.step() {
+		t.Fatal("a page was read while another page of its notebook was in use")
+	}
+	r.advance(10 * time.Minute)
+	if !r.step() || !r.step() || r.step() || r.count("done") != 2 {
+		t.Fatal("both pages should be read once the whole notebook is idle")
+	}
+	// Edit page 2 only: page 1 keeps its result and is not sent again.
+	r.advance(time.Minute)
+	r.put("N.ink/page-002-bbbbbbbbbbbbbbbb.stylog", pageLog(t, false, 4000))
+	r.advance(20 * time.Minute)
+	before := r.calls.Load()
+	if !r.step() || r.step() || r.calls.Load() != before+1 {
+		t.Fatal("only the changed page should be read again")
+	}
+}

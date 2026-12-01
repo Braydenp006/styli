@@ -140,8 +140,8 @@ CUDA doesn't run natively on FreeBSD, so a FreeBSD atrium would run the reader o
 
 ### AI conversion rules
 
-- A page converts, or re-converts, after 20 minutes without use. A "convert now" button does it immediately.
-- Only changed pages re-convert.
+- A notebook converts, or re-converts, after 20 minutes in which none of its pages was used (any new stroke on any page restarts the wait for the whole notebook). Convert now works on a whole notebook too. The lock, the merge with the user's edits and the Markdown note are per notebook as well. A "convert now" button does it immediately.
+- Only changed pages are sent to the reader again; the note is rebuilt from every page's stored result, in page order.
 - Edits to the AI's Markdown are kept: re-conversion three-way merges the AI's new output with your edited version, using its previous output as the base.
 - A per-note lock stops the AI from changing a note.
 - **The AI filer is off by default (decided 2026-12-01).** Notes you make stay where you put them and the AI never moves them. Conversion and linking are separate and are not affected. When the user turns the filer on in Settings, AI, the rest of this bullet applies: new typed notes land in an Inbox, and the AI files Inbox notes and new handwritten notes. A note is pinned if you create it directly in a folder or move it yourself, including moving one the AI filed. Pinned notes show a pin icon and can be unpinned to hand them back to the AI. Every AI move is logged in the note's metadata and can be undone.

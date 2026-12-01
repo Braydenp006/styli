@@ -2,7 +2,7 @@
 //
 // It keeps one row per page in ai.db (its own file: the search index can be rebuilt, this cannot, because it holds the
 // AI's previous output, which is the base for the later three-way merge). A page whose stored version changes goes back to
-// waiting, and is read after it has been left alone for the idle time or when someone asks for "convert now".
+// waiting. A notebook is read when none of its pages has changed for the idle time, or when someone asks for "convert now".
 // Only the AI devices have this file, and it is not synced.
 package aiqueue
 
@@ -215,9 +215,10 @@ func (q *Queue) claim(idle time.Duration) (job, bool) {
 	now := q.now().Unix()
 	var j job
 	err := q.db.QueryRow(`UPDATE pages SET state='running' WHERE (note_id, name) = (
-			SELECT note_id, name FROM pages
-			WHERE state='pending' AND next_try<=? AND (force=1 OR seen_at+?<=?)
-			ORDER BY force DESC, seen_at, name LIMIT 1)
+			SELECT p.note_id, p.name FROM pages p
+			WHERE p.state='pending' AND p.next_try<=?
+			AND (p.force=1 OR (SELECT max(seen_at) FROM pages WHERE note_id=p.note_id)+?<=?)
+			ORDER BY p.force DESC, p.seen_at, p.name LIMIT 1)
 		RETURNING note_id, name, version`, now, int64(idle/time.Second), now).Scan(&j.noteID, &j.name, &j.version)
 	return j, err == nil
 }
