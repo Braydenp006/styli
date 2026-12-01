@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,9 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.IOException
@@ -124,48 +131,104 @@ fun ClashScreen(note: NoteFile, root: File, lib: Library, ui: LibUi, sync: SyncC
     fun choose(c: Clash, choice: String) { val id = found?.id ?: return; act { sync.settle(id, c, choice) } }
 
     Surface(Modifier.fillMaxSize(), color = sty.bg) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(StySize.space5), verticalArrangement = Arrangement.spacedBy(StySize.space4)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Settle \"${note.name}\"", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
-                TextButton(onClose) { Text("Close") }
+        val got = found
+        val c = got?.list?.firstOrNull()
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(StySize.space5),
+            verticalArrangement = Arrangement.spacedBy(StySize.space4),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.sizeIn(minWidth = StySize.touch, minHeight = StySize.touch).semantics { contentDescription = "Back" },
+                ) {
+                    Box(Modifier.rotate(180f)) { StyIcon(Ic.CHEVRON, sty.ink) }
+                }
+                Text(
+                    note.name, Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium,
+                )
+                if (got != null && c != null && total > 1) {
+                    Text(
+                        "Conflict ${total - got.list.size + 1} of $total",
+                        Modifier.clip(StyShapes.Md).background(sty.honeyTint).padding(horizontal = StySize.space3, vertical = StySize.space1),
+                        color = sty.ink, style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
-            val got = found
-            val c = got?.list?.firstOrNull()
             when {
-                error != null -> {
-                    Text("The conflicts could not be shown: $error", color = sty.ink)
+                error != null -> CenteredState(Modifier.weight(1f)) {
+                    Text("The conflicts could not be shown: $error", color = sty.ink, textAlign = TextAlign.Center)
                     OutlinedButton({ round++ }) { Text("Try again") }
                 }
-                got == null -> Text("Looking…", color = sty.inkMuted)
-                c == null -> {
-                    Text("A picture or a PDF was changed on two devices. Both are kept in the note's folder.", color = sty.ink)
+                got == null -> CenteredState(Modifier.weight(1f)) {
+                    Text("Looking…", color = sty.inkMuted, textAlign = TextAlign.Center)
+                }
+                c == null -> CenteredState(Modifier.weight(1f)) {
+                    Text("A picture or a PDF was changed on two devices. Both are kept in the note's folder.", color = sty.ink, textAlign = TextAlign.Center)
                     Button({ act { sync.markSettled(got.id) } }, enabled = !busy) { Text("Mark as settled") }
                 }
-                else -> {
-                    if (total > 1) Text("${total - got.list.size + 1} of $total", color = sty.inkMuted)
+                drawn != c -> CenteredState(Modifier.weight(1f)) {
+                    Text("Drawing…", color = sty.inkMuted, textAlign = TextAlign.Center)
+                }
+                else -> Column(
+                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(StySize.space4),
+                ) {
                     val number = note.notebook?.readingOrder()?.indexOfFirst { note.pageNames[it] == c.page }?.takeIf { it >= 0 }?.plus(1)
-                    Text(c.what(number), color = sty.ink, style = MaterialTheme.typography.titleMedium)
-                    if (drawn != c) Text("Drawing…", color = sty.inkMuted)
-                    else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space4)) {
-                            if (c.hasPage) Shot(if (c.deleted) "As it is now" else "The atrium's", theirs, Modifier.weight(1f))
-                            Shot(if (c.deleted) "When it was deleted, or before" else "The device's", mine, Modifier.weight(1f))
-                        }
+                    Text(c.what(number), color = sty.ink, style = MaterialTheme.typography.bodyLarge)
+                    val choices = c.choices()
+                    val atriumChoice = choices.firstOrNull { it.first == "atrium" }
+                    val deviceChoice = choices.firstOrNull { it.first == "device" }
+                    val pairCards = c.hasPage && atriumChoice != null && deviceChoice != null
+                    val primaryChoice = when {
+                        choices.any { it.first == "both" } -> "both"
+                        choices.any { it.first == "merge" } -> "merge"
+                        else -> null
+                    }
+                    // A version that cannot be drawn cannot be read: it is never made the page.
+                    fun can(choice: String) = !busy && !(choice in listOf("device", "both") && mine == null) && !(choice == "merge" && merged == null)
+                    fun pick(choice: String) {
+                        if (choice == "delete") sure = c else choose(c, choice)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space4)) {
+                        if (c.hasPage) Shot(
+                            if (c.deleted) "As it is now" else "The atrium's", theirs, Modifier.weight(1f),
+                            action = if (pairCards) { {
+                                OutlinedButton({ pick("atrium") }, Modifier.fillMaxWidth(), can("atrium")) { Text(atriumChoice!!.second) }
+                            } } else null,
+                        )
+                        Shot(
+                            if (c.deleted) "When it was deleted, or before" else "The device's", mine, Modifier.weight(1f),
+                            action = if (pairCards) { {
+                                OutlinedButton({ pick("device") }, Modifier.fillMaxWidth(), can("device")) { Text(deviceChoice!!.second) }
+                            } } else null,
+                        )
+                    }
+                    if (merged != null) Shot("Merged together", merged, Modifier.fillMaxWidth(0.5f))
+                    val rowChoices = if (pairCards) choices.filter { it.first != "atrium" && it.first != "device" } else choices
+                    if (rowChoices.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                            for ((choice, label) in c.choices()) if (choice != "merge") {
-                                // A version that cannot be drawn cannot be read: it is never made the page.
-                                val can = !busy && !(choice in listOf("device", "both") && mine == null)
-                                OutlinedButton(
-                                    { if (choice == "delete") sure = c else choose(c, choice) }, Modifier, can,
-                                    colors = if (choice == "delete") ButtonDefaults.outlinedButtonColors(contentColor = sty.danger) else ButtonDefaults.outlinedButtonColors(),
-                                ) { Text(label) }
+                            for ((choice, label) in rowChoices) {
+                                if (choice == primaryChoice) {
+                                    Button({ pick(choice) }, enabled = can(choice)) { Text(label) }
+                                } else {
+                                    OutlinedButton(
+                                        { pick(choice) }, Modifier, can(choice),
+                                        colors = if (choice == "delete") ButtonDefaults.outlinedButtonColors(contentColor = sty.danger) else ButtonDefaults.outlinedButtonColors(),
+                                    ) { Text(label) }
+                                }
                             }
                         }
-                        if (merged != null) {
-                            Shot("Merged together", merged, Modifier.fillMaxWidth(0.5f))
-                            OutlinedButton({ choose(c, "merge") }, enabled = !busy) { Text("Merge together") }
-                        }
-                        Text("A version you do not keep is put aside in the note's folder on every device, not erased.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().clip(StyShapes.Lg).background(sty.surface)
+                            .border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space4),
+                    ) {
+                        Text(
+                            "A version you do not keep is put aside in the note's folder on every device, not erased.",
+                            color = sty.inkMuted, style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
@@ -182,15 +245,36 @@ fun ClashScreen(note: NoteFile, root: File, lib: Library, ui: LibUi, sync: SyncC
     }
 }
 
-/** One version of the page, under what it is. */
+/** Centred message and optional action with generous spacing for loading, empty and error states. */
 @Composable
-private fun Shot(label: String, bmp: Bitmap?, modifier: Modifier) {
+private fun CenteredState(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(StySize.space6),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(StySize.space5),
+        ) { content() }
+    }
+}
+
+/** One version of the page inside a surface card, with an optional full-width action directly below. */
+@Composable
+private fun Shot(label: String, bmp: Bitmap?, modifier: Modifier, action: (@Composable () -> Unit)? = null) {
     val sty = LocalSty.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        Text(label, color = sty.inkMuted, style = MaterialTheme.typography.titleSmall)
-        if (bmp == null) Text("This version cannot be shown.", color = sty.danger)
-        else Box(Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.border, StyShapes.Lg)) {
-            Image(bmp.asImageBitmap(), label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        Column(
+            Modifier.fillMaxWidth().clip(StyShapes.Lg).background(sty.surface)
+                .border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space4),
+            verticalArrangement = Arrangement.spacedBy(StySize.space3),
+        ) {
+            Text(label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleMedium)
+            if (bmp == null) Text("This version cannot be shown.", color = sty.danger)
+            else Image(
+                bmp.asImageBitmap(), label,
+                Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height).clip(StyShapes.Md),
+                contentScale = ContentScale.Fit,
+            )
         }
+        action?.invoke()
     }
 }

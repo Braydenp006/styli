@@ -108,6 +108,11 @@ FORBIDDEN_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/handoff-forbidden.
 mapfile -t FORBIDDEN < <(grep -vE '^[[:space:]]*(#|$)' "$FORBIDDEN_FILE")
 is_forbidden() { local f="$1" p; for p in "${FORBIDDEN[@]}"; do [[ "$f" == "$p"* ]] && return 0; done; return 1; }
 
+# snap prints a tree hash of every file in the working tree (tracked, new, not ignored),
+# without touching the real index. Comparing two snaps shows exactly what changed,
+# even when the tree already held uncommitted work.
+snap() { local idx; idx="$(mktemp)"; rm -f "$idx"; GIT_INDEX_FILE="$idx" git add -A -- . >/dev/null 2>&1; GIT_INDEX_FILE="$idx" git write-tree; rm -f "$idx"; }
+
 # Refuse a brief whose Scope line already names a forbidden path.
 SCOPE_LINE="$(grep -m1 '^Scope:' "$TASK_FILE" | sed -E 's/^Scope:[[:space:]]*//; s/`//g' || true)"
 for tok in $(printf '%s' "$SCOPE_LINE" | tr ',;' '  '); do
@@ -172,18 +177,17 @@ EOF
 fi
 
 if [[ "$DIRTY_OK" -ne 1 && -n "$(git status --porcelain)" ]]; then
-  echo "error: working tree is dirty. Commit or stash first." >&2
-  git status --short >&2
-  exit 3
+  echo "note: the working tree has uncommitted work; the report shows only what the worker changes on top of it." >&2
 fi
 
 if [[ "$BRANCH_EXISTS" -eq 0 ]]; then
   git switch -c "$BRANCH" >/dev/null
-  printf '%s\n' "$BASE_SHA" > ".handoff/base-$BKEY"
+  printf '%s\n' "$(snap)" > ".handoff/base-$BKEY"
 else
-  if [[ -f ".handoff/base-$BKEY" ]]; then BASE_SHA="$(cat ".handoff/base-$BKEY")"; fi
+  [[ -f ".handoff/base-$BKEY" ]] || printf '%s\n' "$(snap)" > ".handoff/base-$BKEY"
 fi
 
+BASE_TREE="$(cat ".handoff/base-$BKEY")"   # the working tree as it was before the first run on this branch
 HEAD_BEFORE="$(git rev-parse HEAD)"
 SCHEMA="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/handoff-report.schema.json"
 [[ -f "$SCHEMA" ]] || { echo "error: schema not found: $SCHEMA" >&2; exit 3; }
@@ -276,18 +280,18 @@ if [[ "$AGY_EXIT" -ne 0 ]] && grep -qiE 'quota|rate.?limit|429|resource.?exhaust
   WARNINGS+=("Hydrogen looks rate-limited; do the task in Claude or wait for the quota window")
 fi
 
-CHANGED="$(git diff --name-status "$BASE_SHA" -- . 2>/dev/null || true)"
+AFTER_TREE="$(snap)"
+CHANGED="$(git diff-tree -r --name-status "$BASE_TREE" "$AFTER_TREE" 2>/dev/null || true)"
 OUT_OF_BOUNDS=()
 while IFS= read -r f; do
-  [[ -n "$f" ]] && is_forbidden "$f" && OUT_OF_BOUNDS+=("$f")
-done < <( { git diff --name-only "$BASE_SHA" -- . 2>/dev/null; git ls-files --others --exclude-standard; } | sort -u )
+  if [[ -n "$f" ]] && is_forbidden "$f"; then OUT_OF_BOUNDS+=("$f"); fi
+done < <(git diff-tree -r --name-only "$BASE_TREE" "$AFTER_TREE" 2>/dev/null)
 if [[ ${#OUT_OF_BOUNDS[@]} -gt 0 ]]; then
-  WARNINGS+=("FORBIDDEN paths touched (handoff-forbidden.txt): ${OUT_OF_BOUNDS[*]}. Do not accept; undo them (tracked: git checkout $BASE_SHA -- <path>, new: delete the file)")
+  WARNINGS+=("FORBIDDEN paths touched (handoff-forbidden.txt): ${OUT_OF_BOUNDS[*]}. Do not accept; undo them by hand before anything else")
 fi
 CHANGED_COUNT="$(printf '%s\n' "$CHANGED" | sed '/^$/d' | wc -l | tr -d ' ')"
-UNTRACKED="$(git ls-files --others --exclude-standard -- . 2>/dev/null || true)"
-UNTRACKED_COUNT="$(printf '%s\n' "$UNTRACKED" | sed '/^$/d' | wc -l | tr -d ' ')"
-STAT_LINE="$(git diff --shortstat "$BASE_SHA" -- . 2>/dev/null || true)"
+UNTRACKED=""; UNTRACKED_COUNT=0
+STAT_LINE="$(git diff-tree -r --shortstat "$BASE_TREE" "$AFTER_TREE" 2>/dev/null || true)"
 
 if [[ "$CHANGED_COUNT" -eq 0 && "$UNTRACKED_COUNT" -eq 0 ]]; then
   WARNINGS+=("no changes in the working tree")
@@ -332,10 +336,10 @@ printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
   printf 'handoff: agy %s' "${AGY_STATUS:-NO_JSON}"
   if [[ -n "$WORKER_STATUS" ]]; then printf '   worker: %s' "$WORKER_STATUS"; fi
   printf '\n'
-  printf 'branch: %s   base: %s\n' "$BRANCH" "${BASE_SHA:0:8}"
+  printf 'branch: %s   from: %s\n' "$BRANCH" "${BASE_SHA:0:8}"
   printf 'worker: %s %s   duration: %ss\n' "$WORKER" "${MODEL:-default}" "${DURATION:-?}"
   printf 'tokens: in %s  out %s  think %s  total %s\n' "${IN_TOKENS:-?}" "${OUT_TOKENS:-?}" "${THINK_TOKENS:-?}" "${TOTAL_TOKENS:-?}"
-  printf 'files:  %s changed + %s new' "$CHANGED_COUNT" "$UNTRACKED_COUNT"
+  printf 'files:  %s changed' "$CHANGED_COUNT"
   if [[ -n "$STAT_LINE" ]]; then
     printf '   (%s)' "$(printf '%s' "$STAT_LINE" | sed -E 's/^ +//')"
   fi
