@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Handoff worker report",
+  "description": "The final report Gemini Hydrogen returns to Claude after a handoff.",
+  "type": "object",
+  "required": ["status", "summary", "files_changed", "tests_run", "uncertainties"],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["done", "blocked", "failed"],
+      "description": "done = task complete; blocked = needs a decision; failed = could not complete"
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 1200,
+      "description": "What changed and why, in one to three sentences"
+    },
+    "files_changed": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 50,
+      "description": "Files the worker edited, created or deleted"
+    },
+    "tests_run": {
+      "type": "string",
+      "maxLength": 600,
+      "description": "Commands run and whether they passed"
+    },
+    "uncertainties": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 10,
+      "description": "Anything Claude should check or decide"
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 600
+    }
+  }
+}

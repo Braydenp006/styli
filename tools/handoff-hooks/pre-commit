@@ -1,0 +1,4 @@
+#!/bin/sh
+# Installed for handoff workers only: the user makes every commit and push.
+echo "handoff: workers must not commit or push" >&2
+exit 1

@@ -16,3 +16,6 @@ tools/readtest/readtest
 node_modules/
 
 core/graphify-out
+
+# Local handoff workspace: briefs, worker reports, usage log (never committed)
+.handoff/
