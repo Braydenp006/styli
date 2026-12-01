@@ -88,6 +88,9 @@ func TestInvalidValuesAreRejectedAndWriteNothing(t *testing.T) {
 		"huge window":          bad(func(h *Hub) { h.History.WindowMinutes = 99999 }),
 		"negative versions":    bad(func(h *Hub) { h.History.MaxVersions = -1 }),
 		"negative age":         bad(func(h *Hub) { h.History.MaxAgeDays = -1 }),
+		"reader no model":      bad(func(h *Hub) { h.AI.Conversion = Reader{Server: "http://x:1/v1"} }),
+		"reader bad scheme":    bad(func(h *Hub) { h.AI.Filing = Reader{Server: "ftp://x", Model: "m"} }),
+		"reader no host":       bad(func(h *Hub) { h.AI.Linking = Reader{Server: "http://", Model: "m"} }),
 		"per period no period": bad(func(h *Hub) { h.History.PerPeriod = 1 }),
 		"bad period":           bad(func(h *Hub) { h.History.PerPeriod = 1; h.History.Period = "year" }),
 		"negative retention":   bad(func(h *Hub) { h.TrashRetentionDays = -5 }),
@@ -362,5 +365,16 @@ func TestRememberAddr(t *testing.T) {
 	}
 	if err := s.RememberAddr("bad host!:1"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a bad address was saved: %v", err)
+	}
+}
+
+func TestAIDefaultsOffAndSaves(t *testing.T) {
+	if ai := DefaultHub().AI; ai != (AI{}) || ai.FilerOn {
+		t.Fatalf("AI should start off: %+v", ai)
+	}
+	h := DefaultHub()
+	h.AI = AI{Conversion: Reader{Server: "http://localhost:11434/v1", Model: "qwen3-vl:8b-instruct"}}
+	if err := validateHub(h); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -58,12 +59,29 @@ type TimeCheck struct {
 // DefaultTimeServer is the public NTP pool; a local server can replace it.
 const DefaultTimeServer = "pool.ntp.org"
 
+// Reader is one AI reader: an OpenAI-compatible server and a model on it.
+// An empty Server means the task that uses it is off.
+type Reader struct {
+	Server string `json:"server"` // e.g. http://localhost:11434/v1
+	Model  string `json:"model"`
+}
+
+// AI holds the readers, one per task, and the filer switch. The zero value is
+// everything off: nothing calls out until the user sets a reader.
+type AI struct {
+	Conversion Reader `json:"conversion"`
+	Filing     Reader `json:"filing"`
+	Linking    Reader `json:"linking"`
+	FilerOn    bool   `json:"filer_on"` // off by default (design, 2026-12-01)
+}
+
 // Hub is the vault-wide settings.
 type Hub struct {
 	Name               string    `json:"name"`
 	History            History   `json:"history"`
 	TrashRetentionDays int       `json:"trash_retention_days"` // 0 keeps trash forever
 	TimeCheck          TimeCheck `json:"time_check"`
+	AI                 AI        `json:"ai"`
 }
 
 // Device is this device's own settings.
@@ -345,6 +363,8 @@ func validateHub(h Hub) error {
 		return invalid("trash retention must be between 0 and 36500 days")
 	case !validServer(h.TimeCheck.Server, h.TimeCheck.On):
 		return invalid("time server must be a host name or address, with an optional :port")
+	case !validReader(h.AI.Conversion) || !validReader(h.AI.Filing) || !validReader(h.AI.Linking):
+		return invalid("a reader needs an http or https address and a model name of 200 characters or fewer")
 	}
 	return nil
 }
@@ -364,6 +384,17 @@ func validServer(s string, on bool) bool {
 		}
 	}
 	return true
+}
+
+// validReader allows an empty reader (task off), or an http(s) address with a
+// host plus a model name with no control characters.
+func validReader(r Reader) bool {
+	if r.Server == "" && r.Model == "" {
+		return true
+	}
+	u, err := url.Parse(r.Server)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" &&
+		len(r.Server) <= 300 && r.Model != "" && len(r.Model) <= 200 && !strings.ContainsFunc(r.Model+r.Server, unicode.IsControl)
 }
 
 func validateDevice(d Device) error {

@@ -1,0 +1,62 @@
+package reader
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fake(t *testing.T, status int, content, finish string) Config {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		var req struct{ Model string }
+		json.NewDecoder(r.Body).Decode(&req)
+		if req.Model != "m" {
+			t.Errorf("model %q", req.Model)
+		}
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
+			"finish_reason": finish, "message": map[string]string{"content": content}}}})
+	}))
+	t.Cleanup(srv.Close)
+	return Config{Server: srv.URL + "/v1/", Model: "m"}
+}
+
+func TestRead(t *testing.T) {
+	ctx := context.Background()
+	md, trunc, err := Client{}.Read(ctx, fake(t, 200, "# Hi", "stop"), "p", []byte("png"))
+	if err != nil || md != "# Hi" || trunc {
+		t.Fatalf("%q %v %v", md, trunc, err)
+	}
+	md, _, _ = Client{}.Read(ctx, fake(t, 200, "```markdown\n# Hi\n```", "stop"), "p", nil)
+	if md != "# Hi" {
+		t.Fatalf("fence kept: %q", md)
+	}
+	if _, trunc, _ = (Client{}).Read(ctx, fake(t, 200, "cut off", "length"), "p", nil); !trunc {
+		t.Fatal("truncation not reported")
+	}
+	if _, _, err = (Client{}).Read(ctx, fake(t, 200, "  ", "stop"), "p", nil); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("empty: %v", err)
+	}
+	if _, _, err = (Client{}).Read(ctx, fake(t, 500, "x", ""), "p", nil); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("500: %v", err)
+	}
+}
+
+func TestReadTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, _, err := (Client{}).Read(ctx, Config{Server: srv.URL, Model: "m"}, "p", nil); err == nil {
+		t.Fatal("expected a timeout")
+	}
+}
