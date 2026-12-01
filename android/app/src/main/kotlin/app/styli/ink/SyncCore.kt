@@ -20,6 +20,9 @@ import org.json.JSONObject
 /** What the Sync settings show about this device's atrium. */
 data class SyncStatus(val paired: Boolean = false, val device: String = "", val atrium: String = "", val lastSync: String = "", val error: String = "", val waiting: Int = 0, val notebooks: Boolean = false)
 
+/** How far the atrium's reading of a notebook is: [converting] while it is read or next, [waiting] while it is left for later; [done] of [total] pages. */
+data class Conversion(val reader: Boolean, val converting: Boolean, val waiting: Boolean, val done: Int, val total: Int, val failed: Int)
+
 /** Where pairing is: nothing going on, waiting for the atrium, the emoji to check, or why it stopped. */
 sealed interface PairState {
     object Idle : PairState
@@ -200,6 +203,16 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun merged(id: String, c: Clash): ByteArray = asked { theCore().mergedPage(id, c.copy, c.copyVersion, c.page, c.pageVersion) }
     fun settle(id: String, c: Clash, choice: String) { asked { theCore().settleClash(id, c.copy, c.copyVersion, c.page, c.pageVersion, choice) } }
     fun markSettled(id: String) { asked { theCore().markSettled(id) } }
+
+    // ---- Converting a notebook (see core/mobile/convert.go). Not on the UI thread: they use the network. They throw an IOException that says why, for the person. ----
+
+    /** Syncs, and has the atrium's reader read the notebook now. */
+    fun convertNow(id: String): Conversion = asked { conversion(theCore().convertNow(id)) }
+    /** How far the reading of the notebook is. */
+    fun conversionOf(id: String): Conversion = asked { conversion(theCore().conversion(id)) }
+    /** Stops the reading; the reader comes back once the notebook has been left alone. */
+    fun convertLater(id: String): Conversion = asked { conversion(theCore().convertLater(id)) }
+    private fun conversion(json: String) = JSONObject(json).let { Conversion(it.optBoolean("reader"), it.optBoolean("converting"), it.optBoolean("waiting"), it.optInt("done"), it.optInt("total"), it.optInt("failed")) }
 
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }

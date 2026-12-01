@@ -248,6 +248,26 @@ func (v *Vault) notebookNote(g *Group) ([]byte, string, error) {
 // the record, it is ErrConflict. A file already in a new note's place is
 // ErrExists, and a notebook the app has open ErrInUse. Nothing is written then.
 func (v *Vault) WriteNotebookNote(id string, content []byte, base string) (string, error) {
+	return v.writeNotebookFile(id, NoteMD, content, base, false, nil)
+}
+
+// WriteNotebookNoteKeeping is WriteNotebookNote, with the text it replaces kept
+// as a version even when history is off. So is also, if it is not nil: a text
+// that was not chosen.
+func (v *Vault) WriteNotebookNoteKeeping(id string, content []byte, base string, also []byte) (string, error) {
+	return v.writeNotebookFile(id, NoteMD, content, base, true, also)
+}
+
+// PutNotebookFile is WriteNotebookNote for a file beside the Markdown, by its
+// name in the notebook. It is not for pages.
+func (v *Vault) PutNotebookFile(id, name string, content []byte, base string) (string, error) {
+	if !inNotebook(name) || Deletable(name) || name == NoteMD || name == "note.json" {
+		return "", ErrBadPath
+	}
+	return v.writeNotebookFile(id, name, content, base, false, nil)
+}
+
+func (v *Vault) writeNotebookFile(id, name string, content []byte, base string, keep bool, also []byte) (string, error) {
 	if int64(len(content)) > MaxNoteSize {
 		return "", ErrTooLarge
 	}
@@ -263,34 +283,45 @@ func (v *Vault) WriteNotebookNote(id string, content []byte, base string) (strin
 	if g.Dir == "" {
 		return "", ErrBadGroup
 	}
-	if g.noteVersion() != base {
+	if g.byName()[name].Version != base {
 		return "", ErrConflict
 	}
 	if base != "" { // also when the content is the same, and apply has nothing to do
-		if _, ver, err := v.notebookNote(&g); errors.Is(err, fs.ErrNotExist) {
+		p, err := v.absOf(&g, g.Dir+"/"+name)
+		if err != nil {
+			return "", err
+		}
+		if h, err := hashFile(p); errors.Is(err, fs.ErrNotExist) {
 			return "", ErrMissingFile
 		} else if err != nil {
 			return "", err
-		} else if ver != base {
+		} else if h != base {
 			return "", ErrConflict
 		}
 	}
+	if also != nil {
+		hg, on := g, true
+		hg.History = &on
+		if err := v.snapshot(hg, also, nil, true); err != nil {
+			return "", err
+		}
+	}
 	ver := hashBytes(content)
+	if ver == base {
+		return ver, nil
+	}
 	want := g
-	want.Files = []File{{g.Dir + "/" + NoteMD, ver}}
+	want.Files = []File{{g.Dir + "/" + name, ver}}
 	for _, f := range g.Files {
-		if g.name(f) != NoteMD {
+		if g.name(f) != name {
 			want.Files = append(want.Files, f)
 		}
 	}
 	sortFiles(want.Files)
-	if ver == base {
-		return ver, nil
-	}
 	if err := v.StageBlob(ver, bytes.NewReader(content), int64(len(content))); err != nil {
 		return "", err
 	}
-	if _, err := v.apply(id, g.Rev, want, false); err != nil {
+	if _, err := v.apply(id, g.Rev, want, keep); err != nil {
 		return "", err
 	}
 	return ver, nil
@@ -306,9 +337,14 @@ func (v *Vault) marked(g *Group) bool {
 	if err != nil {
 		return !errors.Is(err, fs.ErrNotExist) // a missing one would keep the flag for ever
 	}
+	return Marked(b)
+}
+
+// Marked reports whether a text has a merge's conflict markers in it.
+func Marked(text []byte) bool {
 	marks := []string{"<<<<<<< this device", "=======", ">>>>>>> atrium"}
 	at := 0
-	for _, l := range strings.Split(string(b), "\n") {
+	for _, l := range strings.Split(string(text), "\n") {
 		if l == marks[at] {
 			if at++; at == len(marks) {
 				return true

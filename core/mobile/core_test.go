@@ -25,6 +25,9 @@ type atrium struct {
 	stop func() // shuts the sync server down (a second call is harmless)
 }
 
+// atriumAI makes the AI queue of an atrium a test starts (nil: it has none).
+var atriumAI func(v *vault.Vault) syncsrv.Converter
+
 func startAtrium(t *testing.T) *atrium {
 	t.Helper()
 	root := t.TempDir()
@@ -40,7 +43,11 @@ func startAtrium(t *testing.T) *atrium {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := syncsrv.NewServer(syncsrv.Deps{Vault: v, Logf: t.Logf, Pairing: p}, key, devs)
+	deps := syncsrv.Deps{Vault: v, Logf: t.Logf, Pairing: p}
+	if atriumAI != nil {
+		deps.Converter = atriumAI(v)
+	}
+	s := syncsrv.NewServer(deps, key, devs)
 	go s.Serve(ln)
 	stop := func() { s.Shutdown(context.Background()) }
 	t.Cleanup(stop)

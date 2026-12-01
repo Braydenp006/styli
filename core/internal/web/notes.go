@@ -360,7 +360,9 @@ type conflictDTO struct {
 	Title string `json:"title"`
 	Path  string `json:"path"`
 	Text  string `json:"text"` // with the merge's conflict markers; "" if only attached files clashed
-	// A notebook has no text: its pages that were changed on two devices at once, to choose between from pictures (see notebook.go).
+	// Version is the text's, of a notebook: it is saved with PUT /api/notes/{id}/markdown.
+	Version string `json:"version,omitempty"`
+	// A notebook has text only if its Markdown has markers. Its pages that were changed on two devices at once, to choose between from pictures (see notebook.go).
 	Notebook bool       `json:"notebook"`
 	Clashes  []clashDTO `json:"clashes,omitempty"`
 }
@@ -383,6 +385,9 @@ func (s *server) listConflicts(w http.ResponseWriter, r *http.Request) {
 		}
 		if g.Dir != "" {
 			c.Notebook, c.Path, c.Clashes = true, g.Dir, clashesOf(g)
+			if text, ver, err := s.Vault.NotebookNote(g.ID); err == nil && vault.Marked(text) {
+				c.Text, c.Version = string(text), ver
+			}
 			out = append(out, c)
 			continue
 		}

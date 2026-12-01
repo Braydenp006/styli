@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/browsers"
 	"styli/core/internal/devices"
 	"styli/core/internal/maid"
@@ -32,6 +33,7 @@ import (
 )
 
 type tenv struct {
+	ai         *aiqueue.Queue
 	ts         *httptest.Server
 	br         *browsers.List
 	cookie     string // the signed-in test browser's session; req sends it unless told not to
@@ -78,6 +80,9 @@ func newEnvWith(t *testing.T, ts *webtls.Setup) *tenv {
 	secret, _, _ := e.br.NewLink(browsers.LinkLife)
 	_, e.cookie, _ = e.br.Redeem(secret, "Test browser")
 	d := Deps{Vault: e.v, Store: e.st, Settings: e.set, Maid: m, Logf: t.Logf, Addr: e.host, Browsers: e.br, Activity: activity.Open(t.TempDir())}
+	e.ai = must(aiqueue.Open(t.TempDir(), e.v, e.set, nil, aiqueue.Options{}))
+	t.Cleanup(func() { e.ai.Close() })
+	d.AI = e.ai
 	if ts != nil {
 		_, port, _ := net.SplitHostPort(e.host)
 		d.Names, d.LinkHost, d.CA = ts.Names, "styli-1a2b3c4d.local:"+port, &CA{ts.CADER, ts.Fingerprint}

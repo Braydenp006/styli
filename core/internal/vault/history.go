@@ -137,11 +137,17 @@ func (v *Vault) readVersion(id, versionID string) ([]byte, error) {
 // a new history version, so the text it replaces stays recoverable.
 func (v *Vault) RestoreVersion(id, versionID, base string) (string, error) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
 	text, err := v.readVersion(id, versionID)
-	if err != nil {
+	g, gerr := v.load(id)
+	v.mu.Unlock()
+	if err = errors.Join(err, gerr); err != nil {
 		return "", err
 	}
+	if g.Dir != "" { // base guards what may change in between
+		return v.WriteNotebookNoteKeeping(id, text, base, nil)
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	return v.writeNote(id, text, base, true, false, false)
 }
 

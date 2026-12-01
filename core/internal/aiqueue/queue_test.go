@@ -50,6 +50,7 @@ func pageLogW(t *testing.T, blank bool, x, w, h int32) string {
 }
 
 type rig struct {
+	n     int
 	t     *testing.T
 	root  string
 	v     *vault.Vault
@@ -102,6 +103,9 @@ func (r *rig) open() {
 	}
 	r.t.Cleanup(func() { q.Close() })
 	r.q = q
+	if err := q.Scan(); err != nil { // a new queue holds what is there already
+		r.t.Fatal(err)
+	}
 }
 
 // put writes a file long enough ago to have settled, and lets the vault see it.
@@ -420,7 +424,7 @@ func TestOutputOutlivesTheTrash(t *testing.T) {
 	r.advance(20 * time.Minute)
 	r.step()
 	id := r.noteID()
-	if err := r.q.SetWritten(id, "written text"); err != nil {
+	if err := r.q.writeAll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	kept := func(when string, want bool) {
@@ -429,16 +433,16 @@ func TestOutputOutlivesTheTrash(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, page := r.q.Result(id, name)
-		md, note, err := r.q.Written(id)
-		if err != nil || page != want || note != want || want && md != "written text" {
-			t.Fatalf("%s: page %v, note %v %q, %v", when, page, note, md, err)
+		rec, err := r.q.record(id)
+		if note := rec.base != nil; err != nil || page != want || note != want {
+			t.Fatalf("%s: page %v, note %v, %v", when, page, note, err)
 		}
 	}
 	if err := r.v.Trash(id); err != nil {
 		t.Fatal(err)
 	}
 	kept("in the trash", true)
-	if a, _ := r.q.Assemble(id); a.Markdown != "" {
+	if a, _ := r.q.Assemble(id); len(a.Parts) != 0 {
 		t.Fatal("a trashed page was put in the note")
 	}
 	if err := r.v.Restore(id, ""); err != nil {
@@ -456,23 +460,6 @@ func TestOutputOutlivesTheTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept("deleted for good", false)
-}
-
-// What was written stays the base while a page is read again.
-func TestWrittenIsNotReplacedByAReading(t *testing.T) {
-	r := newRig(t, true)
-	r.put(page, pageLog(t, false, 2000))
-	r.advance(20 * time.Minute)
-	r.step()
-	a, _ := r.q.Assemble(r.noteID())
-	r.q.SetWritten(r.noteID(), a.Markdown)
-	r.put(page, pageLog(t, false, 4000))
-	r.advance(20 * time.Minute)
-	r.step()
-	b, _ := r.q.Assemble(r.noteID())
-	if md, ok, err := r.q.Written(r.noteID()); !ok || err != nil || md != a.Markdown || md == b.Markdown {
-		t.Fatalf("%q %v %v", md, ok, err)
-	}
 }
 
 // An outcome that cannot be saved is said once, and the page is read again when it can be.

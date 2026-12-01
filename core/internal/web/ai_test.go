@@ -1,0 +1,124 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"styli/core/internal/settings"
+)
+
+func TestMarkdownOfANotebook(t *testing.T) {
+	e, id := notebookEnv(t)
+	url := "/api/notes/" + id + "/markdown"
+	if m := e.call(t, "GET", url, nil, 200); m["exists"] != false {
+		t.Fatal(m)
+	}
+	e.call(t, "PUT", url, map[string]any{"text": "x", "base": ""}, 400) // only the reader makes one
+	ver := must(e.v.WriteNotebookNote(id, []byte("first"), ""))
+	m := e.call(t, "GET", url, nil, 200)
+	if m["exists"] != true || m["text"] != "first" || m["version"] != ver {
+		t.Fatal(m)
+	}
+	next := e.call(t, "PUT", url, map[string]any{"text": "second", "base": ver}, 200)["version"]
+	e.call(t, "PUT", url, map[string]any{"text": "third", "base": ver}, 409)
+	if b, _ := os.ReadFile(filepath.Join(e.root, "Maths/N.ink/N.md")); string(b) != "second" {
+		t.Fatalf("%q", b)
+	}
+	// History, and going back to a version, as for a note.
+	var vs struct{ Versions []struct{ ID string } }
+	_, b := e.req(t, "GET", "/api/notes/"+id+"/history", nil)
+	if err := json.Unmarshal(b, &vs); err != nil || len(vs.Versions) == 0 {
+		t.Fatalf("%s", b)
+	}
+	e.call(t, "PUT", url, map[string]any{"text": "fourth", "base": next, "keep_old": true}, 200)
+	ver = e.call(t, "GET", url, nil, 200)["version"].(string)
+	hist := must(e.v.History(id))
+	old := hist[len(hist)-1].ID
+	want := string(must(e.v.ReadVersion(id, old)))
+	e.call(t, "POST", "/api/notes/"+id+"/history/"+old+"/restore", map[string]any{"base": ver}, 200)
+	if m := e.call(t, "GET", url, nil, 200); m["text"] != want {
+		t.Fatal(m, want)
+	}
+	// A note that is not a notebook has none of this.
+	note := e.create(t, "a.md", "text")
+	e.call(t, "GET", "/api/notes/"+note+"/markdown", nil, 404)
+	e.call(t, "PUT", "/api/notes/"+note+"/markdown", map[string]any{"text": "x", "base": "y"}, 404)
+	e.call(t, "POST", "/api/notes/"+note+"/convert", nil, 404)
+}
+
+func TestMarkdownClashIsOnTheConflictsPage(t *testing.T) {
+	e, id := notebookEnv(t)
+	text := "a\n<<<<<<< this device\nb\n=======\nc\n>>>>>>> atrium\n"
+	ver := must(e.v.WriteNotebookNote(id, []byte(text), ""))
+	must(0, e.v.SetConflict(id, true))
+	c := e.call(t, "GET", "/api/conflicts", nil, 200)["conflicts"].([]any)[0].(map[string]any)
+	if c["text"] != text || c["version"] != ver || c["notebook"] != true {
+		t.Fatal(c)
+	}
+	e.call(t, "PUT", "/api/notes/"+id+"/markdown", map[string]any{"text": "a\nb\n", "base": ver, "settle": true}, 200)
+	c = e.call(t, "GET", "/api/conflicts", nil, 200)["conflicts"].([]any)[0].(map[string]any)
+	if c["text"] != "" { // its pages are still to be settled
+		t.Fatal(c)
+	}
+}
+
+func TestConvertFromTheWeb(t *testing.T) {
+	e, id := notebookEnv(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": "read"}}}})
+	}))
+	defer srv.Close()
+	if m := e.call(t, "GET", "/api/ai", nil, 200); m["reader"] != false || m["held"] != 1.0 {
+		t.Fatal(m)
+	}
+	e.call(t, "POST", "/api/ai/convert-all", nil, 409)
+	e.call(t, "POST", "/api/notes/"+id+"/convert", nil, 409)
+	// Saving the rest of the settings leaves the reader alone.
+	h := e.set.Hub()
+	h.AI.Conversion = settings.Reader{Server: srv.URL, Model: "m"}
+	e.call(t, "PUT", "/api/settings/hub", h, 200)
+	e.call(t, "PUT", "/api/settings/hub", map[string]any{"name": "Home"}, 200)
+	if e.set.Hub().AI.Conversion.Server != srv.URL {
+		t.Fatal("the reader was lost")
+	}
+	if m := e.call(t, "POST", "/api/ai/convert-all", nil, 200); m["total"] != 2.0 || m["done"] != 0.0 || m["converting"] != true {
+		t.Fatal(m)
+	}
+	if m := e.call(t, "GET", "/api/notes/"+id+"/convert", nil, 200); m["converting"] != true || m["total"] != 2.0 {
+		t.Fatal(m)
+	}
+	if m := e.call(t, "POST", "/api/notes/"+id+"/convert/later", nil, 200); m["converting"] != false || m["waiting"] != true {
+		t.Fatal(m)
+	}
+	e.call(t, "POST", "/api/notes/"+id+"/convert", nil, 200)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.ai.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if m := e.call(t, "GET", "/api/notes/"+id+"/markdown", nil, 200); m["exists"] == true {
+			if !strings.Contains(m["text"].(string), "read") {
+				t.Fatal(m)
+			}
+			return
+		}
+	}
+	t.Fatal("never written")
+}
+
+func TestReaderCallsNeedASignIn(t *testing.T) {
+	e, id := notebookEnv(t)
+	for _, c := range [][2]string{{"GET", "/api/ai"}, {"POST", "/api/ai/convert-all"}, {"GET", "/api/notes/" + id + "/markdown"}, {"PUT", "/api/notes/" + id + "/markdown"},
+		{"GET", "/api/notes/" + id + "/convert"}, {"POST", "/api/notes/" + id + "/convert"}, {"POST", "/api/notes/" + id + "/convert/later"}} {
+		if resp, _ := e.as(t, "", c[0], c[1], nil); resp.StatusCode != 401 {
+			t.Errorf("%s %s: %d", c[0], c[1], resp.StatusCode)
+		}
+	}
+}

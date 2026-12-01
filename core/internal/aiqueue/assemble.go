@@ -7,12 +7,15 @@ import (
 
 // Assembled is a notebook's Markdown, built from its pages' stored results.
 type Assembled struct {
-	Markdown string
-	// Pending counts pages still waiting for or being read; a caller that wants the finished note waits until it is 0.
+	Parts []Part
+	// Pending counts pages still waiting to be read, being read, or held; the note is written once it is 0.
 	Pending int
 	// Failed counts pages whose reading gave up and that have no earlier output to fall back on.
 	Failed int
 }
+
+// Markdown is the note the pages make.
+func (a Assembled) Markdown() string { return render(a.Parts) }
 
 // Assemble builds the note for a notebook: each page's result in page order, each under its page marker
 // (`<!-- styli:page 2 portrait -->`, as the design says), so the app can show one page at a time.
@@ -22,39 +25,28 @@ type Assembled struct {
 // shortcut: pages are in file-name order, not in the row and column order the web UI uses for PDF pages; revisit with PDF
 // profiles. A page the reader cut off is only warned about in the feed, not marked in the note.
 func (q *Queue) Assemble(noteID string) (Assembled, error) {
-	rows, err := q.db.Query(`SELECT state, done_version<>'', result, landscape FROM pages WHERE note_id=? AND live=1 ORDER BY name`, noteID)
+	rows, err := q.db.Query(`SELECT name, state, done_version<>'', result, landscape FROM pages WHERE note_id=? AND live=1 ORDER BY name`, noteID)
 	if err != nil {
 		return Assembled{}, err
 	}
 	defer rows.Close()
 	var a Assembled
-	var b strings.Builder
 	for n := 1; rows.Next(); n++ {
-		var state, md string
-		var have, wide int
-		if err := rows.Scan(&state, &have, &md, &wide); err != nil {
+		var p Part
+		var state string
+		var have int
+		if err := rows.Scan(&p.Name, &state, &have, &p.Text, &p.Wide); err != nil {
 			return Assembled{}, err
 		}
-		shape := "portrait"
-		if wide != 0 {
-			shape = "landscape"
-		}
-		fmt.Fprintf(&b, "<!-- styli:page %d %s -->\n\n", n, shape)
+		p.Text = strings.Trim(p.Text, "\n")
 		switch {
-		case state == "pending" || state == "running":
-			a.Pending++
 		case state == "failed" && have == 0:
 			a.Failed++
-			fmt.Fprintf(&b, "[PAGE %d FAILED: the reader could not read it; use Convert now to try again]\n\n", n)
-			continue
+			p.Text = fmt.Sprintf("[PAGE %d FAILED: the reader could not read it; use Convert now to try again]", n)
+		case state != "done" && state != "failed":
+			a.Pending++
 		}
-		if md = strings.TrimSpace(md); md != "" {
-			b.WriteString(md + "\n\n")
-		}
+		a.Parts = append(a.Parts, p)
 	}
-	if err := rows.Err(); err != nil {
-		return Assembled{}, err
-	}
-	a.Markdown = b.String()
-	return a, nil
+	return a, rows.Err()
 }

@@ -26,7 +26,7 @@ func TestAssembleKeepsPagesInOrderWithMarkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "<!-- styli:page 1 portrait -->\n\n# reading 1\n\n<!-- styli:page 2 landscape -->\n\n# reading 2\n\n<!-- styli:page 3 portrait -->\n\n"
-	if got.Markdown != want || got.Pending != 0 || got.Failed != 0 {
+	if got.Markdown() != want || got.Pending != 0 || got.Failed != 0 {
 		t.Fatalf("%+v\nwant %q", got, want)
 	}
 
@@ -34,7 +34,7 @@ func TestAssembleKeepsPagesInOrderWithMarkers(t *testing.T) {
 	r.advance(time.Minute)
 	r.put(p2, pageLogW(t, false, 5000, 29700, 21000))
 	got, _ = r.q.Assemble(r.noteID())
-	if got.Pending != 1 || !strings.Contains(got.Markdown, "# reading 2") {
+	if got.Pending != 1 || !strings.Contains(got.Markdown(), "# reading 2") {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -49,7 +49,7 @@ func TestAssembleFailedPages(t *testing.T) {
 		r.advance(30 * time.Minute)
 	}
 	got, _ := r.q.Assemble(r.noteID())
-	if got.Failed != 1 || !strings.Contains(got.Markdown, "[PAGE 1 FAILED:") {
+	if got.Failed != 1 || !strings.Contains(got.Markdown(), "[PAGE 1 FAILED:") {
 		t.Fatalf("%+v", got)
 	}
 
@@ -66,7 +66,7 @@ func TestAssembleFailedPages(t *testing.T) {
 		r.advance(30 * time.Minute)
 	}
 	got, _ = r.q.Assemble(r.noteID())
-	if got.Failed != 0 || !strings.Contains(got.Markdown, "# reading") || strings.Contains(got.Markdown, "FAILED") {
+	if got.Failed != 0 || !strings.Contains(got.Markdown(), "# reading") || strings.Contains(got.Markdown(), "FAILED") {
 		t.Fatalf("%+v", got)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"styli/core/internal/ink"
@@ -50,7 +51,14 @@ type Queue struct {
 	now    func() time.Time
 	poll   time.Duration
 	wake   chan struct{}
+	wrote  func(noteID string)
 	told   string // the last trouble put in the feed, so that it is there once and not every minute
+
+	scanning sync.Mutex
+
+	mu     sync.Mutex
+	nowID  string             // the note being read, "" for none
+	cancel context.CancelFunc // stops reading it
 }
 
 // Options are for tests; the zero value is the real thing.
@@ -58,6 +66,8 @@ type Options struct {
 	Client reader.Client
 	Now    func() time.Time
 	Poll   time.Duration // how often to look again when nothing wakes the loop (default a minute)
+	// Wrote, if set, is told of a note the queue wrote, so that it is indexed.
+	Wrote func(noteID string)
 }
 
 // Open opens ai.db in dir. log gets short lines for the activity feed (never a page's text); it may be nil.
@@ -66,13 +76,14 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1) // the loop and the app's requests take turns, so neither finds the file locked
 	// One migration so far; shortcut: no migration list until the table has to change.
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS pages (
 		note_id      TEXT NOT NULL,
 		name         TEXT NOT NULL,
 		version      TEXT NOT NULL,           -- the page's version as last seen
 		seen_at      INTEGER NOT NULL,        -- unix seconds the atrium first saw that version
-		state        TEXT NOT NULL,           -- pending, running, done or failed
+		state        TEXT NOT NULL,           -- held, pending, running, done or failed
 		done_version TEXT NOT NULL DEFAULT '',-- the version result was made from
 		result       TEXT NOT NULL DEFAULT '',
 		truncated    INTEGER NOT NULL DEFAULT 0,
@@ -87,7 +98,8 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 	}
 	// An ai.db from before a column existed gets it (shortcut: guarded ALTERs instead of a migration list). live is 0 for
 	// a page that is not in the vault now (trashed, deleted, or its notebook has a PDF): its output is kept in case it returns.
-	for col, def := range map[string]int{"landscape": 0, "live": 1} {
+	// round is 1 for the pages a note's progress counts, batch for those "convert all" does.
+	for col, def := range map[string]int{"landscape": 0, "live": 1, "round": 0, "batch": 0} {
 		var has int
 		err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('pages') WHERE name=?`, col).Scan(&has)
 		if err == nil && has == 0 {
@@ -98,9 +110,18 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 			return nil, err
 		}
 	}
-	// What was last written into each note: the base a later merge with the person's edits needs. A page's result is
-	// replaced as soon as it is read again, so that cannot be it.
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS written (note_id TEXT PRIMARY KEY, markdown TEXT NOT NULL)`); err != nil {
+	// What was last written into each note (base: the parts, as JSON), which a merge with the person's edits needs. A page's
+	// result is replaced as soon as it is read again, so that cannot be it. dirty is set when the note has to be written;
+	// intent and after are a write about to be made (see write); aside is the version of the file put beside a note that
+	// is not the AI's; told is what the feed was last told of the note.
+	if _, err := db.Exec(`DROP TABLE IF EXISTS written; CREATE TABLE IF NOT EXISTS notes (
+		note_id TEXT PRIMARY KEY,
+		base    TEXT NOT NULL DEFAULT '',
+		dirty   INTEGER NOT NULL DEFAULT 0,
+		intent  TEXT NOT NULL DEFAULT '',
+		after   TEXT NOT NULL DEFAULT '',
+		aside   TEXT NOT NULL DEFAULT '',
+		told    TEXT NOT NULL DEFAULT '')`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -109,7 +130,10 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		db.Close()
 		return nil, err
 	}
-	q := &Queue{db: db, v: v, set: set, client: o.Client, log: o.log(log), now: o.Now, poll: o.Poll, wake: make(chan struct{}, 1)}
+	q := &Queue{db: db, v: v, set: set, client: o.Client, log: o.log(log), now: o.Now, poll: o.Poll, wake: make(chan struct{}, 1), wrote: o.Wrote}
+	if q.wrote == nil {
+		q.wrote = func(string) {}
+	}
 	if q.now == nil {
 		q.now = time.Now
 	}
@@ -145,37 +169,6 @@ func (q *Queue) Result(noteID, name string) (Output, bool) {
 	return o, err == nil
 }
 
-// Written returns the Markdown the AI last wrote into a note, if it has written any.
-func (q *Queue) Written(noteID string) (md string, ok bool, err error) {
-	err = q.db.QueryRow(`SELECT markdown FROM written WHERE note_id=?`, noteID).Scan(&md)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	return md, err == nil, err
-}
-
-// SetWritten records what was just written into a note.
-func (q *Queue) SetWritten(noteID, md string) error {
-	_, err := q.db.Exec(`INSERT INTO written (note_id, markdown) VALUES (?,?) ON CONFLICT (note_id) DO UPDATE SET markdown=excluded.markdown`, noteID, md)
-	return err
-}
-
-// ConvertNow lets the waiting and failed pages of a note go now, without the idle wait, and returns how many.
-func (q *Queue) ConvertNow(noteID string) (int, error) {
-	res, err := q.db.Exec(`UPDATE pages SET force=1, state='pending', attempts=0, next_try=0, error='' WHERE note_id=? AND live=1 AND state IN ('pending','failed')`, noteID)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		select {
-		case q.wake <- struct{}{}:
-		default:
-		}
-	}
-	return int(n), nil
-}
-
 // pageFiles are the files of a notebook that are pages. A notebook made from a PDF is skipped until PDF profiles say how
 // to read it, since the PDF page itself is not drawn behind the ink (see the design's known shortcuts).
 func pageFiles(g vault.Group) []vault.File {
@@ -197,7 +190,12 @@ func pageFiles(g vault.Group) []vault.File {
 
 // Scan brings the table in line with the vault: new pages and changed pages wait. Pages that are not there are only set
 // aside, with their output; they are forgotten when the note is in neither the vault nor its trash.
+//
+// While no reader is set, pages are held: they do not wait to be read. So are all pages of a vault whose queue is new. Held
+// ones are read only once their notebook is written in, or someone asks (ConvertNow, ConvertAll).
 func (q *Queue) Scan() error {
+	q.scanning.Lock() // so an older look at the vault never overwrites a newer one
+	defer q.scanning.Unlock()
 	groups, err := q.v.List()
 	if err != nil {
 		return err
@@ -219,20 +217,37 @@ func (q *Queue) Scan() error {
 		return err
 	}
 	defer tx.Rollback()
+	var scanned int // whether this queue has seen the vault before
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&scanned); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
+		return err
+	}
+	on := q.set.Hub().AI.Conversion.Server != ""
+	state := "pending"
+	if !on || scanned == 0 {
+		state = "held"
+	}
+	if !on {
+		if _, err := tx.Exec(`UPDATE pages SET state='held', force=0, round=0, batch=0 WHERE state='pending'`); err != nil {
+			return err
+		}
+	}
 	have := map[[2]string]bool{}
 	for _, g := range groups {
 		for _, f := range pageFiles(g) {
 			name := g.Name(f)
 			have[[2]string{g.ID, name}] = true
 			// Insert a new page; a changed one waits again with a fresh idle clock; an unchanged one is left alone.
-			if _, err := tx.Exec(`INSERT INTO pages (note_id, name, version, seen_at, state) VALUES (?,?,?,?, 'pending')
-				ON CONFLICT (note_id, name) DO UPDATE SET version=excluded.version, seen_at=excluded.seen_at, state='pending', attempts=0, next_try=0, error='', force=0
-				WHERE pages.version <> excluded.version`, g.ID, name, f.Version, now); err != nil {
+			if _, err := tx.Exec(`INSERT INTO pages (note_id, name, version, seen_at, state) VALUES (?,?,?,?,?)
+				ON CONFLICT (note_id, name) DO UPDATE SET version=excluded.version, seen_at=excluded.seen_at, state=excluded.state, attempts=0, next_try=0, error='', force=0, batch=0
+				WHERE pages.version <> excluded.version`, g.ID, name, f.Version, now, state); err != nil {
 				return err
 			}
 		}
 	}
-	rows, err := tx.Query(`SELECT note_id, name FROM pages UNION SELECT note_id, '' FROM written`)
+	rows, err := tx.Query(`SELECT note_id, name FROM pages UNION SELECT note_id, '' FROM notes`)
 	if err != nil {
 		return err
 	}
@@ -251,12 +266,30 @@ func (q *Queue) Scan() error {
 	}
 	for _, k := range keys {
 		if !known[k[0]] {
-			for _, table := range []string{"pages", "written"} {
+			for _, table := range []string{"pages", "notes"} {
 				if _, err := tx.Exec(`DELETE FROM `+table+` WHERE note_id=?`, k[0]); err != nil {
 					return err
 				}
 			}
-		} else if _, err := tx.Exec(`UPDATE pages SET live=? WHERE note_id=? AND name=?`, b2i(have[k]), k[0], k[1]); err != nil {
+			continue
+		}
+		res, err := tx.Exec(`UPDATE pages SET live=?1 WHERE note_id=?2 AND name=?3 AND live<>?1`, b2i(have[k]), k[0], k[1])
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n > 0 { // a page deleted, or brought back
+			if err := markDirty(tx, k[0]); err != nil {
+				return err
+			}
+		}
+	}
+	// A notebook with a page to read is read whole, and then written.
+	for _, s := range []string{
+		`UPDATE pages SET state='pending' WHERE state='held' AND live=1 AND note_id IN (SELECT note_id FROM pages WHERE state='pending' AND live=1)`,
+		`UPDATE pages SET round=1 WHERE state='pending' AND live=1`,
+		`INSERT INTO notes (note_id, dirty) SELECT DISTINCT note_id, 1 FROM pages WHERE state='pending' AND live=1 ON CONFLICT (note_id) DO UPDATE SET dirty=1`,
+	} {
+		if _, err := tx.Exec(s); err != nil {
 			return err
 		}
 	}
@@ -298,8 +331,15 @@ func (q *Queue) Run(ctx context.Context) {
 		if err == nil {
 			err = q.Scan()
 		}
-		for more := err == nil; more; {
+		more := false
+		if err == nil {
+			err = q.writeAll(ctx)
+		}
+		if err == nil {
 			more, err = q.step(ctx)
+		}
+		if more { // looked at anew between pages: a long run must see what was changed, trashed or asked for meanwhile
+			continue
 		}
 		if err != nil && ctx.Err() == nil {
 			q.trouble(err) // and it is tried again after the wait
@@ -324,20 +364,36 @@ func (q *Queue) step(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	title, n := q.describe(j)
-	md, trunc, wide, err := q.convert(ctx, ai.Conversion, j)
+	jctx, stop := context.WithCancel(ctx)
+	defer stop()
+	q.mu.Lock()
+	q.nowID, q.cancel = j.noteID, stop
+	q.mu.Unlock()
+	md, trunc, wide, err := q.convert(jctx, ai.Conversion, j)
+	q.mu.Lock()
+	q.nowID, q.cancel = "", nil
+	q.mu.Unlock()
+	md = tame(md)
 	switch {
 	case ctx.Err() != nil: // stopping is not the page's fault
 		_, err := q.db.Exec(`UPDATE pages SET state='pending' WHERE note_id=? AND name=? AND state='running'`, j.noteID, j.name)
 		return false, err
+	case jctx.Err() != nil: // cancelled by the person: the note waits again from now
+		return true, q.later(j.noteID)
 	case err != nil:
 		if err := q.fail(j, title, n, err); err != nil {
 			return false, err
 		}
 	default:
-		_, err := q.db.Exec(`UPDATE pages SET state='done', done_version=?, result=?, truncated=?, landscape=?, attempts=0, error='', force=0 WHERE note_id=? AND name=?`,
+		// A reading that was cut off does not replace a longer one: the merge would take the rest of the page out of the note.
+		res, err := q.db.Exec(`UPDATE pages SET state='done', done_version=?1, attempts=0, error='', force=0, truncated=?3, landscape=?4,
+			result=CASE WHEN ?3=1 AND length(result)>length(?2) THEN result ELSE ?2 END WHERE note_id=?5 AND name=?6 AND state='running' AND version=?1`,
 			j.version, md, b2i(trunc), b2i(wide), j.noteID, j.name)
 		if err != nil {
 			return false, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			break // written on while it was read: it waits again, and this reading is of no use
 		}
 		q.log("ai", fmt.Sprintf("Converted page %d of %s", n, title))
 		if trunc {
@@ -350,7 +406,9 @@ func (q *Queue) step(ctx context.Context) (bool, error) {
 
 func (q *Queue) fail(j job, title string, n int, err error) error {
 	var attempts int
-	if err := q.db.QueryRow(`SELECT attempts FROM pages WHERE note_id=? AND name=?`, j.noteID, j.name).Scan(&attempts); err != nil {
+	if err := q.db.QueryRow(`SELECT attempts FROM pages WHERE note_id=? AND name=? AND state='running' AND version=?`, j.noteID, j.name, j.version).Scan(&attempts); errors.Is(err, sql.ErrNoRows) {
+		return nil // written on while it was read
+	} else if err != nil {
 		return err
 	}
 	attempts++

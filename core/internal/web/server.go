@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"styli/core/internal/activity"
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/browsers"
 	"styli/core/internal/devices"
 	"styli/core/internal/maid"
@@ -50,6 +51,8 @@ type Deps struct {
 	Pairing *pairing.Atrium
 	// Devices is the paired-device list, shown on Settings (nil when sync is off).
 	Devices *devices.List
+	// AI, if set, is the atrium's queue of pages to read (nil on a device).
+	AI *aiqueue.Queue
 	// Sync, if set, is this device's sync with its atrium (nil on an atrium).
 	Sync *syncdev.Engine
 	// Browsers, if set, is the atrium's list of trusted browsers: every API
@@ -105,6 +108,13 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/notes/{id}/files/{n}", s.getFile)
 	mux.HandleFunc("GET /api/notes/{id}/pages", s.listPages)
 	mux.HandleFunc("GET /api/notes/{id}/pages/{n}", s.getPage)
+	mux.HandleFunc("GET /api/notes/{id}/markdown", s.getMarkdown)
+	mux.HandleFunc("PUT /api/notes/{id}/markdown", s.saveMarkdown)
+	mux.HandleFunc("GET /api/notes/{id}/convert", s.convert(nil))
+	mux.HandleFunc("POST /api/notes/{id}/convert", s.convert(func(q *aiqueue.Queue, id string) error { _, err := q.ConvertNow(id); return err }))
+	mux.HandleFunc("POST /api/notes/{id}/convert/later", s.convert(func(q *aiqueue.Queue, id string) error { return q.Later(id) }))
+	mux.HandleFunc("GET /api/ai", s.getAI)
+	mux.HandleFunc("POST /api/ai/convert-all", s.convertAll)
 	mux.HandleFunc("GET /api/notes/{id}/export.pdf", s.exportPDF)
 	mux.HandleFunc("GET /api/notes/{id}/clash/merged", s.clashMerged)
 	mux.HandleFunc("POST /api/notes/{id}/clash/settle", s.settleClash)

@@ -178,11 +178,17 @@ func Run(parent context.Context, cfg Config) error {
 
 	// The AI queue runs on an atrium only (a device syncs with one). It lives in the config folder, not the cache: it
 	// holds the AI's output, which cannot be rebuilt. With no reader set in Settings it does nothing.
+	var ai *aiqueue.Queue
 	if set.Device().Atrium == nil {
-		q, err := aiqueue.Open(filepath.Join(cfg.ConfigDir, "ai"), v, set, feed.Add, aiqueue.Options{})
+		q, err := aiqueue.Open(filepath.Join(cfg.ConfigDir, "ai"), v, set, feed.Add, aiqueue.Options{Wrote: func(id string) {
+			if err := st.Refresh(v, id); err != nil {
+				cfg.Logf("AI queue: index %s: %v", id, err)
+			}
+		}})
 		if err != nil {
 			return err
 		}
+		ai = q
 		wg.Add(1)
 		go func() { defer wg.Done(); defer q.Close(); q.Run(ctx) }()
 	}
@@ -272,7 +278,11 @@ func Run(parent context.Context, cfg Config) error {
 		devList = devs
 		pair = pairing.NewAtrium(key.ID, devs)
 		pair.SetObserver(feed.Add)
-		ss := syncsrv.NewServer(syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair}, key, devs)
+		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair}
+		if ai != nil { // a nil *Queue in the interface would not be nil
+			deps.Converter = ai
+		}
+		ss := syncsrv.NewServer(deps, key, devs)
 		go func() { syncErr <- ss.Serve(sln) }()
 		defer func() {
 			shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
@@ -379,7 +389,7 @@ func Run(parent context.Context, cfg Config) error {
 		scheme = "https"
 	}
 	srv := &http.Server{
-		Handler: web.New(web.Deps{Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Addr: addr, Browsers: brs,
+		Handler: web.New(web.Deps{Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, AI: ai, Addr: addr, Browsers: brs,
 			Names: webNames, LinkHost: linkHost, CA: webCA}),
 		// No WriteTimeout: a big PDF must be able to stream.
 		ReadHeaderTimeout: 10 * time.Second,

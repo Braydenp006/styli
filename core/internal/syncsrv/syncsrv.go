@@ -56,6 +56,8 @@ type Deps struct {
 	Observe func(kind, text string)
 	// Pairing, if set, serves the pairing endpoints (atrium only).
 	Pairing *pairing.Atrium
+	// Converter, if set, is the atrium's AI queue (see convert.go).
+	Converter Converter
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
 	// Only tests set it, to stand in for an atrium that is newer or older.
 	Protocol int
@@ -117,6 +119,7 @@ func newHandler(d Deps) http.Handler {
 	mux.HandleFunc("PUT /sync/v1/groups/{id}", s.known(s.commit))
 	mux.HandleFunc("DELETE /sync/v1/groups/{id}", s.known(s.deleteGroup))
 	mux.HandleFunc("POST /sync/v1/groups/{id}/recovery", s.known(s.recovery))
+	s.convertRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
 	}
