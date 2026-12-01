@@ -102,7 +102,7 @@ The AI runs on the main device by default and can hand work off to another machi
 1. A handwritten page syncs to the atrium.
 2. The atrium queues it, then renders it and sends it to the user's reader (a local vision model) through an OpenAI-compatible API (llama.cpp, Ollama or LM Studio), on the atrium or on a worker.
 3. The reader returns Markdown: transcribed text, diagrams as Mermaid, illegible parts marked `[?]`.
-4. The reader picks a topic folder, reusing existing ones where they fit, and adds links to related notes.
+4. If the filer is on (it is off by default), the reader picks a topic folder, reusing existing ones where they fit, and adds links to related notes.
 5. The note is written into the vault and synced out like any other note.
 
 **The reader is a user setting.** The AI model that reads handwriting is the user's **reader**, and the UI calls it that everywhere. Nothing in the product hard-codes one. Settings, AI holds the server address and model name for the reader, and each task (conversion, filing, linking) can use a different one. Anything that talks to a reader takes those two values as input. Different handwriting suits different readers, so the choice and any tuning are per user.
@@ -138,7 +138,7 @@ CUDA doesn't run natively on FreeBSD, so a FreeBSD atrium would run the reader o
 - Only changed pages re-convert.
 - Edits to the AI's Markdown are kept: re-conversion three-way merges the AI's new output with your edited version, using its previous output as the base.
 - A per-note lock stops the AI from changing a note.
-- New typed notes land in an Inbox. The AI files Inbox notes and new handwritten notes. A note is pinned if you create it directly in a folder or move it yourself, including moving one the AI filed. Pinned notes show a pin icon and can be unpinned to hand them back to the AI. Every AI move is logged in the note's metadata and can be undone.
+- **The AI filer is off by default (decided 2026-12-01).** Notes you make stay where you put them and the AI never moves them. Conversion and linking are separate and are not affected. When the user turns the filer on in Settings, AI, the rest of this bullet applies: new typed notes land in an Inbox, and the AI files Inbox notes and new handwritten notes. A note is pinned if you create it directly in a folder or move it yourself, including moving one the AI filed. Pinned notes show a pin icon and can be unpinned to hand them back to the AI. Every AI move is logged in the note's metadata and can be undone.
 - Search covers metadata (title, tags, dates, content), so a note filed somewhere unexpected is still easy to find.
 - Workers pull jobs from the atrium, so pages wait in the queue if the worker is off. The queue survives restarts.
 
@@ -510,8 +510,9 @@ Risky parts get proven first, then the system is built up one layer at a time.
 5. **Phase 3: tablet app.** Ink storage with the Go core embedded, syncing to the atrium.
 6. **Phase 4: AI queue.** Conversion, filing, re-conversion with merge.
 7. **Phase 5: Nexus (graph view), Itinerarium (paths through notes), linking pass, storage states.**
-8. **Phase 6: platforms.** Wails desktop app, Android and Windows as the atrium. **Starts with a spike** (decided 2026-11-28): a bare Wails window loading the existing web UI, serving it from the Go handler in memory (no network port), measured for startup time, scrolling and typing in the editor on each OS. The web view stays the plan unless the numbers show a problem we cannot fix (the likely weak spot is WebKitGTK on Linux); only then do we look at a native part for that one screen, never a second UI. Native-everywhere was weighed and rejected: it would split the UI in two and lose the shared editor.
-9. **Done early (2026-11-28): friendlier typed editing.** The format bar and the live-preview editor (Document view) on CodeMirror 6 were built in the web UI ahead of schedule, with a raw Markdown view and vim keys. The notes stay plain Markdown: the editor never rewrites the file for display. A full WYSIWYG editor that saves its own Markdown is still not planned (hidden markers must survive untouched). Still to do: tables, images and math drawn inside Document view; the tablet side (see Roadmap in the plan for Markdown files).
+8. **Phase 6: platforms.** Wails desktop app, Android and Windows as the atrium. **Starts with a spike** (decided 2026-11-28): a bare Wails window loading the existing web UI, serving it from the Go handler in memory (no network port), measured for startup time, scrolling and typing in the editor on each OS. The web view stays the plan unless the numbers show a problem we cannot fix (the likely weak spot is WebKitGTK on Linux); only then do we look at a native part for that one screen, never a second UI. Native-everywhere was weighed and rejected: it would split the UI in two and lose the shared editor. Desktop UI refinement belongs here too (decided 2026-12-01): the web UI's rough edges for notebooks (blank thumbnails, the "File only" chip, the edited time) are tidied while the Wails app is built.
+9. **Phase 7: more features (decided 2026-12-01).** A phase for discussing what else to add once the first six are done. First idea (2026-12-01): **quicknote**, a fast way to jot something down whose only purpose is to be filed by the AI later; quicknotes are the one kind of note the AI filer handles by default, and every other note is filed by hand. Nothing else is planned yet: each idea is talked through and written into this document, with its build-plan rows, before any code.
+10. **Done early (2026-11-28): friendlier typed editing.** The format bar and the live-preview editor (Document view) on CodeMirror 6 were built in the web UI ahead of schedule, with a raw Markdown view and vim keys. The notes stay plain Markdown: the editor never rewrites the file for display. A full WYSIWYG editor that saves its own Markdown is still not planned (hidden markers must survive untouched). Still to do: tables, images and math drawn inside Document view; the tablet side (see Roadmap in the plan for Markdown files).
 
 ## Build plan by feature
 
@@ -634,6 +635,8 @@ OmniRoute (free and cheap models) is marked only for tasks that are isolated, lo
 - CRDT-based merging, if three-way merge ever proves limiting.
 - Lua scripting for user rules and custom AI prompts.
 - Branding and final name; a simplified favicon version of the logo.
+- pairing should be more seemless
+- more ideas in note.txt
 
 ## Open questions
 

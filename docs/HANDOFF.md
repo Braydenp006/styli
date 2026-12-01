@@ -1,6 +1,6 @@
-# Handoff: web UI and Atrium page done, tablet sync (slice 3a) built but not yet tried on the tablet
+# Handoff: phase 3 (tablet app) built and tested; hands-on checks remain (see docs/HANDS-ON-TESTS.md)
 
-Updated 2026-11-28 (end of the third session). Read `CLAUDE.md`, then the parts of `docs/DESIGN.md` that touch the task (canvas, pages and scrolling; saving: "Where the tablet keeps notes" under Tablet decisions; sync: Sync protocol, Devices and pairing, Deletes and trash). `DESIGN.md` is the source of truth for decisions and formats; this file only says where things stand and what is next.
+Updated 2026-12-01 (the "Where things stand" section below is current; older parts of this file were written 2026-11-28 to 2026-11-30). Read `CLAUDE.md`, then the parts of `docs/DESIGN.md` that touch the task (canvas, pages and scrolling; saving: "Where the tablet keeps notes" under Tablet decisions; sync: Sync protocol, Devices and pairing, Deletes and trash). `DESIGN.md` is the source of truth for decisions and formats; this file only says where things stand and what is next.
 
 ## Where we are
 
@@ -22,6 +22,17 @@ All web UI and Go, tested here, details in DESIGN.md (The atrium dashboard).
 - **Activity feed:** `core/internal/activity` writes `activity.jsonl` in the config folder (newest 1000 kept, no note text); `GET /api/activity`. Recorded: maid runs, device paired, revoked, restored and connected to sync (once after 30 quiet minutes, `devices.Seen` returns whether it came back), browser sign-ins, a note newly flagged as conflict, a device change set aside. Conflict and failed-change events come through a read-only observer on the vault (`Vault.SetObserver`, in `vault.go` and `apply.go`); the maid, `pairing.Atrium` and `syncsrv.Deps.Observe` have the same kind of hook. All wired in `internal/app/app.go`.
 - **Not tried for real:** the pairing, conflict, failed-change and device-connected events (Go-tested only; real ones need a second device or the tablet).
 - Overview, Conflicts and Activity are one workspace tab that switches inside (2026-11-30, `atrium` in `views/vault.js`).
+
+## Where things stand (2026-12-01)
+
+- **Phase 3 is built.** Notebooks sync with the atrium (slices 1 to 6, W1 to W4 in the web UI), including deletes, rollbacks, ink merging and settling conflicts on the tablet and the web. DESIGN.md's roadmap now has **phase 7: more features** (nothing planned yet) and says desktop UI refinement belongs to phase 6.
+- **Tests, all green on 2026-12-01:** `make test-full` (every fault point), `go test -race -count=1 ./...` in `core/` (5.5 minutes), the web UI helper tests (72) and the editor tests (8). Android: `./gradlew assembleDebug testDebugUnitTest` passes. Nothing is committed from this session; the user commits.
+- **Tablet conflict screen restyled 2026-12-01** (`ClashScreen.kt`: version cards, a keep button under each, one honey button, back arrow, "Conflict N of M" pill). Written by Gemini Hydrogen through `tools/handoff.sh`, reviewed and corrected by Claude, installed, and looked at on the tablet in dark mode with a test notebook, `ClashDemo` (made by hand on the test atrium: delete it on the tablet with "everywhere"). Not seen: real strokes, light mode, the delete dialog.
+- **Web UI fix 2026-12-01:** notebooks were invisible in the web list because `dirname` read `Name.ink/note.json` as a folder; `folders.js` now treats `Name.ink/...` as one item. Still rough: blank thumbnails, a "File only" chip, edited time is the restart time. Wails phase.
+- **Handoff to cheaper models** (`/handoff`, `tools/handoff.sh`, `tools/handoff-forbidden.txt`, `AGENTS.md`): Hydrogen (`agy`) works; `--worker copilot` is wired but untried (access arrives around 2026-12-03). The worker cannot commit or push; sync, merge, delete, pairing, keys, TLS and login paths are refused. `CLAUDE.md` now imports `AGENTS.md`. The model tables in DESIGN.md do not mention Hydrogen yet (waiting for the user's OK).
+- **Test atrium** is `~/styli-test-atrium`, running with HTTPS on `0.0.0.0:7791` (name `leonard.home`; ufw port 7791 opened by the user), sync on 7879 over `adb reverse`. Plain `http://127.0.0.1:7791` no longer works. The tablet's adb port changes: use the IP serial.
+- **Hands-on checks still to do:** `docs/HANDS-ON-TESTS.md`.
+- **Not built, each needs a plan first (sync work, Opus):** the "not on this device" download (3c), opened time, pins, folder names and colours (3d), settings and saved colours syncing, a home-screen web app that can sign in on iPhone.
 
 ## Next
 
