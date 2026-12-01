@@ -75,7 +75,7 @@ func (c Client) Read(ctx context.Context, cfg Config, prompt string, png []byte)
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(data, &r); err != nil || len(r.Choices) == 0 {
-		return "", false, fmt.Errorf("reader: bad reply: %.200s", data)
+		return "", false, errors.New("reader: the server sent a reply that is not a chat completion")
 	}
 	c0 := r.Choices[0]
 	if strings.TrimSpace(c0.Message.Content) == "" {

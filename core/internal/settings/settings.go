@@ -73,6 +73,19 @@ type AI struct {
 	Filing     Reader `json:"filing"`
 	Linking    Reader `json:"linking"`
 	FilerOn    bool   `json:"filer_on"` // off by default (design, 2026-12-01)
+	// IdleMinutes is how long a page must go unchanged before it converts; 0 means DefaultIdleMinutes.
+	IdleMinutes int `json:"idle_minutes,omitempty"`
+}
+
+// DefaultIdleMinutes is the design's 20 minutes without use.
+const DefaultIdleMinutes = 20
+
+// Idle is how long a page must be left alone before it converts.
+func (a AI) Idle() time.Duration {
+	if a.IdleMinutes <= 0 {
+		return DefaultIdleMinutes * time.Minute
+	}
+	return time.Duration(a.IdleMinutes) * time.Minute
 }
 
 // Hub is the vault-wide settings.
@@ -363,6 +376,8 @@ func validateHub(h Hub) error {
 		return invalid("trash retention must be between 0 and 36500 days")
 	case !validServer(h.TimeCheck.Server, h.TimeCheck.On):
 		return invalid("time server must be a host name or address, with an optional :port")
+	case h.AI.IdleMinutes < 0 || h.AI.IdleMinutes > 24*60:
+		return invalid("idle time must be between 0 minutes and 24 hours")
 	case !validReader(h.AI.Conversion) || !validReader(h.AI.Filing) || !validReader(h.AI.Linking):
 		return invalid("a reader needs an http or https address and a model name of 200 characters or fewer")
 	}

@@ -52,8 +52,15 @@ func TestRead(t *testing.T) {
 }
 
 func TestReadTimeout(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	release := make(chan struct{}) // the server only notices a closed connection after reading the body, so let it go ourselves
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
 	defer srv.Close()
+	defer close(release)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if _, _, err := (Client{}).Read(ctx, Config{Server: srv.URL, Model: "m"}, "p", nil); err == nil {

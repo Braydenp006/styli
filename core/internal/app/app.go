@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/browsers"
 	"styli/core/internal/devicekey"
 	"styli/core/internal/devices"
@@ -174,6 +175,17 @@ func Run(parent context.Context, cfg Config) error {
 
 	wg.Add(1)
 	go func() { defer wg.Done(); m.Run(ctx, maid.StartDelay, maid.Interval) }()
+
+	// The AI queue runs on an atrium only (a device syncs with one). It lives in the config folder, not the cache: it
+	// holds the AI's output, which cannot be rebuilt. With no reader set in Settings it does nothing.
+	if set.Device().Atrium == nil {
+		q, err := aiqueue.Open(filepath.Join(cfg.ConfigDir, "ai"), v, set, feed.Add, aiqueue.Options{})
+		if err != nil {
+			return err
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); defer q.Close(); q.Run(ctx) }()
+	}
 
 	// Uploads from devices that never got committed: tidy them every hour, not
 	// only at startup, so an atrium that runs for months does not collect them.

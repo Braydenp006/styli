@@ -53,7 +53,11 @@ func Open(dir string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-func openDB(dir string) (*sql.DB, string, error) {
+func openDB(dir string) (*sql.DB, string, error) { return OpenDB(dir, "index.db") }
+
+// OpenDB opens the SQLite file in dir with the index's rules (private folder and file, WAL, busy wait). Other
+// stores that hold private data, such as the AI queue's ai.db, use it so that they get the same care.
+func OpenDB(dir, file string) (*sql.DB, string, error) {
 	// Absolute, or the file: URL below reads a relative path's first folder as a host.
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -67,7 +71,7 @@ func openDB(dir string) (*sql.DB, string, error) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, "", err
 	}
-	path := filepath.Join(dir, "index.db")
+	path := filepath.Join(dir, file)
 	// Create the database file ourselves, private: SQLite gives its -wal and
 	// -shm files the same permissions as the database file.
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)

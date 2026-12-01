@@ -1,0 +1,315 @@
+package inkdraw
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/draw"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
+	"math"
+
+	"github.com/srwiley/rasterx"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
+
+	"styli/core/internal/ink"
+)
+
+// The reader gets the page as the paper shows it: light sheet, dark ink, about 150 dpi (what phase 0b read well).
+// Page units are hundredths of a millimetre.
+const (
+	pngDPI     = 150
+	unitPixels = pngDPI / 25.4 / 100
+	// DefaultMaxEdge keeps a page near the ~2,000 tokens the design expects of a page image.
+	DefaultMaxEdge = 2000
+)
+
+// PNGOf is the page as a PNG for the reader, always in the light colours. maxEdge (0 means DefaultMaxEdge) caps the
+// longer side in pixels, which is what limits a canvas with no edges.
+// shortcut: the pen's pressure is not drawn (nor is it by SVGOf), and an even-odd fill is drawn non-zero; upgrade if a reader
+// misses thin strokes or fills with holes.
+func PNGOf(pg *ink.Page, o Options, maxEdge int) ([]byte, error) {
+	o.Dark = false
+	if maxEdge <= 0 {
+		maxEdge = DefaultMaxEdge
+	}
+	x, y, w, h := Frame(pg)
+	scale := unitPixels
+	if long := math.Max(w, h) * scale; long > float64(maxEdge) {
+		scale = float64(maxEdge) / math.Max(w, h)
+	}
+	c := newPNG(x, y, w, h, scale, PaperFor(pg, o))
+	DrawPage(c, pg, o)
+	var b bytes.Buffer
+	if err := png.Encode(&b, c.img); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+type pngState struct {
+	m    Matrix
+	clip image.Rectangle
+}
+
+// PNG is a Canvas that draws into pixels, in pure Go so that every platform the atrium runs on has it.
+type PNG struct {
+	img    *image.RGBA
+	cur    pngState
+	stack  []pngState
+	scan   *rasterx.ScannerGV
+	fill   *rasterx.Filler
+	dasher *rasterx.Dasher
+}
+
+func newPNG(x, y, w, h, scale float64, paper Color) *PNG {
+	W, H := max(1, int(math.Round(w*scale))), max(1, int(math.Round(h*scale)))
+	img := image.NewRGBA(image.Rect(0, 0, W, H))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.NRGBA{paper.R, paper.G, paper.B, 255}), image.Point{}, draw.Src)
+	p := &PNG{img: img, cur: pngState{Matrix{scale, 0, 0, scale, -x * scale, -y * scale}, img.Bounds()}}
+	p.scan = rasterx.NewScannerGV(W, H, img, img.Bounds())
+	p.fill = rasterx.NewFiller(W, H, p.scan)
+	p.dasher = rasterx.NewDasher(W, H, p.scan)
+	return p
+}
+
+func (p *PNG) Save()    { p.stack = append(p.stack, p.cur) }
+func (p *PNG) Restore() { p.cur, p.stack = p.stack[len(p.stack)-1], p.stack[:len(p.stack)-1] }
+
+func (m Matrix) then(n Matrix) Matrix { // n is applied first, then m
+	return Matrix{
+		m.A*n.A + m.C*n.B, m.B*n.A + m.D*n.B,
+		m.A*n.C + m.C*n.D, m.B*n.C + m.D*n.D,
+		m.A*n.E + m.C*n.F + m.E, m.B*n.E + m.D*n.F + m.F,
+	}
+}
+
+func (m Matrix) apply(x, y float64) (float64, float64) {
+	return m.A*x + m.C*y + m.E, m.B*x + m.D*y + m.F
+}
+
+func (p *PNG) Transform(m Matrix) { p.cur.m = p.cur.m.then(m) }
+
+// Clip keeps the box's bounding rectangle: exact for the upright boxes the page uses, a little wide for a turned one.
+func (p *PNG) Clip(x, y, w, h float64) {
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, c := range [4][2]float64{{x, y}, {x + w, y}, {x, y + h}, {x + w, y + h}} {
+		px, py := p.cur.m.apply(c[0], c[1])
+		x0, y0, x1, y1 = math.Min(x0, px), math.Min(y0, py), math.Max(x1, px), math.Max(y1, py)
+	}
+	p.cur.clip = p.cur.clip.Intersect(image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1)), int(math.Ceil(y1))))
+}
+
+func fx(v float64) fixed.Int26_6 { return fixed.Int26_6(math.Round(v * 64)) }
+
+func (p *PNG) pt(x, y float64) fixed.Point26_6 {
+	px, py := p.cur.m.apply(x, y)
+	return fixed.Point26_6{X: fx(px), Y: fx(py)}
+}
+
+// source is the paint: plain colour, or for a darken blend each pixel's darker of the page and the colour.
+func (p *PNG) paint(c Color, blend string) {
+	n := color.NRGBA{c.R, c.G, c.B, c.A}
+	if blend != "darken" {
+		p.scan.SetColor(n)
+		return
+	}
+	p.scan.SetColor(rasterx.ColorFunc(func(x, y int) color.Color {
+		d := p.img.RGBAAt(x, y)
+		return color.NRGBA{min(d.R, c.R), min(d.G, c.G), min(d.B, c.B), c.A}
+	}))
+}
+
+func (p *PNG) Path(path Path, st Style) {
+	if len(path) == 0 || p.cur.clip.Empty() || st.Fill.None() && st.Stroke.None() {
+		return
+	}
+	p.scan.SetClip(p.cur.clip)
+	if !st.Fill.None() {
+		p.paint(st.Fill, st.Blend)
+		p.feed(p.fill, path, true)
+		p.fill.Draw()
+		p.fill.Clear()
+	}
+	if !st.Stroke.None() {
+		s := math.Sqrt(math.Abs(p.cur.m.A*p.cur.m.D - p.cur.m.B*p.cur.m.C)) // how far a page unit goes in pixels
+		capf, gap, join := rasterx.ButtCap, rasterx.FlatGap, rasterx.MiterClip
+		if st.Round {
+			capf, gap, join = rasterx.RoundCap, rasterx.RoundGap, rasterx.Round
+		}
+		dashes := make([]float64, len(st.Dash))
+		for i, d := range st.Dash {
+			dashes[i] = d * s
+		}
+		p.dasher.SetStroke(fx(st.Width*s), 4*64, capf, nil, gap, join, dashes, 0)
+		p.paint(st.Stroke, st.Blend)
+		p.feed(p.dasher, path, false)
+		p.dasher.Draw()
+		p.dasher.Clear()
+	}
+}
+
+// feed sends the path to a rasterizer. A fill closes every ring.
+func (p *PNG) feed(a rasterx.Adder, path Path, closeAll bool) {
+	open := false
+	for _, g := range path {
+		switch g.Op {
+		case 'M':
+			if open {
+				a.Stop(closeAll)
+			}
+			a.Start(p.pt(g.P[0], g.P[1]))
+			open = true
+		case 'L':
+			a.Line(p.pt(g.P[0], g.P[1]))
+		case 'C':
+			a.CubeBezier(p.pt(g.P[0], g.P[1]), p.pt(g.P[2], g.P[3]), p.pt(g.P[4], g.P[5]))
+		case 'Z':
+			if open {
+				a.Stop(true)
+				open = false
+			}
+		}
+	}
+	if open {
+		a.Stop(closeAll)
+	}
+}
+
+var fonts = func() [2]*sfnt.Font {
+	var f [2]*sfnt.Font
+	for i, d := range [][]byte{goregular.TTF, gobold.TTF} {
+		f[i], _ = sfnt.Parse(d)
+	}
+	return f
+}()
+
+// Text draws each letter's outline as a filled path, so it turns and scales like everything else.
+func (p *PNG) Text(x, y float64, s string, size float64, c Color, bold bool, align int) {
+	f := fonts[0]
+	if bold {
+		f = fonts[1]
+	}
+	ppem := fixed.Int26_6(size * 64)
+	var buf sfnt.Buffer
+	var path Path
+	glyphs := make([]struct {
+		segs sfnt.Segments
+		adv  float64
+	}, 0, len(s))
+	total := 0.0
+	for _, r := range s {
+		i, err := f.GlyphIndex(&buf, r)
+		if err != nil {
+			continue
+		}
+		segs, err := f.LoadGlyph(&buf, i, ppem, nil)
+		if err != nil {
+			continue
+		}
+		adv, _ := f.GlyphAdvance(&buf, i, ppem, font.HintingNone)
+		glyphs = append(glyphs, struct {
+			segs sfnt.Segments
+			adv  float64
+		}{append(sfnt.Segments(nil), segs...), float64(adv) / 64})
+		total += float64(adv) / 64
+	}
+	switch align {
+	case 1:
+		x -= total / 2
+	case 2:
+		x -= total
+	}
+	q := func(v fixed.Point26_6, dx float64) (float64, float64) {
+		return x + dx + float64(v.X)/64, y + float64(v.Y)/64
+	}
+	for _, g := range glyphs {
+		open := false
+		for _, sg := range g.segs {
+			switch sg.Op {
+			case sfnt.SegmentOpMoveTo:
+				if open {
+					path.Close()
+				}
+				path.Move(q(sg.Args[0], 0))
+				open = true
+			case sfnt.SegmentOpLineTo:
+				path.Line(q(sg.Args[0], 0))
+			case sfnt.SegmentOpQuadTo:
+				cx, cy := q(sg.Args[0], 0)
+				ex, ey := q(sg.Args[1], 0)
+				path.Quad(cx, cy, ex, ey)
+			case sfnt.SegmentOpCubeTo:
+				a, b := q(sg.Args[0], 0)
+				cc, d := q(sg.Args[1], 0)
+				e, ff := q(sg.Args[2], 0)
+				path.Cubic(a, b, cc, d, e, ff)
+			}
+		}
+		if open {
+			path.Close()
+		}
+		x += g.adv
+	}
+	p.Path(path, Style{Fill: c})
+}
+
+// Image draws the picked part of img into the box (0, 0, w, h), sampling each pixel back through the current transform.
+func (p *PNG) Image(img Image, w, h, cx, cy, cw, ch float64) bool {
+	src, _, err := image.Decode(bytes.NewReader(img.Data))
+	if err != nil || cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
+		return false
+	}
+	m := p.cur.m
+	det := m.A*m.D - m.B*m.C
+	if det == 0 {
+		return true
+	}
+	sb := src.Bounds()
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, c := range [4][2]float64{{0, 0}, {w, 0}, {0, h}, {w, h}} {
+		px, py := m.apply(c[0], c[1])
+		x0, y0, x1, y1 = math.Min(x0, px), math.Min(y0, py), math.Max(x1, px), math.Max(y1, py)
+	}
+	r := image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1)), int(math.Ceil(y1))).Intersect(p.cur.clip)
+	for py := r.Min.Y; py < r.Max.Y; py++ {
+		for px := r.Min.X; px < r.Max.X; px++ {
+			dx, dy := float64(px)+0.5-m.E, float64(py)+0.5-m.F
+			u, v := (m.D*dx-m.C*dy)/det, (-m.B*dx+m.A*dy)/det
+			if u < 0 || v < 0 || u >= w || v >= h {
+				continue
+			}
+			sx := float64(sb.Min.X) + (cx+u/w*cw)*float64(sb.Dx()) - 0.5
+			sy := float64(sb.Min.Y) + (cy+v/h*ch)*float64(sb.Dy()) - 0.5
+			p.img.SetRGBA(px, py, over(p.img.RGBAAt(px, py), bilinear(src, sx, sy)))
+		}
+	}
+	return true
+}
+
+func bilinear(src image.Image, x, y float64) color.NRGBA {
+	b := src.Bounds()
+	x0, y0 := math.Floor(x), math.Floor(y)
+	fx, fy := x-x0, y-y0
+	at := func(i, j int) [4]float64 {
+		c := color.NRGBAModel.Convert(src.At(min(max(i, b.Min.X), b.Max.X-1), min(max(j, b.Min.Y), b.Max.Y-1))).(color.NRGBA)
+		return [4]float64{float64(c.R), float64(c.G), float64(c.B), float64(c.A)}
+	}
+	a, bb, c, d := at(int(x0), int(y0)), at(int(x0)+1, int(y0)), at(int(x0), int(y0)+1), at(int(x0)+1, int(y0)+1)
+	var o [4]uint8
+	for k := range o {
+		o[k] = uint8(math.Round((a[k]*(1-fx)+bb[k]*fx)*(1-fy) + (c[k]*(1-fx)+d[k]*fx)*fy))
+	}
+	return color.NRGBA{o[0], o[1], o[2], o[3]}
+}
+
+func over(dst color.RGBA, s color.NRGBA) color.RGBA {
+	a := float64(s.A) / 255
+	mix := func(d, c uint8) uint8 { return uint8(math.Round(float64(d)*(1-a) + float64(c)*a)) }
+	return color.RGBA{mix(dst.R, s.R), mix(dst.G, s.G), mix(dst.B, s.B), 255}
+}
