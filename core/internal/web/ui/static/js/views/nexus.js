@@ -7,6 +7,7 @@
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
+import { nexusPalette, stopVars } from "../nexuspalette.js";
 
 // ---- the force layout: pure, deterministic, unit-tested ----
 
@@ -229,6 +230,51 @@ export function findTopics(nodes, edges, seed = 1) {
   return out;
 }
 
+// Where each topic sits along the palette, so linked topics get neighbouring
+// shades. Topics are chained greedily: start at topic 0 (the biggest), then keep
+// taking the unplaced topic most linked to the last one placed (ties: most
+// linked to any placed topic, then the lower number). Returns pos[t] in 0..1.
+export function orderTopics(topics, edges) {
+  const count = topics.length ? Math.max(-1, ...topics) + 1 : 0;
+  if (count <= 1) return count ? [0] : [];
+  const w = Array.from({ length: count }, () => new Array(count).fill(0));
+  for (const e of Array.isArray(edges) ? edges : []) {
+    const ta = topics[e?.a];
+    const tb = topics[e?.b];
+    if (ta == null || tb == null || ta < 0 || tb < 0 || ta === tb) continue;
+    const score = Math.max(Number(e.score) || 0, 0.05);
+    w[ta][tb] += score;
+    w[tb][ta] += score;
+  }
+  const chain = [0];
+  const placed = new Set(chain);
+  while (chain.length < count) {
+    const last = chain[chain.length - 1];
+    let best = -1;
+    let bestKey = null;
+    for (let t = 0; t < count; t++) {
+      if (placed.has(t)) continue;
+      const key = [w[last][t], chain.reduce((sum, p) => sum + w[p][t], 0)];
+      if (!bestKey || key[0] > bestKey[0] || (key[0] === bestKey[0] && key[1] > bestKey[1])) { best = t; bestKey = key; }
+    }
+    chain.push(best);
+    placed.add(best);
+  }
+  const pos = new Array(count);
+  chain.forEach((t, k) => { pos[t] = k / (count - 1); });
+  return pos;
+}
+
+// The colour at x (0..1) along a list of [r, g, b, a] stops, shaded straight between them.
+export function shade(stops, x) {
+  if (!stops.length) return [0, 0, 0, 1];
+  const f = Math.min(Math.max(x, 0), 1) * (stops.length - 1);
+  const i = Math.min(Math.floor(f), stops.length - 2);
+  if (i < 0) return stops[0];
+  const t = f - i;
+  return stops[i].map((v, k) => Math.round((v + (stops[i + 1][k] - v) * t) * 1000) / 1000);
+}
+
 // What a topic is called: the most common word of at least four letters among
 // the titles and reasons of its nodes, ignoring the everyday English words
 // that would name every topic the same. Ties go to the word seen first; with
@@ -263,9 +309,6 @@ const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 const DOT = (deg) => 6 + Math.min(deg, 12) * 0.5; // 6 to 12 px by how connected a note is
 const shortTitle = (t) => (t.length > 22 ? t.slice(0, 21) + "…" : t);
 
-// Topic colours: the chart-like design tokens, cycled when there are more
-// topics than colours; a node with no topic stays neutral ink.
-const TOPIC_COLOURS = ["--honey", "--success", "--wood", "--danger", "--honey-text", "--bone"];
 const HUB_LINKS = 5; // a node this linked always shows its title once zoomed in
 const HUB_ZOOM = 1.5;
 const TIP_TOPICS = 3; // how many of the AI's reasons the tooltip lists
@@ -331,8 +374,10 @@ function create() {
       muted: parseColor(read("--ink-muted")),
       honeyText: parseColor(read("--honey-text")),
       font: read("--font-sans") || "sans-serif",
-      topic: TOPIC_COLOURS.map((name) => parseColor(read(name))),
     };
+    // Topic colours: shaded along the chosen palette's tokens in topic order; a node with no topic stays neutral ink.
+    const stops = stopVars(nexusPalette()).map((name) => parseColor(read(name)));
+    colors.topic = orderTopics(topics, seeds).map((x) => shade(stops, x));
     return colors;
   }
 
@@ -432,7 +477,7 @@ function create() {
 
   const nodeColour = (c, i) => {
     const t = topics[i];
-    return t >= 0 ? c.topic[t % c.topic.length] : c.ink;
+    return t >= 0 ? c.topic[t] : c.ink;
   };
 
   // Typed notes are round; notebooks are rounded squares.
@@ -565,6 +610,7 @@ function create() {
         adj[b].push(a);
       }
       topics = findTopics(meta, seeds, 1);
+      colors = null; // new topics: work their colours out again
       state = initLayout(meta.length, seeds, 1);
       hoverNode = -1;
       hoverEdge = -1;
@@ -575,7 +621,7 @@ function create() {
       stage.hidden = empty || !list.hidden;
       canvas.setAttribute("aria-label", empty ? "No notes yet" : ariaLabel());
       status.textContent = empty ? "" : `${meta.length} ${meta.length === 1 ? "note" : "notes"}, ${edgeMeta.length} ${edgeMeta.length === 1 ? "link" : "links"}`;
-      setChildren(msg, empty ? h("p", { class: "nexus-note" }, NO_NOTES) : edgeMeta.length ? null : h("p", { class: "nexus-note" }, NO_EDGES));
+      setChildren(msg, empty ? h("p", { class: "nexus-note" }, NO_NOTES) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
       drawList();
       drawLegend();
       fit();
@@ -628,7 +674,7 @@ function create() {
       (members[t] || (members[t] = [])).push(i);
     });
     setChildren(legend, members.map((m, k) => h("span", { class: "nexus-legend-item" },
-      h("span", { class: "nexus-legend-dot", style: `background: var(${TOPIC_COLOURS[k % TOPIC_COLOURS.length]})` }),
+      h("span", { class: "nexus-legend-dot", style: `background: ${rgba(palette().topic[k], 1)}` }),
       topicName(topicTexts(m), k))));
   }
 
@@ -923,6 +969,12 @@ function create() {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     colors = null; // the tokens changed: reread them and redraw
     draw();
+    drawLegend();
+  });
+  window.addEventListener("styli:nexus-palette", () => {
+    colors = null;
+    draw();
+    drawLegend();
   });
 
   // The canvas fills the tab, so the window resizing resizes it: refit.

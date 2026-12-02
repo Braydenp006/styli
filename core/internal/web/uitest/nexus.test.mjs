@@ -3,7 +3,7 @@
 // topicName) in views/nexus.js. Run with `node --test`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initLayout, stepLayout, mulberry32, fitView, findTopics, topicName } from "../ui/static/js/views/nexus.js";
+import { initLayout, stepLayout, mulberry32, fitView, findTopics, topicName, orderTopics, shade } from "../ui/static/js/views/nexus.js";
 
 const DT = 1 / 60;
 const run = (state, steps = 300) => {
@@ -167,4 +167,35 @@ test("topicName picks the most common long word, ignoring short and common words
   assert.equal(topicName(["Rome: the forum of Rome", "Roman roads out of Rome", "the long roads"], 0), "Rome");
   assert.equal(topicName(["the cat and dog"], 1), "Topic 2"); // nothing of four letters or more survives
   assert.equal(topicName([], 4), "Topic 5");
+});
+
+test("orderTopics puts linked topics next to each other along the palette", () => {
+  // Four topics: 0 links strongly to 2, 2 to 3, and 1 only weakly to 3.
+  const topics = [0, 0, 1, 1, 2, 2, 3, 3];
+  const edges = [
+    { a: 0, b: 4, score: 0.9 }, // topic 0 - topic 2
+    { a: 5, b: 6, score: 0.8 }, // topic 2 - topic 3
+    { a: 7, b: 2, score: 0.3 }, // topic 3 - topic 1
+    { a: 0, b: 1, score: 1 }, // inside topic 0: ignored
+  ];
+  const pos = orderTopics(topics, edges);
+  assert.deepEqual(pos, [0, 1, 1 / 3, 2 / 3]); // chain 0, 2, 3, 1
+});
+
+test("orderTopics handles no topics, one topic, and unlinked topics", () => {
+  assert.deepEqual(orderTopics([], []), []);
+  assert.deepEqual(orderTopics([-1, -1], []), []);
+  assert.deepEqual(orderTopics([0, 0, -1], [{ a: 0, b: 1, score: 1 }]), [0]);
+  const pos = orderTopics([0, 1, 2], [{ a: 9, b: 0 }]); // out-of-range edge is skipped
+  assert.deepEqual(pos, [0, 0.5, 1]); // no links: plain number order
+});
+
+test("shade blends between neighbouring stops", () => {
+  const stops = [[0, 0, 0, 1], [100, 200, 0, 1], [200, 0, 100, 1]];
+  assert.deepEqual(shade(stops, 0), [0, 0, 0, 1]);
+  assert.deepEqual(shade(stops, 1), [200, 0, 100, 1]);
+  assert.deepEqual(shade(stops, 0.25), [50, 100, 0, 1]);
+  assert.deepEqual(shade(stops, 0.75), [150, 100, 50, 1]);
+  assert.deepEqual(shade(stops, 2), [200, 0, 100, 1]); // clamped
+  assert.deepEqual(shade([[1, 2, 3, 1]], 0.5), [1, 2, 3, 1]); // one stop
 });

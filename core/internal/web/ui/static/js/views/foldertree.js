@@ -7,19 +7,41 @@ import { icon } from "../icons.js";
 import { href } from "../router.js";
 import { prefs } from "../prefs.js";
 import { buildTree, ancestors } from "../tree.js";
-import { basename } from "../folders.js";
+import { basename, dirname, byName } from "../folders.js";
+import { api } from "../api.js";
 
 // host: { folders(), drop(el, path), onMenu(el, items) }  (drop and menu come from the folder view, so both share one set of rules)
 export function createFolderTree(host) {
   const treeEl = h("ul", { class: "ftree", role: "tree", "aria-label": "Folders" });
   const element = h("nav", { class: "folder-tree", "aria-label": "Folders" },
-    h("div", { class: "ftree-head" }, h("h2", {}, "Folders")), treeEl);
+    h("div", { class: "ftree-head" }, h("h2", {}, "Files")), treeEl);
   let current = { folder: "", note: null };
   const open = new Set(prefs.get().treeOpen);
   let rows = []; // visible rows in order, for the keyboard
   let focusKey = null;
+  let notes = []; // every note, so each folder can list its own under it
+  let loading = 0;
 
   const save = () => prefs.set({ treeOpen: [...open] });
+
+  // shortcut: fetches every note's title (up to 5000) on each reload; page it by folder if vaults get far bigger.
+  async function reload() {
+    const my = ++loading;
+    try {
+      let out = [];
+      for (let offset = 0; offset < 5000; offset += 200) {
+        const { notes: page } = await api.get("/api/notes?" + new URLSearchParams({ limit: "200", offset: String(offset) }));
+        if (my !== loading) return;
+        out = out.concat(page);
+        if (page.length < 200) break;
+      }
+      notes = out;
+    } catch { /* the tree still shows the folders */ }
+    if (my === loading) draw();
+  }
+  const notesIn = (folder) => notes.filter((n) => dirname(n.path) === folder)
+    .sort((a, b) => byName(a.title || basename(a.path), b.title || basename(b.path)));
+  const noteRows = (folder, depth) => notesIn(folder).map((n) => row({ key: "n:" + n.id, label: n.title || basename(n.path), to: href.note(n.id), depth, ic: "newnote", active: current.note === n.id }));
 
   function group(key, label, isOpen, onToggle, children) {
     const li = h("li", { role: "none", class: "ftree-group" });
@@ -33,11 +55,11 @@ export function createFolderTree(host) {
   function row({ key, label, to, depth, ic, node, isOpen, onToggle, pathForDrop, active, menu }) {
     const el = h("a", {
       class: "ftree-row" + (active ? " is-active" : ""), href: to, role: "treeitem", tabindex: "-1", "data-key": key,
-      "aria-level": String(depth + 1), "aria-selected": String(!!active), "aria-expanded": node?.children?.length ? String(isOpen) : false,
+      "aria-level": String(depth + 1), "aria-selected": String(!!active), "aria-expanded": node && hasKids(node) ? String(isOpen) : false,
       style: `--depth:${depth}`, "aria-current": active ? "page" : false,
     },
-    node?.children?.length
-      ? h("button", { class: "ftree-toggle", type: "button", tabindex: "-1", "aria-label": `${isOpen ? "Hide" : "Show"} the folders inside ${label}`,
+    node && hasKids(node)
+      ? h("button", { class: "ftree-toggle", type: "button", tabindex: "-1", "aria-label": `${isOpen ? "Hide" : "Show"} what is inside ${label}`,
         onclick: (e) => { e.preventDefault(); e.stopPropagation(); onToggle(!isOpen); draw(); } }, icon("chevron", 14))
       : h("span", { class: "ftree-toggle ftree-toggle--none" }),
     icon(ic, 16), h("span", { class: "ftree-label" }, label));
@@ -47,13 +69,15 @@ export function createFolderTree(host) {
     return h("li", { role: "none" }, el);
   }
 
+  const hasKids = (node) => node.children.length > 0 || notes.some((n) => dirname(n.path) === (node.path ?? ""));
+
   function folderRows(nodes, depth) {
     return nodes.flatMap((n) => {
       const isOpen = open.has(n.path);
       return [row({ key: "f:" + n.path, label: n.name, to: href.folder(n.path), depth, ic: "folder", node: n, isOpen, pathForDrop: n.path,
         active: current.folder === n.path && !current.note, onToggle: (v) => { if (v) open.add(n.path); else open.delete(n.path); save(); },
         menu: () => host.folderMenu(n.path) }),
-      isOpen && n.children.length ? h("li", { role: "none" }, h("ul", { role: "group", class: "ftree-sub" }, folderRows(n.children, depth + 1))) : null];
+      isOpen && hasKids(n) ? h("li", { role: "none" }, h("ul", { role: "group", class: "ftree-sub" }, [...folderRows(n.children, depth + 1), ...noteRows(n.path, depth + 1)])) : null];
     });
   }
 
@@ -77,9 +101,9 @@ export function createFolderTree(host) {
     const tree = buildTree(host.folders());
     const rootOpen = !open.has("\u0000closed");
     out.push(h("li", { role: "none", class: "ftree-root" }, h("ul", { role: "group", class: "ftree-sub ftree-sub--root" }, [
-      row({ key: "f:", label: "Tabularium", to: href.home(), depth: 0, ic: "library", node: { children: tree }, isOpen: rootOpen, pathForDrop: "",
+      row({ key: "f:", label: "Tabularium", to: href.home(), depth: 0, ic: "library", node: { path: "", children: tree }, isOpen: rootOpen, pathForDrop: "",
         active: current.folder === "" && !current.note, onToggle: (v) => { if (v) open.delete("\u0000closed"); else open.add("\u0000closed"); save(); } }),
-      rootOpen ? h("li", { role: "none" }, h("ul", { role: "group", class: "ftree-sub" }, folderRows(tree, 1))) : null,
+      rootOpen ? h("li", { role: "none" }, h("ul", { role: "group", class: "ftree-sub" }, [...folderRows(tree, 1), ...noteRows("", 1)])) : null,
     ])));
     setChildren(treeEl, out);
     const target = rows.find((r) => r.key === focused) || rows.find((r) => r.el.classList.contains("is-active")) || rows[0];
@@ -105,10 +129,10 @@ export function createFolderTree(host) {
       case "Home": return go(0);
       case "End": return go(rows.length - 1);
       case "ArrowRight":
-        if (cur.node?.children?.length && !cur.isOpen) { e.preventDefault(); cur.el.querySelector(".ftree-toggle")?.click(); } else if (cur.isOpen) go(r + 1);
+        if (cur.node && hasKids(cur.node) && !cur.isOpen) { e.preventDefault(); cur.el.querySelector(".ftree-toggle")?.click(); } else if (cur.isOpen) go(r + 1);
         return;
       case "ArrowLeft":
-        if (cur.node?.children?.length && cur.isOpen) { e.preventDefault(); cur.el.querySelector(".ftree-toggle")?.click(); return; }
+        if (cur.node && hasKids(cur.node) && cur.isOpen) { e.preventDefault(); cur.el.querySelector(".ftree-toggle")?.click(); return; }
         for (let i = r - 1; i >= 0; i--) if (rows[i].depth < cur.depth) return go(i);
         return;
       case " ": e.preventDefault(); location.hash = cur.to; return;
@@ -124,5 +148,5 @@ export function createFolderTree(host) {
     draw();
   }
 
-  return { element, draw, setCurrent, focus: () => (rows.find((r) => r.el.tabIndex === 0) || rows[0])?.el.focus() };
+  return { element, draw, reload, setCurrent, focus: () => (rows.find((r) => r.el.tabIndex === 0) || rows[0])?.el.focus() };
 }

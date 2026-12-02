@@ -17,6 +17,7 @@ import { createNotePane } from "./note.js";
 import { createHistoryPane } from "./history.js";
 import { createFolderView } from "./folderview.js";
 import { createFolderTree } from "./foldertree.js";
+import { slideTabs } from "../atriumparts.js";
 import * as trashPage from "./trash.js";
 import * as conflictsPage from "./conflicts.js";
 import * as activityPage from "./activity.js";
@@ -39,6 +40,7 @@ const pool = new Map(); // tab key -> { inst, wrap, opened } for a note, { page,
 const ATRIUM = "@dashboard";
 const atriumPages = { dashboard: dashboardPage, conflicts: conflictsPage, activity: activityPage };
 let atriumPage = "dashboard"; // the one last shown, so the tab comes back to it
+let atriumShown = null; // the Atrium page on screen last, for the tab slide
 const atrium = {
   element: h("div", { class: "atrium-page" }),
   show(route) {
@@ -46,6 +48,8 @@ const atrium = {
     const page = atriumPages[atriumPage];
     if (atrium.element.firstChild !== page.element) setChildren(atrium.element, page.element);
     page.show();
+    slideTabs(page.element, atriumShown, atriumPage);
+    atriumShown = atriumPage;
   },
 };
 
@@ -117,11 +121,11 @@ const shared = {
   },
   toggleTree,
   openSide,
-  pinsChanged: () => tree.draw(),
+  pinsChanged: () => tree.reload(), // called after the list loads, so notes made, moved or trashed show in the tree
 };
 const tab = createFolderView(shared);
 const tree = createFolderTree(shared);
-document.addEventListener("folders-changed", () => tree.draw());
+document.addEventListener("folders-changed", () => tree.reload());
 window.matchMedia("(min-width: 900px)").addEventListener("change", drawLayout);
 
 // ---- one note pane per open note ----
@@ -133,7 +137,7 @@ function hostFor(id) {
     noteChanged(_id, patch) {
       if (patch.title) prefs.seen([{ id, title: patch.title, path: "Note" }]);
       drawTabs();
-      tree.draw();
+      tree.reload();
     },
     noteShown(n) {
       const path = n.path || n.files?.[0]?.path || "";

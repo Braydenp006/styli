@@ -3,6 +3,7 @@
 // shortcuts. Neither is sent to the atrium.
 import { h, setChildren } from "../dom.js";
 import { loadMdSettings, saveMdSettings, MD_DEFAULTS } from "../mdsettings.js";
+import { NEXUS_PALETTES, nexusPalette, setNexusPalette, stopVars } from "../nexuspalette.js";
 import { allCommands, bindingOf, comboFromEvent, formatCombo, conflictWith, setBinding, resetBinding, resetAll, isCustom, captureKeys, onBindingsChange } from "../keys.js";
 
 let nextId = 0;
@@ -53,6 +54,21 @@ export function markdownCard() {
     select("tabSize", "Tab size", [[2, "2 spaces"], [4, "4 spaces"], [8, "8 spaces"]], true),
     toggle("wrap", "Wrap long lines"), toggle("lineNumbers", "Line numbers"), toggle("spellcheck", "Check spelling"),
     toggle("autoPair", "Close brackets and quotes automatically"), toggle("activeLine", "Highlight the current line"));
+}
+
+// ---- the Nexus ----
+export function nexusCard() {
+  const opts = NEXUS_PALETTES.map(([id, label]) => {
+    const strip = h("span", { class: "palette-strip", "aria-hidden": "true", style: `background: linear-gradient(to right, ${stopVars(id).map((v) => `var(${v})`).join(", ")})` });
+    return h("button", { class: "palette-opt", type: "button", role: "radio", "data-id": id, "aria-checked": String(nexusPalette() === id), onclick: () => pick(id) }, strip, label);
+  });
+  const group = h("div", { class: "palette-opts", role: "radiogroup", "aria-label": "Topic colours" }, opts);
+  function pick(id) {
+    setNexusPalette(id);
+    for (const o of opts) o.setAttribute("aria-checked", String(o.dataset.id === id));
+  }
+  return card("Nexus", "How the Nexus colours its topics on this device. Linked topics get neighbouring shades. Changes apply at once.",
+    h("div", { class: "setting" }, h("p", { class: "sty-help" }, "Topic colours"), group));
 }
 
 // ---- keyboard shortcuts ----

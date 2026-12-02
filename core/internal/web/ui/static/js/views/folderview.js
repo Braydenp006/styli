@@ -42,19 +42,31 @@ export function createFolderView(host) {
   const searchInput = h("input", { type: "search", autocomplete: "off", spellcheck: "false", "aria-label": "Search notes" });
   const newBtn = h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: () => newNoteDialog() }, icon("newnote", 18), "New note");
   const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
+  const listBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show the list", "aria-expanded": "false", "aria-controls": "fv-drawer", onclick: () => setDrawer(!drawerOpen) }, icon("bullets", 22));
   const head = h("header", { class: "fv-head" }, treeBtn, h("div", { class: "fv-titles" }, title, crumbBar),
-    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), newBtn, menuBtn));
+    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), newBtn, listBtn, menuBtn));
   const actions = h("div", { class: "fv-actions", hidden: true, role: "toolbar", "aria-label": "Selected items" });
   const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
   const coverBox = h("div", { class: "fv-covers" });
   const listEl = h("div", { class: "fv-list", role: "grid", "aria-label": "Folders and notes", "aria-multiselectable": "true" });
-  const body = h("div", { class: "fv-body" }, coverBox, listEl);
+  const drawer = h("aside", { class: "fv-drawer", id: "fv-drawer", "aria-label": "List of folders and notes", inert: "" }, listEl);
+  const body = h("div", { class: "fv-body" }, coverBox, drawer);
   const element = h("section", { class: "folderview", "aria-label": "Tabularium" }, head, status, body, actions);
 
-  searchInput.addEventListener("input", debounce(() => { q = searchInput.value.trim(); load(); }, 250));
+  // The name list slides out from the right over the covers; search opens it, for the snippets.
+  let drawerOpen = false;
+  function setDrawer(on) {
+    drawerOpen = on;
+    drawer.classList.toggle("is-open", on);
+    drawer.inert = !on;
+    listBtn.setAttribute("aria-expanded", String(on));
+    listBtn.setAttribute("aria-label", on ? "Hide the list" : "Show the list");
+  }
+
+  searchInput.addEventListener("input", debounce(() => { q = searchInput.value.trim(); if (q) setDrawer(true); load(); }, 250));
   searchInput.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && searchInput.value) { searchInput.value = ""; q = ""; load(); }
-    if (e.key === "ArrowDown") { e.preventDefault(); focusRow(0); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setDrawer(true); focusRow(0); }
   });
   menuBtn.addEventListener("click", () => {
     if (menuBtn.getAttribute("aria-expanded") === "true") { closeMenu(); return; }
@@ -165,9 +177,8 @@ export function createFolderView(host) {
     if (!state.loaded) { setChildren(coverBox); return setChildren(listEl); }
     items = buildItems();
     for (const k of [...picked]) if (!items.some((i) => i.key === k)) picked.delete(k);
-    const noteItems = items.filter((i) => i.kind === "note");
-    coverBox.hidden = q !== "" || noteItems.length === 0;
-    setChildren(coverBox, noteItems.slice(0, 40).map(coverCard));
+    coverBox.hidden = items.length === 0;
+    setChildren(coverBox, items.slice(0, 300).map((it) => (it.kind === "folder" ? folderCard(it) : coverCard(it))));
     if (q) status.textContent = `${all.length}${state.truncated ? "+" : ""} ${all.length === 1 ? "note" : "notes"}`;
     if (!items.length) {
       setChildren(listEl, h("div", { class: "list-empty" }, q
@@ -190,7 +201,7 @@ export function createFolderView(host) {
     const col = (key, label) => h("button", { class: "fv-colhead", type: "button", "aria-pressed": String(by === key), onclick: () => { prefs.set({ sort: key }); draw(); } }, label);
     return h("div", { class: "fv-row fv-row--head", role: "row" },
       h("span", { role: "columnheader" }, col("name", "Name")),
-      h("span", { role: "columnheader", class: "fv-where" }, q ? "Folder" : ""),
+      h("span", { role: "columnheader" }),
       h("span", { role: "columnheader", class: "fv-when" }, col("edited", "Edited")));
   }
 
@@ -203,10 +214,10 @@ export function createFolderView(host) {
         it.kind === "folder" ? h("span", { class: "fv-count" }, `${it.count} ${it.count === 1 ? "file" : "files"}`) : null,
         n?.conflict ? h("span", { class: "sty-chip sty-chip--danger" }, "Disputed") : null,
         n && !n.path.toLowerCase().endsWith(".md") ? h("span", { class: "sty-chip" }, "File only") : null,
+        q && n ? h("span", { class: "fv-where" }, dirname(n.path) || "Top level") : null,
         q && n?.snippet ? h("span", { class: "fv-snippet" }, snippetNodes(n.snippet)) : null),
-      h("span", { role: "gridcell", class: "fv-where" }, q && n ? dirname(n.path) || "Top level" : ""),
-      h("span", { role: "gridcell", class: "fv-when" }, n ? h("time", { datetime: n.modified, title: fullDate(n.modified) }, relativeTime(n.modified)) : ""),
-      h("span", { role: "gridcell", class: "fv-item-actions", hidden: true }));
+      h("span", { role: "gridcell", class: "fv-item-actions" }),
+      h("span", { role: "gridcell", class: "fv-when" }, n ? h("time", { datetime: n.modified, title: fullDate(n.modified) }, relativeTime(n.modified)) : ""));
     wire(el, it, i);
     return el;
   }
@@ -219,6 +230,16 @@ export function createFolderView(host) {
     const el = h("div", { class: "sty-cover", "data-key": it.key, "aria-hidden": "true", draggable: "true" }, page,
       h("span", { class: "sty-cover-name" }, it.name),
       h("span", { class: "sty-cover-meta" }, "Edited " + relativeTime(n.modified)),
+      h("div", { class: "fv-cover-actions", hidden: true }));
+    wire(el, it, items.indexOf(it));
+    return el;
+  }
+
+  function folderCard(it) {
+    const el = h("div", { class: "sty-cover fv-folder-card", "data-key": it.key, "aria-hidden": "true" },
+      h("div", { class: "sty-cover-page fv-folder-page", "aria-hidden": "true" }, folderIcon(folderColor(it.path), 64, 50)),
+      h("span", { class: "sty-cover-name" }, it.name),
+      h("span", { class: "sty-cover-meta" }, `${it.count} ${it.count === 1 ? "file" : "files"}`),
       h("div", { class: "fv-cover-actions", hidden: true }));
     wire(el, it, items.indexOf(it));
     return el;
@@ -278,7 +299,7 @@ export function createFolderView(host) {
       if (el.classList.contains("sty-cover")) el.setAttribute("aria-hidden", String(!(on && singleKey)));
       const box = el.querySelector(".fv-item-actions, .fv-cover-actions");
       if (!box) continue;
-      box.hidden = !(on && singleKey);
+      if (box.classList.contains("fv-cover-actions")) box.hidden = !(on && singleKey); // a row's cell stays in its column, empty
       setChildren(box, on && singleKey ? itemActions(items.find((x) => x.key === singleKey)) : null);
     }
   }
