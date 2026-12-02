@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS links (
 // link is one pass of the linker. It does nothing, and is never an error, while the linker is off or no linking
 // reader is set.
 func (q *Queue) link(ctx context.Context) error {
+	force := q.Forced()
 	ai := q.set.Hub().AI
 	if !ai.LinkerOn || ctx.Err() != nil {
 		return nil
@@ -75,7 +76,7 @@ func (q *Queue) link(ctx context.Context) error {
 	threshold := ai.Threshold()
 	var linked int
 	for _, g := range groups {
-		if linked == maxLinkAsk {
+		if linked == maxLinkAsk && !force { // "find related notes now" has no cap
 			break
 		}
 		locked, err := q.Locked(g.ID)
@@ -91,7 +92,7 @@ func (q *Queue) link(ctx context.Context) error {
 		}
 		sum := sha256.Sum256([]byte(text))
 		hash := hex.EncodeToString(sum[:])
-		due, err := q.linkDue(g.ID, hash, cfg.Model, now, idle)
+		due, err := q.linkDue(g.ID, hash, cfg.Model, now, idle, force)
 		if err != nil {
 			return err
 		}
@@ -110,27 +111,74 @@ func (q *Queue) link(ctx context.Context) error {
 		}
 		linked++
 	}
-	return q.confirmLinks(ctx, cfg)
+	if err := q.confirmLinks(ctx, cfg, force); err != nil {
+		return err
+	}
+	if force {
+		return q.settleForce()
+	}
+	return nil
+}
+
+// forceUntil is when "find related notes now" stops being asked for, in unix seconds; 0 for not asked. (shortcut: in memory,
+// so a restart forgets it; the person asks again.)
+
+// LinkNow asks for every note to be embedded and every pair above the threshold to be looked at now: no idle wait, no
+// cap per pass. It waits for the notebooks still being read, whose Markdown is what is embedded, and ends by itself
+// once nothing is waiting (or after two hours). It is an error while the linker is off.
+func (q *Queue) LinkNow() error {
+	ai := q.set.Hub().AI
+	if !ai.LinkerOn || ai.Linking.Server == "" {
+		return errors.New("finding related notes is off: turn it on in Settings, AI, and set the linking reader")
+	}
+	q.forceUntil.Store(q.now().Add(2 * time.Hour).Unix())
+	q.poke()
+	return nil
+}
+
+// Forced is whether "find related notes now" is on.
+func (q *Queue) Forced() bool { return q.forceUntil.Load() > q.now().Unix() }
+
+// settleForce ends a forced pass when no page is waiting or being read, no note is waiting to be written, and nothing is
+// left to ask about; otherwise it stays on for the next pass.
+func (q *Queue) settleForce() error {
+	var busy int
+	if err := q.db.QueryRow(`SELECT (SELECT count(*) FROM pages WHERE live=1 AND state IN ('pending','running'))
+		+ (SELECT count(*) FROM notes WHERE dirty=1 AND locked=0)
+		+ (SELECT count(*) FROM link_candidates)`).Scan(&busy); err != nil {
+		return err
+	}
+	if busy == 0 {
+		q.forceUntil.Store(0)
+	}
+	return nil
+}
+
+// LinkWaiting is how many pairs wait to be looked at.
+func (q *Queue) LinkWaiting() int {
+	var n int
+	q.db.QueryRow(`SELECT count(*) FROM link_candidates`).Scan(&n)
+	return n
 }
 
 // linkDue is whether the note is to be embedded now: its text unchanged for the idle time, and not already embedded as
 // it stands by this model. The first look starts the clock.
-func (q *Queue) linkDue(id, hash, model string, now, idle int64) (bool, error) {
+func (q *Queue) linkDue(id, hash, model string, now, idle int64, force bool) (bool, error) {
 	var seen int64
 	var have, haveModel string
 	err := q.db.QueryRow(`SELECT seen_at, hash, model FROM vectors WHERE note_id=?`, id).Scan(&seen, &have, &haveModel)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err = q.db.Exec(`INSERT INTO vectors (note_id, seen_at, hash) VALUES (?,?,?)`, id, now, hash)
-		return false, err
+		return force && err == nil, err
 	}
 	if err != nil {
 		return false, err
 	}
 	if have != hash { // written on since: the clock starts again, and the stored vector is of the old text
 		_, err = q.db.Exec(`INSERT INTO vectors (note_id, seen_at, hash) VALUES (?,?,?) ON CONFLICT (note_id) DO UPDATE SET seen_at=excluded.seen_at, hash=excluded.hash, model='', vec=''`, id, now, hash)
-		return false, err
+		return force && err == nil, err
 	}
-	return haveModel != model && seen+idle <= now, nil
+	return haveModel != model && (force || seen+idle <= now), nil
 }
 
 // findCandidates comes after a note is embedded: its old candidates go, so do the links of its last text (a pair whose
@@ -201,8 +249,12 @@ type cand struct {
 // confirmLinks asks the linking reader about the best candidates, at most maxLinkConfirm a pass, and keeps the answer
 // in links: YES with a reason is confirmed, anything else is rejected. A reader error is returned, as the filer's is,
 // leaving the candidate for the next pass.
-func (q *Queue) confirmLinks(ctx context.Context, cfg settings.Reader) error {
-	rows, err := q.db.Query(`SELECT a, b, score, hash_a, hash_b FROM link_candidates ORDER BY score DESC, a, b LIMIT ?`, maxLinkConfirm)
+func (q *Queue) confirmLinks(ctx context.Context, cfg settings.Reader, force bool) error {
+	limit := maxLinkConfirm
+	if force {
+		limit = -1 // no cap: SQLite reads a negative LIMIT as none
+	}
+	rows, err := q.db.Query(`SELECT a, b, score, hash_a, hash_b FROM link_candidates ORDER BY score DESC, a, b LIMIT ?`, limit)
 	if err != nil {
 		return err
 	}
@@ -478,4 +530,60 @@ func decodeVec(b []byte) []float32 {
 		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
 	}
 	return out
+}
+
+// Edge is one confirmed link between two notes, for the Nexus.
+type Edge struct {
+	A      string  `json:"a"`
+	B      string  `json:"b"`
+	Reason string  `json:"reason"`
+	Score  float32 `json:"score"`
+}
+
+// Edges is every confirmed link whose two notes are in the vault and not locked.
+func (q *Queue) Edges() ([]Edge, error) {
+	rows, err := q.db.Query(`SELECT a, b, reason, score FROM links WHERE state='confirmed' ORDER BY score DESC, a, b`)
+	if err != nil {
+		return nil, err
+	}
+	var all []Edge
+	for rows.Next() {
+		var e Edge
+		if err := rows.Scan(&e.A, &e.B, &e.Reason, &e.Score); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, e)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	groups, err := q.v.List()
+	if err != nil {
+		return nil, err
+	}
+	here := map[string]bool{}
+	for _, g := range groups {
+		here[g.ID] = true
+	}
+	locked := map[string]bool{}
+	var out []Edge
+	for _, e := range all {
+		if !here[e.A] || !here[e.B] {
+			continue
+		}
+		for _, id := range []string{e.A, e.B} {
+			if _, ok := locked[id]; !ok {
+				l, err := q.Locked(id)
+				if err != nil {
+					return nil, err
+				}
+				locked[id] = l
+			}
+		}
+		if !locked[e.A] && !locked[e.B] {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }

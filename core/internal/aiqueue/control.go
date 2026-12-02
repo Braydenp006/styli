@@ -3,6 +3,8 @@ package aiqueue
 import (
 	"database/sql"
 	"errors"
+	"path"
+	"strings"
 	"time"
 )
 
@@ -142,6 +144,11 @@ type Progress struct {
 	Held int `json:"held,omitempty"`
 	// Locked: the person told the AI to leave this note alone, so nothing is read or written until they unlock it.
 	Locked bool `json:"locked,omitempty"`
+	// Current, for all notes only, is the title of the notebook being read now, if one is.
+	Current string `json:"current,omitempty"`
+	// Linking, for all notes only: "find related notes now" is on; LinkWaiting is how many pairs wait to be looked at.
+	Linking     bool `json:"linking,omitempty"`
+	LinkWaiting int  `json:"link_waiting,omitempty"`
 	// Profile is the kind of notebook the person chose for it ("" means the default; aiqueue.Profiles lists them).
 	Pinned  bool   `json:"pinned,omitempty"` // the person took charge of where it lives, so the AI never moves it
 	Profile string `json:"profile,omitempty"`
@@ -245,5 +252,14 @@ func (q *Queue) AllProgress() (Progress, error) {
 		coalesce(sum(batch=1 AND state='pending' AND attempts>0), 0) > 0 FROM pages WHERE live=1`).Scan(&p.Total, &left, &p.Failed, &p.Held, &p.Retrying)
 	p.Done = p.Total - left
 	p.Converting = p.Reader && left > 0
+	p.Linking, p.LinkWaiting = q.Forced(), q.LinkWaiting()
+	if err == nil && p.Converting {
+		var id string
+		if q.db.QueryRow(`SELECT note_id FROM pages WHERE state='running' AND live=1 LIMIT 1`).Scan(&id) == nil {
+			if g, gerr := q.v.Get(id); gerr == nil {
+				p.Current = strings.TrimSuffix(path.Base(g.Dir), ".ink")
+			}
+		}
+	}
 	return p, err
 }

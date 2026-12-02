@@ -23,6 +23,7 @@ import * as activityPage from "./activity.js";
 import * as dashboardPage from "./dashboard.js";
 import * as settingsPage from "./settings.js";
 import * as soon from "./soon.js";
+import * as nexus from "./nexus.js";
 import { onBindingsChange } from "../keys.js";
 import { editorKeyMap } from "../editorkeys.js";
 
@@ -53,7 +54,7 @@ const PAGES = {
   "@settings": { title: "Settings", mod: settingsPage, to: () => href.settings() },
   "@trash": { title: "Trash", mod: trashPage, to: () => href.trash() },
   [ATRIUM]: { title: "Atrium", mod: atrium, to: () => href[atriumPage]() },
-  "@nexus": { title: "Nexus", el: () => soon.view("Nexus", "Your notes as a map of links will live here."), to: () => href.nexus() },
+  "@nexus": { title: "Nexus", el: () => nexus.view(), to: () => href.nexus() },
   "@itinerarium": { title: "Itinerarium", el: () => soon.view("Itinerarium", "Paths through your notes will live here."), to: () => href.itinerarium() },
 };
 const isPage = (key) => key.startsWith("@");

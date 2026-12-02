@@ -292,29 +292,38 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
 
 /**
  * The converted text under the page ([text], read from the note's Markdown; a placeholder when there is none); it folds down to a slim bar. A "Highlights" button
- * (shown only when the note has some) swaps the text for the list of the note's PDF highlights; tapping a row goes to its page.
+ * (shown only when the note has some) swaps the text for the list of the note's PDF highlights; tapping a row goes to its page. A "Related" button (shown only
+ * when the atrium's AI found something, see [related]) swaps it for that list instead.
  */
 @Composable
-fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, onGo: (HighlightRow) -> Unit) {
+fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
-    var showList by remember { mutableStateOf(false) }
-    val listing = showList && highlights.isNotEmpty()
+    var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the related notes
+    val rel = related?.takeIf { it !is RelatedUi.None }
+    val listing = list == 1 && highlights.isNotEmpty()
+    val relating = list == 2 && rel != null
     Surface(
         modifier.fillMaxWidth().height(if (open) 216.dp else 56.dp), shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         color = sty.surface, shadowElevation = 6.dp, border = BorderStroke(1.dp, sty.border),
     ) {
         Column(Modifier.padding(start = 28.dp, end = 12.dp, top = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (relating) "Related notes" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                if (highlights.isNotEmpty()) TextButton({ showList = !listing; if (!open && showList) onToggle() }) {
+                if (highlights.isNotEmpty()) TextButton({ if (listing) list = 0 else { list = 1; if (!open) onToggle() } }) {
                     Text(if (listing) "Converted text" else "Highlights (${highlights.size})", color = sty.ink, fontSize = 14.sp)
+                }
+                RelatedState.buttonLabel(rel)?.let { label ->
+                    TextButton({ if (relating) list = 0 else { list = 2; if (!open) onToggle() } }) {
+                        Text(if (relating) "Converted text" else label, color = sty.ink, fontSize = 14.sp)
+                    }
                 }
                 IconBtn(if (open) "Shrink converted text" else "Expand converted text", onClick = onToggle) {
                     Box(Modifier.rotate(if (open) 180f else 0f)) { SvgIcon(Icons24.UP, sty.ink) }
                 }
             }
-            if (open && listing) androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
+            if (open && relating) RelatedSection(rel!!, onOpenRelated)
+            else if (open && listing) androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
                 items(highlights.size) { i ->
                     val h = highlights[i]
                     Row(Modifier.fillMaxWidth().clickable { onGo(h) }.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {

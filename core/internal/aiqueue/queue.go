@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"styli/core/internal/ink"
@@ -68,6 +69,8 @@ type Queue struct {
 	told   string // the last trouble put in the feed, so that it is there once and not every minute
 
 	scanning sync.Mutex
+
+	forceUntil atomic.Int64 // see LinkNow
 
 	mu     sync.Mutex
 	nowID  string             // the note being read, "" for none

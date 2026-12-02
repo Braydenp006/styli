@@ -26,7 +26,7 @@ export const element = h("section", { class: "trash-view" },
     h("div", { class: "fv-titles" }, h("h1", { class: "view-title" }, "Atrium")),
     h("div", { class: "fv-tools" }, soonButton("Phone notifications…"))),
   atriumTabs("activity"),
-  h("p", { class: "view-sub" }, "What happened on this atrium. Nothing here holds the text of your notes."),
+  h("p", { class: "view-sub" }, "What happened on this Atrium. Nothing here holds the text of your notes."),
   movesCard,
   chips, status, list);
 

@@ -65,18 +65,17 @@ function draw() {
   setChildren(element,
     h("div", { class: "dash-head" },
       h("div", { class: "dash-title" },
-        h("h1", { class: "view-title" }, hub.name || "Your atrium"),
+        h("h1", { class: "view-title" }, hub.name || "Your Atrium"),
         h("span", { class: "view-sub" }, `Atrium · ${hub.os} · running${hub.version ? " · " + hub.version : ""}`)),
       h("span", { class: "dash-state " + (items.length ? "dash-state--bad" : "dash-state--good"), role: "status" },
         items.length ? `${items.length} ${items.length === 1 ? "thing needs" : "things need"} your attention` : "Nothing needs your attention")),
     atriumTabs("dashboard"),
     h("div", { class: "banner", role: "note" },
       h("span", { class: "grow" },
-        `This atrium holds the only full copy of your ${hub.notes} ${hub.notes === 1 ? "note" : "notes"}${hub.files ? ` and ${hub.files} attached ${hub.files === 1 ? "file" : "files"}` : ""}. Make sure your backups include the vault folder: `,
+        `This Atrium holds the only full copy of your ${hub.notes} ${hub.notes === 1 ? "note" : "notes"}${hub.files ? ` and ${hub.files} attached ${hub.files === 1 ? "file" : "files"}` : ""}. Make sure your backups include the vault folder: `,
         h("code", {}, hub.vault), ".")),
     items.length ? attentionCard(items) : null,
-    h("div", { class: "dash-grid" }, maidCard(status), vaultCard(hub), devicesCard(data.devices)),
-    h("div", { class: "dash-grid" }, ...soonCards()));
+    h("div", { class: "dash-grid" }, maidCard(status), vaultCard(hub), devicesCard(data.devices), ...soonCards()));
 }
 
 // ---- what needs attention ----
@@ -126,7 +125,7 @@ function itemBody(item) {
       return [
         h("div", { class: "attention-text" },
           h("strong", {}, item.lines.length ? "Rollback detected" : "Finishing a rollback"),
-          item.lines.length ? h("p", {}, "This atrium was put back to an older version, from a backup or a snapshot. ", item.lines.join(" ")) : null,
+          item.lines.length ? h("p", {}, "This Atrium was put back to an older version, from a backup or a snapshot. ", item.lines.join(" ")) : null,
           item.following.length ? h("p", {}, `Your choice is made. ${item.following.join(", ")} will follow when connected.`) : null,
           item.lines.length ? h("p", { class: "hint" }, "Nothing is overwritten until you choose: these notes wait, and everything else keeps syncing. Devices that have not connected yet may add to this, and will follow your choice.") : null),
         item.lines.length ? h("div", { class: "attention-actions" },
@@ -250,7 +249,7 @@ function maidCard(status) {
           h("li", {}, h("strong", {}, "Trash: "), describeJob("trash", run.trash))),
         h("p", { class: "hint" }, describeTimeCheck(run)),
       ]
-    : [h("p", {}, "It has not run yet. The maid runs about a minute after the atrium starts, then once a day.")];
+    : [h("p", {}, "It has not run yet. The maid runs about a minute after the Atrium starts, then once a day.")];
   const previewBox = h("div", { class: "preview-box", role: "status", "aria-live": "polite" });
   if (preview) setChildren(previewBox, previewText(preview));
   const previewBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: async (e) => {
@@ -319,7 +318,7 @@ function devicesCard(devices) {
   });
   return h("section", { class: "dash-card", "aria-labelledby": "devices-title" },
     h("h2", { id: "devices-title" }, "Devices"),
-    devices === null ? h("p", { class: "hint" }, "Sync is off on this atrium, so no devices can pair.")
+    devices === null ? h("p", { class: "hint" }, "Sync is off on this Atrium, so no devices can pair.")
       : rows.length ? h("ul", { class: "device-rows", "aria-label": "Paired devices" }, rows)
       : h("p", { class: "hint" }, "No devices are paired yet."),
     h("div", { class: "card-actions" }, h("a", { class: "sty-btn sty-btn--secondary", href: href.settings() }, "Pair or revoke in Settings")));
@@ -328,7 +327,7 @@ function devicesCard(devices) {
 function soonCards() {
   return [
     soonCard("AI queue", "Handwriting waiting to be read, what is running now, and which machine is doing the work.", ["Pause queue", "Choose reader model", "Add a worker machine"]),
-    soonCard("Atrium handover", "Move the atrium to another device, or rebuild it if this one is lost.", ["Promote a device…", "Restore from a backup…", "Rebuild from all devices…"]),
+    soonCard("Atrium handover", "Move the Atrium to another device, or rebuild it if this one is lost.", ["Promote a device…", "Restore from a backup…", "Rebuild from all devices…"]),
     soonCard("Backups", "Back up the vault folder from here. For now, backing it up is up to you.", ["Back up the vault now"]),
   ];
 }

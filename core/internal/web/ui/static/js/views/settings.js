@@ -7,7 +7,7 @@ import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { openDialog } from "../dialogs.js";
 import { showToast } from "../toast.js";
-import { toForm, toSettings, sameForm, describeAIProgress, NAME_MAX, PROFILE_LABELS } from "../settingsform.js";
+import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting, describeAILinking, describeLinkNow, NAME_MAX, PROFILE_LABELS } from "../settingsform.js";
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { markdownCard, shortcutsCard } from "./devicesettings.js";
@@ -32,6 +32,9 @@ let aiTimer = null;
 let aiLoading = false;
 let aiSeq = 0;
 let paneObserver = null;
+let linkNowBtn = null;
+let linkNowReason = null;
+let aiLinkError = "";
 
 export const element = h("form", { class: "settings-view", novalidate: true, autocomplete: "off" });
 element.addEventListener("submit", (e) => { e.preventDefault(); save(); });
@@ -167,6 +170,9 @@ function draw() {
       h("button", { class: "sty-btn sty-btn--primary", type: "submit" }, "Save changes")));
 
   aiStatus = h("div", { class: "ai-status" });
+  const linkReasonId = id();
+  linkNowBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-describedby": linkReasonId, onclick: linkNow }, "Find related notes now");
+  linkNowReason = h("span", { class: "hint", id: linkReasonId });
   aiCard = card("AI", "Turn handwritten notebooks into Markdown using a local AI model (the reader). Leave both the address and model empty to turn the reader off.",
     field({ key: "aiServer", label: "Reader address",
       help: "An OpenAI-compatible server with http or https, such as localhost:11434/v1 for Ollama." }),
@@ -191,19 +197,23 @@ function draw() {
       help: "An embedding model, for example nomic-embed-text. Notes are sent only to this address." }),
     field({ key: "aiLinkThreshold", label: "How alike notes must be", type: "number", width: "narrow", step: "0.01", min: "0.30", max: "0.99",
       help: "Higher finds fewer, closer notes. 0.75 suits most." }),
+    h("div", { class: "ai-link-now" },
+      h("div", { class: "banner-actions" }, linkNowBtn),
+      linkNowReason),
     aiStatus);
+  fields.aiLinkerOn.addEventListener("change", syncLinkNow); // the button's state follows the switch on the form
 
   setChildren(element,
     h("h1", { class: "view-title" }, "Settings"),
-    h("p", { class: "view-sub" }, "Sections under “On this device” apply at once and stay here. Sections under “Atrium” apply to your whole atrium and are saved together."),
+    h("p", { class: "view-sub" }, "Sections under “On this device” apply at once and stay here. Sections under “Atrium” apply to your whole Atrium and are saved together."),
     errorSlot, notice,
 
     h("div", { class: "settings-body" }, nav, h("div", { class: "settings-groups" },
     markdownCard(),
     shortcutsCard(),
 
-    card("This atrium", null,
-      field({ key: "hubName", label: "Atrium name", help: "Shown at the top of the atrium dashboard." })),
+    card("This Atrium", null,
+      field({ key: "hubName", label: "Atrium name", help: "Shown at the top of the Atrium dashboard." })),
 
     card("Version history", "Older versions of a note let you look back and restore. Each note can still turn history off for itself.",
       toggle({ key: "historyOn", label: "Keep older versions of notes" }),
@@ -233,9 +243,9 @@ function draw() {
     pairingCard(),
 
     card("This device", null,
-      field({ key: "deviceName", label: "Device name", help: "How this device is shown in the atrium." }),
+      field({ key: "deviceName", label: "Device name", help: "How this device is shown in the Atrium." }),
       deviceMode, deviceDays)),
-    ), bar);
+    bar);
   drawAIStatus();
   buildNav();
   observePane();
@@ -270,7 +280,7 @@ let groupsObserver = null;
 
 function syncDeviceDays() {
   deviceDaysField.hidden = form.deviceMode !== "days";
-  hubOption.textContent = `Use the atrium's setting (${hubTrashText()})`;
+  hubOption.textContent = `Use the Atrium's setting (${hubTrashText()})`;
 }
 
 // ---- changing and saving ----
@@ -356,7 +366,7 @@ async function save() {
   }
 }
 
-// ---- the AI reader status, convert-all prompt and progress polling ----
+// ---- the AI reader status, convert-all prompt, progress polling and finding related notes ----
 
 const aiOnScreen = () => !!aiCard && aiCard.isConnected && !aiCard.classList.contains("is-off") && !aiCard.closest("[hidden]");
 const canPollAI = () => aiOnScreen() && document.visibilityState !== "hidden";
@@ -377,7 +387,7 @@ function stopAIPoll() {
 
 function scheduleAIPoll() {
   stopAIPoll();
-  if (!aiState?.converting || !canPollAI()) return;
+  if ((!aiState?.converting && !aiState?.linking) || !canPollAI()) return;
   aiTimer = setTimeout(() => {
     aiTimer = null;
     if (!canPollAI()) return;
@@ -443,6 +453,7 @@ function applyAIState(st) {
 
 function drawAIStatus() {
   if (!aiStatus) return;
+  syncLinkNow();
   if (aiError) {
     aiStatus.dataset.held = "0";
     if (aiError.noReader) {
@@ -462,9 +473,12 @@ function drawAIStatus() {
   }
   const held = aiState.held || 0;
   const shownHeld = aiState.reader && held > 0 ? held : 0;
+  const linkingText = describeAILinking(aiState);
+  const existingLinking = aiStatus.querySelector(".ai-linking-status");
   const existingProgress = aiStatus.querySelector("progress");
-  // Update the progress bar in place while polling so keyboard focus isn't lost every 2 s.
-  if (aiState.converting && existingProgress && Number(aiStatus.dataset.held || 0) === shownHeld) {
+  const errShown = !!aiStatus.querySelector(".ai-link-error");
+  // Update the status in place while polling so keyboard focus isn't lost every 2 s.
+  if (aiState.converting && existingProgress && errShown === !!aiLinkError && Number(aiStatus.dataset.held || 0) === shownHeld && !!existingLinking === !!linkingText) {
     const text = describeAIProgress(aiState);
     if (aiState.total > 0) {
       existingProgress.max = aiState.total;
@@ -476,8 +490,15 @@ function drawAIStatus() {
     existingProgress.setAttribute("aria-valuetext", text);
     existingProgress.textContent = text;
     aiStatus.querySelector(".ai-progress-text").textContent = text;
+    const label = aiStatus.querySelector(".ai-progress-head label");
+    if (label) label.textContent = describeAIConverting(aiState);
     const stopBtn = aiStatus.querySelector(".ai-stop");
     if (stopBtn) stopBtn.disabled = aiStopBusy;
+    if (linkingText) existingLinking.textContent = linkingText;
+    return;
+  }
+  if (!aiState.converting && linkingText && existingLinking && errShown === !!aiLinkError && Number(aiStatus.dataset.held || 0) === shownHeld) {
+    existingLinking.textContent = linkingText; // only how many pairs are left changes while it runs
     return;
   }
 
@@ -490,21 +511,25 @@ function drawAIStatus() {
     if (aiState.total > 0) attrs.value = String(aiState.done);
     parts.push(h("div", { class: "ai-progress" },
       h("div", { class: "ai-progress-head" },
-        h("label", { for: progressId }, "Converting notebooks"),
+        h("label", { for: progressId }, describeAIConverting(aiState)),
         h("span", { class: "ai-progress-text" }, text),
         h("button", { class: "sty-btn sty-btn--secondary ai-stop", type: "button", disabled: aiStopBusy, onclick: stopConvertAll }, "Stop")),
       h("progress", attrs, text),
       aiStopError ? h("p", { class: "field-error", role: "alert" }, aiStopError) : null));
-  } else if (aiFinishedNotice) {
-    parts.push(h("p", { class: "hint", role: "status" }, aiFinishedNotice));
+    if (linkingText) parts.push(h("p", { class: "hint ai-linking-status" }, linkingText));
+  } else {
+    if (linkingText) parts.push(h("p", { class: "hint ai-linking-status", role: "status" }, linkingText));
+    if (aiFinishedNotice) parts.push(h("p", { class: "hint", role: "status" }, aiFinishedNotice));
   }
   if (shownHeld > 0) {
     const msg = shownHeld === 1 ? "1 notebook has not been converted yet." : `${shownHeld} notebooks have not been converted yet.`;
     parts.push(h("div", { class: "ai-convert-all" },
       h("p", { class: "hint" }, msg),
       h("div", { class: "banner-actions" },
-        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => askConvertAll(shownHeld, { cancelLabel: "Cancel" }) }, "Convert all notebooks"))));
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => askConvertAll(shownHeld, { cancelLabel: "Cancel" }) }, "Convert all notebooks"),
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => askConvertAndLink(shownHeld) }, "Convert all and find related notes"))));
   }
+  if (aiLinkError) parts.push(h("p", { class: "field-error ai-link-error", role: "alert" }, aiLinkError));
   setChildren(aiStatus, ...parts);
 }
 
@@ -541,6 +566,70 @@ function askConvertAll(held, { cancelLabel = "Only from now on" } = {}) {
       applyAIState(st);
     },
   });
+}
+
+// "Convert all and find related notes": read what is not converted yet, then compare every
+// note. Nothing is converted again while the reader is already at it, and a refusal that
+// only says nothing is held is ignored: the point is the comparing.
+function askConvertAndLink(held) {
+  const title = held === 1
+    ? "Convert the 1 notebook you already have and find related notes?"
+    : `Convert the ${held} notebooks you already have and find related notes?`;
+  return openChoiceDialog({
+    title,
+    description: "Read every notebook that is not converted yet, then find which notes are related. This can take a while on a large vault.",
+    submitLabel: "Start",
+    cancelLabel: "Cancel",
+    onSubmit: async () => {
+      aiLinkError = "";
+      const now = aiState;
+      let started = false;
+      if (now && (Number(now.held) > 0 || now.converting !== true)) {
+        try {
+          applyAIState(await api.post("/api/ai/convert-all"));
+          started = true;
+        } catch (err) {
+          if (!isNothingHeld(err)) throw err;
+        }
+      }
+      try {
+        applyAIState(await api.post("/api/ai/link-now"));
+      } catch (err) {
+        if (err instanceof ApiError && err.code === "no_linker") {
+          aiLinkError = [started ? "Conversion did start." : "", err.message, linkerHint()].filter(Boolean).join(" ");
+          drawAIStatus();
+          return; // the dialog closes and the card says what is missing
+        }
+        throw err;
+      }
+    },
+  });
+}
+
+const isNothingHeld = (err) => err instanceof ApiError && (err.code === "nothing_held" || /held/i.test(err.message));
+
+// Where the switch is, for a linker refusal while the switch on the form is off.
+const linkerHint = () => (form?.aiLinkerOn === false ? "The “Find related notes” switch is in the Linking section on this page." : "");
+
+async function linkNow() {
+  if (linkNowBtn?.disabled) return;
+  aiLinkError = "";
+  try {
+    applyAIState(await api.post("/api/ai/link-now"));
+  } catch (err) {
+    aiLinkError = err instanceof ApiError && err.code === "no_linker"
+      ? [err.message, linkerHint()].filter(Boolean).join(" ")
+      : err instanceof ApiError ? err.message : "Something went wrong.";
+  }
+  drawAIStatus();
+}
+
+// The "Find related notes now" button follows the switch on the form and the linking state.
+function syncLinkNow() {
+  if (!linkNowBtn) return;
+  const d = describeLinkNow({ linkerOn: form?.aiLinkerOn === true, linking: aiState?.linking === true });
+  linkNowBtn.disabled = d.disabled;
+  setChildren(linkNowReason, d.reason || null);
 }
 
 function openChoiceDialog({ title, description, submitLabel, cancelLabel, onSubmit }) {

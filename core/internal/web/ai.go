@@ -364,3 +364,55 @@ func (s *server) dismissRelated(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+// nexus: GET /api/nexus, every note as a node and every link the AI confirmed between two notes as an edge, for the
+// Nexus map. Titles and folders only; no note text.
+func (s *server) nexus(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	edges, err := q.Edges()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	groups, err := s.Vault.List()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	type node struct {
+		ID     string `json:"id"`
+		Title  string `json:"title"`
+		Folder string `json:"folder"`
+		Kind   string `json:"kind"` // "note" or "notebook"
+	}
+	nodes := []node{}
+	for _, g := range groups {
+		switch {
+		case g.Dir != "":
+			nodes = append(nodes, node{g.ID, strings.TrimSuffix(path.Base(g.Dir), ".ink"), path.Dir(g.Dir), "notebook"})
+		case g.Note != nil:
+			nodes = append(nodes, node{g.ID, strings.TrimSuffix(path.Base(g.Note.Path), ".md"), path.Dir(g.Note.Path), "note"})
+		}
+	}
+	if edges == nil {
+		edges = []aiqueue.Edge{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes, "edges": edges})
+}
+
+// linkNow: POST /api/ai/link-now, have every note embedded and every pair looked at now. It waits for what is still being
+// read. Answers like GET /api/ai (linking and link_waiting say how far it is).
+func (s *server) linkNow(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	if err := q.LinkNow(); err != nil {
+		fail(w, http.StatusConflict, "no_linker", err.Error())
+		return
+	}
+	s.getAI(w, r)
+}

@@ -562,3 +562,34 @@ func TestRelatedIsBestFirstAndHidesGoneAndLockedNotes(t *testing.T) {
 		t.Fatalf("a deleted note is still related: %v %v", rel, err)
 	}
 }
+
+// "Find related notes now": every note is embedded in one pass with no idle wait, every pair is asked about with no cap,
+// and the request ends by itself once nothing waits. It is refused while the linker is off.
+func TestLinkNowDoesEverythingAtOnce(t *testing.T) {
+	w := newWrig(t, "text")
+	e := newEmb(t, []float32{1})
+	e.says = []string{"YES: same topic"}
+	if err := w.q.LinkNow(); err == nil {
+		t.Fatal("asked while off")
+	}
+	w.linker(e)
+	for i := range 8 {
+		w.put(fmt.Sprintf("Inbox/N%d.md", i), "text\n")
+	}
+	if err := w.q.LinkNow(); err != nil || !w.q.Forced() {
+		t.Fatal(err)
+	}
+	w.link() // no idle wait: the first look is enough
+	if e.hits.Load() != 8 {
+		t.Fatalf("embedded %d", e.hits.Load())
+	}
+	if e.asks.Load() != 28 { // 8 notes alike: 28 pairs, none left for later
+		t.Fatalf("asked %d", e.asks.Load())
+	}
+	if w.q.Forced() || w.q.LinkWaiting() != 0 {
+		t.Fatal("still on", w.q.Forced(), w.q.LinkWaiting())
+	}
+	if es, _ := w.q.Edges(); len(es) != 28 {
+		t.Fatal(len(es))
+	}
+}

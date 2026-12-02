@@ -212,6 +212,17 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun conversionOf(id: String): Conversion = asked { conversion(theCore().conversion(id)) }
     /** Stops the reading; the reader comes back once the notebook has been left alone. */
     fun convertLater(id: String): Conversion = asked { conversion(theCore().convertLater(id)) }
+    // ---- Related notes the atrium's AI found (see core/mobile/convert.go). Read only; not on the UI thread. ----
+
+    /** A note the AI found to be about the same thing as another: [id] is the atrium's id for it. */
+    data class RelatedNote(val id: String, val title: String, val folder: String, val reason: String)
+    /** The related notes of [id], best first, and how many pairs the atrium still has to look at. */
+    fun relatedTo(id: String): Pair<List<RelatedNote>, Int> = asked {
+        val o = JSONObject(theCore().related(id))
+        val a = o.optJSONArray("related")
+        val list = (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { RelatedNote(it.getString("id"), it.optString("title"), it.optString("folder"), it.optString("reason")) } }
+        list to o.optInt("waiting")
+    }
     private fun conversion(json: String) = JSONObject(json).let { Conversion(it.optBoolean("reader"), it.optBoolean("converting"), it.optBoolean("waiting"), it.optInt("done"), it.optInt("total"), it.optInt("failed"), it.optBoolean("retrying")) }
 
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }

@@ -25,6 +25,11 @@ import { notebookView, exportHref, convertProgressText, convertPollDelay, conver
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
 let pickerSeq = 0; // keeps each "Kind of notebook" select's label pointing at its own select
+let hintSeq = 0; // gives each hidden hint its own id, so aria-describedby points at the hint beside its control
+
+// The hint sentences of the pin button and the kind select: a tooltip and a hidden line, not text under the control.
+const PIN_HINT = "The AI never moves a notebook that is kept here. Moving it yourself keeps it too.";
+const PROFILE_HINT = "Changes how the reader is told to read the next pages. Pages already read are not read again.";
 
 // host is the list view, which the note pane tells about changes:
 //   host.folders()               the folder names, for suggestions
@@ -487,22 +492,28 @@ export function createNotePane(host) {
     }
   }
 
-  // The "Kind of notebook" select. It is kept between redraws, so redrawing the bar never takes the focus away from it.
-  function profilePicker(c) {
+  // The "Kind of notebook" select, its label inline beside it. The select is kept between redraws, so redrawing the
+  // bar never takes the focus away from it.
+  function profilePicker(c, { converting = false } = {}) {
     const options = profileOptions(c.convert?.profiles, c.convert?.profile);
     let select = c.els.profile;
     if (!select) {
-      select = h("select", { class: "sty-input nb-profile", id: `nb-profile-${++pickerSeq}` });
+      select = h("select", {
+        class: "sty-input nb-profile",
+        id: `nb-profile-${++pickerSeq}`,
+        title: PROFILE_HINT,
+        "aria-describedby": `nb-profile-${pickerSeq}-hint`,
+      });
       select.addEventListener("change", () => setProfile(c, select));
       c.els.profile = select;
     }
     setChildren(select, ...options.map((o) => h("option", { value: o.value, selected: o.selected }, o.label)));
     select.value = options.find((o) => o.selected)?.value ?? "";
-    select.disabled = !c.convert || c.profileBusy;
+    select.disabled = converting || !c.convert || c.profileBusy;
     return h("div", { class: "nb-profile-field" },
       h("label", { for: select.id }, "Kind of notebook"),
       select,
-      h("span", { class: "nb-profile-hint" }, "Changes how the reader is told to read the next pages. Pages already read are not read again."));
+      h("span", { class: "sr-only nb-profile-hint", id: `${select.id}-hint` }, PROFILE_HINT));
   }
 
   function applyConvertState(c, st) {
@@ -524,6 +535,49 @@ export function createNotePane(host) {
       c.newVersionReady = true;
       drawNewVersionBanner(c);
     }
+  }
+
+  // The toolbar under the note's meta line: converting and exporting, the two AI toggles, and the kind of notebook.
+  // While converting, everything in it waits (disabled); the Cancel beside the progress bar is what still answers.
+  function convertToolbar(c, { converting = false } = {}) {
+    const st = c.convert;
+    const noReader = !!st && !st.reader;
+    const locked = !!st?.locked;
+    const convertBtn = h("button", {
+      class: "sty-btn sty-btn--secondary",
+      type: "button",
+      disabled: !st || noReader || locked || c.convertBusy || converting,
+      "aria-disabled": noReader ? "true" : false,
+      onclick: () => startConvert(c),
+    }, "Convert now");
+    const exportAttrs = { class: "sty-btn sty-btn--secondary", href: exportHref(c.id), download: "" };
+    if (converting) Object.assign(exportAttrs, { "aria-disabled": "true", tabindex: "-1", onclick: (e) => e.preventDefault() }); // a link has no disabled: it is taken out of reach instead
+    const lockBtn = h("button", {
+      class: "sty-btn sty-btn--secondary nb-lock",
+      type: "button",
+      "aria-pressed": String(locked),
+      disabled: !st || c.lockBusy || converting,
+      onclick: () => toggleLock(c),
+    }, "Keep the AI out");
+    const pinHintId = `nb-pin-hint-${++hintSeq}`;
+    const pinBtn = h("button", {
+      class: "sty-btn sty-btn--secondary nb-pin",
+      type: "button",
+      "aria-pressed": String(Boolean(st?.pinned)),
+      "aria-describedby": pinHintId,
+      title: PIN_HINT,
+      disabled: !st || c.pinBusy || converting,
+      onclick: () => togglePin(c),
+    }, "Keep in this folder");
+    return h("div", { class: "nb-actions" },
+      h("div", { class: "nb-group" }, convertBtn, h("a", exportAttrs, "Export as PDF")),
+      h("span", { class: "nb-sep", "aria-hidden": "true" }),
+      h("div", { class: "nb-group" },
+        lockBtn,
+        pinBtn,
+        h("span", { class: "sr-only nb-pin-hint", id: pinHintId }, PIN_HINT)),
+      h("span", { class: "nb-sep", "aria-hidden": "true" }),
+      profilePicker(c, { converting }));
   }
 
   function drawConvertBar(c) {
@@ -559,6 +613,7 @@ export function createNotePane(host) {
       if (st.total > 0) attrs.value = String(st.done);
       const cancelBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", disabled: c.convertBusy, onclick: () => cancelConvert(c) }, "Cancel");
       setChildren(slot,
+        convertToolbar(c, { converting: true }),
         h("div", { class: "nb-convert-bar", role: "status" },
           h("div", { class: "nb-convert-head" },
             h("span", {}, "The reader is converting this notebook"),
@@ -570,42 +625,10 @@ export function createNotePane(host) {
       return;
     }
 
-    const noReader = !!st && !st.reader;
-    const locked = !!st?.locked;
-    const btn = h("button", {
-      class: "sty-btn sty-btn--secondary",
-      type: "button",
-      disabled: !st || noReader || locked || c.convertBusy,
-      "aria-disabled": noReader ? "true" : false,
-      onclick: () => startConvert(c),
-    }, "Convert now");
-    const exportLink = h("a", { class: "sty-btn sty-btn--secondary", href: exportHref(c.id), download: "" }, "Export as PDF");
-    const lockBtn = h("button", {
-      class: "sty-btn sty-btn--secondary nb-lock",
-      type: "button",
-      "aria-pressed": String(locked),
-      disabled: !st || c.lockBusy,
-      onclick: () => toggleLock(c),
-    }, "Keep the AI out");
-    const pinField = h("div", { class: "nb-pin-field" },
-      h("button", {
-        class: "sty-btn sty-btn--secondary nb-pin",
-        type: "button",
-        "aria-pressed": String(Boolean(st?.pinned)),
-        disabled: !st || c.pinBusy,
-        onclick: () => togglePin(c),
-      }, "Keep it in this folder"),
-      h("span", { class: "nb-pin-hint" }, "The AI never moves a notebook that is kept here. Moving it yourself keeps it too."));
     const reason = convertReason({ state: st, noReaderReason: c.noReaderReason, postponed: c.postponed });
-
     setChildren(slot,
-      h("div", { class: "nb-actions" },
-        btn,
-        exportLink,
-        lockBtn,
-        pinField,
-        profilePicker(c),
-        reason ? h("span", { class: "nb-reason", role: "status" }, reason) : null),
+      convertToolbar(c),
+      reason ? h("p", { class: "nb-reason", role: "status" }, reason) : null,
       c.convertError ? h("p", { class: "field-error nb-convert-error", role: "alert" }, c.convertError) : null);
   }
 

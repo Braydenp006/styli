@@ -214,3 +214,33 @@ export function describeAIProgress(p) {
   const pages = `${done} of ${total} ${total === 1 ? "page" : "pages"}`;
   return failed > 0 ? `${pages} (${failed} failed)` : pages;
 }
+
+// The label over the convert-all progress: which notebook the reader is on,
+// when the atrium says so. A long title is cut at 40 characters.
+export function describeAIConverting(p) {
+  const title = typeof p?.current === "string" ? p.current.trim() : "";
+  if (!title) return "Converting notebooks";
+  const chars = [...title];
+  const shown = chars.length > 40 ? `${chars.slice(0, 40).join("")}…` : title;
+  return `Converting “${shown}”`;
+}
+
+// The status line while the AI finds related notes, from GET /api/ai: empty when it
+// is not. While notebooks are still being read, the reader's own bar stays and this
+// says the related notes come after it, muted under the bar.
+export function describeAILinking(p) {
+  if (p?.linking !== true) return "";
+  if (p.converting === true) return "Related notes are found once reading is done";
+  const waiting = Number(p?.link_waiting) || 0;
+  return waiting > 0
+    ? `Finding related notes: ${waiting} ${waiting === 1 ? "pair" : "pairs"} to check`
+    : "Finding related notes";
+}
+
+// Whether "Find related notes now" can be used, and why not. linkerOn is the switch's
+// current value on the form; linking is whether the AI is already finding related notes.
+export function describeLinkNow({ linkerOn, linking } = {}) {
+  if (linkerOn !== true) return { disabled: true, reason: "Turn on “Find related notes” above to use this." };
+  if (linking === true) return { disabled: true, reason: "Already finding related notes." };
+  return { disabled: false, reason: "" };
+}

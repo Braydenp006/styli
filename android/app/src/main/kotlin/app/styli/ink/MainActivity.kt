@@ -2,6 +2,7 @@ package app.styli.ink
 
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
 
 import android.os.Bundle
 import androidx.compose.ui.draw.alpha
@@ -337,7 +338,9 @@ private fun Root() {
             when {
                 file.missing -> MissingNote(file, library, vault, ui, { open = null })
                 // A new canvas view for each file, so it starts on that file's own pages.
-                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { requestExport(file) }, convertSave = { vault.save(library) }) { open = null } }
+                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { requestExport(file) }, convertSave = { vault.save(library) },
+                    relatedFiles = { library.root.allFiles().map { it.second } }, libraryVersion = { ui.version },
+                    openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
@@ -546,7 +549,7 @@ private fun AccessScreen() {
 
 // Phase 0a prototype only: not styled with the Styli design system on purpose.
 @Composable
-private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: () -> Unit, cover: CoverEdit? = null, convertSave: () -> List<String> = { emptyList() }, onLibrary: () -> Unit) {
+private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: () -> Unit, cover: CoverEdit? = null, convertSave: () -> List<String> = { emptyList() }, relatedFiles: () -> List<NoteFile> = { emptyList() }, libraryVersion: () -> Int = { 0 }, openNote: (NoteFile) -> Unit = {}, onLibrary: () -> Unit) {
     val notebook = file.notebook!!
     val pdfPages = remember(file) { file.disk?.let { PdfSources(it) } } // the PDFs behind this note's pages, opened as they are needed
     androidx.compose.runtime.DisposableEffect(pdfPages) { onDispose { pdfPages?.close() } }
@@ -639,6 +642,16 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     val lifeOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     if (cover == null) LaunchedEffect(convert, lifeOwner) {
         lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { convert.poll { SyncCore.current?.status?.paired == true } }
+    }
+    // "Related notes": what the atrium's AI found to be about the same thing, asked once when the note opens, again after a sync
+    // changed things (the library version moves), and again when the sheet is opened. Never on a loop; nothing is kept on disk.
+    val related = remember(file) { RelatedController(pdfScope, vault.root, { file.disk }, relatedFiles, openNote) }
+    if (cover == null) LaunchedEffect(related, lifeOwner) {
+        lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            related.load()
+            launch { androidx.compose.runtime.snapshotFlow { libraryVersion() }.drop(1).collect { related.load() } }
+            launch { androidx.compose.runtime.snapshotFlow { sheetOpen }.drop(1).collect { if (it) related.load() } }
+        }
     }
     // The text the reader wrote, read when the sheet is open and again when the file changes (looked at every 2 s: only a stat).
     val convertedText by androidx.compose.runtime.produceState<String?>(null, file, sheetOpen) {
@@ -1170,7 +1183,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
             if (!full && cover == null) {
                 PageBarHost(pagesState, hereState, infinite, canvas)
-                ConvertedSheet(sheetOpen, { sheetOpen = !sheetOpen }, highlightsState.value, text = convertedText, ended = convert.ended) { canvas?.showPage(it.page) }
+                ConvertedSheet(sheetOpen, { sheetOpen = !sheetOpen }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) }) { canvas?.showPage(it.page) }
             }
         }
         // Adding things (a picture, a photo), from the plus button in the header.

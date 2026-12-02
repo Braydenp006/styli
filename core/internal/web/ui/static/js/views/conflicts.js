@@ -77,7 +77,7 @@ async function settle(c, i, choice) {
 }
 
 function clashActions(c, i) {
-  const buttons = [["Keep device copy", "device"], ["Keep atrium copy", "atrium"], ["Keep both", "both"]].map(([label, choice]) =>
+  const buttons = [["Keep device copy", "device"], ["Keep Atrium copy", "atrium"], ["Keep both", "both"]].map(([label, choice]) =>
     h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: async () => {
       buttons.forEach((b) => { b.disabled = true; });
       try {

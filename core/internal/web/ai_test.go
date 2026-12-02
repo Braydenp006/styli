@@ -192,3 +192,19 @@ func TestRelatedFromTheWeb(t *testing.T) {
 	e.call(t, "POST", "/api/notes/"+id+"/related/"+other+"/dismiss", nil, 200)
 	e.call(t, "POST", "/api/notes/"+id+"/related/nope/dismiss", nil, 404)
 }
+
+func TestNexusFromTheWeb(t *testing.T) {
+	e, id := notebookEnv(t)
+	e.create(t, "b.md", "text")
+	m := e.call(t, "GET", "/api/nexus", nil, 200)
+	nodes, _ := m["nodes"].([]any)
+	if len(nodes) < 2 || m["edges"] == nil {
+		t.Fatal(m)
+	}
+	_ = id
+}
+
+func TestLinkNowFromTheWeb(t *testing.T) {
+	e, _ := notebookEnv(t)
+	e.call(t, "POST", "/api/ai/link-now", nil, 409) // the linker is off
+}

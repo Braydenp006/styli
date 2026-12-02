@@ -48,3 +48,9 @@ func (e *Engine) convert(ctx context.Context, method, id, what string) ([]byte, 
 	defer res.Body.Close()
 	return io.ReadAll(io.LimitReader(res.Body, 64<<10))
 }
+
+// Related is the notes the atrium's AI found to be about the same thing as a note, as JSON: {"related":[{"id","title",
+// "folder","reason","score"}],"waiting":n}. Read only.
+func (e *Engine) Related(ctx context.Context, id string) ([]byte, error) {
+	return e.convert(ctx, http.MethodGet, id, "/related")
+}

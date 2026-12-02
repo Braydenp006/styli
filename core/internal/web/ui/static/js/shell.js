@@ -13,6 +13,7 @@ import { defineCommand, handleKeydown, bindingOf, onBindingsChange } from "./key
 import { defineEditorCommands } from "./editorkeys.js";
 import { createMenuBar, commandItem } from "./views/menubar.js";
 import { openPalette } from "./views/quickopen.js";
+import { mountToasts } from "./toasts.js";
 
 const app = document.getElementById("app");
 const brand = h("a", { class: "brand", href: href.home(), "aria-label": "Styli, tabularium" },
@@ -65,7 +66,7 @@ def("nav.tabularium", "Go to the Tabularium", "Go", "Alt+1", go(href.home()));
 def("nav.nexus", "Go to the Nexus", "Go", "Alt+2", go(href.nexus()));
 def("nav.itinerarium", "Go to the Itinerarium", "Go", "Alt+3", go(href.itinerarium()));
 def("nav.trash", "Go to the trash", "Go", "Alt+4", go(href.trash()));
-def("nav.atrium", "Go to the atrium", "Go", "Alt+5", go(href.dashboard()));
+def("nav.atrium", "Go to the Atrium", "Go", "Alt+5", go(href.dashboard()));
 def("nav.settings", "Go to Settings", "Go", "Alt+6", go(href.settings()));
 def("nav.focusTree", "Focus the folders", "Go", "Mod+Shift+e", () => ws.focusTree());
 def("nav.focusList", "Focus the list of notes", "Go", "Mod+Shift+l", () => ws.focusList());
@@ -257,3 +258,4 @@ refreshFolders();
 refreshTrashCount();
 refreshConflictCount();
 refreshAttention();
+mountToasts(); // the notification stack in the top right, mounted once

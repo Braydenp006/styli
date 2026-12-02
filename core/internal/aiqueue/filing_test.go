@@ -96,3 +96,33 @@ func TestLockedNoteIsNotMoved(t *testing.T) {
 		t.Fatal("moved")
 	}
 }
+
+func TestEdgesHideLockedAndGoneNotes(t *testing.T) {
+	w := newWrig(t, "text")
+	w.put(page, pageLog(t, false, 1))
+	w.put("M.ink/page-001-aaaaaaaaaaaaaaaa.stylog", pageLog(t, false, 2))
+	var ids []string
+	gs, _ := w.v.List()
+	for _, g := range gs {
+		ids = append(ids, g.ID)
+	}
+	if len(ids) != 2 {
+		t.Fatal(ids)
+	}
+	a, b := ids[0], ids[1]
+	if a > b {
+		a, b = b, a
+	}
+	ins := func(x, y string) {
+		w.sql(`INSERT INTO links (a, b, state, reason, score) VALUES ('` + x + `', '` + y + `', 'confirmed', 'x', 0.9)`)
+	}
+	ins(a, b)
+	ins(a, "zzzzzzzzzzzzzzzzzzzzzzzzzz") // the other note is gone
+	if es, err := w.q.Edges(); err != nil || len(es) != 1 || es[0].A != a || es[0].B != b {
+		t.Fatal(es, err)
+	}
+	w.q.SetLocked(b, true)
+	if es, _ := w.q.Edges(); len(es) != 0 {
+		t.Fatal("a locked note has an edge", es)
+	}
+}

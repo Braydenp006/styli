@@ -48,3 +48,9 @@ func (c *Core) Conversion(id string) (string, error) {
 func (c *Core) ConvertLater(id string) (string, error) {
 	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.ConvertLater(ctx, id) })
 }
+
+// Related is what the atrium's AI found to be about the same thing as the note: {"related":[{"id","title","folder",
+// "reason","score"}],"waiting":n}. Read only. It must not be called on the UI thread.
+func (c *Core) Related(id string) (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Related(ctx, id) })
+}

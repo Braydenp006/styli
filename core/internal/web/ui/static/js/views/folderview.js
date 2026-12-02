@@ -49,7 +49,7 @@ export function createFolderView(host) {
   const coverBox = h("div", { class: "fv-covers" });
   const listEl = h("div", { class: "fv-list", role: "grid", "aria-label": "Folders and notes", "aria-multiselectable": "true" });
   const body = h("div", { class: "fv-body" }, coverBox, listEl);
-  const element = h("section", { class: "folderview", "aria-label": "Tabularium" }, head, actions, status, body);
+  const element = h("section", { class: "folderview", "aria-label": "Tabularium" }, head, status, body, actions);
 
   searchInput.addEventListener("input", debounce(() => { q = searchInput.value.trim(); load(); }, 250));
   searchInput.addEventListener("keydown", (e) => {
@@ -205,7 +205,8 @@ export function createFolderView(host) {
         n && !n.path.toLowerCase().endsWith(".md") ? h("span", { class: "sty-chip" }, "File only") : null,
         q && n?.snippet ? h("span", { class: "fv-snippet" }, snippetNodes(n.snippet)) : null),
       h("span", { role: "gridcell", class: "fv-where" }, q && n ? dirname(n.path) || "Top level" : ""),
-      h("span", { role: "gridcell", class: "fv-when" }, n ? h("time", { datetime: n.modified, title: fullDate(n.modified) }, relativeTime(n.modified)) : ""));
+      h("span", { role: "gridcell", class: "fv-when" }, n ? h("time", { datetime: n.modified, title: fullDate(n.modified) }, relativeTime(n.modified)) : ""),
+      h("span", { role: "gridcell", class: "fv-item-actions", hidden: true }));
     wire(el, it, i);
     return el;
   }
@@ -217,7 +218,8 @@ export function createFolderView(host) {
     if (cached !== undefined) page.textContent = cached;
     const el = h("div", { class: "sty-cover", "data-key": it.key, "aria-hidden": "true", draggable: "true" }, page,
       h("span", { class: "sty-cover-name" }, it.name),
-      h("span", { class: "sty-cover-meta" }, "Edited " + relativeTime(n.modified)));
+      h("span", { class: "sty-cover-meta" }, "Edited " + relativeTime(n.modified)),
+      h("div", { class: "fv-cover-actions", hidden: true }));
     wire(el, it, items.indexOf(it));
     return el;
   }
@@ -230,7 +232,7 @@ export function createFolderView(host) {
       if (window.matchMedia("(pointer: coarse)").matches && !e.shiftKey && !e.ctrlKey && !e.metaKey) return open(it);
       choose(i, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
     });
-    el.addEventListener("dblclick", () => open(it));
+    el.addEventListener("dblclick", (e) => { if (e.target.closest("a, button")) return; open(it); });
     if (it.kind === "folder") acceptDrops(el, it.path);
     if (it.kind === "note") {
       el.addEventListener("dragstart", (e) => {
@@ -268,10 +270,16 @@ export function createFolderView(host) {
   }
 
   function syncPicked() {
+    const singleKey = picked.size === 1 ? [...picked][0] : null;
     for (const el of element.querySelectorAll("[data-key]")) {
       const on = picked.has(el.dataset.key);
       el.classList.toggle("is-selected", on);
       if (el.classList.contains("fv-row")) el.setAttribute("aria-selected", String(on));
+      if (el.classList.contains("sty-cover")) el.setAttribute("aria-hidden", String(!(on && singleKey)));
+      const box = el.querySelector(".fv-item-actions, .fv-cover-actions");
+      if (!box) continue;
+      box.hidden = !(on && singleKey);
+      setChildren(box, on && singleKey ? itemActions(items.find((x) => x.key === singleKey)) : null);
     }
   }
 
@@ -286,6 +294,7 @@ export function createFolderView(host) {
   }
 
   listEl.addEventListener("keydown", (e) => {
+    if (e.target.closest?.("button")) return; // the item buttons handle their own keys
     const row = e.target.closest?.(".fv-row[data-key]");
     if (!row) return;
     const i = items.findIndex((x) => x.key === row.dataset.key);
@@ -317,15 +326,39 @@ export function createFolderView(host) {
   function drawActions() {
     const ns = pickedNotes();
     const fs = pickedFolders();
-    actions.hidden = picked.size === 0;
-    if (picked.size === 0) return setChildren(actions);
+    actions.hidden = picked.size < 2; // one selection acts on the item itself, in the item
+    if (actions.hidden) return setChildren(actions);
     const label = ns.length && fs.length ? `${picked.size} selected` : ns.length ? `${ns.length} ${ns.length === 1 ? "note" : "notes"} selected` : `${fs.length} ${fs.length === 1 ? "folder" : "folders"} selected`;
     setChildren(actions,
       h("span", { class: "sel-count" }, label),
       h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => pinPicked() }, icon("pin", 16), "Pin"),
       h("button", { class: "sty-btn sty-btn--secondary", type: "button", disabled: !ns.length, onclick: () => moveNotes(ns) }, icon("move", 16), "Move…"),
       h("button", { class: "sty-btn sty-btn--danger", type: "button", disabled: !ns.length, onclick: () => trashNotes(ns) }, icon("trash", 16), "Delete…"),
-      h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => { picked.clear(); syncPicked(); drawActions(); } }, "Clear"));
+      h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: clearPicked }, "Clear"));
+  }
+
+  // The actions for one selected item, shown on the item itself (list row and cover).
+  function itemActions(it) {
+    if (!it) return null;
+    const n = it.kind === "note" ? it.note : null;
+    const pinned = it.kind === "folder" ? prefs.get().pinFolders.includes(it.path) : prefs.get().pinNotes.includes(it.id);
+    const refocus = () => { const i = items.findIndex((x) => x.key === it.key); if (i >= 0) focusRow(i); };
+    const btn = (label, ic, onclick) => h("button", { class: "fv-act", type: "button", "aria-label": label, title: label, onclick }, icon(ic, 16));
+    return [
+      btn((pinned ? "Unpin " : "Pin ") + it.name, "pin", () => { pinPicked(); refocus(); }),
+      n ? btn("Move " + it.name, "move", () => moveNotes([n])) : null,
+      n ? btn("Delete " + it.name, "trash", () => trashNotes([n])) : null,
+      btn("Clear selection", "close", clearPicked),
+    ].filter(Boolean);
+  }
+
+  function clearPicked() {
+    const key = picked.size ? [...picked][0] : null;
+    picked.clear();
+    syncPicked();
+    drawActions();
+    const i = key ? items.findIndex((x) => x.key === key) : -1;
+    if (i >= 0) focusRow(i);
   }
 
   function pinPicked() {
