@@ -194,7 +194,7 @@ function draw() {
     field({ key: "aiLinkingServer", label: "Linking reader address",
       help: "An OpenAI-compatible server that can embed text, with http or https, such as localhost:11434/v1 for Ollama. Leave both empty to turn linking off." }),
     field({ key: "aiLinkingModel", label: "Linking model",
-      help: "An embedding model, for example nomic-embed-text. Notes are sent only to this address." }),
+      help: "An embedding model, for example nomic-embed-text. Notes are sent only to this address. Each likely pair is then checked by the filing reader, or the conversion reader if filing is empty." }),
     field({ key: "aiLinkThreshold", label: "How alike notes must be", type: "number", width: "narrow", step: "0.01", min: "0.30", max: "0.99",
       help: "Higher finds fewer, closer notes. 0.75 suits most." }),
     h("div", { class: "ai-link-now" },

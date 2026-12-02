@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -19,7 +20,8 @@ import (
 // The AI linker (design: "notes that belong together are linked"). Once no page is waiting, the loop asks the linking
 // reader for a vector for a few notes at a time, each one's text embedded once it has been left alone for the idle
 // time, and keeps the vector in ai.db. Every pair of stored vectors alike enough (AI.Threshold) becomes a candidate,
-// and the reader is asked about the best of them: its answer, one line YES with a reason or NO, is kept in links. It
+// and a chat reader (checker: the filing reader, else the conversion one) is asked about the best of them: its
+// answer, one line YES with a reason or NO, is kept in links. It
 // runs only while AI.LinkerOn is set and a linking reader is; its errors are the queue's trouble, never its end.
 
 // maxLinkAsk is how many notes the linker embeds per pass of the loop, so a vault of many notes does not hog the reader.
@@ -55,7 +57,32 @@ CREATE TABLE IF NOT EXISTS links (
 
 // link is one pass of the linker. It does nothing, and is never an error, while the linker is off or no linking
 // reader is set.
+// checker is the reader that answers whether a pair belongs together: a chat question, which an embedding model
+// cannot answer. The filing reader (text) if set, else the conversion reader; empty when neither is.
+func checker(ai settings.AI) settings.Reader {
+	if ai.Filing.Server != "" {
+		return ai.Filing
+	}
+	return ai.Conversion
+}
+
+// errNoChecker is why pairs wait when no reader is set to check them.
+var errNoChecker = errors.New("no reader to check the pairs: set the filing or conversion reader in Settings, AI")
+
+// link is one pass of the linker. Its outcome is kept for Settings: the error, or nothing once a pass goes through.
 func (q *Queue) link(ctx context.Context) error {
+	err := q.linkPass(ctx)
+	if ctx.Err() == nil {
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		}
+		q.linkTrouble.Store(msg)
+	}
+	return err
+}
+
+func (q *Queue) linkPass(ctx context.Context) error {
 	force := q.Forced()
 	ai := q.set.Hub().AI
 	if !ai.LinkerOn || ctx.Err() != nil {
@@ -101,7 +128,7 @@ func (q *Queue) link(ctx context.Context) error {
 		}
 		vec, err := q.client.Embed(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, title+"\n\n"+clip(text, 1500))
 		if err != nil {
-			return err
+			return fmt.Errorf("embedding with %s: %w", cfg.Model, err)
 		}
 		if err := q.keepVector(g.ID, hash, cfg.Model, vec); err != nil {
 			return err
@@ -111,8 +138,13 @@ func (q *Queue) link(ctx context.Context) error {
 		}
 		linked++
 	}
-	if err := q.confirmLinks(ctx, cfg, force); err != nil {
-		return err
+	check := checker(ai)
+	if check.Server == "" {
+		if q.LinkWaiting() > 0 {
+			return errNoChecker
+		}
+	} else if err := q.confirmLinks(ctx, check, force); err != nil {
+		return fmt.Errorf("checking related notes with %s: %w", check.Model, err)
 	}
 	if force {
 		return q.settleForce()
@@ -152,6 +184,12 @@ func (q *Queue) settleForce() error {
 		q.forceUntil.Store(0)
 	}
 	return nil
+}
+
+// LinkTrouble is why the last linking pass failed, or "" when it went through.
+func (q *Queue) LinkTrouble() string {
+	s, _ := q.linkTrouble.Load().(string)
+	return s
 }
 
 // LinkWaiting is how many pairs wait to be looked at.

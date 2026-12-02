@@ -149,6 +149,8 @@ type Progress struct {
 	// Linking, for all notes only: "find related notes now" is on; LinkWaiting is how many pairs wait to be looked at.
 	Linking     bool `json:"linking,omitempty"`
 	LinkWaiting int  `json:"link_waiting,omitempty"`
+	// LinkTrouble, for all notes only: why the last linking pass failed, so Settings can say so.
+	LinkTrouble string `json:"link_trouble,omitempty"`
 	// Profile is the kind of notebook the person chose for it ("" means the default; aiqueue.Profiles lists them).
 	Pinned  bool   `json:"pinned,omitempty"` // the person took charge of where it lives, so the AI never moves it
 	Profile string `json:"profile,omitempty"`
@@ -252,7 +254,7 @@ func (q *Queue) AllProgress() (Progress, error) {
 		coalesce(sum(batch=1 AND state='pending' AND attempts>0), 0) > 0 FROM pages WHERE live=1`).Scan(&p.Total, &left, &p.Failed, &p.Held, &p.Retrying)
 	p.Done = p.Total - left
 	p.Converting = p.Reader && left > 0
-	p.Linking, p.LinkWaiting = q.Forced(), q.LinkWaiting()
+	p.Linking, p.LinkWaiting, p.LinkTrouble = q.Forced(), q.LinkWaiting(), q.LinkTrouble()
 	if err == nil && p.Converting {
 		var id string
 		if q.db.QueryRow(`SELECT note_id FROM pages WHERE state='running' AND live=1 LIMIT 1`).Scan(&id) == nil {

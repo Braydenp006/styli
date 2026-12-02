@@ -229,6 +229,8 @@ export function describeAIConverting(p) {
 // is not. While notebooks are still being read, the reader's own bar stays and this
 // says the related notes come after it, muted under the bar.
 export function describeAILinking(p) {
+  const trouble = typeof p?.link_trouble === "string" ? p.link_trouble.trim() : "";
+  if (trouble) return `Finding related notes is stuck: ${trouble}`; // shown with or without "Find related notes now"
   if (p?.linking !== true) return "";
   if (p.converting === true) return "Related notes are found once reading is done";
   const waiting = Number(p?.link_waiting) || 0;

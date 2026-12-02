@@ -30,6 +30,13 @@ test("describeAILinking says how many pairs still wait to be checked", () => {
   assert.equal(describeAILinking({ linking: true, converting: false }), "Finding related notes");
 });
 
+test("describeAILinking says why linking is stuck, even when not asked to find notes now", () => {
+  const trouble = "no reader to check the pairs: set the filing or conversion reader in Settings, AI";
+  assert.equal(describeAILinking({ linking: true, link_waiting: 32, link_trouble: trouble }), `Finding related notes is stuck: ${trouble}`);
+  assert.equal(describeAILinking({ linking: false, link_trouble: trouble }), `Finding related notes is stuck: ${trouble}`);
+  assert.equal(describeAILinking({ linking: false, link_trouble: "  " }), "");
+});
+
 test("describeAILinking waits for reading first, and says nothing when it is off", () => {
   assert.equal(describeAILinking({ linking: true, converting: true, link_waiting: 12 }), "Related notes are found once reading is done");
   assert.equal(describeAILinking({ linking: false, converting: true, link_waiting: 12 }), "");

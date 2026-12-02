@@ -3,6 +3,7 @@ package aiqueue
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -86,12 +87,13 @@ func newEmb(t *testing.T, vec []float32) *emb {
 	return e
 }
 
-// linker turns the linker on, with e as its linking reader.
+// linker turns the linker on, with e as its linking reader and as the filing reader that checks the pairs.
 func (w *wrig) linker(e *emb) {
 	w.t.Helper()
 	h := w.set.Hub()
 	h.AI.LinkerOn = true
 	h.AI.Linking = settings.Reader{Server: e.URL, Model: "embed"}
+	h.AI.Filing = settings.Reader{Server: e.URL, Model: "chat"}
 	if err := w.set.SetHub(h); err != nil {
 		w.t.Fatal(err)
 	}
@@ -591,5 +593,86 @@ func TestLinkNowDoesEverythingAtOnce(t *testing.T) {
 	}
 	if es, _ := w.q.Edges(); len(es) != 28 {
 		t.Fatal(len(es))
+	}
+}
+
+// readers sets the linking reader and the two that may check the pairs; an empty URL leaves that one unset.
+func (w *wrig) readers(linking, filing, conversion string) {
+	w.t.Helper()
+	h := w.set.Hub()
+	h.AI.LinkerOn = true
+	h.AI.Linking = settings.Reader{Server: linking, Model: "embed"}
+	h.AI.Filing, h.AI.Conversion = settings.Reader{}, settings.Reader{}
+	if filing != "" {
+		h.AI.Filing = settings.Reader{Server: filing, Model: "filer"}
+	}
+	if conversion != "" {
+		h.AI.Conversion = settings.Reader{Server: conversion, Model: "vision"}
+	}
+	if err := w.set.SetHub(h); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// Two alike notes, embedded and paired: the pair waits to be checked.
+func (w *wrig) twoAlike() {
+	w.t.Helper()
+	w.put("Inbox/A.md", "one\n")
+	w.put("Inbox/B.md", "two\n")
+	w.link()
+	w.advance(21 * time.Minute)
+}
+
+// An embedding model cannot chat: the pairs are checked by the filing reader, never the linking one.
+func TestLinkerChecksPairsWithTheFilingReader(t *testing.T) {
+	w := newWrig(t, "text")
+	embed := newEmb(t, []float32{1})
+	filer := newEmb(t, []float32{1})
+	conv := newEmb(t, []float32{1})
+	filer.says = []string{"YES: alike"}
+	w.readers(embed.URL, filer.URL, conv.URL)
+	w.twoAlike()
+	w.link()
+	if embed.asks.Load() != 0 || conv.asks.Load() != 0 || filer.asks.Load() != 1 || w.waiting() != 0 {
+		t.Fatalf("asks: linking %d, conversion %d, filing %d; %d left", embed.asks.Load(), conv.asks.Load(), filer.asks.Load(), w.waiting())
+	}
+	if w.q.LinkTrouble() != "" {
+		t.Fatalf("trouble after a good pass: %q", w.q.LinkTrouble())
+	}
+}
+
+func TestLinkerChecksPairsWithTheConversionReaderWhenNoFiler(t *testing.T) {
+	w := newWrig(t, "text")
+	embed := newEmb(t, []float32{1})
+	conv := newEmb(t, []float32{1})
+	conv.says = []string{"YES: alike"}
+	w.readers(embed.URL, "", conv.URL)
+	w.twoAlike()
+	w.link()
+	if embed.asks.Load() != 0 || conv.asks.Load() != 1 || w.waiting() != 0 {
+		t.Fatalf("asks: linking %d, conversion %d; %d left", embed.asks.Load(), conv.asks.Load(), w.waiting())
+	}
+}
+
+// With no reader to check them the pairs wait, the linking model is never asked, and Settings is told why.
+func TestLinkerKeepsPairsAndSaysWhyWithNoChecker(t *testing.T) {
+	w := newWrig(t, "text")
+	embed := newEmb(t, []float32{1})
+	w.readers(embed.URL, "", "")
+	w.twoAlike()
+	if err := w.q.link(context.Background()); !errors.Is(err, errNoChecker) {
+		t.Fatalf("want errNoChecker, got %v", err)
+	}
+	if embed.asks.Load() != 0 || w.waiting() != 1 {
+		t.Fatalf("linking asked %d times, %d left", embed.asks.Load(), w.waiting())
+	}
+	if p, err := w.q.AllProgress(); err != nil || !strings.Contains(p.LinkTrouble, "no reader to check the pairs") {
+		t.Fatalf("progress trouble %q, %v", p.LinkTrouble, err)
+	}
+	conv := newEmb(t, []float32{1})
+	w.readers(embed.URL, "", conv.URL) // the person sets one: the next pass goes through and the trouble clears
+	w.link()
+	if w.waiting() != 0 || w.q.LinkTrouble() != "" {
+		t.Fatalf("%d left, trouble %q", w.waiting(), w.q.LinkTrouble())
 	}
 }

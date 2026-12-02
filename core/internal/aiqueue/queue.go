@@ -70,7 +70,8 @@ type Queue struct {
 
 	scanning sync.Mutex
 
-	forceUntil atomic.Int64 // see LinkNow
+	forceUntil  atomic.Int64 // see LinkNow
+	linkTrouble atomic.Value // string: why the last linking pass failed, "" when it went through
 
 	mu     sync.Mutex
 	nowID  string             // the note being read, "" for none
