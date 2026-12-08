@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+  schedule:
+    - cron: "23 7 * * *" # nightly, UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci
+        working-directory: tools/editor
+      - run: make test-full
+      - run: make cross
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "ndk;27.3.13750724"
+      - name: Install gomobile at the version in go.mod
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      - run: make android-core ANDROID_HOME="$ANDROID_HOME"
+      - run: ./gradlew assembleDebug testDebugUnitTest
+        working-directory: android
+
+  # Too slow for every push: the race detector, nightly or when started by hand.
+  race:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: go test -race -count=1 -timeout 60m ./...
+        working-directory: core
