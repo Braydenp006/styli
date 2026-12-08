@@ -3,7 +3,7 @@
 //   #/                 all notes
 //   #/folder/<path>    one folder
 //   #/note/<id>        one note
-//   #/note/<id>/history   its saved versions
+//   #/note/<id>/history   its saved versions (add /<version> to open that one)
 //   #/trash  #/nexus  #/itinerarium  #/conflicts  #/activity  #/dashboard  #/settings
 //   #/join/<secret>    a one-time sign-in link (see views/signin.js)
 export function parseRoute(hash) {
@@ -17,6 +17,7 @@ export function parseRoute(hash) {
     case "note":
       if (rest.length === 1) return { name: "note", id: rest[0] };
       if (rest.length === 2 && rest[1] === "history") return { name: "history", id: rest[0] };
+      if (rest.length === 3 && rest[1] === "history") return { name: "history", id: rest[0], version: rest[2] };
       return { name: "notfound" };
     case "join":
       return { name: "join", token: rest.length === 1 ? rest[0] : "" };
@@ -47,7 +48,7 @@ export const href = {
   home: () => "#/",
   folder: (path) => "#/folder/" + path.split("/").map(encodeURIComponent).join("/"),
   note: (id) => "#/note/" + encodeURIComponent(id),
-  history: (id) => "#/note/" + encodeURIComponent(id) + "/history",
+  history: (id, version) => "#/note/" + encodeURIComponent(id) + "/history" + (version ? "/" + encodeURIComponent(version) : ""),
   trash: () => "#/trash",
   nexus: () => "#/nexus",
   itinerarium: () => "#/itinerarium",

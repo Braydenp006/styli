@@ -23,4 +23,4 @@ The build plan table in `docs/DESIGN.md` lists a model for every task. In short:
 
 If the current model doesn't match the task, tell me before starting.
 
-Handoff: scoped, mechanical tasks may go to Gemini Hydrogen, Mistral Vibe (paid, for when Hydrogen's quota is spent) or Copilot through `/handoff` and `tools/handoff.sh`. Handoff models are treated like Sonnet for scoped work: never for the Opus list above, which `tools/handoff-forbidden.txt` enforces. Vibe defaults to DeepSeek V4.1 Flash, which is strong one-shot and weaker over long sessions, so keep briefs short and capped; use `--model zai-glm-5-3` for logic-heavy work. The user makes every commit.
+Handoff: scoped, mechanical tasks may go to Gemini Hydrogen, Mistral Vibe (paid, for when Hydrogen's quota is spent) or Copilot through `/handoff`; the harness is `~/Projects/handoff`. Handoff models are treated like Sonnet for scoped work: never for the Opus list above, which `.handoff.json` enforces. Vibe defaults to DeepSeek V4.1 Flash, which is strong one-shot and weaker over long sessions, so keep briefs short and capped; use `--model zai-glm-5-3` for logic-heavy work. The user makes every commit.

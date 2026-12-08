@@ -1,0 +1,89 @@
+{
+  "forbidden": [
+    "core/internal/vault/",
+    "core/internal/syncdev/",
+    "core/internal/syncsrv/",
+    "core/internal/pairing/",
+    "core/internal/devicekey/",
+    "core/internal/devices/",
+    "core/internal/browsers/",
+    "core/internal/webtls/",
+    "core/internal/maid/",
+    "core/internal/ink/merge",
+    "core/internal/ink/union",
+    "core/internal/web/browsers",
+    "core/internal/web/pairing",
+    "core/internal/web/admin",
+    "core/internal/web/server.go",
+    "core/internal/web/login_test",
+    "core/internal/web/password_test",
+    "core/internal/web/security_test",
+    "core/internal/web/tls_test",
+    "core/internal/web/ui/static/js/views/signin.js",
+    "core/internal/web/ui/static/js/views/browsers.js",
+    "core/internal/web/ui/static/js/views/pairing.js",
+    "core/internal/web/ui/static/js/views/devicesettings.js",
+    "core/mobile/",
+    "android/app/src/main/kotlin/app/styli/ink/CoreTrash.kt",
+    "android/app/src/main/kotlin/app/styli/ink/SyncCore.kt",
+    "android/app/src/main/kotlin/app/styli/ink/Clash.kt",
+    "android/app/src/main/kotlin/app/styli/ink/NotebookLock.kt",
+    "proto/",
+    ".claude/",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "docs/DESIGN.md",
+    ".handoff.json"
+  ],
+  "refuse_if_exists": [
+    "vault",
+    ".vault"
+  ],
+  "allow_refuse_env": "HANDOFF_ALLOW_NOTES",
+  "branch_prefix": "handoff/",
+  "default_worker": "vibe",
+  "workers": {
+    "agy": {
+      "model": "gemini-4-hydrogen-high"
+    },
+    "claude": {
+      "default": "haiku",
+      "models": [
+        "haiku",
+        "sonnet",
+        "opus"
+      ],
+      "enabled": false
+    },
+    "codex": {
+      "slim": true,
+      "enabled": false
+    },
+    "copilot": {
+      "slim": true,
+      "enabled": false
+    },
+    "opencode": {
+      "enabled": false
+    },
+    "vibe": {
+      "max_turns": 20,
+      "max_price": 0.5
+    }
+  },
+  "timeouts": {
+    "worker": 420,
+    "accept": 600
+  },
+  "continue": {
+    "rounds": 0
+  },
+  "warnings": {
+    "files": 25,
+    "cache_read_tokens": 1000000
+  },
+  "preflight": {
+    "max_lines": 30,
+    "max_read_only": 12
+  }
+}

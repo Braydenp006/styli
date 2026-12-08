@@ -469,7 +469,7 @@ export function show(route) {
     view = "history";
     element.dataset.view = "history";
     drawPanes();
-    historyView.show(route.id);
+    historyView.show(route.id, route.version);
     return;
   }
   const page = pageKey(route);

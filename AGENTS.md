@@ -49,6 +49,6 @@ docs/        DESIGN.md and other docs
 
 - Do exactly the task in the brief, inside its Scope. Do not touch anything else.
 - Never commit, push, merge or switch branches: git refuses it, and the user makes every commit.
-- Never edit `tools/handoff*`, `.claude/`, `CLAUDE.md`, `AGENTS.md` or `docs/DESIGN.md`.
-- Do not work on sync, merging, deletes, pairing, device keys, TLS, web login or clearing local copies; stop and report `blocked` instead (`tools/handoff-forbidden.txt` lists the paths).
+- Never edit `.handoff.json`, `.claude/`, `CLAUDE.md`, `AGENTS.md` or `docs/DESIGN.md`.
+- Do not work on sync, merging, deletes, pairing, device keys, TLS, web login or clearing local copies; stop and report `blocked` instead (`.handoff.json` lists the forbidden paths).
 - Run the Acceptance command yourself before you report. Tests use sample data only: never read or use real notes.

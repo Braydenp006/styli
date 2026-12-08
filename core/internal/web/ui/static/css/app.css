@@ -149,7 +149,7 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 /* ---- a note on screen: a page sheet on its own backdrop ---- */
 .note-screen { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; width: 100%; background: color-mix(in srgb, var(--bg) 91%, black); }
 .note-panes { flex: 1 1 auto; display: flex; min-width: 0; }
-.note-pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.note-pane { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 .note-pane[hidden] { display: none; }
 .note-panes.is-split .note-pane + .note-pane:not([hidden]) { border-left: 1px solid var(--border-strong); }
 .note-panes.is-split .note-head > .sty-icon-btn { display: none; }
@@ -639,12 +639,29 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .nb-stack .nb-page { position: absolute; inset: 0; height: 100%; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .nb-stack.is-plain .nb-page { position: static; height: auto; background: #fff; }
 
-/* Related notes under a note: a short list of the notes the AI put with it, closed until it is wanted. */
-.related { width: 100%; max-width: var(--sheet-width); margin: 0 auto; padding-bottom: var(--space-4); }
-.related-panel { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.related-panel > summary { display: flex; align-items: center; min-height: 32px; border-radius: var(--radius-md); color: var(--ink); font: 500 14px/20px var(--font-sans); cursor: pointer; }
-.related-panel > summary::marker { color: var(--ink-muted); }
-.related-panel > summary:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
+/* The side panel on the right of a note: related notes, and saved versions when the note keeps them. */
+.side-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; display: flex; flex-direction: row; justify-content: flex-end; pointer-events: none; }
+.side-panel > * { pointer-events: auto; }
+.side-toggle { position: sticky; top: 40vh; margin-top: 40vh; align-self: flex-start; flex: 0 0 28px; display: flex; align-items: center; justify-content: center; width: 28px; height: 56px; padding: 0; border: 1px solid var(--border); border-right: 0; border-radius: var(--radius-md) 0 0 var(--radius-md); background: var(--surface); color: var(--ink); cursor: pointer; }
+.side-toggle:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
+.side-toggle .sty-icon { transition: transform 0.15s ease; }
+.side-panel.is-open .side-toggle .sty-icon { transform: rotate(180deg); }
+.side-body { position: sticky; top: var(--bar-h); width: 300px; max-height: calc(100vh - var(--bar-h)); max-height: calc(100dvh - var(--bar-h)); overflow-y: auto; padding: var(--space-3); background: var(--surface); border-left: 1px solid var(--border); }
+.side-body[hidden] { display: none; }
+.side-panel h2 { margin: 0; color: var(--ink); font: 600 14px/20px var(--font-sans); }
+.side-history { margin-top: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.side-history-toggle { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--ink-muted); font: 400 13px/18px var(--font-sans); cursor: pointer; }
+.side-versions { display: flex; flex-direction: column; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.side-versions li { border-top: 1px solid var(--border); }
+.side-versions li:first-child { border-top: 0; }
+.side-versions a { display: block; padding: var(--space-1) 0; color: var(--ink); font: 400 13px/18px var(--font-sans); text-decoration: none; }
+.side-versions a:hover { color: var(--honey-text); }
+.side-note { margin: var(--space-2) 0 0; color: var(--ink-muted); font: 400 13px/18px var(--font-sans); }
+@media (min-width: 900px) { .note-pane:has(.side-panel.is-open) { padding-right: 300px; } }
+
+/* Related notes in the side panel: a short list of the notes the AI put with it. */
+.related-panel { padding: var(--space-2) 0; }
+.related-panel > h2 { margin: 0; color: var(--ink); font: 600 14px/20px var(--font-sans); }
 .related-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .related-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-height: 44px; padding: var(--space-1) 0; border-top: 1px solid var(--border); }
 .related-row:first-child { border-top: 0; }

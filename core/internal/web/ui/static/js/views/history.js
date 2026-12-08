@@ -15,7 +15,7 @@ export function createHistoryPane(host) {
   let seq = 0;
   let s = null; // { id, note, versions, texts: Map, selected, mode }
 
-  async function show(id) {
+  async function show(id, wanted) {
     const mine = ++seq;
     s = null;
     document.title = "Version history — Styli";
@@ -26,12 +26,12 @@ export function createHistoryPane(host) {
       s = { id, note, versions: hist.versions, texts: new Map(), selected: null, mode: "since" };
       document.title = `Version history — ${note.title || "note"} — Styli`;
       draw();
-      if (s.versions.length) select(s.versions[0].id, mine);
+      if (s.versions.length) select((s.versions.find((v) => v.id === wanted) ?? s.versions[0]).id, mine);
     } catch (err) {
       if (mine !== seq) return;
       setChildren(pane, backLink(id), err instanceof ApiError && err.code === "not_found"
         ? h("div", { class: "empty" }, h("h2", {}, "Note not found"), h("p", {}, "It may have been moved to the trash or deleted from your vault."))
-        : errorBanner(err, () => show(id)));
+        : errorBanner(err, () => show(id, wanted)));
     }
   }
 

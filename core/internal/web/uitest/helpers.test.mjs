@@ -218,7 +218,7 @@ test("collapse folds long unchanged stretches and keeps the context around chang
 test("parseRoute reads the history route", () => {
   assert.deepEqual(parseRoute("#/note/abc/history"), { name: "history", id: "abc" });
   assert.deepEqual(parseRoute("#/note/abc/other"), { name: "notfound" });
-  assert.deepEqual(parseRoute("#/note/abc/history/x"), { name: "notfound" });
+  assert.deepEqual(parseRoute("#/note/abc/history/x/y"), { name: "notfound" });
   const id = "ejguj4tf6pyapkrwnyoc2ha5gm";
   assert.deepEqual(parseRoute(href.history(id)), { name: "history", id });
 });
@@ -946,4 +946,9 @@ test("the reason a note is related reads as a sentence", async () => {
   assert.equal(relatedReasonText("  shared sources  "), "Shared sources");
   assert.equal(relatedReasonText("Already capital"), "Already capital");
   for (const empty of ["", "   ", undefined, null, 7]) assert.equal(relatedReasonText(empty), "", String(empty));
+});
+
+test("a history address can name one version", () => {
+  assert.deepEqual(parseRoute(href.history("a b", 7)), { name: "history", id: "a b", version: "7" });
+  assert.deepEqual(parseRoute(href.history("a b")), { name: "history", id: "a b" });
 });

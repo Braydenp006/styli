@@ -1,9 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(./tools/handoff.sh:*)",
-      "Bash(tools/handoff.sh:*)",
-      "Bash(bash tools/handoff.sh:*)",
+      "Bash(handoff:*)",
+      "Bash(handoff-report:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",

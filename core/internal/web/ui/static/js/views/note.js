@@ -21,6 +21,7 @@ import { crumbs } from "../folders.js";
 import { editorKeyMap } from "../editorkeys.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 import { notebookView, exportHref, convertProgressText, convertPollDelay, convertOutcome, convertReason, nextLockValue, nextPinValue, profileOptions, folderLabel, relatedPanel, relatedReasonText } from "./notebook.js";
+import { createSidePanel } from "./sidepanel.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
@@ -127,6 +128,7 @@ export function createNotePane(host) {
     c.els.mdWrap = h("div", { class: "nb-md-wrap", hidden: true },
       c.els.disputed, c.els.newVersionSlot, c.els.banner, c.els.mdBar, c.els.formatSlot, c.els.sheet);
     c.els.related = h("section", { class: "related" });
+    c.els.panel = createSidePanel(c.id, c.els.related, { toggle: null });
 
     const treeBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show or hide the folders", onclick: () => host.toggleTree?.() }, icon("panel", 22));
     const back = h("a", { class: "sty-icon-btn", href: host.listHref(), "aria-label": "Back to the list" }, icon("back", 22));
@@ -138,7 +140,7 @@ export function createNotePane(host) {
       c.els.convertSlot,
       c.els.inkWrap,
       c.els.mdWrap,
-      c.els.related);
+      c.els.panel.element);
     pane.style.setProperty("--sheet-width", "1000px");
 
     drawConvertBar(c);
@@ -700,6 +702,7 @@ export function createNotePane(host) {
     c.els.prose = h("div", { class: "prose" });
     c.els.text = h("div", { class: "editor-text", id: "note-text", hidden: true });
     c.els.related = h("section", { class: "related" });
+    c.els.panel = createSidePanel(c.id, c.els.related, note.has_note ? { toggle: keepVersionsToggle(c, note) } : null);
     c.ed = editorMod.createEditor(c.els.text, {
       doc: c.draft,
       settings: { ...loadMdSettings(), keys: editorKeyMap(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
@@ -741,7 +744,7 @@ export function createNotePane(host) {
         h("div", { class: "note-tools" }, modes, c.els.status, menuBtn)),
       h("p", { class: "view-sub note-sub" }, "Edited ", c.els.modified, chips),
       c.els.disputed, c.els.banner, c.els.format, h("div", { class: "note-sheet" }, c.els.prose, c.els.text),
-      c.els.related);
+      c.els.panel.element);
     applyPage();
 
     if (note.has_note) {
@@ -1025,13 +1028,14 @@ export function createNotePane(host) {
     if (!c.els.related || cur !== c) return;
     const st = c.related;
     if (!st) { setChildren(c.els.related); return; } // not looked at yet
-    if (st.error) { setChildren(c.els.related, h("p", { class: "related-line" }, st.error)); return; }
-    if (!st.show) { setChildren(c.els.related); return; } // nothing found and nothing waiting: the feature may be off
-    if (!st.rows.length) { setChildren(c.els.related, h("p", { class: "related-line" }, st.waitingText)); return; }
-    setChildren(c.els.related, h("details", { class: "related-panel" },
-      h("summary", {}, "Related notes"),
-      h("ul", { class: "related-list" }, st.rows.map((r) => relatedRow(c, r))),
-      st.waitingText ? h("p", { class: "related-line" }, st.waitingText) : null));
+    const line = (text) => h("p", { class: "related-line" }, text);
+    setChildren(c.els.related, h("section", { class: "related-panel" },
+      h("h2", {}, "Related notes"),
+      st.error ? line(st.error)
+        // Nothing found and nothing waiting can also mean linking is off.
+        : !st.show ? line("No related notes found")
+        : [st.rows.length ? h("ul", { class: "related-list" }, st.rows.map((r) => relatedRow(c, r))) : null,
+          st.waitingText ? line(st.waitingText) : null]));
   }
 
   // One note the AI put with this one: where it is, why, and a way to say the two are not related.
@@ -1067,7 +1071,7 @@ export function createNotePane(host) {
     if (cur !== c) return;
     const rows = c.related.rows.filter((x) => x.id !== r.id);
     c.related = { ...c.related, rows, show: rows.length > 0 || c.related.waiting > 0 };
-    drawRelated(c); // the row goes; an empty list with nothing waiting says nothing at all
+    drawRelated(c); // the row goes
   }
 
   // ---- leaving ----
@@ -1143,10 +1147,8 @@ export function createNotePane(host) {
       })) });
     }
     if (note.has_note) {
+      if (items.length) items.push({ separator: true });
       items.push(
-        { label: "See saved versions", icon: "history", onSelect: () => { location.hash = href.history(note.id); } },
-        { label: "Keep older versions", checked: note.history_enabled, onSelect: () => toggleHistory(c) },
-        { separator: true },
         { label: "Editor settings", items: mdMenuItems((patch) => { saveMdSettings(patch); c.ed.setSettings(patch); applyPage(); }) },
         { separator: true });
     }
@@ -1158,9 +1160,21 @@ export function createNotePane(host) {
 
   function notebookMenu(c) {
     const items = [{ label: "Export as PDF", icon: "move", onSelect: () => { location.assign(exportHref(c.id)); } }];
-    items.push({ label: "See saved versions", icon: "history", onSelect: () => { location.hash = href.history(c.id); } });
     if (c.ed) items.push({ separator: true }, { label: "Editor settings", items: mdMenuItems((patch) => { saveMdSettings(patch); c.ed.setSettings(patch); applyPage(); }) });
     return items;
+  }
+
+  // The "Keep older versions" switch in the side panel: it flips the note's
+  // history setting, then shows the setting as it ended up and refreshes the
+  // panel's version list.
+  function keepVersionsToggle(c, note) {
+    const box = h("input", { type: "checkbox", checked: note.history_enabled });
+    box.addEventListener("change", async () => {
+      await toggleHistory(c);
+      box.checked = note.history_enabled;
+      c.els.panel.reload();
+    });
+    return h("label", { class: "side-history-toggle" }, box, "Keep older versions");
   }
 
   async function toggleHistory(c) {
