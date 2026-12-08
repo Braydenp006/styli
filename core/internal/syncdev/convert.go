@@ -32,6 +32,11 @@ func (e *Engine) ConvertLater(ctx context.Context, id string) ([]byte, error) {
 }
 
 func (e *Engine) convert(ctx context.Context, method, id, what string) ([]byte, error) {
+	return e.ask(ctx, method, id, what, 64<<10)
+}
+
+// ask sends one call about a group to the atrium and reads at most limit bytes of the answer.
+func (e *Engine) ask(ctx context.Context, method, id, what string, limit int64) ([]byte, error) {
 	res, err := e.c.do(ctx, method, "/sync/v1/groups/"+id+what, nil, 0)
 	var ae *apiError
 	switch {
@@ -47,7 +52,7 @@ func (e *Engine) convert(ctx context.Context, method, id, what string) ([]byte, 
 		return nil, errors.Join(ErrUnreachable, err)
 	}
 	defer res.Body.Close()
-	return io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	return io.ReadAll(io.LimitReader(res.Body, limit))
 }
 
 // Related is the notes the atrium's AI found to be about the same thing as a note, as JSON: {"related":[{"id","title",

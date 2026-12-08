@@ -589,7 +589,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     var popDrag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) } // and the rail's popout
     var viewLocked by remember { mutableStateOf(false) } // fingers do not scroll or zoom while on
     var open by remember { mutableStateOf<String?>(null) } // the rail's popout menu that is showing
-    var sheetOpen by remember { mutableStateOf(false) } // the converted text under the page
+    var sheet by remember { mutableStateOf(SheetHeight.CLOSED) } // the converted text under the page
+    val sheetOpen = sheet != SheetHeight.CLOSED
     var full by remember { mutableStateOf(false) } // full screen: only the page, and a button to come back
     var ink by remember { mutableStateOf(settings.penColor) }
     var hlInk by remember { mutableStateOf(settings.highlighterColor) }
@@ -647,12 +648,14 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     // changed things (the library version moves), and again when the sheet is opened. Never on a loop; nothing is kept on disk.
     val related = remember(file) { RelatedController(pdfScope, vault.root, { file.disk }, relatedFiles, openNote) }
     val aiFlags = remember(file) { AiFlagsController(pdfScope, vault.root, { file.disk }) }
+    val versions = remember(file) { VersionsController(pdfScope, vault.root, { file.disk }) }
     if (cover == null) LaunchedEffect(related, lifeOwner) {
         lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             related.load()
+            versions.load()
             aiFlags.load() // also learns whether the atrium has the switches, so the "AI" button shows only where they work
             launch { androidx.compose.runtime.snapshotFlow { libraryVersion() }.drop(1).collect { related.load() } }
-            launch { androidx.compose.runtime.snapshotFlow { sheetOpen }.drop(1).collect { if (it) related.load() } }
+            launch { androidx.compose.runtime.snapshotFlow { sheet != SheetHeight.CLOSED }.drop(1).collect { if (it) related.load() } }
         }
     }
     // The text the reader wrote, read when the sheet is open and again when the file changes (looked at every 2 s: only a stat).
@@ -1185,8 +1188,9 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
             if (!full && cover == null) {
                 PageBarHost(pagesState, hereState, infinite, canvas)
-                ConvertedSheet(sheetOpen, { sheetOpen = !sheetOpen }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) },
-                    onDismissRelated = { related.dismiss(it) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } }, ai = aiFlags) { canvas?.showPage(it.page) }
+                ConvertedSheet(sheet, { sheet = it }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) },
+                    onDismissRelated = { related.dismiss(it) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } }, ai = aiFlags,
+                    versions = versions, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }) { canvas?.showPage(it.page) }
             }
         }
         // Adding things (a picture, a photo), from the plus button in the header.
@@ -1260,7 +1264,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
         }
         androidx.compose.runtime.DisposableEffect(canvas) { onDispose { canvas?.let(::keep) } }
-        ZoomPill(zoomState, full, sheetOpen, { canvas?.fitToScreen() }, { canvas?.overview() })
+        ZoomPill(zoomState, full, SheetState.dp(sheet, androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat()), { canvas?.fitToScreen() }, { canvas?.overview() })
         if (full) Surface(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp), shape = StyShapes.Md,
             color = LocalSty.current.surface, shadowElevation = 4.dp, border = androidx.compose.foundation.BorderStroke(1.dp, LocalSty.current.border),
@@ -1529,7 +1533,7 @@ private fun ClipTile(c: Clip, thumb: (String) -> android.graphics.Bitmap?, chose
  * changes and a moment after, and stays while it is not 100. Its own composable, so the zoom changing every frame redoes only this.
  */
 @Composable
-private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntState, full: Boolean, sheetOpen: Boolean, onFit: () -> Unit, onOverview: () -> Unit) {
+private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntState, full: Boolean, sheetDp: Float, onFit: () -> Unit, onOverview: () -> Unit) {
     val zoom = zoomState.intValue
     var shown by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf(true) }
@@ -1541,7 +1545,7 @@ private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntStat
     }
     if (shown || zoom != 100) {
         Surface(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).padding(bottom = if (full) 0.dp else if (sheetOpen) 268.dp else 108.dp),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).padding(bottom = if (full) 0.dp else (sheetDp + 52).dp),
             shape = StyShapes.Xl, tonalElevation = 6.dp, shadowElevation = 4.dp,
         ) {
             Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {

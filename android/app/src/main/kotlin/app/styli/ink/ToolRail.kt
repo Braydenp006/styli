@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -291,46 +293,81 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
 }
 
 /**
- * The converted text under the page ([text], read from the note's Markdown; a placeholder when there is none); it folds down to a slim bar. A "Highlights" button
- * (shown only when the note has some) swaps the text for the list of the note's PDF highlights; tapping a row goes to its page. A "Related" button (shown only
- * when the atrium's AI found something, see [related]) swaps it for that list instead, and an "AI" button (shown while paired with an atrium that has the
- * switches, see [ai]) for the notebook's AI switches.
+ * The converted text under the page ([text], read from the note's Markdown; a placeholder when there is none). It has three heights ([SheetHeight]):
+ * drag its bar, or step through them with the arrow. A "Highlights" button (shown only when the note has some) swaps the text for the list of the note's
+ * PDF highlights; tapping a row goes to its page. A "Note" button (shown when the atrium's AI found related notes, see [related], or while paired with an
+ * atrium that has the AI switches, see [ai]) opens the sheet tall on what the web shows in its side panel: the related notes, then the AI switches.
  */
 @Composable
-fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, onGo: (HighlightRow) -> Unit) {
+fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, onNotice: (String) -> Unit = {}, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
-    var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the related notes, 3: the AI switches
+    var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the note (related notes and AI switches)
     val rel = related?.takeIf { it !is RelatedUi.None }
+    val paired = SyncCore.current?.status?.paired == true
+    val showAi = ai != null && ai.supported && paired
+    val showVersions = versions != null && versions.supported && paired
     val listing = list == 1 && highlights.isNotEmpty()
-    val relating = list == 2 && rel != null
-    val showAi = ai != null && ai.supported && SyncCore.current?.status?.paired == true
-    val switching = list == 3 && showAi
+    val noting = list == 2 && (rel != null || showAi || showVersions)
+    val open = height != SheetHeight.CLOSED
+    val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat()
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    var dragDp by remember { mutableStateOf<Float?>(null) } // the height while the bar is being dragged
+    val moved = remember { androidx.compose.animation.core.Animatable(SheetState.dp(height, screenDp)) } // glides to each new height
+    LaunchedEffect(height, screenDp) { moved.animateTo(SheetState.dp(height, screenDp), androidx.compose.animation.core.tween(220)) }
+    val shownDp = dragDp ?: moved.value
+    val drag = androidx.compose.foundation.gestures.rememberDraggableState { px ->
+        dragDp = ((dragDp ?: SheetState.dp(height, screenDp)) - px / density).coerceIn(SheetState.CLOSED_DP, SheetState.dp(SheetHeight.TALL, screenDp))
+    }
+    fun show(view: Int, tall: Boolean = false) {
+        list = view
+        if (tall) onHeight(SheetHeight.TALL) else if (!open) onHeight(SheetHeight.HALF)
+    }
     Surface(
-        modifier.fillMaxWidth().height(if (open) 216.dp else 56.dp), shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        modifier.fillMaxWidth().height(shownDp.dp), shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         color = sty.surface, shadowElevation = 6.dp, border = BorderStroke(1.dp, sty.border),
     ) {
-        Column(Modifier.padding(start = 28.dp, end = 12.dp, top = 4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (switching) "AI" else if (relating) "Related notes" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                if (highlights.isNotEmpty()) TextButton({ if (listing) list = 0 else { list = 1; if (!open) onToggle() } }) {
-                    Text(if (listing) "Converted text" else "Highlights (${highlights.size})", color = sty.ink, fontSize = 14.sp)
-                }
-                RelatedState.buttonLabel(rel)?.let { label ->
-                    TextButton({ if (relating) list = 0 else { list = 2; if (!open) onToggle() } }) {
-                        Text(if (relating) "Converted text" else label, color = sty.ink, fontSize = 14.sp)
+        Column(Modifier.padding(start = 28.dp, end = 12.dp)) {
+            Column(
+                Modifier.fillMaxWidth().draggable(drag, androidx.compose.foundation.gestures.Orientation.Vertical, onDragStopped = { v ->
+                    val at = dragDp ?: moved.value
+                    moved.snapTo(at) // the glide starts where the finger let go
+                    dragDp = null
+                    onHeight(SheetState.settle(at, -v / density, screenDp))
+                }),
+            ) {
+                // The grab handle: a short bar that says the sheet can be pulled.
+                Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp).size(width = 36.dp, height = 4.dp).clip(CircleShape).background(sty.borderStrong))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (noting) "Note" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    if (highlights.isNotEmpty()) TextButton({ if (listing) list = 0 else show(1) }) {
+                        Text(if (listing) "Converted text" else "Highlights (${highlights.size})", color = sty.ink, fontSize = 14.sp)
+                    }
+                    if (rel != null || showAi || showVersions) TextButton({ if (noting) list = 0 else { ai?.load(); versions?.load(); show(2, tall = true) } }) {
+                        Text(if (noting) "Converted text" else "Note", color = sty.ink, fontSize = 14.sp)
+                    }
+                    val up = !open
+                    IconBtn(if (up) "Open converted text" else "Fold converted text", onClick = { onHeight(SheetState.next(height)) }) {
+                        Box(Modifier.rotate(if (up) 0f else 180f)) { SvgIcon(Icons24.UP, sty.ink) }
                     }
                 }
-                if (showAi) TextButton({ if (switching) list = 0 else { list = 3; ai!!.load(); if (!open) onToggle() } }) {
-                    Text(if (switching) "Converted text" else "AI", color = sty.ink, fontSize = 14.sp)
-                }
-                IconBtn(if (open) "Shrink converted text" else "Expand converted text", onClick = onToggle) {
-                    Box(Modifier.rotate(if (open) 180f else 0f)) { SvgIcon(Icons24.UP, sty.ink) }
-                }
             }
-            if (open && switching) AiFlagsPanel(ai!!)
-            else if (open && relating) RelatedSection(rel!!, onOpenRelated, onDismissRelated)
-            else if (open && listing) androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
+            if (!open && dragDp == null && !moved.isRunning) return@Column
+            if (noting && versions?.reading != null) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { VersionView(versions, onNotice) }
+            else if (noting) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if (rel != null) {
+                    NoteHeading(RelatedState.buttonLabel(rel) ?: "Related")
+                    RelatedSection(rel, onOpenRelated, onDismissRelated)
+                }
+                if (showVersions) {
+                    NoteHeading(VersionsState.HEADING)
+                    VersionsSection(versions!!)
+                }
+                if (showAi) {
+                    NoteHeading("AI")
+                    AiFlagsPanel(ai!!)
+                }
+            } else if (listing) androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
                 items(highlights.size) { i ->
                     val h = highlights[i]
                     Row(Modifier.fillMaxWidth().clickable { onGo(h) }.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
@@ -339,13 +376,17 @@ fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<Highlig
                         Text(h.text, Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            } else if (open) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
+            } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
                 if (ended) Text(ConvertState.CLOSE_TO_BRING_IN, Modifier.padding(bottom = 8.dp), color = sty.honeyText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Text(text ?: ConvertState.NO_TEXT, color = if (text == null) sty.inkMuted else sty.ink, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
 }
+
+/** The title of a part of the sheet's note view, in line with its rows. */
+@Composable
+private fun NoteHeading(text: String) = Text(text, Modifier.padding(top = 12.dp, bottom = 2.dp), color = LocalSty.current.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
 
 /** The header buttons of the cover editor: save the design, full screen, Done (the one honey button) and the page settings. */
 @Composable

@@ -126,6 +126,7 @@ func newHandler(d Deps) http.Handler {
 	s.convertRoutes(mux)
 	s.relatedRoutes(mux)
 	s.aiFlagRoutes(mux)
+	s.historyRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
 	}

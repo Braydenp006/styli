@@ -231,7 +231,7 @@ private fun SyncSettings(sync: SyncCore) {
 }
 
 /** "5 min ago" for an RFC 3339 time. */
-private fun relativeTimeText(rfc3339: String): String = runCatching {
+fun relativeTimeText(rfc3339: String): String = runCatching {
     val t = java.time.OffsetDateTime.parse(rfc3339).toInstant().toEpochMilli()
     val m = (System.currentTimeMillis() - t) / 60000
     when { m < 1 -> "just now"; m < 60 -> "$m min ago"; m < 1440 -> "${m / 60} h ago"; else -> "${m / 1440} days ago" }

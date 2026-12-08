@@ -71,3 +71,25 @@ func (c *Core) DismissRelated(id, other string) error {
 	_, err := c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return nil, e.DismissRelated(ctx, id, other) })
 	return err
 }
+
+// History is the note's saved versions on the atrium, newest first, and whether new ones are kept:
+// {"versions":[{"id","time"}],"enabled":bool}. It must not be called on the UI thread.
+func (c *Core) History(id string) (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.History(ctx, id) })
+}
+
+// Version is the text of one saved version: {"text":"..."}.
+func (c *Core) Version(id, vid string) (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Version(ctx, id, vid) })
+}
+
+// SetHistory keeps older versions ("on"), stops ("off") or follows the atrium's default ("default"); answers as History.
+func (c *Core) SetHistory(id, to string) (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.SetHistory(ctx, id, to) })
+}
+
+// Restore makes an old version the note's text again, on the atrium; the next sync brings it here, merged with anything
+// not synced yet. Answers {"version":"..."}.
+func (c *Core) Restore(id, vid string) (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Restore(ctx, id, vid) })
+}

@@ -231,6 +231,16 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun setAiFlag(id: String, to: String): AiFlags = asked { flags(theCore().setAiFlag(id, to)) }
     /** Tells the atrium the two notes are not related, so it never suggests them again. */
     fun dismissRelated(id: String, other: String) { asked { theCore().dismissRelated(id, other) } }
+    // ---- A note's saved versions on the atrium (see core/mobile/convert.go), as the core's JSON. Not on the UI thread. ----
+
+    fun history(id: String): VersionsInfo = asked { versions(theCore().history(id)) }
+    fun version(id: String, vid: String): String = asked { JSONObject(theCore().version(id, vid)).optString("text") }
+    fun setHistory(id: String, to: String): VersionsInfo = asked { versions(theCore().setHistory(id, to)) }
+    private fun versions(json: String) = JSONObject(json).let { o ->
+        val a = o.optJSONArray("versions")
+        VersionsInfo((0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { VersionRow(it.getString("id"), it.optString("time")) } }, o.optBoolean("enabled"))
+    }
+    fun restore(id: String, vid: String) { asked { theCore().restore(id, vid) } }
     private fun flags(json: String) = JSONObject(json).let { AiFlags(it.optBoolean("locked"), it.optBoolean("pinned")) }
     private fun conversion(json: String) = JSONObject(json).let { Conversion(it.optBoolean("reader"), it.optBoolean("converting"), it.optBoolean("waiting"), it.optInt("done"), it.optInt("total"), it.optInt("failed"), it.optBoolean("retrying")) }
 

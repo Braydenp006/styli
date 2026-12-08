@@ -29,7 +29,8 @@ All web UI and Go, tested here, details in DESIGN.md (The atrium dashboard).
 - **Saved layout:** positions and topic colour tones are kept on the atrium (`nexus_layout` in `ai.db`, `aiqueue/layout.go`), sent with `GET /api/nexus`, saved by the page with `PUT /api/nexus/layout`. The map opens settled; only new notes settle, and topics keep their colours.
 - **Tried in a browser only** (Chromium through Playwright, with the CPU slowed 4 times, on a generated 1,463-note sample served by a scratch proxy): the user looked at it in Firefox and is happy with how it looks and loads. Not tried with real links (still no embedding model), not installed on the test atrium yet.
 - **Phase 4 is done.** Worker pull moved to phase 6 (Opus) and user-defined PDF presets to phase 5 (they need storage states). The AI switches came to the tablet (Opus, `syncsrv/aiflags.go`, `syncdev/aiflags_test.go`, `AiFlags.kt`): "AI" in the converted-text sheet with "Keep the AI out" and "Keep in this folder", and "Not related" on related rows. The test atrium runs this build (restarted 2026-12-08); the tablet still needs the new APK if adb was down.
-- **Next:** the tablet Nexus (phase 5), then the rest of phase 5.
+- **Tablet sheet and versions (2026-12-08, uncommitted):** the sheet has three heights (`SheetState.kt`; the arrow only opens and folds, a drag goes tall) and a "Note" view: related notes, version history with restore (Opus: `syncsrv/history.go`, `syncdev/history.go`, `history_test.go`, `Versions.kt`), AI switches. The test atrium and the tablet run this build. Restore was not pressed on the tablet (it would change 387A3); the Go test covers it end to end.
+- **Next:** the tablet Nexus (phase 5), plan first.
 
 ## Where things stand (2026-12-02)
 

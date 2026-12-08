@@ -62,22 +62,12 @@ object AiFlagsState {
  * The AI's switches on the open notebook, asked of the atrium when the note opens and when the panel is shown: never on a loop. A flip waits for the
  * atrium's answer and shows what it says; nothing is kept on this tablet, and nothing is queued for later when the atrium cannot be reached.
  */
-class AiFlagsController(
-    private val scope: CoroutineScope,
-    private val root: File,
-    private val folder: () -> File?, // the open note's folder now (the core may have moved it), never kept
-) {
+class AiFlagsController(private val scope: CoroutineScope, root: File, folder: () -> File?) {
+    private val note = AtriumNote(root, folder)
     var flags by mutableStateOf<AiFlags?>(null); private set
     var error by mutableStateOf<String?>(null); private set
     var busy by mutableStateOf(false); private set
     var supported by mutableStateOf(true); private set
-    @Volatile private var id: String? = null
-
-    private suspend fun <T> ask(op: (SyncCore, String) -> T): T {
-        val core = SyncCore.current?.takeIf { it.status.paired } ?: throw IOException("this tablet is not paired with an atrium")
-        val rel = folder()?.let { ConvertState.relPath(root, it) } ?: throw IOException("this notebook could not be found")
-        return withContext(Dispatchers.IO) { op(core, id ?: core.idFor(rel)?.also { id = it } ?: throw IOException("this notebook is not synced yet")) }
-    }
 
     private fun run(work: suspend () -> AiFlags) {
         if (busy || !supported) return
@@ -89,9 +79,20 @@ class AiFlagsController(
         }
     }
 
-    fun load() { if (SyncCore.current?.status?.paired == true) run { ask { s, id -> s.aiFlags(id) } } }
+    fun load() { if (SyncCore.current?.status?.paired == true) run { note.ask { s, id -> s.aiFlags(id) } } }
 
-    fun set(lock: Boolean, on: Boolean) = run { ask { s, id -> s.setAiFlag(id, AiFlagsState.word(lock, on)) } }
+    fun set(lock: Boolean, on: Boolean) = run { note.ask { s, id -> s.setAiFlag(id, AiFlagsState.word(lock, on)) } }
+}
+
+/** The open note as the atrium knows it: asks the core about it off the UI thread, finding its id once. */
+class AtriumNote(private val root: File, private val folder: () -> File?) { // the note's folder now (the core may have moved it), never kept
+    @Volatile private var id: String? = null
+
+    suspend fun <T> ask(op: (SyncCore, String) -> T): T {
+        val core = SyncCore.current?.takeIf { it.status.paired } ?: throw IOException("this tablet is not paired with an atrium")
+        val rel = folder()?.let { ConvertState.relPath(root, it) } ?: throw IOException("this notebook could not be found")
+        return withContext(Dispatchers.IO) { op(core, id ?: core.idFor(rel)?.also { id = it } ?: throw IOException("this notebook is not synced yet")) }
+    }
 }
 
 /** The two switches, each with its hint; dimmed, with the reason, while they cannot be flipped. */
@@ -108,7 +109,7 @@ fun AiFlagsPanel(c: AiFlagsController) {
 }
 
 @Composable
-private fun AiSwitchRow(label: String, hint: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+fun AiSwitchRow(label: String, hint: String?, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val sty = LocalSty.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(StyShapes.Md).alpha(if (enabled) 1f else 0.5f)
@@ -121,7 +122,7 @@ private fun AiSwitchRow(label: String, hint: String, on: Boolean, enabled: Boole
         ) { if (on) SvgIcon("M20 6L9 17l-5-5", sty.onHoney, 16.dp) }
         Column(Modifier.weight(1f)) {
             Text(label, color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(hint, color = sty.inkMuted, fontSize = 12.sp, maxLines = 2)
+            if (hint != null) Text(hint, color = sty.inkMuted, fontSize = 12.sp, maxLines = 2)
         }
     }
 }

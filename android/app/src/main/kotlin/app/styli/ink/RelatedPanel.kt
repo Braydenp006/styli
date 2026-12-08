@@ -28,9 +28,9 @@ import androidx.compose.ui.unit.sp
 fun RelatedSection(ui: RelatedUi, onOpen: (RelatedRow) -> Unit, onDismiss: (RelatedRow) -> Unit, modifier: Modifier = Modifier) {
     val sty = LocalSty.current
     when (ui) {
-        is RelatedUi.Rows -> LazyColumn(modifier.fillMaxWidth()) {
-            items(ui.rows.size) { i -> RelatedRowView(ui.rows[i], onOpen, onDismiss) }
-            ui.waiting?.let { w -> item { Text(w, Modifier.padding(vertical = 8.dp), color = sty.inkMuted, fontSize = 12.sp) } }
+        is RelatedUi.Rows -> Column(modifier.fillMaxWidth()) { // a plain column: it sits in the sheet's scrolling list, and the atrium sends a few rows
+            ui.rows.forEach { RelatedRowView(it, onOpen, onDismiss) }
+            ui.waiting?.let { w -> Text(w, Modifier.padding(vertical = 8.dp), color = sty.inkMuted, fontSize = 12.sp) }
         }
         is RelatedUi.Waiting -> Text(ui.text, Modifier.padding(vertical = 8.dp), color = sty.inkMuted, fontSize = 13.sp)
         is RelatedUi.Failed -> Text(ui.message, Modifier.padding(vertical = 8.dp), color = sty.danger, fontSize = 13.sp)
