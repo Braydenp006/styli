@@ -10,6 +10,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
@@ -304,22 +308,16 @@ private fun Root() {
             },
         )
     }
-    // Opening a note grows it in from slightly smaller; closing it shrinks away and the Tabularium settles back in.
-    androidx.compose.animation.AnimatedContent(
-        targetState = open,
-        transitionSpec = {
-            val ease = androidx.compose.animation.core.FastOutSlowInEasing
-            if (targetState != null) {
-                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(280, 60, ease)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(340, 0, ease), initialScale = 0.92f)) togetherWith
-                    (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220, 0, ease)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(340, 0, ease), targetScale = 1.05f))
-            } else {
-                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(280, 60, ease)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(340, 0, ease), initialScale = 1.05f)) togetherWith
-                    (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220, 0, ease)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(340, 0, ease), targetScale = 0.92f))
-            }
-        },
-        label = "open or close a note",
-    ) { file ->
-        if (file == null) LibraryScreen(
+    // The Tabularium stays built under an open note, only hidden (neither drawn nor touched), so going back shows it at once instead
+    // of building every card again in the middle of the closing animation. Its grid is lazy, so this holds only the cards on screen.
+    val noteShift = androidx.compose.animation.core.updateTransition(open, "open or close a note")
+    val libraryShown = noteShift.currentState == null || noteShift.targetState == null
+    androidx.compose.runtime.LaunchedEffect(open == null) { if (open == null) ui.changed() } // what was done in the note shows on its card
+    val ease = androidx.compose.animation.core.FastOutSlowInEasing
+    val libraryScale by noteShift.animateFloat({ androidx.compose.animation.core.tween(340, 0, ease) }, "Tabularium") { if (it == null) 1f else 1.05f }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.shownOnlyIf(libraryShown).graphicsLayer { scaleX = libraryScale; scaleY = libraryScale }) {
+        LibraryScreen(
             library, ui, settings,
             StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }),
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
@@ -330,7 +328,14 @@ private fun Root() {
             sync,
             { settling = it },
         ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }
-        else {
+        }
+        // Opening a note grows it in from slightly smaller over the Tabularium; closing it shrinks it away.
+        noteShift.AnimatedContent(
+            transitionSpec = {
+                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(280, 60, ease)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(340, 0, ease), initialScale = 0.92f)) togetherWith
+                    (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220, 0, ease)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(340, 0, ease), targetScale = 0.92f))
+            },
+        ) { file -> if (file != null) {
             androidx.activity.compose.BackHandler { open = null }
             // The core may have it once it is off the screen (the closing animation included) and saved.
             androidx.compose.runtime.DisposableEffect(file) { onDispose { if (open !== file && editingCover !== file) vault.lock.leave(file) } }
@@ -344,7 +349,7 @@ private fun Root() {
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
-        }
+        } }
     }
     settling?.let { note ->
         androidx.activity.compose.BackHandler { settling = null }
@@ -1601,4 +1606,10 @@ private fun CoverEditor(note: NoteFile, settings: AppSettings, shelf: ClipShelf,
     Surface(Modifier.fillMaxSize(), color = LocalSty.current.surface) {
         InkScreen(stand, settings, shelf, vault, {}, cover = CoverEdit(note, covers), onLibrary = onClose)
     }
+}
+
+/** Keeps the content composed but, while [shown] is false, leaves it unplaced: it is then neither drawn nor reached by touches. */
+internal fun Modifier.shownOnlyIf(shown: Boolean): Modifier = layout { m, c ->
+    val p = m.measure(c)
+    layout(p.width, p.height) { if (shown) p.place(0, 0) }
 }

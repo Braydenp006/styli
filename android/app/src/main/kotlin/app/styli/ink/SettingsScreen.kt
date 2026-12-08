@@ -40,12 +40,12 @@ enum class SettingsSection(val label: String) {
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right. */
 @Composable
-fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore) {
+fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore, shown: Boolean = true) {
     SettingsHeading()
     Row(Modifier.fillMaxWidth().padding(top = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space5)) {
         SettingsSidebar(s)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
-            SettingsContent(s, lib, ui, storage, sync)
+            SettingsContent(s, lib, ui, storage, sync, shown)
         }
     }
 }
@@ -78,7 +78,7 @@ private fun SettingsSidebar(s: AppSettings) {
 
 /** Each group is its own composable: a change in one group cannot invalidate the others. */
 @Composable
-private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore) {
+private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore, shown: Boolean) {
     val sty = LocalSty.current
     Text(s.section.label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
     when (s.section) {
@@ -88,7 +88,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.SELECTION -> SelectionSettings(s)
         SettingsSection.TRASH -> TrashSettings(lib, ui)
         SettingsSection.STORAGE -> StorageSettings(storage)
-        SettingsSection.SYNC -> SyncSettings(sync)
+        SettingsSection.SYNC -> SyncSettings(sync, shown)
         SettingsSection.ABOUT -> AboutSettings()
         SettingsSection.LATER -> Note("Device, storage per notebook, pen and palm rejection, tool rail position and pairing.")
     }
@@ -172,13 +172,14 @@ private fun StorageSettings(storage: StorageControls) {
 
 /** Pairing this device with an atrium, and what sync is doing once it is. */
 @Composable
-private fun SyncSettings(sync: SyncCore) {
+private fun SyncSettings(sync: SyncCore, shown: Boolean) {
     val sty = LocalSty.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val io = kotlinx.coroutines.Dispatchers.IO
     val st = sync.status
-    androidx.compose.runtime.LaunchedEffect(sync) { while (true) { kotlinx.coroutines.withContext(io) { sync.refresh() }; kotlinx.coroutines.delay(3000) } }
+    androidx.compose.runtime.LaunchedEffect(sync, shown) { while (shown) { // asks only while on screen: the screen is kept when another tab shows
+        kotlinx.coroutines.withContext(io) { sync.refresh() }; kotlinx.coroutines.delay(3000) } }
     sync.openError?.let { Note("The sync core could not start: $it"); return }
     if (st.paired) {
         Note("This device syncs its Markdown notes with your atrium. Ink notebooks do not sync yet.")

@@ -68,6 +68,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -153,10 +155,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var plusOpen by remember { mutableStateOf(false) }
     var newMarkdown by remember { mutableStateOf<Folder?>(null) } // the folder a new Markdown file is being named for
     // "Edited 5 min ago" only needs to move once a minute; recomputing it on every scroll frame was wasted work.
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var minute by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
-        while (true) { delay(60_000); now = System.currentTimeMillis() }
+        while (true) { delay(60_000); minute++ }
     }
+    val now = remember(minute, ui.version) { System.currentTimeMillis() } // also after a change: the screen stays built while a note is open
     val inFolder = ui.openFolder?.takeIf { lib.contains(it) }
     val here = inFolder ?: lib.root
 
@@ -211,10 +214,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         Box {
             CardFace(
                 folder.color, file, w, cardSub(file, now),
-                Modifier.alpha(if (drag.item?.file === file) 0.3f else 1f) // the one being carried leaves a faint ghost behind
+                modifier = Modifier.alpha(if (drag.item?.file === file) 0.3f else 1f) // the one being carried leaves a faint ghost behind
                     .dragSource(drag, item, { if (ui.selecting) ui.toggle(file) else open(file) }, { menu = true }, { moved(item, it) }, enabled = !ui.selecting, onTrash = { trashed(item) }),
                 picked = if (ui.selecting) file in ui.selected else null,
                 onConflict = if (ui.selecting) null else ({ onConflict(file) }),
+                refresh = ui.version,
             )
             DropdownMenu(menu, { menu = false }) {
                 if (file.contested && !file.missing) DropdownMenuItem({ Text("Settle conflict") }, { menu = false; onConflict(file) })
@@ -268,22 +272,27 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     Box(Modifier.fillMaxSize().background(sty.bg)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-            Row(Modifier.fillMaxSize()) {
-            // The folder panel stays composed (at no width) so opening it the first time does not have to build the whole tree in the middle of the animation.
-            val panelW by androidx.compose.animation.core.animateDpAsState(
-                if (tab == 0 && ui.panelOpen) 300.dp else 0.dp, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "folder panel",
+            // The folder panel slides in by moving its layer, and the page slides over with it at its old width; the page takes its new
+            // width once, when the panel has opened (or as it starts to close). Animating the width re-measured every card on every frame.
+            val slide = androidx.compose.animation.core.animateFloatAsState(
+                if (tab == 0 && ui.panelOpen) 1f else 0f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "folder panel",
             )
-            Box(Modifier.width(panelW).fillMaxHeight().clipToBounds().graphicsLayer { alpha = (panelW.value / 300f).coerceIn(0f, 1f) }) {
-                Box(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(300.dp).fillMaxHeight()) {
-                    FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed)
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = StySize.space6, vertical = StySize.space5)) {
-                    if (tab != 0) {
+            val panelSeen by remember { derivedStateOf { slide.value > 0f } } // read in composition as yes or no, so the slide itself never recomposes
+            val panelSettled by remember { derivedStateOf { slide.value == 1f } }
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+            Box(
+                Modifier.fillMaxSize().then(if (panelSettled) Modifier.padding(start = PANEL_W) else Modifier)
+                    .graphicsLayer { translationX = if (panelSettled) 0f else slide.value * PANEL_W.toPx() },
+            ) {
+                // The Tabularium stays built while another tab shows (only hidden), and Settings once it has been opened: switching
+                // back then shows them at once, scrolled where they were. The other tabs are built when shown and let go when left.
+                Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = StySize.space6, vertical = StySize.space5)) {
+                    var settingsKept by remember { mutableStateOf(false) }
+                    if (tab == 4 && !settingsKept) settingsKept = true
+                    if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
+                    if (tab == 1 || tab == 2 || tab == 3) Column(Modifier.fillMaxSize()) {
                         when (tab) {
                             3 -> TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
-                            4 -> SettingsScreen(settings, lib, ui, storage, sync)
                             else -> {
                                 val (title, blurb) = if (tab == 1) "Nexus" to "A graph of how your notes link together. It comes later."
                                 else "Itinerarium" to "Paths you choose through your notes, in an order you set. It comes later."
@@ -291,7 +300,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 Text(blurb, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
                             }
                         }
-                    } else {
+                    }
+                    Column(Modifier.fillMaxSize().shownOnlyIf(tab == 0)) {
                         if (ui.selecting) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
                             Button({ ui.stopSelect() }) { Text("Done") }
                             Text("${ui.selected.size} selected", Modifier.weight(1f).padding(start = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
@@ -345,7 +355,16 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         // stay as one cell each so their fold animation is unchanged; the big lists below are lazy.
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize), folderWidth(ui.folderSize))),
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            modifier = Modifier.weight(1f).fillMaxWidth().then(Modifier.pointerInput(inFolder, ui.selecting) {
+                                // In a folder, a swipe from left to right goes up one level, as Back does. Holding a card still drags it (that
+                                // waits for a long press), and an up or down swipe still scrolls: this only takes a move that starts sideways.
+                                if (inFolder == null || ui.selecting) return@pointerInput
+                                var dx = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { dx = 0f },
+                                    onDragEnd = { if (dx > SWIPE_UP.toPx()) ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
+                                ) { change, d -> dx += d; change.consume() }
+                            }),
                             contentPadding = PaddingValues(top = StySize.space4, bottom = 96.dp),
                             horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                             verticalArrangement = Arrangement.spacedBy(StySize.space3),
@@ -438,6 +457,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         ) { StyIcon(Ic.NEWNOTE, sty.onHoney, 28.dp) }
                     }
                 }
+            }
+            // The panel stays composed (only unplaced while shut), so opening it the first time does not build the whole tree mid-slide.
+            Box(Modifier.width(PANEL_W).fillMaxHeight().shownOnlyIf(panelSeen).graphicsLayer { translationX = (slide.value - 1f) * PANEL_W.toPx() }) {
+                FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed)
             }
             }
             // The arrow stays in the bottom left corner of the screen, over the panel when it is open (not pushed by it).
@@ -660,7 +683,7 @@ private fun cardSub(file: NoteFile, now: Long) = if (file.hasPages) agoText(now,
 
 /** A file as a card (cover, name, when it was opened). Also what is shown lifted while it is dragged. */
 @Composable
-internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier: Modifier, picked: Boolean? = null, onConflict: (() -> Unit)? = null) {
+internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier: Modifier, picked: Boolean? = null, onConflict: (() -> Unit)? = null, refresh: Int = 0) {
     val sty = LocalSty.current
     Box(Modifier.width(w)) {
     Column(
@@ -669,7 +692,7 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
     ) {
         color?.let { Box(Modifier.fillMaxWidth().height(4.dp).clip(StyShapes.Stripe).background(Color(it))) }
         Box {
-            Cover(file, Modifier.fillMaxWidth().height(w * 1.1f).padding(top = StySize.space2))
+            Cover(file, Modifier.fillMaxWidth().height(w * 1.1f).padding(top = StySize.space2), refresh)
             if (file.pinned) Box(Modifier.align(Alignment.TopEnd).padding(StySize.space1)) { PinBadge() }
             (if (file.missing) "Missing" else if (file.contested) "Conflict" else null)?.let { label -> Box(
                 Modifier.align(Alignment.Center).clip(StyShapes.Md).background(sty.surface.copy(alpha = 0.9f)).border(1.dp, sty.danger, StyShapes.Md)
@@ -753,9 +776,12 @@ private fun DragGhost(drag: DragState, d: Dragged) {
     }
 }
 
-/** A tiny picture of the file: its first page for ink, text lines for Markdown, a page with a tag for a PDF. */
+/**
+ * A tiny picture of the file: its first page for ink, text lines for Markdown, a page with a tag for a PDF. [refresh] is the library's change
+ * count: what the picture depends on is not watched by Compose, so a new count is what makes a kept card look again.
+ */
 @Composable
-internal fun Cover(file: NoteFile, modifier: Modifier) {
+internal fun Cover(file: NoteFile, modifier: Modifier, @Suppress("UNUSED_PARAMETER") refresh: Int = 0) {
     if (file.kind == FileKind.MARKDOWN) { MarkdownCover(file, modifier); return }
     val sty = LocalSty.current
     val p = Covers.shown(file)?.page
@@ -919,3 +945,6 @@ internal fun markdownCoverText(file: NoteFile): String = try {
     file.disk?.let { d -> if (d.isDirectory) d.listFiles()?.firstOrNull(Vault::isMd) else d }?.takeIf { it.isFile }?.inputStream()?.use { ins -> val b = ByteArray(2048); String(b, 0, maxOf(0, ins.read(b)), Charsets.UTF_8) }
         ?.replace(Regex("<!--[\\s\\S]*?-->"), "")?.lines()?.map { it.trimEnd() }?.fold(ArrayList<String>()) { out, l -> if (l.isNotEmpty() || (out.isNotEmpty() && out.last().isNotEmpty())) out.add(l); out }?.take(14)?.joinToString("\n") ?: ""
 } catch (_: Exception) { "" }
+
+private val PANEL_W = 300.dp // the folder panel's width
+private val SWIPE_UP = 96.dp // how far a left-to-right swipe in a folder must go to take it up a level
