@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 )
 
 // Why the atrium could not be asked to convert a note.
@@ -53,4 +54,25 @@ func (e *Engine) convert(ctx context.Context, method, id, what string) ([]byte, 
 // "folder","reason","score"}],"waiting":n}. Read only.
 func (e *Engine) Related(ctx context.Context, id string) ([]byte, error) {
 	return e.convert(ctx, http.MethodGet, id, "/related")
+}
+
+// AIFlags is the AI's switches on a notebook, as JSON: {"locked":bool,"pinned":bool}.
+func (e *Engine) AIFlags(ctx context.Context, id string) ([]byte, error) {
+	return e.convert(ctx, http.MethodGet, id, "/ai")
+}
+
+// SetAIFlag flips one of the AI's switches on a notebook ("lock", "unlock", "pin" or "unpin") and answers as AIFlags.
+func (e *Engine) SetAIFlag(ctx context.Context, id, to string) ([]byte, error) {
+	switch to {
+	case "lock", "unlock", "pin", "unpin":
+	default:
+		return nil, errors.New("unknown switch " + to)
+	}
+	return e.convert(ctx, http.MethodPost, id, "/ai/"+to)
+}
+
+// DismissRelated tells the atrium never to suggest the two notes as related again.
+func (e *Engine) DismissRelated(ctx context.Context, id, other string) error {
+	_, err := e.convert(ctx, http.MethodPost, id, "/related/"+url.PathEscape(other)+"/dismiss")
+	return err
 }

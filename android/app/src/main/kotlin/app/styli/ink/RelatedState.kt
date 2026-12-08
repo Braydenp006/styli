@@ -52,6 +52,12 @@ object RelatedState {
         else -> RelatedUi.Rows(rows, waitingText(waiting))
     }
 
+    /** The section with one note taken out, at once, before the atrium's next answer; the last row gone leaves nothing to show. */
+    fun without(ui: RelatedUi.Rows, id: String): RelatedUi {
+        val rows = ui.rows.filter { it.id != id }
+        return if (rows.isEmpty()) (ui.waiting?.let { RelatedUi.Waiting(it) } ?: RelatedUi.None) else RelatedUi.Rows(rows, ui.waiting)
+    }
+
     /** The label of the section's button, or null when there is nothing to show (no rows, nothing waiting, nothing wrong). */
     fun buttonLabel(ui: RelatedUi?): String? = when (ui) {
         null, RelatedUi.None -> null
@@ -96,6 +102,22 @@ class RelatedController(
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 if (RelatedState.errorHides(e.message)) { supported = false; ui = null } else ui = RelatedUi.Failed(e.message ?: "The related notes could not be read")
             } finally { busy = false }
+        }
+    }
+
+    /**
+     * Tells the atrium the row's note is not related, then takes the row away and asks again. While the atrium cannot be reached the row stays
+     * and [notice] says why; nothing is kept to send later.
+     */
+    fun dismiss(row: RelatedRow, notice: (String) -> Unit) {
+        val core = SyncCore.current ?: return
+        val myId = id ?: return // only rows of a list already asked for (which found the id) can be dismissed
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { core.dismissRelated(myId, row.id) }
+                (ui as? RelatedUi.Rows)?.let { now -> ui = RelatedState.without(now, row.id) }
+                load()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { notice("Not changed: ${e.message ?: "the atrium could not be reached"}") }
         }
     }
 

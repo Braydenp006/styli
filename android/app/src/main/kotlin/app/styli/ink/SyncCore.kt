@@ -223,6 +223,15 @@ class SyncCore(private val context: Context, private val root: File, private val
         val list = (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { RelatedNote(it.getString("id"), it.optString("title"), it.optString("folder"), it.optString("reason")) } }
         list to o.optInt("waiting")
     }
+    // ---- The AI's switches on a notebook, and "not related" (see core/mobile/convert.go). Not on the UI thread. ----
+
+    /** Whether the AI is kept out of the notebook, and whether it is kept in its folder. */
+    fun aiFlags(id: String): AiFlags = asked { flags(theCore().aiFlags(id)) }
+    /** Flips one switch ([AiFlagsState.word]) and answers with both as they are now. */
+    fun setAiFlag(id: String, to: String): AiFlags = asked { flags(theCore().setAiFlag(id, to)) }
+    /** Tells the atrium the two notes are not related, so it never suggests them again. */
+    fun dismissRelated(id: String, other: String) { asked { theCore().dismissRelated(id, other) } }
+    private fun flags(json: String) = JSONObject(json).let { AiFlags(it.optBoolean("locked"), it.optBoolean("pinned")) }
     private fun conversion(json: String) = JSONObject(json).let { Conversion(it.optBoolean("reader"), it.optBoolean("converting"), it.optBoolean("waiting"), it.optInt("done"), it.optInt("total"), it.optInt("failed"), it.optBoolean("retrying")) }
 
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }

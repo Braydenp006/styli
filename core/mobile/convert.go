@@ -54,3 +54,20 @@ func (c *Core) ConvertLater(id string) (string, error) {
 func (c *Core) Related(id string) (string, error) {
 	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Related(ctx, id) })
 }
+
+// AiFlags is the AI's switches on a notebook: {"locked":bool,"pinned":bool}. Locked keeps the AI out of it; pinned keeps
+// it in its folder, so the AI never files it. It must not be called on the UI thread.
+func (c *Core) AiFlags(id string) (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.AIFlags(ctx, id) })
+}
+
+// SetAiFlag flips one switch ("lock", "unlock", "pin" or "unpin") and answers as AiFlags.
+func (c *Core) SetAiFlag(id, to string) (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.SetAIFlag(ctx, id, to) })
+}
+
+// DismissRelated tells the atrium the two notes are not related, so it never suggests them again.
+func (c *Core) DismissRelated(id, other string) error {
+	_, err := c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return nil, e.DismissRelated(ctx, id, other) })
+	return err
+}

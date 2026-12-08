@@ -293,22 +293,25 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
 /**
  * The converted text under the page ([text], read from the note's Markdown; a placeholder when there is none); it folds down to a slim bar. A "Highlights" button
  * (shown only when the note has some) swaps the text for the list of the note's PDF highlights; tapping a row goes to its page. A "Related" button (shown only
- * when the atrium's AI found something, see [related]) swaps it for that list instead.
+ * when the atrium's AI found something, see [related]) swaps it for that list instead, and an "AI" button (shown while paired with an atrium that has the
+ * switches, see [ai]) for the notebook's AI switches.
  */
 @Composable
-fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onGo: (HighlightRow) -> Unit) {
+fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
-    var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the related notes
+    var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the related notes, 3: the AI switches
     val rel = related?.takeIf { it !is RelatedUi.None }
     val listing = list == 1 && highlights.isNotEmpty()
     val relating = list == 2 && rel != null
+    val showAi = ai != null && ai.supported && SyncCore.current?.status?.paired == true
+    val switching = list == 3 && showAi
     Surface(
         modifier.fillMaxWidth().height(if (open) 216.dp else 56.dp), shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         color = sty.surface, shadowElevation = 6.dp, border = BorderStroke(1.dp, sty.border),
     ) {
         Column(Modifier.padding(start = 28.dp, end = 12.dp, top = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (relating) "Related notes" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (switching) "AI" else if (relating) "Related notes" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 if (highlights.isNotEmpty()) TextButton({ if (listing) list = 0 else { list = 1; if (!open) onToggle() } }) {
                     Text(if (listing) "Converted text" else "Highlights (${highlights.size})", color = sty.ink, fontSize = 14.sp)
@@ -318,11 +321,15 @@ fun ConvertedSheet(open: Boolean, onToggle: () -> Unit, highlights: List<Highlig
                         Text(if (relating) "Converted text" else label, color = sty.ink, fontSize = 14.sp)
                     }
                 }
+                if (showAi) TextButton({ if (switching) list = 0 else { list = 3; ai!!.load(); if (!open) onToggle() } }) {
+                    Text(if (switching) "Converted text" else "AI", color = sty.ink, fontSize = 14.sp)
+                }
                 IconBtn(if (open) "Shrink converted text" else "Expand converted text", onClick = onToggle) {
                     Box(Modifier.rotate(if (open) 180f else 0f)) { SvgIcon(Icons24.UP, sty.ink) }
                 }
             }
-            if (open && relating) RelatedSection(rel!!, onOpenRelated)
+            if (open && switching) AiFlagsPanel(ai!!)
+            else if (open && relating) RelatedSection(rel!!, onOpenRelated, onDismissRelated)
             else if (open && listing) androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
                 items(highlights.size) { i ->
                     val h = highlights[i]

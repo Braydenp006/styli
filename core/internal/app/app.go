@@ -282,6 +282,7 @@ func Run(parent context.Context, cfg Config) error {
 		if ai != nil { // a nil *Queue in the interface would not be nil
 			deps.Converter = ai
 			deps.Relater = ai
+			deps.AIFlags = ai
 		}
 		ss := syncsrv.NewServer(deps, key, devs)
 		go func() { syncErr <- ss.Serve(sln) }()

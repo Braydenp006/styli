@@ -2,11 +2,14 @@ package app.styli.ink
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -22,11 +25,11 @@ import androidx.compose.ui.unit.sp
  * the atrium has nothing; what is still being looked at is said at the end.
  */
 @Composable
-fun RelatedSection(ui: RelatedUi, onOpen: (RelatedRow) -> Unit, modifier: Modifier = Modifier) {
+fun RelatedSection(ui: RelatedUi, onOpen: (RelatedRow) -> Unit, onDismiss: (RelatedRow) -> Unit, modifier: Modifier = Modifier) {
     val sty = LocalSty.current
     when (ui) {
         is RelatedUi.Rows -> LazyColumn(modifier.fillMaxWidth()) {
-            items(ui.rows.size) { i -> RelatedRowView(ui.rows[i], onOpen) }
+            items(ui.rows.size) { i -> RelatedRowView(ui.rows[i], onOpen, onDismiss) }
             ui.waiting?.let { w -> item { Text(w, Modifier.padding(vertical = 8.dp), color = sty.inkMuted, fontSize = 12.sp) } }
         }
         is RelatedUi.Waiting -> Text(ui.text, Modifier.padding(vertical = 8.dp), color = sty.inkMuted, fontSize = 13.sp)
@@ -36,17 +39,22 @@ fun RelatedSection(ui: RelatedUi, onOpen: (RelatedRow) -> Unit, modifier: Modifi
 }
 
 @Composable
-private fun RelatedRowView(row: RelatedRow, onOpen: (RelatedRow) -> Unit) {
+private fun RelatedRowView(row: RelatedRow, onOpen: (RelatedRow) -> Unit, onDismiss: (RelatedRow) -> Unit) {
     val sty = LocalSty.current
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).let { if (row.local) it.clickable(role = Role.Button, onClick = { onOpen(row) }) else it }
-            .semantics { contentDescription = if (row.local) "Related note: ${row.title}" else "Related note: ${row.title}, ${RelatedState.NOT_LOCAL}" }
-            .padding(vertical = 6.dp),
-    ) {
-        Text(row.title.ifBlank { "Untitled" }, color = if (row.local) sty.ink else sty.inkMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        if (row.local) {
-            if (row.folder.isNotEmpty()) Text(row.folder, color = sty.inkMuted, fontSize = 12.sp, maxLines = 1)
-            if (row.reason.isNotEmpty()) Text(row.reason, color = sty.inkMuted, fontSize = 12.sp, maxLines = 2)
-        } else Text(RelatedState.NOT_LOCAL, color = sty.inkMuted, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier.weight(1f).heightIn(min = 48.dp).let { if (row.local) it.clickable(role = Role.Button, onClick = { onOpen(row) }) else it }
+                .semantics { contentDescription = if (row.local) "Related note: ${row.title}" else "Related note: ${row.title}, ${RelatedState.NOT_LOCAL}" }
+                .padding(vertical = 6.dp),
+        ) {
+            Text(row.title.ifBlank { "Untitled" }, color = if (row.local) sty.ink else sty.inkMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            if (row.local) {
+                if (row.folder.isNotEmpty()) Text(row.folder, color = sty.inkMuted, fontSize = 12.sp, maxLines = 1)
+                if (row.reason.isNotEmpty()) Text(row.reason, color = sty.inkMuted, fontSize = 12.sp, maxLines = 2)
+            } else Text(RelatedState.NOT_LOCAL, color = sty.inkMuted, fontSize = 12.sp)
+        }
+        TextButton({ onDismiss(row) }, Modifier.semantics { contentDescription = "${AiFlagsState.NOT_RELATED}: ${row.title}" }) {
+            Text(AiFlagsState.NOT_RELATED, color = sty.inkMuted, fontSize = 13.sp)
+        }
     }
 }
