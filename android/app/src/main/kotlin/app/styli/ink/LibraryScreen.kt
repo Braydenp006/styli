@@ -355,6 +355,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         // stay as one cell each so their fold animation is unchanged; the big lists below are lazy.
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize), folderWidth(ui.folderSize))),
+                            // A screen's height of cards is kept built above and below the view (and built ahead while idle), so a hard
+                            // fling shows cards that already exist instead of building a whole section in one frame. It is a share of the
+                            // screen, so it holds the same number of cards however big the vault grows.
+                            // shortcut: an experimental API in Compose foundation 1.12; from 1.13 it is the grid's own cacheWindow parameter.
+                            state = @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) androidx.compose.foundation.lazy.grid.rememberLazyGridState(
+                                cacheWindow = remember { androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) },
+                            ),
                             modifier = Modifier.weight(1f).fillMaxWidth().then(Modifier.pointerInput(inFolder, ui.selecting) {
                                 // In a folder, a swipe from left to right goes up one level, as Back does. Holding a card still drags it (that
                                 // waits for a long press), and an up or down swipe still scrolls: this only takes a move that starts sideways.
@@ -692,7 +699,7 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
     ) {
         color?.let { Box(Modifier.fillMaxWidth().height(4.dp).clip(StyShapes.Stripe).background(Color(it))) }
         Box {
-            Cover(file, Modifier.fillMaxWidth().height(w * 1.1f).padding(top = StySize.space2), refresh)
+            Cover(file, w - StySize.space3 * 2, w * 1.1f - StySize.space2, Modifier.padding(top = StySize.space2), refresh) // the card's width less its padding
             if (file.pinned) Box(Modifier.align(Alignment.TopEnd).padding(StySize.space1)) { PinBadge() }
             (if (file.missing) "Missing" else if (file.contested) "Conflict" else null)?.let { label -> Box(
                 Modifier.align(Alignment.Center).clip(StyShapes.Md).background(sty.surface.copy(alpha = 0.9f)).border(1.dp, sty.danger, StyShapes.Md)
@@ -781,18 +788,20 @@ private fun DragGhost(drag: DragState, d: Dragged) {
  * count: what the picture depends on is not watched by Compose, so a new count is what makes a kept card look again.
  */
 @Composable
-internal fun Cover(file: NoteFile, modifier: Modifier, @Suppress("UNUSED_PARAMETER") refresh: Int = 0) {
-    if (file.kind == FileKind.MARKDOWN) { MarkdownCover(file, modifier); return }
+internal fun Cover(file: NoteFile, width: Dp, height: Dp, modifier: Modifier, @Suppress("UNUSED_PARAMETER") refresh: Int = 0) {
+    // The size is given, not measured (BoxWithConstraints): measuring first built each cover in a second pass, and a hard fling brings
+    // in many cards in one frame.
+    if (file.kind == FileKind.MARKDOWN) { MarkdownCover(file, width, height, modifier); return }
     val sty = LocalSty.current
     val p = Covers.shown(file)?.page
     val context = LocalContext.current
     val version = Covers.version(file)
     val density = LocalDensity.current
-    BoxWithConstraints(modifier) {
+    Box(modifier.size(width, height)) {
         val aspect = if (p == null) 0.75f else if (p.infinite) 1f else p.width.toFloat() / p.height
         val targetPx = with(density) {
-            val maxW = maxWidth.toPx()
-            val maxH = maxHeight.toPx()
+            val maxW = width.toPx()
+            val maxH = height.toPx()
             (minOf(maxH, maxW / aspect) * aspect).roundToInt().coerceAtLeast(1)
         }
         val bucket = Covers.bucket(targetPx)
@@ -928,12 +937,12 @@ internal fun Chips(label: String, options: List<String>, chosen: Int, special: B
 
 /** A Markdown file's cover: a white page with the first lines of its text, read again whenever the file changes. */
 @Composable
-private fun MarkdownCover(file: NoteFile, modifier: Modifier) {
+private fun MarkdownCover(file: NoteFile, width: Dp, height: Dp, modifier: Modifier) {
     val sty = LocalSty.current
     val text by produceState<String?>(null, file, file.modified) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { markdownCoverText(file) } }
-    BoxWithConstraints(modifier) {
+    Box(modifier.size(width, height)) {
         val aspect = 0.75f
-        val h = minOf(maxHeight, maxWidth / aspect)
+        val h = minOf(height, width / aspect)
         Box(Modifier.align(Alignment.Center).size(h * aspect, h).background(Color.White).border(1.dp, sty.border)) {
             Text(text ?: "", Modifier.padding(h * 0.07f), color = Color(0xFF3A3630), fontSize = (h.value * 0.065f).sp, lineHeight = (h.value * 0.085f).sp, overflow = androidx.compose.ui.text.style.TextOverflow.Clip)
         }
