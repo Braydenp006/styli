@@ -402,6 +402,13 @@ Decided at the start of phase 2. Devices sync with the atrium only; the atrium i
 
 To be confirmed by testing: ink latency under about 20 ms, a page syncs in under 1 second on Wi-Fi, and 10,000+ notes stay comfortable.
 
+**Heavy notebooks on the tablet (measured 2026-12-08 on the SM-P620, a copy of a notebook with about 600 strokes a page).** Scrolling must stay under the 16 ms frame budget however much ink a page holds. How it is done (`InkCanvasView.kt`):
+- **Each stroke is recorded once** into its own hardware display list (`RenderNode`), as an outline (the ink library's path renderer: its default mesh renderer frees meshes a recording still points at, on Android 15 and later). Outlines stay in page units, so Android draws them sharp at any zoom and zooming never re-records. A page is a recording of its strokes' recordings, made again only when the page changes, and then only the strokes that changed are recorded again. Anything being dragged or previewed, an infinite page and the small overview pictures are still drawn stroke by stroke. Android frees a recording's contents once it stops being drawn (in the overview, for instance), so a recording is checked (`hasDisplayList`) before it is replayed, and what was freed is recorded again on the builder threads.
+- **Opening builds the visible pages' strokes on several threads** (7 on the SM-P620) and waits for them, so the page appears whole.
+- **The eraser skips strokes whose box it cannot reach** before looking at their points.
+- **The pen's live layer is set up when the notebook opens** (`InProgressStrokesView.eagerInit()`). Left to the first stroke, it made that stroke trail the pen by up to 430 ms.
+- Results, before and after: scrolling over the heavy pages 76% slow frames (69 ms median) to 1% (20 ms, the same as a light note); the first frame on opening 775 ms to about 290 ms; the eraser's work 6.3 ms to 0.4 ms a point, and erasing frames from about 3 a second to about 30.
+
 ### Linking
 
 - A mix: a small embedding model finds related notes quickly, and the reader confirms or names the links.

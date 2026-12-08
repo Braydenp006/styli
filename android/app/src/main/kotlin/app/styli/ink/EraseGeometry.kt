@@ -45,6 +45,10 @@ val Set<EraseOnly>.highlights: Boolean get() = everything() || EraseOnly.HIGHLIG
 object EraseGeometry {
 
     /** Does the disc touch the path? */
+    /** Can a disc at (cx, cy) of radius r touch anything inside [box] (left, top, right, bottom)? A quick test before [hits]. */
+    fun near(box: FloatArray, cx: Float, cy: Float, r: Float): Boolean =
+        cx >= box[0] - r && cx <= box[2] + r && cy >= box[1] - r && cy <= box[3] + r
+
     fun hits(pts: List<Pt>, cx: Float, cy: Float, r: Float): Boolean {
         if (pts.size == 1) return hypot(pts[0].x - cx, pts[0].y - cy) <= r
         for (i in 1 until pts.size) if (distToSegment(pts[i - 1], pts[i], cx, cy) <= r) return true

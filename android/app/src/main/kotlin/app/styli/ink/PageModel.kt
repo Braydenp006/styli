@@ -11,7 +11,14 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** A finished stroke. [id] is 32 hex characters (16 random bytes, as the log wants). Never changes once made. */
-class Item(val id: String, val tool: Tool, val color: Int, val width: Int, val pts: List<Pt>)
+class Item(val id: String, val tool: Tool, val color: Int, val width: Int, val pts: List<Pt>) {
+    /** The box round the points (left, top, right, bottom; page units), worked out once: the eraser skips strokes it cannot reach. */
+    val box: FloatArray by lazy(LazyThreadSafetyMode.NONE) {
+        var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
+        for (p in pts) { if (p.x < l) l = p.x; if (p.x > r) r = p.x; if (p.y < t) t = p.y; if (p.y > b) b = p.y }
+        floatArrayOf(l, t, r, b)
+    }
+}
 
 /**
  * A typed text box. Never changes once made. Units are page units; the height is not stored, it comes from
@@ -375,6 +382,7 @@ class PageModel(page: PageSet = A4_LINED) {
         for (it in items) {
             if (!only.matches(it)) { out.add(it); continue }
             val reach = r + it.width / 2f
+            if (!EraseGeometry.near(it.box, x, y, reach)) { out.add(it); continue } // out of reach: no need to look at its points
             if (!partial) {
                 if (!EraseGeometry.hits(it.pts, x, y, reach)) out.add(it) else replaced[it.id] = emptyList()
                 continue

@@ -57,7 +57,9 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     var onLatency: ((String) -> Unit)? = null
 
     /** A finished stroke and its box in page units, so a redraw can skip the ones off screen. */
-    private class Placed(val item: Item, val stroke: Stroke, val l: Float, val t: Float, val r: Float, val b: Float)
+    private class Placed(val item: Item, val stroke: Stroke, val l: Float, val t: Float, val r: Float, val b: Float) {
+        var node: android.graphics.RenderNode? = null // the stroke recorded on its own, for a page's recording (see [drawInkNode])
+    }
 
     /** What the pen in your hand does. */
     enum class Tool { PEN, HIGHLIGHTER, ERASER_STROKE, ERASER_PART, LASSO, LINE, LINE_HIGHLIGHTER, DOTTED, LINE_DOTTED, LASER, TEXT, TABLE, SHAPE, BUCKET, CONNECTOR, CHART }
@@ -231,6 +233,10 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     var scrollIntensity = 1.0
     private val placed = HashMap<String, Placed>() // drawn strokes by ID, built once (pruned after every change)
     private val renderer = CanvasStrokeRenderer.create()
+    // For a page's recording (see [drawInkNode]): outlines, which a recording keeps a copy of. The default draws meshes that the ink library
+    // frees once nothing in the app holds them (Android 15 and later), and a recording does not count, so the ink would vanish from it.
+    private val pathRenderer = CanvasStrokeRenderer.create(forcePathRendering = true)
+    private var recording = false
 
     /** The tool before the current one (the pen button can go back to it). */
     var previousTool: Tool? = null
@@ -423,9 +429,65 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         canvas.concat(toScreen)
         for (h in model.highlights) drawTextHighlight(canvas, h.color, h.rects) // above the PDF, below the ink
         val carried = dragMap != null && drag == Drag.MOVE // a dragged selection is drawn last, over every page (see [drawCarried])
-        for (id in model.order) if (!(carried && id in selection)) drawObject(canvas, id, vl, vt, vr, vb) // bottom layer first
+        if (!cheap) buildAhead()
+        if (!drawInkNode(canvas)) for (id in model.order) if (!(carried && id in selection)) drawObject(canvas, id, vl, vt, vr, vb) // bottom layer first
         canvas.restore()
         canvas.restore()
+    }
+
+    // ---- The ink of a page, recorded once as a display list and replayed every frame until something on the page changes ----
+
+    private class InkNode(val node: android.graphics.RenderNode, val key: List<Any?>)
+    private val inkNodes = java.util.WeakHashMap<PageModel, InkNode>()
+
+    /** What the active page's recording depends on: the model's lists (replaced, never changed in place, on every edit) by identity, the rest by value. */
+    private fun inkKey(): List<Any?> = listOf(
+        model.order, model.items, model.texts, model.tables, model.shapes, model.connectors, model.fills, model.pictures, model.charts,
+        model.page, inkDark, thicken, editBox?.id, cellSel, tool, pictureBitmaps.size(),
+    )
+
+    /**
+     * One stroke's own recording, made once: an edit re-records only the strokes it touched. It holds the stroke's outline in page units,
+     * which Android draws sharp at any zoom (the outline renderer keeps it in stroke units from Android 9 on), so zooming never re-records.
+     */
+    private fun strokeNode(p: Placed): android.graphics.RenderNode = p.node?.takeIf { it.hasDisplayList() } ?: record(p, pathRenderer, toScreen)
+
+    /** Records [p] with [with], an outline renderer only this thread uses: [buildAhead] records on its threads. */
+    private fun record(p: Placed, with: CanvasStrokeRenderer, quality: Matrix): android.graphics.RenderNode {
+        val l = kotlin.math.floor(p.l).toInt() - 1; val t = kotlin.math.floor(p.t).toInt() - 1
+        val n = p.node ?: android.graphics.RenderNode("stroke")
+        n.setPosition(l, t, kotlin.math.ceil(p.r).toInt() + 1, kotlin.math.ceil(p.b).toInt() + 1)
+        val rc = n.beginRecording()
+        try { rc.translate(-l.toFloat(), -t.toFloat()); with.draw(rc, p.stroke, quality) } finally { n.endRecording() }
+        p.node = n
+        return n
+    }
+
+    private fun sameKey(a: List<Any?>, b: List<Any?>) = a.size == b.size && a.indices.all { i -> a[i] === b[i] || (a[i] !is List<*> && a[i] == b[i]) }
+
+    /**
+     * Draws the active page's objects from its recording, made again first if the page changed. False when they must be drawn one by one instead:
+     * a canvas that is not the screen's, an infinite page, or something being dragged or previewed on it.
+     */
+    private fun drawInkNode(canvas: Canvas): Boolean {
+        if (!canvas.isHardwareAccelerated || geometry.infinite || dragMap != null || linePreview != null || cropPreview != null || cheap) return false
+        val key = inkKey()
+        val have = inkNodes[model]
+        // Android frees a recording's contents once it is no longer drawn (the overview shows pictures instead): it is made again then.
+        val node = if (have != null && have.node.hasDisplayList() && sameKey(have.key, key)) have.node else {
+            val n = have?.node ?: android.graphics.RenderNode("page ink")
+            n.setPosition(0, 0, model.page.width, model.page.height)
+            val rc = n.beginRecording()
+            recording = true
+            try {
+                val big = Float.MAX_VALUE
+                for (id in model.order) drawObject(rc, id, -big, -big, big, big) // the whole page: the screen shows what is in view
+            } finally { recording = false; n.endRecording() }
+            inkNodes[model] = InkNode(n, key)
+            n
+        }
+        canvas.drawRenderNode(node)
+        return true
     }
 
     // ---- Eyedropper: asked for by a colour picker. Touch anywhere (a ring above the touch shows the colour as you go),
@@ -674,7 +736,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             if (moved == null && (p.r < vl || p.l > vr || p.b < vt || p.t > vb)) return
             canvas.save()
             if (moved != null) canvas.concat(Matrix().apply { setValues(floatArrayOf(moved.a.toFloat(), moved.c.toFloat(), moved.e.toFloat(), moved.b.toFloat(), moved.d.toFloat(), moved.f.toFloat(), 0f, 0f, 1f)) })
-            renderer.draw(canvas, p.stroke, toScreen)
+            if (recording && moved == null) canvas.drawRenderNode(strokeNode(p)) else renderer.draw(canvas, p.stroke, toScreen)
             canvas.restore()
             return
         }
@@ -895,6 +957,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     init {
         addView(pageLayer)
         addView(liveLayer)
+        liveLayer.eagerInit() // set the pen's layer up now: left to the first stroke, it made that stroke lag
 
         liveLayer.addFinishedStrokesListener(
             object : InProgressStrokesFinishedListener {
@@ -1059,15 +1122,38 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     /** A stroke the library can draw, rebuilt from recorded points (after an undo or a partial erase). */
     private var thicken = 1f // above 1 only for a cover picture: hairlines would vanish when it is shrunk (see [snapshot])
 
-    private fun buildStroke(item: Item): Stroke {
+    private fun buildStroke(item: Item): Stroke = Stroke(brushOf(item), inputsOf(item))
+
+    /** The brush a saved stroke is drawn with. It reads the view's state (the page's darkness), so only on the UI thread. */
+    private fun brushOf(item: Item) =
+        brushFor(if (item.tool == StrokeTool.TOOL_HIGHLIGHTER) highlighterFamily else penFamily, item.color, (item.width * thicken).toInt())
+
+    /** A saved stroke's points as the ink library takes them. Plain work on the item alone, so any thread. */
+    private fun inputsOf(item: Item): MutableStrokeInputBatch {
         val batch = MutableStrokeInputBatch()
         var last: Pt? = null
         for (p in item.pts) {
             if (last != null && last.x == p.x && last.y == p.y && last.t == p.t) continue // the library refuses a repeated point, and one bad stroke must not crash the page
             batch.add(InputToolType.STYLUS, p.x, p.y, p.t, StrokeInput.NO_STROKE_UNIT_LENGTH, p.p); last = p
         }
-        val hl = item.tool == StrokeTool.TOOL_HIGHLIGHTER
-        return Stroke(brushFor(if (hl) highlighterFamily else penFamily, item.color, (item.width * thicken).toInt()), batch)
+        return batch
+    }
+
+    /**
+     * Builds the active page's strokes that are not built yet on several threads at once, and waits for them: a full page took most of a
+     * second on one thread when a note opened. The brushes are chosen here, on the UI thread; the threads only turn points into strokes.
+     */
+    private fun buildAhead() {
+        // Not built yet, or built but with a recording Android has freed (see [drawInkNode]): both are made on the threads.
+        val todo = model.items.filter { it.tool != StrokeTool.TOOL_DOTTED && placed[it.id].let { p -> p == null || p.item !== it || p.node?.hasDisplayList() != true } }
+        if (todo.size < BUILD_AHEAD_FROM) return
+        val built = todo.map { placed[it.id]?.takeIf { p -> p.item === it } } // read here: the map is the UI thread's
+        val brushes = todo.mapIndexed { i, it -> if (built[i] == null) brushOf(it) else null }
+        val quality = Matrix().apply { val g = geometry; setScale(g.scale.toFloat(), g.scale.toFloat()) } // what the renderer judges its detail by
+        val jobs = todo.indices.map { i ->
+            builders.submit<Placed> { (built[i] ?: place(Stroke(brushes[i]!!, inputsOf(todo[i])), todo[i])).also { record(it, outlines.get()!!, quality) } }
+        }
+        for (i in todo.indices) placed[todo[i].id] = jobs[i].get()
     }
 
     private fun place(stroke: Stroke, item: Item): Placed {
@@ -3728,6 +3814,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         const val PAGE_CACHE_MIN = 80 * 1024 * 1024
         const val PAGE_CACHE_MAX = 160 * 1024 * 1024
         const val PDF_SMALL_PX = 512 // the PDF is drawn this wide for those small pictures (about 1.4 MB a page, so a long PDF's pages fit the PDF cache)
+        const val BUILD_AHEAD_FROM = 32 // fewer strokes than this to build are built one by one, as they are drawn
+        /** Each builder thread's own outline renderer: a renderer keeps a cache that is not safe to share between threads. */
+        private val outlines = ThreadLocal.withInitial { CanvasStrokeRenderer.create(forcePathRendering = true) }
+        /** Threads that build strokes for [buildAhead], shared by every canvas. */
+        private val builders = java.util.concurrent.Executors.newFixedThreadPool(maxOf(2, Runtime.getRuntime().availableProcessors() - 1)) { r ->
+            Thread(r, "stroke builder").apply { isDaemon = true }
+        }
         const val CHEAP_STROKES = 40 // a page with more strokes than this is drawn with plain lines for its picture
         const val CACHE_MS = 6L // the most time a frame spends making page pictures once it has made one
         const val HANDLE_PX = 36f
