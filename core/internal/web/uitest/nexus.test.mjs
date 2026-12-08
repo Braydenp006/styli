@@ -199,3 +199,49 @@ test("shade blends between neighbouring stops", () => {
   assert.deepEqual(shade(stops, 2), [200, 0, 100, 1]); // clamped
   assert.deepEqual(shade([[1, 2, 3, 1]], 0.5), [1, 2, 3, 1]); // one stop
 });
+
+test("a cooled layout (heat 0) stands still, and half heat moves less than full", () => {
+  const edges = [{ a: 0, b: 1, score: 0.9 }, { a: 1, b: 2, score: 0.5 }];
+  const step = (heat) => {
+    const s = initLayout(3, edges, 1);
+    const before = s.nodes.map((p) => [p.x, p.y]);
+    s.heat = heat;
+    stepLayout(s, 1 / 60);
+    return s.nodes.reduce((m, p, i) => m + Math.hypot(p.x - before[i][0], p.y - before[i][1]), 0);
+  };
+  assert.equal(step(0), 0);
+  assert.ok(step(0.5) < step(1) && step(0.5) > 0);
+});
+
+test("a cooled settle in pieces ends the same as in one go, and hot again for later drags", async () => {
+  const { settleSome, settleSteps } = await import("../ui/static/js/nexuslayout.js");
+  const edges = [{ a: 0, b: 1, score: 1 }, { a: 1, b: 2, score: 0.5 }, { a: 3, b: 4, score: 0.8 }];
+  const total = settleSteps(5);
+  const one = initLayout(5, edges, 1);
+  settleSome(one, 0, total, total);
+  const two = initLayout(5, edges, 1);
+  for (let k = 0; k < total; k++) settleSome(two, k, k + 1, total);
+  assert.deepEqual(two.nodes.map((n) => [n.x, n.y]), one.nodes.map((n) => [n.x, n.y]));
+  assert.equal(one.heat, 1);
+});
+
+test("with a saved layout only the new notes move: pinned ones stay exactly where they were", async () => {
+  const { settleSome } = await import("../ui/static/js/nexuslayout.js");
+  const edges = [{ a: 0, b: 1, score: 1 }, { a: 1, b: 2, score: 1 }, { a: 2, b: 3, score: 1 }];
+  const state = initLayout(4, edges, 1);
+  state.nodes.forEach((nd, i) => { nd.fixed = i < 3; });
+  const before = state.nodes.map((nd) => [nd.x, nd.y]);
+  settleSome(state, 0, 150, 150);
+  for (let i = 0; i < 3; i++) assert.deepEqual([state.nodes[i].x, state.nodes[i].y], before[i]);
+  assert.notDeepEqual([state.nodes[3].x, state.nodes[3].y], before[3]);
+});
+
+test("keepTones: a topic keeps the colour most of its notes had, a new topic takes its fallback", async () => {
+  const { keepTones } = await import("../ui/static/js/views/nexus.js");
+  // topic 0 was mostly 0.75, topic 1 is all new, a note with no topic is ignored
+  const topics = [0, 0, 0, 1, 1, -1];
+  const saved = [0.75, 0.75, 0.25, null, null, 0.5];
+  assert.deepEqual(keepTones(topics, saved, [0, 1]), [0.75, 1]);
+  // a tie goes to the lower tone
+  assert.deepEqual(keepTones([0, 0], [0.6, 0.4], [0]), [0.4]);
+});

@@ -2,16 +2,16 @@
 // Each palette is five design tokens (--nexus-<id>-1 to -5) in both themes.
 const KEY = "styli.nexus";
 
-export const NEXUS_PALETTES = [["honey", "Honey"], ["spectrum", "Spectrum"], ["ocean", "Ocean"], ["forest", "Forest"]];
+export const NEXUS_PALETTES = [["chart", "Chart"], ["honey", "Honey"], ["spectrum", "Spectrum"], ["ocean", "Ocean"], ["forest", "Forest"]];
 export const STOPS = 5;
 export const stopVars = (id) => Array.from({ length: STOPS }, (_, i) => `--nexus-${id}-${i + 1}`);
 
 export function nexusPalette() {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || "{}")?.palette;
-    return NEXUS_PALETTES.some(([id]) => id === v) ? v : "honey";
+    return NEXUS_PALETTES.some(([id]) => id === v) ? v : "chart";
   } catch {
-    return "honey";
+    return "chart";
   }
 }
 

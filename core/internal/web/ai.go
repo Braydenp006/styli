@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"path"
 	"slices"
@@ -366,7 +367,7 @@ func (s *server) dismissRelated(w http.ResponseWriter, r *http.Request) {
 }
 
 // nexus: GET /api/nexus, every note as a node and every link the AI confirmed between two notes as an edge, for the
-// Nexus map. Titles and folders only; no note text.
+// Nexus map. Titles and folders only; no note text. A note the map has settled before carries its saved x and y.
 func (s *server) nexus(w http.ResponseWriter, r *http.Request) {
 	q := s.queue(w)
 	if q == nil {
@@ -382,25 +383,88 @@ func (s *server) nexus(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
+	saved, err := q.Layout()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
 	type node struct {
-		ID     string `json:"id"`
-		Title  string `json:"title"`
-		Folder string `json:"folder"`
-		Kind   string `json:"kind"` // "note" or "notebook"
+		ID     string   `json:"id"`
+		Title  string   `json:"title"`
+		Folder string   `json:"folder"`
+		Kind   string   `json:"kind"` // "note" or "notebook"
+		X      *float64 `json:"x,omitempty"`
+		Y      *float64 `json:"y,omitempty"`
+		Tone   *float64 `json:"tone,omitempty"` // where along the palette its topic's colour sat`
 	}
 	nodes := []node{}
 	for _, g := range groups {
+		var n node
 		switch {
 		case g.Dir != "":
-			nodes = append(nodes, node{g.ID, strings.TrimSuffix(path.Base(g.Dir), ".ink"), path.Dir(g.Dir), "notebook"})
+			n = node{ID: g.ID, Title: strings.TrimSuffix(path.Base(g.Dir), ".ink"), Folder: path.Dir(g.Dir), Kind: "notebook"}
 		case g.Note != nil:
-			nodes = append(nodes, node{g.ID, strings.TrimSuffix(path.Base(g.Note.Path), ".md"), path.Dir(g.Note.Path), "note"})
+			n = node{ID: g.ID, Title: strings.TrimSuffix(path.Base(g.Note.Path), ".md"), Folder: path.Dir(g.Note.Path), Kind: "note"}
+		default:
+			continue
 		}
+		if p, ok := saved[g.ID]; ok {
+			n.X, n.Y = &p[0], &p[1]
+			if p[2] >= 0 {
+				n.Tone = &p[2]
+			}
+		}
+		nodes = append(nodes, n)
 	}
 	if edges == nil {
 		edges = []aiqueue.Edge{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes, "edges": edges})
+}
+
+// nexusLayout: PUT /api/nexus/layout with {"positions": {"<note id>": [x, y, tone], ...}} saves where the map settled
+// each note and where along the palette its topic's colour sat (0..1, or -1 for none; may be left out), replacing what
+// was saved. Ids that are not notes are dropped; x and y must be within a million of the centre.
+func (s *server) nexusLayout(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	var req struct {
+		Positions map[string][]float64 `json:"positions"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	groups, err := s.Vault.List()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	known := make(map[string]bool, len(groups))
+	for _, g := range groups {
+		known[g.ID] = true
+	}
+	pos := make(map[string][3]float64, len(req.Positions))
+	for id, p := range req.Positions {
+		if !known[id] {
+			continue
+		}
+		if len(p) == 2 {
+			p = append(p, -1)
+		}
+		if len(p) != 3 || math.Abs(p[0]) > 1e6 || math.Abs(p[1]) > 1e6 || (p[2] != -1 && (p[2] < 0 || p[2] > 1)) {
+			fail(w, http.StatusBadRequest, "invalid", "A position is out of range.")
+			return
+		}
+		pos[id] = [3]float64{p[0], p[1], p[2]}
+	}
+	if err := q.SaveLayout(pos); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // linkNow: POST /api/ai/link-now, have every note embedded and every pair looked at now. It waits for what is still being
@@ -415,4 +479,29 @@ func (s *server) linkNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.getAI(w, r)
+}
+
+// nexusTopics: POST /api/nexus/topics with {"topics": [[note ids], ...]} gives {"names": [...]}, the AI's name of each
+// topic in the same order, "" for one not named yet (it is named in the background; ask again later).
+func (s *server) nexusTopics(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	var req struct {
+		Topics [][]string `json:"topics"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	if len(req.Topics) > 500 {
+		req.Topics = req.Topics[:500] // shortcut: a map with more topics names only the first 500
+	}
+	names, err := q.TopicNames(req.Topics)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"names": names})
 }

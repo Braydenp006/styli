@@ -7,227 +7,41 @@
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
+import { icon } from "../icons.js";
 import { nexusPalette, stopVars } from "../nexuspalette.js";
+import { tweenView, focusView, FOCUS_MS, LABEL_MS } from "../nexuscamera.js";
+import { drawChart, speckField } from "../nexussky.js";
+import { leanTarget, stepLean } from "../nexuslean.js";
+import { coverText } from "../folders.js";
+import { mulberry32, initLayout, stepLayout, fitView, findTopics, settleSome, settleSteps } from "../nexuslayout.js";
 
-// ---- the force layout: pure, deterministic, unit-tested ----
+export { mulberry32, initLayout, stepLayout, fitView, findTopics };
 
-// Tuned so a seeded graph settles within about two seconds at 60 steps a second.
-const REPULSION = 2e6; // how hard nodes push each other apart
-const REPEL_CUT = 300; // nodes farther apart than this ignore each other
-const SPRING = 20; // edge stiffness, scaled by the score
-const REST = 60; // how far apart two related notes try to sit
-const CENTRE = 0.4; // a weak pull so the graph drifts back on screen
-const DAMPING = 0.86; // the share of velocity kept per 1/60 s
-const MAX_SPEED = 600; // px/s, so a bad start cannot fling nodes away
-const GRID_FROM = 600; // above this many nodes repulsion goes through a grid
+const SEL_MS = 220; // the picked note grows to SEL_GROW times its size over this long
+const SEL_GROW = 1.8; // and at least 1.5 times full size on a dense map, where the dots are drawn small
+const HOVER_OUT_MS = 250; // a highlight stays this long after the mouse leaves, so a sweep across notes does not flicker
+const PLACE_STEPS = 150; // how long new notes settle into a saved map, in 1/60 s steps
+const FADE_MS = 400; // and then fade in over this long
+const DRAG_REACH = 160; // a dragged note goes at most about this far (map units) from where it was picked up
+const ARRANGE_FROM = 400; // maps this big settle out of sight (in a worker), then fade in
+const LEAN_UP_TO = 600; // the lean is off on bigger maps: it redraws everything, and is lost among the dots
 
-// A tiny seeded PRNG, so the same graph always starts the same way.
-export function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// state = { nodes: [{ x, y, vx, vy, fixed }], edges: [{ a, b, score, rest }] }
-// where a and b are indices into nodes. Same count, edges and seed give the
-// same start, so the whole layout is deterministic.
-export function initLayout(count, edges, seed = 1) {
-  const rand = mulberry32(seed);
-  const nodes = [];
-  for (let i = 0; i < count; i++) {
-    // A golden-angle spiral: even coverage without clumps.
-    const r = 14 * Math.sqrt(i + 0.5);
-    const a = i * 2.39996 + (rand() - 0.5) * 0.6;
-    nodes.push({ x: r * Math.cos(a), y: r * Math.sin(a), vx: 0, vy: 0, fixed: false });
-  }
-  const es = Array.isArray(edges) ? edges : [];
-  return {
-    nodes,
-    edges: es.map((e) => {
-      const score = Math.min(Math.max(Number(e?.score) || 0, 0), 1);
-      return { a: e.a, b: e.b, score, rest: REST * (1.25 - 0.5 * score) };
-    }),
-  };
-}
-
-// One step of the simulation: repulsion between all nodes, springs along
-// edges, a weak pull to the centre, damping. Mutates positions in place and
-// returns the state, so it can be chained. For big graphs the exact O(n*n)
-// repulsion is too slow, so above GRID_FROM nodes it goes through a uniform
-// grid: each node is pushed only by the nodes in nearby cells (about a 3x3
-// block), which caps a step at roughly O(n) — 2000 nodes stay well inside a
-// frame. Anything tied down (fixed) does not move, but still pulls on others.
-export function stepLayout(state, dt) {
-  const nodes = state.nodes;
-  const n = nodes.length;
-  if (!n) return state;
-  dt = Math.min(Math.max(dt, 0), 0.05);
-  if (dt <= 0) return state;
-  const fx = new Float64Array(n);
-  const fy = new Float64Array(n);
-
-  const push = (i, j) => {
-    const a = nodes[i];
-    const b = nodes[j];
-    let dx = a.x - b.x;
-    let dy = a.y - b.y;
-    let d2 = dx * dx + dy * dy;
-    if (d2 > REPEL_CUT * REPEL_CUT) return;
-    if (d2 < 1) {
-      // Stacked nodes: nudge apart a deterministic amount instead of dividing by zero.
-      dx = i - j || 0.5;
-      dy = (((i * 7) % 5) - 2) || 0.5;
-      d2 = dx * dx + dy * dy;
-    }
-    const d = Math.sqrt(d2);
-    const f = REPULSION / (d2 * d); // force per unit of direction
-    dx /= d;
-    dy /= d;
-    fx[i] += dx * f;
-    fy[i] += dy * f;
-    fx[j] -= dx * f;
-    fy[j] -= dy * f;
-  };
-
-  if (n <= GRID_FROM) {
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) push(i, j);
-  } else {
-    const cell = REPEL_CUT;
-    const grid = new Map();
-    for (let i = 0; i < n; i++) {
-      const k = Math.floor(nodes[i].x / cell) + ":" + Math.floor(nodes[i].y / cell);
-      const bucket = grid.get(k);
-      if (bucket) bucket.push(i);
-      else grid.set(k, [i]);
-    }
-    for (let i = 0; i < n; i++) {
-      const cx = Math.floor(nodes[i].x / cell);
-      const cy = Math.floor(nodes[i].y / cell);
-      for (let gx = cx - 1; gx <= cx + 1; gx++) {
-        for (let gy = cy - 1; gy <= cy + 1; gy++) {
-          const bucket = grid.get(gx + ":" + gy);
-          if (!bucket) continue;
-          for (const j of bucket) if (j !== i) push(i, j);
-        }
-      }
-    }
-  }
-
-  for (const e of state.edges) {
-    if (!(e.a >= 0 && e.a < n && e.b >= 0 && e.b < n) || e.a === e.b) continue;
-    const a = nodes[e.a];
-    const b = nodes[e.b];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const d = Math.max(Math.hypot(dx, dy), 0.01);
-    const f = SPRING * (0.5 + 0.5 * e.score) * (d - e.rest); // a strong score is a stiffer spring
-    const ux = (dx / d) * f;
-    const uy = (dy / d) * f;
-    fx[e.a] += ux;
-    fy[e.a] += uy;
-    fx[e.b] -= ux;
-    fy[e.b] -= uy;
-  }
-
-  const damp = Math.pow(DAMPING, dt * 60);
-  for (let i = 0; i < n; i++) {
-    const nd = nodes[i];
-    if (nd.fixed) {
-      nd.vx = 0;
-      nd.vy = 0;
-      continue;
-    }
-    let vx = (nd.vx + (fx[i] - CENTRE * nd.x) * dt) * damp;
-    let vy = (nd.vy + (fy[i] - CENTRE * nd.y) * dt) * damp;
-    const speed = Math.hypot(vx, vy);
-    if (speed > MAX_SPEED) {
-      vx = (vx / speed) * MAX_SPEED;
-      vy = (vy / speed) * MAX_SPEED;
-    }
-    nd.vx = vx;
-    nd.vy = vy;
-    nd.x += vx * dt;
-    nd.y += vy * dt;
-  }
-  return state;
-}
-
-// Where a graph should sit on the canvas: zoom and pan that fill about 85%
-// of it, centred on the bounds, never zooming in past 6x for a tiny graph.
-// Pure, so the tests cover it; x and y are the pan offsets the draw transform
-// adds to the middle of the canvas.
-export function fitView(bounds, width, height, padding) {
-  const ok = bounds && width > 0 && height > 0 &&
-    [bounds.x0, bounds.y0, bounds.x1, bounds.y1].every(Number.isFinite);
-  if (!ok) return { scale: 1, x: 0, y: 0 };
-  const availW = Math.max(width - 2 * padding, 1);
-  const availH = Math.max(height - 2 * padding, 1);
-  const bw = Math.max(bounds.x1 - bounds.x0, 1);
-  const bh = Math.max(bounds.y1 - bounds.y0, 1);
-  const scale = Math.max(Math.min(0.85 * Math.min(availW / bw, availH / bh), 6), 0.15);
-  return {
-    scale,
-    x: (-(bounds.x0 + bounds.x1) / 2) * scale,
-    y: (-(bounds.y0 + bounds.y1) / 2) * scale,
-  };
-}
-
-// ---- topics: label propagation over the AI's edges ----
-
-// Groups the nodes into topics. Every node starts as its own topic, then for
-// up to 30 rounds each linked node takes the best-weighted label among its
-// neighbours (the edge score is the weight, ties go to the smallest label).
-// The visiting order of each round comes from the seed, so the same nodes,
-// edges and seed always give the same answer. A node without any edge
-// belongs to no topic (-1 and the neutral colour); a topic of a single pair
-// is allowed. Topics are numbered by size, then by their smallest node id,
-// so the same graph keeps the same colours between reloads.
-export function findTopics(nodes, edges, seed = 1) {
-  const n = Array.isArray(nodes) ? nodes.length : typeof nodes === "number" ? nodes : 0;
-  const adj = Array.from({ length: n }, () => []);
-  for (const e of Array.isArray(edges) ? edges : []) {
-    const a = e?.a;
-    const b = e?.b;
-    if (!(a >= 0 && a < n && b >= 0 && b < n) || a === b) continue;
-    const score = Math.min(Math.max(Number(e?.score) || 0, 0), 1);
-    const w = Math.max(score, 0.05); // even a zero-score edge still links a little
-    adj[a].push([b, w]);
-    adj[b].push([a, w]);
-  }
-  const labels = Array.from({ length: n }, (_, i) => i);
-  for (let round = 0; round < 30; round++) {
-    const order = Array.from({ length: n }, (_, i) => i);
-    const rand = mulberry32((seed + round * 7919) >>> 0);
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(rand() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    let changed = false;
-    for (const i of order) {
-      if (!adj[i].length) continue;
-      const counts = new Map();
-      for (const [j, w] of adj[i]) counts.set(labels[j], (counts.get(labels[j]) || 0) + w);
-      let best = -1;
-      let bestW = -1;
-      for (const [l, w] of counts) if (w > bestW || (w === bestW && l < best)) { best = l; bestW = w; }
-      if (best >= 0 && best !== labels[i]) { labels[i] = best; changed = true; }
-    }
-    if (!changed) break;
-  }
-  const groups = new Map();
-  for (let i = 0; i < n; i++) {
-    if (!adj[i].length) continue; // no edge: no topic
-    if (!groups.has(labels[i])) groups.set(labels[i], []);
-    groups.get(labels[i]).push(i); // in ascending i, so [0] is the smallest node id
-  }
-  const topics = [...groups.values()].sort((x, y) => y.length - x.length || x[0] - y[0]);
-  const out = new Array(n).fill(-1);
-  topics.forEach((members, k) => { for (const i of members) out[i] = k; });
-  return out;
+// Topic colours that stay put: each topic takes the tone (place along the palette) most of its notes had last time
+// (saved[i], null for none; ties go to the lower tone), so adding notes, which can renumber the topics, does not
+// repaint the map. A topic none of whose notes had a tone takes fallback[t].
+export function keepTones(topics, saved, fallback) {
+  const votes = fallback.map(() => new Map());
+  topics.forEach((t, i) => {
+    if (t < 0 || saved[i] == null || !votes[t]) return;
+    const k = Math.round(saved[i] * 1000) / 1000;
+    votes[t].set(k, (votes[t].get(k) || 0) + 1);
+  });
+  return fallback.map((x, t) => {
+    let best = x;
+    let most = 0;
+    for (const [tone, n] of votes[t]) if (n > most || (n === most && tone < best)) [best, most] = [tone, n];
+    return best;
+  });
 }
 
 // Where each topic sits along the palette, so linked topics get neighbouring
@@ -326,7 +140,10 @@ function create() {
   const canvas = h("canvas", { class: "nexus-canvas", "tabindex": "0", "aria-label": "Graph of your notes" });
   const tip = h("div", { class: "nexus-tip", hidden: true });
   const legend = h("div", { class: "nexus-legend" });
-  const stage = h("div", { class: "nexus-stage" }, canvas, tip, legend);
+  const label = h("div", { class: "nexus-label", "aria-live": "polite" }, h("span"));
+  const card = h("aside", { class: "nexus-card", hidden: true, "aria-label": "Note preview" });
+  const arranging = h("p", { class: "nexus-arranging", hidden: true, role: "status" });
+  const stage = h("div", { class: "nexus-stage" }, canvas, arranging, label, tip, legend, card);
   const list = h("ul", { class: "related-list nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
   const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, "Show as list");
@@ -346,6 +163,7 @@ function create() {
   let adj = []; // neighbour indices per node
   let seeds = []; // the { a, b, score } list, to rebuild the layout on reset
   let topics = []; // a topic index per node, -1 for no topic
+  let tones = []; // where along the palette each topic's colour sits, 0..1
   let state = null;
   let zoom = 1;
   let panX = 0;
@@ -356,12 +174,32 @@ function create() {
   let drag = null; // { i, moved, x, y } while a node is being dragged
   let panDrag = null; // { x, y, px, py } while the background is being dragged
   let raf = 0; // the settling loop
-  let timer = 0; // the breathing loop at rest
   let lastT = 0;
   let settleStart = 0;
   let settled = false;
   let intersecting = false;
   let colors = null;
+  let focus = -1; // the note the camera is on, with its card open
+  let cam = null; // { from, to, start } while the camera eases to a view
+  let members = []; // the nodes of each topic
+  let names = []; // the AI's name of each topic, "" while it has none
+  let nameTries = 0;
+  let labelTopic = -1;
+  let cardSeq = 0;
+  const covers = new Map(); // note id -> how its cover is drawn, for the card
+  const specks = speckField(7, 260, 1500);
+  let lean = []; // each note's { x, y } lean away from the mouse, in screen pixels
+  let mouse = null; // { x, y } on the stage while the mouse is over the map
+  let leanAt = 0; // the time of the last lean frame, while one is running
+  let drawQueued = false; // one draw per screen frame, however many events asked for one
+  let hoverTimer = 0;
+  let selAt = 0; // when the selected note was picked: it grows over SEL_MS
+  let arranging_ = false; // a big map is settling out of sight, or new notes are being placed
+  let hidden = null; // the new notes, not drawn while they are placed
+  let fading = null; // the new notes, fading in since fadeAt
+  let fadeAt = 0;
+  let touched = false; // the user has dragged, panned or zoomed since the map was laid out
+  let fitDue = false; // it settled while off screen: fit it when it shows
 
   // ---- colours, from the design tokens only, so both themes work ----
 
@@ -374,10 +212,15 @@ function create() {
       muted: parseColor(read("--ink-muted")),
       honeyText: parseColor(read("--honey-text")),
       font: read("--font-sans") || "sans-serif",
+      display: read("--font-display") || "serif",
+      bg: parseColor(read("--bg")),
+      surface: parseColor(read("--surface")),
     };
+    const [r, g, b] = colors.bg;
+    colors.dark = 0.299 * r + 0.587 * g + 0.114 * b < 128;
     // Topic colours: shaded along the chosen palette's tokens in topic order; a node with no topic stays neutral ink.
     const stops = stopVars(nexusPalette()).map((name) => parseColor(read(name)));
-    colors.topic = orderTopics(topics, seeds).map((x) => shade(stops, x));
+    colors.topic = tones.map((x) => shade(stops, x));
     return colors;
   }
 
@@ -396,59 +239,99 @@ function create() {
     const g = ctx;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, hh);
+    drawChart(g, w, hh, chartOf(c, w, hh));
     g.translate(w / 2 + panX, hh / 2 + panY);
     g.scale(zoom, zoom);
-    const t = performance.now();
-    const drift = settled && !calm(); // at rest the dots breathe a few pixels
-    const dx = drift ? (i) => Math.sin(t * 0.0006 + i * 1.7) * 2.5 : () => 0;
-    const dy = drift ? (i) => Math.cos(t * 0.0005 + i * 2.3) * 2.5 : () => 0;
+    const dx = (i) => (lean[i] ? lean[i].x / zoom : 0); // the lean is in screen pixels
+    const dy = (i) => (lean[i] ? lean[i].y / zoom : 0);
+    // A dense map: smaller dots and fainter links, so the links weave together instead of turning into a blot.
+    // shortcut: every note and link is drawn on every frame; past a few thousand notes skip what is off screen.
+    const many = Math.min(1, Math.max(0, (meta.length - 150) / 850)); // 0 up to 150 notes, 1 from 1,000
+    const dotScale = 1 - 0.55 * many;
     const near = hoverNode >= 0 ? new Set([hoverNode, ...adj[hoverNode]]) : null;
 
     g.lineWidth = 1 / zoom;
     g.lineCap = "round";
+    // Links of one colour and (rounded) strength go in one path: a few strokes a frame instead of one per link.
+    const fadeK = fading ? Math.min(1, (performance.now() - fadeAt) / FADE_MS) : 1;
+    if (fading && fadeK >= 1) fading = null;
+    else if (fading) requestDraw();
+    const batches = new Map();
+    const lit = [];
     for (let i = 0; i < state.edges.length; i++) {
       const e = state.edges[i];
+      if (hidden && (hidden.has(e.a) || hidden.has(e.b))) continue; // a new note still being placed
+      let alpha = (0.12 + 0.68 * e.score) * (1 - 0.6 * many) * (fading && (fading.has(e.a) || fading.has(e.b)) ? fadeK : 1);
+      if (near) {
+        if (e.a === hoverNode || e.b === hoverNode) { lit.push([i, 0.85]); continue; }
+        alpha = 0.05;
+      } else if (i === hoverEdge) {
+        lit.push([i, 1]);
+        continue;
+      }
+      const key = Math.round(alpha * 20) / 20;
+      (batches.get(key) || batches.set(key, []).get(key)).push(e);
+    }
+    const line = (e) => {
       const a = state.nodes[e.a];
       const b = state.nodes[e.b];
-      let alpha = 0.12 + 0.68 * e.score;
-      let col = c.ink;
-      if (near) {
-        const on = e.a === hoverNode || e.b === hoverNode;
-        alpha = on ? 0.85 : 0.05;
-        if (on) col = c.honeyText;
-      } else if (i === hoverEdge) {
-        alpha = 1;
-        col = c.honeyText;
-      }
-      g.strokeStyle = rgba(col, alpha);
-      g.beginPath();
       g.moveTo(a.x + dx(e.a), a.y + dy(e.a));
       g.lineTo(b.x + dx(e.b), b.y + dy(e.b));
+    };
+    for (const [alpha, list] of batches) {
+      g.strokeStyle = rgba(c.ink, alpha);
+      g.beginPath();
+      for (const e of list) line(e);
+      g.stroke();
+    }
+    for (const [i, alpha] of lit) {
+      g.strokeStyle = rgba(c.honeyText, alpha);
+      g.beginPath();
+      line(state.edges[i]);
       g.stroke();
     }
 
+    // Dots of one colour and fade go in one path too; outlines (hover, selection) are drawn one by one on top.
+    const fills = new Map();
+    const rings = [];
+    const arriving = []; // new notes, in their own pass as they fade in
     for (let i = 0; i < state.nodes.length; i++) {
-      const nd = state.nodes[i];
-      const x = nd.x + dx(i);
-      const y = nd.y + dy(i);
-      const r = DOT(adj[i].length) / zoom;
-      const notebook = meta[i].kind === "notebook";
-      const fade = near && !near.has(i);
-      g.globalAlpha = fade ? 0.22 : 1;
-      g.fillStyle = rgba(nodeColour(c, i), 1);
-      shape(g, x, y, r, notebook);
-      g.fill();
-      if (near && near.has(i)) {
-        g.lineWidth = 2 / zoom;
-        g.strokeStyle = rgba(c.honeyText, i === hoverNode ? 1 : 0.55);
-        shape(g, x, y, r, notebook);
-        g.stroke();
-      } else if (i === selected) {
-        g.lineWidth = 2 / zoom;
-        g.strokeStyle = rgba(c.honeyText, 1);
-        shape(g, x, y, r, notebook);
-        g.stroke();
+      if (hidden && hidden.has(i)) continue;
+      if (fading && fading.has(i)) {
+        arriving.push(i);
+        continue;
       }
+      const fade = near && !near.has(i);
+      const key = rgba(nodeColour(c, i), 1) + (fade ? "|f" : "");
+      (fills.get(key) || fills.set(key, []).get(key)).push(i);
+      if ((near && near.has(i)) || i === selected) rings.push(i);
+    }
+    // The picked note grows (eased) and gets a ring, so it is plain which one it is.
+    const grown = calm() ? 1 : Math.min(1, (performance.now() - selAt) / SEL_MS);
+    const selScale = dotScale + (Math.max(SEL_GROW * dotScale, 1.5) - dotScale) * (1 - (1 - grown) ** 3); // at least full size on a dense map
+    if (selected >= 0 && grown < 1) requestDraw();
+    const size = (i) => (DOT(adj[i].length) * (i === selected ? selScale : dotScale)) / zoom;
+    const dot = (i) => [state.nodes[i].x + dx(i), state.nodes[i].y + dy(i), size(i), meta[i].kind === "notebook"];
+    for (const [key, list] of fills) {
+      g.globalAlpha = key.endsWith("|f") ? 0.22 : 1;
+      g.fillStyle = key.replace("|f", "");
+      g.beginPath();
+      for (const i of list) addShape(g, ...dot(i));
+      g.fill();
+    }
+    for (const i of arriving) {
+      g.globalAlpha = fadeK * (near && !near.has(i) ? 0.22 : 1);
+      g.fillStyle = rgba(nodeColour(c, i), 1);
+      g.beginPath();
+      addShape(g, ...dot(i));
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    g.lineWidth = 2 / zoom;
+    for (const i of rings) {
+      g.strokeStyle = rgba(c.honeyText, near && i !== hoverNode && i !== selected ? 0.55 : 1);
+      shape(g, ...dot(i));
+      g.stroke();
     }
     g.globalAlpha = 1;
 
@@ -464,7 +347,7 @@ function create() {
       if (!isSel && !(hubs && adj[i].length >= HUB_LINKS)) continue;
       const nd = state.nodes[i];
       const title = shortTitle(meta[i].title);
-      const x = nd.x + dx(i) + (DOT(adj[i].length) + 4) / zoom;
+      const x = nd.x + dx(i) + size(i) + 4 / zoom;
       const y = nd.y + dy(i);
       g.fillStyle = rgba(c.ink, 1);
       g.fillText(title, x, y);
@@ -472,6 +355,378 @@ function create() {
         g.fillStyle = rgba(c.muted, 1);
         g.fillText(meta[i].folder, x + g.measureText(title).width + 6 / zoom, y);
       }
+    }
+    place();
+  }
+
+  // ---- the sky: a soft gradient, faint stars, a glow behind each topic ----
+
+  function chartOf(c, w, hh) {
+    const rings = [];
+    // Past a dozen topics the rings pile up into clutter: then only the ring of the note in focus.
+    const crowded = members.filter((m) => m && m.length >= 2).length > 12;
+    const only = focus >= 0 ? topics[focus] : hoverNode >= 0 ? topics[hoverNode] : -1;
+    members.forEach((m, t) => {
+      if (m.length < 2 || (crowded && t !== only)) return;
+      const cx = m.reduce((sum, i) => sum + state.nodes[i].x, 0) / m.length;
+      const cy = m.reduce((sum, i) => sum + state.nodes[i].y, 0) / m.length;
+      const reach = Math.max(...m.map((i) => Math.hypot(state.nodes[i].x - cx, state.nodes[i].y - cy)));
+      rings.push({ x: w / 2 + panX + cx * zoom, y: hh / 2 + panY + cy * zoom, r: (reach + 28) * zoom, color: c.topic[t] });
+    });
+    // Light: warm parchment. Dark: the same chart reversed, pale lines on deep ink.
+    return { paper: paperOf(c), line: c.ink, dark: c.dark, cx: w / 2 + panX, cy: hh / 2 + panY, scale: zoom, specks, rings, font: c.display };
+  }
+
+  const paperOf = (c) => (c.dark ? mix(c.bg, [0, 0, 0], 0.25) : mix(c.bg, [214, 196, 160], 0.35));
+
+  function requestDraw() {
+    if (drawQueued) return;
+    drawQueued = true;
+    requestAnimationFrame(() => {
+      drawQueued = false;
+      draw();
+    });
+  }
+
+  // A highlight shows at once and moves at once from note to note; only clearing it waits a moment, so sweeping
+  // across the gaps between notes does not flash.
+  function setHover(i, ei, e) {
+    clearTimeout(hoverTimer);
+    hoverTimer = 0;
+    if (i < 0 && ei < 0 && (hoverNode >= 0 || hoverEdge >= 0)) {
+      hoverTimer = setTimeout(() => {
+        hoverTimer = 0;
+        if (drag || panDrag) return;
+        hoverNode = -1;
+        hoverEdge = -1;
+        hideTip();
+        requestDraw();
+      }, HOVER_OUT_MS);
+      return;
+    }
+    if (e && (i >= 0 || ei >= 0)) showTip(e, i, ei); // the tip follows the mouse
+    if (i === hoverNode && ei === hoverEdge) return;
+    hoverNode = i;
+    hoverEdge = ei;
+    requestDraw();
+  }
+
+  function dropHover() {
+    clearTimeout(hoverTimer);
+    hoverTimer = 0;
+  }
+
+  // A settle out of the way of the page: in a worker, as soon as the data is in, even before the Nexus is opened.
+  // A whole map (fresh null) is hidden meanwhile ("Arranging…") and fades in. With a saved layout only the new notes
+  // (fresh) settle while the rest stay pinned; the map shows at once and the new notes fade in when placed. Without
+  // a worker it runs here, in slices of about 12 ms.
+  let worker = null;
+  function arrange(fresh = null) {
+    const mine = seq;
+    arranging_ = true;
+    settled = false;
+    hidden = fresh;
+    if (!fresh) {
+      arranging.textContent = `Arranging ${meta.length.toLocaleString()} notes…`;
+      arranging.hidden = false;
+      canvas.classList.add("is-arranging");
+    }
+    const total = fresh ? PLACE_STEPS : settleSteps(meta.length);
+    const done = () => {
+      arranging_ = false;
+      settled = true;
+      for (const nd of state.nodes) nd.fixed = false;
+      arranging.hidden = true;
+      canvas.classList.remove("is-arranging");
+      hidden = null;
+      if (fresh) {
+        fading = fresh;
+        fadeAt = performance.now();
+      }
+      saveLayout();
+      if (!onScreen()) {
+        if (!fresh) fitDue = true; // fitted and drawn when it comes on screen
+        return;
+      }
+      if (!fresh) fit();
+      draw();
+    };
+    const here = () => {
+      let k = 0;
+      const slice = () => {
+        if (mine !== seq) return;
+        const t0 = performance.now();
+        while (k < total && performance.now() - t0 < 12) settleSome(state, k, ++k, total);
+        if (k < total) setTimeout(slice, 0); // a timer, not a frame: it goes on while the tab is closed
+        else done();
+      };
+      slice();
+    };
+    try {
+      worker = worker || new Worker(new URL("../nexusworker.js", import.meta.url), { type: "module" });
+    } catch {
+      return here();
+    }
+    worker.onmessage = ({ data }) => {
+      if (data.id !== mine || !state) return;
+      state.nodes.forEach((nd, i) => {
+        nd.x = data.xy[2 * i];
+        nd.y = data.xy[2 * i + 1];
+        nd.vx = 0;
+        nd.vy = 0;
+      });
+      done();
+    };
+    worker.onerror = () => {
+      worker = null;
+      if (mine === seq) here();
+    };
+    const start = fresh ? Float64Array.from(state.nodes.flatMap((nd) => [nd.x, nd.y])) : null;
+    const fixed = fresh ? Uint8Array.from(state.nodes, (nd) => (nd.fixed ? 1 : 0)) : null;
+    worker.postMessage({ id: mine, count: meta.length, seeds, topics, start, fixed, steps: total });
+  }
+
+  // Where the map settled each note goes to the atrium, so the next visit opens settled. Once a second at most.
+  let saveTimer = 0;
+  function saveLayout() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!state || arranging_) return;
+      const positions = {};
+      meta.forEach((m, i) => { positions[m.id] = [state.nodes[i].x, state.nodes[i].y, topics[i] >= 0 ? tones[topics[i]] : -1]; });
+      api.put("/api/nexus/layout", { positions }).catch(() => {}); // not saved: the map is laid out again next time
+    }, 1000);
+  }
+
+  // Saved spots back on the map. A new note starts beside the saved notes it links to. Gives the new notes, or null
+  // when too much is new (or nothing was saved) and the whole map should settle afresh.
+  function placeSaved() {
+    const fresh = new Set();
+    meta.forEach((m, i) => { if (!m.at) fresh.add(i); });
+    if (fresh.size === meta.length || fresh.size > Math.max(5, meta.length * 0.2)) return null;
+    const rand = mulberry32(1);
+    meta.forEach((m, i) => {
+      const nd = state.nodes[i];
+      if (m.at) {
+        [nd.x, nd.y] = m.at;
+        nd.fixed = true;
+        return;
+      }
+      const near = adj[i].filter((j) => meta[j].at);
+      if (!near.length) return; // no saved neighbour: its start from initLayout
+      nd.x = near.reduce((sum, j) => sum + meta[j].at[0], 0) / near.length + (rand() - 0.5) * 60;
+      nd.y = near.reduce((sum, j) => sum + meta[j].at[1], 0) / near.length + (rand() - 0.5) * 60;
+    });
+    return fresh;
+  }
+
+  // ---- the lean: notes near the mouse move a little away from it, and ease back ----
+
+  function leanFrame(t) {
+    const dt = leanAt ? Math.min((t - leanAt) / 1000, 0.05) : 1 / 60;
+    leanAt = t;
+    const w = stage.clientWidth;
+    const hh = stage.clientHeight;
+    const quiet = !mouse || drag || panDrag || cam || calm();
+    let moving = false;
+    for (let i = 0; i < meta.length; i++) {
+      const nd = state.nodes[i];
+      const target = quiet || i === focus ? { x: 0, y: 0 } : leanTarget(w / 2 + panX + nd.x * zoom, hh / 2 + panY + nd.y * zoom, mouse.x, mouse.y);
+      const off = lean[i] || (lean[i] = { x: 0, y: 0 });
+      if (!target.x && !target.y && !off.x && !off.y) continue;
+      stepLean(off, target, dt);
+      if (Math.abs(off.x - target.x) + Math.abs(off.y - target.y) < 0.05 && !target.x && !target.y) off.x = off.y = 0;
+      else moving = true;
+    }
+    draw();
+    if (moving) requestAnimationFrame(leanFrame);
+    else leanAt = 0;
+  }
+
+  function stirLean() {
+    if (!leanAt && state && !calm() && meta.length <= LEAN_UP_TO) {
+      leanAt = performance.now();
+      requestAnimationFrame(leanFrame);
+    }
+  }
+
+  // ---- the focused note: the camera, the topic label and the card ----
+
+  // Where a world point is on the stage, in pixels.
+  const screen = (x, y) => ({ x: stage.clientWidth / 2 + panX + x * zoom, y: stage.clientHeight / 2 + panY + y * zoom });
+  const wideStage = () => stage.clientWidth >= 720;
+
+  // Keeps the label above the focused note's topic and the card beside the note while the camera moves.
+  function place() {
+    if (focus < 0) return;
+    const t = topics[focus];
+    if (t >= 0 && members[t]) {
+      const m = members[t];
+      const cx = m.reduce((sum, i) => sum + state.nodes[i].x, 0) / m.length;
+      const top = Math.min(...m.map((i) => state.nodes[i].y));
+      const p = screen(cx, top);
+      label.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(Math.max(p.y - 44, 8))}px) translate(-50%, 0)`;
+    } else {
+      const p = screen(state.nodes[focus].x, state.nodes[focus].y);
+      label.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(Math.max(p.y - 56, 8))}px) translate(-50%, 0)`;
+    }
+  }
+
+  function moveTo(v) {
+    if (calm()) {
+      cam = null;
+      zoom = v.scale;
+      panX = v.x;
+      panY = v.y;
+      draw();
+      return;
+    }
+    cam = { from: { scale: zoom, x: panX, y: panY }, to: v, start: performance.now() };
+    requestAnimationFrame(camFrame);
+  }
+
+  function camFrame(t) {
+    if (!cam) return;
+    const v = tweenView(cam.from, cam.to, (t - cam.start) / FOCUS_MS);
+    zoom = v.scale;
+    panX = v.x;
+    panY = v.y;
+    draw();
+    if (t - cam.start < FOCUS_MS) requestAnimationFrame(camFrame);
+    else cam = null;
+  }
+
+  // The view that has note i in front, with room for the card (beside it when wide, below it when narrow).
+  function viewOn(i) {
+    const w = stage.clientWidth;
+    // The card is docked on the right (340 px with its margin), so the note sits in the middle of what is left.
+    const v = focusView(state.nodes[i], Math.min(Math.max(zoom, 1.6), 3), wideStage() ? 170 : 0);
+    if (!wideStage()) v.y -= stage.clientHeight * 0.2;
+    return v;
+  }
+
+  function focusNode(i) {
+    if (!state || i < 0 || i >= meta.length) return;
+    focus = i;
+    if (selected !== i) selAt = performance.now();
+    selected = i;
+    hoverNode = -1;
+    hoverEdge = -1;
+    hideTip();
+    moveTo(viewOn(i));
+    showLabel(topics[i]);
+    showCard(i);
+  }
+
+  function unfocus() {
+    if (focus < 0) return;
+    focus = -1;
+    selected = -1;
+    labelTopic = -1;
+    label.classList.remove("is-on");
+    card.classList.remove("is-on");
+    cardSeq++;
+    setTimeout(() => { if (focus < 0) card.hidden = true; }, calm() ? 0 : LABEL_MS);
+    moveTo(fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24));
+  }
+
+  const topicLabel = (t) => names[t] || topicName(topicTexts(members[t] || []), t);
+
+  // The topic's name fades out and the new one in when the focus crosses into another topic.
+  function showLabel(t) {
+    const text = t >= 0 ? topicLabel(t) : "";
+    const span = label.firstChild;
+    if (t === labelTopic && span.textContent === text) return;
+    labelTopic = t;
+    const swap = () => {
+      if (labelTopic !== t) return;
+      span.textContent = text;
+      label.classList.toggle("is-on", text !== "");
+    };
+    if (label.classList.contains("is-on") && !calm()) {
+      label.classList.remove("is-on");
+      setTimeout(swap, LABEL_MS);
+    } else {
+      swap();
+    }
+  }
+
+  function showCard(i) {
+    const mine = ++cardSeq;
+    const nd = meta[i];
+    const cover = h("div", { class: "sty-cover-page nexus-card-cover", "aria-hidden": "true" });
+    const near = [...new Set(adj[i])].slice(0, 6);
+    const reasonOf = (j) => {
+      const k = seeds.findIndex((e) => (e.a === i && e.b === j) || (e.a === j && e.b === i));
+      return k >= 0 ? edgeMeta[k].reason.trim() : "";
+    };
+    setChildren(card,
+      h("button", { class: "sty-icon-btn nexus-card-close", type: "button", "aria-label": "Close the preview", onclick: unfocus }, icon("close", 18)),
+      h("h2", { class: "nexus-card-title" }, nd.title),
+      nd.folder && nd.folder !== "." ? h("p", { class: "nexus-card-muted" }, nd.folder) : null,
+      cover,
+      near.length ? h("div", { class: "nexus-card-near" },
+        h("h3", {}, "Related here"),
+        h("ul", {}, near.map((j) => {
+          const why = reasonOf(j);
+          return h("li", {},
+            h("button", { class: "nexus-card-link", type: "button", onclick: () => focusNode(j) }, meta[j].title),
+            why ? h("span", { class: "nexus-card-muted" }, why.length > TOPIC_CUT ? why.slice(0, TOPIC_CUT) + "…" : why) : null);
+        }))) : null,
+      h("a", { class: "sty-btn sty-btn--primary nexus-card-go", href: href.note(nd.id) }, "Go to this note"));
+    const shown = !card.hidden;
+    card.hidden = false;
+    if (shown) card.classList.add("is-on");
+    else requestAnimationFrame(() => { if (cardSeq === mine) card.classList.add("is-on"); });
+    place();
+    coverOf(nd).then((cv) => {
+      if (cardSeq !== mine) return;
+      if (cv.picture != null) {
+        setChildren(cover, h("img", { src: `/api/notes/${encodeURIComponent(nd.id)}/pages/${cv.picture}`, alt: "" })); // on paper, like every cover
+      } else {
+        cover.textContent = cv.text || (nd.kind === "notebook" ? "" : "No text yet.");
+      }
+    }).catch(() => {});
+  }
+
+  // A note's cover as the Tabularium shows it: a notebook's cover page (or its first page when it has none), drawn by
+  // the atrium; a typed note's first lines.
+  async function coverOf(nd) {
+    if (covers.has(nd.id)) return covers.get(nd.id);
+    const note = await api.get("/api/notes/" + encodeURIComponent(nd.id));
+    const files = Array.isArray(note?.files) ? note.files : [];
+    let cv;
+    if (note?.notebook) {
+      const own = files.find((f) => f.name === "cover.stylog");
+      const first = files.filter((f) => /^page-.*\.stylog$/.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : 1))[0];
+      cv = { picture: (own || first)?.index ?? null };
+    } else {
+      cv = { picture: null, text: coverText(note?.text || "") };
+    }
+    covers.set(nd.id, cv);
+    return cv;
+  }
+
+  // The AI's names for the topics; while some have none yet, asked again a few times, slowly.
+  async function askNames() {
+    const mine = seq;
+    const asked = members.map((m) => (m.length >= 2 ? m.map((i) => meta[i].id) : []));
+    if (!asked.some((ids) => ids.length)) return;
+    let res;
+    try {
+      res = await api.post("/api/nexus/topics", { topics: asked });
+    } catch {
+      return; // no AI queue here: the word names stay
+    }
+    if (mine !== seq) return;
+    names = Array.isArray(res?.names) ? res.names.map((n) => (typeof n === "string" ? n : "")) : [];
+    drawLegend();
+    if (focus >= 0) {
+      labelTopic = -2; // the name may have changed: show it again
+      showLabel(topics[focus]);
+    }
+    if (asked.some((ids, t) => ids.length && !names[t]) && ++nameTries < 6) {
+      setTimeout(() => { if (mine === seq && document.contains(canvas)) askNames(); }, 20000);
     }
   }
 
@@ -482,14 +737,19 @@ function create() {
 
   // Typed notes are round; notebooks are rounded squares.
   function shape(g, x, y, r, square) {
+    g.beginPath();
+    addShape(g, x, y, r, square);
+  }
+
+  // A dot (a circle, or a rounded square for a notebook) added to the current path.
+  function addShape(g, x, y, r, square) {
     if (!square) {
-      g.beginPath();
+      g.moveTo(x + r, y);
       g.arc(x, y, r, 0, 7);
       return;
     }
     const s = r * 1.2;
     const k = s * 0.4;
-    g.beginPath();
     g.moveTo(x - s + k, y - s);
     g.arcTo(x + s, y - s, x + s, y + s, k);
     g.arcTo(x + s, y + s, x - s, y + s, k);
@@ -498,7 +758,7 @@ function create() {
     g.closePath();
   }
 
-  // ---- the loops: settle in about two seconds, then breathe at rest ----
+  // ---- the loop: settle, cooling down, then draw only when something changes ----
 
   function onScreen() {
     return intersecting && !document.hidden && document.contains(canvas);
@@ -507,16 +767,16 @@ function create() {
   function stopLoop() {
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
-    if (timer) clearTimeout(timer);
-    timer = 0;
   }
 
   function start() {
     if (!state || !onScreen()) return;
     stopLoop();
+    if (arranging_) return; // it shows itself when done
     if (settled) {
-      breathe();
-      return;
+      if (fitDue) fit();
+      fitDue = false;
+      return draw();
     }
     lastT = 0;
     settleStart = performance.now();
@@ -528,45 +788,60 @@ function create() {
     if (!onScreen()) return;
     const dt = lastT ? Math.min((t - lastT) / 1000, 0.05) : 1 / 60;
     lastT = t;
+    // The layout cools: it moves freely at first, then ever less, and glides to a stop (an ease out) instead of
+    // freezing mid-move. A big map gets longer, up to about five seconds.
+    const elapsed = (t - settleStart) / 1000;
+    const p = Math.min(elapsed / (2.4 + Math.min(2.6, meta.length / 600)), 1);
+    state.heat = (1 - p) ** 2;
     stepLayout(state, dt);
+    if (focus >= 0 && !touched) { // the picked note stays in front while the map settles around it
+      if (cam) cam.to = viewOn(focus);
+      else fit();
+    }
     draw();
     let fast = 0;
     for (const nd of state.nodes) {
       const v = nd.vx * nd.vx + nd.vy * nd.vy;
       if (v > fast) fast = v;
     }
-    const elapsed = (t - settleStart) / 1000;
-    if ((elapsed > 0.8 && fast < 40) || elapsed > 2.4) {
+    if (!drag && ((elapsed > 0.8 && fast < 40) || p >= 1)) {
       settled = true;
-      fit(); // the bounds just settled: fill about 85% of the canvas
-      draw();
-      breathe();
+      state.heat = 1;
+      saveLayout();
+      if (touched) return; // the view is the user's now: leave it where they put it
+      if (focus >= 0) moveTo(viewOn(focus)); // the note moved while settling: follow it
+      else moveTo(fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24)); // ease to fill about 85% of the canvas
       return;
     }
     raf = requestAnimationFrame(frame);
   }
 
-  // At rest the dots drift a few pixels, slowly, and only while the Nexus is
-  // on screen. With reduced motion there is no drift and no loop at all.
-  function breathe() {
-    if (calm()) return;
-    const go = () => {
-      timer = 0;
-      if (!onScreen()) return;
-      draw();
-      timer = setTimeout(go, 90);
-    };
-    timer = setTimeout(go, 90);
-  }
-
-  function wake() {
-    if (!state) return;
+  // A fresh layout settles: all at once with reduced motion, out of sight for a big map, else on screen.
+  function settleFresh(useSaved = false) {
+    stopLoop();
+    touched = false;
     settled = false;
-    if (calm()) {
+    hidden = null;
+    fading = null;
+    const fresh = useSaved ? placeSaved() : null;
+    if (fresh && !fresh.size) { // nothing new: the saved map as it was
+      for (const nd of state.nodes) nd.fixed = false;
+      settled = true;
+      if (meta.some((m, i) => topics[i] >= 0 && m.tone == null)) saveLayout(); // saved before colours were: keep them now
+      if (onScreen()) {
+        fit();
+        draw();
+      } else {
+        fitDue = true;
+      }
+    } else if (fresh) {
+      arrange(fresh);
+    } else if (calm()) {
       settleAll();
       fit();
-      stopLoop();
       draw();
+    } else if (meta.length >= ARRANGE_FROM) {
+      arrange();
     } else {
       start();
     }
@@ -576,6 +851,7 @@ function create() {
   function settleAll() {
     for (let i = 0; i < 240; i++) stepLayout(state, 1 / 60);
     settled = true;
+    saveLayout();
   }
 
   // ---- loading ----
@@ -594,7 +870,9 @@ function create() {
       for (const nd of nodes) {
         if (!nd || nd.id == null || index.has(nd.id)) continue;
         index.set(nd.id, meta.length);
-        meta.push({ id: String(nd.id), title: nd.title || "Untitled", folder: nd.folder || "", kind: nd.kind === "notebook" ? "notebook" : "note" });
+        const at = Number.isFinite(nd.x) && Number.isFinite(nd.y) ? [nd.x, nd.y] : null; // where it settled last time
+        const tone = Number.isFinite(nd.tone) ? nd.tone : null; // and its topic's colour then
+        meta.push({ id: String(nd.id), title: nd.title || "Untitled", folder: nd.folder || "", kind: nd.kind === "notebook" ? "notebook" : "note", at, tone });
       }
       adj = meta.map(() => []);
       seeds = [];
@@ -610,12 +888,26 @@ function create() {
         adj[b].push(a);
       }
       topics = findTopics(meta, seeds, 1);
+      members = [];
+      topics.forEach((t, i) => { if (t >= 0) (members[t] || (members[t] = [])).push(i); });
+      tones = keepTones(topics, meta.map((m) => m.tone), orderTopics(topics, seeds));
+      names = [];
+      nameTries = 0;
       colors = null; // new topics: work their colours out again
-      state = initLayout(meta.length, seeds, 1);
+      state = initLayout(meta.length, seeds, 1, topics);
+      lean = [];
       hoverNode = -1;
       hoverEdge = -1;
       selected = -1;
+      focus = -1;
+      labelTopic = -1;
+      cam = null;
+      label.classList.remove("is-on");
+      card.hidden = true;
+      card.classList.remove("is-on");
+      covers.clear();
       hideTip();
+      askNames();
       const empty = !meta.length;
       tools.hidden = empty;
       stage.hidden = empty || !list.hidden;
@@ -624,15 +916,8 @@ function create() {
       setChildren(msg, empty ? h("p", { class: "nexus-note" }, NO_NOTES) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
       drawList();
       drawLegend();
+      settleFresh(true);
       fit();
-      if (calm()) {
-        settleAll();
-        fit();
-        draw();
-      } else {
-        settled = false;
-        start();
-      }
     } catch (err) {
       if (mine !== seq) return;
       status.textContent = "";
@@ -675,7 +960,7 @@ function create() {
     });
     setChildren(legend, members.map((m, k) => h("span", { class: "nexus-legend-item" },
       h("span", { class: "nexus-legend-dot", style: `background: ${rgba(palette().topic[k], 1)}` }),
-      topicName(topicTexts(m), k))));
+      topicLabel(k))));
   }
 
   function drawList() {
@@ -705,8 +990,9 @@ function create() {
     return { x0, y0, x1, y1 };
   }
 
+  // The whole map in view, or, with a note picked, that note in front: picking a note always wins.
   function fit() {
-    const v = fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24);
+    const v = focus >= 0 ? viewOn(focus) : fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24);
     zoom = v.scale;
     panX = v.x;
     panY = v.y;
@@ -754,8 +1040,9 @@ function create() {
   canvas.addEventListener("pointerdown", (e) => {
     if (!state || !state.nodes.length) return;
     canvas.setPointerCapture(e.pointerId);
+    cam = null; // a hand on the map stops the camera
     const i = nodeAt(toWorld(e));
-    if (i >= 0) drag = { i, moved: 0, x: e.clientX, y: e.clientY };
+    if (i >= 0) drag = { i, moved: 0, x: e.clientX, y: e.clientY, from: { x: state.nodes[i].x, y: state.nodes[i].y } };
     else panDrag = { x: e.clientX, y: e.clientY, px: panX, py: panY };
     hideTip();
     e.preventDefault();
@@ -763,17 +1050,30 @@ function create() {
 
   canvas.addEventListener("pointermove", (e) => {
     if (!state) return;
+    if (e.pointerType === "mouse") {
+      const r = canvas.getBoundingClientRect();
+      mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
+      stirLean();
+    }
     const p = toWorld(e);
     if (drag) {
-      const nd = state.nodes[drag.i];
-      nd.x = p.x;
-      nd.y = p.y;
-      nd.vx = 0;
-      nd.vy = 0;
-      nd.fixed = true;
       drag.moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y);
       drag.x = e.clientX;
       drag.y = e.clientY;
+      if (drag.moved < 6) return; // a click jitters a pixel or two: the map stays still until it is really a drag
+      touched = true;
+      // On a leash: it follows the mouse near where it was picked up, then ever more stiffly, never past DRAG_REACH.
+      const nd = state.nodes[drag.i];
+      const ox = p.x - drag.from.x;
+      const oy = p.y - drag.from.y;
+      const len = Math.hypot(ox, oy);
+      const k = len ? (DRAG_REACH * Math.tanh(len / DRAG_REACH)) / len : 0;
+      nd.x = drag.from.x + ox * k;
+      nd.y = drag.from.y + oy * k;
+      nd.vx = 0;
+      nd.vy = 0;
+      nd.fixed = true;
+      dropHover();
       hoverNode = -1;
       hoverEdge = -1;
       canvas.style.cursor = "grabbing";
@@ -784,21 +1084,15 @@ function create() {
       return;
     }
     if (panDrag) {
+      touched = true;
       panX = panDrag.px + (e.clientX - panDrag.x);
       panY = panDrag.py + (e.clientY - panDrag.y);
-      draw();
+      requestDraw();
       return;
     }
     const i = nodeAt(p);
-    if (i !== hoverNode) {
-      hoverNode = i;
-      hoverEdge = -1;
-    }
-    if (i < 0) hoverEdge = edgeAt(p);
-    else hoverEdge = -1;
     canvas.style.cursor = i >= 0 ? "pointer" : "grab";
-    showTip(e, i, hoverEdge);
-    draw();
+    setHover(i, i < 0 ? edgeAt(p) : -1, e);
   });
 
   canvas.addEventListener("pointerup", (e) => {
@@ -808,10 +1102,10 @@ function create() {
       drag = null;
       if (tap) {
         state.nodes[i].fixed = false; // a tap is a click, not a pin
-        location.hash = href.note(meta[i].id);
-        wake();
+        focusNode(i); // the card has "Go to this note"
       } // a real drop leaves it pinned where it landed, until Reset view
     }
+    if (panDrag && Math.abs(e.clientX - panDrag.x) + Math.abs(e.clientY - panDrag.y) < 6) unfocus(); // a tap on the sky
     panDrag = null;
     canvas.style.cursor = "grab";
   });
@@ -822,25 +1116,25 @@ function create() {
   });
 
   canvas.addEventListener("pointerleave", () => {
+    mouse = null; // the leaning notes ease back
     if (drag || panDrag) return;
-    hoverNode = -1;
-    hoverEdge = -1;
-    hideTip();
-    draw();
+    setHover(-1, -1, null);
   });
 
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     if (!state) return;
+    cam = null;
     const r = canvas.getBoundingClientRect();
     const sx = e.clientX - r.left - r.width / 2;
     const sy = e.clientY - r.top - r.height / 2;
     const wx = (sx - panX) / zoom;
     const wy = (sy - panY) / zoom;
+    touched = true;
     zoom = Math.max(0.15, Math.min(4, zoom * Math.exp(-e.deltaY * 0.0015)));
     panX = sx - wx * zoom;
     panY = sy - wy * zoom;
-    draw();
+    requestDraw();
   }, { passive: false });
 
   // ---- keyboard: arrows walk the graph, Enter opens, Escape clears ----
@@ -854,6 +1148,8 @@ function create() {
     } else if ((e.key === "Enter" || e.key === " ") && selected >= 0) {
       e.preventDefault();
       location.hash = href.note(meta[selected].id);
+    } else if (e.key === "Escape" && focus >= 0) {
+      unfocus();
     } else if (e.key === "Escape" && selected >= 0) {
       selected = -1;
       draw();
@@ -887,13 +1183,7 @@ function create() {
         }
       }
     }
-    if (best >= 0) {
-      selected = best;
-      hoverNode = -1;
-      hoverEdge = -1;
-      hideTip();
-      draw();
-    }
+    if (best >= 0) focusNode(best);
   }
 
   // ---- the tooltip: a title, its folder, and the AI's reasons there ----
@@ -944,13 +1234,19 @@ function create() {
 
   resetBtn.addEventListener("click", () => {
     if (!state) return;
-    state = initLayout(meta.length, seeds, 1);
+    state = initLayout(meta.length, seeds, 1, topics);
+    lean = [];
     hoverNode = -1;
     hoverEdge = -1;
     selected = -1;
+    focus = -1;
+    labelTopic = -1;
+    cam = null;
+    label.classList.remove("is-on");
+    card.hidden = true;
     hideTip();
     fit();
-    wake();
+    settleFresh();
   });
 
   // ---- life cycle: only spend frames while the Nexus is on screen ----
@@ -981,7 +1277,14 @@ function create() {
   new ResizeObserver(() => {
     if (!state) return;
     requestAnimationFrame(() => {
-      fit();
+      if (focus >= 0) {
+        const v = viewOn(focus);
+        zoom = v.scale;
+        panX = v.x;
+        panY = v.y;
+      } else {
+        fit();
+      }
       draw();
     });
   }).observe(stage);
@@ -1011,4 +1314,9 @@ function parseColor(s) {
 
 function rgba(c, a) {
   return `rgba(${c[0]},${c[1]},${c[2]},${(c[3] * a).toFixed(3)})`;
+}
+
+// a and b ([r, g, b, ...]) mixed: t of b into a.
+function mix(a, b, t) {
+  return [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * t);
 }

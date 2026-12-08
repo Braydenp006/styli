@@ -1,6 +1,6 @@
 # Handoff: phases 3 and most of 4 built; hands-on checks remain (see docs/HANDS-ON-TESTS.md)
 
-Updated 2026-12-02 (read "Where things stand (2026-12-02)" first; "Where things stand (2026-12-01)" and the rest; older parts of this file were written 2026-11-28 to 2026-11-30). Read `CLAUDE.md`, then the parts of `docs/DESIGN.md` that touch the task (canvas, pages and scrolling; saving: "Where the tablet keeps notes" under Tablet decisions; sync: Sync protocol, Devices and pairing, Deletes and trash). `DESIGN.md` is the source of truth for decisions and formats; this file only says where things stand and what is next.
+Updated 2026-12-08 (read "Where things stand (2026-12-08)" first, then "Where things stand (2026-12-02)"; "Where things stand (2026-12-01)" and the rest; older parts of this file were written 2026-11-28 to 2026-11-30). Read `CLAUDE.md`, then the parts of `docs/DESIGN.md` that touch the task (canvas, pages and scrolling; saving: "Where the tablet keeps notes" under Tablet decisions; sync: Sync protocol, Devices and pairing, Deletes and trash). `DESIGN.md` is the source of truth for decisions and formats; this file only says where things stand and what is next.
 
 ## Where we are
 
@@ -22,6 +22,13 @@ All web UI and Go, tested here, details in DESIGN.md (The atrium dashboard).
 - **Activity feed:** `core/internal/activity` writes `activity.jsonl` in the config folder (newest 1000 kept, no note text); `GET /api/activity`. Recorded: maid runs, device paired, revoked, restored and connected to sync (once after 30 quiet minutes, `devices.Seen` returns whether it came back), browser sign-ins, a note newly flagged as conflict, a device change set aside. Conflict and failed-change events come through a read-only observer on the vault (`Vault.SetObserver`, in `vault.go` and `apply.go`); the maid, `pairing.Atrium` and `syncsrv.Deps.Observe` have the same kind of hook. All wired in `internal/app/app.go`.
 - **Not tried for real:** the pairing, conflict, failed-change and device-connected events (Go-tested only; real ones need a second device or the tablet).
 - Overview, Conflicts and Activity are one workspace tab that switches inside (2026-11-30, `atrium` in `views/vault.js`).
+
+## Where things stand (2026-12-08)
+
+- **The Nexus was redone** (all web, details in DESIGN.md under the Nexus): an engraved star chart that follows light and dark (rim with degree scale, hour numerals, ecliptic), the washed-out Chart palette by default, topics as islands (Barnes-Hut long-range push in `nexusquad.js`, small topics merged in `nexustopics.js`), AI topic names (`aiqueue/topics.go`, `POST /api/nexus/topics`), click a note to ease the camera to it with a preview card, a slight lean away from the mouse on small maps, and a picked note that grows. The pure layout moved to `nexuslayout.js`; a big map settles in `nexusworker.js` and the Nexus loads in the background once the app is idle.
+- **Saved layout:** positions and topic colour tones are kept on the atrium (`nexus_layout` in `ai.db`, `aiqueue/layout.go`), sent with `GET /api/nexus`, saved by the page with `PUT /api/nexus/layout`. The map opens settled; only new notes settle, and topics keep their colours.
+- **Tried in a browser only** (Chromium through Playwright, with the CPU slowed 4 times, on a generated 1,463-note sample served by a scratch proxy): the user looked at it in Firefox and is happy with how it looks and loads. Not tried with real links (still no embedding model), not installed on the test atrium yet.
+- **Phase 4 left:** worker pull (phase 6, Opus), the sync API for tablet lock, pin and dismiss (Opus, plan first), user-defined PDF presets. The tablet Nexus is phase 5.
 
 ## Where things stand (2026-12-02)
 

@@ -204,7 +204,42 @@ func TestNexusFromTheWeb(t *testing.T) {
 	_ = id
 }
 
+func TestNexusTopicsFromTheWeb(t *testing.T) {
+	e, id := notebookEnv(t)
+	m := e.call(t, "POST", "/api/nexus/topics", map[string]any{"topics": [][]string{{id, "other"}, {id}}}, 200)
+	names, _ := m["names"].([]any)
+	if len(names) != 2 || names[0] != "" || names[1] != "" { // not named yet: the queue names them later
+		t.Fatal(m)
+	}
+	e.call(t, "POST", "/api/nexus/topics", "nonsense", 400)
+}
+
 func TestLinkNowFromTheWeb(t *testing.T) {
 	e, _ := notebookEnv(t)
 	e.call(t, "POST", "/api/ai/link-now", nil, 409) // the linker is off
+}
+
+// The map's layout is saved for known notes only, comes back with the nodes, and is refused out of range.
+func TestNexusLayoutFromTheWeb(t *testing.T) {
+	e, id := notebookEnv(t)
+	e.call(t, "PUT", "/api/nexus/layout", map[string]any{"positions": map[string]any{id: []float64{12.5, -3, 0.75}, "gone": []float64{1, 1}}}, 200)
+	m := e.call(t, "GET", "/api/nexus", nil, 200)
+	nodes, _ := m["nodes"].([]any)
+	found := false
+	for _, n := range nodes {
+		nd := n.(map[string]any)
+		if nd["id"] == id {
+			found = nd["x"] == 12.5 && nd["y"] == -3.0 && nd["tone"] == 0.75
+		} else if nd["x"] != nil {
+			t.Fatal("a note never placed has a position", nd)
+		}
+	}
+	if !found {
+		t.Fatal(nodes)
+	}
+	e.call(t, "PUT", "/api/nexus/layout", map[string]any{"positions": map[string]any{id: []float64{2e6, 0}}}, 400)
+	e.call(t, "PUT", "/api/nexus/layout", map[string]any{"positions": map[string]any{id: []float64{1, 1, 2}}}, 400)
+	e.call(t, "PUT", "/api/nexus/layout", map[string]any{"positions": map[string]any{id: []float64{1}}}, 400)
+	e.call(t, "PUT", "/api/nexus/layout", map[string]any{"positions": map[string]any{id: []float64{1, 2}}}, 200) // no tone
+	e.call(t, "PUT", "/api/nexus/layout", "nonsense", 400)
 }

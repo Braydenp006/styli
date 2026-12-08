@@ -76,11 +76,12 @@ type Queue struct {
 	forceUntil  atomic.Int64 // see LinkNow
 	linkTrouble atomic.Value // string: why the last linking pass failed, "" when it went through
 
-	mu      sync.Mutex
-	nowID   string             // the note being read, "" for none
-	now1    string             // and its page
-	cancel  context.CancelFunc // stops reading it
-	pdfTold map[string]bool    // notebooks whose PDF text the feed has said is left out
+	mu        sync.Mutex
+	nowID     string              // the note being read, "" for none
+	now1      string              // and its page
+	cancel    context.CancelFunc  // stops reading it
+	topicWant map[string][]string // topics the Nexus asked to have named, by topicKey
+	pdfTold   map[string]bool     // notebooks whose PDF text the feed has said is left out
 }
 
 // Options are for tests; the zero value is the real thing.
@@ -429,6 +430,9 @@ func (q *Queue) Run(ctx context.Context) {
 		}
 		if err == nil && !more { // then the linker, in the same lull
 			err = q.link(ctx)
+		}
+		if err == nil && !more { // and the Nexus's topic names last: they are only labels
+			err = q.nameTopics(ctx)
 		}
 		if more { // looked at anew between pages: a long run must see what was changed, trashed or asked for meanwhile
 			continue

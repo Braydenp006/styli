@@ -8,6 +8,7 @@ import { href, onRouteChange } from "./router.js";
 import * as vault from "./views/vault.js";
 import * as trash from "./views/trash.js";
 import * as dashboard from "./views/dashboard.js";
+import * as nexus from "./views/nexus.js";
 import { attentionItems } from "./attention.js";
 import { defineCommand, handleKeydown, bindingOf, onBindingsChange } from "./keys.js";
 import { defineEditorCommands } from "./editorkeys.js";
@@ -259,3 +260,5 @@ refreshTrashCount();
 refreshConflictCount();
 refreshAttention();
 mountToasts(); // the notification stack in the top right, mounted once
+// The Nexus loads and settles its map in the background once the app is idle, so it is ready when opened.
+(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => nexus.view());

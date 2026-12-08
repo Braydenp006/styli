@@ -53,7 +53,15 @@ CREATE TABLE IF NOT EXISTS links (
 	score  REAL NOT NULL DEFAULT 0,
 	hash_a TEXT NOT NULL DEFAULT '',
 	hash_b TEXT NOT NULL DEFAULT '',
-	PRIMARY KEY (a, b))`
+	PRIMARY KEY (a, b));
+CREATE TABLE IF NOT EXISTS topic_names (
+	key  TEXT PRIMARY KEY, -- topicKey of the topic's notes
+	name TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS nexus_layout (
+	id TEXT PRIMARY KEY, -- a note's id
+	x  REAL NOT NULL, -- where the Nexus map last settled it
+	y  REAL NOT NULL,
+	tone REAL NOT NULL DEFAULT -1)` // where along the palette its topic's colour sat, 0..1; -1 for none
 
 // link is one pass of the linker. It does nothing, and is never an error, while the linker is off or no linking
 // reader is set.
