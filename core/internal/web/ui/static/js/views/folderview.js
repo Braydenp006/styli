@@ -14,7 +14,7 @@ import { noteFileName, folderPath } from "../names.js";
 import { showMenu, closeMenu } from "../menu.js";
 import { prefs } from "../prefs.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
-import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName } from "../folders.js";
+import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName, newNoteFolder } from "../folders.js";
 
 const MATCH_START = "\u0001"; // the server marks search matches with these two control characters
 const MATCH_END = "\u0002";
@@ -515,19 +515,24 @@ export function createFolderView(host) {
 
   async function newNoteDialog({ newFolder = false, inFolder = folder } = {}) {
     let created = null;
+    const st = await api.get("/api/settings").catch(() => null);
+    const filerOn = st?.hub?.ai?.filer_on === true;
     const ok = await openDialog({
       title: "New note",
       fields: [
         textField({ label: "Name", name: "name", required: true, placeholder: "Lecture 13" }),
         textField({ label: "Folder", name: "folder", value: newFolder ? (inFolder ? inFolder + "/" : "") : inFolder, suggestions: host.folders(),
-          help: "Leave it empty for the top level. Type a new name to make a new folder." }),
+          help: filerOn
+            ? "Leave it empty to put it in the Inbox, where the AI files it. A folder you type keeps the note there."
+            : "Leave it empty for the top level. Type a new name to make a new folder." }),
       ],
       submitLabel: "Create note",
       onSubmit: async (data) => {
         const name = noteFileName(String(data.get("name")));
         const f = folderPath(String(data.get("folder")));
         if (f === null) throw new UserError("Folder names can't start with a dot or contain a colon.");
-        created = await api.post("/api/notes", { path: (f ? f + "/" : "") + name + ".md", text: `# ${name}\n\n` });
+        const target = newNoteFolder(f, filerOn);
+        created = await api.post("/api/notes", { path: (target ? target + "/" : "") + name + ".md", text: `# ${name}\n\n` });
       },
     });
     if (!ok || !created) return;

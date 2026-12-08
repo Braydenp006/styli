@@ -22,10 +22,10 @@ func (a Assembled) Markdown() string { return render(a.Parts) }
 //
 // A page that is waiting, or whose new reading failed, keeps its earlier output until a new one replaces it. A page that
 // failed and never had one is a line, `[PAGE n FAILED: ...]`, as in the phase 0b format. A blank page is only its marker.
-// shortcut: pages are in file-name order, not in the row and column order the web UI uses for PDF pages; revisit with PDF
-// profiles. A page the reader cut off is only warned about in the feed, not marked in the note.
+// Pages are in the notebook's grid order (row, then column), as each was when last read; a page not read yet sorts first,
+// with no text. A page the reader cut off is only warned about in the feed, not marked in the note.
 func (q *Queue) Assemble(noteID string) (Assembled, error) {
-	rows, err := q.db.Query(`SELECT name, state, done_version<>'', result, landscape FROM pages WHERE note_id=? AND live=1 ORDER BY name`, noteID)
+	rows, err := q.db.Query(`SELECT name, state, done_version<>'', result, landscape FROM pages WHERE note_id=? AND live=1 ORDER BY grid_row, grid_col, name`, noteID)
 	if err != nil {
 		return Assembled{}, err
 	}

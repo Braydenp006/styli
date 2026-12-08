@@ -181,6 +181,8 @@ function draw() {
     field({ key: "aiIdleMinutes", label: "Wait before converting, in minutes", type: "number", width: "narrow",
       help: "How long a notebook must be left alone before the reader converts it. 0 means 20 minutes." }),
     select({ key: "aiProfile", label: "Default kind of notebook", options: Object.entries(PROFILE_LABELS) }),
+    select({ key: "aiPdfProfile", label: "Default kind of PDF notebook", options: Object.entries(PROFILE_LABELS) }),
+    h("p", { class: "hint" }, "Slides keeps each slide's text with your notes under it. Textbook keeps only what you highlighted and wrote, with page numbers. Don't convert leaves your notes on the PDF."),
     h("h3", {}, "Filing"),
     toggle({ key: "aiFilerOn", label: "Let the AI file notes" }),
     h("p", { class: "hint" }, "When this is on, the AI files notes you put in the Inbox folder and handwritten notebooks you leave at the top level, using the reader. It never moves a note you moved yourself, a note you keep in its folder, or a locked note. Everything it moves is listed under Activity, with Undo."),

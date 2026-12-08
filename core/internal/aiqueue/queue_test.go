@@ -298,7 +298,7 @@ func TestBlankPageIsNotSent(t *testing.T) {
 	}
 }
 
-func TestGoneTrashedAndPDFPagesAreLeftOut(t *testing.T) {
+func TestGoneAndTrashedPagesAreLeftOut(t *testing.T) {
 	r := newRig(t, true)
 	r.put(page, pageLog(t, false, 2000))
 	r.put("N.ink/page-002-bbbbbbbbbbbbbbbb.stylog", pageLog(t, false, 3000))
@@ -319,13 +319,6 @@ func TestGoneTrashedAndPDFPagesAreLeftOut(t *testing.T) {
 	r.q.Scan()
 	if n := r.count("pending"); n != 0 {
 		t.Fatalf("a trashed note is still waiting: %d", n)
-	}
-
-	p := newRig(t, true)
-	p.put("P.ink/page-001-cccccccccccccccc.stylog", pageLog(t, false, 2000))
-	p.put("P.ink/source.pdf", "%PDF-1.4 sample")
-	if n := p.count("pending"); n != 0 {
-		t.Fatalf("a PDF notebook was queued: %d", n)
 	}
 }
 

@@ -68,7 +68,8 @@
     },
     "vibe": {
       "max_turns": 20,
-      "max_price": 0.5
+      "max_price": 0.5,
+      "default": "deepseek-v4-1-flash-1017"
     }
   },
   "timeouts": {

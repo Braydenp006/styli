@@ -217,25 +217,28 @@ func TestProfilePicksThePrompt(t *testing.T) {
 	w.put(page, pageLog(t, false, 1))
 	gs, _ := w.v.List()
 	id := gs[0].ID
-	if got := w.q.EffectiveProfile(id); got != "page" {
+	if got := w.q.EffectiveProfile(id, false); got != "page" {
 		t.Fatal(got)
 	}
 	h := w.set.Hub()
 	h.AI.DefaultProfile = "slides"
 	w.set.SetHub(h)
-	if got := w.q.EffectiveProfile(id); got != "slides" {
+	if got := w.q.EffectiveProfile(id, false); got != "slides" {
 		t.Fatal(got)
 	}
 	if err := w.q.SetProfile(id, "textbook"); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.q.EffectiveProfile(id); got != "textbook" {
+	if got := w.q.EffectiveProfile(id, false); got != "textbook" {
 		t.Fatal(got)
 	}
 	if w.q.SetProfile(id, "nonsense") == nil {
 		t.Fatal("accepted")
 	}
 	for _, p := range Profiles {
+		if p == "none" {
+			continue // reads nothing, so it has no prompt
+		}
 		if len(promptFor(p)) < 100 || (p != "page" && promptFor(p) == promptFor("page")) {
 			t.Fatal("prompt of", p)
 		}

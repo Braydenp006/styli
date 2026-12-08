@@ -156,16 +156,22 @@ type Progress struct {
 	Profile string `json:"profile,omitempty"`
 }
 
-// EffectiveProfile is the profile a note is read with: its own, else the default from settings, else "page".
-func (q *Queue) EffectiveProfile(noteID string) string {
+// EffectiveProfile is the profile a note is read with: its own, else the default from settings (the PDF one for a
+// notebook made from a PDF), else "page" ("slides" for a PDF).
+func (q *Queue) EffectiveProfile(noteID string, pdf bool) string {
 	var own string
 	q.db.QueryRow(`SELECT profile FROM notes WHERE note_id=?`, noteID).Scan(&own)
-	for _, c := range []string{own, q.set.Hub().AI.DefaultProfile} {
+	ai := q.set.Hub().AI
+	def, fallback := ai.DefaultProfile, Profiles[0]
+	if pdf {
+		def, fallback = ai.DefaultPDFProfile, "slides"
+	}
+	for _, c := range []string{own, def} {
 		if validProfile(c) {
 			return c
 		}
 	}
-	return Profiles[0]
+	return fallback
 }
 
 func validProfile(p string) bool {

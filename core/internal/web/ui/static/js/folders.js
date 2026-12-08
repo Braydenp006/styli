@@ -34,6 +34,13 @@ export function crumbs(folder) {
   return out;
 }
 
+// Where a new note goes from the New note dialog: a typed folder wins;
+// otherwise the Inbox when the AI filer is on, else the top level.
+export function newNoteFolder(folder, filerOn) {
+  if (folder) return folder;
+  return filerOn === true ? "Inbox" : "";
+}
+
 // The first lines of a note for its cover: hidden comments are dropped, and
 // blank lines never come first or twice in a row.
 export function coverText(text, lines = 14) {

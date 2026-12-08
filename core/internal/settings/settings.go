@@ -82,6 +82,8 @@ type AI struct {
 	// DefaultProfile is the kind of notebook the reader is told about when a notebook has none of its own: "page",
 	// "slides" or "textbook" (aiqueue.Profiles); empty means "page".
 	DefaultProfile string `json:"default_profile,omitempty"`
+	// DefaultPDFProfile is the same for a notebook made from a PDF; empty means "slides".
+	DefaultPDFProfile string `json:"default_pdf_profile,omitempty"`
 }
 
 // DefaultIdleMinutes is the design's 20 minutes without use.

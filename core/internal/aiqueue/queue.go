@@ -23,7 +23,9 @@ import (
 	"time"
 
 	"styli/core/internal/ink"
+	"styli/core/internal/ink/inkpb"
 	"styli/core/internal/inkdraw"
+	"styli/core/internal/pdftext"
 	"styli/core/internal/reader"
 	"styli/core/internal/settings"
 	"styli/core/internal/store"
@@ -33,8 +35,8 @@ import (
 //go:embed prompts/*.txt
 var promptFiles embed.FS
 
-// Profiles are the kinds of notebook the reader can be told about, the first being the default.
-var Profiles = []string{"page", "slides", "textbook"}
+// Profiles are the kinds of notebook the reader can be told about, the first being the default. "none" reads nothing.
+var Profiles = []string{"page", "slides", "textbook", "none"}
 
 // promptFor is the prompt of a profile; a name that is not one (or empty) gets the default.
 func promptFor(profile string) string {
@@ -48,6 +50,7 @@ func promptFor(profile string) string {
 const (
 	maxPageLog  = 64 << 20 // as the web UI: a log over this is not read
 	maxPicture  = 20 << 20
+	maxPDF      = 256 << 20
 	maxAttempts = 4
 )
 
@@ -73,10 +76,11 @@ type Queue struct {
 	forceUntil  atomic.Int64 // see LinkNow
 	linkTrouble atomic.Value // string: why the last linking pass failed, "" when it went through
 
-	mu     sync.Mutex
-	nowID  string             // the note being read, "" for none
-	now1   string             // and its page
-	cancel context.CancelFunc // stops reading it
+	mu      sync.Mutex
+	nowID   string             // the note being read, "" for none
+	now1    string             // and its page
+	cancel  context.CancelFunc // stops reading it
+	pdfTold map[string]bool    // notebooks whose PDF text the feed has said is left out
 }
 
 // Options are for tests; the zero value is the real thing.
@@ -118,7 +122,7 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 	// a page that is not in the vault now (trashed, deleted, or its notebook has a PDF): its output is kept in case it returns.
 	// round is 1 for the pages a note's progress counts, batch for those "convert all" does, swept for those of them it
 	// took that were held, and that go back to being held if it is stopped.
-	for col, def := range map[string]int{"landscape": 0, "live": 1, "round": 0, "batch": 0, "swept": 0} {
+	for col, def := range map[string]int{"landscape": 0, "grid_row": 0, "grid_col": 0, "live": 1, "round": 0, "batch": 0, "swept": 0} {
 		var has int
 		err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('pages') WHERE name=?`, col).Scan(&has)
 		if err == nil && has == 0 {
@@ -236,8 +240,7 @@ func (q *Queue) Result(noteID, name string) (Output, bool) {
 	return o, err == nil
 }
 
-// pageFiles are the files of a notebook that are pages. A notebook made from a PDF is skipped until PDF profiles say how
-// to read it, since the PDF page itself is not drawn behind the ink (see the design's known shortcuts).
+// pageFiles are the files of a notebook that are pages.
 func pageFiles(g vault.Group) []vault.File {
 	if g.Dir == "" {
 		return nil
@@ -245,9 +248,6 @@ func pageFiles(g vault.Group) []vault.File {
 	var out []vault.File
 	for _, f := range g.Files {
 		n := g.Name(f)
-		if n == "source.pdf" || strings.HasPrefix(n, "source-") && strings.HasSuffix(n, ".pdf") {
-			return nil
-		}
 		if vault.Deletable(n) && n != vault.Cover && !strings.HasPrefix(n, vault.ConflictPrefix) {
 			out = append(out, f)
 		}
@@ -301,8 +301,18 @@ func (q *Queue) Scan() error {
 			return err
 		}
 	}
+	// PDF notebooks were never read before they could be: the first scan that can read them holds their pages, so
+	// nothing is read unasked (as with a new queue).
+	var pdfSeen int
+	if err := tx.QueryRow(`SELECT count(*) FROM meta WHERE k='pdf_baseline'`).Scan(&pdfSeen); err != nil {
+		return err
+	}
 	have := map[[2]string]bool{}
 	for _, g := range groups {
+		state := state
+		if pdfSeen == 0 && isPDF(g) {
+			state = "held"
+		}
 		for _, f := range pageFiles(g) {
 			name := g.Name(f)
 			have[[2]string{g.ID, name}] = true
@@ -312,6 +322,11 @@ func (q *Queue) Scan() error {
 				WHERE pages.version <> excluded.version`, g.ID, name, f.Version, now, state); err != nil {
 				return err
 			}
+		}
+	}
+	if pdfSeen == 0 {
+		if _, err := tx.Exec(`INSERT INTO meta (k, v) VALUES ('pdf_baseline', '1')`); err != nil {
+			return err
 		}
 	}
 	rows, err := tx.Query(`SELECT note_id, name FROM pages UNION SELECT note_id, '' FROM notes`)
@@ -446,7 +461,8 @@ func (q *Queue) step(ctx context.Context) (bool, error) {
 	q.mu.Lock()
 	q.nowID, q.now1, q.cancel = j.noteID, j.name, stop
 	q.mu.Unlock()
-	md, trunc, wide, err := q.convert(jctx, ai.Conversion, j)
+	rd, err := q.convert(jctx, ai.Conversion, j)
+	md, trunc, wide := rd.md, rd.truncated, rd.wide
 	q.mu.Lock()
 	q.nowID, q.now1, q.cancel = "", "", nil
 	q.mu.Unlock()
@@ -463,9 +479,9 @@ func (q *Queue) step(ctx context.Context) (bool, error) {
 		}
 	default:
 		// A reading that was cut off does not replace a longer one: the merge would take the rest of the page out of the note.
-		res, err := q.db.Exec(`UPDATE pages SET state='done', done_version=?1, attempts=0, error='', force=0, truncated=?3, landscape=?4,
+		res, err := q.db.Exec(`UPDATE pages SET state='done', done_version=?1, attempts=0, error='', force=0, truncated=?3, landscape=?4, grid_row=?7, grid_col=?8,
 			result=CASE WHEN ?3=1 AND length(result)>length(?2) THEN result ELSE ?2 END WHERE note_id=?5 AND name=?6 AND state='running' AND version=?1`,
-			j.version, md, b2i(trunc), b2i(wide), j.noteID, j.name)
+			j.version, md, b2i(trunc), b2i(wide), j.noteID, j.name, rd.row, rd.col)
 		if err != nil {
 			return false, err
 		}
@@ -522,10 +538,18 @@ func (q *Queue) describe(j job) (string, int) {
 }
 
 // convert draws the page and has the reader read it. A page with nothing on it is not sent anywhere.
-func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (md string, truncated, landscape bool, err error) {
+// reading is what convert made of a page: its Markdown, whether the reader cut it off, its shape, and where it sits in
+// the notebook's grid (so the note follows the order the pages are seen in).
+type reading struct {
+	md              string
+	truncated, wide bool
+	row, col        int32
+}
+
+func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (reading, error) {
 	g, err := q.v.Get(j.noteID)
 	if err != nil {
-		return "", false, false, err
+		return reading{}, err
 	}
 	index := -1
 	for i, f := range g.Files {
@@ -534,27 +558,114 @@ func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (md str
 		}
 	}
 	if index < 0 {
-		return "", false, false, errors.New("the page is gone")
+		return reading{}, errors.New("the page is gone")
 	}
 	b, err := q.readFile(g.ID, index, maxPageLog)
 	if err != nil {
-		return "", false, false, err
+		return reading{}, err
 	}
 	pg, err := ink.ReadPage(b)
 	if err != nil {
-		return "", false, false, err
+		return reading{}, err
 	}
 	_, _, w, h := inkdraw.Frame(pg)
-	landscape = w > h
-	if len(pg.Layers) == 0 && len(pg.Highlights) == 0 {
-		return "", false, landscape, nil
+	rd := reading{wide: w > h, row: pg.Set.GetRow(), col: pg.Set.GetCol()}
+	profile := q.EffectiveProfile(j.noteID, isPDF(g))
+	plan := pdfReading{Read: len(pg.Layers) > 0 || len(pg.Highlights) > 0}
+	switch {
+	case profile == "none":
+		return rd, nil
+	case pg.Set.GetPdfPage() > 0:
+		text, terr := q.pdfText(g, pg.Set.GetPdfSource(), int(pg.Set.GetPdfPage()))
+		if terr != nil {
+			return reading{}, terr
+		}
+		var quoted []string
+		for _, o := range pg.Highlights {
+			if hl, ok := o.Msg.(*inkpb.TextHighlightSet); ok {
+				quoted = append(quoted, hl.GetText())
+			}
+		}
+		plan = planPDFPage(profile, int(pg.Set.GetPdfPage()), text, quoted, len(pg.Layers) > 0)
+	}
+	if !plan.Read {
+		rd.md = plan.Before
+		return rd, nil
 	}
 	img, err := inkdraw.PNGOf(pg, inkdraw.Options{Picture: q.pictures(g)}, 0)
 	if err != nil {
-		return "", false, false, err
+		return reading{}, err
 	}
-	md, truncated, err = q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, promptFor(q.EffectiveProfile(j.noteID)), img)
-	return md, truncated, landscape, err
+	prompt := promptFor(profile)
+	if plan.Context != "" {
+		prompt += "\n\n" + plan.Context
+	}
+	md, truncated, err := q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, prompt, img)
+	if err != nil {
+		return reading{}, err
+	}
+	rd.md, rd.truncated = strings.TrimSpace(plan.Before+"\n\n"+md), truncated
+	return rd, nil
+}
+
+// isPDF is whether a notebook was made from a PDF.
+func isPDF(g vault.Group) bool {
+	for _, f := range g.Files {
+		if n := g.Name(f); n == "source.pdf" || strings.HasPrefix(n, "source-") && strings.HasSuffix(n, ".pdf") {
+			return true
+		}
+	}
+	return false
+}
+
+// pdfText is the printed text of one page of one of a notebook's PDFs (source 0 is source.pdf, n is source-(n+1).pdf).
+// A PDF that is missing, needs a password or cannot be read gives "", so the ink is still read; the feed says so once.
+// shortcut: the whole PDF is read and parsed again for each page; keep the parsed file per notebook if big PDFs are slow.
+func (q *Queue) pdfText(g vault.Group, source uint32, page int) (string, error) {
+	want := "source.pdf"
+	if source > 0 {
+		want = fmt.Sprintf("source-%d.pdf", source+1)
+	}
+	for i, f := range g.Files {
+		if g.Name(f) != want {
+			continue
+		}
+		b, err := q.readFile(g.ID, i, maxPDF)
+		if err != nil && !errors.Is(err, vault.ErrTooLarge) {
+			return "", err // the vault could not be read: try again later
+		}
+		text := ""
+		if err == nil {
+			text, err = pdftext.Page(b, page)
+		}
+		if err != nil {
+			q.pdfTrouble(g, err)
+		}
+		return text, nil
+	}
+	return "", nil
+}
+
+func (q *Queue) pdfTrouble(g vault.Group, err error) {
+	q.mu.Lock()
+	told := q.pdfTold[g.ID]
+	if q.pdfTold == nil {
+		q.pdfTold = map[string]bool{}
+	}
+	q.pdfTold[g.ID] = true
+	q.mu.Unlock()
+	if told {
+		return
+	}
+	why := "it could not be read"
+	switch {
+	case errors.Is(err, pdftext.ErrEncrypted):
+		why = "it needs a password"
+	case errors.Is(err, vault.ErrTooLarge):
+		why = "it is too large"
+	}
+	title, _ := q.describe(job{noteID: g.ID})
+	q.log("ai", fmt.Sprintf("The PDF text of %s is left out because %s: only your writing is read", title, why))
 }
 
 func (q *Queue) readFile(id string, index int, max int64) ([]byte, error) {

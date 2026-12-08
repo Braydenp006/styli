@@ -14,13 +14,10 @@ Shared project facts and rules are in `AGENTS.md` (read by Claude, Gemini, Vibe 
 
 ## Which model for which task
 
-The build plan table in `docs/DESIGN.md` lists a model for every task. In short:
+Work goes through handoff by default (`/handoff`, the harness in `~/Projects/handoff`): Claude plans, writes the briefs, reviews each diff and writes only the glue that is too risky for a worker. The Haiku and Sonnet column of the build plan in `docs/DESIGN.md` predates handoff and no longer applies.
 
-- **Haiku:** boilerplate, setup, simple screens, tests for simple code, docs.
-- **Sonnet:** the default for real logic.
-- **Opus:** only where a subtle bug loses data or weakens security: sync protocol, device keys and mutual TLS, pairing, deletes, safe clearing of local copies, web login, atrium handover and rebuild, and the security review.
+- **Opus** is the one rule left: where a subtle bug loses data or weakens security (sync protocol, device keys and mutual TLS, pairing, deletes, safe clearing of local copies, web login, atrium handover and rebuild, and the security review), Claude does the work on Opus, never a worker. `.handoff.json` enforces it. If the current model is not Opus for such a task, tell me before starting.
+- **Workers:** Mistral Vibe with DeepSeek V4.1 Flash (`deepseek-v4-1-flash-1017`, the default in `.handoff.json`) performs best in my tests; keep briefs short and capped. Gemini Hydrogen and Copilot are alternatives.
 - **OmniRoute** (free and cheap models) only for tasks marked Yes in the build plan. Never for sync, merge, delete or security code, and never with real notes.
 
-If the current model doesn't match the task, tell me before starting.
-
-Handoff: scoped, mechanical tasks may go to Gemini Hydrogen, Mistral Vibe (paid, for when Hydrogen's quota is spent) or Copilot through `/handoff`; the harness is `~/Projects/handoff`. Handoff models are treated like Sonnet for scoped work: never for the Opus list above, which `.handoff.json` enforces. Vibe defaults to DeepSeek V4.1 Flash, which is strong one-shot and weaker over long sessions, so keep briefs short and capped; use `--model zai-glm-5-3` for logic-heavy work. The user makes every commit.
+The user makes every commit.

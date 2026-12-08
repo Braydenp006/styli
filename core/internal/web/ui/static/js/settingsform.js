@@ -22,8 +22,11 @@ export const DEFAULT_TIME_SERVER = "pool.ntp.org";
 
 // The kinds of notebook the reader can be told to expect, and how each is named. The atrium's default is "page", and it
 // is stored by leaving the setting out. A kind this screen does not know is shown, and saved, as the default.
-export const PROFILE_LABELS = { page: "Page", slides: "Slides", textbook: "Textbook" };
+export const PROFILE_LABELS = { page: "Page", slides: "Slides", textbook: "Textbook", none: "Don't convert" };
 export const DEFAULT_PROFILE = "page";
+
+// The default kind for PDF notebooks. The atrium's default is "slides", and it is stored by leaving the setting out.
+export const DEFAULT_PDF_PROFILE = "slides";
 
 // The kind of notebook stored (`""` or absent) as the dropdown's value.
 export const profileFormValue = (name) => (PROFILE_LABELS[name] ? name : DEFAULT_PROFILE);
@@ -65,7 +68,7 @@ export function toForm(s) {
   const filing = ai.filing ?? {};
   const linking = ai.linking ?? {};
   const { conversion: _conv, filing: _filing, linking: _linking, filer_on: filerOn, idle_minutes: _idle,
-    default_profile: profile, linker_on: linkerOn, link_threshold: threshold, ...aiRest } = ai;
+    default_profile: profile, default_pdf_profile: pdfProfile, linker_on: linkerOn, link_threshold: threshold, ...aiRest } = ai;
   return {
     hubName: h.name,
     historyOn: h.history.on,
@@ -81,6 +84,7 @@ export function toForm(s) {
     aiModel: conv.model || "",
     aiIdleMinutes: String(ai.idle_minutes ?? 0),
     aiProfile: profileFormValue(profile),
+    aiPdfProfile: PROFILE_LABELS[pdfProfile] ? pdfProfile : DEFAULT_PDF_PROFILE,
     aiFilerOn: filerOn === true,
     aiFilingServer: filing.server || "",
     aiFilingModel: filing.model || "",
@@ -154,6 +158,7 @@ export function toSettings(f) {
   const aiModel = (f.aiModel ?? "").trim();
   const aiIdleMinutes = wholeNumber(f.aiIdleMinutes ?? "", "aiIdleMinutes", errors);
   const aiProfile = profileSetting(f.aiProfile);
+  const aiPdfProfile = PROFILE_LABELS[f.aiPdfProfile] && f.aiPdfProfile !== DEFAULT_PDF_PROFILE ? f.aiPdfProfile : "";
   checkReader(aiServer, aiModel, "aiServer", "aiModel", errors);
 
   const aiFilerOn = f.aiFilerOn === true;
@@ -189,6 +194,7 @@ export function toSettings(f) {
       ai: {
         ...(f.aiRest || {}),
         ...(aiProfile ? { default_profile: aiProfile } : {}),
+        ...(aiPdfProfile ? { default_pdf_profile: aiPdfProfile } : {}),
         conversion: { server: aiServer, model: aiModel },
         filing: { server: aiFilingServer, model: aiFilingModel },
         filer_on: aiFilerOn,
