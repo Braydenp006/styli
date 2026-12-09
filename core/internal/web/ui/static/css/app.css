@@ -752,3 +752,4 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .itin-path, .itin-body, .itin-add { display: flex; flex-direction: column; gap: var(--space-3); align-items: stretch; }
 .itin-path > a { align-self: flex-start; text-decoration: none; }
 .itin-entry-title { text-decoration: none; color: var(--ink); font-weight: 600; }
+.itin-path > :empty { display: none; }
