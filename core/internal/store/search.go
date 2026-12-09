@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"sort"
 	"strings"
@@ -104,6 +105,49 @@ func (s *Store) Find(q Query) ([]Hit, error) {
 		hits = append(hits, h)
 	}
 	return hits, rows.Err()
+}
+
+// Itineraria lists every note flagged as an itinerary, by title. It is empty,
+// not nil, when there are none.
+func (s *Store) Itineraria() ([]Hit, error) {
+	rows, err := s.db.Query(`SELECT g.id, g.title, COALESCE(g.note_path, (SELECT MIN(path) FROM files WHERE group_n = g.n), ''), g.modified_at
+		FROM groups g WHERE g.itinerarium = 1 ORDER BY g.title, g.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Hit{}
+	for rows.Next() {
+		var h Hit
+		var mod int64
+		if err := rows.Scan(&h.ID, &h.Title, &h.Path, &mod); err != nil {
+			return nil, err
+		}
+		h.Modified = time.Unix(mod, 0)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// IDByPath is the ID of the group whose note is p, or else the one that has a
+// file at p. ErrNotFound when no group owns p.
+func (s *Store) IDByPath(p string) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM groups WHERE note_path = ? LIMIT 1`, p).Scan(&id)
+	switch {
+	case err == nil:
+		return id, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return "", err
+	}
+	err = s.db.QueryRow(`SELECT g.id FROM files f JOIN groups g ON g.n = f.group_n WHERE f.path = ? LIMIT 1`, p).Scan(&id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", ErrNotFound
+	case err != nil:
+		return "", err
+	}
+	return id, nil
 }
 
 // Info is one note's index entry with its tags.

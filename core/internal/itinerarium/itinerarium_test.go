@@ -1,6 +1,7 @@
 package itinerarium
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -12,7 +13,7 @@ A line of thought over several weeks.
 
 1. [Offline devices](../ideas/offline-devices.md) <!-- styli:id=3f9a -->
    Where it started: what happens when a device is away.
-2. [Merge conflicts](../ideas/merge-conflicts.md)
+1. [Merge conflicts](../ideas/merge-conflicts.md)
    Why the first idea was not enough.
 `
 
@@ -202,7 +203,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
-func TestStringRenumbersEntries(t *testing.T) {
+func TestStringNumbersEveryEntryOne(t *testing.T) {
 	p := Path{
 		Title: "Renumbered",
 		Entries: []Entry{
@@ -215,8 +216,8 @@ func TestStringRenumbersEntries(t *testing.T) {
 # Renumbered
 
 1. [One](../one.md) <!-- styli:id=a1 -->
-2. [Two](../two.md)
-3. [Three](../three.md)
+1. [Two](../two.md)
+1. [Three](../three.md)
    Last.
 `
 	if got := p.String(); got != want {
@@ -244,4 +245,35 @@ func mustParse(t *testing.T, src string) Path {
 		t.Fatalf("Parse reported no marker for %q", src)
 	}
 	return p
+}
+
+func TestCheck(t *testing.T) {
+	ok := Path{Title: "T", Entries: []Entry{{Title: "A", Path: "../a b.md", ID: "x1", Comment: "why\nmore"}}}
+	if err := ok.Check(); err != nil {
+		t.Fatalf("valid path refused: %v", err)
+	}
+	if got := mustParse(t, ok.String()); !reflect.DeepEqual(got, ok) {
+		t.Fatalf("valid path did not round-trip: %+v", got)
+	}
+	bad := map[string]Entry{
+		"empty link":        {Title: "A"},
+		"paren in link":     {Title: "A", Path: "a).md"},
+		"bracket in title":  {Title: "A]", Path: "a.md"},
+		"newline in title":  {Title: "A\nB", Path: "a.md"},
+		"space in ID":       {Title: "A", Path: "a.md", ID: "x 1"},
+		"arrow in ID":       {Title: "A", Path: "a.md", ID: "x-->"},
+		"entry in comment":  {Title: "A", Path: "a.md", Comment: "fine\n2. [B](b.md)"},
+		"marker in comment": {Title: "A", Path: "a.md", Comment: "<!-- styli:itinerarium -->"},
+	}
+	for name, e := range bad {
+		if err := (Path{Title: "T", Entries: []Entry{e}}).Check(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: Check = %v, want ErrInvalid", name, err)
+		}
+	}
+	if err := (Path{Title: "T", Description: "intro\n1. [B](b.md)"}).Check(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("entry in description: Check = %v", err)
+	}
+	if err := (Path{Title: "A\nB"}).Check(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("newline in path title: Check = %v", err)
+	}
 }

@@ -33,13 +33,17 @@ func (s *Store) Upsert(g vault.Group, content []byte, modified time.Time) error 
 		notePath, noteVer = g.Note.Path, g.Note.Version
 	}
 	title := titleOf(g, content)
+	itin := 0
+	if isItinerarium(content) {
+		itin = 1
+	}
 
 	var n int64
 	err = tx.QueryRow(`SELECT n FROM groups WHERE id = ?`, g.ID).Scan(&n)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		res, err := tx.Exec(`INSERT INTO groups (id, note_path, note_version, title, folder, created_at, modified_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, g.ID, notePath, noteVer, title, folderOf(g), time.Now().Unix(), modified.Unix())
+		res, err := tx.Exec(`INSERT INTO groups (id, note_path, note_version, title, folder, itinerarium, created_at, modified_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, g.ID, notePath, noteVer, title, folderOf(g), itin, time.Now().Unix(), modified.Unix())
 		if err != nil {
 			return err
 		}
@@ -49,8 +53,8 @@ func (s *Store) Upsert(g vault.Group, content []byte, modified time.Time) error 
 	case err != nil:
 		return err
 	default:
-		if _, err := tx.Exec(`UPDATE groups SET note_path = ?, note_version = ?, title = ?, folder = ?, modified_at = ?
-			WHERE n = ?`, notePath, noteVer, title, folderOf(g), modified.Unix(), n); err != nil {
+		if _, err := tx.Exec(`UPDATE groups SET note_path = ?, note_version = ?, title = ?, folder = ?, itinerarium = ?, modified_at = ?
+			WHERE n = ?`, notePath, noteVer, title, folderOf(g), itin, modified.Unix(), n); err != nil {
 			return err
 		}
 	}
@@ -232,6 +236,20 @@ func titleOf(g vault.Group, content []byte) string {
 	}
 	base := path.Base(p)
 	return strings.TrimSuffix(base, path.Ext(base))
+}
+
+// itinerariumMarker is the note's first line when the note is an itinerary.
+const itinerariumMarker = "<!-- styli:itinerarium -->"
+
+// isItinerarium reports whether the note's first non-blank line, trimmed, is
+// exactly the itinerarium marker.
+func isItinerarium(content []byte) bool {
+	for _, line := range strings.Split(string(content), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line == itinerariumMarker
+		}
+	}
+	return false
 }
 
 var tagsRe = regexp.MustCompile(`(?s)<!--\s*styli:tags\b(.*?)-->`)

@@ -4,6 +4,7 @@
 package itinerarium
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -85,8 +86,10 @@ func (p Path) String() string {
 		b.WriteString(p.Description)
 		b.WriteString("\n\n")
 	}
-	for i, e := range p.Entries {
-		fmt.Fprintf(&b, "%d. [%s](%s)", i+1, e.Title, e.Path)
+	for _, e := range p.Entries {
+		// Every entry is "1.": renderers still count 1, 2, 3, and moving an
+		// entry changes only its own lines, so reorders merge cleanly.
+		fmt.Fprintf(&b, "1. [%s](%s)", e.Title, e.Path)
 		if e.ID != "" {
 			fmt.Fprintf(&b, " <!-- styli:id=%s -->", e.ID)
 		}
@@ -102,4 +105,39 @@ func (p Path) String() string {
 		}
 	}
 	return b.String()
+}
+
+// ErrInvalid is returned by Check for a Path whose text would not read back
+// as the same Path.
+var ErrInvalid = errors.New("itinerarium: entry cannot be written")
+
+// Check reports whether p.String() would parse back to p: no line breaks in
+// the title, link or ID, no "]" in a link's text or ")" in its target, an ID
+// with no spaces or "-->", and no description or commentary line that would
+// read as an entry.
+func (p Path) Check() error {
+	if strings.ContainsAny(p.Title, "\r\n") {
+		return fmt.Errorf("%w: title has a line break", ErrInvalid)
+	}
+	for _, line := range strings.Split(p.Description, "\n") {
+		if entryLine.MatchString(line) {
+			return fmt.Errorf("%w: a description line reads as an entry", ErrInvalid)
+		}
+	}
+	for i, e := range p.Entries {
+		switch {
+		case e.Path == "" || strings.ContainsAny(e.Path, "\r\n)"):
+			return fmt.Errorf("%w: entry %d: link", ErrInvalid, i+1)
+		case strings.ContainsAny(e.Title, "\r\n]"):
+			return fmt.Errorf("%w: entry %d: title", ErrInvalid, i+1)
+		case strings.ContainsAny(e.ID, " \t\r\n") || strings.Contains(e.ID, "-->"):
+			return fmt.Errorf("%w: entry %d: ID", ErrInvalid, i+1)
+		}
+		for _, line := range strings.Split(e.Comment, "\n") {
+			if entryLine.MatchString(line) || strings.TrimSpace(line) == marker {
+				return fmt.Errorf("%w: entry %d: comment line reads as an entry", ErrInvalid, i+1)
+			}
+		}
+	}
+	return nil
 }
