@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -27,10 +29,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,6 +76,30 @@ internal fun <T> moved(list: List<T>, from: Int, to: Int): List<T> {
     return out
 }
 
+/**
+ * What can be added to the path whose own file is [pathFile], for the query [q]: first the notes on this tablet whose name
+ * matches, then the atrium's hits that are not here. [local] maps a rel path to the name shown on its card. A blank query
+ * offers nothing. Entries found here carry no id: the core finds them by their link when the path is opened again.
+ */
+internal fun addChoices(
+    q: String, local: Map<String, String>, atrium: List<SyncCore.AtriumHit>?, pathFile: String,
+): List<SyncCore.PathEntry> {
+    val query = q.trim()
+    if (query.isEmpty()) return emptyList()
+    val out = ArrayList<SyncCore.PathEntry>()
+    local.entries
+        .filter { it.key != pathFile && it.value.contains(query, ignoreCase = true) }
+        .sortedBy { it.value.lowercase() }
+        .take(30)
+        .forEach { out.add(SyncCore.PathEntry(it.value, itinLink(pathFile, it.key), "", "")) }
+    for (hit in atrium ?: emptyList()) {
+        if (out.size >= 30) break
+        if (hit.path == pathFile || local.containsKey(hit.path)) continue
+        out.add(SyncCore.PathEntry(hit.title, itinLink(pathFile, hit.path), hit.id, ""))
+    }
+    return out
+}
+
 private sealed interface ItinLoad {
     data object Loading : ItinLoad
     data class Failed(val why: String) : ItinLoad
@@ -101,14 +130,14 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
     var titleSaved by remember { mutableStateOf("") }
     var descriptionSaved by remember { mutableStateOf("") }
 
-    fun save() {
+    fun save(then: () -> Unit = {}) {
         if (conflict) return
         val t = title; val d = description; val list = entries.toList()
         scope.launch {
             saving.withLock {
                 try {
                     val next = withContext(Dispatchers.IO) { SyncCore.current?.savePath(id, t, d, list, version) }
-                    if (next != null) version = next
+                    if (next != null) { version = next; then() }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                     Toast.makeText(context, e.message ?: "This path could not be saved.", Toast.LENGTH_LONG).show()
                     reload++ // opened again, so nothing is overwritten
@@ -172,6 +201,15 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
                 readOnly = conflict, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
                 placeholder = { Text("What this path is for", color = sty.inkMuted) },
             )
+            if (!conflict) {
+                var adding by remember { mutableStateOf(false) }
+                Button({ adding = true }, Modifier.padding(top = StySize.space2)) { Text("Add a note") }
+                if (adding) ItinAddDialog(
+                    local.mapValues { it.value.name }, path, sty,
+                    { adding = false },
+                    { e -> entries.add(e); adding = false; save { reload++ } }, // opened again, so the new entry gets its id and state
+                )
+            }
             if (conflict) {
                 Text(
                     "This path was changed on two devices. Settle it in the editor first.",
@@ -246,4 +284,50 @@ private fun ItinMessage(blurb: String, onBack: (() -> Unit)? = null) {
         Text(blurb, color = sty.inkMuted)
         onBack?.let { back -> TextButton({ back() }, Modifier.padding(top = StySize.space2)) { Text("Back") } }
     }
+}
+
+/** Searching for a note to add to a path: what is on this tablet first, then what the atrium has. */
+@Composable
+private fun ItinAddDialog(
+    local: Map<String, String>, path: String, sty: StyColors,
+    onDismiss: () -> Unit, onPick: (SyncCore.PathEntry) -> Unit,
+) {
+    var q by remember { mutableStateOf("") }
+    var choices by remember { mutableStateOf<List<SyncCore.PathEntry>>(emptyList()) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(q) {
+        if (q.isBlank()) { choices = emptyList(); return@LaunchedEffect }
+        delay(250)
+        val hits = withContext(Dispatchers.IO) { SyncCore.current?.searchAtrium(q) }
+        choices = addChoices(q, local, hits, path)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add a note") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+                    label = { Text("Search") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+                )
+                if (choices.isEmpty() && q.isNotBlank()) {
+                    Text("No notes match.", Modifier.padding(top = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                LazyColumn(Modifier.fillMaxWidth().padding(top = StySize.space2)) {
+                    items(choices) { c ->
+                        Column(Modifier.fillMaxWidth().clickable { onPick(c) }.padding(vertical = StySize.space2)) {
+                            Text(c.title, color = sty.ink, style = MaterialTheme.typography.bodyLarge)
+                            if (c.id.isNotEmpty()) {
+                                Text("Not on this tablet", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
