@@ -14,6 +14,7 @@ import { drawChart, speckField } from "../nexussky.js";
 import { leanTarget, stepLean } from "../nexuslean.js";
 import { coverText } from "../folders.js";
 import { mulberry32, initLayout, stepLayout, fitView, findTopics, settleSome, settleSteps } from "../nexuslayout.js";
+import { startPathDialog } from "./itinstart.js";
 
 export { mulberry32, initLayout, stepLayout, fitView, findTopics };
 
@@ -673,6 +674,7 @@ function create() {
             h("button", { class: "nexus-card-link", type: "button", onclick: () => focusNode(j) }, meta[j].title),
             why ? h("span", { class: "nexus-card-muted" }, why.length > TOPIC_CUT ? why.slice(0, TOPIC_CUT) + "…" : why) : null);
         }))) : null,
+      h("button", { class: "sty-btn sty-btn--secondary nexus-card-go", type: "button", onclick: () => startPathDialog(nd) }, "Start a path from here"),
       h("a", { class: "sty-btn sty-btn--primary nexus-card-go", href: href.note(nd.id) }, "Go to this note"));
     const shown = !card.hidden;
     card.hidden = false;
