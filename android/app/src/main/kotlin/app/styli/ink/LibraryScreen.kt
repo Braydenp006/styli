@@ -344,11 +344,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     if (tab == 2 || tab == 3) Column(Modifier.fillMaxSize()) {
                         when (tab) {
                             3 -> TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
-                            else -> {
-                                val (title, blurb) = "Itinerarium" to "Paths you choose through your notes, in an order you set. It comes later."
-                                Text(title, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
-                                Text(blurb, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
-                            }
+                            else -> ItinerariumScreen(lib, root, ui, onOpen)
                         }
                     }
                     Column(Modifier.fillMaxSize().shownOnlyIf(tab == 0)) {
