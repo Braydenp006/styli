@@ -91,7 +91,7 @@ func (c *Core) pathHead(rel string) (title string, mod time.Time, ok bool) {
 	return "", mod, ok
 }
 
-// ItinerariumJSON opens the path id: {"id","version","conflict","title","description","entries":[{"title","path",
+// ItinerariumJSON opens the path id: {"id","path","version","conflict","title","description","entries":[{"title","path",
 // "id","comment","state"}]}, state being "here", "not_here", "trash" or "missing". Links to notes that were moved or
 // renamed are fixed and saved, unless the path is marked as a conflict. It must not be called on the UI thread.
 func (c *Core) ItinerariumJSON(id string) (string, error) {

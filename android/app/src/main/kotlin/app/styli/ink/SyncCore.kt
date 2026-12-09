@@ -312,8 +312,8 @@ class SyncCore(private val context: Context, private val root: File, private val
     data class PathListed(val id: String, val title: String, val path: String, val modified: Long)
     /** One entry of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved. */
     data class PathEntry(val title: String, val path: String, val id: String, val comment: String, val state: String = "")
-    /** An opened path. Save it with [version] as the base. A path with [conflict] can't be saved here: it is settled in the Markdown editor. */
-    data class PathDoc(val id: String, val version: String, val conflict: Boolean, val title: String, val description: String, val entries: List<PathEntry>)
+    /** An opened path; [path] is its own file, with slashes, which its links are relative to. Save it with [version] as the base. A path with [conflict] can't be saved here: it is settled in the Markdown editor. */
+    data class PathDoc(val id: String, val path: String, val version: String, val conflict: Boolean, val title: String, val description: String, val entries: List<PathEntry>)
 
     /** The paths on this tablet, by title. */
     fun itineraria(): List<PathListed> = asked {
@@ -324,7 +324,7 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun openPath(id: String): PathDoc = asked {
         val o = JSONObject(theCore().itinerariumJSON(id))
         val a = o.optJSONArray("entries")
-        PathDoc(o.getString("id"), o.getString("version"), o.optBoolean("conflict"), o.optString("title"), o.optString("description"),
+        PathDoc(o.getString("id"), o.optString("path"), o.getString("version"), o.optBoolean("conflict"), o.optString("title"), o.optString("description"),
             (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { PathEntry(it.optString("title"), it.optString("path"), it.optString("id"), it.optString("comment"), it.optString("state")) } })
     }
     /** Saves the whole path against [base] (the version it was opened at) and returns the new version. If the file changed since, nothing is written: open it again. */

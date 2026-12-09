@@ -136,7 +136,7 @@ func TestTabletSaveNeverOverwritesAnEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := openPath(t, c, id)
-	if o.Title != "Walk" || len(o.Entries) != 0 || read(t, notes, "Itineraria/Walk.md") != itinMarker+"\n# Walk\n" {
+	if o.Title != "Walk" || o.Path != "Itineraria/Walk.md" || len(o.Entries) != 0 || read(t, notes, "Itineraria/Walk.md") != itinMarker+"\n# Walk\n" {
 		t.Fatalf("%+v", o)
 	}
 	if _, err := c.NewItinerarium("Walk"); err == nil {

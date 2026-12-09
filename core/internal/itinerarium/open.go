@@ -46,6 +46,7 @@ type Shown struct {
 // Opened is a path as the screens get it.
 type Opened struct {
 	ID          string  `json:"id"`
+	Path        string  `json:"path"` // the path's own file, from the vault root
 	Version     string  `json:"version"`
 	Conflict    bool    `json:"conflict"`
 	Title       string  `json:"title"`
@@ -143,7 +144,7 @@ func Open(v *vault.Vault, id string, w Where) (Opened, error) {
 		}
 	}
 
-	out := Opened{ID: id, Version: ver, Conflict: g.Conflict, Title: p.Title, Description: p.Description, Entries: make([]Shown, 0, len(p.Entries))}
+	out := Opened{ID: id, Path: g.Note.Path, Version: ver, Conflict: g.Conflict, Title: p.Title, Description: p.Description, Entries: make([]Shown, 0, len(p.Entries))}
 	for i, e := range p.Entries {
 		st := Gone
 		switch {
