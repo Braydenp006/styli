@@ -340,6 +340,7 @@ func (s *server) settingsJSON() map[string]any {
 		"hub":                  s.Settings.Hub(),
 		"device":               s.Settings.Device(),
 		"trash_retention_days": int(s.Settings.TrashRetention() / (24 * time.Hour)),
+		"is_device":            s.Sync != nil, // a device has storage choices; the atrium holds every note
 	}
 }
 
@@ -368,6 +369,7 @@ func (s *server) putHub(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) putDevice(w http.ResponseWriter, r *http.Request) {
 	d := s.Settings.Device()
+	wasFull := len(d.OnlineOnly) == 0
 	if err := readJSON(w, r, &d); err != nil {
 		s.failErr(w, err)
 		return
@@ -375,6 +377,28 @@ func (s *server) putDevice(w http.ResponseWriter, r *http.Request) {
 	if err := s.Settings.SetDevice(d); err != nil {
 		s.failErr(w, err)
 		return
+	}
+	if err := s.Settings.ApplyTo(s.Vault); err != nil { // this device's own history settings
+		s.failErr(w, err)
+		return
+	}
+	if s.Sync != nil {
+		d = s.Settings.Device()
+		s.Sync.SetCacheLimit(int64(d.CacheLimitMB) << 20)
+		s.Sync.SetOnlineOnly(d.OnlineOnlyKinds())
+		if len(d.OnlineOnly) == 0 && !wasFull { // switched to Full sync: every note comes here
+			if err := s.Sync.WantAll(); err != nil {
+				s.failErr(w, err)
+				return
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+				defer cancel()
+				if err := s.Sync.Sync(ctx); err != nil {
+					s.Logf("web: downloading every note for Full sync: %v", err)
+				}
+			}()
+		}
 	}
 	writeJSON(w, http.StatusOK, s.settingsJSON())
 }

@@ -2,6 +2,7 @@
 // once (no Save button): how the Markdown editor behaves, and the keyboard
 // shortcuts. Neither is sent to the atrium.
 import { h, setChildren } from "../dom.js";
+import { STORAGE_CHOICES, storageChoiceOf, parseCacheGb } from "../settingsform.js";
 import { loadMdSettings, saveMdSettings, MD_DEFAULTS } from "../mdsettings.js";
 import { NEXUS_PALETTES, nexusPalette, setNexusPalette, stopVars } from "../nexuspalette.js";
 import { allCommands, bindingOf, comboFromEvent, formatCombo, conflictWith, setBinding, resetBinding, resetAll, isCustom, captureKeys, onBindingsChange } from "../keys.js";
@@ -153,5 +154,56 @@ export function shortcutsCard() {
   const el = card("Keyboard shortcuts", "Click a shortcut, then press the keys you want. Browsers keep a few keys for themselves (Ctrl+N, Ctrl+W, Ctrl+Tab); those work in the desktop app, or you can give the command other keys here.",
     h("div", { class: "keys-tools" }, filter, reset), note, rows);
   el.addEventListener("remove", off);
+  return el;
+}
+
+// ---- what this device keeps (only on a device: the atrium holds every note) ----
+export function storageCard(api) {
+  const status = h("p", { class: "hint", role: "status", "aria-live": "polite" });
+  const body = h("div", {});
+  const el = card("Storage", "What this device keeps of notes made on other devices. Changes apply at once.", body, status);
+  const put = async (patch) => {
+    try { draw(await api.put("/api/settings/device", patch)); status.textContent = "Saved."; } catch (err) { status.textContent = `Not saved: ${err.message}`; }
+  };
+  function draw(s) {
+    if (!s.is_device) { el.remove(); return; }
+    const d = s.device;
+    const chosen = storageChoiceOf(d.online_only);
+    const name = uid();
+    const radios = STORAGE_CHOICES.map(([id, label, kinds, help]) => {
+      const rid = uid();
+      const input = h("input", { type: "radio", name, id: rid, checked: chosen === id });
+      input.addEventListener("change", () => put({ online_only: kinds }));
+      return h("div", { class: "setting" }, h("label", { for: rid }, input, " ", label), h("p", { class: "sty-help" }, help));
+    });
+    const gbId = uid();
+    const gb = h("input", { class: "sty-input narrow", id: gbId, type: "text", inputmode: "decimal", value: d.cache_limit_mb ? String(Math.round((d.cache_limit_mb / 1024) * 10) / 10) : "" });
+    const saveGb = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => {
+      const mb = parseCacheGb(gb.value);
+      if (mb === null) { status.textContent = "Enter a number of GB, or leave it empty for no limit."; return; }
+      put({ cache_limit_mb: mb });
+    } }, "Save limit");
+    const maidId = uid();
+    const maid = h("input", { type: "checkbox", id: maidId, checked: !d.maid_off });
+    maid.addEventListener("change", () => put({ maid_off: !maid.checked }));
+    const w = s.hub.history.window_minutes;
+    const histories = [["hub", "As the atrium", null], ["all", "Keep all", { on: true, window_minutes: w }], ["90", "90 days", { on: true, window_minutes: w, max_age_days: 90 }], ["30", "30 days", { on: true, window_minutes: w, max_age_days: 30 }]];
+    const own = d.history;
+    const current = !own ? "hub" : own.on && !own.max_versions && !own.per_period ? ({ 0: "all", 90: "90", 30: "30" })[own.max_age_days || 0] ?? "" : "";
+    const histId = uid();
+    const hist = h("select", { class: "sty-input", id: histId }, current === "" ? h("option", { value: "", selected: true }, "Your own settings") : null,
+      histories.map(([v, l]) => h("option", { value: v, selected: v === current }, l)));
+    hist.addEventListener("change", () => { const pick = histories.find(([v]) => v === hist.value); if (pick) put({ history: pick[2] }); });
+    setChildren(body,
+      h("fieldset", { class: "setting" }, h("legend", {}, "What this device keeps"), radios),
+      h("h3", {}, "Room for opened notes"),
+      h("p", { class: "hint" }, "Notes you open that are not kept here stay for later. When they take more than this, the ones opened longest ago are removed from this device; the atrium keeps them."),
+      h("div", { class: "sty-field setting" }, h("label", { for: gbId }, "Limit in GB"), gb, saveGb, h("span", { class: "sty-help" }, "Empty for no limit.")),
+      h("h3", {}, "Cleanup on this device"),
+      h("div", { class: "setting" }, h("label", { class: "sty-toggle", for: maidId }, maid, h("span", {}), "Clean up old trash and versions"),
+        h("p", { class: "sty-help" }, "Once a day, deletes trash and old versions on this device. Off keeps everything here until you delete it. How long trash is kept is under “This device”.")),
+      h("div", { class: "sty-field setting" }, h("label", { for: histId }, "Version history on this device"), hist));
+  }
+  api.get("/api/settings").then(draw, (err) => { status.textContent = `Could not load: ${err.message}`; });
   return el;
 }

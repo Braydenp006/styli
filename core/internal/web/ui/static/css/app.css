@@ -735,3 +735,10 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .palette-opt[aria-checked="true"] { border-color: var(--honey); box-shadow: inset 0 0 0 1px var(--honey); }
 .palette-opt:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
 .palette-strip { height: 14px; border-radius: var(--radius-sm); }
+
+/* Notes on the atrium that are not on this device. */
+.fv-elsewhere { padding: var(--space-3) var(--space-1); }
+.fv-elsewhere-title { font: 400 20px/26px var(--font-display); margin: 0 0 var(--space-2); }
+.fv-elsewhere-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.fv-elsewhere-row { display: flex; align-items: center; gap: var(--space-3); color: var(--ink-muted); }
+.fv-elsewhere-row .link-button { color: var(--ink-muted); }

@@ -160,6 +160,24 @@ func TestTabletPairsAndSyncsMarkdownBothWaysAndLeavesInkAlone(t *testing.T) {
 		t.Fatalf("not paired: %v", a.devs.List())
 	}
 
+	// Newly paired, the tablet starts on the default: the atrium's note stays there.
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	if js, err := c.NotHereJSON(); err != nil || !strings.Contains(js, `"path":"From atrium.md"`) {
+		t.Fatalf("not here: %s %v", js, err)
+	}
+	stor, _ := c.StorageJSON()
+	if !strings.Contains(stor, `"online_only":["markdown","ink","pdf"]`) {
+		t.Fatalf("storage after pairing: %s", stor)
+	}
+	if err := c.SetStorage(`{"online_only":[],"cache_limit_mb":-1}`); err == nil {
+		t.Fatal("a negative cache limit was saved")
+	}
+	// Full sync downloads it.
+	if err := c.SetStorage(`{"online_only":[]}`); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.SyncNow(); err != nil {
 		t.Fatal(err)
 	}

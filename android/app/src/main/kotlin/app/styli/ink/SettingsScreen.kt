@@ -87,7 +87,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.SIDEBAR -> SidebarEditor(s)
         SettingsSection.SELECTION -> SelectionSettings(s)
         SettingsSection.TRASH -> TrashSettings(lib, ui)
-        SettingsSection.STORAGE -> StorageSettings(storage)
+        SettingsSection.STORAGE -> StorageSettings(storage, sync)
         SettingsSection.SYNC -> SyncSettings(sync, shown)
         SettingsSection.NEXUS -> Chips("Topic colours", NexusPalette.ALL.map { it.name }, s.nexusPalette) { s.nexusPalette = it }
         SettingsSection.ABOUT -> AboutSettings()
@@ -144,7 +144,7 @@ private fun TrashSettings(lib: Library, ui: LibUi) {
     val trashScope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val sty = LocalSty.current
-    Note("Deleted files stay in the trash until you bring them back or delete them for good. Keeping them for a set time and then clearing them out is not built yet.")
+    Note("Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.")
     Text("${lib.trash.size} file(s) in the trash", color = sty.ink)
     // A destructive action: red, so it reads as special.
     Button(
@@ -159,7 +159,7 @@ private fun TrashSettings(lib: Library, ui: LibUi) {
 }
 
 @Composable
-private fun StorageSettings(storage: StorageControls) {
+private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     val sty = LocalSty.current
     Note("Your notes are ordinary files in this folder, so any app or computer can open and copy them.")
     Text(storage.path, color = sty.ink, style = MaterialTheme.typography.titleMedium)
@@ -169,6 +169,7 @@ private fun StorageSettings(storage: StorageControls) {
         OutlinedButton(storage.onDefault, enabled = !storage.isDefault) { Text("Use the default folder") }
     }
     Note("Changing folder asks first, and can move your notes across. The old folder is never deleted.")
+    SyncStorageSettings(sync)
 }
 
 /** Pairing this device with an atrium, and what sync is doing once it is. */
@@ -182,6 +183,16 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
     androidx.compose.runtime.LaunchedEffect(sync, shown) { while (shown) { // asks only while on screen: the screen is kept when another tab shows
         kotlinx.coroutines.withContext(io) { sync.refresh() }; kotlinx.coroutines.delay(3000) } }
     sync.openError?.let { Note("The sync core could not start: $it"); return }
+    // The storage choice made on the pairing form, applied once pairing has finished (a newly paired device starts on the default).
+    var keep by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<StorageChoice?>(null) }
+    androidx.compose.runtime.LaunchedEffect(st.paired, keep) {
+        val k = keep ?: return@LaunchedEffect
+        if (!st.paired) return@LaunchedEffect
+        keep = null
+        if (k == StorageChoice.DEFAULT) return@LaunchedEffect
+        kotlinx.coroutines.withContext(io) { runCatching { sync.setStorage(sync.storage().copy(onlineOnly = k.kinds)) } }
+            .onFailure { Toast.makeText(context, "Could not save what this device keeps: ${it.message}. Set it in Settings, Storage.", Toast.LENGTH_LONG).show() }
+    }
     if (st.paired) {
         Note("This device syncs its Markdown notes with your atrium. Ink notebooks do not sync yet.")
         Text(st.atrium, color = sty.ink, style = MaterialTheme.typography.titleMedium)
@@ -205,8 +216,11 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
     androidx.compose.material3.OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     val problem = if (words.isBlank()) "" else sync.checkWords(words)
     if (problem.isNotEmpty()) Text(problem, color = sty.honeyText)
+    var choice by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(StorageChoice.DEFAULT) }
+    Chips("What this device keeps of notes from other devices", StorageChoice.entries.map { it.label }, choice.ordinal) { choice = StorageChoice.entries[it] }
+    Note(choice.help + " You can change it later in Settings, Storage.")
     val ready = addr.isNotEmpty() && words.isNotBlank() && problem.isEmpty() && sync.pairing is PairState.Idle
-    Button({ val a = if (':' in addr) addr else "$addr:7879"; scope.launch { kotlinx.coroutines.withContext(io) { sync.pair(a, words, typed) } } }, enabled = ready) { Text("Pair") }
+    Button({ keep = choice;  val a = if (':' in addr) addr else "$addr:7879"; scope.launch { kotlinx.coroutines.withContext(io) { sync.pair(a, words, typed) } } }, enabled = ready) { Text("Pair") }
     when (val p = sync.pairing) {
         is PairState.Working -> Text("Talking to the atrium…", color = sty.inkMuted)
         is PairState.Failed -> {
@@ -248,7 +262,7 @@ private fun AboutSettings() {
 
 /** A line of explanation. [special] makes it honey, like the important settings it sits above. */
 @Composable
-private fun Note(text: String, special: Boolean = false) {
+internal fun Note(text: String, special: Boolean = false) {
     val sty = LocalSty.current
     Text(text, color = if (special) sty.honeyText else sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
 }

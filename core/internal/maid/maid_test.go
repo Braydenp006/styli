@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -227,6 +228,28 @@ func TestRetentionForeverAndDeviceOverride(t *testing.T) {
 	e.s.SetDevice(settings.Device{TrashRetentionDays: &ten})
 	if r := e.m.RunNow(context.Background(), false); r.Trash.Deleted != 2 {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestDeviceHistoryAndMaidOff(t *testing.T) {
+	e := setup(t, 0, 30, 40*day) // hub: no age limit
+	g := e.noteWithVersions(t, "a.md", 5)
+	e.trashNotes(t, 2)
+	if err := e.s.SetDevice(settings.Device{MaidOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.m.RunNow(context.Background(), true); r.Trash.Deleted != 0 || r.History.Deleted != 0 || e.trashLen() != 2 {
+		t.Fatalf("maid off still deleted: %+v", r)
+	}
+	// The device's own history settings win over the atrium's.
+	if err := e.s.SetDevice(settings.Device{History: &settings.History{On: true, MaxAgeDays: 30}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.m.RunNow(context.Background(), false); r.History.Deleted != 4 || r.Trash.Deleted != 2 || e.versions(t, g.ID) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	if err := e.s.SetDevice(settings.Device{History: &settings.History{MaxVersions: -1}}); !errors.Is(err, settings.ErrInvalid) {
+		t.Fatalf("bad device history: %v", err)
 	}
 }
 

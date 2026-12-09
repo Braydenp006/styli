@@ -129,7 +129,22 @@ type Device struct {
 	// OnlineOnly lists the kinds of note ("markdown", "ink", "pdf") that arrive
 	// from other devices online-only. Empty keeps every note on this device.
 	OnlineOnly []string `json:"online_only,omitempty"`
+	// History overrides the atrium's history settings on this device; nil
+	// uses the atrium's.
+	History *History `json:"history,omitempty"`
+	// MaidOff stops the maid on this device: it keeps every version and
+	// everything in its trash until deleted by hand.
+	MaidOff bool `json:"maid_off,omitempty"`
+	// CacheLimitMB is how much room, in MiB, notes opened while not on this
+	// device may take before the least recently opened are cleared; 0 is no
+	// limit.
+	CacheLimitMB int `json:"cache_limit_mb,omitempty"`
 }
+
+// DefaultOnlineOnly is the storage choice a newly paired device starts on:
+// every note it did not make stays on the atrium until it is opened or
+// downloaded.
+var DefaultOnlineOnly = []string{"markdown", "ink", "pdf"}
 
 // AtriumLink is what a device keeps about its atrium: the atrium's key (sync
 // talks to nothing else) and where to reach it.
@@ -299,6 +314,9 @@ func (s *Store) SetAtrium(a *AtriumLink) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := copyDevice(s.device)
+	if d.Atrium == nil && a != nil {
+		d.OnlineOnly = slices.Clone(DefaultOnlineOnly) // newly paired: devices paired before keep what they have
+	}
 	d.Atrium = a
 	return s.setDevice(d)
 }
@@ -344,6 +362,10 @@ func copyDevice(d Device) Device {
 		d.Atrium = &a
 	}
 	d.OnlineOnly = slices.Clone(d.OnlineOnly)
+	if d.History != nil {
+		h := *d.History
+		d.History = &h
+	}
 	return d
 }
 
@@ -359,11 +381,22 @@ func (s *Store) TrashRetention() time.Duration {
 	return time.Duration(days) * 24 * time.Hour
 }
 
+// History is the history settings on this device: its own if it has them,
+// otherwise the atrium's.
+func (s *Store) History() History {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.device.History != nil {
+		return *s.device.History
+	}
+	return s.hub.History
+}
+
 // ApplyTo pushes the history settings into the vault. Call it at startup and
 // after SetHub. It deletes nothing; pruning happens when the vault next saves
 // a version or PruneHistory runs.
 func (s *Store) ApplyTo(v *vault.Vault) error {
-	h := s.Hub().History
+	h := s.History()
 	if err := v.SetHistoryPolicy(vault.HistoryPolicy{
 		MaxVersions: h.MaxVersions,
 		MaxAge:      time.Duration(h.MaxAgeDays) * 24 * time.Hour,
@@ -380,10 +413,28 @@ func (s *Store) ApplyTo(v *vault.Vault) error {
 var periods = map[string]vault.Period{"day": vault.PeriodDay, "week": vault.PeriodWeek, "month": vault.PeriodMonth}
 
 func validateHub(h Hub) error {
-	hi := h.History
+	if err := validateHistory(h.History); err != nil {
+		return err
+	}
 	switch {
 	case !validName(h.Name):
 		return invalid("atrium name must be 100 characters or fewer, with no control characters")
+	case h.TrashRetentionDays < 0 || h.TrashRetentionDays > 36500:
+		return invalid("trash retention must be between 0 and 36500 days")
+	case !validServer(h.TimeCheck.Server, h.TimeCheck.On):
+		return invalid("time server must be a host name or address, with an optional :port")
+	case h.AI.IdleMinutes < 0 || h.AI.IdleMinutes > 24*60:
+		return invalid("idle time must be between 0 minutes and 24 hours")
+	case h.AI.LinkThreshold != 0 && (h.AI.LinkThreshold < 0.3 || h.AI.LinkThreshold > 0.99):
+		return invalid("link threshold must be between 0.3 and 0.99")
+	case !validReader(h.AI.Conversion) || !validReader(h.AI.Filing) || !validReader(h.AI.Linking):
+		return invalid("a reader needs an http or https address and a model name of 200 characters or fewer")
+	}
+	return nil
+}
+
+func validateHistory(hi History) error {
+	switch {
 	case hi.WindowMinutes < 0 || hi.WindowMinutes > 7*24*60:
 		return invalid("history window must be between 0 minutes and 7 days")
 	case hi.MaxVersions < 0 || hi.MaxVersions > 100000:
@@ -396,16 +447,6 @@ func validateHub(h Hub) error {
 		return invalid("period must be day, week or month")
 	case hi.PerPeriod > 0 && hi.Period == "":
 		return invalid("versions per period needs a period")
-	case h.TrashRetentionDays < 0 || h.TrashRetentionDays > 36500:
-		return invalid("trash retention must be between 0 and 36500 days")
-	case !validServer(h.TimeCheck.Server, h.TimeCheck.On):
-		return invalid("time server must be a host name or address, with an optional :port")
-	case h.AI.IdleMinutes < 0 || h.AI.IdleMinutes > 24*60:
-		return invalid("idle time must be between 0 minutes and 24 hours")
-	case h.AI.LinkThreshold != 0 && (h.AI.LinkThreshold < 0.3 || h.AI.LinkThreshold > 0.99):
-		return invalid("link threshold must be between 0.3 and 0.99")
-	case !validReader(h.AI.Conversion) || !validReader(h.AI.Filing) || !validReader(h.AI.Linking):
-		return invalid("a reader needs an http or https address and a model name of 200 characters or fewer")
 	}
 	return nil
 }
@@ -439,6 +480,11 @@ func validReader(r Reader) bool {
 }
 
 func validateDevice(d Device) error {
+	if d.History != nil {
+		if err := validateHistory(*d.History); err != nil {
+			return err
+		}
+	}
 	switch {
 	case !validName(d.Name):
 		return invalid("device name must be 100 characters or fewer, with no control characters")
@@ -452,6 +498,8 @@ func validateDevice(d Device) error {
 		return invalid("the saved atrium's other addresses must be at most 8, each host:port")
 	case slices.ContainsFunc(d.OnlineOnly, func(k string) bool { return k != "markdown" && k != "ink" && k != "pdf" }):
 		return invalid(`online-only kinds must be "markdown", "ink" or "pdf"`)
+	case d.CacheLimitMB < 0 || d.CacheLimitMB > 100<<20:
+		return invalid("the room for opened notes must be between 0 (no limit) and 100 TiB")
 	}
 	return nil
 }

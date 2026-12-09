@@ -12,6 +12,7 @@ import (
 
 	"styli/core/internal/devicekey"
 	"styli/core/internal/discovery"
+	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/settings"
 	"styli/core/internal/syncdev"
@@ -128,6 +129,7 @@ func (c *Core) buildEngine() {
 	e := syncdev.New(c.v, nil, syncsrv.ClientTLS(c.key, link.ID), link.Addr, c.logf)
 	e.DeviceName = c.set.Device().Name
 	e.OnlineOnly = c.set.Device().OnlineOnlyKinds()
+	e.SetCacheLimit(int64(c.set.Device().CacheLimitMB) << 20)
 	e.Fallback(link.Addrs...)
 	e.Discover(func(ctx context.Context) []string {
 		found, err := discovery.Browse(ctx, 2*time.Second)
@@ -167,6 +169,9 @@ func (c *Core) Start() {
 	c.runCtx, c.cancel = ctx, cancel
 	c.wg.Add(1)
 	go func() { defer c.wg.Done(); c.scanLoop(ctx) }()
+	m := maid.New(c.v, c.set, c.logf)
+	c.wg.Add(1)
+	go func() { defer c.wg.Done(); m.Run(ctx, maid.StartDelay, maid.Interval) }()
 	if l := c.changes; l != nil {
 		c.wg.Add(1)
 		go func() { defer c.wg.Done(); c.tellChanges(ctx, l) }()

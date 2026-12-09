@@ -24,6 +24,11 @@ func (e *Engine) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if err == nil {
+			if terr := e.trimCache(ctx); terr != nil {
+				e.logf("sync: making room for cached notes: %v", terr)
+			}
+		}
 		switch {
 		case err != nil:
 			backoff = min(max(2*backoff, MinBackoff), MaxBackoff)

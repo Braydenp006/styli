@@ -156,6 +156,12 @@ func (m *Maid) run(ctx context.Context, force, preview bool) Result {
 	r := Result{Time: m.now(), Preview: preview, Forced: force, TimeCheck: clockOff}
 	hub := m.s.Hub()
 
+	if m.s.Device().MaidOff {
+		r.History.Skipped = "the maid is off on this device"
+		r.Trash.Skipped = r.History.Skipped
+		return m.finish(r)
+	}
+
 	if !preview && hub.TimeCheck.On {
 		off, err := m.checkClock(ctx, hub.TimeCheck.Server)
 		switch {

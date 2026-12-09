@@ -175,6 +175,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     fun open(f: NoteFile) {
         if (!f.hasPages && f.kind != FileKind.MARKDOWN) { Toast.makeText(context, "${kindLabel(f.kind)} files open here later", Toast.LENGTH_SHORT).show(); return }
         lib.open(f); onOpen(f)
+        val ext = when (f.kind) { FileKind.INK -> ".ink"; FileKind.MARKDOWN -> ".md"; else -> null }
+        val folder = lib.root.allFiles().firstOrNull { it.second === f }?.first
+        if (ext != null && folder != null) {
+            val rel = (lib.path(folder) + (f.name + ext)).joinToString("/")
+            Thread { sync.opened(rel) }.start()
+        }
     }
     fun moved(d: Dragged, to: Folder) {
         ui.attempt(context, "move it") { if (!drop(lib, d, to)) Toast.makeText(context, "A folder cannot go inside itself", Toast.LENGTH_SHORT).show() }
@@ -205,6 +211,43 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         } else if (d.folder != null) action = Action.DeleteFolder(d.folder) // a folder takes many files with it, so it asks
     }
     fun visible(files: List<NoteFile>) = lib.sorted(files.filter { ui.filter == null || it.kind == ui.filter }, ui.sort)
+
+    // Notes on the atrium that are not on this tablet (see NotHereUi.kt), read again after every change to the library.
+    var notHere by remember { mutableStateOf(emptyList<SyncCore.NotHere>()) }
+    LaunchedEffect(ui.version, sync.status.paired) {
+        notHere = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.notHere() }.getOrDefault(emptyList()) }
+    }
+    // A note opened from that list is opened once the library has found its files.
+    var openWhenHere by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ui.version, openWhenHere) {
+        val f = openWhenHere?.let { fileAtPath(lib, it) } ?: return@LaunchedEffect
+        openWhenHere = null
+        open(f)
+    }
+    /** Brings [n] here: to open it (cached, cleared again if room runs short) or, with [keep], for good. */
+    fun fetch(n: SyncCore.NotHere, keep: Boolean) {
+        cscope.launch {
+            ui.working = true
+            val r = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { if (keep) sync.download(n.id) else sync.openNote(n.id) } } } finally { ui.working = false }
+            r.onFailure { Toast.makeText(context, "Could not download \"${notHereName(n.path)}\". ${it.message}", Toast.LENGTH_LONG).show() }
+            r.onSuccess { here ->
+                when {
+                    !here -> Toast.makeText(context, "The atrium can't be reached. It downloads at the next sync.", Toast.LENGTH_LONG).show()
+                    keep -> Toast.makeText(context, "\"${notHereName(n.path)}\" is on this device now.", Toast.LENGTH_SHORT).show()
+                    else -> openWhenHere = n.path
+                }
+            }
+            ui.changed()
+        }
+    }
+    // Search asks the atrium too, while it can be reached, so notes not on this tablet are found by their text.
+    var atriumHits by remember { mutableStateOf(emptyList<SyncCore.AtriumHit>()) }
+    LaunchedEffect(query) {
+        atriumHits = emptyList()
+        if (query.isBlank()) return@LaunchedEffect
+        delay(400) // only once typing pauses
+        atriumHits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync.searchAtrium(query.trim()) } ?: emptyList()
+    }
 
     @Composable
     fun Card(folder: Folder, file: NoteFile) {
@@ -268,6 +311,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
 
     fun LazyGridScope.gridCards(values: List<Pair<Folder, NoteFile>>, group: String) =
         items(values, key = { libKey(group, it.second) }) { (folder, file) -> Card(folder, file) }
+
+    fun LazyGridScope.notHereRows(list: List<SyncCore.NotHere>, group: String, showFolder: Boolean) {
+        if (list.isEmpty()) return
+        fullWidth("$group-nothere-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Not on this device") } }
+        list.forEach { n -> fullWidth("$group-nothere-${n.id}") { NotHereRow(n, showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) } }
+    }
 
     Box(Modifier.fillMaxSize().background(sty.bg)) {
         Column(Modifier.fillMaxSize()) {
@@ -381,8 +430,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             @Suppress("UNUSED_EXPRESSION") ui.version
                             if (query.isNotBlank()) {
                                 val hits = lib.search(query, ui.filter)
-                                if (hits.isEmpty()) fullWidth("search-empty") { Text("Nothing named like that.", color = sty.inkMuted) }
+                                val elsewhere = atriumHits.mapNotNull { h -> notHere.firstOrNull { it.id == h.id } }
+                                if (hits.isEmpty() && elsewhere.isEmpty()) fullWidth("search-empty") { Text("Nothing named like that.", color = sty.inkMuted) }
                                 gridCards(hits, "search")
+                                notHereRows(elsewhere, "search", showFolder = true)
                             } else if (inFolder != null) {
                                 val folders = inFolder.folders.sortedBy { it.name.lowercase() }
                                 val files = visible(inFolder.files)
@@ -393,9 +444,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     gridTiles(folders, "folder")
                                     gridCards(files.map { inFolder to it }, "folder")
                                 }
+                                notHereRows(notHereIn(notHere, lib.path(inFolder)), "folder", showFolder = false)
                             } else if (lib.root.allFolders().size == 1 && lib.root.files.isEmpty()) {
                                 fullWidth("empty-title") { Text("Nothing here yet", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium) }
                                 fullWidth("empty-body") { Text("Tap the pen and paper to write your first note, or the plus to add a folder.", color = sty.inkMuted) }
+                                notHereRows(notHere, "empty", showFolder = true)
                             } else {
                                 val pinnedFolders = lib.pinnedFolders()
                                 val pinnedFiles = lib.pinnedFiles().filter { ui.filter == null || it.second.kind == ui.filter }
@@ -440,6 +493,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     fullWidth("files-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Files") } }
                                     gridCards(loose.map { lib.root to it }, "files")
                                 }
+                                notHereRows(notHere, "home", showFolder = true)
                             }
                         }
                     }

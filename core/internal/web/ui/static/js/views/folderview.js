@@ -50,7 +50,11 @@ export function createFolderView(host) {
   const coverBox = h("div", { class: "fv-covers" });
   const listEl = h("div", { class: "fv-list", role: "grid", "aria-label": "Folders and notes", "aria-multiselectable": "true" });
   const drawer = h("aside", { class: "fv-drawer", id: "fv-drawer", "aria-label": "List of folders and notes", inert: "" }, listEl);
-  const body = h("div", { class: "fv-body" }, coverBox, drawer);
+  // Notes on the atrium that are not on this device (only on a device), and the atrium's search hits among them.
+  const elsewhere = h("section", { class: "fv-elsewhere", "aria-label": "Not on this device", hidden: true });
+  let notHere = [];
+  let atriumHits = null; // ids, while searching
+  const body = h("div", { class: "fv-body" }, coverBox, elsewhere, drawer);
   const element = h("section", { class: "folderview", "aria-label": "Tabularium" }, head, status, body, actions);
 
   // The name list slides out from the right over the covers; search opens it, for the snippets.
@@ -110,6 +114,9 @@ export function createFolderView(host) {
       }
       all = out;
       prefs.seen(out);
+      notHere = (await api.get("/api/nothere").catch(() => ({ notes: [] }))).notes;
+      atriumHits = q ? new Set((await api.get("/api/atrium/search?" + new URLSearchParams({ q })).catch(() => ({ hits: [] }))).hits.map((x) => x.id)) : null;
+      if (my !== seq) return;
       state = { loading: false, error: null, loaded: true, truncated: out.length >= MAX_NOTES };
       host.refreshFolders();
       host.pinsChanged();
@@ -189,11 +196,40 @@ export function createFolderView(host) {
       setChildren(listEl, listHeader(), items.map(rowFor));
     }
     if (state.truncated) listEl.append(h("p", { class: "view-sub" }, `Showing the first ${MAX_NOTES} notes. Search or open a folder to find the rest.`));
+    drawElsewhere();
     drawActions();
     syncPicked();
     observeCovers();
     const f = focusKey && listEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     if (f && listEl.contains(document.activeElement)) f.focus({ preventScroll: true });
+  }
+
+  function drawElsewhere() {
+    const list = atriumHits ? notHere.filter((n) => atriumHits.has(n.id)) : notHere.filter((n) => !folder || dirname(n.path) === folder);
+    elsewhere.hidden = list.length === 0;
+    setChildren(elsewhere, list.length ? [h("h2", { class: "fv-elsewhere-title" }, "Not on this device"),
+      h("ul", { class: "fv-elsewhere-list" }, list.map((n) => {
+        const where = dirname(n.path);
+        const sub = [{ ink: "Notebook", pdf: "PDF" }[n.kind] || "Markdown", !folder && where ? where : "", n.downloading ? "Downloading at the next sync" : ""].filter(Boolean).join(" · ");
+        return h("li", { class: "fv-elsewhere-row" },
+          h("button", { class: "link-button", type: "button", onclick: () => fetchNote(n, false) }, notHereName(n.path)),
+          h("span", { class: "sty-help" }, sub),
+          n.downloading ? null : h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => fetchNote(n, true) }, "Download to this device"));
+      }))] : null);
+  }
+
+  // Brings a note here: to open it (it may be removed again when room runs short) or, with keep, for good.
+  async function fetchNote(n, keep) {
+    status.textContent = "Downloading…";
+    try {
+      const r = await api.post(`/api/notes/${encodeURIComponent(n.id)}/${keep ? "download" : "open"}`);
+      if (!r.here) status.textContent = "The atrium can't be reached. It downloads at the next sync.";
+      else if (keep) status.textContent = `“${notHereName(n.path)}” is on this device now.`;
+      else { location.hash = href.note(n.id); return; }
+    } catch (err) {
+      status.textContent = `Could not download “${notHereName(n.path)}”: ${err.message}`;
+    }
+    load();
   }
 
   function listHeader() {
@@ -562,3 +598,6 @@ function debounce(fn, ms) {
   let t = null;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
+
+// The name a note not on this device shows as: its last part without .ink, .md or .pdf.
+export const notHereName = (path) => basename(path).replace(/\.(ink|md|pdf)$/i, "");

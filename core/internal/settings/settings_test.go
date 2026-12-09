@@ -410,3 +410,24 @@ func TestOnlineOnlyKinds(t *testing.T) {
 		t.Fatal("a refused change was kept")
 	}
 }
+
+func TestNewlyPairedStartsOnTheDefault(t *testing.T) {
+	s, _, _ := open(t)
+	must(0, s.SetDevice(Device{OnlineOnly: nil}))
+	link := &AtriumLink{ID: strings.Repeat("a", 64), Addr: "atrium.lan:7879"}
+	must(0, s.SetAtrium(link))
+	if k := s.Device().OnlineOnlyKinds(); !k["markdown"] || !k["ink"] || !k["pdf"] {
+		t.Fatalf("newly paired: %v", k)
+	}
+	// Full sync chosen afterwards stays, whatever later saves the atrium.
+	d := s.Device()
+	d.OnlineOnly = nil
+	must(0, s.SetDevice(d))
+	must(0, s.RememberAddr("other.lan:7879"))
+	if len(s.Device().OnlineOnly) != 0 {
+		t.Fatal("an already paired device was moved off Full sync")
+	}
+	if err := s.SetDevice(Device{CacheLimitMB: -1}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("negative cache limit: %v", err)
+	}
+}

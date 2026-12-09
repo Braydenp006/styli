@@ -104,6 +104,12 @@ func (s *server) getNote(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
+	if s.Sync != nil {
+		// Only marks a cached note as opened now (the note is here), so it is cleared last.
+		if err := s.Sync.Open(r.Context(), id); err != nil {
+			s.Logf("sync: noting that a note was opened: %v", err)
+		}
+	}
 	n := noteDTO{ID: id, Files: make([]fileDTO, 0, len(g.Files)), Tags: []string{}, Conflict: g.Conflict, Notebook: g.Dir != ""}
 	if info, err := s.Store.Note(id); err == nil { // the index may not know it yet; that is fine
 		n.Title, n.Modified, n.Tags = info.Title, info.Modified, info.Tags

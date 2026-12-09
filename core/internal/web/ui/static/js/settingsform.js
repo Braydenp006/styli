@@ -252,3 +252,25 @@ export function describeLinkNow({ linkerOn, linking } = {}) {
   if (linking === true) return { disabled: true, reason: "Already finding related notes." };
   return { disabled: false, reason: "" };
 }
+
+// The storage choices a device offers (Settings, Storage): id, label, the kinds kept on the atrium only, help.
+export const STORAGE_CHOICES = [
+  ["default", "Default", ["markdown", "ink", "pdf"], "Keeps the notes you make here. Other notes stay on the atrium until you open or download them."],
+  ["text", "Keep text on this device", ["ink", "pdf"], "Also keeps every Markdown note, so they can be read and searched offline. Notebooks and PDFs stay on the atrium until you open them."],
+  ["full", "Full sync", [], "Keeps every note on this device. Choosing it downloads every note that is not here yet."],
+];
+
+// The choice whose kinds are exactly these, or null.
+export function storageChoiceOf(kinds) {
+  const k = [...(kinds || [])].sort().join(",");
+  return STORAGE_CHOICES.find(([, , ks]) => [...ks].sort().join(",") === k)?.[0] ?? null;
+}
+
+// A limit typed in GB as MiB: empty or 0 is no limit (0); null if it is not a number from 0 to 100000.
+export function parseCacheGb(text) {
+  const t = String(text).trim();
+  if (t === "") return 0;
+  if (!/^\d+(\.\d+)?$/.test(t)) return null;
+  const gb = Number(t);
+  return gb > 100000 ? null : Math.round(gb * 1024);
+}

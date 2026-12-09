@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
@@ -65,8 +69,15 @@ var ErrQueued = errors.New("it downloads at the next sync")
 // Download brings a note that is not on this device (cleared, or arrived
 // online-only) here, to keep and sync like any other. The wish is saved first,
 // so if it cannot finish now it is queued (ErrQueued). A note already here is
-// left as it is.
+// left as it is, and kept for good if it was cached.
 func (e *Engine) Download(ctx context.Context, id string) error {
+	if err := e.uncache(id); err != nil {
+		return err
+	}
+	return e.fetchHere(ctx, id)
+}
+
+func (e *Engine) fetchHere(ctx context.Context, id string) error {
 	if err := e.want(id); err != nil {
 		return err
 	}
@@ -162,4 +173,101 @@ func (e *Engine) downloadWanted(ctx context.Context, p *pass, id string, base *B
 		return &skip{"this note was deleted everywhere, so it was not downloaded", false}
 	}
 	return e.decide(ctx, p, id, nil, vault.Group{}, false, &now)
+}
+
+// SetOnlineOnly changes which kinds of note arrive online-only (see
+// OnlineOnly), from the next pass. Notes already here stay.
+func (e *Engine) SetOnlineOnly(kinds map[string]bool) {
+	e.passMu.Lock()
+	e.OnlineOnly = kinds
+	e.passMu.Unlock()
+}
+
+// WantAll asks for every note not on this device, to keep for good (as
+// Download), and makes every cached note kept for good too: what switching to
+// Full sync does. The downloads run at the next pass.
+func (e *Engine) WantAll() error {
+	e.cacheMu.Lock()
+	defer e.cacheMu.Unlock()
+	e.passMu.Lock()
+	defer e.passMu.Unlock()
+	if err := e.rec.saveCached(map[string]time.Time{}); err != nil {
+		return err
+	}
+	ids, err := e.rec.baseIDs()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		b, err := e.rec.base(id)
+		if err != nil {
+			return err
+		}
+		if b == nil || !b.Cleared || b.Wanted || (b.There != nil && b.There.Deleted) {
+			continue
+		}
+		b.Wanted = true
+		if err := e.rec.saveBase(id, *b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// NotHere is a note that is on the atrium but not on this device.
+type NotHere struct {
+	ID          string `json:"id"`
+	Path        string `json:"path"`        // a notebook's folder, or the note's (or its first file's) path
+	Kind        string `json:"kind"`        // KindMarkdown, KindInk or KindPDF
+	Downloading bool   `json:"downloading"` // asked for, and not here yet
+}
+
+// NotHereList lists the notes that are on the atrium but not on this device,
+// as the atrium last showed them. Notes deleted everywhere are left out.
+//
+// shortcut: reads every base each call; keep a list beside them if it gets slow with many notes.
+func (e *Engine) NotHereList() ([]NotHere, error) {
+	ids, err := e.rec.baseIDs()
+	if err != nil {
+		return nil, err
+	}
+	out := []NotHere{}
+	for _, id := range ids {
+		b, err := e.rec.base(id)
+		if err != nil {
+			return nil, err
+		}
+		if b == nil || !b.Cleared || b.Deleted != 0 {
+			continue
+		}
+		if _, err := e.v.Get(id); err == nil {
+			continue // a copy came back; the next pass lifts the mark
+		}
+		g := b.Group(id)
+		if b.There != nil {
+			if b.There.Deleted {
+				continue
+			}
+			g = fromWire(*b.There)
+		}
+		p := g.Dir
+		if p == "" {
+			p = firstPath(g)
+		}
+		out = append(out, NotHere{ID: id, Path: p, Kind: Kind(g), Downloading: b.Wanted})
+	}
+	slices.SortFunc(out, func(a, b NotHere) int { return strings.Compare(a.Path, b.Path) })
+	return out, nil
+}
+
+// Search asks the atrium's search index, as JSON {"hits":[{"id","title",
+// "path","snippet"}]}; snippets mark matches as store.MatchStart and MatchEnd
+// do. ErrOldAtrium means the atrium cannot search for devices.
+func (e *Engine) Search(ctx context.Context, q string) ([]byte, error) {
+	const limit = 4 << 20
+	b, err := e.askPath(ctx, http.MethodGet, "/sync/v1/search?q="+url.QueryEscape(q), limit+1)
+	if err == nil && len(b) > limit {
+		return nil, errors.New("too many search results to send")
+	}
+	return b, err
 }

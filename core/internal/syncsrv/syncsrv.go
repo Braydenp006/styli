@@ -130,6 +130,7 @@ func newHandler(d Deps) http.Handler {
 	s.aiFlagRoutes(mux)
 	s.historyRoutes(mux)
 	s.nexusRoutes(mux)
+	s.searchRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
 	}

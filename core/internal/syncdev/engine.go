@@ -56,6 +56,9 @@ type Engine struct {
 	// before Run. Notes already here, and those made here, are not affected.
 	OnlineOnly map[string]bool
 
+	cacheMu    sync.Mutex // the list of cached notes and cacheLimit; taken before passMu
+	cacheLimit int64      // see SetCacheLimit
+
 	mu     sync.Mutex
 	status Status
 

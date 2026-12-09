@@ -246,5 +246,65 @@ class SyncCore(private val context: Context, private val root: File, private val
     private fun flags(json: String) = JSONObject(json).let { AiFlags(it.optBoolean("locked"), it.optBoolean("pinned")) }
     private fun conversion(json: String) = JSONObject(json).let { Conversion(it.optBoolean("reader"), it.optBoolean("converting"), it.optBoolean("waiting"), it.optInt("done"), it.optInt("total"), it.optInt("failed"), it.optBoolean("retrying")) }
 
+    // ---- Storage states (see core/mobile/storage.go): notes on the atrium that are not on this tablet, the storage and maid settings, and searching the atrium. Not on the UI thread. ----
+
+    /** A note on the atrium that is not on this tablet: [path] is a notebook's folder (Folder/Name.ink) or the file's path, with slashes; [kind] is "markdown", "ink" or "pdf"; [downloading] says it was asked for and is not here yet. */
+    data class NotHere(val id: String, val path: String, val kind: String, val downloading: Boolean)
+    /** The notes not on this tablet (none while unpaired). */
+    fun notHere(): List<NotHere> {
+        val c = core ?: return emptyList()
+        return asked {
+            val a = org.json.JSONArray(c.notHereJSON())
+            (0 until a.length()).map { i -> a.getJSONObject(i).let { NotHere(it.getString("id"), it.getString("path"), it.optString("kind"), it.optBoolean("downloading")) } }
+        }
+    }
+    /** "Download to this device": kept here for good. False means it could not come now and comes at a later sync. */
+    fun download(id: String): Boolean = asked { theCore().download(id) }.also { changes.trySend(Unit) }
+    /** Opening a note: one not on this tablet comes here as cached (it may be cleared again to make room). False means it comes at a later sync. A note already here is only marked as opened. */
+    fun openNote(id: String): Boolean = asked { theCore().openNote(id) }.also { changes.trySend(Unit) }
+
+    /** A note already here was opened: a cached one counts as opened now, so it is cleared last. Errors are dropped (it only orders the cache). */
+    fun opened(rel: String) { runCatching { val c = core ?: return; if (c.paired()) c.idForPath(rel).takeIf { it.isNotEmpty() }?.let { c.openNote(it) } } }
+
+    /** Version-history settings (as the core's settings.History). Zero limits are off; [period] is "", "day", "week" or "month". */
+    data class History(val on: Boolean, val windowMinutes: Int, val maxVersions: Int, val maxAgeDays: Int, val perPeriod: Int, val period: String)
+    /**
+     * This tablet's storage and maid settings. [onlineOnly] holds the kinds kept on the atrium only: all three is the default, "ink" and "pdf" is
+     * Keep text on this device, none is Full sync. [cacheLimitMb] 0 is no limit. [trashDays] and [history] null mean the atrium's, shown in
+     * [atriumTrashDays] and [atriumHistory] (only shown, never saved).
+     */
+    data class Storage(val onlineOnly: Set<String>, val cacheLimitMb: Int, val maidOff: Boolean, val trashDays: Int?, val history: History?, val atriumTrashDays: Int, val atriumHistory: History)
+    fun storage(): Storage = asked {
+        val o = JSONObject(theCore().storageJSON())
+        val kinds = o.optJSONArray("online_only")
+        Storage((0 until (kinds?.length() ?: 0)).map { kinds!!.getString(it) }.toSet(), o.optInt("cache_limit_mb"), o.optBoolean("maid_off"),
+            if (o.isNull("trash_retention_days")) null else o.optInt("trash_retention_days"),
+            o.optJSONObject("history")?.let(::history), o.optInt("atrium_trash_retention_days"), history(o.optJSONObject("atrium_history") ?: JSONObject()))
+    }
+    /** Saves and applies [s]; switching to Full sync starts downloading every note not here. Throws an IOException that says why a value was refused (nothing is saved then). */
+    fun setStorage(s: Storage) {
+        val o = JSONObject()
+        o.put("online_only", org.json.JSONArray(s.onlineOnly.toList()))
+        o.put("cache_limit_mb", s.cacheLimitMb)
+        o.put("maid_off", s.maidOff)
+        o.put("trash_retention_days", s.trashDays ?: JSONObject.NULL)
+        o.put("history", s.history?.let { h -> JSONObject().put("on", h.on).put("window_minutes", h.windowMinutes).put("max_versions", h.maxVersions).put("max_age_days", h.maxAgeDays).put("per_period", h.perPeriod).put("period", h.period) } ?: JSONObject.NULL)
+        asked { theCore().setStorage(o.toString()) }
+        changes.trySend(Unit)
+    }
+    private fun history(o: JSONObject) = History(o.optBoolean("on"), o.optInt("window_minutes"), o.optInt("max_versions"), o.optInt("max_age_days"), o.optInt("per_period"), o.optString("period"))
+
+    /** A match from the atrium's search: [snippet] marks each matched word between \u0001 and \u0002. */
+    data class AtriumHit(val id: String, val title: String, val path: String, val snippet: String)
+    /** Searches the atrium, so notes not on this tablet are found too. Null when it cannot be asked (offline, unpaired, an older atrium): search only what is here then. */
+    fun searchAtrium(q: String): List<AtriumHit>? {
+        val c = core ?: return null
+        if (!c.paired()) return null
+        return runCatching {
+            val a = JSONObject(c.searchAtrium(q)).optJSONArray("hits")
+            (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { AtriumHit(it.getString("id"), it.optString("title"), it.optString("path"), it.optString("snippet")) } }
+        }.getOrNull()
+    }
+
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }
