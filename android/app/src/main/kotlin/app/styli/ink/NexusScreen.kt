@@ -119,6 +119,7 @@ private const val HUB_ZOOM = 1.5
 fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit) {
     var load by remember { mutableStateOf<NexusLoad>(NexusLoad.Loading) }
     var local by remember { mutableStateOf<Map<String, NoteFile>?>(null) } // the atrium's ids of the notes on this tablet
+    var asList by remember { mutableStateOf(false) } // the map or the list of it; the map stays composed, so the camera and picked note survive a switch
     LaunchedEffect(Unit) {
         val core = SyncCore.current
         if (core == null || !core.status.paired) { load = NexusLoad.Off("Pair this tablet with an atrium in Settings, and the Nexus shows how your notes link."); return@LaunchedEffect }
@@ -135,7 +136,17 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     when (val l = load) {
         NexusLoad.Loading -> Message("Nexus", "Asking the atrium for the map…")
         is NexusLoad.Off -> Message("Needs the atrium", l.why)
-        is NexusLoad.Ready -> if (l.map.size == 0) Message("Nexus", "No notes on the map yet.") else NexusChart(l.map, local, settings, onOpen)
+        is NexusLoad.Ready -> if (l.map.size == 0) Message("Nexus", "No notes on the map yet.") else {
+            val sty = LocalSty.current
+            Box(Modifier.fillMaxSize()) {
+                NexusChart(l.map, local, settings, onOpen, Modifier.shownOnlyIf(!asList), !asList)
+                if (asList) NexusList(l.map, local, onOpen, Modifier.fillMaxSize().background(sty.bg))
+                TextButton({ asList = !asList }, Modifier.align(Alignment.TopStart).padding(StySize.space4)
+                    .background(sty.surface, RoundedCornerShape(50)).border(1.dp, sty.border, RoundedCornerShape(50))) {
+                    Text(if (asList) "Map" else "List", color = sty.ink, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
     }
 }
 
@@ -149,7 +160,8 @@ private fun Message(title: String, blurb: String) {
 }
 
 @Composable
-private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: AppSettings, onOpen: (NoteFile) -> Unit) {
+private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
+                       modifier: Modifier, back: Boolean) {
     val sty = LocalSty.current
     val d = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -203,9 +215,9 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
         val v = view ?: return
         fly(NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), CARD_DOCK))
     }
-    androidx.activity.compose.BackHandler(picked >= 0) { picked = -1 }
+    androidx.activity.compose.BackHandler(picked >= 0 && back) { picked = -1 }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize().clipToBounds()
                 .pointerInput(m) {
@@ -245,6 +257,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
                         val shown = rings.filter { rings.size <= 12 || it.first == only }
                             .map { (t, at, reach) -> NexusSky.Ring(ox + at.first.toFloat() * s, oy + at.second.toFloat() * s, ((reach + 28) * s).toFloat(), topicColour[t]) }
                         NexusSky.drawChart(c, w, h, paper, ink, dark, ox, oy, s, specks, shown, Typeface.SERIF)
+                        c.save(); c.clipRect(12f, 12f, w - 12f, h - 12f) // the map stays inside the chart's frame
 
                         c.save(); c.translate(ox, oy); c.scale(s, s)
                         paint.style = Paint.Style.STROKE; paint.strokeWidth = 0f; paint.strokeCap = Paint.Cap.BUTT // a hairline: thousands a frame cost little, a 1 dp line many times more
@@ -280,6 +293,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
                             text.color = ink; c.drawText(title, tx, ty, text)
                             if (i == picked && m.folders[i].isNotEmpty() && m.folders[i] != ".") { text.color = muted; c.drawText(m.folders[i], tx + text.measureText(title) + 6, ty, text) }
                         }
+                        c.restore()
                         c.restore()
                     }
                 },

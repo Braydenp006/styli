@@ -286,13 +286,14 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             ) {
                 // The Tabularium stays built while another tab shows (only hidden), and Settings once it has been opened: switching
                 // back then shows them at once, scrolled where they were. The other tabs are built when shown and let go when left.
+                // The Nexus runs to the screen's edges (its chart has its own frame); the other tabs keep a margin.
+                if (tab == 1) Box(Modifier.fillMaxSize().statusBarsPadding()) { NexusScreen(lib, root, settings, onOpen) }
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = StySize.space6, vertical = StySize.space5)) {
                     var settingsKept by remember { mutableStateOf(false) }
                     if (tab == 4 && !settingsKept) settingsKept = true
                     if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
-                    if (tab == 1 || tab == 2 || tab == 3) Column(Modifier.fillMaxSize()) {
+                    if (tab == 2 || tab == 3) Column(Modifier.fillMaxSize()) {
                         when (tab) {
-                            1 -> NexusScreen(lib, root, settings, onOpen)
                             3 -> TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                             else -> {
                                 val (title, blurb) = "Itinerarium" to "Paths you choose through your notes, in an order you set. It comes later."
