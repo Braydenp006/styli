@@ -2,12 +2,15 @@ package app.styli.ink
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -21,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,8 +36,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +78,15 @@ internal fun itinLink(pathFile: String, target: String): String {
     while (same < from.size && same < to.size && from[same] == to[same]) same++
     val link = List(from.size - same) { ".." } + to.drop(same)
     return if (link.isEmpty()) "." else link.joinToString("/")
+}
+
+/**
+ * Where the step at [from] lands after being dragged by [offset] pixels, with rows [rowHeight] tall among [size] steps:
+ * rounded to the nearest row and kept within the list. Without a known height the step stays where it was.
+ */
+internal fun dragTarget(from: Int, offset: Float, rowHeight: Float, size: Int): Int {
+    if (rowHeight <= 0f || size <= 0) return from
+    return (from + (offset / rowHeight).roundToInt()).coerceIn(0, size - 1)
 }
 
 /** A copy of [list] with the item at [from] moved to [to]. */
@@ -234,9 +255,30 @@ private fun ItinRow(
     onOpen: (NoteFile) -> Unit, onDownload: () -> Unit, onRestore: () -> Unit, save: () -> Unit,
 ) {
     fun move(from: Int, to: Int) { val next = moved(entries.toList(), from, to); entries.clear(); entries.addAll(next) } // read before clearing
-    Column(Modifier.fillMaxWidth().padding(vertical = StySize.space2)) {
+    var offset by remember(index) { mutableFloatStateOf(0f) }
+    var height by remember { mutableFloatStateOf(0f) }
+    fun end() {
+        val to = dragTarget(index, offset, height, entries.size)
+        offset = 0f
+        if (to != index) { move(index, to); save() }
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = StySize.space2)
+            .onSizeChanged { height = it.height.toFloat() }
+            .zIndex(if (offset != 0f) 1f else 0f)
+            .graphicsLayer { translationY = offset },
+    ) {
         val file = if (entry.state == "here") itinTarget(path, entry.path)?.let { local[it] } else null
         Row(verticalAlignment = Alignment.Top) {
+            if (!conflict) Box(
+                Modifier.size(48.dp).semantics { contentDescription = "Drag to reorder" }
+                    .pointerInput(index, entries.size) {
+                        detectDragGestures(onDragEnd = { end() }, onDragCancel = { offset = 0f }) { change, d ->
+                            change.consume(); offset += d.y
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) { StyIcon(Ic.GRIP, sty.inkMuted, 24.dp) }
             Text("${index + 1}", Modifier.padding(end = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
             Text(
                 entry.title,
