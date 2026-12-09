@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -151,6 +152,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var coverFor by remember { mutableStateOf<NoteFile?>(null) } // the note whose cover menu is open
     var action by remember { mutableStateOf<Action?>(null) }
     var tab by remember { mutableIntStateOf(0) } // 0 Tabularium, 1 Nexus, 2 Itinerarium, 3 Trash, 4 Settings
+    var itinStart by rememberSaveable { mutableStateOf<String?>(null) } // a path the Nexus started, for the Itinerarium to open
     var menuOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
     var newMarkdown by remember { mutableStateOf<Folder?>(null) } // the folder a new Markdown file is being named for
@@ -336,7 +338,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // The Tabularium stays built while another tab shows (only hidden), and Settings once it has been opened: switching
                 // back then shows them at once, scrolled where they were. The other tabs are built when shown and let go when left.
                 // The Nexus runs to the screen's edges (its chart has its own frame); the other tabs keep a margin.
-                if (tab == 1) Box(Modifier.fillMaxSize().statusBarsPadding()) { NexusScreen(lib, root, settings, onOpen) }
+                if (tab == 1) Box(Modifier.fillMaxSize().statusBarsPadding()) { NexusScreen(lib, root, settings, onOpen, onStartPath = { id -> itinStart = id; tab = 2 }) }
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = StySize.space6, vertical = StySize.space5)) {
                     var settingsKept by remember { mutableStateOf(false) }
                     if (tab == 4 && !settingsKept) settingsKept = true
@@ -344,7 +346,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     if (tab == 2 || tab == 3) Column(Modifier.fillMaxSize()) {
                         when (tab) {
                             3 -> TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
-                            else -> ItinerariumScreen(lib, root, ui, onOpen)
+                            else -> ItinerariumScreen(lib, root, ui, onOpen, start = itinStart, onStarted = { itinStart = null })
                         }
                     }
                     Column(Modifier.fillMaxSize().shownOnlyIf(tab == 0)) {

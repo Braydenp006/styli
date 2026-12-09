@@ -43,7 +43,7 @@ internal fun itinPlace(path: String): String =
  * opens in place, over the list, and comes back here when it is closed.
  */
 @Composable
-fun ItinerariumScreen(lib: Library, root: File?, ui: LibUi, onOpen: (NoteFile) -> Unit) {
+fun ItinerariumScreen(lib: Library, root: File?, ui: LibUi, onOpen: (NoteFile) -> Unit, start: String? = null, onStarted: () -> Unit = {}) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -53,6 +53,8 @@ fun ItinerariumScreen(lib: Library, root: File?, ui: LibUi, onOpen: (NoteFile) -
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     val now = System.currentTimeMillis()
+
+    LaunchedEffect(start) { if (start != null) { open = start; onStarted() } }
 
     if (open != null) {
         BackHandler { open = null }

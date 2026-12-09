@@ -2,6 +2,7 @@ package app.styli.ink
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.widget.Toast
 import android.graphics.Paint
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -30,8 +31,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -125,7 +128,7 @@ private const val HUB_ZOOM = 1.5
  * says so. Everything is drawn in dp, so the web's sizes carry over unchanged.
  */
 @Composable
-fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit) {
+fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, onStartPath: (String) -> Unit = {}) {
     var load by remember { mutableStateOf<NexusLoad>(NexusLoad.Loading) }
     var local by remember { mutableStateOf<Map<String, NoteFile>?>(null) } // the atrium's ids of the notes on this tablet
     var asList by remember { mutableStateOf(false) } // the map or the list of it; the map stays composed, so the camera and picked note survive a switch
@@ -148,7 +151,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         is NexusLoad.Ready -> if (l.map.size == 0) Message("Nexus", "No notes on the map yet.") else {
             val sty = LocalSty.current
             Box(Modifier.fillMaxSize()) {
-                NexusChart(l.map, local, settings, onOpen, Modifier.shownOnlyIf(!asList), !asList)
+                NexusChart(l.map, local, root, settings, onOpen, onStartPath, Modifier.shownOnlyIf(!asList), !asList)
                 if (asList) NexusList(l.map, local, onOpen, Modifier.fillMaxSize().background(sty.bg))
                 TextButton({ asList = !asList }, Modifier.align(Alignment.TopStart).padding(StySize.space4)
                     .background(sty.surface, RoundedCornerShape(50)).border(1.dp, sty.border, RoundedCornerShape(50))) {
@@ -169,8 +172,8 @@ private fun Message(title: String, blurb: String) {
 }
 
 @Composable
-private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
-                       modifier: Modifier, back: Boolean) {
+private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
+                       onStartPath: (String) -> Unit, modifier: Modifier, back: Boolean) {
     val sty = LocalSty.current
     val d = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -351,7 +354,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
                 .padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink, style = MaterialTheme.typography.labelLarge)
         }
 
-        if (picked >= 0) NexusCard(m, picked, local?.get(m.ids[picked]), local != null, Modifier.align(Alignment.TopEnd).padding(StySize.space4), ::focus, onOpen) { picked = -1 }
+        if (picked >= 0) NexusCard(m, picked, local?.get(m.ids[picked]), local != null, root, Modifier.align(Alignment.TopEnd).padding(StySize.space4), ::focus, onOpen, onStartPath) { picked = -1 }
     }
 }
 
@@ -366,8 +369,13 @@ private fun shape(c: android.graphics.Canvas, x: Float, y: Float, r: Float, note
 }
 
 @Composable
-private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, modifier: Modifier, focus: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit) {
+private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, root: File?, modifier: Modifier, focus: (Int) -> Unit,
+                      onOpen: (NoteFile) -> Unit, onStartPath: (String) -> Unit, onClose: () -> Unit) {
     val sty = LocalSty.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var starting by remember { mutableStateOf(false) }
+    var startName by remember { mutableStateOf("") }
     Column(
         modifier.width(320.dp).heightIn(max = 640.dp).background(sty.surface, RoundedCornerShape(StySize.radiusLg))
             .border(1.dp, sty.borderStrong, RoundedCornerShape(StySize.radiusLg)).verticalScroll(rememberScrollState()).padding(StySize.space4),
@@ -389,5 +397,38 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, mod
         }
         if (file != null) Button({ onOpen(file) }, Modifier.padding(top = StySize.space1)) { Text("Go to this note") }
         else Text(if (!looked) "Finding it on this tablet…" else "This note is not on this tablet.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        OutlinedButton({ startName = m.titles[i]; starting = true }, Modifier.padding(top = StySize.space1)) { Text("Start a path from here") }
     }
+
+    if (starting) AlertDialog(
+        onDismissRequest = { starting = false },
+        title = { Text("Start a path") },
+        text = {
+            OutlinedTextField(startName, { startName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
+        },
+        confirmButton = {
+            Button({
+                val name = startName.trim()
+                scope.launch {
+                    try {
+                        val id = withContext(Dispatchers.IO) {
+                            val core = SyncCore.current ?: throw IllegalStateException("The sync core is still starting.")
+                            val made = core.newPath(name)
+                            val doc = core.openPath(made)
+                            // The note's path from the notes folder: its file here, else the atrium's own path, else its title.
+                            val here = file?.disk?.let { d -> root?.let { ConvertState.relPath(it, d) } }
+                            val rel = here ?: core.notHere().firstOrNull { it.id == m.ids[i] }?.path ?: (m.titles[i] + ".md")
+                            core.savePath(made, doc.title, "", listOf(SyncCore.PathEntry(m.titles[i], itinLink(doc.path, rel), m.ids[i], "")), doc.version)
+                            made
+                        }
+                        starting = false
+                        onStartPath(id)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                        Toast.makeText(context, e.message ?: "This path could not be made.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }, enabled = startName.isNotBlank()) { Text("Start path") }
+        },
+        dismissButton = { TextButton({ starting = false }) { Text("Cancel") } },
+    )
 }
