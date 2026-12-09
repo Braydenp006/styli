@@ -247,7 +247,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
                         NexusSky.drawChart(c, w, h, paper, ink, dark, ox, oy, s, specks, shown, Typeface.SERIF)
 
                         c.save(); c.translate(ox, oy); c.scale(s, s)
-                        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1 / s; paint.strokeCap = Paint.Cap.ROUND
+                        paint.style = Paint.Style.STROKE; paint.strokeWidth = 0f; paint.strokeCap = Paint.Cap.BUTT // a hairline: thousands a frame cost little, a 1 dp line many times more
                         for ((alpha, pts) in linkBatches) { paint.color = withAlpha(ink, alpha); c.drawLines(pts, paint) }
                         if (picked >= 0) { // the picked note's links, lit
                             paint.color = withAlpha(honeyText, 0.85f)
