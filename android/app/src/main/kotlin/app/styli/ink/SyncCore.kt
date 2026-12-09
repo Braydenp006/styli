@@ -306,5 +306,36 @@ class SyncCore(private val context: Context, private val root: File, private val
         }.getOrNull()
     }
 
+    // ---- Itineraria, paths through notes (see core/mobile/itinerarium.go). Not on the UI thread: they scan the folder. They throw an IOException that says why, for the person. ----
+
+    /** A path in the list: [path] is its file, with slashes; [modified] in epoch milliseconds. */
+    data class PathListed(val id: String, val title: String, val path: String, val modified: Long)
+    /** One entry of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved. */
+    data class PathEntry(val title: String, val path: String, val id: String, val comment: String, val state: String = "")
+    /** An opened path. Save it with [version] as the base. A path with [conflict] can't be saved here: it is settled in the Markdown editor. */
+    data class PathDoc(val id: String, val version: String, val conflict: Boolean, val title: String, val description: String, val entries: List<PathEntry>)
+
+    /** The paths on this tablet, by title. */
+    fun itineraria(): List<PathListed> = asked {
+        val a = org.json.JSONArray(theCore().itinerariaJSON())
+        (0 until a.length()).map { i -> a.getJSONObject(i).let { PathListed(it.getString("id"), it.optString("title"), it.optString("path"), runCatching { java.time.Instant.parse(it.getString("modified")).toEpochMilli() }.getOrDefault(0L)) } }
+    }
+    /** Opens a path; links to notes moved or renamed since are fixed and saved. */
+    fun openPath(id: String): PathDoc = asked {
+        val o = JSONObject(theCore().itinerariumJSON(id))
+        val a = o.optJSONArray("entries")
+        PathDoc(o.getString("id"), o.getString("version"), o.optBoolean("conflict"), o.optString("title"), o.optString("description"),
+            (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { PathEntry(it.optString("title"), it.optString("path"), it.optString("id"), it.optString("comment"), it.optString("state")) } })
+    }
+    /** Saves the whole path against [base] (the version it was opened at) and returns the new version. If the file changed since, nothing is written: open it again. */
+    fun savePath(id: String, title: String, description: String, entries: List<PathEntry>, base: String): String {
+        val a = org.json.JSONArray()
+        entries.forEach { e -> a.put(JSONObject().put("title", e.title).put("path", e.path).put("id", e.id).put("comment", e.comment)) }
+        val o = JSONObject().put("title", title).put("description", description).put("entries", a).put("base", base)
+        return asked { theCore().saveItinerarium(id, o.toString()) }.also { changes.trySend(Unit) }
+    }
+    /** Makes a new, empty path called [title] in the Itineraria folder and returns its id. */
+    fun newPath(title: String): String = asked { theCore().newItinerarium(title) }.also { changes.trySend(Unit) }
+
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }
