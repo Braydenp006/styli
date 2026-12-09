@@ -742,3 +742,13 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .fv-elsewhere-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
 .fv-elsewhere-row { display: flex; align-items: center; gap: var(--space-3); color: var(--ink-muted); }
 .fv-elsewhere-row .link-button { color: var(--ink-muted); }
+
+/* One path, opened: the entries as cards, and room above the list. */
+.itinerarium-list .fv-list { margin-top: var(--space-3); }
+.itinerarium-list .fv-name { text-decoration: none; color: var(--ink); }
+.itin-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.itin-entries > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.itin-entries textarea { width: 100%; }
+.itin-path, .itin-body, .itin-add { display: flex; flex-direction: column; gap: var(--space-3); align-items: stretch; }
+.itin-path > a { align-self: flex-start; text-decoration: none; }
+.itin-entry-title { text-decoration: none; color: var(--ink); font-weight: 600; }

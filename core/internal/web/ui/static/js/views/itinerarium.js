@@ -7,6 +7,7 @@ import { href } from "../router.js";
 import { relativeTime } from "../time.js";
 import { openDialog, textField, UserError } from "../dialogs.js";
 import { newPathFile, newPathText } from "../itinlogic.js";
+import { createPathView } from "./itinpath.js";
 
 let loadSeq = 0; // a late answer from an earlier load is dropped
 
@@ -19,6 +20,7 @@ const listPane = h("section", { class: "itinerarium-list" },
     h("div", { class: "fv-tools" }, newBtn)),
   status, list);
 const detail = h("section", { class: "itinerarium-detail", hidden: true });
+const pathView = createPathView();
 export const element = h("div", { class: "itinerarium-page" }, listPane, detail);
 
 // route is null or { name: "itinerarium" }: the list; { id }: one path.
@@ -27,9 +29,8 @@ export async function show(route) {
   if (route && route.id) {
     listPane.hidden = true;
     detail.hidden = false;
-    setChildren(detail,
-      h("p", {}, "Opening a path comes in the next step."),
-      h("a", { class: "sty-btn sty-btn--secondary", href: href.itinerarium() }, "All paths"));
+    setChildren(detail, pathView.element);
+    await pathView.load(route.id);
     return;
   }
   detail.hidden = true;
