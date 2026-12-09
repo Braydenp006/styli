@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"styli/core/internal/atomicfile"
+	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
 )
 
@@ -69,6 +70,22 @@ type Base struct {
 	// send. While no copy is here, nothing about the group syncs; a copy that
 	// comes back is checked against the atrium again (Engine.cleared).
 	Cleared bool `json:"cleared,omitempty"`
+
+	// There is what the atrium holds now for a cleared group with no copy
+	// here: kept only to show the note ("not on this device"), never merged
+	// against. The base itself stays where it was cleared, since a copy that
+	// comes back from this device's trash merges from there. Dropped once a
+	// copy is here again.
+	There *syncsrv.Group `json:"there,omitempty"`
+
+	// OnlineOnly marks a cleared base for a group that arrived online-only:
+	// no copy was ever here, so it has no text and is never merged from.
+	OnlineOnly bool `json:"online_only,omitempty"`
+
+	// Wanted marks a cleared group the person asked to download: each pass
+	// tries until it is here (Engine.Download), so one asked for offline is
+	// queued. Written before anything is fetched.
+	Wanted bool `json:"wanted,omitempty"`
 }
 
 // Parked is where the engine moved a group's files.

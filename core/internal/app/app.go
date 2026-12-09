@@ -231,6 +231,7 @@ func Run(parent context.Context, cfg Config) error {
 		}
 		engine = syncdev.New(v, st, syncsrv.ClientTLS(key, link.ID), link.Addr, cfg.Logf)
 		engine.DeviceName = set.Device().Name
+		engine.OnlineOnly = set.Device().OnlineOnlyKinds()
 		// Other ways to the atrium when the last one that worked is down: the
 		// addresses given at pairing, and the atrium announcing itself nearby
 		// (only the atrium holding the pinned key counts; see discovery).

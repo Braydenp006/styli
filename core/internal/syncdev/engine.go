@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -49,6 +50,11 @@ type Engine struct {
 	// DeviceName is how this device is named in the file it keeps when an
 	// attached file changed on both sides ("Photo (Tablet).png").
 	DeviceName string
+
+	// OnlineOnly is the kinds (KindMarkdown, KindInk, KindPDF) of note that
+	// arrive from other devices online-only: on the atrium, not fetched. Set
+	// before Run. Notes already here, and those made here, are not affected.
+	OnlineOnly map[string]bool
 
 	mu     sync.Mutex
 	status Status
@@ -372,6 +378,14 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 		if err != nil {
 			return err
 		}
+		if full && !restored && b != nil && b.Cleared && b.Deleted == 0 && !e.doubts(b) {
+			// Cleared here and gone from the atrium's complete list: deleted
+			// everywhere and emptied from its trash while this device was away.
+			if err := e.noteThere(id, b, goneThere(id, b)); err != nil {
+				return err
+			}
+			continue
+		}
 		if b == nil || b.Deleted != 0 && !(e.asks() && e.doubts(b)) || e.unshown(b.Group(id)) {
 			continue
 		}
@@ -515,6 +529,27 @@ func (e *Engine) gone(p *pass, locals []vault.Group, seen map[string]bool, resto
 	return nil
 }
 
+// noteThere records what the atrium holds now for a group cleared from this
+// device (see Base.There). The base's own state is left as it was cleared.
+func (e *Engine) noteThere(id string, base *Base, remote syncsrv.Group) error {
+	if base.There != nil && reflect.DeepEqual(*base.There, remote) {
+		return nil
+	}
+	nb := *base
+	nb.There = &remote
+	return e.rec.saveBase(id, nb)
+}
+
+// goneThere is a cleared group the atrium no longer lists at all, as a deletion.
+func goneThere(id string, b *Base) syncsrv.Group {
+	g := wireOf(b.Group(id))
+	if b.There != nil {
+		g = *b.There
+	}
+	g.Deleted = true
+	return g
+}
+
 // forgottenDelete marks a base whose delete the atrium has emptied from its
 // trash: no rev to restore against, so a restore here is sent as new.
 const forgottenDelete = ^uint64(0)
@@ -545,13 +580,27 @@ func (e *Engine) group(ctx context.Context, p *pass, id string, remote *syncsrv.
 			// Trashed by a person after a crash in the middle of clearing it:
 			// a delete everywhere, which must still reach the atrium.
 			nb := *base
-			nb.Cleared = false
+			nb.Cleared, nb.There, nb.Wanted = false, nil, false
 			return e.decide(ctx, p, id, &nb, local, false, remote)
 		}
 		if e.doubts(base) {
 			return e.clearedInDoubt(ctx, p, id, base, remote)
 		}
+		if base.Wanted {
+			return e.downloadWanted(ctx, p, id, base)
+		}
+		if remote != nil {
+			return e.noteThere(id, base, *remote)
+		}
 		return nil // cleared from this device: it stays on the atrium only
+	}
+	if base == nil && !hasLocal {
+		if only, err := e.arrivesOnlineOnly(p, id, remote); err != nil || only {
+			if err != nil {
+				return err
+			}
+			return e.arriveOnlineOnly(id, *remote)
+		}
 	}
 	return e.decide(ctx, p, id, base, local, hasLocal, remote)
 }
@@ -1367,6 +1416,14 @@ func (e *Engine) refresh(id string) {
 }
 
 // ---- small helpers ----
+
+// wireOf is a vault group as the atrium's feed would send it.
+func wireOf(g vault.Group) syncsrv.Group {
+	if g.Files == nil {
+		g.Files = []vault.File{}
+	}
+	return syncsrv.Group{ID: g.ID, Rev: g.Rev, Note: g.Note, Files: g.Files, Dir: g.Dir, Gone: g.Gone, History: g.History, Conflict: g.Conflict}
+}
 
 func fromWire(g syncsrv.Group) vault.Group {
 	files := g.Files

@@ -126,7 +126,7 @@ func (e *Engine) clearedInDoubt(ctx context.Context, p *pass, id string, base *B
 // interrupted pass asks again.
 func (e *Engine) cleared(ctx context.Context, p *pass, id string, base *Base, local vault.Group) error {
 	nb := *base
-	nb.Cleared = false
+	nb.Cleared, nb.There, nb.Wanted = false, nil, false
 	var remote *syncsrv.Group
 	fresh, err := e.c.group(ctx, id)
 	if err == nil {
@@ -176,6 +176,6 @@ func (e *Engine) cleared(ctx context.Context, p *pass, id string, base *Base, lo
 	if err != nil || b == nil || !b.Cleared {
 		return err
 	}
-	b.Cleared = false
+	b.Cleared, b.There, b.Wanted = false, nil, false
 	return e.rec.saveBase(id, *b)
 }

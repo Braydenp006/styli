@@ -126,6 +126,9 @@ type Device struct {
 	// Atrium is the atrium this device paired with; nil until it pairs. Only
 	// pairing changes it (SetAtrium): SetDevice keeps whatever is saved.
 	Atrium *AtriumLink `json:"atrium,omitempty"`
+	// OnlineOnly lists the kinds of note ("markdown", "ink", "pdf") that arrive
+	// from other devices online-only. Empty keeps every note on this device.
+	OnlineOnly []string `json:"online_only,omitempty"`
 }
 
 // AtriumLink is what a device keeps about its atrium: the atrium's key (sync
@@ -340,6 +343,7 @@ func copyDevice(d Device) Device {
 		a.Addrs = slices.Clone(a.Addrs)
 		d.Atrium = &a
 	}
+	d.OnlineOnly = slices.Clone(d.OnlineOnly)
 	return d
 }
 
@@ -446,8 +450,19 @@ func validateDevice(d Device) error {
 		return invalid("the saved atrium's address must be host:port")
 	case d.Atrium != nil && (len(d.Atrium.Addrs) > 8 || slices.ContainsFunc(d.Atrium.Addrs, func(a string) bool { return !validAddr(a) })):
 		return invalid("the saved atrium's other addresses must be at most 8, each host:port")
+	case slices.ContainsFunc(d.OnlineOnly, func(k string) bool { return k != "markdown" && k != "ink" && k != "pdf" }):
+		return invalid(`online-only kinds must be "markdown", "ink" or "pdf"`)
 	}
 	return nil
+}
+
+// OnlineOnlyKinds is OnlineOnly as a set, as syncdev.Engine takes it.
+func (d Device) OnlineOnlyKinds() map[string]bool {
+	m := map[string]bool{}
+	for _, k := range d.OnlineOnly {
+		m[k] = true
+	}
+	return m
 }
 
 func validName(n string) bool {

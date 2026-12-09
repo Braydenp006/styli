@@ -127,6 +127,7 @@ func (c *Core) buildEngine() {
 	}
 	e := syncdev.New(c.v, nil, syncsrv.ClientTLS(c.key, link.ID), link.Addr, c.logf)
 	e.DeviceName = c.set.Device().Name
+	e.OnlineOnly = c.set.Device().OnlineOnlyKinds()
 	e.Fallback(link.Addrs...)
 	e.Discover(func(ctx context.Context) []string {
 		found, err := discovery.Browse(ctx, 2*time.Second)

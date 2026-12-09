@@ -394,3 +394,19 @@ func TestLinkThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOnlineOnlyKinds(t *testing.T) {
+	s, _, _ := open(t)
+	if err := s.SetDevice(Device{OnlineOnly: []string{"ink", "pdf"}}); err != nil {
+		t.Fatal(err)
+	}
+	if k := s.Device().OnlineOnlyKinds(); !k["ink"] || !k["pdf"] || k["markdown"] {
+		t.Fatalf("kinds %v", k)
+	}
+	if err := s.SetDevice(Device{OnlineOnly: []string{"images"}}); err == nil {
+		t.Fatal("an unknown kind was saved")
+	}
+	if len(s.Device().OnlineOnly) != 2 {
+		t.Fatal("a refused change was kept")
+	}
+}

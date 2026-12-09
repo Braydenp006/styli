@@ -1,6 +1,12 @@
 package app.styli.ink
 
+import android.animation.ValueAnimator
+import android.content.Context
 import android.graphics.Paint
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
@@ -29,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,7 +51,9 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -198,6 +207,38 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
     val text = remember { Paint().apply { isAntiAlias = true; textSize = 12f } }
     val square = remember { RectF() }
 
+    // The tablet's tilt: the notes, links and titles lean up to 8 dp against the star chart, which stays put.
+    val sensorContext = LocalContext.current
+    val view0 = LocalView.current
+    var tilt by remember { mutableStateOf(0f to 0f) }
+    DisposableEffect(back) {
+        var manager: SensorManager? = null
+        var listener: SensorEventListener? = null
+        val sm = sensorContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val gravity = sm?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        if (back && ValueAnimator.areAnimatorsEnabled() && sm != null && gravity != null) {
+            var base: Pair<Float, Float>? = null // the reading with the tablet level
+            var sx = 0f; var sy = 0f
+            val l = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    val b = base
+                    if (b == null) { sx = e.values[0]; sy = e.values[1]; base = sx to sy }
+                    else { sx += 0.15f * (e.values[0] - sx); sy += 0.15f * (e.values[1] - sy) } // a low-pass, so a shake does not flicker
+                    val at = base ?: return
+                    val next = NexusTilt.offset(sx, sy, at.first, at.second, view0.display?.rotation ?: 0)
+                    if (NexusTilt.moved(next, tilt)) tilt = next
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            sm.registerListener(l, gravity, SensorManager.SENSOR_DELAY_UI)
+            manager = sm; listener = l
+        }
+        onDispose {
+            listener?.let { manager?.unregisterListener(it) }
+            tilt = 0f to 0f
+        }
+    }
+
     var stage by remember { mutableStateOf(0f to 0f) } // the stage in dp
     var view by remember { mutableStateOf<NexusView?>(null) }
     var picked by remember { mutableIntStateOf(-1) }
@@ -238,7 +279,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
                         val px = p.x / d; val py = p.y / d
                         var best = -1; var bestD = Double.MAX_VALUE
                         for (i in 0 until m.size) {
-                            val dd = hypot(w / 2 + v.x + m.x[i] * v.scale - px, h / 2 + v.y + m.y[i] * v.scale - py)
+                            val dd = hypot(w / 2 + v.x + tilt.first + m.x[i] * v.scale - px, h / 2 + v.y + tilt.second + m.y[i] * v.scale - py)
                             if (dd < bestD && dd <= NexusMap.dot(m.links[i].size) * dotScale + 12) { best = i; bestD = dd } // a finger is wider than a pointer
                         }
                         if (best >= 0) focus(best) else picked = -1
@@ -249,6 +290,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
                     if (stage != (w to h)) stage = w to h
                     val v = view ?: NexusMap.fit(m, w.toDouble(), h.toDouble(), 24.0).also { view = it }
                     val ox = (w / 2 + v.x).toFloat(); val oy = (h / 2 + v.y).toFloat(); val s = v.scale.toFloat()
+                    val mx = ox + tilt.first; val my = oy + tilt.second // the chart stays put; the notes on it lean
                     drawIntoCanvas { cv ->
                         val c = cv.nativeCanvas
                         c.save(); c.scale(d, d)
@@ -259,7 +301,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
                         NexusSky.drawChart(c, w, h, paper, ink, dark, ox, oy, s, specks, shown, Typeface.SERIF)
                         c.save(); c.clipRect(12f, 12f, w - 12f, h - 12f) // the map stays inside the chart's frame
 
-                        c.save(); c.translate(ox, oy); c.scale(s, s)
+                        c.save(); c.translate(mx, my); c.scale(s, s)
                         paint.style = Paint.Style.STROKE; paint.strokeWidth = 0f; paint.strokeCap = Paint.Cap.BUTT // a hairline: thousands a frame cost little, a 1 dp line many times more
                         for ((alpha, pts) in linkBatches) { paint.color = withAlpha(ink, alpha); c.drawLines(pts, paint) }
                         if (picked >= 0) { // the picked note's links, lit
@@ -270,7 +312,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
 
                         paint.style = Paint.Style.FILL
                         for (i in 0 until m.size) {
-                            val x = ox + m.x[i].toFloat() * s; val y = oy + m.y[i].toFloat() * s
+                            val x = mx + m.x[i].toFloat() * s; val y = my + m.y[i].toFloat() * s
                             val r = NexusMap.dot(m.links[i].size) * (if (i == picked) max(1.8f * dotScale, 1.5f) else dotScale)
                             if (x < -r || y < -r || x > w + r || y > h + r) continue
                             paint.color = if (m.topic[i] >= 0) topicColour[m.topic[i]] else ink
@@ -279,14 +321,14 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, settings: App
                         if (picked >= 0) {
                             val r = NexusMap.dot(m.links[picked].size) * max(1.8f * dotScale, 1.5f)
                             paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = honeyText
-                            shape(c, ox + m.x[picked].toFloat() * s, oy + m.y[picked].toFloat() * s, r, m.notebook[picked], paint, square)
+                            shape(c, mx + m.x[picked].toFloat() * s, my + m.y[picked].toFloat() * s, r, m.notebook[picked], paint, square)
                         }
 
                         // Titles only for the picked note (its folder beside it, muted) and for hubs once zoomed in.
                         text.typeface = Typeface.DEFAULT
                         for (i in 0 until m.size) {
                             if (i != picked && !(v.scale > HUB_ZOOM && m.links[i].size >= HUB_LINKS)) continue
-                            val x = ox + m.x[i].toFloat() * s; val y = oy + m.y[i].toFloat() * s
+                            val x = mx + m.x[i].toFloat() * s; val y = my + m.y[i].toFloat() * s
                             if (x < -40 || y < -20 || x > w + 20 || y > h + 20) continue
                             val title = m.titles[i].let { if (it.length > 22) it.take(21) + "…" else it }
                             val tx = x + NexusMap.dot(m.links[i].size) * dotScale + 4; val ty = y - (text.descent() + text.ascent()) / 2
