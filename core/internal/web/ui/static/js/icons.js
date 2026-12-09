@@ -39,6 +39,7 @@ const PATHS = {
   panel: ["M4 5h16v14H4z", "M10 5v14"],
   select: [circle(12, 12, 8), "M8.5 12.5l2.5 2.5 4.5-5"],
   history: ["M4 12a8 8 0 1 0 2.5-5.8", "M4 4v4h4", "M12 8v4l3 2"],
+  grip: [circle(9, 6, 1.2), circle(15, 6, 1.2), circle(9, 12, 1.2), circle(15, 12, 1.2), circle(9, 18, 1.2), circle(15, 18, 1.2)], // two columns of dots: drag to reorder
 };
 
 // icon("library", 24) -> an <svg> that takes the text colour of where it sits.

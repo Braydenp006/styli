@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   moveEntry,
+  dropIndex,
   removeEntry,
   relativePath,
   entryFor,
@@ -105,4 +106,15 @@ test("newPathFile names the file under Itineraria", () => {
 
 test("newPathText writes the marker and the title", () => {
   assert.equal(newPathText("My path"), "<!-- styli:itinerarium -->\n# My path\n");
+});
+
+test("dropIndex says where a dragged entry lands, before or after the one it is over", () => {
+  assert.equal(dropIndex(0, 2, false), 1);
+  assert.equal(dropIndex(0, 2, true), 2);
+  assert.equal(dropIndex(3, 1, false), 1);
+  assert.equal(dropIndex(3, 1, true), 2);
+  assert.equal(dropIndex(2, 2, false), 2);
+  assert.equal(dropIndex(2, 2, true), 2);
+  assert.equal(dropIndex(1, 0, false), 0);
+  assert.equal(dropIndex(0, 0, true), 0);
 });

@@ -14,6 +14,13 @@ export function moveEntry(entries, from, to) {
   return copy;
 }
 
+// Where entry `from` lands when it is dropped on entry `over`, before it
+// (`after` false) or after it (`after` true), once `from` has been taken out.
+export function dropIndex(from, over, after) {
+  const t = over + (after ? 1 : 0);
+  return from < t ? t - 1 : t;
+}
+
 // A new array without entry `i`. Out of range: a copy.
 export function removeEntry(entries, i) {
   const copy = entries.slice();

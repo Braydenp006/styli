@@ -3,9 +3,10 @@
 // answer can never carry an older version back over a newer one.
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
+import { icon } from "../icons.js";
 import { href } from "../router.js";
 import { showToast } from "../toast.js";
-import { entryFor, moveEntry, removeEntry, saveBody, stateText } from "../itinlogic.js";
+import { dropIndex, entryFor, moveEntry, removeEntry, saveBody, stateText } from "../itinlogic.js";
 
 export function createPathView() {
   const notice = h("div", { class: "itin-notice" });
@@ -25,11 +26,14 @@ export function createPathView() {
   let searchSeq = 0; // a late search answer is dropped too
   let searchOpen = false;
   let focusAfterDraw = null;
+  let dragFrom = null; // the entry a drag started on, null when none is in flight
+  let dropAfter = false; // the pointer was in the lower half of the row it is over
 
   // First the pending save of the previous path, then this one.
   async function load(nextId) {
     const mine = ++seq;
     searchOpen = false;
+    dragFrom = null;
     setChildren(body);
     setChildren(notice);
     saveStatus.textContent = "";
@@ -69,6 +73,12 @@ export function createPathView() {
     }, path.description || "");
     const list = h("ol", { class: "itin-entries" },
       ...path.entries.map((entry, i) => entryRow(entry, i, locked)));
+    if (!locked) {
+      list.addEventListener("dragleave", (e) => {
+        if (e.relatedTarget && list.contains(e.relatedTarget)) return; // still on the list
+        clearDropMarks();
+      });
+    }
     setChildren(body,
       path.conflict
         ? h("div", { class: "banner", role: "note" },
@@ -86,7 +96,10 @@ export function createPathView() {
 
   function entryRow(entry, i, locked) {
     const text = stateText(entry.state);
-    return h("li", { "data-index": String(i) },
+    const row = h("li", { "data-index": String(i) },
+      locked
+        ? null
+        : h("span", { class: "itin-grip", "aria-hidden": "true", title: "Drag to reorder" }, icon("grip", 18)),
       h("span", { class: "itin-entry-number" }, String(i + 1) + "."),
       entry.state === "here"
         ? h("a", { class: "itin-entry-title", href: href.note(entry.id) }, entry.title)
@@ -118,6 +131,58 @@ export function createPathView() {
       entry.state === "not_here"
         ? h("button", { class: "sty-btn sty-btn--ghost", type: "button", disabled: locked, onclick: () => download(entry.id) }, "Download")
         : null);
+    // The buttons above stay the accessible way to reorder; the handle is extra.
+    if (!locked) attachDrag(row, i);
+    return row;
+  }
+
+  // Only the handle arms the row, so text in the comment box stays selectable.
+  function attachDrag(row, i) {
+    const grip = row.querySelector(".itin-grip");
+    const arm = () => { row.draggable = true; };
+    const disarm = () => { row.draggable = false; };
+    grip.addEventListener("pointerdown", arm);
+    grip.addEventListener("pointerup", disarm);
+    grip.addEventListener("pointercancel", disarm);
+    row.addEventListener("dragstart", (e) => {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(i));
+      dragFrom = i;
+      row.classList.add("is-dragging");
+    });
+    row.addEventListener("dragover", (e) => {
+      if (dragFrom === null) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const rect = row.getBoundingClientRect();
+      dropAfter = e.clientY > rect.top + rect.height / 2;
+      clearDropMarks();
+      row.classList.add(dropAfter ? "is-drop-after" : "is-drop-before");
+    });
+    row.addEventListener("drop", (e) => {
+      if (dragFrom === null) return;
+      e.preventDefault();
+      const from = dragFrom;
+      const to = dropIndex(from, i, dropAfter);
+      resetDrag();
+      if (to !== from) move(from, to, false);
+    });
+    row.addEventListener("dragend", () => resetDrag());
+  }
+
+  function clearDropMarks() {
+    for (const row of body.querySelectorAll(".itin-entries > li")) {
+      row.classList.remove("is-drop-before", "is-drop-after");
+    }
+  }
+
+  // Back to rest: no drag in flight, no row armed, no row marked.
+  function resetDrag() {
+    dragFrom = null;
+    for (const row of body.querySelectorAll(".itin-entries > li")) {
+      row.draggable = false;
+      row.classList.remove("is-dragging", "is-drop-before", "is-drop-after");
+    }
   }
 
   function addSection(locked) {
@@ -182,9 +247,10 @@ export function createPathView() {
     draw(); // the box is redrawn empty
   }
 
-  function move(from, to) {
+  // A drag passes focus = false: the row it landed on need not take a button.
+  function move(from, to, focus = true) {
     path.entries = moveEntry(path.entries, from, to);
-    focusAfterDraw = { index: to, action: to < from ? "up" : "down" };
+    focusAfterDraw = focus ? { index: to, action: to < from ? "up" : "down" } : null;
     save();
     draw(); // same entries, new order, same button focused
   }

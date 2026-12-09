@@ -753,3 +753,10 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .itin-path > a { align-self: flex-start; text-decoration: none; }
 .itin-entry-title { text-decoration: none; color: var(--ink); font-weight: 600; }
 .itin-path > :empty { display: none; }
+
+/* Dragging an entry by its handle: the grip, the row in flight, the drop line. */
+.itin-grip { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; color: var(--ink-muted); cursor: grab; user-select: none; }
+.itin-entries > li.is-dragging { opacity: 0.5; }
+.itin-entries > li.is-drop-before { box-shadow: 0 -3px 0 0 var(--honey); }
+.itin-entries > li.is-drop-after { box-shadow: 0 3px 0 0 var(--honey); }
+.itin-add > button { align-self: flex-start; }
