@@ -1,0 +1,249 @@
+package app.styli.ink
+
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+// ---- Itineraria on the tablet: links between a path file and the notes it names (see itinerarium.go). Pure: no Android. ----
+
+private fun itinFolder(pathFile: String): List<String> = pathFile.split('/').dropLast(1).filter { it.isNotEmpty() }
+
+private fun itinSegments(path: String): List<String> = path.split('/').filter { it.isNotEmpty() && it != "." }
+
+/** The note [link], written in [pathFile], points at: a path from the notes folder. Null if it climbs above it. */
+internal fun itinTarget(pathFile: String, link: String): String? {
+    val out = ArrayList<String>(itinFolder(pathFile))
+    for (seg in link.split('/')) when (seg) {
+        "", "." -> {}
+        ".." -> if (out.isEmpty()) return null else out.removeAt(out.size - 1)
+        else -> out.add(seg)
+    }
+    return out.joinToString("/")
+}
+
+/** The link to write in [pathFile] for [target], relative to the path's own folder. */
+internal fun itinLink(pathFile: String, target: String): String {
+    val from = itinFolder(pathFile)
+    val to = itinSegments(target)
+    var same = 0
+    while (same < from.size && same < to.size && from[same] == to[same]) same++
+    val link = List(from.size - same) { ".." } + to.drop(same)
+    return if (link.isEmpty()) "." else link.joinToString("/")
+}
+
+/** A copy of [list] with the item at [from] moved to [to]. */
+internal fun <T> moved(list: List<T>, from: Int, to: Int): List<T> {
+    if (from !in list.indices || to !in list.indices || from == to) return list.toList()
+    val out = list.toMutableList()
+    out.add(to, out.removeAt(from))
+    return out
+}
+
+private sealed interface ItinLoad {
+    data object Loading : ItinLoad
+    data class Failed(val why: String) : ItinLoad
+    data object Ready : ItinLoad
+}
+
+/**
+ * One path: its title, what it is for, and the notes it walks through, each with a note about that step. Steps are moved,
+ * removed and commented here; a step whose note is not on this tablet says so and can be fetched or brought back from the
+ * trash. Every change saves the whole path, so a path changed on another device is only read here until it is settled in the
+ * editor.
+ */
+@Composable
+fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (NoteFile) -> Unit, onBack: () -> Unit) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val saving = remember { Mutex() }
+    var reload by remember { mutableIntStateOf(0) }
+    var load by remember { mutableStateOf<ItinLoad>(ItinLoad.Loading) }
+    var local by remember { mutableStateOf<Map<String, NoteFile>>(emptyMap()) }
+    val entries = remember { mutableStateListOf<SyncCore.PathEntry>() }
+    var path by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var version by remember { mutableStateOf("") }
+    var conflict by remember { mutableStateOf(false) }
+    var titleSaved by remember { mutableStateOf("") }
+    var descriptionSaved by remember { mutableStateOf("") }
+
+    fun save() {
+        if (conflict) return
+        val t = title; val d = description; val list = entries.toList()
+        scope.launch {
+            saving.withLock {
+                try {
+                    val next = withContext(Dispatchers.IO) { SyncCore.current?.savePath(id, t, d, list, version) }
+                    if (next != null) version = next
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    Toast.makeText(context, e.message ?: "This path could not be saved.", Toast.LENGTH_LONG).show()
+                    reload++ // opened again, so nothing is overwritten
+                }
+            }
+        }
+    }
+
+    fun download(e: SyncCore.PathEntry) {
+        scope.launch {
+            val got = withContext(Dispatchers.IO) { SyncCore.current?.download(e.id) }
+            if (got != true) Toast.makeText(context, "It comes at the next sync.", Toast.LENGTH_LONG).show()
+            ui.changed(); reload++
+        }
+    }
+
+    fun restore(e: SyncCore.PathEntry) {
+        val t = lib.trash.firstOrNull { it.coreId == e.id }
+        if (t == null) { Toast.makeText(context, "Restore it from the Trash tab.", Toast.LENGTH_LONG).show(); return }
+        scope.launch {
+            ui.working = true
+            try { restoreItems(lib, listOf(t), ui.disk) } finally { ui.working = false }
+            ui.changed(); reload++
+        }
+    }
+
+    LaunchedEffect(id, reload) {
+        load = ItinLoad.Loading
+        try {
+            val doc = withContext(Dispatchers.IO) { SyncCore.current?.openPath(id) } ?: throw java.io.IOException("This path could not be opened.")
+            path = doc.path; title = doc.title; description = doc.description; version = doc.version; conflict = doc.conflict
+            titleSaved = doc.title; descriptionSaved = doc.description
+            entries.clear(); entries.addAll(doc.entries)
+            load = ItinLoad.Ready
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            load = ItinLoad.Failed(e.message ?: "This path could not be opened.")
+        }
+        if (load is ItinLoad.Ready) local = if (root == null) emptyMap() else withContext(Dispatchers.IO) {
+            lib.root.allFiles().mapNotNull { (_, f) -> f.disk?.let { ConvertState.relPath(root, it) }?.let { rel -> rel to f } }.toMap()
+        }
+    }
+
+    when (val l = load) {
+        ItinLoad.Loading -> ItinMessage("Opening the path…")
+        is ItinLoad.Failed -> ItinMessage(l.why, onBack)
+        ItinLoad.Ready -> Column(Modifier.fillMaxSize().padding(horizontal = StySize.space4)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = StySize.space2), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onBack) { Text("Back") }
+            }
+            OutlinedTextField(
+                title, { title = it },
+                Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && title != titleSaved) { titleSaved = title; save() } },
+                readOnly = conflict, singleLine = true,
+                textStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = DisplayFont, color = sty.ink),
+            )
+            OutlinedTextField(
+                description, { description = it },
+                Modifier.fillMaxWidth().padding(top = StySize.space2).onFocusChanged { if (!it.isFocused && description != descriptionSaved) { descriptionSaved = description; save() } },
+                readOnly = conflict, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+                placeholder = { Text("What this path is for", color = sty.inkMuted) },
+            )
+            if (conflict) {
+                Text(
+                    "This path was changed on two devices. Settle it in the editor first.",
+                    Modifier.padding(top = StySize.space3), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall,
+                )
+                local[path]?.let { f -> Button({ onOpen(f) }, Modifier.padding(top = StySize.space2)) { Text("Open in the editor") } }
+            }
+            if (entries.isEmpty()) {
+                Text("No notes on this path yet.", Modifier.padding(top = StySize.space3), color = sty.inkMuted)
+            } else LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = StySize.space2)) {
+                itemsIndexed(entries) { i, e -> ItinRow(i, e, path, local, sty, conflict, entries, onOpen, { download(e) }, { restore(e) }, { save() }) }
+            }
+        }
+    }
+}
+
+/** One step of the path: its number, its note, the state of that note, a note about the step, and the buttons that move it. */
+@Composable
+private fun ItinRow(
+    index: Int, entry: SyncCore.PathEntry, path: String, local: Map<String, NoteFile>, sty: StyColors, conflict: Boolean,
+    entries: androidx.compose.runtime.snapshots.SnapshotStateList<SyncCore.PathEntry>,
+    onOpen: (NoteFile) -> Unit, onDownload: () -> Unit, onRestore: () -> Unit, save: () -> Unit,
+) {
+    fun move(from: Int, to: Int) { val next = moved(entries.toList(), from, to); entries.clear(); entries.addAll(next) } // read before clearing
+    Column(Modifier.fillMaxWidth().padding(vertical = StySize.space2)) {
+        val file = if (entry.state == "here") itinTarget(path, entry.path)?.let { local[it] } else null
+        Row(verticalAlignment = Alignment.Top) {
+            Text("${index + 1}", Modifier.padding(end = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                entry.title,
+                Modifier.weight(1f).then(if (file != null) Modifier.clickable { onOpen(file) } else Modifier),
+                color = if (file != null) sty.honeyText else sty.ink,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        when (entry.state) {
+            "not_here" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Not on this tablet", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                if (!conflict) TextButton(onDownload) { Text("Download") }
+            }
+            "trash" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("This note is in the trash", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                if (!conflict) TextButton(onRestore) { Text("Restore") }
+            }
+            "missing" -> Text("This note could not be found", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+            else -> {}
+        }
+        var comment by remember(entry.path, entry.id, entry.comment) { mutableStateOf(entry.comment) }
+        OutlinedTextField(
+            comment, { comment = it },
+            Modifier.fillMaxWidth().padding(top = StySize.space1).onFocusChanged {
+                if (!it.isFocused && index in entries.indices && comment != entries[index].comment) {
+                    entries[index] = entries[index].copy(comment = comment); save()
+                }
+            },
+            readOnly = conflict, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+            placeholder = { Text("A note about this step", color = sty.inkMuted) },
+        )
+        if (!conflict) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            TextButton({ move(index, index - 1); save() }, enabled = index > 0) { Text("Move up") }
+            TextButton({ move(index, index + 1); save() }, enabled = index < entries.size - 1) { Text("Move down") }
+            TextButton({ entries.removeAt(index); save() }) { Text("Remove") }
+        }
+        HorizontalDivider(Modifier.padding(top = StySize.space2), color = sty.border)
+    }
+}
+
+@Composable
+private fun ItinMessage(blurb: String, onBack: (() -> Unit)? = null) {
+    val sty = LocalSty.current
+    Column(Modifier.fillMaxSize().padding(horizontal = StySize.space6, vertical = StySize.space5)) {
+        Text(blurb, color = sty.inkMuted)
+        onBack?.let { back -> TextButton({ back() }, Modifier.padding(top = StySize.space2)) { Text("Back") } }
+    }
+}
