@@ -1,0 +1,32 @@
+package app.styli.ink
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class NexusMapTest {
+    // Three sample notes in a row; 0 is linked to 1 (strong) and 2 (weak).
+    private val m = NexusMap(
+        arrayOf("a", "b", "c"), arrayOf("A", "B", "C"), arrayOf(".", "Ideas", "Ideas"), BooleanArray(3),
+        doubleArrayOf(-100.0, 0.0, 100.0), doubleArrayOf(0.0, 0.0, 50.0), intArrayOf(0, 0, -1),
+        intArrayOf(0, 2), intArrayOf(1, 0), doubleArrayOf(0.9, 0.3), arrayOf("same idea", "loosely"),
+        arrayOf("Sample topic"), doubleArrayOf(0.0),
+    )
+
+    @Test fun relatedNotesStrongestFirstFromEitherEnd() {
+        assertEquals(listOf(1 to "same idea", 2 to "loosely"), m.near(0))
+        assertEquals(listOf(0 to "loosely"), m.near(2))
+    }
+
+    @Test fun fitCentresTheMapAndKeepsTheZoomInBounds() {
+        val v = NexusMap.fit(m, 400.0, 300.0, 24.0)
+        assertEquals(0.85 * minOf(352.0 / 200, 252.0 / 50), v.scale, 1e-9)
+        assertEquals(0.0, v.x, 1e-9) // x runs -100..100: already centred
+        assertEquals(-25 * v.scale, v.y, 1e-9)
+        assertEquals(6.0, NexusMap.fit(NexusMap(arrayOf("a"), arrayOf("A"), arrayOf("."), BooleanArray(1), doubleArrayOf(0.0), doubleArrayOf(0.0), intArrayOf(-1),
+            IntArray(0), IntArray(0), DoubleArray(0), arrayOf(), arrayOf(), DoubleArray(0)), 4000.0, 3000.0, 24.0).scale, 0.0)
+    }
+
+    @Test fun dotsGrowWithLinksUpToTwelve() {
+        assertEquals(6f, NexusMap.dot(0)); assertEquals(12f, NexusMap.dot(12)); assertEquals(12f, NexusMap.dot(40))
+    }
+}

@@ -140,7 +140,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onAddMarkdown: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onAddMarkdown: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, onOpen: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val drag = remember { DragState() }
@@ -292,10 +292,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
                     if (tab == 1 || tab == 2 || tab == 3) Column(Modifier.fillMaxSize()) {
                         when (tab) {
+                            1 -> NexusScreen(lib, root, settings, onOpen)
                             3 -> TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                             else -> {
-                                val (title, blurb) = if (tab == 1) "Nexus" to "A graph of how your notes link together. It comes later."
-                                else "Itinerarium" to "Paths you choose through your notes, in an order you set. It comes later."
+                                val (title, blurb) = "Itinerarium" to "Paths you choose through your notes, in an order you set. It comes later."
                                 Text(title, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
                                 Text(blurb, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
                             }

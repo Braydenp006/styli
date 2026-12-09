@@ -62,6 +62,8 @@ type Deps struct {
 	Relater Relater
 	// AIFlags, if set, is the atrium's AI queue too (see aiflags.go).
 	AIFlags AIFlags
+	// Nexus, if set, is the atrium's AI queue too (see nexus.go).
+	Nexus Nexus
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
 	// Only tests set it, to stand in for an atrium that is newer or older.
 	Protocol int
@@ -127,6 +129,7 @@ func newHandler(d Deps) http.Handler {
 	s.relatedRoutes(mux)
 	s.aiFlagRoutes(mux)
 	s.historyRoutes(mux)
+	s.nexusRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
 	}

@@ -223,6 +223,8 @@ class SyncCore(private val context: Context, private val root: File, private val
         val list = (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { RelatedNote(it.getString("id"), it.optString("title"), it.optString("folder"), it.optString("reason")) } }
         list to o.optInt("waiting")
     }
+    /** The atrium's Nexus map as its JSON (see core/mobile/convert.go Nexus). Read only; not on the UI thread. */
+    fun nexus(): String = asked { theCore().nexus() }
     // ---- The AI's switches on a notebook, and "not related" (see core/mobile/convert.go). Not on the UI thread. ----
 
     /** Whether the AI is kept out of the notebook, and whether it is kept in its folder. */

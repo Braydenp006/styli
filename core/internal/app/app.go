@@ -283,6 +283,7 @@ func Run(parent context.Context, cfg Config) error {
 			deps.Converter = ai
 			deps.Relater = ai
 			deps.AIFlags = ai
+			deps.Nexus = ai
 		}
 		ss := syncsrv.NewServer(deps, key, devs)
 		go func() { syncErr <- ss.Serve(sln) }()
