@@ -20,6 +20,9 @@ class NoteFile(
     // Snapshot state, so its card redraws when it is renamed, here or by a sync.
     var name by androidx.compose.runtime.mutableStateOf(name)
 
+    /** For a PDF just added, the id of the atrium's PDF preset it was added with: written once into its new note.json as "preset". */
+    var preset: String? = null
+
     /**
      * For ink, its pages. A note read from disk starts without them: the library shows first, then [Vault] reads every
      * note's pages in the background and hands them over here. Until then nothing writes this note's pages.
@@ -217,12 +220,12 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
      * A new PDF note in [folder]: one page for each of [sizes] (width and height in page units), each drawing its own page of the
      * PDF behind the ink, in a column. Its folder and info file are made now; [Vault.storePdf] then puts the PDF in it.
      */
-    fun newPdf(folder: Folder, name: String, sizes: List<Pair<Int, Int>>): NoteFile {
+    fun newPdf(folder: Folder, name: String, sizes: List<Pair<Int, Int>>, preset: String? = null): NoteFile {
         require(sizes.isNotEmpty()) { "a PDF needs at least one page" }
         fun page(i: Int) = PageModel(PageSet.newBuilder().setWidth(sizes[i].first).setHeight(sizes[i].second).setTemplate(Template.TEMPLATE_BLANK).setRow(i).setPdfPage(i + 1).build())
         val nb = Notebook(page(0))
         for (i in 1 until sizes.size) nb.adopt(page(i))
-        return add(folder, name, FileKind.PDF, nb)
+        return add(folder, name, FileKind.PDF, nb, preset)
     }
 
     /** A file of another kind (Markdown or PDF), for the filter and later screens. */
@@ -231,10 +234,10 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
         return add(folder, name, kind, null)
     }
 
-    private fun add(folder: Folder, name: String, kind: FileKind, nb: Notebook?): NoteFile {
+    private fun add(folder: Folder, name: String, kind: FileKind, nb: Notebook?, preset: String? = null): NoteFile {
         require(contains(folder)) { "not a folder of this library" }
         val now = clock()
-        val file = NoteFile(unique(clean(name), folder.files.map { it.name }), kind, nb, now, now)
+        val file = NoteFile(unique(clean(name), folder.files.map { it.name }), kind, nb, now, now).also { it.preset = preset }
         return change(folder) { store?.fileAt(file, folder, file.name); folder.files.add(file); file }
     }
 

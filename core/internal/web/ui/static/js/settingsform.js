@@ -29,6 +29,34 @@ export const DEFAULT_PROFILE = "page";
 // The default kind for PDF notebooks. The atrium's default is "slides", and it is stored by leaving the setting out.
 export const DEFAULT_PDF_PROFILE = "slides";
 
+// The PDF presets while none are saved (settings.PresetTemplates in the core). They are stored by leaving pdf_presets out.
+export const PRESET_TEMPLATES = [
+  { id: "slides", name: "Lecture slides", kind: "slides", folder: "", manual: false },
+  { id: "textbook", name: "Textbook", kind: "textbook", folder: "", manual: false },
+];
+export const PRESET_KINDS = ["slides", "textbook", "none"];
+
+// The form keeps the presets as one JSON string, so a change is seen like any other field's.
+const presetsText = (list) => JSON.stringify(list.map((p) => ({
+  id: String(p.id ?? ""), name: String(p.name ?? ""), kind: PRESET_KINDS.includes(p.kind) ? p.kind : "slides",
+  folder: String(p.folder ?? ""), manual: p.manual === true,
+})));
+
+// A new preset's id, from its name: a-z, 0-9 and "-", at most 40, not one of taken.
+export function presetId(name, taken) {
+  const base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34) || "preset";
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+// A preset's folder: "" or a path from the top whose parts are not empty, hidden or a notebook, as the atrium checks.
+export function presetFolderOK(f) {
+  if (f === "") return true;
+  if (f.length > 200 || /[\\:]/.test(f) || hasControl(f)) return false;
+  return f.split("/").every((part) => part !== "" && !part.startsWith(".") && !part.toLowerCase().endsWith(".ink"));
+}
+
 // The kind of notebook stored (`""` or absent) as the dropdown's value.
 export const profileFormValue = (name) => (PROFILE_LABELS[name] ? name : DEFAULT_PROFILE);
 
@@ -70,7 +98,8 @@ export function toForm(s) {
   const linking = ai.linking ?? {};
   const { conversion: _conv, filing: _filing, linking: _linking, filer_on: filerOn, idle_minutes: _idle,
     default_profile: profile, default_pdf_profile: pdfProfile, linker_on: linkerOn, link_threshold: threshold,
-    link_nightly: linkNightly, link_hour: linkHour, ...aiRest } = ai;
+    link_nightly: linkNightly, link_hour: linkHour, path_order_by_ai: pathOrderByAI,
+    pdf_presets: pdfPresets, default_pdf_preset: defaultPdfPreset, ...aiRest } = ai;
   return {
     hubName: h.name,
     historyOn: h.history.on,
@@ -96,6 +125,9 @@ export function toForm(s) {
     aiLinkThreshold: linkThresholdFormValue(threshold),
     aiLinkNightly: linkNightly === true,
     aiLinkHour: String(linkHour ?? 0),
+    aiPathOrderByAI: pathOrderByAI === true,
+    aiPdfPresets: presetsText(Array.isArray(pdfPresets) && pdfPresets.length ? pdfPresets : PRESET_TEMPLATES),
+    aiDefaultPdfPreset: typeof defaultPdfPreset === "string" ? defaultPdfPreset : "",
     aiRest,
     deviceName: s.device.name,
     deviceMode: own == null ? "hub" : own === 0 ? "forever" : "days",
@@ -179,6 +211,14 @@ export function toSettings(f) {
   const aiLinkNightly = f.aiLinkNightly === true;
   const aiLinkHour = wholeNumber(f.aiLinkHour ?? "", "aiLinkHour", errors);
 
+  let presets = [];
+  try { presets = JSON.parse(f.aiPdfPresets ?? presetsText(PRESET_TEMPLATES)).map((p) => ({ ...p, name: String(p.name ?? "").trim(), folder: String(p.folder ?? "").trim().replace(/^\/+|\/+$/g, "") })); } catch { presets = []; }
+  if (!presets.length) errors.aiPdfPresets = "Keep at least one PDF preset.";
+  else if (presets.some((p) => !p.name || p.name.length > 60 || hasControl(p.name))) errors.aiPdfPresets = "Each PDF preset needs a name of 60 characters or fewer.";
+  else if (presets.some((p) => !presetFolderOK(p.folder))) errors.aiPdfPresets = "A preset's folder is a path from the top, such as Courses/Biology, with no part starting with a dot.";
+  const presetsOut = presetsText(presets);
+  const defaultPreset = presets.slice(1).some((p) => p.id === f.aiDefaultPdfPreset) ? f.aiDefaultPdfPreset : "";
+
   let deviceDays = null;
   if (f.deviceMode === "days") deviceDays = wholeNumber(f.deviceDays, "deviceDays", errors);
   if (f.deviceMode === "forever") deviceDays = 0;
@@ -211,6 +251,12 @@ export function toSettings(f) {
         // Defaults (off, midnight) are stored by leaving them out; the hour is kept while the switch is off.
         ...(aiLinkNightly ? { link_nightly: true } : {}),
         ...(aiLinkHour ? { link_hour: aiLinkHour } : {}),
+        ...(f.aiPathOrderByAI === true ? { path_order_by_ai: true } : {}),
+        // The templates, and the first preset as the default, are stored by leaving them out; folder and manual only when set.
+        ...(presetsOut === presetsText(PRESET_TEMPLATES) ? {} : {
+          pdf_presets: JSON.parse(presetsOut).map(({ folder, manual, ...p }) => ({ ...p, ...(folder ? { folder } : {}), ...(manual ? { manual } : {}) })),
+        }),
+        ...(defaultPreset ? { default_pdf_preset: defaultPreset } : {}),
       },
     },
     device: { name: deviceName, trash_retention_days: deviceDays },

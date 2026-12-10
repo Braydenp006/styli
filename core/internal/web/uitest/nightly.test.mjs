@@ -40,3 +40,12 @@ test("the hour must be a whole number from 0 to 23", () => {
   assert.match(toSettings({ ...form, aiLinkHour: "x" }).errors.aiLinkHour, /whole number/);
   assert.equal(toSettings({ ...form, aiLinkHour: "23" }).errors, undefined);
 });
+
+test("the AI path order is off unless set, and goes out only when on", () => {
+  const f = toForm(stored());
+  assert.equal(f.aiPathOrderByAI, false);
+  assert.equal("path_order_by_ai" in toSettings(f).hub.ai, false);
+  const on = toForm(stored({ hub: { ai: { ...stored().hub.ai, path_order_by_ai: true } } }));
+  assert.equal(on.aiPathOrderByAI, true);
+  assert.equal(toSettings(on).hub.ai.path_order_by_ai, true);
+});

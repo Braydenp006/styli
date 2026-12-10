@@ -203,6 +203,8 @@ function draw() {
       help: "Once a night the atrium looks through every note, as “Find related notes now” does, so the day stays free for reading your notebooks." }),
     field({ key: "aiLinkHour", label: "Hour to start, 0 to 23", type: "number", width: "narrow", step: "1", min: "0", max: "23",
       help: "In the atrium's own time. 3 is three in the morning." }),
+    toggle({ key: "aiPathOrderByAI", label: "Let the AI choose the order of suggested paths",
+      help: "Off, a suggested path goes from the oldest note to the newest. On, the reader puts the notes in the order it thinks reads best." }),
     h("div", { class: "ai-link-now" },
       h("div", { class: "banner-actions" }, linkNowBtn),
       linkNowReason),

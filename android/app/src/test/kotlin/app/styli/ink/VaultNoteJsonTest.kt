@@ -41,6 +41,17 @@ class VaultNoteJsonTest {
         assertEquals(before, File(dir, "N.ink/note.json").lastModified())
     }
 
+    @Test fun aPdfAddedWithAPresetSaysSoAndKeepsItOnRename() {
+        val v = vault(); val l = v.load()
+        val f = l.newPdf(l.root, "D", listOf(100 to 100), preset = "lab")
+        assertTrue(v.save(l).isEmpty())
+        assertEquals(mapOf("title" to "D", "kind" to "pdf", "made" to f.created, "preset" to "lab"), json("D.ink/note.json"))
+        l.renameFile(l.root, f, "E"); assertTrue(v.save(l).isEmpty())
+        assertEquals("lab", json("E.ink/note.json")["preset"])
+        val v2 = vault(); val l2 = v2.load(); assertTrue(v2.save(l2).isEmpty()) // read back from disk, not added here: kept as it is
+        assertEquals("lab", json("E.ink/note.json")["preset"])
+    }
+
     @Test fun aPdfNoteArrivesAsOneWithoutItsFileJson() {
         val f = made(pdf = true)
         File(dir, "N.ink/file.json").delete() // it does not sync

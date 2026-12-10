@@ -219,7 +219,8 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         val f = File(dir, NOTE)
         if (!f.isFile) {
             val made = if (file.dated) mapOf("made" to file.created) else emptyMap()
-            writeMeta(f, mapOf("title" to name, "kind" to (if (file.kind == FileKind.PDF) "pdf" else "ink")) + made)
+            val preset = file.preset?.let { mapOf("preset" to it) } ?: emptyMap()
+            writeMeta(f, mapOf("title" to name, "kind" to (if (file.kind == FileKind.PDF) "pdf" else "ink")) + made + preset)
             return
         }
         val m = readInfo(f) ?: return
