@@ -24,6 +24,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
 
 	"styli/core/internal/maid"
 	"styli/core/internal/settings"
@@ -100,6 +101,8 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Handler: handler(e.h, true, result),
 		},
+		// Wails turns the GPU off on Linux unless asked; the editor crawls without it.
+		Linux: &linux.Options{WebviewGpuPolicy: linux.WebviewGpuPolicyAlways},
 	})
 	if err != nil {
 		log.Fatalf("spike: %v", err)

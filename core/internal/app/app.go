@@ -65,6 +65,13 @@ type Config struct {
 	TLSCert, TLSKey string
 	WebNames        []string // more names phones reach the atrium by (a VPN name); the first is used in links
 	NewCA           bool     // replace the atrium's certificate authority (every phone installs the new one)
+	// Window, if set, runs the desktop app: it is given the window's own
+	// handler once the vault is scanned, for WindowOrigin (see web.Deps.Window).
+	// The web UI then opens no port, unless Addr is given: an atrium on the
+	// network, for its phones.
+	Window       func(http.Handler)
+	WindowOrigin string
+	OpenURL      func(string) // opens a link from a note in the system browser (the window only)
 }
 
 // CheckAddr checks a listen address and says whether it is this machine only
@@ -94,6 +101,7 @@ func Run(parent context.Context, cfg Config) error {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
+	listen := cfg.Window == nil || cfg.Addr != "" // the window reaches its handler in memory
 	if cfg.Addr == "" {
 		cfg.Addr = DefaultAddr
 	}
@@ -391,47 +399,60 @@ func Run(parent context.Context, cfg Config) error {
 		}
 	}
 
-	ln, err := net.Listen("tcp", cfg.Addr)
-	if err != nil {
-		return fmt.Errorf("cannot listen on %s (is the atrium already running?): %w", cfg.Addr, err)
+	deps := web.Deps{Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, AI: ai, Browsers: brs, CA: webCA}
+	var srv *http.Server
+	serveErr := make(chan error, 1) // stays empty without a listener
+	addr := ""
+	if listen {
+		ln, err := net.Listen("tcp", cfg.Addr)
+		if err != nil {
+			return fmt.Errorf("cannot listen on %s (is the atrium already running?): %w", cfg.Addr, err)
+		}
+		if tcp, ok := ln.Addr().(*net.TCPAddr); !ok || (!tcp.IP.IsLoopback() && webTLS == nil) {
+			ln.Close()
+			return fmt.Errorf("refusing to serve on %s without HTTPS", ln.Addr())
+		}
+		addr = ln.Addr().String()
+		_, port, _ := net.SplitHostPort(addr)
+		if linkName != "" {
+			deps.LinkHost = net.JoinHostPort(linkName, port)
+		}
+		d := deps
+		d.Addr, d.Names = addr, webNames
+		srv = &http.Server{
+			Handler: web.New(d),
+			// No WriteTimeout: a big PDF must be able to stream.
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			IdleTimeout:       2 * time.Minute,
+		}
+		if webTLS != nil {
+			srv.TLSConfig = webTLS
+			go func() { serveErr <- srv.ServeTLS(ln, "", "") }()
+		} else {
+			go func() { serveErr <- srv.Serve(ln) }()
+		}
 	}
-	if tcp, ok := ln.Addr().(*net.TCPAddr); !ok || (!tcp.IP.IsLoopback() && webTLS == nil) {
-		ln.Close()
-		return fmt.Errorf("refusing to serve on %s without HTTPS", ln.Addr())
+	if cfg.Window != nil {
+		d := deps
+		d.Window, d.OpenURL = cfg.WindowOrigin, cfg.OpenURL
+		cfg.Window(web.New(d)) // never given to a listener: see web.Deps.Window
 	}
-	addr := ln.Addr().String()
-	_, port, _ := net.SplitHostPort(addr)
-	linkHost := ""
-	if linkName != "" {
-		linkHost = net.JoinHostPort(linkName, port)
-	}
+	linkHost := deps.LinkHost
 	scheme := "http"
 	if webTLS != nil {
 		scheme = "https"
 	}
-	srv := &http.Server{
-		Handler: web.New(web.Deps{Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, AI: ai, Addr: addr, Browsers: brs,
-			Names: webNames, LinkHost: linkHost, CA: webCA}),
-		// No WriteTimeout: a big PDF must be able to stream.
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       2 * time.Minute,
+	if listen {
+		cfg.Logf("atrium is listening on %s://%s", scheme, addr)
 	}
-	serveErr := make(chan error, 1)
-	if webTLS != nil {
-		srv.TLSConfig = webTLS
-		go func() { serveErr <- srv.ServeTLS(ln, "", "") }()
-	} else {
-		go func() { serveErr <- srv.Serve(ln) }()
-	}
-	cfg.Logf("atrium is listening on %s://%s", scheme, addr)
 	if linkHost != "" {
 		cfg.Logf("other devices reach it at %s://%s", scheme, linkHost)
 	}
 	if webCA != nil {
 		cfg.Logf("each phone or laptop installs this atrium's certificate once, from %s://%s/ca.crt (it warns that the connection isn't private until then). Check that its SHA-256 fingerprint is:\n\n    %s\n", scheme, linkHost, webCA.Fingerprint)
 	}
-	if brs != nil && (brs.Count() == 0 || cfg.NewBrowserLink) {
+	if listen && brs != nil && (brs.Count() == 0 || cfg.NewBrowserLink) {
 		secret, expires, err := brs.NewLink(browsers.SetupLinkLife)
 		if err != nil {
 			srv.Close()
@@ -455,11 +476,16 @@ func Run(parent context.Context, cfg Config) error {
 	case err := <-serveErr:
 		return err
 	case err := <-syncErr:
-		srv.Close()
+		if srv != nil {
+			srv.Close()
+		}
 		return fmt.Errorf("sync server: %w", err)
 	case <-ctx.Done():
 	}
 	cfg.Logf("shutting down…")
+	if srv == nil {
+		return nil
+	}
 	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {

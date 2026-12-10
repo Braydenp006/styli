@@ -63,7 +63,10 @@ func newTLSEnv(t *testing.T) *tenv {
 	return newEnvWith(t, must(webtls.Load(t.TempDir(), []string{"styli-1a2b3c4d.local", "localhost"}, false, time.Now())))
 }
 
-func newEnvWith(t *testing.T, ts *webtls.Setup) *tenv {
+func newEnvWith(t *testing.T, ts *webtls.Setup) *tenv { return newEnvDeps(t, ts, nil) }
+
+// newEnvDeps is newEnvWith, with edit (if not nil) changing the server's Deps.
+func newEnvDeps(t *testing.T, ts *webtls.Setup, edit func(*Deps)) *tenv {
 	t.Helper()
 	e := &tenv{root: t.TempDir(), client: http.DefaultClient, tls: ts, cookieName: sessionCookie}
 	e.v = must(vault.Open(e.root))
@@ -91,6 +94,9 @@ func newEnvWith(t *testing.T, ts *webtls.Setup) *tenv {
 		roots.AppendCertsFromPEM(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.CADER}))
 		e.client = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}}
 		e.cookieName = "__Host-" + sessionCookie
+	}
+	if edit != nil {
+		edit(&d)
 	}
 	e.ts.Config.Handler = New(d)
 	if ts != nil {

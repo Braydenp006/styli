@@ -8,6 +8,19 @@ import { showJoin, showSignedOut } from "./views/signin.js";
 const root = document.getElementById("app");
 const route = parseRoute(location.hash);
 
+// In the desktop app's window, a link to anywhere else opens in the system
+// browser: followed here, it would replace the app with no way back.
+if (location.protocol === "wails:" || location.host === "wails.localhost") {
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest?.("a[href]");
+    if (!a || e.defaultPrevented) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin === location.origin) return;
+    e.preventDefault();
+    if (["http:", "https:", "mailto:"].includes(u.protocol)) api.post("/api/open-link", { url: u.href }).catch(() => {});
+  });
+}
+
 // A link pasted into a tab that already shows the atrium changes only the part
 // after "#", which loads nothing: start the page over, so the link opens.
 window.addEventListener("hashchange", () => {

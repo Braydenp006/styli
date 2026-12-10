@@ -59,7 +59,8 @@ func thisBrowser(r *http.Request) string {
 // signing back in with the password are the API calls that need no session.
 func (s *server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Browsers == nil || !strings.HasPrefix(r.URL.Path, "/api/") || noSession[r.Method+" "+r.URL.Path] {
+		// The window needs no sign-in: nothing but the window can reach its handler (see Deps.Window).
+		if s.Browsers == nil || s.Window != "" || !strings.HasPrefix(r.URL.Path, "/api/") || noSession[r.Method+" "+r.URL.Path] {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -142,6 +143,10 @@ func (s *server) notAtrium(w http.ResponseWriter) bool {
 // sign-in screen on 401.
 func (s *server) getSession(w http.ResponseWriter, r *http.Request) {
 	if s.notAtrium(w) {
+		return
+	}
+	if s.Window != "" { // the atrium's own window, which is no browser and is never signed out
+		writeJSON(w, http.StatusOK, map[string]any{"window": true, "password_set": s.Browsers.HasPassword()})
 		return
 	}
 	for _, b := range s.browserList(r) {
@@ -319,6 +324,10 @@ func (s *server) listBrowsers(w http.ResponseWriter, r *http.Request) {
 // which the guard has already checked.
 func (s *server) newBrowserLink(w http.ResponseWriter, r *http.Request) {
 	if s.notAtrium(w) {
+		return
+	}
+	if s.Window != "" && s.LinkHost == "" { // the window's own address means nothing to another device
+		fail(w, http.StatusConflict, "not_on_network", "Other devices can't reach this atrium's web page. Start it with --addr to put it on the network first.")
 		return
 	}
 	secret, expires, err := s.Browsers.NewLink(browsers.LinkLife)

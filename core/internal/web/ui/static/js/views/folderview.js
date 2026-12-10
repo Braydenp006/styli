@@ -15,6 +15,7 @@ import { showMenu, closeMenu } from "../menu.js";
 import { prefs } from "../prefs.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName, newNoteFolder } from "../folders.js";
+import { loadPdfjs } from "./notebook.js";
 
 const MATCH_START = "\u0001"; // the server marks search matches with these two control characters
 const MATCH_END = "\u0002";
@@ -33,7 +34,8 @@ export function createFolderView(host) {
   const picked = new Set();
   let anchor = -1;
   let focusKey = null;
-  const covers = new Map(); // id + modified -> cover text
+  const covers = new Map(); // id + modified -> cover text or pictures
+  const asked = new Set(); // keys queued or being fetched, so a redraw does not ask twice
 
   // ---- the parts that stay put ----
   const treeBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show or hide the folders", onclick: () => host.toggleTree() }, icon("panel", 22));
@@ -258,16 +260,32 @@ export function createFolderView(host) {
     return el;
   }
 
-  // A notebook's thumbnail is its cover, or else its first page, as the atrium draws it.
-  // shortcut: ink only, an imported PDF's own page is not drawn behind it; use pdf.js here if that looks too bare.
-  function notebookCover(url, { pages, cover }) {
-    const n = cover >= 0 ? cover : pages.find((p) => !p.error)?.index;
-    return n === undefined ? "" : { src: `${url}/pages/${n}` };
+  // A notebook's thumbnail is its cover, or else its first page, as the atrium draws it, with an imported PDF's own page
+  // behind the ink. Only the parts of the PDF that page needs are fetched.
+  async function notebookCover(url, { pages, cover }) {
+    const p = cover >= 0 ? { index: cover } : pages.find((x) => !x.error);
+    if (!p) return "";
+    const src = `${url}/pages/${p.index}`;
+    if (!(p.pdf_page > 0 && p.source >= 0)) return { src };
+    try {
+      const doc = await (await loadPdfjs()).getDocument({ url: `${url}/files/${p.source}`, isEvalSupported: false, disableStream: true, disableAutoFetch: true }).promise;
+      try {
+        const page = await doc.getPage(p.pdf_page);
+        const viewport = page.getViewport({ scale: 400 / page.getViewport({ scale: 1 }).width });
+        const canvas = h("canvas", { width: Math.ceil(viewport.width), height: Math.ceil(viewport.height) });
+        await page.render({ canvas, viewport }).promise;
+        return { src: src + "?behind=1", under: canvas.toDataURL() };
+      } finally {
+        doc.loadingTask.destroy();
+      }
+    } catch {
+      return { src }; // without the original, the atrium's picture says it is missing
+    }
   }
   function fillCover(page, cover) {
     page.classList.toggle("fv-cover-picture", !!cover.src);
-    if (cover.src) page.replaceChildren(h("img", { src: cover.src, alt: "" }));
-    else page.textContent = cover;
+    if (!cover.src) page.textContent = cover;
+    else page.replaceChildren(...[cover.under, cover.src].filter(Boolean).map((src) => h("img", { src, alt: "" })));
   }
 
   function coverCard(it) {
@@ -483,7 +501,8 @@ export function createFolderView(host) {
       if (!en.isIntersecting) continue;
       observer.unobserve(en.target);
       const key = en.target.dataset.cover + en.target.dataset.mod;
-      if (covers.has(key) || !en.target.dataset.cover) continue;
+      if (covers.has(key) || asked.has(key) || !en.target.dataset.cover) continue;
+      asked.add(key);
       queue.push([en.target.dataset.cover, key, en.target.dataset.notebook]);
     }
     pump();
@@ -503,7 +522,7 @@ export function createFolderView(host) {
       get.then((cover) => {
         covers.set(key, cover);
         for (const same of element.querySelectorAll(`[data-cover="${CSS.escape(id)}"]`)) fillCover(same, cover);
-      }).catch(() => {}).finally(() => { active--; pump(); });
+      }).catch(() => {}).finally(() => { asked.delete(key); active--; pump(); });
     }
   }
 

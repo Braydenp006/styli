@@ -71,6 +71,14 @@ type Deps struct {
 	// Addr is the address the server listens on, for example "127.0.0.1:7878".
 	// Only requests addressed to that port on a loopback name are accepted.
 	Addr string
+	// Window, if set, makes this the desktop app's own handler: the origin of
+	// its window ("wails://wails", or "http://wails.localhost" on Windows).
+	// Only that origin is accepted (Addr and Names are not), and no sign-in is
+	// asked, so this handler must never be given to a listener: only the
+	// window, which calls it in memory, may reach it.
+	Window string
+	// OpenURL, with Window, opens a link from a note in the system browser.
+	OpenURL func(string)
 }
 
 type server struct {
@@ -85,9 +93,18 @@ func New(d Deps) http.Handler {
 		d.Logf = log.Printf
 	}
 	s := &server{Deps: d, hosts: map[string]bool{}}
-	_, port, _ := net.SplitHostPort(d.Addr)
-	for _, h := range append([]string{"127.0.0.1", "localhost", "[::1]"}, d.Names...) {
-		s.hosts[strings.ToLower(h)+":"+port] = true
+	if d.Window != "" {
+		u, err := url.Parse(d.Window)
+		if err != nil || u.Host == "" || u.Path != "" {
+			panic("web: bad window origin " + d.Window) // a constant from the desktop app, never user input
+		}
+		s.Window = strings.ToLower(d.Window)
+		s.hosts[strings.ToLower(u.Host)] = true
+	} else {
+		_, port, _ := net.SplitHostPort(d.Addr)
+		for _, h := range append([]string{"127.0.0.1", "localhost", "[::1]"}, d.Names...) {
+			s.hosts[strings.ToLower(h)+":"+port] = true
+		}
 	}
 
 	mux := http.NewServeMux()
@@ -186,6 +203,10 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/browsers/links", s.newBrowserLink)
 	mux.HandleFunc("POST /api/browsers/{id}/remove", s.removeBrowser)
 
+	if s.Window != "" && s.OpenURL != nil {
+		mux.HandleFunc("POST /api/open-link", s.openLink)
+	}
+
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings/hub", s.putHub)
 	mux.HandleFunc("PUT /api/settings/device", s.putDevice)
@@ -227,7 +248,12 @@ func (s *server) guard(next http.Handler) http.Handler {
 				return
 			}
 			// A browser always sends Origin on a cross-site write; curl does not.
-			if o := r.Header.Get("Origin"); o != "" {
+			if o := r.Header.Get("Origin"); s.Window != "" && o != "" {
+				if strings.ToLower(o) != s.Window {
+					fail(w, http.StatusForbidden, "forbidden_origin", "request came from another origin")
+					return
+				}
+			} else if o != "" {
 				if u, err := url.Parse(o); err != nil || u.Scheme != scheme(r) || strings.ToLower(u.Host) != strings.ToLower(r.Host) {
 					fail(w, http.StatusForbidden, "forbidden_origin", "request came from another origin")
 					return
@@ -380,4 +406,23 @@ func sentence(s string) string {
 		s += "."
 	}
 	return s
+}
+
+// openLink opens a link from a note in the system browser (the window only).
+// Web and mail links only: anything else could start a program on this machine.
+func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	u, err := url.Parse(req.URL)
+	if err != nil || len(req.URL) > 4096 || !(((u.Scheme == "http" || u.Scheme == "https") && u.Host != "") || (u.Scheme == "mailto" && u.Opaque != "")) {
+		fail(w, http.StatusBadRequest, "bad_link", "Only web and mail links open from here.")
+		return
+	}
+	s.OpenURL(u.String())
+	w.WriteHeader(http.StatusNoContent)
 }

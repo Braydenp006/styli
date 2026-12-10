@@ -94,7 +94,7 @@ export function relatedPanel(res) {
 // pdf.js (vendored) draws the original PDF page that an imported PDF's page has behind its ink. It is big, so it is
 // loaded the first time such a page comes into view.
 let pdfjs = null;
-async function loadPdfjs() {
+export async function loadPdfjs() {
   pdfjs ||= await import("../../vendor/pdfjs/pdf.min.mjs");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("../../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
   return pdfjs;
