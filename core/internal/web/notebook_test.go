@@ -70,12 +70,18 @@ func TestNotebookPagesAndPicture(t *testing.T) {
 	if !note.Notebook || note.HasNote {
 		t.Fatalf("%s", b)
 	}
+	// The list says it is a notebook, so the web draws its pages and does not call it "File only".
+	must(0, e.st.Reindex(e.v))
+	if _, b := e.req(t, "GET", "/api/notes", nil); !strings.Contains(string(b), `"notebook":true`) {
+		t.Fatalf("%s", b)
+	}
 	var list struct {
 		Pages []nbPageDTO
 		Pdf   int
+		Cover int
 	}
 	resp, b := e.req(t, "GET", "/api/notes/"+id+"/pages", nil)
-	if resp.StatusCode != 200 || json.Unmarshal(b, &list) != nil || len(list.Pages) != 2 || list.Pdf != -1 {
+	if resp.StatusCode != 200 || json.Unmarshal(b, &list) != nil || len(list.Pages) != 2 || list.Pdf != -1 || list.Cover != -1 {
 		t.Fatalf("%d %s", resp.StatusCode, b)
 	}
 	if p := list.Pages[0]; p.Name != "page-001.stylog" || p.Width != 21000 || p.Height != 29700 {

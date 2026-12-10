@@ -156,10 +156,13 @@ func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]nbPageDTO, 0, len(pages))
-	pdf := -1
+	pdf, cover := -1, -1
 	for i, f := range g.Files {
-		if g.Name(f) == "source.pdf" {
+		switch g.Name(f) {
+		case "source.pdf":
 			pdf = i
+		case vault.Cover:
+			cover = i
 		}
 	}
 	for _, p := range pages {
@@ -169,7 +172,7 @@ func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, d)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"pages": out, "pdf": pdf, "conflict": g.Conflict})
+	writeJSON(w, http.StatusOK, map[string]any{"pages": out, "pdf": pdf, "cover": cover, "conflict": g.Conflict})
 }
 
 // getPage: GET /api/notes/{id}/pages/{n}?dark=1, one page as an SVG picture. n is the page's place in the notebook's files.

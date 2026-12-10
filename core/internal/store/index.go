@@ -16,8 +16,8 @@ import (
 )
 
 // Upsert records one group in the index. content is the note's text, or nil if
-// the group has no note yet (or the file is missing). modified is the note
-// file's modified time. Moving a note keeps its row; only the paths change.
+// the group has no note yet (or the file is missing). modified is when the
+// note, or a note-less group's newest file, was last written. Moving a note keeps its row; only the paths change.
 func (s *Store) Upsert(g vault.Group, content []byte, modified time.Time) error {
 	if modified.IsZero() {
 		modified = time.Now()
@@ -191,6 +191,13 @@ func (s *Store) refresh(v *vault.Vault, g vault.Group) error {
 		case errors.Is(err, fs.ErrNotExist), errors.Is(err, vault.ErrTooLarge): // missing or too large: index it without text
 		default:
 			return err
+		}
+	}
+	if g.Note == nil { // a notebook or a lone file: edited when its newest file was
+		for _, f := range g.Files {
+			if fi, err := os.Stat(filepath.Join(v.Root(), filepath.FromSlash(f.Path))); err == nil && fi.ModTime().After(mod) {
+				mod = fi.ModTime()
+			}
 		}
 	}
 	return s.Upsert(g, content, mod)

@@ -29,6 +29,24 @@ func TestNotebookNoteIsSearchedAndKeepsItsTitle(t *testing.T) {
 	if len(gs) != 1 {
 		t.Fatal(gs)
 	}
+	edited := func() int64 { // a notebook with no Markdown yet was edited when its pages were, not when it was indexed
+		s, err := Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if err := s.Reindex(v); err != nil {
+			t.Fatal(err)
+		}
+		hits, err := s.Find(Query{})
+		if err != nil || len(hits) != 1 {
+			t.Fatal(hits, err)
+		}
+		return hits[0].Modified.Unix()
+	}
+	if got := edited(); got != old.Unix() {
+		t.Fatalf("edited %d, want %d", got, old.Unix())
+	}
 	if _, err := v.WriteNotebookNote(gs[0].ID, []byte("# Some heading\n\nquadratic\n"), ""); err != nil {
 		t.Fatal(err)
 	}

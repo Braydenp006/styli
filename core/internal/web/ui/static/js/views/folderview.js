@@ -249,7 +249,7 @@ export function createFolderView(host) {
         h("span", { class: "fv-title" }, it.name), pinned ? icon("pin", 14) : null,
         it.kind === "folder" ? h("span", { class: "fv-count" }, `${it.count} ${it.count === 1 ? "file" : "files"}`) : null,
         n?.conflict ? h("span", { class: "sty-chip sty-chip--danger" }, "Disputed") : null,
-        n && !n.path.toLowerCase().endsWith(".md") ? h("span", { class: "sty-chip" }, "File only") : null,
+        n && !n.notebook && !n.path.toLowerCase().endsWith(".md") ? h("span", { class: "sty-chip" }, "File only") : null,
         q && n ? h("span", { class: "fv-where" }, dirname(n.path) || "Top level") : null,
         q && n?.snippet ? h("span", { class: "fv-snippet" }, snippetNodes(n.snippet)) : null),
       h("span", { role: "gridcell", class: "fv-item-actions" }),
@@ -258,11 +258,24 @@ export function createFolderView(host) {
     return el;
   }
 
+  // A notebook's thumbnail is its cover, or else its first page, as the atrium draws it.
+  // shortcut: ink only, an imported PDF's own page is not drawn behind it; use pdf.js here if that looks too bare.
+  function notebookCover(url, { pages, cover }) {
+    const n = cover >= 0 ? cover : pages.find((p) => !p.error)?.index;
+    return n === undefined ? "" : { src: `${url}/pages/${n}` };
+  }
+  function fillCover(page, cover) {
+    page.classList.toggle("fv-cover-picture", !!cover.src);
+    if (cover.src) page.replaceChildren(h("img", { src: cover.src, alt: "" }));
+    else page.textContent = cover;
+  }
+
   function coverCard(it) {
     const n = it.note;
     const page = h("div", { class: "sty-cover-page", "data-cover": n.id, "data-mod": n.modified, "aria-hidden": "true" });
+    if (n.notebook) page.dataset.notebook = "1";
     const cached = covers.get(n.id + n.modified);
-    if (cached !== undefined) page.textContent = cached;
+    if (cached !== undefined) fillCover(page, cached);
     const el = h("div", { class: "sty-cover", "data-key": it.key, "aria-hidden": "true", draggable: "true" }, page,
       h("span", { class: "sty-cover-name" }, it.name),
       h("span", { class: "sty-cover-meta" }, "Edited " + relativeTime(n.modified)),
@@ -471,7 +484,7 @@ export function createFolderView(host) {
       observer.unobserve(en.target);
       const key = en.target.dataset.cover + en.target.dataset.mod;
       if (covers.has(key) || !en.target.dataset.cover) continue;
-      queue.push([en.target.dataset.cover, key]);
+      queue.push([en.target.dataset.cover, key, en.target.dataset.notebook]);
     }
     pump();
   }, { rootMargin: "200px" });
@@ -481,12 +494,15 @@ export function createFolderView(host) {
   }
   function pump() {
     while (active < 4 && queue.length) {
-      const [id, key] = queue.shift();
+      const [id, key, notebook] = queue.shift();
       active++;
-      api.get("/api/notes/" + encodeURIComponent(id)).then((n) => {
-        const text = coverText(n.text || "");
-        covers.set(key, text);
-        for (const same of element.querySelectorAll(`[data-cover="${CSS.escape(id)}"]`)) same.textContent = text;
+      const url = "/api/notes/" + encodeURIComponent(id);
+      const get = notebook
+        ? api.get(url + "/pages").then((res) => notebookCover(url, res))
+        : api.get(url).then((n) => coverText(n.text || ""));
+      get.then((cover) => {
+        covers.set(key, cover);
+        for (const same of element.querySelectorAll(`[data-cover="${CSS.escape(id)}"]`)) fillCover(same, cover);
       }).catch(() => {}).finally(() => { active--; pump(); });
     }
   }
