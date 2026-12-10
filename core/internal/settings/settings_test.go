@@ -96,6 +96,8 @@ func TestInvalidValuesAreRejectedAndWriteNothing(t *testing.T) {
 		"negative retention":   bad(func(h *Hub) { h.TrashRetentionDays = -5 }),
 		"low link threshold":   bad(func(h *Hub) { h.AI.LinkThreshold = 0.2 }),
 		"high link threshold":  bad(func(h *Hub) { h.AI.LinkThreshold = 1 }),
+		"nightly hour 24":      bad(func(h *Hub) { h.AI.LinkHour = 24 }),
+		"nightly hour -1":      bad(func(h *Hub) { h.AI.LinkHour = -1 }),
 		"time check no server": bad(func(h *Hub) { h.TimeCheck = TimeCheck{On: true} }),
 		"time server spaces":   bad(func(h *Hub) { h.TimeCheck.Server = "pool ntp org" }),
 		"time server url":      bad(func(h *Hub) { h.TimeCheck.Server = "http://x/y" }),

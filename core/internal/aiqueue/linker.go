@@ -179,6 +179,27 @@ func (q *Queue) LinkNow() error {
 // Forced is whether "find related notes now" is on.
 func (q *Queue) Forced() bool { return q.forceUntil.Load() > q.now().Unix() }
 
+// nightly starts "find related notes now" once a day, at the hour the settings name. The day it last ran is kept in
+// memory, so a restart within that hour may start it again, which only repeats the work.
+func (q *Queue) nightly() {
+	ai := q.set.Hub().AI
+	if !ai.LinkNightly || !ai.LinkerOn || ai.Linking.Server == "" {
+		return
+	}
+	now := q.now()
+	if now.Hour() != ai.LinkHour {
+		return
+	}
+	day := now.Format("2006-01-02")
+	if day == q.nightlyDay {
+		return
+	}
+	q.nightlyDay = day
+	if err := q.LinkNow(); err != nil {
+		q.trouble(err)
+	}
+}
+
 // settleForce ends a forced pass when no page is waiting or being read, no note is waiting to be written, and nothing is
 // left to ask about; otherwise it stays on for the next pass.
 func (q *Queue) settleForce() error {

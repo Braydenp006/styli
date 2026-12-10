@@ -15,6 +15,7 @@ const LIMITS = {
   trashDays: [0, 36500, "How long to keep the trash", " days"],
   deviceDays: [0, 36500, "How long to keep the trash on this device", " days"],
   aiIdleMinutes: [0, 1440, "Wait before converting", " minutes"],
+  aiLinkHour: [0, 23, "The hour", ""],
 };
 
 export const NAME_MAX = 100;
@@ -68,7 +69,8 @@ export function toForm(s) {
   const filing = ai.filing ?? {};
   const linking = ai.linking ?? {};
   const { conversion: _conv, filing: _filing, linking: _linking, filer_on: filerOn, idle_minutes: _idle,
-    default_profile: profile, default_pdf_profile: pdfProfile, linker_on: linkerOn, link_threshold: threshold, ...aiRest } = ai;
+    default_profile: profile, default_pdf_profile: pdfProfile, linker_on: linkerOn, link_threshold: threshold,
+    link_nightly: linkNightly, link_hour: linkHour, ...aiRest } = ai;
   return {
     hubName: h.name,
     historyOn: h.history.on,
@@ -92,6 +94,8 @@ export function toForm(s) {
     aiLinkingServer: linking.server || "",
     aiLinkingModel: linking.model || "",
     aiLinkThreshold: linkThresholdFormValue(threshold),
+    aiLinkNightly: linkNightly === true,
+    aiLinkHour: String(linkHour ?? 0),
     aiRest,
     deviceName: s.device.name,
     deviceMode: own == null ? "hub" : own === 0 ? "forever" : "days",
@@ -172,6 +176,8 @@ export function toSettings(f) {
   checkReader(aiLinkingServer, aiLinkingModel, "aiLinkingServer", "aiLinkingModel", errors);
   const linkThreshold = linkThresholdSetting(f.aiLinkThreshold ?? "");
   if (linkThreshold.error) errors.aiLinkThreshold = linkThreshold.error;
+  const aiLinkNightly = f.aiLinkNightly === true;
+  const aiLinkHour = wholeNumber(f.aiLinkHour ?? "", "aiLinkHour", errors);
 
   let deviceDays = null;
   if (f.deviceMode === "days") deviceDays = wholeNumber(f.deviceDays, "deviceDays", errors);
@@ -202,6 +208,9 @@ export function toSettings(f) {
         linker_on: aiLinkerOn,
         linking: { server: aiLinkingServer, model: aiLinkingModel },
         ...(linkThreshold.value === undefined ? {} : { link_threshold: linkThreshold.value }),
+        // Defaults (off, midnight) are stored by leaving them out; the hour is kept while the switch is off.
+        ...(aiLinkNightly ? { link_nightly: true } : {}),
+        ...(aiLinkHour ? { link_hour: aiLinkHour } : {}),
       },
     },
     device: { name: deviceName, trash_retention_days: deviceDays },

@@ -71,6 +71,8 @@ type Queue struct {
 	silent bool   // the reader gives no answer, and the feed was told so
 	told   string // the last trouble put in the feed, so that it is there once and not every minute
 
+	nightlyDay string // the day the nightly "find related notes now" last ran, "" for none; only the Run loop touches it
+
 	scanning sync.Mutex
 
 	forceUntil  atomic.Int64 // see LinkNow
@@ -412,6 +414,7 @@ func (q *Queue) trouble(err error) {
 // Run reads pages as they fall due, until ctx ends. It scans first, then again whenever the vault changes.
 func (q *Queue) Run(ctx context.Context) {
 	for ctx.Err() == nil {
+		q.nightly()
 		changed := q.v.Changed() // before scanning, so a change during it is not missed
 		// A page whose outcome could not be saved is still marked as being read. Only this loop reads, so it is not.
 		_, err := q.db.Exec(`UPDATE pages SET state='pending' WHERE state='running'`)

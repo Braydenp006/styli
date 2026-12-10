@@ -79,6 +79,10 @@ type AI struct {
 	// LinkThreshold is how alike two notes must be, between 0 and 1, for the linker to call them linked; 0 means
 	// DefaultLinkThreshold.
 	LinkThreshold float64 `json:"link_threshold,omitempty"`
+	// LinkNightly is whether once a night, at LinkHour, the atrium finds related notes as "Find related notes now" does.
+	LinkNightly bool `json:"link_nightly"`
+	// LinkHour is the hour that starts, between 0 and 23, in the atrium's own time zone; 0 is midnight.
+	LinkHour int `json:"link_hour"`
 	// DefaultProfile is the kind of notebook the reader is told about when a notebook has none of its own: "page",
 	// "slides" or "textbook" (aiqueue.Profiles); empty means "page".
 	DefaultProfile string `json:"default_profile,omitempty"`
@@ -427,6 +431,8 @@ func validateHub(h Hub) error {
 		return invalid("idle time must be between 0 minutes and 24 hours")
 	case h.AI.LinkThreshold != 0 && (h.AI.LinkThreshold < 0.3 || h.AI.LinkThreshold > 0.99):
 		return invalid("link threshold must be between 0.3 and 0.99")
+	case h.AI.LinkHour < 0 || h.AI.LinkHour > 23:
+		return invalid("nightly hour must be between 0 and 23")
 	case !validReader(h.AI.Conversion) || !validReader(h.AI.Filing) || !validReader(h.AI.Linking):
 		return invalid("a reader needs an http or https address and a model name of 200 characters or fewer")
 	}
