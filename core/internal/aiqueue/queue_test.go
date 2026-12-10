@@ -475,7 +475,8 @@ func TestUnsavedOutcomeIsToldAndTriedAgain(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				done := make(chan struct{})
 				go func() { r.q.Run(ctx); close(done) }()
-				for end := time.Now().Add(5 * time.Second); !until() && time.Now().Before(end); {
+				// Generous: under -race on CI the reads take seconds; it stops as soon as it happened.
+				for end := time.Now().Add(30 * time.Second); !until() && time.Now().Before(end); {
 					time.Sleep(5 * time.Millisecond)
 				}
 				cancel()

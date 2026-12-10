@@ -52,7 +52,9 @@ test("the dense graph lays out faster than a frame", () => {
   }
   times.sort((x, y) => x - y);
   const median = times[Math.floor(times.length / 2)];
-  assert.ok(median < 16, `median step: ${median.toFixed(2)} ms`);
+  // One frame here; shared CI machines are slower and noisier, so 4 frames there (still catches a step gone quadratic).
+  const budget = process.env.CI ? 64 : 16;
+  assert.ok(median < budget, `median step: ${median.toFixed(2)} ms (budget ${budget})`);
 
   for (let i = 0; i < 600; i++) stepLayout(state, DT);
   for (const node of state.nodes) {

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"styli/core/internal/atomicfile"
 	"styli/core/internal/syncsrv"
@@ -136,12 +137,30 @@ type Cursor struct {
 }
 
 type records struct {
-	dir           string // <vault>/.ids/sync
-	epoch, choice string // the atrium's, as of this pass
+	dir string     // <vault>/.ids/sync
+	at  *atriumNow // shared by every copy: a pass sets it while other calls read records
+}
+
+// atriumNow is the atrium's epoch and newest choice, as of this pass.
+type atriumNow struct {
+	mu            sync.Mutex
+	epoch, choice string
+}
+
+func (a *atriumNow) get() (epoch, choice string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.epoch, a.choice
+}
+
+func (a *atriumNow) set(epoch, choice string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.epoch, a.choice = epoch, choice
 }
 
 func newRecords(vaultRoot string) records {
-	return records{dir: filepath.Join(vaultRoot, ".ids", "sync")}
+	return records{dir: filepath.Join(vaultRoot, ".ids", "sync"), at: &atriumNow{}}
 }
 
 func (r records) basePath(id string) string { return filepath.Join(r.dir, "state", id) }
@@ -168,8 +187,8 @@ func (r records) base(id string) (*Base, error) {
 }
 
 func (r records) saveBase(id string, b Base) error {
-	if b.Epoch != "" && b.Epoch == r.epoch {
-		b.Choice = r.choice
+	if epoch, choice := r.at.get(); b.Epoch != "" && b.Epoch == epoch {
+		b.Choice = choice
 	}
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)

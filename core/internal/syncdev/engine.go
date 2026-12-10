@@ -259,10 +259,12 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	}
 	full := restored || cur.Since < h.Forgotten || max(cur.Protocol, 1) < e.protocol()
 	p.restored = restored
-	e.choices, e.rec.epoch, e.rec.choice = h.Choices, h.Epoch, ""
+	e.choices = h.Choices
+	choice := ""
 	if n := len(h.Choices); n > 0 {
-		e.rec.choice = h.Choices[n-1].ID
+		choice = h.Choices[n-1].ID
 	}
+	e.rec.at.set(h.Epoch, choice)
 	if e.asks() && restored && cur.Epoch != "" && !cur.Rolling {
 		if cur.Until, err = e.surelyBefore(cur.Known); err != nil {
 			return err
@@ -655,7 +657,7 @@ func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, loc
 		case (there || hasLocal) && !e.placed(base):
 			// Agreed under a choice that was rolled back with the rest: the next
 			// one made is about it.
-			base.Choice = e.rec.choice
+			_, base.Choice = e.rec.at.get()
 			if err := e.rec.saveBase(id, *base); err != nil {
 				return err
 			}
