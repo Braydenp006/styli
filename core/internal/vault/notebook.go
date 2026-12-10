@@ -256,6 +256,8 @@ func (v *Vault) applyNotebook(cur, want Group, keep bool) (Group, error) {
 			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return Group{}, err
+		} else if err := noTwin(dst, from); err != nil {
+			return Group{}, err
 		}
 		if cur.Dir != "" {
 			if _, err := os.Lstat(from); errors.Is(err, fs.ErrNotExist) {

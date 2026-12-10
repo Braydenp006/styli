@@ -145,11 +145,11 @@ func (e *Engine) mergeGroup(ctx context.Context, id string, base *Base, local, r
 				}
 			}
 		}
-		taken[want.Files[len(want.Files)-1].Path] = true
+		taken[fold(want.Files[len(want.Files)-1].Path)] = true
 	}
 	for _, f := range extra {
 		f.Path = e.keptName(path.Join(dir, path.Base(f.Path)), taken)
-		taken[f.Path] = true
+		taken[fold(f.Path)] = true
 		want.Files = append(want.Files, f)
 	}
 
@@ -200,7 +200,7 @@ func (e *Engine) keptName(p string, taken map[string]bool) string {
 	ext := path.Ext(p)
 	stem := strings.TrimSuffix(p, ext)
 	cand := fmt.Sprintf("%s (%s)%s", stem, dev, ext)
-	for n := 2; taken[cand] || exists(e.v.Root(), cand); n++ {
+	for n := 2; taken[fold(cand)] || exists(e.v.Root(), cand); n++ {
 		cand = fmt.Sprintf("%s (%s %d)%s", stem, dev, n, ext)
 	}
 	return cand

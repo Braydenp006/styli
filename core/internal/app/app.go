@@ -140,6 +140,17 @@ func Run(parent context.Context, cfg Config) error {
 	} else if restored {
 		cfg.Logf("the vault's change counter went backwards (restored from a backup?); devices will do a full check")
 	}
+	if cfg.SyncAddr != "" && set.Device().Atrium == nil {
+		// Notes whose names differ only in case can't sit side by side on most
+		// devices: the atrium renames all but one, and devices pull the renames.
+		twins, err := v.RenameTwins()
+		for _, t := range twins {
+			cfg.Logf("renamed %s to %s: another note in its folder has the same name in another case", t.From, t.To)
+		}
+		if err != nil {
+			cfg.Logf("renaming notes whose names differ only in case: %v", err)
+		}
+	}
 	st, err := store.Open(cfg.DataDir)
 	if err != nil {
 		return err

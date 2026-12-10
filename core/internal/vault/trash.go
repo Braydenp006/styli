@@ -492,6 +492,9 @@ func (v *Vault) restore(id, folder string) error {
 		case serr == nil && derr == nil:
 			return ErrExists
 		case serr == nil:
+			if err := noTwin(dst, ""); err != nil {
+				return err
+			}
 			mvs = append(mvs, mv{f, to, src, dst})
 		case derr == nil:
 			// Gone from the trash and a file is at its name: moved there by

@@ -218,9 +218,10 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 	}
 	sort.Strings(paths)
 	used := map[string]bool{}
+	exact := exactNames{}
 	for _, p := range paths {
 		f := owner[p]
-		if _, err := os.Lstat(filepath.Join(v.root, filepath.FromSlash(p))); !errors.Is(err, fs.ErrNotExist) {
+		if !exact.gone(filepath.Join(v.root, filepath.FromSlash(p))) {
 			continue
 		}
 		if f.Version == emptyHash { // every empty file looks alike; never guess
@@ -303,10 +304,11 @@ func (v *Vault) Missing() ([]MissingGroup, error) {
 
 func (v *Vault) missingIn(groups []Group) []MissingGroup {
 	var out []MissingGroup
+	exact := exactNames{}
 	for i := range groups {
 		m := MissingGroup{ID: groups[i].ID}
 		for _, f := range groups[i].all() {
-			if _, err := os.Lstat(filepath.Join(v.root, filepath.FromSlash(groups[i].onDisk(f.Path)))); errors.Is(err, fs.ErrNotExist) {
+			if exact.gone(filepath.Join(v.root, filepath.FromSlash(groups[i].onDisk(f.Path)))) {
 				m.Paths = append(m.Paths, f.Path)
 			}
 		}

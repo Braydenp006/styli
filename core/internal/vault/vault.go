@@ -219,6 +219,9 @@ func (v *Vault) create(p string, r io.Reader, content []byte, isNote bool) (Grou
 	if v.strays(p) {
 		return Group{}, ErrBadPath
 	}
+	if err := noTwin(abs, ""); err != nil {
+		return Group{}, err
+	}
 	g := Group{ID: newID(), Files: []File{}}
 	if isNote {
 		if _, err := os.Lstat(abs); err == nil {
@@ -528,6 +531,9 @@ func (v *Vault) Move(id, folder string) error {
 		}
 		if _, err := os.Lstat(ta); err == nil || seen[to] {
 			return ErrExists
+		}
+		if err := noTwin(ta, from); err != nil {
+			return err
 		}
 		seen[to] = true
 		mvs = append(mvs, mv{f, to, from, ta})

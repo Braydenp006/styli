@@ -1,0 +1,134 @@
+package vault
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Names that differ only in case ("t1.md", "T1.md") are refused, and twins
+// made before that are renamed "Name-1.md" by the atrium.
+
+func TestTwinNamesAreRefused(t *testing.T) {
+	v, root := open(t)
+	a := must(v.CreateNote("Folder/t1.md", []byte("a")))
+	if _, err := v.CreateNote("Folder/T1.md", []byte("b")); !errors.Is(err, ErrExists) {
+		t.Fatalf("create: %v", err)
+	}
+	must(v.ImportFile("Folder/doc.pdf", strings.NewReader("x")))
+	if _, err := v.ImportFile("Folder/Doc.PDF", strings.NewReader("y")); !errors.Is(err, ErrExists) {
+		t.Fatalf("import: %v", err)
+	}
+	// Moving another note into a folder with its twin.
+	b := must(v.CreateNote("T1.md", []byte("b")))
+	if err := v.Move(b.ID, "Folder"); !errors.Is(err, ErrExists) {
+		t.Fatalf("move: %v", err)
+	}
+	// Renaming another note to a twin name.
+	want := b
+	want.Note = &File{"Folder/T1.md", b.Note.Version}
+	if _, err := v.Apply(b.ID, b.Rev, want); !errors.Is(err, ErrExists) {
+		t.Fatalf("rename: %v", err)
+	}
+	if foldsCase(t, root) {
+		return // the rest needs a disk that keeps names differing in case apart
+	}
+	// Changing only the case of its own name is fine.
+	a = must(v.Get(a.ID))
+	want = a
+	want.Note = &File{"Folder/T1.md", a.Note.Version}
+	if _, err := v.Apply(a.ID, a.Rev, want); err != nil {
+		t.Fatalf("own case: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Folder", "T1.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRenameTwins(t *testing.T) {
+	v, root := open(t)
+	if foldsCase(t, root) {
+		t.Skip("twins cannot be made on a disk that ignores case")
+	}
+	first := must(v.CreateNote("t1.md", []byte("first")))
+	// Twins made outside the vault, as an older atrium let them in.
+	for name, body := range map[string]string{"T1.md": "second", "t1.MD": "third"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(v.CreateNote("T1-1.md", []byte("already there")))
+	must2(v.Rescan())
+
+	done, err := v.RenameTwins()
+	if err != nil || len(done) != 2 {
+		t.Fatalf("%v %+v", err, done)
+	}
+	var names []string
+	for _, g := range must(v.List()) {
+		names = append(names, g.Note.Path)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"T1-1.md", "T1-2.md", "t1-3.MD", "t1.md"}) && !slices.Equal(names, []string{"T1-1.md", "T1-3.md", "t1-2.MD", "t1.md"}) {
+		t.Fatalf("names: %v", names)
+	}
+	if text, _, _ := v.ReadNote(first.ID); string(text) != "first" || must(v.Get(first.ID)).Note.Path != "t1.md" {
+		t.Fatal("the oldest note did not keep its name")
+	}
+	var bodies []string
+	for _, n := range names {
+		bodies = append(bodies, string(must(os.ReadFile(filepath.Join(root, n)))))
+	}
+	slices.Sort(bodies)
+	if !slices.Equal(bodies, []string{"already there", "first", "second", "third"}) {
+		t.Fatalf("texts: %v", bodies)
+	}
+	// Running again (a restart, or one after a crash part way) changes nothing more.
+	if done, err := v.RenameTwins(); err != nil || len(done) != 0 {
+		t.Fatalf("again: %v %+v", err, done)
+	}
+}
+
+func must2[A, B any](a A, b B, err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func TestRenamedOnlyInCaseOutsideTheApp(t *testing.T) {
+	// On a disk that ignores case (Android, Windows, macOS) asking for t1.md
+	// finds T1.md: the scan must still see a rename, not a note still there
+	// beside a new one at T1.md.
+	v, root := open(t)
+	g := must(v.CreateNote("t1.md", []byte("text")))
+	if err := os.Rename(filepath.Join(root, "t1.md"), filepath.Join(root, "T1.md")); err != nil {
+		t.Fatal(err)
+	}
+	if foldsCase(t, root) {
+		t.Skip("a rename that only changes case does nothing on this disk")
+	}
+	must2(v.Rescan())
+	gs := must(v.List())
+	if len(gs) != 1 || gs[0].ID != g.ID || gs[0].Note.Path != "T1.md" {
+		t.Fatalf("after the rename: %+v", gs)
+	}
+	if ms := must(v.Missing()); len(ms) != 0 {
+		t.Fatalf("missing: %+v", ms)
+	}
+}
+
+// foldsCase says whether the disk at dir treats names differing only in case
+// as one (Android's shared storage, Windows, macOS).
+func foldsCase(t *testing.T, dir string) bool {
+	t.Helper()
+	p := filepath.Join(dir, ".case-probe")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(p)
+	_, err := os.Stat(filepath.Join(dir, ".CASE-PROBE"))
+	return err == nil
+}

@@ -437,6 +437,13 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				return Group{}, err
 			}
+			except := ""
+			if s.Src != "" {
+				except, _ = v.abs(s.Src)
+			}
+			if err := noTwin(dst, except); err != nil {
+				return Group{}, err
+			}
 		}
 		var src string
 		if s.Src != "" {
@@ -444,7 +451,7 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 				return Group{}, err
 			}
 			fi, err := os.Lstat(src)
-			if errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, fs.ErrNotExist) || err == nil && (exactNames{}).gone(src) { // found only in another case: another note's file
 				return Group{}, ErrMissingFile
 			} else if err != nil {
 				return Group{}, err

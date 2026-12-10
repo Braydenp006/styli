@@ -801,7 +801,7 @@ func (e *Engine) deletedThere(ctx context.Context, p *pass, id string, base *Bas
 	e.unindex(id)
 	if p.paths != nil {
 		for _, at := range places(local) {
-			delete(p.paths, at)
+			delete(p.paths, fold(at))
 		}
 	}
 	nb := e.baseOf(r, nil)
@@ -868,7 +868,7 @@ func (e *Engine) keepAsCandidate(ctx context.Context, p *pass, id string, local 
 	e.unindex(id)
 	if p.paths != nil {
 		for _, at := range places(local) {
-			delete(p.paths, at)
+			delete(p.paths, fold(at))
 		}
 	}
 	nb := e.baseOf(local, nil)
@@ -1182,7 +1182,7 @@ func (e *Engine) clearPaths(p *pass, id string, remote vault.Group) error {
 		return err
 	}
 	for _, at := range places(remote) {
-		other, ok := paths[at]
+		other, ok := paths[fold(at)]
 		if !ok || other == id {
 			continue
 		}
@@ -1196,7 +1196,7 @@ func (e *Engine) clearPaths(p *pass, id string, remote vault.Group) error {
 		}
 		taken := map[string]bool{}
 		for _, at := range places(remote) {
-			taken[at] = true
+			taken[fold(at)] = true
 		}
 		switch {
 		case b == nil:
@@ -1226,7 +1226,7 @@ func (e *Engine) pathMap(p *pass) (map[string]string, error) {
 		p.paths = map[string]string{}
 		for _, g := range gs {
 			for _, at := range places(g) {
-				p.paths[at] = g.ID
+				p.paths[fold(at)] = g.ID
 			}
 		}
 	}
@@ -1241,7 +1241,7 @@ func (e *Engine) adoptable(p *pass, remote vault.Group) (vault.Group, bool, erro
 	if err != nil {
 		return vault.Group{}, false, err
 	}
-	other, ok := paths[firstPath(remote)]
+	other, ok := paths[fold(firstPath(remote))]
 	if !ok {
 		return vault.Group{}, false, nil
 	}
@@ -1339,7 +1339,7 @@ func (e *Engine) renameLocal(p *pass, g vault.Group, busy map[string]bool) error
 func (e *Engine) renamed(g vault.Group, busy map[string]bool, name func(string) string) (vault.Group, bool) {
 	if g.Dir != "" {
 		to := name(g.Dir)
-		return g.InDir(to), !busy[to] && !exists(e.v.Root(), to)
+		return g.InDir(to), !busy[fold(to)] && !exists(e.v.Root(), to)
 	}
 	want := g
 	want.Files = slices.Clone(g.Files)
@@ -1350,7 +1350,7 @@ func (e *Engine) renamed(g vault.Group, busy map[string]bool, name func(string) 
 	free := true
 	for _, f := range allFiles(want) {
 		f.Path = name(f.Path)
-		free = free && !busy[f.Path] && !exists(e.v.Root(), f.Path)
+		free = free && !busy[fold(f.Path)] && !exists(e.v.Root(), f.Path)
 	}
 	return want, free
 }
@@ -1359,10 +1359,10 @@ func (e *Engine) renamed(g vault.Group, busy map[string]bool, name func(string) 
 func (e *Engine) moved(p *pass, from, to vault.Group) {
 	if p.paths != nil {
 		for _, at := range places(from) {
-			delete(p.paths, at)
+			delete(p.paths, fold(at))
 		}
 		for _, at := range places(to) {
-			p.paths[at] = to.ID
+			p.paths[fold(at)] = to.ID
 		}
 	}
 	e.refresh(to.ID)
@@ -1382,7 +1382,7 @@ func (e *Engine) atriumPaths() (map[string]bool, error) {
 			return nil, err
 		}
 		for _, at := range places(b.Group(id)) {
-			out[at] = true
+			out[fold(at)] = true
 		}
 	}
 	return out, nil
@@ -1504,7 +1504,22 @@ func moving(p string, n int) string {
 	return fmt.Sprintf("%s (moving %d)%s", strings.TrimSuffix(p, ext), n, ext)
 }
 
+// exists says whether rel, or a name differing from it only in case, is on
+// disk: either way a file cannot go there (see vault's twinOf).
 func exists(root, rel string) bool {
-	_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
-	return err == nil
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	if _, err := os.Lstat(abs); err == nil {
+		return true
+	}
+	es, _ := os.ReadDir(filepath.Dir(abs))
+	for _, d := range es {
+		if strings.EqualFold(d.Name(), filepath.Base(abs)) {
+			return true
+		}
+	}
+	return false
 }
+
+// fold is the key the pass's path maps use: two names that differ only in
+// case are one name, as on the disks of most devices.
+func fold(p string) string { return strings.ToLower(p) }

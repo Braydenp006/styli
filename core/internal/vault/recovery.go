@@ -284,6 +284,10 @@ func (v *Vault) RestoreCandidate(key, folder string) (Group, error) {
 		}
 		if _, err := os.Lstat(dst); err == nil && !v.ownsPath(id, f.Path) {
 			return Group{}, ErrExists
+		} else if err != nil && !v.ownsPath(id, f.Path) {
+			if err := noTwin(dst, ""); err != nil {
+				return Group{}, err
+			}
 		}
 	}
 	// Staged by link, so the candidate stays whole until the commit is done.
