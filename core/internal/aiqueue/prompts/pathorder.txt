@@ -1,0 +1,2 @@
+Also choose the order a reader should follow, so that each note builds on the ones before it. Add one more line:
+ORDER: the note numbers in that order, separated by commas, every number exactly once

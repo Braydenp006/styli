@@ -100,6 +100,9 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/notes", s.listNotes)
 	mux.HandleFunc("GET /api/itineraria", s.listItineraria)
+	mux.HandleFunc("GET /api/itineraria/suggested", s.suggestedItineraria)
+	mux.HandleFunc("POST /api/itineraria/suggested/{key}/accept", s.acceptSuggested)
+	mux.HandleFunc("POST /api/itineraria/suggested/{key}/dismiss", s.dismissSuggested)
 	mux.HandleFunc("GET /api/itineraria/{id}", s.getItinerarium)
 	mux.HandleFunc("PUT /api/itineraria/{id}", s.saveItinerarium)
 	mux.HandleFunc("POST /api/notes", s.createNote)

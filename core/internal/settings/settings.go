@@ -83,11 +83,88 @@ type AI struct {
 	LinkNightly bool `json:"link_nightly"`
 	// LinkHour is the hour that starts, between 0 and 23, in the atrium's own time zone; 0 is midnight.
 	LinkHour int `json:"link_hour"`
+	// PathOrderByAI is the AI path maker: a suggested path is put in the order the reader chooses, not by date.
+	PathOrderByAI bool `json:"path_order_by_ai,omitempty"`
 	// DefaultProfile is the kind of notebook the reader is told about when a notebook has none of its own: "page",
 	// "slides" or "textbook" (aiqueue.Profiles); empty means "page".
 	DefaultProfile string `json:"default_profile,omitempty"`
 	// DefaultPDFProfile is the same for a notebook made from a PDF; empty means "slides".
 	DefaultPDFProfile string `json:"default_pdf_profile,omitempty"`
+	// PDFPresets are the person's presets for adding a PDF (see Presets); none saved means the two templates.
+	PDFPresets []PDFPreset `json:"pdf_presets,omitempty"`
+	// DefaultPDFPreset is the ID of the preset offered first; "" or one not there means the first.
+	DefaultPDFPreset string `json:"default_pdf_preset,omitempty"`
+}
+
+// PDFPreset is how a PDF that is added is handled (DESIGN.md, "PDF presets").
+type PDFPreset struct {
+	ID     string `json:"id"`               // a-z, 0-9 and "-", at most 40; kept in the notebook's note.json
+	Name   string `json:"name"`             // what the person sees
+	Kind   string `json:"kind"`             // what the AI writes: "slides", "textbook" or "none"
+	Folder string `json:"folder,omitempty"` // where the notebook goes, from the top; "" for the folder the person is in
+	Manual bool   `json:"manual,omitempty"` // read only when asked (Convert now), never after the idle wait
+}
+
+// PresetTemplates are the presets while none are saved.
+var PresetTemplates = []PDFPreset{{ID: "slides", Name: "Lecture slides", Kind: "slides"}, {ID: "textbook", Name: "Textbook", Kind: "textbook"}}
+
+// Presets is the saved presets, or the templates when none are.
+func (a AI) Presets() []PDFPreset {
+	if len(a.PDFPresets) == 0 {
+		return PresetTemplates
+	}
+	return a.PDFPresets
+}
+
+// Preset is the preset with this ID.
+func (a AI) Preset(id string) (PDFPreset, bool) {
+	for _, p := range a.Presets() {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return PDFPreset{}, false
+}
+
+// DefaultPreset is the preset offered first.
+func (a AI) DefaultPreset() PDFPreset {
+	if p, ok := a.Preset(a.DefaultPDFPreset); ok {
+		return p
+	}
+	return a.Presets()[0]
+}
+
+var presetIDRe = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+
+func validPresets(ps []PDFPreset) bool {
+	if len(ps) > 50 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, p := range ps {
+		if !presetIDRe.MatchString(p.ID) || seen[p.ID] || strings.TrimSpace(p.Name) == "" || utf8.RuneCountInString(p.Name) > 60 ||
+			strings.ContainsFunc(p.Name, unicode.IsControl) || (p.Kind != "slides" && p.Kind != "textbook" && p.Kind != "none") || !validFolder(p.Folder) {
+			return false
+		}
+		seen[p.ID] = true
+	}
+	return true
+}
+
+// validFolder is "" or a folder path from the top: parts that are not empty, ".", "..", hidden or a notebook.
+func validFolder(f string) bool {
+	if f == "" {
+		return true
+	}
+	if len(f) > 200 || strings.ContainsAny(f, "\\:") || strings.ContainsFunc(f, unicode.IsControl) {
+		return false
+	}
+	for _, part := range strings.Split(f, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(strings.ToLower(part), ".ink") {
+			return false
+		}
+	}
+	return true
 }
 
 // DefaultIdleMinutes is the design's 20 minutes without use.
@@ -433,6 +510,10 @@ func validateHub(h Hub) error {
 		return invalid("link threshold must be between 0.3 and 0.99")
 	case h.AI.LinkHour < 0 || h.AI.LinkHour > 23:
 		return invalid("nightly hour must be between 0 and 23")
+	case !validPresets(h.AI.PDFPresets):
+		return invalid("a PDF preset needs a name of 60 characters or fewer, a kind (slides, textbook or none), a short id, and a folder that is a plain path")
+	case h.AI.DefaultPDFPreset != "" && !slices.ContainsFunc(h.AI.Presets(), func(p PDFPreset) bool { return p.ID == h.AI.DefaultPDFPreset }):
+		return invalid("the default PDF preset must be one of the presets")
 	case !validReader(h.AI.Conversion) || !validReader(h.AI.Filing) || !validReader(h.AI.Linking):
 		return invalid("a reader needs an http or https address and a model name of 200 characters or fewer")
 	}

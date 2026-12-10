@@ -71,7 +71,8 @@ type Queue struct {
 	silent bool   // the reader gives no answer, and the feed was told so
 	told   string // the last trouble put in the feed, so that it is there once and not every minute
 
-	nightlyDay string // the day the nightly "find related notes now" last ran, "" for none; only the Run loop touches it
+	suggestedAt time.Time // when suggestPaths last ran; only the Run loop touches it
+	nightlyDay  string    // the day the nightly "find related notes now" last ran, "" for none; only the Run loop touches it
 
 	scanning sync.Mutex
 
@@ -167,7 +168,7 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(initLinking); err != nil {
+	if _, err := db.Exec(initLinking + ";" + initSuggesting); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -316,6 +317,9 @@ func (q *Queue) Scan() error {
 		if pdfSeen == 0 && isPDF(g) {
 			state = "held"
 		}
+		if isPDF(g) && q.manual(g) {
+			state = "held" // its preset says: only when asked
+		}
 		for _, f := range pageFiles(g) {
 			name := g.Name(f)
 			have[[2]string{g.ID, name}] = true
@@ -436,6 +440,10 @@ func (q *Queue) Run(ctx context.Context) {
 		}
 		if err == nil && !more { // and the Nexus's topic names last: they are only labels
 			err = q.nameTopics(ctx)
+		}
+		if err == nil && !more && q.now().Sub(q.suggestedAt) >= suggestEvery { // suggested paths, now and then: topics take a while to find
+			q.suggestedAt = q.now()
+			err = q.suggestPaths(ctx)
 		}
 		if more { // looked at anew between pages: a long run must see what was changed, trashed or asked for meanwhile
 			continue

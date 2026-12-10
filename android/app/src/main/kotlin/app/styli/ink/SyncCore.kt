@@ -337,5 +337,43 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** Makes a new, empty path called [title] in the Itineraria folder and returns its id. */
     fun newPath(title: String): String = asked { theCore().newItinerarium(title) }.also { changes.trySend(Unit) }
 
+    /** A path the atrium suggests: [steps] in order, each a note's id, title, path on the atrium (with slashes) and the AI's note about it. */
+    data class SuggestedPath(val key: String, val title: String, val about: String, val steps: List<SuggestedStep>)
+    data class SuggestedStep(val id: String, val title: String, val path: String, val note: String)
+    /** The paths the atrium suggests; empty when it can't be asked (unpaired, offline, an older atrium) or suggests none. */
+    fun suggestedPaths(): List<SuggestedPath> {
+        val c = core ?: return emptyList()
+        if (!c.paired()) return emptyList()
+        return runCatching {
+            val a = JSONObject(c.suggestedJSON()).optJSONArray("suggested")
+            (0 until (a?.length() ?: 0)).map { i ->
+                a!!.getJSONObject(i).let { o ->
+                    val s = o.optJSONArray("steps")
+                    SuggestedPath(o.getString("key"), o.optString("title"), o.optString("about"),
+                        (0 until (s?.length() ?: 0)).map { j -> s!!.getJSONObject(j).let { SuggestedStep(it.getString("id"), it.optString("title"), it.optString("path"), it.optString("note")) } })
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+    /** Not now: the atrium does not offer it again while its notes stay the same. */
+    fun dismissSuggested(key: String) { asked { theCore().dismissSuggested(key) } }
+    /** Makes the suggested path here, in the Itineraria folder, and returns its id. */
+    fun acceptSuggested(key: String): String = asked { theCore().acceptSuggested(key) }.also { changes.trySend(Unit) }
+
+    /** A preset for adding a PDF: [kind] is "slides", "textbook" or "none"; [folder] is where the notebook goes, with slashes from the top ("" for the folder the person is in); [manual] is read only when asked. */
+    data class PdfPreset(val id: String, val name: String, val kind: String, val folder: String, val manual: Boolean)
+    /** The atrium's PDF presets, the default first; empty when they can't be asked (unpaired, offline, an older atrium): add the PDF as before then. */
+    fun pdfPresets(): List<PdfPreset> {
+        val c = core ?: return emptyList()
+        if (!c.paired()) return emptyList()
+        return runCatching {
+            val o = JSONObject(c.pdfPresetsJSON())
+            val a = o.optJSONArray("presets")
+            val all = (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { PdfPreset(it.getString("id"), it.optString("name"), it.optString("kind"), it.optString("folder"), it.optBoolean("manual")) } }
+            val def = o.optString("default")
+            all.sortedBy { if (it.id == def) 0 else 1 }
+        }.getOrDefault(emptyList())
+    }
+
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }

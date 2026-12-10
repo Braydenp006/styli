@@ -3,8 +3,13 @@ package web
 import (
 	"errors"
 	"net/http"
+	"path"
+	"slices"
+	"strings"
 
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/itinerarium"
+	"styli/core/internal/vault"
 )
 
 // Itineraria: paths through notes, stored as ordinary Markdown notes (see
@@ -101,4 +106,109 @@ func (s *server) saveItinerarium(w http.ResponseWriter, r *http.Request) {
 	}
 	s.reindex(id)
 	writeJSON(w, http.StatusOK, map[string]string{"version": ver})
+}
+
+// Suggested paths (aiqueue.Suggestions): what the atrium proposes, until it is accepted or put off.
+
+type suggestedStepDTO struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Path  string `json:"path"` // the note's main path from the vault root
+	Note  string `json:"note"`
+}
+
+type suggestedDTO struct {
+	Key   string             `json:"key"`
+	Title string             `json:"title"`
+	About string             `json:"about"`
+	Steps []suggestedStepDTO `json:"steps"`
+}
+
+// suggestedSteps fills in each step's title and path; ok is false when a note is gone since.
+func suggestedSteps(v *vault.Vault, sg aiqueue.Suggestion) (out []suggestedStepDTO, ok bool) {
+	for _, st := range sg.Steps {
+		g, err := v.Get(st.ID)
+		if err != nil {
+			return nil, false
+		}
+		p, found := itinerarium.MainPath(g)
+		if !found {
+			return nil, false
+		}
+		out = append(out, suggestedStepDTO{st.ID, strings.TrimSuffix(strings.TrimSuffix(path.Base(p), ".md"), ".ink"), p, st.Note})
+	}
+	return out, true
+}
+
+// suggestedItineraria answers {"suggested":[{"key","title","about","steps":[{"id","title","path","note"}]}]}; none
+// where there is no AI queue.
+func (s *server) suggestedItineraria(w http.ResponseWriter, r *http.Request) {
+	out := []suggestedDTO{}
+	if s.AI != nil {
+		all, err := s.AI.Suggestions()
+		if err != nil {
+			s.failErr(w, err)
+			return
+		}
+		for _, sg := range all {
+			if steps, ok := suggestedSteps(s.Vault, sg); ok {
+				out = append(out, suggestedDTO{sg.Key, sg.Title, sg.About, steps})
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"suggested": out})
+}
+
+// acceptSuggested makes the suggested path an ordinary path file in Itineraria/ (a free name) and answers {"id"}.
+func (s *server) acceptSuggested(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	all, err := q.Suggestions()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	key := r.PathValue("key")
+	i := slices.IndexFunc(all, func(sg aiqueue.Suggestion) bool { return sg.Key == key })
+	if i < 0 {
+		fail(w, http.StatusNotFound, "not_found", "That suggestion is no longer there.")
+		return
+	}
+	steps, ok := suggestedSteps(s.Vault, all[i])
+	if !ok {
+		fail(w, http.StatusNotFound, "not_found", "A note of that suggestion is no longer there.")
+		return
+	}
+	var made []itinerarium.Step
+	for _, st := range steps {
+		made = append(made, itinerarium.Step{Title: st.Title, Target: st.Path, ID: st.ID, Comment: st.Note})
+	}
+	g, err := itinerarium.Create(s.Vault, all[i].Title, all[i].About, made, true)
+	if err != nil {
+		s.itinFail(w, err)
+		return
+	}
+	s.reindex(g.ID)
+	if err := q.SetSuggestion(key, "accepted"); err != nil {
+		s.Logf("web: marking suggestion %s accepted: %v", key, err) // the path is made; it may be offered once more
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": g.ID})
+}
+
+// dismissSuggested is Not now.
+func (s *server) dismissSuggested(w http.ResponseWriter, r *http.Request) {
+	q := s.queue(w)
+	if q == nil {
+		return
+	}
+	switch err := q.SetSuggestion(r.PathValue("key"), "dismissed"); {
+	case errors.Is(err, aiqueue.ErrNoSuggestion):
+		fail(w, http.StatusNotFound, "not_found", "That suggestion is no longer there.")
+	case err != nil:
+		s.failErr(w, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }

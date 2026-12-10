@@ -281,11 +281,16 @@ func Run(parent context.Context, cfg Config) error {
 		pair = pairing.NewAtrium(key.ID, devs)
 		pair.SetObserver(feed.Add)
 		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair}
+		deps.Presets = func() ([]settings.PDFPreset, string) {
+			ai := set.Hub().AI
+			return ai.Presets(), ai.DefaultPreset().ID
+		}
 		if ai != nil { // a nil *Queue in the interface would not be nil
 			deps.Converter = ai
 			deps.Relater = ai
 			deps.AIFlags = ai
 			deps.Nexus = ai
+			deps.Suggester = ai
 		}
 		ss := syncsrv.NewServer(deps, key, devs)
 		go func() { syncErr <- ss.Serve(sln) }()

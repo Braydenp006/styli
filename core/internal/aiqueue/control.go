@@ -6,6 +6,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"styli/core/internal/vault"
 )
 
 func (q *Queue) poke() {
@@ -163,10 +165,18 @@ func (q *Queue) EffectiveProfile(noteID string, pdf bool) string {
 	q.db.QueryRow(`SELECT profile FROM notes WHERE note_id=?`, noteID).Scan(&own)
 	ai := q.set.Hub().AI
 	def, fallback := ai.DefaultProfile, Profiles[0]
+	var preset string // a PDF notebook's preset's kind, between its own and the default (DESIGN.md, "PDF presets")
 	if pdf {
 		def, fallback = ai.DefaultPDFProfile, "slides"
+		if g, err := q.v.Get(noteID); err == nil {
+			if _, id := q.noteInfo(g); id != "" {
+				if p, ok := ai.Preset(id); ok {
+					preset = p.Kind
+				}
+			}
+		}
 	}
-	for _, c := range []string{own, def} {
+	for _, c := range []string{own, preset, def} {
 		if validProfile(c) {
 			return c
 		}
@@ -270,4 +280,14 @@ func (q *Queue) AllProgress() (Progress, error) {
 		}
 	}
 	return p, err
+}
+
+// manual is whether a PDF notebook's preset says to read it only when asked.
+func (q *Queue) manual(g vault.Group) bool {
+	_, id := q.noteInfo(g)
+	if id == "" {
+		return false
+	}
+	p, ok := q.set.Hub().AI.Preset(id)
+	return ok && p.Manual
 }

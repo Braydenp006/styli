@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/itinerarium"
+	"styli/core/internal/settings"
+	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
 )
 
@@ -136,7 +139,7 @@ func TestTabletSaveNeverOverwritesAnEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := openPath(t, c, id)
-	if o.Title != "Walk" || o.Path != "Itineraria/Walk.md" || len(o.Entries) != 0 || read(t, notes, "Itineraria/Walk.md") != itinMarker+"\n# Walk\n" {
+	if o.Title != "Walk" || o.Path != "Itineraria/Walk.md" || len(o.Entries) != 0 || read(t, notes, "Itineraria/Walk.md") != itinMarker+"\n# Walk\n\n" {
 		t.Fatalf("%+v", o)
 	}
 	if _, err := c.NewItinerarium("Walk"); err == nil {
@@ -194,5 +197,77 @@ func TestTabletPathEntryForANoteClearedHere(t *testing.T) {
 		if e.State != itinerarium.NotHere {
 			t.Fatalf("entry %d: %+v", i, e)
 		}
+	}
+}
+
+// A suggestion from the atrium is listed on the tablet, made here as a path (its notes still only on the atrium), and
+// not offered again; Not now of an unknown one says so.
+func TestTabletAcceptsASuggestedPath(t *testing.T) {
+	var q *aiqueue.Queue
+	atriumMore = func(d *syncsrv.Deps, v *vault.Vault) {
+		set, err := settings.Open(v.Root(), t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q, err = aiqueue.Open(t.TempDir(), v, set, nil, aiqueue.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { q.Close() })
+		d.Suggester = q
+	}
+	t.Cleanup(func() { atriumMore = nil })
+	a, c, notes := pairedTablet(t, nil)
+	ga, _ := a.v.CreateNote("ideas/A.md", []byte("# A"))
+	gb, _ := a.v.CreateNote("B.md", []byte("# B"))
+	key, err := q.AddSuggestion(aiqueue.Suggestion{Title: "Cells", About: "How a cell works.",
+		Steps: []aiqueue.SuggestedStep{{ID: gb.ID, Note: "Start here"}, {ID: ga.ID}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	js, err := c.SuggestedJSON()
+	if err != nil || !strings.Contains(js, `"key":"`+key+`"`) || !strings.Contains(js, `"path":"ideas/A.md"`) {
+		t.Fatalf("%s %v", js, err)
+	}
+	id, err := c.AcceptSuggested(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := read(t, notes, "Itineraria/Cells.md")
+	for _, s := range []string{"# Cells", "How a cell works.", "1. [B](../B.md) <!-- styli:id=" + gb.ID + " -->", "   Start here", "(../ideas/A.md)"} {
+		if !strings.Contains(text, s) {
+			t.Fatalf("path lacks %q:\n%s", s, text)
+		}
+	}
+	for i, e := range openPath(t, c, id).Entries {
+		if e.State != itinerarium.NotHere {
+			t.Fatalf("entry %d: %+v", i, e)
+		}
+	}
+	if js, _ := c.SuggestedJSON(); strings.Contains(js, key) {
+		t.Fatalf("still offered: %s", js)
+	}
+	if err := c.DismissSuggested("nope"); err == nil {
+		t.Fatal("an unknown suggestion was put off")
+	}
+}
+
+// The tablet reads the atrium's PDF presets; an atrium with none set offers none.
+func TestTabletReadsThePDFPresets(t *testing.T) {
+	atriumMore = func(d *syncsrv.Deps, v *vault.Vault) {
+		d.Presets = func() ([]settings.PDFPreset, string) { return settings.PresetTemplates, "textbook" }
+	}
+	t.Cleanup(func() { atriumMore = nil })
+	_, c, _ := pairedTablet(t, nil)
+	js, err := c.PDFPresetsJSON()
+	if err != nil || !strings.Contains(js, `{"id":"slides","name":"Lecture slides","kind":"slides"}`) || !strings.Contains(js, `"default":"textbook"`) {
+		t.Fatalf("%s %v", js, err)
+	}
+	atriumMore = nil
+	_, c, _ = pairedTablet(t, nil)
+	if _, err := c.PDFPresetsJSON(); err == nil {
+		t.Fatal("an atrium without presets gave some")
 	}
 }

@@ -28,6 +28,9 @@ type atrium struct {
 // atriumAI makes the AI queue of an atrium a test starts (nil: it has none).
 var atriumAI func(v *vault.Vault) syncsrv.Converter
 
+// atriumMore, if set, adds to the Deps of an atrium a test starts.
+var atriumMore func(d *syncsrv.Deps, v *vault.Vault)
+
 func startAtrium(t *testing.T) *atrium {
 	t.Helper()
 	root := t.TempDir()
@@ -46,6 +49,9 @@ func startAtrium(t *testing.T) *atrium {
 	deps := syncsrv.Deps{Vault: v, Logf: t.Logf, Pairing: p}
 	if atriumAI != nil {
 		deps.Converter = atriumAI(v)
+	}
+	if atriumMore != nil {
+		atriumMore(&deps, v)
 	}
 	s := syncsrv.NewServer(deps, key, devs)
 	go s.Serve(ln)

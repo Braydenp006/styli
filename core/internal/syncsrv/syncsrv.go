@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"styli/core/internal/pairing"
+	"styli/core/internal/settings"
 	"styli/core/internal/store"
 	"styli/core/internal/vault"
 )
@@ -64,6 +65,10 @@ type Deps struct {
 	AIFlags AIFlags
 	// Nexus, if set, is the atrium's AI queue too (see nexus.go).
 	Nexus Nexus
+	// Suggester, if set, is the atrium's AI queue too (see suggested.go).
+	Suggester Suggester
+	// Presets, if set, gives the atrium's PDF presets and the ID of the default one (see suggested.go).
+	Presets func() ([]settings.PDFPreset, string)
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
 	// Only tests set it, to stand in for an atrium that is newer or older.
 	Protocol int
@@ -130,6 +135,7 @@ func newHandler(d Deps) http.Handler {
 	s.aiFlagRoutes(mux)
 	s.historyRoutes(mux)
 	s.nexusRoutes(mux)
+	s.suggestedRoutes(mux)
 	s.searchRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)

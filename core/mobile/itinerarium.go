@@ -2,17 +2,18 @@ package mobile
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"styli/core/internal/itinerarium"
+	"styli/core/internal/syncdev"
 	"styli/core/internal/vault"
 )
 
@@ -157,28 +158,13 @@ func (c *Core) SaveItinerarium(id, js string) (string, error) {
 	return ver, nil
 }
 
-var badName = regexp.MustCompile(`[\x00-\x1f\x7f\\/:]+`)
-
 // NewItinerarium makes a new path called title in the Itineraria folder and returns its ID. It refuses a name that
 // is taken. It must not be called on the UI thread.
 func (c *Core) NewItinerarium(title string) (string, error) {
-	title = strings.TrimSpace(title)
-	// The web's noteFileName: no characters a path can't hold, no leading dot.
-	name := strings.Join(strings.Fields(badName.ReplaceAllString(title, " ")), " ")
-	name = strings.TrimLeft(name, ". ")
-	if r := []rune(name); len(r) > 120 {
-		name = strings.TrimSpace(string(r[:120]))
-	}
-	if name == "" {
-		name = "Untitled"
-	}
-	if title == "" {
-		title = name
-	}
 	if err := c.settle(); err != nil {
 		return "", err
 	}
-	g, err := c.v.CreateNote("Itineraria/"+name+".md", []byte(itinMarker+"\n# "+title+"\n"))
+	g, err := itinerarium.Create(c.v, title, "", nil, false)
 	if err != nil {
 		return "", itinPlain(err)
 	}
@@ -197,4 +183,61 @@ func itinPlain(err error) error {
 		return errors.New("that path wasn't found")
 	}
 	return plain(err)
+}
+
+// SuggestedJSON is the paths the atrium suggests: {"suggested":[{"key","title","about","steps":[{"id","title","path",
+// "note"}]}]}, path being the note's path on the atrium. An unpaired tablet, or an atrium that cannot be reached or
+// suggests none, gives an error or an empty list. It must not be called on the UI thread.
+func (c *Core) SuggestedJSON() (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Suggested(ctx) })
+}
+
+// DismissSuggested is Not now: the atrium does not offer that suggestion again while its notes stay the same.
+func (c *Core) DismissSuggested(key string) error {
+	_, err := c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) {
+		return nil, e.MarkSuggested(ctx, key, "dismissed")
+	})
+	return err
+}
+
+// AcceptSuggested makes the suggested path here, as an ordinary path in the Itineraria folder (a free name), tells the
+// atrium, and returns the new path's ID. Its notes need not be on this tablet. It must not be called on the UI thread.
+func (c *Core) AcceptSuggested(key string) (string, error) {
+	js, err := c.SuggestedJSON()
+	if err != nil {
+		return "", err
+	}
+	var in struct {
+		Suggested []struct {
+			Key, Title, About string
+			Steps             []struct{ ID, Title, Path, Note string }
+		}
+	}
+	if err := json.Unmarshal([]byte(js), &in); err != nil {
+		return "", errors.New("the atrium's answer could not be read")
+	}
+	for _, sg := range in.Suggested {
+		if sg.Key != key {
+			continue
+		}
+		var steps []itinerarium.Step
+		for _, st := range sg.Steps {
+			steps = append(steps, itinerarium.Step{Title: st.Title, Target: st.Path, ID: st.ID, Comment: st.Note})
+		}
+		if err := c.settle(); err != nil {
+			return "", err
+		}
+		g, err := itinerarium.Create(c.v, sg.Title, sg.About, steps, true)
+		if err != nil {
+			return "", itinPlain(err)
+		}
+		c.Rescan()
+		if _, err := c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) {
+			return nil, e.MarkSuggested(ctx, key, "accepted")
+		}); err != nil {
+			c.logf("itinerarium: telling the atrium suggestion %s was made: %v", key, err) // the path is made; it may be offered again
+		}
+		return g.ID, nil
+	}
+	return "", errors.New("that suggestion is no longer there")
 }

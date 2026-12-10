@@ -373,7 +373,7 @@ func TestRememberAddr(t *testing.T) {
 }
 
 func TestAIDefaultsOffAndSaves(t *testing.T) {
-	if ai := DefaultHub().AI; ai != (AI{}) || ai.FilerOn {
+	if ai := DefaultHub().AI; !reflect.DeepEqual(ai, AI{}) || ai.FilerOn {
 		t.Fatalf("AI should start off: %+v", ai)
 	}
 	h := DefaultHub()

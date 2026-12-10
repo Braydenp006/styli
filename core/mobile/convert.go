@@ -102,3 +102,11 @@ func (c *Core) SetHistory(id, to string) (string, error) {
 func (c *Core) Restore(id, vid string) (string, error) {
 	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Restore(ctx, id, vid) })
 }
+
+// PDFPresetsJSON is the atrium's presets for adding a PDF: {"presets":[{"id","name","kind","folder","manual"}],
+// "default":"id"}. An error (unpaired, offline, an older atrium) means none are known: add the PDF as before. The app
+// writes the chosen ID into the notebook's note.json as "preset", and puts the notebook in the preset's folder ("" is
+// the folder the person is in). It must not be called on the UI thread.
+func (c *Core) PDFPresetsJSON() (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.PDFPresets(ctx) })
+}

@@ -97,3 +97,27 @@ func (e *Engine) DismissRelated(ctx context.Context, id, other string) error {
 	_, err := e.convert(ctx, http.MethodPost, id, "/related/"+url.PathEscape(other)+"/dismiss")
 	return err
 }
+
+// Suggested is the paths the atrium suggests, as JSON: {"suggested":[{"key","title","about","steps":[{"id","title",
+// "path","note"}]}]}. Read only.
+func (e *Engine) Suggested(ctx context.Context) ([]byte, error) {
+	return e.askPath(ctx, http.MethodGet, "/sync/v1/itineraria/suggested", 4<<20)
+}
+
+// MarkSuggested tells the atrium a suggestion was put off ("dismissed") or made into a path here ("accepted").
+func (e *Engine) MarkSuggested(ctx context.Context, key, state string) error {
+	if state != "dismissed" && state != "accepted" {
+		return errors.New("unknown state " + state)
+	}
+	verb := "dismiss"
+	if state == "accepted" {
+		verb = "accepted"
+	}
+	_, err := e.askPath(ctx, http.MethodPost, "/sync/v1/itineraria/suggested/"+url.PathEscape(key)+"/"+verb, 1<<10)
+	return err
+}
+
+// PDFPresets is the atrium's PDF presets, as JSON: {"presets":[{"id","name","kind","folder","manual"}],"default":"id"}.
+func (e *Engine) PDFPresets(ctx context.Context) ([]byte, error) {
+	return e.askPath(ctx, http.MethodGet, "/sync/v1/pdf-presets", 1<<20)
+}
