@@ -73,6 +73,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -192,6 +193,8 @@ private fun Root() {
     }
     // "Add a PDF": the person picks one, and it becomes a note in the folder they were in (see importPdf).
     var pdfFolder by remember { mutableStateOf<Folder?>(null) }
+    // The atrium's PDF presets, waiting for the person to choose one before the PDF is added (see the dialog below).
+    var pdfChoice by remember { mutableStateOf<Triple<Folder, android.net.Uri, List<SyncCore.PdfPreset>>?>(null) }
     // "Add a Markdown file": the same, for a text file (see importMarkdown).
     var mdFolder by remember { mutableStateOf<Folder?>(null) }
     // "Export as PDF": the person picks where it goes, then the pages are made one at a time with a progress box they can cancel (see PdfExport).
@@ -226,7 +229,48 @@ private fun Root() {
     }
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val folder = pdfFolder
-        if (uri != null && folder != null && library.contains(folder)) pdfScope.launch { importPdf(context, vault, library, ui, folder, uri) }
+        if (uri != null && folder != null && library.contains(folder)) pdfScope.launch {
+            val ps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SyncCore.current?.pdfPresets().orEmpty() }
+            if (ps.isEmpty()) importPdf(context, vault, library, ui, folder, uri) else pdfChoice = Triple(folder, uri, ps)
+        }
+    }
+    // The atrium has PDF presets: the person chooses one (which kind, and where the notebook goes) before the PDF is added.
+    pdfChoice?.let { (dest, uri, presets) ->
+        val sty = LocalSty.current
+        var chosen by remember(pdfChoice) { mutableStateOf(0) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pdfChoice = null },
+            title = { Text("Add the PDF as") },
+            text = {
+                Column {
+                    presets.forEachIndexed { i, p ->
+                        Row(Modifier.fillMaxWidth().clickable { chosen = i }.padding(vertical = StySize.space2), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = chosen == i, onClick = { chosen = i })
+                            Column(Modifier.padding(start = StySize.space2)) {
+                                Text(p.name)
+                                val about = buildString {
+                                    append(when (p.kind) { "slides" -> "Slides"; "textbook" -> "Textbook"; else -> "Don't convert" })
+                                    if (p.folder.isNotBlank()) append(" · in ").append(p.folder)
+                                    if (p.manual) append(" · only when you ask")
+                                }
+                                Text(about, style = MaterialTheme.typography.bodySmall, color = sty.inkMuted)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button({
+                    val p = presets[chosen]
+                    val target = try { if (p.folder.isBlank()) dest else library.folderAtPath(p.folder) } catch (e: Exception) {
+                        android.widget.Toast.makeText(context, "The folder ${p.folder} could not be made: ${e.message}", android.widget.Toast.LENGTH_LONG).show(); dest
+                    }
+                    ui.changed(); pdfChoice = null
+                    pdfScope.launch { importPdf(context, vault, library, ui, target, uri, p.id) }
+                }) { Text("Add PDF") }
+            },
+            dismissButton = { TextButton({ pdfChoice = null }) { Text("Cancel") } },
+        )
     }
     val pickMarkdown = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val folder = mdFolder
@@ -438,7 +482,7 @@ private suspend fun addPdfPages(context: android.content.Context, vault: Vault, 
 }
 
 /** Makes a note from the PDF at [uri]: the pages first (a size for each), then the file copied in, off the UI thread. Anything that goes wrong leaves nothing behind. */
-private suspend fun importPdf(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, folder: Folder, uri: android.net.Uri) {
+private suspend fun importPdf(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, folder: Folder, uri: android.net.Uri, preset: String? = null) {
     val io = kotlinx.coroutines.Dispatchers.IO
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     val resolver = context.contentResolver
@@ -448,7 +492,7 @@ private suspend fun importPdf(context: android.content.Context, vault: Vault, li
     }?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.trim()?.ifEmpty { null } ?: "PDF"
     val sizes = kotlinx.coroutines.withContext(io) { resolver.openFileDescriptor(uri, "r")?.use { PdfPages.sizes(it) } }
     if (sizes.isNullOrEmpty()) { say("That file could not be read as a PDF (it may be damaged or protected by a password)"); return }
-    val file = try { lib.newPdf(folder, name, sizes) } catch (e: java.io.IOException) { say("Could not add it: ${e.message}"); ui.changed(); return }
+    val file = try { lib.newPdf(folder, name, sizes, preset) } catch (e: java.io.IOException) { say("Could not add it: ${e.message}"); ui.changed(); return }
     file.loadError = "it is still being copied" // nothing is written for it, and it cannot be opened, until the PDF is in
     ui.changed()
     try {

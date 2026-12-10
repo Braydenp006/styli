@@ -7,7 +7,7 @@ import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { openDialog } from "../dialogs.js";
 import { showToast } from "../toast.js";
-import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting, describeAILinking, describeLinkNow, NAME_MAX, PROFILE_LABELS } from "../settingsform.js";
+import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting, describeAILinking, describeLinkNow, NAME_MAX, PROFILE_LABELS, PRESET_KINDS, presetId } from "../settingsform.js";
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { markdownCard, shortcutsCard, nexusCard, storageCard } from "./devicesettings.js";
@@ -35,6 +35,7 @@ let paneObserver = null;
 let linkNowBtn = null;
 let linkNowReason = null;
 let aiLinkError = "";
+let presetsBox = null; // the list of PDF presets, redrawn whenever the list changes
 
 export const element = h("form", { class: "settings-view", novalidate: true, autocomplete: "off" });
 element.addEventListener("submit", (e) => { e.preventDefault(); save(); });
@@ -131,6 +132,78 @@ function select({ key, label, options, onChange }) {
   return h("div", { class: "sty-field setting" }, h("label", { for: inputId }, label), input);
 }
 
+// The PDF presets: what the tablet offers when you add a PDF. Each change writes the whole
+// list back as one JSON string, so it is seen like any other field's.
+function presetsField() {
+  const input = h("input", { type: "hidden", value: form.aiPdfPresets ?? "" });
+  fields.aiPdfPresets = input;
+  const error = h("span", { class: "field-error", id: id(), role: "alert", hidden: true });
+  input.dataset.errorId = error.id;
+  return h("div", { class: "setting" }, input, error);
+}
+
+const readPresets = () => {
+  try {
+    const list = JSON.parse(form.aiPdfPresets || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+
+function editPresets(change) {
+  const list = readPresets();
+  change(list);
+  form.aiPdfPresets = JSON.stringify(list); // the preset being edited has no field of its own
+  touched();
+}
+
+function presetRow(preset, index, count) {
+  const nameId = id();
+  const kindId = id();
+  const folderId = id();
+  const manualId = id();
+  const name = h("input", { class: "sty-input", id: nameId, type: "text", value: preset.name ?? "", maxlength: "60", autocomplete: "off", spellcheck: "false" });
+  // Typing does not redraw: the cursor stays where it is.
+  name.addEventListener("input", () => editPresets((l) => { if (l[index]) l[index].name = name.value; }));
+  const kind = h("select", { class: "sty-input", id: kindId },
+    PRESET_KINDS.map((k) => h("option", { value: k, selected: preset.kind === k }, PROFILE_LABELS[k])));
+  kind.addEventListener("change", () => editPresets((l) => { if (l[index]) l[index].kind = kind.value; }));
+  const folder = h("input", { class: "sty-input", id: folderId, type: "text", value: preset.folder ?? "", placeholder: "The folder you are in", autocomplete: "off", spellcheck: "false" });
+  folder.addEventListener("input", () => editPresets((l) => { if (l[index]) l[index].folder = folder.value; }));
+  const manual = h("input", { type: "checkbox", id: manualId, checked: preset.manual === true });
+  manual.addEventListener("change", () => editPresets((l) => { if (l[index]) l[index].manual = manual.checked; }));
+  const remove = h("button", { class: "sty-btn sty-btn--secondary", type: "button", disabled: count < 2 }, "Remove");
+  remove.addEventListener("click", () => { editPresets((l) => l.splice(index, 1)); drawPresets(); });
+  return h("div", { class: "setting" },
+    h("div", { class: "sty-field" }, h("label", { for: nameId }, "Name"), name),
+    h("div", { class: "sty-field" }, h("label", { for: kindId }, "The AI writes"), kind),
+    h("div", { class: "sty-field" }, h("label", { for: folderId }, "Folder"), folder),
+    h("div", { class: "setting" }, h("label", { class: "sty-toggle", for: manualId }, manual, h("span", {}), "Only when I ask")),
+    h("div", { class: "banner-actions" }, remove));
+}
+
+function drawPresets() {
+  if (!presetsBox) return;
+  const list = readPresets();
+  const add = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Add preset");
+  add.addEventListener("click", () => {
+    editPresets((l) => l.push({ id: presetId("New preset", l.map((p) => p.id)), name: "New preset", kind: "slides", folder: "", manual: false }));
+    drawPresets();
+  });
+  const parts = list.map((preset, i) => presetRow(preset, i, list.length));
+  parts.push(h("div", { class: "banner-actions" }, add));
+  if (list.length) {
+    const offeredId = id();
+    const current = list.some((p) => p.id === form.aiDefaultPdfPreset) ? form.aiDefaultPdfPreset : list[0].id;
+    const offered = h("select", { class: "sty-input", id: offeredId },
+      list.map((p) => h("option", { value: p.id, selected: p.id === current }, p.name)));
+    offered.addEventListener("change", () => { form.aiDefaultPdfPreset = offered.value; touched(); });
+    parts.push(h("div", { class: "sty-field setting" }, h("label", { for: offeredId }, "Offered first"), offered));
+  }
+  setChildren(presetsBox, ...parts);
+}
+
 function card(title, intro, ...children) {
   const titleId = id();
   return h("section", { class: "dash-card settings-card", "aria-labelledby": titleId },
@@ -183,6 +256,10 @@ function draw() {
     select({ key: "aiProfile", label: "Default kind of notebook", options: Object.entries(PROFILE_LABELS) }),
     select({ key: "aiPdfProfile", label: "Default kind of PDF notebook", options: Object.entries(PROFILE_LABELS) }),
     h("p", { class: "hint" }, "Slides keeps each slide's text with your notes under it. Textbook keeps only what you highlighted and wrote, with page numbers. Don't convert leaves your notes on the PDF."),
+    h("h3", {}, "PDF presets"),
+    h("p", { class: "hint" }, "When you add a PDF on the tablet, you choose one of these. A preset says what the AI writes, which folder the notebook goes in, and whether to read it only when you ask."),
+    presetsBox = h("div", { class: "pdf-presets" }),
+    presetsField(),
     h("h3", {}, "Filing"),
     toggle({ key: "aiFilerOn", label: "Let the AI file notes" }),
     h("p", { class: "hint" }, "When this is on, the AI files notes you put in the Inbox folder and handwritten notebooks you leave at the top level, using the reader. It never moves a note you moved yourself, a note you keep in its folder, or a locked note. Everything it moves is listed under Activity, with Undo."),
@@ -256,6 +333,7 @@ function draw() {
       field({ key: "deviceName", label: "Device name", help: "How this device is shown in the Atrium." }),
       deviceMode, deviceDays))),
     bar);
+  drawPresets();
   drawAIStatus();
   buildNav();
   observePane();
@@ -313,6 +391,7 @@ function setValues() {
     else input.value = form[key];
   }
   syncDeviceDays();
+  drawPresets();
 }
 
 function clearError(input) {

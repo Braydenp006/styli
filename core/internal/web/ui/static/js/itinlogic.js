@@ -78,3 +78,10 @@ export function newPathFile(title) {
 export function newPathText(title) {
   return "<!-- styli:itinerarium -->\n# " + title.trim() + "\n";
 }
+
+// One step of a suggested path: its title, then the note it starts from when
+// there is one.
+export function suggestedStepText(step) {
+  const note = (step.note || "").trim();
+  return note ? step.title + " — " + note : step.title;
+}

@@ -195,6 +195,14 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
         return out.toList()
     }
 
+    /** The folder at [path] ("Courses/Biology"), making any that are missing; "" gives the root. */
+    fun folderAtPath(path: String): Folder {
+        var folder = root
+        for (part in path.split('/').map { it.trim() }.filter { it.isNotEmpty() })
+            folder = folder.folders.firstOrNull { it.name == part } ?: newFolder(part, parent = folder)
+        return folder
+    }
+
     fun newFolder(name: String, color: Int? = null, parent: Folder = root): Folder {
         require(contains(parent)) { "not a folder of this library" }
         val f = Folder(unique(clean(name), parent.folders.map { it.name }), color)

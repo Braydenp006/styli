@@ -38,6 +38,10 @@ import java.io.File
 internal fun itinPlace(path: String): String =
     path.substringBeforeLast('/', "").split('/').filter { it.isNotEmpty() }.joinToString(" / ")
 
+/** A suggested step as the list shows it: its title, then its note when it has one. */
+internal fun suggestedStepText(s: SyncCore.SuggestedStep): String =
+    s.title + if (s.note.isBlank()) "" else " — " + s.note.trim()
+
 /**
  * The Itinerarium tab: the paths on this tablet, by title, and a button to start one. A path
  * opens in place, over the list, and comes back here when it is closed.
@@ -52,6 +56,8 @@ fun ItinerariumScreen(lib: Library, root: File?, ui: LibUi, onOpen: (NoteFile) -
     var why by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var suggested by remember { mutableStateOf<List<SyncCore.SuggestedPath>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
     val now = System.currentTimeMillis()
 
     LaunchedEffect(start) { if (start != null) { open = start; onStarted() } }
@@ -71,6 +77,12 @@ fun ItinerariumScreen(lib: Library, root: File?, ui: LibUi, onOpen: (NoteFile) -
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             why = e.message ?: "The paths could not be read."
         }
+    }
+
+    // Asked of the atrium once each time the list shows, not on every change here (it is a network call).
+    LaunchedEffect(open) {
+        val core = SyncCore.current ?: return@LaunchedEffect
+        suggested = withContext(Dispatchers.IO) { core.suggestedPaths() }
     }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
@@ -98,6 +110,56 @@ fun ItinerariumScreen(lib: Library, root: File?, ui: LibUi, onOpen: (NoteFile) -
                 )
             }
             HorizontalDivider(color = sty.border)
+        }
+        if (suggested.isNotEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = StySize.space6)) {
+                    Text("Suggested", color = sty.ink, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Paths the AI put together from notes that belong together. Nothing is saved until you accept one.",
+                        color = sty.inkMuted,
+                    )
+                }
+            }
+            items(suggested, key = { "s-" + it.key }) { p ->
+                Column(Modifier.fillMaxWidth().padding(vertical = StySize.space3)) {
+                    Text(p.title, color = sty.honeyText, style = MaterialTheme.typography.titleMedium)
+                    Text(p.about, Modifier.padding(top = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    p.steps.forEachIndexed { i, step ->
+                        Text("${i + 1}. " + suggestedStepText(step), color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(Modifier.padding(top = StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                        Button({
+                            scope.launch {
+                                busy = true
+                                try {
+                                    val id = withContext(Dispatchers.IO) { SyncCore.current!!.acceptSuggested(p.key) }
+                                    suggested = suggested.filter { it.key != p.key }
+                                    open = id
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                                    Toast.makeText(context, e.message ?: "That could not be done.", Toast.LENGTH_LONG).show()
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }, enabled = !busy) { Text("Accept") }
+                        TextButton({
+                            scope.launch {
+                                busy = true
+                                try {
+                                    withContext(Dispatchers.IO) { SyncCore.current!!.dismissSuggested(p.key) }
+                                    suggested = suggested.filter { it.key != p.key }
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                                    Toast.makeText(context, e.message ?: "That could not be done.", Toast.LENGTH_LONG).show()
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }, enabled = !busy) { Text("Not now") }
+                    }
+                }
+                HorizontalDivider(color = sty.border)
+            }
         }
     }
 
