@@ -214,11 +214,28 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     }
     fun visible(files: List<NoteFile>) = lib.sorted(files.filter { ui.filter == null || it.kind == ui.filter }, ui.sort)
 
-    // Notes on the atrium that are not on this tablet (see NotHereUi.kt), read again after every change to the library.
+    // Notes on the atrium that are not on this tablet (see NotHereUi.kt), read again after every change to the library and
+    // after every sync pass (a note that arrives as not here changes no file, so the library does not see it).
     var notHere by remember { mutableStateOf(emptyList<SyncCore.NotHere>()) }
-    LaunchedEffect(ui.version, sync.status.paired) {
+    LaunchedEffect(ui.version, sync.status.paired, sync.status.lastSync) {
         notHere = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.notHere() }.getOrDefault(emptyList()) }
     }
+    // A switch to Full sync that the app stopped in the middle of (see SyncCore.Storage.fullSyncPending): asked once a run.
+    var fullSyncUnfinished by remember { mutableStateOf(false) }
+    var fullSyncAsked by remember { mutableStateOf(false) }
+    LaunchedEffect(sync.status.paired) {
+        if (!sync.status.paired || fullSyncAsked) return@LaunchedEffect
+        fullSyncAsked = true
+        fullSyncUnfinished = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.storage().fullSyncPending }.getOrDefault(false) }
+    }
+    if (fullSyncUnfinished) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { fullSyncUnfinished = false },
+        title = { Text("Full sync incomplete") },
+        text = { Text("Some notes are not on this device yet. Return to Settings to continue.") },
+        confirmButton = { androidx.compose.material3.Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 4 }) { Text("Go to Settings") } },
+        dismissButton = { androidx.compose.material3.TextButton({ fullSyncUnfinished = false }) { Text("Later") } },
+    )
+
     // A note opened from that list is opened once the library has found its files.
     var openWhenHere by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(ui.version, openWhenHere) {

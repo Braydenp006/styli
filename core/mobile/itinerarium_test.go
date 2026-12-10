@@ -246,6 +246,9 @@ func TestTabletAcceptsASuggestedPath(t *testing.T) {
 			t.Fatalf("entry %d: %+v", i, e)
 		}
 	}
+	if js, err := c.ItinerariaJSON(); err != nil || !strings.Contains(js, id) {
+		t.Fatalf("the new path is not listed: %s %v", js, err)
+	}
 	if js, _ := c.SuggestedJSON(); strings.Contains(js, key) {
 		t.Fatalf("still offered: %s", js)
 	}

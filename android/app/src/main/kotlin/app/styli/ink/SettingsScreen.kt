@@ -194,12 +194,14 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
             .onFailure { Toast.makeText(context, "Could not save what this device keeps: ${it.message}. Set it in Settings, Storage.", Toast.LENGTH_LONG).show() }
     }
     if (st.paired) {
-        Note("This device syncs its Markdown notes with your atrium. Ink notebooks do not sync yet.")
+        Note(if (st.notebooks) "This device syncs its notes, Markdown and notebooks, with your atrium." else "This device syncs its Markdown notes with your atrium. This atrium does not take notebooks yet.")
         Text(st.atrium, color = sty.ink, style = MaterialTheme.typography.titleMedium)
         Text("This device is called \"${st.device}\" on the atrium.", color = sty.inkMuted)
         Text(if (st.lastSync.isEmpty()) "Not synced yet." else "Last synced ${relativeTimeText(st.lastSync)}.", color = sty.ink)
         if (st.error.isNotEmpty()) Text("Last attempt failed: ${st.error}", color = sty.honeyText)
         if (st.waiting > 0) Note("${st.waiting} ${if (st.waiting == 1) "note is" else "notes are"} waiting; nothing is lost, they sync when the problem clears.")
+        st.waitingWhy.take(10).forEach { Text(it, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall) }
+        MissingNotes(sync)
         Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.syncNow() }?.let { Toast.makeText(context, "Could not sync: $it", Toast.LENGTH_LONG).show() } } }, enabled = !sync.syncing) { Text(if (sync.syncing) "Syncing…" else "Sync now") }
         Note("The tablet syncs while the app is open.")
         return

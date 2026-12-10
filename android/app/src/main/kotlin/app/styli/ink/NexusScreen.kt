@@ -142,7 +142,8 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         }
         if (root == null) { local = emptyMap(); return@LaunchedEffect }
         local = withContext(Dispatchers.IO) {
-            lib.root.allFiles().mapNotNull { (_, f) -> f.disk?.let { ConvertState.relPath(root, it) }?.let { rel -> runCatching { core.idFor(rel) }.getOrNull()?.let { it to f } } }.toMap()
+            val ids = runCatching { core.idsByPath() }.getOrDefault(emptyMap())
+            lib.root.allFiles().mapNotNull { (_, f) -> f.disk?.let { ConvertState.relPath(root, it) }?.let { rel -> ids[rel]?.let { it to f } } }.toMap()
         }
     }
     when (val l = load) {
@@ -376,6 +377,7 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
     val scope = rememberCoroutineScope()
     var starting by remember { mutableStateOf(false) }
     var startName by remember { mutableStateOf("") }
+    var startBusy by remember { mutableStateOf(false) } // making a path takes seconds on a large vault: one tap, one path
     Column(
         modifier.width(320.dp).heightIn(max = 640.dp).background(sty.surface, RoundedCornerShape(StySize.radiusLg))
             .border(1.dp, sty.borderStrong, RoundedCornerShape(StySize.radiusLg)).verticalScroll(rememberScrollState()).padding(StySize.space4),
@@ -401,7 +403,7 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
     }
 
     if (starting) AlertDialog(
-        onDismissRequest = { starting = false },
+        onDismissRequest = { if (!startBusy) starting = false },
         title = { Text("Start a path") },
         text = {
             OutlinedTextField(startName, { startName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
@@ -409,6 +411,7 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
         confirmButton = {
             Button({
                 val name = startName.trim()
+                startBusy = true
                 scope.launch {
                     try {
                         val id = withContext(Dispatchers.IO) {
@@ -425,10 +428,10 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
                         onStartPath(id)
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         Toast.makeText(context, e.message ?: "This path could not be made.", Toast.LENGTH_LONG).show()
-                    }
+                    } finally { startBusy = false }
                 }
-            }, enabled = startName.isNotBlank()) { Text("Start path") }
+            }, enabled = startName.isNotBlank() && !startBusy) { Text(if (startBusy) "Starting…" else "Start path") }
         },
-        dismissButton = { TextButton({ starting = false }) { Text("Cancel") } },
+        dismissButton = { TextButton({ starting = false }, enabled = !startBusy) { Text("Cancel") } },
     )
 }

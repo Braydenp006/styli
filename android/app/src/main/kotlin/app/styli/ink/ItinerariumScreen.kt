@@ -90,7 +90,8 @@ fun ItinerariumScreen(lib: Library, root: File?, ui: LibUi, onOpen: (NoteFile) -
         Button({ name = ""; naming = true }) { Text("New path") }
     }
     Text(
-        if (paths.isNullOrEmpty()) "No paths yet. Make one with New path, or from a note in the Nexus."
+        if (paths == null && why == null && SyncCore.current != null) "Reading your paths…"
+        else if (paths.isNullOrEmpty()) "No paths yet. Make one with New path, or from a note in the Nexus."
         else "Paths you choose through your notes, in an order you set.",
         Modifier.padding(top = StySize.space2), color = sty.inkMuted,
     )

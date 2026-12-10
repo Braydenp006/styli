@@ -31,6 +31,29 @@ func (c *Core) IDForPath(rel string) (string, error) {
 	return "", nil
 }
 
+// NoteIDsJSON is IDForPath for every note at once: {"path":"id"}, each note's path and each notebook's folder. Screens
+// that need the ID of many files ask this once: IDForPath settles the whole folder on every call.
+func (c *Core) NoteIDsJSON() (string, error) {
+	if err := c.settle(); err != nil {
+		return "", err
+	}
+	gs, err := c.v.List()
+	if err != nil {
+		return "", err
+	}
+	out := map[string]string{}
+	for _, g := range gs {
+		if g.Dir != "" {
+			out[g.Dir] = g.ID
+		}
+		if g.Note != nil {
+			out[g.Note.Path] = g.ID
+		}
+	}
+	b, err := json.Marshal(out)
+	return string(b), err
+}
+
 // DeleteEverywhere moves the note to this device's trash. The delete reaches the atrium, and through it the other
 // devices, on the next sync. Edits not scanned yet are recorded first, so the trashed copy is the one the person saw.
 func (c *Core) DeleteEverywhere(id string) error {

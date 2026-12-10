@@ -77,6 +77,17 @@ internal fun SyncStorageSettings(sync: SyncCore) {
     val choice = storageChoiceOf(s.onlineOnly)
     Chips("What this device keeps", StorageChoice.entries.map { it.label }, choice?.ordinal ?: -1) { save(s.copy(onlineOnly = StorageChoice.entries[it].kinds)) }
     choice?.let { Note(it.help) }
+    if (s.fullSyncPending) {
+        Note("Full sync is not finished: some notes are not on this device yet.", special = true)
+        OutlinedButton({
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { sync.continueFullSync() } }.onFailure {
+                    Toast.makeText(context, "Could not continue: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+                load()
+            }
+        }) { Text("Continue Full sync") }
+    }
 
     Text("Room for opened notes", color = sty.ink, style = MaterialTheme.typography.titleMedium)
     Note("Notes you open that are not kept here stay for later. When they take more than this, the ones opened longest ago are removed from this device; the atrium keeps them. Now: ${cacheLimitText(s.cacheLimitMb)}.")

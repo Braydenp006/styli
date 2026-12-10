@@ -281,9 +281,14 @@ private fun Root() {
     // A sync pulled, moved or removed notes while the app is open: follow the Markdown files and folders (not the ink, which the app is writing).
     LaunchedEffect(sync, library) {
         for (signal in sync.changes) {
+            var tries = 0
+            while (true) { // a file the sync just wrote is too fresh to read at once: look again once it has settled
+                val r = ui.disk.withLock { vault.rescan(library, kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }, open, foreground = true) }
+                if (r.changed) ui.changed()
+                if (!r.pending || ++tries > 3) break
+                kotlinx.coroutines.delay(2500)
+            }
             ui.disk.withLock {
-                val seen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vault.look() }
-                if (vault.rescan(library, seen, open, foreground = true).changed) ui.changed()
                 if (vault.afterCore(library)) ui.changed() // the ink the core changed
                 val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() } // a delete may have come from the atrium
                 if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()

@@ -210,6 +210,11 @@ type Device struct {
 	// OnlineOnly lists the kinds of note ("markdown", "ink", "pdf") that arrive
 	// from other devices online-only. Empty keeps every note on this device.
 	OnlineOnly []string `json:"online_only,omitempty"`
+	// FullSyncPending is set, in the same save, when this device switches to
+	// Full sync, and cleared once every note not here is queued to download.
+	// Still set at the next start means the app stopped in between: the app
+	// tells the person, and continuing queues them (mobile's ContinueFullSync).
+	FullSyncPending bool `json:"full_sync_pending,omitempty"`
 	// History overrides the atrium's history settings on this device; nil
 	// uses the atrium's.
 	History *History `json:"history,omitempty"`

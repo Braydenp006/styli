@@ -375,6 +375,10 @@ func TestDeleteEverywhereReachesTheAtriumAndRestoreBringsItBack(t *testing.T) {
 	if id2, _ := c.IDForPath("Nope.md"); id2 != "" {
 		t.Fatalf("a file the core never saw has an id: %q", id2)
 	}
+	var all map[string]string
+	if js, err := c.NoteIDsJSON(); err != nil || json.Unmarshal([]byte(js), &all) != nil || all["Gone.md"] != id || all["Stays.md"] == "" || all["Nope.md"] != "" {
+		t.Fatalf("NoteIDsJSON: %v %v", all, err)
+	}
 	if err := c.DeleteEverywhere(id); err != nil {
 		t.Fatal(err)
 	}
@@ -511,5 +515,70 @@ func TestDeleteEverywhereRecordsAnEditMadeAMomentAgo(t *testing.T) {
 	}
 	if b, _ := c.v.TrashedText(id, 100); string(b) != "new text, just typed" {
 		t.Fatalf("trash holds %q", b)
+	}
+}
+
+func TestFullSyncLeftUnfinishedIsReportedAndContinues(t *testing.T) {
+	a, c, notes := pairedTablet(t, nil)
+	if _, err := a.v.CreateNote("From atrium.md", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	// The app stopped after saving the switch to Full sync and before the downloads were queued.
+	d := c.set.Device()
+	d.OnlineOnly, d.FullSyncPending = nil, true
+	if err := c.set.SetDevice(d); err != nil {
+		t.Fatal(err)
+	}
+	c.eng().SetOnlineOnly(nil)
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	if js, _ := c.StorageJSON(); !strings.Contains(js, `"full_sync_pending":true`) || exists(notes, "From atrium.md") {
+		t.Fatalf("storage: %s", js)
+	}
+	if err := c.ContinueFullSync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	if js, _ := c.StorageJSON(); !strings.Contains(js, `"full_sync_pending":false`) || !exists(notes, "From atrium.md") {
+		t.Fatalf("not continued: %s", js)
+	}
+}
+
+func TestMissingNoteComesBackOrIsDeletedEverywhere(t *testing.T) {
+	a, c, notes := pairedTablet(t, map[string]string{"Back.md": "one", "Bin.md": "two", "Here.md": "three"})
+	back, _ := c.IDForPath("Back.md")
+	bin, _ := c.IDForPath("Bin.md")
+	for _, p := range []string{"Back.md", "Bin.md"} {
+		if err := os.Remove(filepath.Join(notes, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	js, err := c.MissingJSON()
+	if err != nil || !strings.Contains(js, back) || !strings.Contains(js, bin) || strings.Contains(js, "Here.md") {
+		t.Fatalf("missing: %s %v", js, err)
+	}
+	if err := c.GetBack(back); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteMissing(bin); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SyncNow(); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(notes, "Back.md")); err != nil || string(b) != "one" {
+		t.Fatalf("not back: %q %v", b, err)
+	}
+	if atriumHas(t, a, "Bin.md") || !atriumHas(t, a, "Back.md") {
+		t.Fatal("the delete did not reach the atrium, or the note brought back went")
+	}
+	if js, _ := c.MissingJSON(); js != "[]" {
+		t.Fatalf("still missing: %s", js)
 	}
 }

@@ -66,16 +66,18 @@ type storageJS struct {
 	History            *settings.History `json:"history"`                     // null: the atrium's
 	AtriumTrashDays    int               `json:"atrium_trash_retention_days"` // shown only
 	AtriumHistory      settings.History  `json:"atrium_history"`              // shown only
+	FullSyncPending    bool              `json:"full_sync_pending"`           // shown only: a switch to Full sync did not finish
 }
 
 // StorageJSON is this tablet's storage and maid settings:
 // {"online_only":["markdown","ink","pdf"],"cache_limit_mb":0,"maid_off":false,"trash_retention_days":null or n,
 // "history":null or {"on","window_minutes","max_versions","max_age_days","per_period","period"},
-// "atrium_trash_retention_days":n,"atrium_history":{...}}.
+// "atrium_trash_retention_days":n,"atrium_history":{...},"full_sync_pending":false}.
 func (c *Core) StorageJSON() (string, error) {
 	d, h := c.set.Device(), c.set.Hub()
 	b, err := json.Marshal(storageJS{OnlineOnly: orEmpty(d.OnlineOnly), CacheLimitMB: d.CacheLimitMB, MaidOff: d.MaidOff,
-		TrashRetentionDays: d.TrashRetentionDays, History: d.History, AtriumTrashDays: h.TrashRetentionDays, AtriumHistory: h.History})
+		TrashRetentionDays: d.TrashRetentionDays, History: d.History, AtriumTrashDays: h.TrashRetentionDays, AtriumHistory: h.History,
+		FullSyncPending: d.FullSyncPending && len(d.OnlineOnly) == 0})
 	return string(b), err
 }
 
@@ -97,6 +99,12 @@ func (c *Core) SetStorage(js string) error {
 	d := c.set.Device()
 	wasFull := len(d.OnlineOnly) == 0
 	d.OnlineOnly, d.CacheLimitMB, d.MaidOff, d.TrashRetentionDays, d.History = in.OnlineOnly, in.CacheLimitMB, in.MaidOff, in.TrashRetentionDays, in.History
+	toFull := len(d.OnlineOnly) == 0 && !wasFull && c.eng() != nil // unpaired: nothing to download
+	if len(d.OnlineOnly) != 0 {
+		d.FullSyncPending = false // nothing left to finish
+	} else if toFull {
+		d.FullSyncPending = true // saved with the switch: if the app stops before the downloads are queued, the next start says so
+	}
 	if err := c.set.SetDevice(d); err != nil {
 		return err
 	}
@@ -109,16 +117,34 @@ func (c *Core) SetStorage(js string) error {
 	}
 	e.SetCacheLimit(int64(d.CacheLimitMB) << 20)
 	e.SetOnlineOnly(c.set.Device().OnlineOnlyKinds())
-	if len(d.OnlineOnly) == 0 && !wasFull {
-		if err := e.WantAll(); err != nil {
+	if toFull {
+		return c.ContinueFullSync()
+	}
+	return nil
+}
+
+// ContinueFullSync queues every note not on this tablet to download, starts a sync to bring them, and then clears
+// full_sync_pending (see StorageJSON). The app offers it when a switch to Full sync did not finish. It must not be
+// called on the UI thread.
+func (c *Core) ContinueFullSync() error {
+	e := c.eng()
+	if e == nil {
+		return errors.New("this device is not paired with an atrium yet")
+	}
+	if err := e.WantAll(); err != nil {
+		return err
+	}
+	if d := c.set.Device(); d.FullSyncPending {
+		d.FullSyncPending = false
+		if err := c.set.SetDevice(d); err != nil {
 			return err
 		}
-		go func() {
-			if err := c.SyncNow(); err != nil {
-				c.logf("sync: downloading every note for Full sync: %v", err)
-			}
-		}()
 	}
+	go func() {
+		if err := c.SyncNow(); err != nil {
+			c.logf("sync: downloading every note for Full sync: %v", err)
+		}
+	}()
 	return nil
 }
 

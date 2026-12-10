@@ -127,9 +127,10 @@ class RelatedController(
     /** The atrium's id of each note on this tablet, to tell which related notes can be opened here. Not for the UI thread. */
     private fun localIds(core: SyncCore): Map<String, NoteFile> {
         val out = HashMap<String, NoteFile>()
+        val ids = runCatching { core.idsByPath() }.getOrDefault(emptyMap())
         for (f in files()) {
             val rel = f.disk?.let { ConvertState.relPath(root, it) } ?: continue
-            runCatching { core.idFor(rel) }.getOrNull()?.let { out[it] = f }
+            ids[rel]?.let { out[it] = f }
         }
         return out
     }

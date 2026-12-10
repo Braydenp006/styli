@@ -18,7 +18,7 @@ import kotlinx.coroutines.channels.Channel
 import org.json.JSONObject
 
 /** What the Sync settings show about this device's atrium. */
-data class SyncStatus(val paired: Boolean = false, val device: String = "", val atrium: String = "", val lastSync: String = "", val error: String = "", val waiting: Int = 0, val notebooks: Boolean = false)
+data class SyncStatus(val paired: Boolean = false, val device: String = "", val atrium: String = "", val lastSync: String = "", val error: String = "", val waiting: Int = 0, val notebooks: Boolean = false, val waitingWhy: List<String> = emptyList())
 
 /** How far the atrium's reading of a notebook is: [converting] while it is read or next, [waiting] while it is left for later; [done] of [total] pages. */
 data class Conversion(val reader: Boolean, val converting: Boolean, val waiting: Boolean, val done: Int, val total: Int, val failed: Int, val retrying: Boolean = false)
@@ -134,7 +134,8 @@ class SyncCore(private val context: Context, private val root: File, private val
         val c = core ?: return
         runCatching {
             val j = JSONObject(c.status())
-            status = SyncStatus(j.optBoolean("paired"), j.optString("device"), j.optString("atrium"), j.optString("last_sync"), j.optString("error"), j.optJSONArray("waiting")?.length() ?: 0, j.optBoolean("notebooks"))
+            status = SyncStatus(j.optBoolean("paired"), j.optString("device"), j.optString("atrium"), j.optString("last_sync"), j.optString("error"), j.optJSONArray("waiting")?.length() ?: 0, j.optBoolean("notebooks"),
+                j.optJSONArray("waiting")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { "${it.optString("path")}: ${it.optString("reason")}" } } } ?: emptyList())
         }
     }
 
@@ -251,6 +252,13 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** A note on the atrium that is not on this tablet: [path] is a notebook's folder (Folder/Name.ink) or the file's path, with slashes; [kind] is "markdown", "ink" or "pdf"; [downloading] says it was asked for and is not here yet. */
     data class NotHere(val id: String, val path: String, val kind: String, val downloading: Boolean)
     /** The notes not on this tablet (none while unpaired). */
+    /** The ID of every note on this tablet, by its path in the notes folder (a notebook's by its folder): [idFor] for many files at once. Empty when not paired. Not for the UI thread. */
+    fun idsByPath(): Map<String, String> {
+        val c = core ?: return emptyMap()
+        if (!c.paired()) return emptyMap()
+        return asked { val o = JSONObject(c.noteIDsJSON()); o.keys().asSequence().associateWith { o.getString(it) } }
+    }
+
     fun notHere(): List<NotHere> {
         val c = core ?: return emptyList()
         return asked {
@@ -273,14 +281,32 @@ class SyncCore(private val context: Context, private val root: File, private val
      * Keep text on this device, none is Full sync. [cacheLimitMb] 0 is no limit. [trashDays] and [history] null mean the atrium's, shown in
      * [atriumTrashDays] and [atriumHistory] (only shown, never saved).
      */
-    data class Storage(val onlineOnly: Set<String>, val cacheLimitMb: Int, val maidOff: Boolean, val trashDays: Int?, val history: History?, val atriumTrashDays: Int, val atriumHistory: History)
+    data class Storage(val onlineOnly: Set<String>, val cacheLimitMb: Int, val maidOff: Boolean, val trashDays: Int?, val history: History?, val atriumTrashDays: Int, val atriumHistory: History, val fullSyncPending: Boolean = false)
     fun storage(): Storage = asked {
         val o = JSONObject(theCore().storageJSON())
         val kinds = o.optJSONArray("online_only")
         Storage((0 until (kinds?.length() ?: 0)).map { kinds!!.getString(it) }.toSet(), o.optInt("cache_limit_mb"), o.optBoolean("maid_off"),
             if (o.isNull("trash_retention_days")) null else o.optInt("trash_retention_days"),
-            o.optJSONObject("history")?.let(::history), o.optInt("atrium_trash_retention_days"), history(o.optJSONObject("atrium_history") ?: JSONObject()))
+            o.optJSONObject("history")?.let(::history), o.optInt("atrium_trash_retention_days"), history(o.optJSONObject("atrium_history") ?: JSONObject()), o.optBoolean("full_sync_pending"))
     }
+    /** Queues every note not here to download when a switch to Full sync did not finish ([Storage.fullSyncPending]), and syncs. Not for the UI thread. */
+    fun continueFullSync() { asked { theCore().continueFullSync() }; changes.trySend(Unit) }
+
+    /** A note whose files were all removed from the notes folder outside the app: [paths] are where they were. */
+    data class Missing(val id: String, val paths: List<String>)
+    /** The notes missing from the notes folder; empty when not paired. Not for the UI thread. */
+    fun missing(): List<Missing> {
+        val c = core ?: return emptyList()
+        if (!c.paired()) return emptyList()
+        return asked {
+            val a = org.json.JSONArray(c.missingJSON())
+            (0 until a.length()).map { i -> a.getJSONObject(i).let { o -> val p = o.getJSONArray("paths"); Missing(o.getString("id"), (0 until p.length()).map(p::getString)) } }
+        }
+    }
+    /** Brings a missing note back from the atrium, on the sync this starts. Throws an IOException that says why not. Not for the UI thread. */
+    fun getBack(id: String) { asked { theCore().getBack(id) }; changes.trySend(Unit) }
+    /** Deletes a missing note everywhere (to the trash, as every delete). Throws an IOException that says why not. Not for the UI thread. */
+    fun deleteMissing(id: String) { asked { theCore().deleteMissing(id) }; changes.trySend(Unit) }
     /** Saves and applies [s]; switching to Full sync starts downloading every note not here. Throws an IOException that says why a value was refused (nothing is saved then). */
     fun setStorage(s: Storage) {
         val o = JSONObject()
