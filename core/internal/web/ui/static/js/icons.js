@@ -26,6 +26,7 @@ const PATHS = {
   rename: ["M4 20h4L19 9l-4-4L4 16z"],
   restore: ["M4 12a8 8 0 1 0 2.5-5.8", "M4 4v4h4"],
   close: ["M6 6l12 12", "M18 6L6 18"],
+  download: ["M12 4v11", "M7 10l5 5 5-5", "M5 20h14"],
   bullets: [circle(5, 7, .7), circle(5, 12, .7), circle(5, 17, .7), "M10 7h10", "M10 12h10", "M10 17h10"],
   numbers: ["M10 7h10", "M10 12h10", "M10 17h10", "M4.5 5.5l1.5-.8v4.6", "M4 13.5h2.5l-2.5 3h2.5"],
   tasks: ["M4 5h5v5H4z", "M5 7.5l1.2 1.2 2-2.4", "M4 14h5v5H4z", "M12 7.5h8", "M12 16.5h8"],

@@ -5,7 +5,7 @@ import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { guessBrowserName } from "../browsername.js";
 
-function frame(root, ...children) {
+export function frame(root, ...children) {
   document.title = "Sign in · Styli";
   setChildren(root, h("main", { id: "main", class: "signin", tabindex: "-1" },
     h("div", { class: "signin-card dash-card" },

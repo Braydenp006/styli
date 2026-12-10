@@ -4,13 +4,16 @@
 import { api } from "./api.js";
 import { parseRoute } from "./router.js";
 import { showJoin, showSignedOut } from "./views/signin.js";
+import { themeSelects } from "./selectmenu.js";
 
 const root = document.getElementById("app");
+themeSelects(document.body);
 const route = parseRoute(location.hash);
 
 // In the desktop app's window, a link to anywhere else opens in the system
 // browser: followed here, it would replace the app with no way back.
-if (location.protocol === "wails:" || location.host === "wails.localhost") {
+const inWindow = location.protocol === "wails:" || location.host === "wails.localhost";
+if (inWindow) {
   document.addEventListener("click", (e) => {
     const a = e.target.closest?.("a[href]");
     if (!a || e.defaultPrevented) return;
@@ -27,7 +30,14 @@ window.addEventListener("hashchange", () => {
   if (parseRoute(location.hash).name === "join") location.reload();
 });
 
-if (route.name === "join") {
+// The desktop app's first run: join an atrium or become one. Only the window's
+// setup handler answers this; everywhere else it is a 404 and the app goes on.
+const inSetup = inWindow && await api.get("/api/setup").then((m) => m.setup === true, () => false);
+
+if (inSetup) {
+  const { showSetup } = await import("./views/setup.js");
+  showSetup(root);
+} else if (route.name === "join") {
   showJoin(root, route.token);
 } else {
   let signedIn = true;

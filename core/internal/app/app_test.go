@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -300,22 +301,37 @@ func TestDeviceMode(t *testing.T) {
 	defer cancel()
 	addrCh := make(chan string, 1)
 	done := make(chan error, 1)
+	win := make(chan http.Handler, 1)
 	go func() {
+		// Addr as styli serve gives it by default: a device ignores it and opens no web page.
 		done <- Run(ctx, Config{Vault: vaultDir, Addr: "127.0.0.1:0", SyncAddr: DefaultSyncAddr, DataDir: t.TempDir(), ConfigDir: cfgDir,
-			Logf: t.Logf, Ready: func(a string) { addrCh <- a }})
+			Logf: t.Logf, Ready: func(a string) { addrCh <- a },
+			Window: func(h http.Handler) { win <- h }, WindowOrigin: "wails://wails"})
 	}()
-	var addr string
 	select {
-	case addr = <-addrCh:
+	case addr := <-addrCh:
+		if addr != "" {
+			t.Fatalf("a device listens on %s; it has no web page", addr)
+		}
 	case err := <-done:
 		t.Fatalf("device stopped: %v", err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("device did not start")
 	}
-	if code, m := get(t, "http://"+addr+"/api/sync"); code != 200 || m["atrium"] != unreachable {
+	h := <-win
+	ask := func(path string) (int, map[string]any) {
+		r := httptest.NewRequest("GET", "wails://wails"+path, nil)
+		r.Host = "wails"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var m map[string]any
+		json.Unmarshal(w.Body.Bytes(), &m)
+		return w.Code, m
+	}
+	if code, m := ask("/api/sync"); code != 200 || m["atrium"] != unreachable {
 		t.Fatalf("sync status: %d %v", code, m)
 	}
-	if code, _ := get(t, "http://"+addr+"/api/pairing"); code != 404 {
+	if code, _ := ask("/api/pairing"); code != 404 {
 		t.Fatalf("a device offers pairing: %d", code)
 	}
 	if c, err := net.DialTimeout("tcp", "127.0.0.1"+DefaultSyncAddr, 200*time.Millisecond); err == nil {

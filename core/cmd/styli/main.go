@@ -74,7 +74,13 @@ func serve(args []string, stdout, stderr io.Writer) int {
 	logger := log.New(stderr, "", log.LstdFlags)
 	cfg.Logf = logger.Printf
 	cfg.Version = Version
-	cfg.Ready = func(addr string) { fmt.Fprintf(stdout, "Styli is running on %s\n", addr) }
+	cfg.Ready = func(addr string) {
+		if addr == "" { // a device: it has no web page
+			fmt.Fprintln(stdout, "Styli is running")
+			return
+		}
+		fmt.Fprintf(stdout, "Styli is running on %s\n", addr)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

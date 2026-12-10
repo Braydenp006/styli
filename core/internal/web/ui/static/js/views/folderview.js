@@ -210,13 +210,17 @@ export function createFolderView(host) {
     const list = atriumHits ? notHere.filter((n) => atriumHits.has(n.id)) : notHere.filter((n) => !folder || dirname(n.path) === folder);
     elsewhere.hidden = list.length === 0;
     setChildren(elsewhere, list.length ? [h("h2", { class: "fv-elsewhere-title" }, "Not on this device"),
-      h("ul", { class: "fv-elsewhere-list" }, list.map((n) => {
+      h("div", { class: "fv-covers" }, list.map((n) => {
+        // The same cover card as a note here, dimmed: nothing of it is on this device to draw.
         const where = dirname(n.path);
-        const sub = [{ ink: "Notebook", pdf: "PDF" }[n.kind] || "Markdown", !folder && where ? where : "", n.downloading ? "Downloading at the next sync" : ""].filter(Boolean).join(" · ");
-        return h("li", { class: "fv-elsewhere-row" },
-          h("button", { class: "link-button", type: "button", onclick: () => fetchNote(n, false) }, notHereName(n.path)),
-          h("span", { class: "sty-help" }, sub),
-          n.downloading ? null : h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => fetchNote(n, true) }, "Download to this device"));
+        const kind = { ink: "Notebook", pdf: "PDF" }[n.kind] || "Markdown";
+        const meta = n.downloading ? "Downloading at the next sync" : [kind, !folder && where ? where : ""].filter(Boolean).join(" · ");
+        return h("div", { class: "sty-cover fv-elsewhere-card" },
+          h("button", { class: "fv-elsewhere-open", type: "button", "aria-label": `Open ${notHereName(n.path)}`, onclick: () => fetchNote(n, false) },
+            h("div", { class: "sty-cover-page", "aria-hidden": "true" }, kind)),
+          h("span", { class: "sty-cover-name" }, notHereName(n.path)),
+          h("span", { class: "sty-cover-meta" }, meta),
+          n.downloading ? null : h("button", { class: "sty-icon-btn fv-elsewhere-get", type: "button", "aria-label": "Download to this device", title: "Download to this device", onclick: () => fetchNote(n, true) }, icon("download", 18)));
       }))] : null);
   }
 

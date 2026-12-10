@@ -89,6 +89,14 @@ type server struct {
 
 // New returns the API handler.
 func New(d Deps) http.Handler {
+	s := newServer(d)
+	mux := http.NewServeMux()
+	s.routes(mux)
+	return s.recoverer(s.logger(s.guard(s.auth(mux))))
+}
+
+// newServer checks d and works out the hosts the guard accepts.
+func newServer(d Deps) *server {
 	if d.Logf == nil {
 		d.Logf = log.Printf
 	}
@@ -106,10 +114,7 @@ func New(d Deps) http.Handler {
 			s.hosts[strings.ToLower(h)+":"+port] = true
 		}
 	}
-
-	mux := http.NewServeMux()
-	s.routes(mux)
-	return s.recoverer(s.logger(s.guard(s.auth(mux))))
+	return s
 }
 
 func (s *server) routes(mux *http.ServeMux) {

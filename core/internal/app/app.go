@@ -30,6 +30,7 @@ import (
 	"styli/core/internal/syncdev"
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
+	"styli/core/internal/vaultlock"
 	"styli/core/internal/watch"
 	"styli/core/internal/web"
 	"styli/core/internal/webtls"
@@ -124,6 +125,13 @@ func Run(parent context.Context, cfg Config) error {
 		}
 	}
 
+	// One copy at a time: the desktop app has no port to clash on, so this is
+	// what stops it and styli serve writing the same vault.
+	lock, err := vaultlock.Acquire(cfg.Vault, cfg.Logf)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
 	v, err := vault.Open(cfg.Vault)
 	if err != nil {
 		return err
@@ -328,13 +336,20 @@ func Run(parent context.Context, cfg Config) error {
 		}
 	}
 
-	// How the web UI is reached and secured. A device's page is for that
-	// machine alone (it has no sign-in), so it stays on loopback, plain http.
-	// The atrium may listen on the network, but only with HTTPS: its own
-	// certificate authority (see webtls), or a certificate brought with
-	// --tls-cert and --tls-key.
+	// How the web UI is reached and secured. A device has no web page: its
+	// notes are shown by the desktop app's window (decided 2026-12-10; a page
+	// with no sign-in let any program on the machine read them), so a device
+	// run by styli serve only syncs. The atrium may listen on the network, but
+	// only with HTTPS: its own certificate authority (see webtls), or a
+	// certificate brought with --tls-cert and --tls-key.
 	if engine != nil && (!loopback || cfg.TLSCert != "" || cfg.TLSKey != "") {
-		return fmt.Errorf("this machine is a device of the atrium at %s: its page is for this machine only, so it listens on 127.0.0.1 without --tls-cert", set.Device().Atrium.Addr)
+		return fmt.Errorf("this machine is a device of the atrium at %s: a device has no web page (the desktop app shows its notes), so leave out --addr and --tls-cert", set.Device().Atrium.Addr)
+	}
+	if engine != nil {
+		listen = false
+		if cfg.Window == nil {
+			cfg.Logf("this device only syncs; open the desktop app to see its notes")
+		}
 	}
 	var webTLS *tls.Config
 	var webCA *web.CA

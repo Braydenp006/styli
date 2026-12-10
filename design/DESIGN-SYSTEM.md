@@ -15,7 +15,8 @@ Styli is the working name. This system covers the Android tablet app (Kotlin), t
 
 ## Visual foundations
 
-- **Neutrals carry the interface.** `bg` for the page, `surface` for cards and the note body, `sidebar` for navigation, `border` for hairlines. Resting cards use a `border`, not a shadow; `shadow-card` is for things that float (menus, popovers).
+- **Neutrals carry the interface.** `bg` for the page, `surface` for cards and the note body, `sidebar` for navigation, `border` for hairlines. Depth has three levels (decided 2026-12-10, replacing flat cards): resting cards keep their `border` and add `shadow-raised`; things that float (menus, popovers, drawers, toasts, a card under the pointer) use `shadow-card`; the one thing a screen is about (a centered card, a dialog) uses `shadow-focal`. In dark mode a shadow barely shows, so each level also carries a faint light line along its top edge.
+- **Centered cards.** A screen that is one card alone (setup, sign-in, signed out) puts it in the middle of the window at `shadow-focal`, with its heading, text and buttons centered; form fields and choices inside it stay left-aligned, so labels line up with what they name.
 - **Honey is the only accent, and it's used sparingly:** the primary action on a screen, active toggles, selection, links (`honey-text`) and highlights (`honey-tint`). One honey button per screen at most.
 - **Text on honey is always `on-honey`.** Links and focus rings use `honey-text`, which passes 4.5:1 on `bg` and `surface` in both themes. Plain `honey` is never used for text.
 - **Status colours** `danger` and `success` are for state only, never decoration.

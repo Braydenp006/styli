@@ -298,7 +298,11 @@ func (s *server) setPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	had := s.Browsers.HasPassword()
-	if s.passwordErr(w, s.Browsers.SetPassword(thisBrowser(r), req.Current, req.New), now) {
+	who := thisBrowser(r)
+	if s.Window != "" {
+		who = browsers.ThisMachine // the atrium's own window: no browser, and only this machine reaches it
+	}
+	if s.passwordErr(w, s.Browsers.SetPassword(who, req.Current, req.New), now) {
 		return
 	}
 	switch {

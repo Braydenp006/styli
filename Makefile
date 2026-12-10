@@ -1,9 +1,14 @@
 # Build and test the Go core. Run from the repo root.
 OUT := $(CURDIR)/out
 
-.PHONY: build test test-full cross ui-assets proto android-core
+.PHONY: build desktop test test-full cross ui-assets proto android-core
 build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
+
+# The desktop app (Wails, cgo): Linux, with WebKitGTK 4.1 and its headers installed.
+# Windows and macOS build on their own machines (tags desktop,production only).
+desktop:
+	cd core/desktop && go build -tags desktop,production,webkit2_41 -ldflags "-X main.version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli-desktop .
 
 test:
 	cd core && go test $(TESTFLAGS) ./...

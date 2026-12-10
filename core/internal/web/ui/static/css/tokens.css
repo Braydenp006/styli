@@ -41,7 +41,9 @@
   --nexus-forest-3: #3F6E5E;
   --nexus-forest-4: #8A7A1E;
   --nexus-forest-5: #7A5230;
-  --shadow-card: 0 1px 2px #1E1B170F, 0 4px 12px #1E1B170F;
+  --shadow-raised: 0 1px 2px #1E1B1712, 0 2px 8px #1E1B170F;
+  --shadow-card: 0 2px 4px #1E1B1712, 0 8px 24px #1E1B171F;
+  --shadow-focal: 0 4px 8px #1E1B1710, 0 24px 64px #1E1B172E;
   --font-display: Marcellus, Georgia, serif;
   --font-sans: Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
@@ -100,6 +102,8 @@
     --nexus-forest-3: #86C2AE;
     --nexus-forest-4: #E0CF7A;
     --nexus-forest-5: #D4A57A;
-    --shadow-card: 0 1px 2px #00000066;
+    --shadow-raised: inset 0 1px 0 #FFFFFF0D, 0 1px 2px #00000066, 0 2px 8px #00000040;
+    --shadow-card: inset 0 1px 0 #FFFFFF12, 0 4px 12px #00000066, 0 12px 32px #00000059;
+    --shadow-focal: inset 0 1px 0 #FFFFFF14, 0 12px 32px #00000080, 0 32px 80px #00000066;
   }
 }

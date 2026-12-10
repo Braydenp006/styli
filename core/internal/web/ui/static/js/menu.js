@@ -58,7 +58,8 @@ function row(item, close) {
 
 // showMenu(items, { anchor }) opens under a button; showMenu(items, { x, y }) at a point.
 // onClose runs once when the menu goes away (the menu button uses it to turn back from an X).
-export function showMenu(items, { anchor, x, y, onClose } = {}) {
+// align "start" lines its left edge up with the anchor's, at least as wide (a select box's list).
+export function showMenu(items, { anchor, x, y, onClose, align } = {}) {
   closeMenu();
   const previous = document.activeElement;
   const el = h("div", { class: "sty-menu", role: "menu" });
@@ -83,10 +84,11 @@ export function showMenu(items, { anchor, x, y, onClose } = {}) {
     rows[(i + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length].focus();
   };
   for (const item of items) el.append(row(item, close));
+  const r = anchor?.getBoundingClientRect();
+  if (r && align === "start") el.style.minWidth = r.width + "px";
   document.body.append(el);
   // Place it, then pull it back inside the window.
-  const r = anchor?.getBoundingClientRect();
-  let left = r ? r.right - el.offsetWidth : x;
+  let left = r ? (align === "start" ? r.left : r.right - el.offsetWidth) : x;
   let top = r ? r.bottom + 6 : y;
   left = Math.max(8, Math.min(left, window.innerWidth - el.offsetWidth - 8));
   if (top + el.offsetHeight > window.innerHeight - 8) top = Math.max(8, (r ? r.top - 6 : y) - el.offsetHeight);

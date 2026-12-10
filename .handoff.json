@@ -33,7 +33,12 @@
     "CLAUDE.md",
     "AGENTS.md",
     "docs/DESIGN.md",
-    ".handoff.json"
+    ".handoff.json",
+    "core/internal/vaultlock/",
+    "core/internal/web/setup",
+    "core/internal/web/window_test",
+    "core/internal/web/ui/static/js/views/setup.js",
+    "core/desktop/"
   ],
   "refuse_if_exists": [
     "vault",

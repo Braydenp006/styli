@@ -109,3 +109,21 @@ func TestTheWindowOpensWebAndMailLinksOnly(t *testing.T) {
 		t.Errorf("open-link on the listener's handler: %d, want none", resp.StatusCode)
 	}
 }
+
+// The atrium's own window sets its web password, though it is no browser; a
+// wrong current one is refused as anywhere else.
+func TestTheWindowSetsTheAtriumsPassword(t *testing.T) {
+	e := newWindowEnv(t, "wails://wails")
+	if resp, b := e.req(t, "POST", "/api/password", map[string]string{"new": "correct horse"}, "Host", "wails"); resp.StatusCode != 200 {
+		t.Fatalf("set: %d %s", resp.StatusCode, b)
+	}
+	if !e.br.HasPassword() {
+		t.Fatal("no password set")
+	}
+	if resp, _ := e.req(t, "POST", "/api/password", map[string]string{"current": "wrong one!", "new": "another one"}, "Host", "wails"); resp.StatusCode == 200 {
+		t.Fatal("changed with a wrong current password")
+	}
+	if resp, b := e.req(t, "POST", "/api/password", map[string]string{"current": "correct horse", "new": ""}, "Host", "wails"); resp.StatusCode != 200 || e.br.HasPassword() {
+		t.Fatalf("remove: %d %s", resp.StatusCode, b)
+	}
+}

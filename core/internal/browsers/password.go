@@ -169,15 +169,20 @@ func (l *List) SignOut(id string) (kept bool, err error) {
 	return true, nil
 }
 
+// ThisMachine stands for the atrium's own desktop window in SetPassword: it is
+// no browser in the list, and only this machine can reach it. It cannot clash
+// with a browser's ID.
+const ThisMachine = "\x00window"
+
 // SetPassword sets, changes or (next == "") removes the atrium's password,
-// for the signed-in browser id. Changing or removing it needs the current
-// one; a wrong one counts towards id's lock-out.
+// for the signed-in browser id (or ThisMachine). Changing or removing it needs
+// the current one; a wrong one counts towards id's lock-out.
 func (l *List) SetPassword(id, current, next string) error {
 	if next != "" && (!utf8.ValidString(next) || utf8.RuneCountInString(next) < 8 || len(next) > 256) {
 		return ErrWeakPassword
 	}
 	l.mu.Lock()
-	if _, ok := l.bs[id]; !ok {
+	if _, ok := l.bs[id]; !ok && id != ThisMachine {
 		l.mu.Unlock()
 		return ErrNotFound
 	}
