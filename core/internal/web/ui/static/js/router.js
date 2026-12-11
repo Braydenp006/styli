@@ -5,6 +5,7 @@
 //   #/note/<id>        one note
 //   #/note/<id>/history   its saved versions (add /<version> to open that one)
 //   #/trash  #/nexus  #/conflicts  #/activity  #/dashboard  #/settings
+//   #/settings/keys    the keyboard shortcuts; #/settings/pair starts pairing a device
 //   #/itinerarium  #/itinerarium/<id>   the paths, and one path
 //   #/join/<secret>    a one-time sign-in link (see views/signin.js)
 export function parseRoute(hash) {
@@ -24,7 +25,7 @@ export function parseRoute(hash) {
       return { name: "join", token: rest.length === 1 ? rest[0] : "" };
     case "settings":
       if (rest.length === 0) return { name };
-      return rest.length === 1 && rest[0] === "keys" ? { name, section: "keys" } : { name: "notfound" };
+      return rest.length === 1 && (rest[0] === "keys" || rest[0] === "pair") ? { name, section: rest[0] } : { name: "notfound" };
     case "itinerarium":
       if (rest.length === 0) return { name };
       return rest.length === 1 ? { name, id: rest[0] } : { name: "notfound" };
@@ -60,6 +61,7 @@ export const href = {
   activity: () => "#/activity",
   dashboard: () => "#/dashboard",
   settings: () => "#/settings",
+  pairDevice: () => "#/settings/pair",
 };
 
 export function onRouteChange(fn) {

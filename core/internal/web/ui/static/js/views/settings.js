@@ -10,7 +10,8 @@ import { showToast } from "../toast.js";
 import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting, describeAILinking, describeLinkNow, plainHttpElsewhere, NAME_MAX, PROFILE_LABELS, PRESET_KINDS, presetId } from "../settingsform.js";
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
-import { markdownCard, shortcutsCard, nexusCard, storageCard } from "./devicesettings.js";
+import { markdownCard, shortcutsCard, nexusCard, storageCard, desktopCard } from "./devicesettings.js";
+import { importCard } from "../importnotes.js";
 
 const AI_POLL_MS = 2000;
 
@@ -68,6 +69,7 @@ export async function show(route) {
   if (dirty()) { // unsaved edits stay: coming back to this tab must not reload over them
     const keys = section === "keys" && element.querySelector("#card-keyboard-shortcuts");
     if (keys) showGroup(keys);
+    if (section === "pair") pairNow();
     syncAIPoll();
     return;
   }
@@ -320,6 +322,8 @@ function draw() {
     h("h3", {}, "Filing"),
     toggle({ key: "aiFilerOn", label: "Let the AI file notes" }),
     h("p", { class: "hint" }, "When this is on, the AI files notes you put in the Inbox folder and handwritten notebooks you leave at the top level, using the reader. It never moves a note you moved yourself, a note you keep in its folder, or a locked note. Everything it moves is listed under Activity, with Undo."),
+    toggle({ key: "aiFileQuickNotes", label: "File quick notes",
+      help: "On by default, even when the AI doesn't file other notes: quick notes wait in the Quick notes folder until the reader files them, once you've left them alone for the wait above. Off, they stay in Quick notes." }),
     field({ key: "aiFilingServer", label: "Filing reader address",
       help: "Leave empty to use the reader above." }),
     plainHttpWarning("aiFilingServer"),
@@ -359,6 +363,8 @@ function draw() {
     shortcutsCard(),
     nexusCard(),
     storageCard(api),
+    desktopCard(api),
+    importCard(),
 
     card("This Atrium", null,
       field({ key: "hubName", label: "Atrium name", help: "Shown at the top of the Atrium dashboard." })),
@@ -401,13 +407,26 @@ function draw() {
   drawPresets();
   drawAIStatus();
   buildNav();
+  if (section === "pair") pairNow();
   observePane();
   syncDeviceDays();
 }
 
+// pairNow opens the Devices section and has it start a pairing (File, Pair
+// new device). The address goes back to #/settings, so a reload doesn't
+// start another.
+function pairNow() {
+  section = null;
+  history.replaceState(null, "", href.settings());
+  const card = element.querySelector("#pair-title")?.closest(".settings-card");
+  if (!card) return;
+  showGroup(card);
+  card.dispatchEvent(new CustomEvent("pair-now"));
+}
+
 // ---- the list of sections: one is shown at a time ----
 let activeGroup = null; // the title of the section on show, kept while the form is redrawn
-const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Storage", "This device"]);
+const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Storage", "Desktop app", "Import notes", "This device"]);
 const groupTitle = (c) => c.querySelector("h2").textContent;
 
 function showGroup(card) {
@@ -422,7 +441,7 @@ function buildNav() {
   const btn = (c) => h("button", { class: "settings-navbtn", type: "button", "data-title": groupTitle(c), onclick: () => showGroup(c) }, groupTitle(c));
   const group = (label, list) => h("div", { class: "settings-navgroup" }, h("h3", {}, label), list.map(btn));
   setChildren(nav, group("On this device", cards.filter((c) => DEVICE_GROUPS.has(groupTitle(c)))), group("Atrium", cards.filter((c) => !DEVICE_GROUPS.has(groupTitle(c)))));
-  const want = section === "keys" ? "Keyboard shortcuts" : activeGroup;
+  const want = section === "keys" ? "Keyboard shortcuts" : section === "pair" ? "Devices" : activeGroup;
   showGroup(cards.find((c) => groupTitle(c) === want) || cards[0]);
   // A card that takes itself away (Browsers, on a device) also leaves the list.
   groupsObserver?.disconnect();

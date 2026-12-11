@@ -667,9 +667,16 @@ func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (readin
 	if plan.Context != "" {
 		prompt += "\n\n" + plan.Context
 	}
+	charts := pageCharts(pg)
+	if cp := chartPrompt(charts); cp != "" {
+		prompt += "\n\n" + cp
+	}
 	md, truncated, err := q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, prompt, img)
 	if err != nil {
 		return reading{}, err
+	}
+	if len(charts) > 0 {
+		md = placeCharts(md, charts)
 	}
 	rd.md, rd.truncated = strings.TrimSpace(plan.Before+"\n\n"+md), truncated
 	return rd, nil

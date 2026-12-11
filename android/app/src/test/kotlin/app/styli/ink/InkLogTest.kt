@@ -119,7 +119,7 @@ class InkLogTest {
         )
         m.addChart { Chart(it, ChartKind.COMBO, 1000f, 2000f, 6000f, 4000f, "Sales", listOf("Jan", "Feb", "Mar"), series, "x", "y", 0.25f, true, true, true, 0xFF0000FF.toInt(), 300f,
             ChartSource(t.id, 1, 2, 3, 4, true), true, true, Curve.SMOOTH, true, 40, true, true, setOf(1, 2), true, -5000, 9000, true, true, listOf("g1", "g2", "g1"), 7, 2500, true, true, 8000,
-            0xFF111111.toInt(), 0xFF222222.toInt(), -10000, 10000, -1, 1) }
+            0xFF111111.toInt(), 0xFF222222.toInt(), -10000, 10000, -1, 1, LegendPos.RIGHT, "canada") }
         return m
     }
 

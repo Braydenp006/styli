@@ -154,6 +154,13 @@ interface Store {
  * Every folder and file on this device, under one [root] (the Tabularium). In memory only for now (saving to disk
  * comes later), but nothing here touches Android, so it is tested on the JVM. Deletes go to [trash] first.
  */
+/** The top-level folder quick notes are made in, on every device (aiqueue.QuickNotesFolder in the core). */
+const val QUICK_NOTES_FOLDER = "Quick notes"
+
+/** A quick note's name from the time [millis] in [zone]: "Dec 11 14.32" (a dot, since a colon is not allowed in a file name everywhere). */
+fun quickNoteName(millis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
+    java.time.format.DateTimeFormatter.ofPattern("MMM d HH.mm", java.util.Locale.ENGLISH).format(java.time.Instant.ofEpochMilli(millis).atZone(zone))
+
 class Library(private val clock: () -> Long = System::currentTimeMillis) {
     val root = Folder("Tabularium")
     val trash = mutableListOf<Trashed>()
@@ -219,6 +226,13 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
         val n = unique(clean(name), f.parent!!.folders.filter { it !== f }.map { it.name })
         change(f.parent) { store?.folderAt(f, f.parent!!, n); f.name = n }
     }
+
+    /**
+     * A quick note (DESIGN.md, "Quick notes"): a new ink file named by the time it was made, in the top-level Quick notes
+     * folder, which is made if it is missing. The atrium's AI files it once its Markdown is written and it is left alone.
+     */
+    fun quickNote(look: NewFileLook = NewFileLook()): NoteFile =
+        newFile(folderAtPath(QUICK_NOTES_FOLDER), quickNoteName(clock()), look)
 
     /** New ink file in [folder]. */
     fun newFile(folder: Folder, name: String, look: NewFileLook = NewFileLook()): NoteFile =

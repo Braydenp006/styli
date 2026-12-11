@@ -16,7 +16,9 @@ import (
 	"strconv"
 	"time"
 
+	"styli/core/internal/devices"
 	"styli/core/internal/pairing"
+	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/store"
 	"styli/core/internal/vault"
@@ -69,6 +71,15 @@ type Deps struct {
 	Suggester Suggester
 	// Overviews, if set, is the atrium's AI queue too (see overview.go).
 	Overviews Overviewer
+	// PathEnds, if set, is the atrium's AI queue too (see pathend.go).
+	PathEnds PathEnder
+	// Recovery, if set, is the atrium's recovery after a lost atrium: it
+	// serves the statement that confirmed it and takes devices' reports (see
+	// recover.go).
+	Recovery *recovery.State
+	// Devices is the paired-device list, sent to devices with every hello so
+	// they can check a recovered atrium's statement. NewServer sets it.
+	Devices *devices.List
 	// Presets, if set, gives the atrium's PDF presets and the ID of the default one (see suggested.go).
 	Presets func() ([]settings.PDFPreset, string)
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
@@ -142,7 +153,9 @@ func newHandler(d Deps) http.Handler {
 	s.nexusRoutes(mux)
 	s.suggestedRoutes(mux)
 	s.overviewRoutes(mux)
+	s.pathEndRoutes(mux)
 	s.searchRoutes(mux)
+	s.recoverRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
 	}
@@ -188,12 +201,18 @@ func (s *server) hello(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"choices":  choices, // what to do about rollbacks
 		"protocol": s.protocol(), "version": s.Version, "epoch": s.Vault.Epoch(), "seq": s.Vault.Seq(),
 		"forgotten": s.Vault.Forgotten(), // a device whose cursor is below this does a full check
 		"ranges":    s.Vault.Ranges(),    // a device that has seen a number in none of them knows of a rollback
-	})
+	}
+	if s.Devices != nil {
+		// Every device keeps this, so it can tell which device may confirm a
+		// new atrium if this one is lost (see recovery).
+		out["devices"] = recovery.FromDevices(s.Devices.List())
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // rollback takes a device's count of the notes that differ since a rollback.

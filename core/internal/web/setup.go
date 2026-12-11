@@ -74,6 +74,7 @@ func NewSetup(d SetupDeps) http.Handler {
 	s.staticRoutes(mux)
 	mux.HandleFunc("GET /api/setup", st.get)
 	mux.HandleFunc("GET /api/setup/atriums", st.atriums)
+	mux.HandleFunc("POST /api/setup/words", st.readWords)
 	mux.HandleFunc("POST /api/setup/join", st.startJoin)
 	mux.HandleFunc("POST /api/setup/join/answer", st.answerJoin)
 	mux.HandleFunc("POST /api/setup/join/cancel", st.cancelJoin)
@@ -135,6 +136,19 @@ var storageKinds = map[string][]string{
 
 // startJoin starts pairing and returns at once; the screen polls get. Words
 // that are not four of the list are refused before anything is sent, so a
+// readWords says how the magic words typed so far read, as the join screen
+// shows them while they are typed. A POST, so the words never land in a log.
+func (st *setup) readWords(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Words string `json:"words"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		st.srv.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pairing.Read(req.Words))
+}
+
 // typo does not use up the atrium's one try.
 func (st *setup) startJoin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -260,7 +274,7 @@ func joinFailure(err error) (code, msg string) {
 	case errors.Is(err, pairing.ErrWrongWords):
 		return "wrong_words", "The words did not match. They are used up now: start a new pairing on the atrium for new words."
 	case errors.Is(err, pairing.ErrNoPairing):
-		return "no_pairing", "The atrium has no pairing open. On the atrium, open Settings, Devices, and choose Pair new device."
+		return "no_pairing", "The atrium has no pairing open. On the atrium, choose File, Pair new device (or Settings, Devices)."
 	case errors.Is(err, pairing.ErrKnownKey):
 		return "known_key", "The atrium already knows this computer's key. Remove it there first."
 	case errors.Is(err, pairing.ErrRevokedKey):

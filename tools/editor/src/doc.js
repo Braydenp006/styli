@@ -3,6 +3,7 @@
 // is never changed by this layer, so nothing in a note can be lost by it.
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, ViewPlugin, WidgetType, EditorView } from "@codemirror/view";
+import { blocks, inlineMathIn, imageParts, MathWidget, ImageWidget } from "./extras.js";
 
 class Bullet extends WidgetType {
   eq(o) { return o instanceof Bullet; }
@@ -29,6 +30,9 @@ class Check extends WidgetType {
   ignoreEvent() { return false; }
 }
 
+// Nodes that can hold a table or a maths block, so they are walked into rather than skipped.
+const OUTER = new Set(["Document", "Blockquote", "BulletList", "OrderedList", "ListItem"]);
+
 const hide = Decoration.replace({});
 const mk = (cls, attrs) => Decoration.mark({ class: cls, attributes: attrs });
 const line = (cls) => Decoration.line({ class: cls });
@@ -40,12 +44,27 @@ function build(view) {
   const touches = (from, to) => sel.some((r) => r.from <= to && r.to >= from);
   const lineTouches = (pos) => { const l = state.doc.lineAt(pos); return touches(l.from, l.to); };
   const add = (from, to, d) => { if (to >= from) out.push(d.range(from, to)); };
+  // Tables and display maths are drawn by the blocks field (extras.js); their lines are left alone
+  // here, since a maths block's lines are TeX, where * and _ are not Markdown.
+  const items = state.field(blocks, false)?.items || [];
+  const inItem = (pos) => items.some((b) => b.from <= pos && b.to >= pos);
   for (const { from, to } of view.visibleRanges) {
+    // Inline maths: drawn unless the cursor is on it. Markdown marks inside it are TeX, not formatting.
+    const maths = inlineMathIn(state, from, to);
+    // A node inside a formula, or across its edge (a * in "$a*b$ and *c*"), is TeX; one holding a whole formula is fine.
+    const inMath = (a, b) => maths.some((x) => x.from < b && x.to > a && !(a <= x.from && b >= x.to));
+    for (const x of maths) if (!touches(x.from, x.to)) add(x.from, x.to, Decoration.replace({ widget: new MathWidget(x.tex, x.display) }));
     syntaxTree(state).iterate({
       from, to,
       enter(n) {
         const name = n.name;
+        if ((inItem(n.from) && !OUTER.has(name)) || inMath(n.from, n.to)) return false;
         let m;
+        if (name === "Image") {
+          const p = imageParts(state, n.node);
+          if (p && !touches(n.from, n.to)) add(n.from, n.to, Decoration.replace({ widget: new ImageWidget(p.src, p.alt) }));
+          return false;
+        }
         if ((m = /^ATXHeading([1-6])$/.exec(name))) {
           add(state.doc.lineAt(n.from).from, state.doc.lineAt(n.from).from, line("cm-h" + m[1]));
         } else if (name === "HeaderMark" && n.node.parent?.name.startsWith("ATXHeading")) {
@@ -86,7 +105,7 @@ function build(view) {
   return Decoration.set(out, true);
 }
 
-export const documentLook = ViewPlugin.fromClass(class {
+const plugin = ViewPlugin.fromClass(class {
   constructor(view) { this.decorations = build(view); }
   update(u) {
     if (u.docChanged || u.viewportChanged || u.selectionSet || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = build(u.view);
@@ -102,5 +121,8 @@ export const documentLook = ViewPlugin.fromClass(class {
     },
   },
 });
+
+// Document view: the field that draws tables and display maths, then the plugin for everything else.
+export const documentLook = [blocks, plugin];
 
 export const documentClass = EditorView.editorAttributes.of({ class: "cm-doc" });

@@ -5,6 +5,7 @@ import { h, setChildren } from "../dom.js";
 import { STORAGE_CHOICES, storageChoiceOf, parseCacheGb } from "../settingsform.js";
 import { loadMdSettings, saveMdSettings, MD_DEFAULTS } from "../mdsettings.js";
 import { NEXUS_PALETTES, nexusPalette, setNexusPalette, stopVars } from "../nexuspalette.js";
+import { inWindow } from "../desktopapp.js";
 import { allCommands, bindingOf, comboFromEvent, formatCombo, conflictWith, setBinding, resetBinding, resetAll, isCustom, captureKeys, onBindingsChange } from "../keys.js";
 
 let nextId = 0;
@@ -205,5 +206,38 @@ export function storageCard(api) {
       h("div", { class: "sty-field setting" }, h("label", { for: histId }, "Version history on this device"), hist));
   }
   api.get("/api/settings").then(draw, (err) => { status.textContent = `Could not load: ${err.message}`; });
+  return el;
+}
+
+// ---- the desktop app: keep running with the window closed, open at sign-in ----
+// Only in the desktop app's window; both are off until turned on here.
+export function desktopCard(api) {
+  if (!inWindow) return null;
+  const status = h("p", { class: "hint", role: "status", "aria-live": "polite" });
+  const body = h("div", {});
+  const el = card("Desktop app", "How Styli runs on this computer. Changes apply at once.", body, status);
+  const put = async (patch) => {
+    try { draw(await api.put("/api/window/background", patch)); status.textContent = "Saved."; } catch (err) { status.textContent = `Not saved: ${err.message}`; reload(); }
+  };
+  const toggle = (checked, label, help, onChange, disabled = false) => {
+    const id = uid();
+    const input = h("input", { type: "checkbox", id, checked, disabled });
+    input.addEventListener("change", () => onChange(input.checked));
+    return h("div", { class: "setting" }, h("label", { class: "sty-toggle", for: id }, input, h("span", {}), label), h("p", { class: "sty-help" }, help));
+  };
+  function draw(s) {
+    setChildren(body,
+      toggle(s.keep_running, "Keep syncing when the window is closed",
+        "Closing the window hides it, and your notes keep syncing. Open Styli again to bring the window back, or choose File, Quit Styli to stop it. If this computer is your atrium, your other devices can keep syncing with it.",
+        (on) => put({ keep_running: on })),
+      toggle(s.open_at_login, "Open Styli when I sign in",
+        s.open_at_login_supported
+          ? "Styli starts when you sign in to this computer. With the setting above on, it starts with the window hidden."
+          : "Not available on this system yet.",
+        (on) => put({ open_at_login: on }), !s.open_at_login_supported));
+  }
+  // A card that cannot load takes itself away, as the Storage card does.
+  const reload = () => api.get("/api/window/background").then(draw, () => el.remove());
+  reload();
   return el;
 }

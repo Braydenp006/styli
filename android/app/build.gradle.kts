@@ -11,10 +11,11 @@ val syncEditorAssets by tasks.registering(Copy::class) {
     val ui = rootProject.file("../core/internal/web/ui/static")
     into(editorAssets)
     from(ui.resolve("css")) { include("tokens.css", "fonts.css", "components.css", "editor.css"); into("css") }
-    from(ui.resolve("js")) { include("dom.js", "icons.js", "menu.js", "mdsettings.js", "formatbar.js", "rendermd.js"); into("js") }
+    from(ui.resolve("js")) { include("dom.js", "icons.js", "menu.js", "mdsettings.js", "formatbar.js", "rendermd.js", "mermaid.js"); into("js") }
     from(ui.resolve("fonts")) { into("fonts") }
     from(ui.resolve("vendor/editor")) { into("vendor/editor") }
     from(ui.resolve("vendor/katex")) { into("vendor/katex") } // typesets the math in the Read view
+    from(ui.resolve("vendor/mermaid")) { into("vendor/mermaid") } // draws ```mermaid diagrams in the Read view
     from("src/main/editor-host") { into("host") }
 }
 // Anything that reads the assets (the merge, and lint's model of them) waits for the copy.
@@ -35,6 +36,8 @@ android {
         // The ink format's schema and sample file are shared with the Go core.
         (getByName("main") as ExtensionAware).extensions.getByName<SourceDirectorySet>("proto").srcDir("../../proto")
         getByName("test").resources.srcDir("../../proto/testdata")
+        // The outlines map charts draw are the core's own files (see core/internal/inkdraw/maps.go), read as resources.
+        getByName("main").resources.srcDir("../../core/internal/inkdraw/maps")
         // The Markdown editor page (see src/main/editor-host) is the web UI's own editor, copied in at build time.
         getByName("main").assets.srcDir(editorAssets)
     }

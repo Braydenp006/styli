@@ -156,6 +156,7 @@ class InkLogWriter(private val device: String, private var seq: Long = 0, privat
         setGaugeMin(c.gaugeMin).setGaugeMax(c.gaugeMax).setPyramid(c.pyramid).setDateAxis(c.dateAxis).addAllGroups(c.groups)
         setBins(c.bins).setBinWidth(c.binWidth).setHideOutliers(c.hideOutliers).setShowMean(c.showMean).setMarker(c.marker)
         setHeatLow(c.heatLow).setHeatHigh(c.heatHigh).setXMin(c.xMin).setXMax(c.xMax).setYMin(c.yMin).setYMax(c.yMax)
+        setLegendPosValue(c.legendPos.ordinal).setMap(c.map)
     }.build()
 
     private fun deg100(radians: Float) = (radians * 18000.0 / PI).roundToInt()
@@ -335,5 +336,6 @@ object InkLogReader {
         c.horizontal, c.percent, Curve.entries.getOrElse(c.curveValue) { Curve.STRAIGHT }, c.hideMarkers, c.hole, c.filled, c.threeD, c.totalsList.toSet(), c.showValues,
         c.gaugeMin, c.gaugeMax, c.pyramid, c.dateAxis, c.groupsList.toList(), c.bins, c.binWidth, c.hideOutliers, c.showMean, c.marker,
         c.heatLow, c.heatHigh, c.xMin, c.xMax, c.yMin, c.yMax,
+        LegendPos.entries.getOrElse(c.legendPosValue) { LegendPos.BOTTOM }, c.map,
     )
 }

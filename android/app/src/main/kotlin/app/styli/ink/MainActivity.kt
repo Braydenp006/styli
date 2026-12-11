@@ -276,6 +276,22 @@ private fun Root() {
         val folder = mdFolder
         if (uri != null && folder != null && library.contains(folder)) pdfScope.launch { importMarkdown(context, vault, library, ui, folder, uri) }
     }
+    // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
+    val pickNotes = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) pdfScope.launch { importNotes(context, vault, library, ui, uris) }
+    }
+    fun chooseNotes() = pickNotes.launch(arrayOf("*/*")) // .note and .sdocx have no MIME type of their own; the core says what it can't read
+    // The first start (or the first since importing came in): offer it once, once the notes folder is chosen.
+    var offerImport by remember { mutableStateOf(!Storage.importOffered(context)) }
+    if (offerImport) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { Storage.markImportOffered(context); offerImport = false },
+            title = { Text("Bring notes over from another app?") },
+            text = { Text("Styli can import handwritten notes from Notability (.note) and Samsung Notes (.sdocx), or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
+            confirmButton = { Button({ Storage.markImportOffered(context); offerImport = false; chooseNotes() }) { Text("Choose files") } },
+            dismissButton = { TextButton({ Storage.markImportOffered(context); offerImport = false }) { Text("Not now") } },
+        )
+    }
     // Coming back to the app: look at the folder again, in case another app or a computer changed it (see Vault.rescan).
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // A sync pulled, moved or removed notes while the app is open: follow the Markdown files and folders (not the ink, which the app is writing).
@@ -368,7 +384,7 @@ private fun Root() {
         Box(Modifier.shownOnlyIf(libraryShown).graphicsLayer { scaleX = libraryScale; scaleY = libraryScale }) {
         LibraryScreen(
             library, ui, settings,
-            StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }),
+            StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }, ::chooseNotes),
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
             { folder -> mdFolder = folder; pickMarkdown.launch(arrayOf("text/markdown", "text/plain", "text/x-markdown", "application/octet-stream")) },
             ::requestExport,
@@ -684,6 +700,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     val context = LocalContext.current
     var tableEdit by remember { mutableStateOf<Table?>(null) } // the table whose cells are being typed
     var chartEdit by remember { mutableStateOf<Pair<Chart, Boolean>?>(null) } // the chart whose data is being typed, and whether it is new
+    var chartLive by remember { mutableStateOf<Chart?>(null) } // that chart as it is on the page now (it can change while its window is open)
     // The system photo picker: no storage permission is needed.
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -777,7 +794,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     it.onZoom = { percent -> zoomState.intValue = percent }
                     it.onPlacing = { c -> placing = c }
                     it.onToolChanged = { t -> tool = t }
-                    it.onChartEdit = { c, isNew -> chartEdit = c to isNew }
+                    it.onChartEdit = { c, isNew -> chartEdit = c to isNew; chartLive = null }
+                    it.onModelChanged = { chartEdit?.let { (c, isNew) -> if (!isNew) chartLive = canvas?.chartNow(c.id) } }
                     it.onTableEdit = { t -> tableEdit = t }
                     it.onPageChanged = {
                         // The page buttons show the page that is now current.
@@ -1381,7 +1399,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             )
         }
         chartEdit?.let { (c, isNew) ->
-            ChartDialog(c, onDone = { done -> canvas?.commitChart(done, isNew); chartEdit = null }, onCancel = { chartEdit = null })
+            ChartDialog(c, onDone = { done -> canvas?.commitChart(done, isNew); chartEdit = null; chartLive = null }, onCancel = { chartEdit = null; chartLive = null }, live = chartLive)
         }
         if (picking != 0) {
             val text = picking == 1 || picking == 3 || picking == 5 // the palette that starts with the default ink colour, not "none"

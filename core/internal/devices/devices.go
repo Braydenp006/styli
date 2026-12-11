@@ -109,6 +109,67 @@ func (l *List) Add(id, name string) error {
 	return nil
 }
 
+// Merge adds the devices in list that this one lacks, and revokes those that
+// list marks revoked: a device removed anywhere stays removed. Nothing is ever
+// unrevoked or renamed by it. A recovered atrium takes the list a device kept
+// this way (see recovery), since it may have started with none.
+func (l *List) Merge(list []Device) error {
+	l.mu.Lock()
+	var revoked []string
+	changed := false
+	was := map[string]Device{} // revoked here, as they were before
+	var added []string
+	for _, in := range list {
+		if !idRe.MatchString(in.ID) {
+			l.mu.Unlock()
+			return ErrBadID
+		}
+		d, ok := l.devs[in.ID]
+		if !ok {
+			n := in
+			n.LastSeen = time.Time{}
+			if in.RevokedAt != nil {
+				t := *in.RevokedAt
+				n.RevokedAt = &t
+			}
+			l.devs[in.ID] = &n
+			added = append(added, n.ID)
+			changed = true
+			if n.RevokedAt != nil {
+				revoked = append(revoked, n.ID)
+			}
+			continue
+		}
+		if in.RevokedAt != nil && d.RevokedAt == nil {
+			was[in.ID] = *d
+			t := *in.RevokedAt
+			d.RevokedAt = &t
+			changed = true
+			revoked = append(revoked, in.ID)
+		}
+	}
+	if changed {
+		if err := l.save(); err != nil {
+			for id, old := range was { // put it back as it was
+				*l.devs[id] = old
+			}
+			for _, id := range added {
+				delete(l.devs, id)
+			}
+			l.mu.Unlock()
+			return err
+		}
+	}
+	hook := l.OnRevoke
+	l.mu.Unlock()
+	if hook != nil {
+		for _, id := range revoked {
+			hook(id)
+		}
+	}
+	return nil
+}
+
 // Revoke stops a device from syncing, at once and for good.
 func (l *List) Revoke(id string) error {
 	l.mu.Lock()

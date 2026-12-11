@@ -98,7 +98,7 @@ export function toForm(s) {
   const linking = ai.linking ?? {};
   const { conversion: _conv, filing: _filing, linking: _linking, filer_on: filerOn, idle_minutes: _idle,
     default_profile: profile, default_pdf_profile: pdfProfile, linker_on: linkerOn, link_threshold: threshold,
-    link_nightly: linkNightly, link_hour: linkHour, path_order_by_ai: pathOrderByAI,
+    link_nightly: linkNightly, link_hour: linkHour, path_order_by_ai: pathOrderByAI, quick_notes_stay: quickStay,
     pdf_presets: pdfPresets, default_pdf_preset: defaultPdfPreset, ...aiRest } = ai;
   return {
     hubName: h.name,
@@ -118,6 +118,7 @@ export function toForm(s) {
     aiProfile: profileFormValue(profile),
     aiPdfProfile: PROFILE_LABELS[pdfProfile] ? pdfProfile : DEFAULT_PDF_PROFILE,
     aiFilerOn: filerOn === true,
+    aiFileQuickNotes: quickStay !== true,
     aiFilingServer: filing.server || "",
     aiFilingModel: filing.model || "",
     aiLinkerOn: linkerOn === true,
@@ -249,6 +250,8 @@ export function toSettings(f) {
         conversion: { server: aiServer, model: aiModel },
         filing: { server: aiFilingServer, model: aiFilingModel },
         filer_on: aiFilerOn,
+        // Quick notes are filed by default, so only turning that off is stored.
+        ...(f.aiFileQuickNotes === false ? { quick_notes_stay: true } : {}),
         idle_minutes: aiIdleMinutes,
         linker_on: aiLinkerOn,
         linking: { server: aiLinkingServer, model: aiLinkingModel },

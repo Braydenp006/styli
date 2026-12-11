@@ -15,7 +15,10 @@ import { defineCommand, handleKeydown, bindingOf, onBindingsChange } from "./key
 import { defineEditorCommands } from "./editorkeys.js";
 import { createMenuBar, commandItem } from "./views/menubar.js";
 import { openPalette } from "./views/quickopen.js";
+import { openQuickNote } from "./quicknote.js";
+import { importDialog, offerImportOnce } from "./importnotes.js";
 import { mountToasts } from "./toasts.js";
+import { inWindow, quitApp } from "./desktopapp.js";
 
 const app = document.getElementById("app");
 const brand = h("a", { class: "brand", href: href.home(), "aria-label": "Styli, tabularium" },
@@ -55,7 +58,9 @@ const ws = vault.workspace;
 const go = (to) => () => { location.hash = to; };
 const def = (id, label, group, keys, run, when) => defineCommand({ id, label, group, keys, run, when });
 def("file.newNote", "New note", "File", "Mod+n", () => ws.newNote());
+def("file.quickNote", "Quick note", "File", "Mod+Alt+n", () => openQuickNote());
 def("file.newNoteInNewFolder", "New note in a new folder", "File", "Mod+Shift+n", () => ws.newNote({ newFolder: true }));
+def("file.importNotes", "Import notes…", "File", null, () => importDialog());
 def("file.closeTab", "Close tab", "File", "Mod+w", () => ws.closeTab(), ws.hasActive);
 def("nav.quickOpen", "Go to note…", "Go", "Mod+p", () => openPalette());
 def("nav.commands", "Command palette", "Go", "Mod+Shift+p", () => openPalette({ commands: true }));
@@ -79,6 +84,10 @@ def("view.read", "Switch to Read, and back", "View", "Mod+Shift+r", () => ws.tog
 def("view.modeDocument", "Document view", "View", null, () => ws.setMode("document"), ws.hasNote);
 def("view.modeMarkdown", "Markdown view", "View", null, () => ws.setMode("markdown"), ws.hasNote);
 def("view.modeRead", "Read view", "View", null, () => ws.setMode("preview"), ws.hasNote);
+// Only the atrium pairs devices; a device's /api/sync answers, the atrium's says not_device.
+let isAtrium = false;
+api.get("/api/sync").catch((err) => { isAtrium = err instanceof ApiError && err.code === "not_device"; });
+def("devices.pair", "Pair new device", "File", null, go(href.pairDevice()), () => isAtrium);
 def("help.shortcuts", "Keyboard shortcuts", "Help", "F1", go("#/settings/keys"));
 defineEditorCommands((name, arg) => ws.exec(name, arg), ws.hasNote);
 document.addEventListener("keydown", handleKeydown, true);
@@ -86,8 +95,11 @@ document.addEventListener("keydown", handleKeydown, true);
 const modeItem = (id, mode) => commandItem(id, { checked: ws.mode() === mode });
 menubar = createMenuBar({
   openPalette: () => openPalette(),
+  quickNote: () => openQuickNote(),
   menus: [
-    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.newNoteInNewFolder"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen")] },
+    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), commandItem("file.importNotes"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen"),
+      ...(isAtrium ? [{ separator: true }, commandItem("devices.pair")] : []),
+      ...(inWindow ? [{ separator: true }, { label: "Quit Styli", onSelect: quitApp }] : [])] },
     { label: "Edit", items: () => [
       commandItem("editor.undo"), commandItem("editor.redo"), { separator: true },
       commandItem("editor.bold"), commandItem("editor.italic"), commandItem("editor.strike"), commandItem("editor.code"), commandItem("editor.link"), { separator: true },
@@ -107,7 +119,7 @@ menubar = createMenuBar({
     { label: "Help", items: () => [commandItem("help.shortcuts")] },
   ],
 });
-const syncJump = () => menubar.refreshJump(bindingOf("nav.quickOpen"));
+const syncJump = () => { menubar.refreshJump(bindingOf("nav.quickOpen")); menubar.refreshQuick(bindingOf("file.quickNote")); };
 onBindingsChange(syncJump);
 syncJump();
 setChildren(app, menubar.element, shell);
@@ -262,6 +274,7 @@ refreshTrashCount();
 refreshConflictCount();
 refreshAttention();
 mountToasts(); // the notification stack in the top right, mounted once
+offerImportOnce(); // the first time this device opens the app: bring notes over from another app?
 // For someone who uses the Nexus, it loads and settles its map in the background once the app is idle, so it is
 // ready when opened. Building it costs a pass over every note, so a browser that never opened it does not.
 if (prefs.get().nexusUsed) (window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => nexus.view());

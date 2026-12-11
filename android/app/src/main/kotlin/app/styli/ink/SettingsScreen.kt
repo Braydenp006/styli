@@ -31,11 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
 /** What the Storage settings show and do (the folder picker lives with the app's start-up code). */
-class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit)
+class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit, val onImport: () -> Unit = {})
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
-    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), SELECTION("Selection"), TRASH("Trash"), STORAGE("Storage"), SYNC("Sync"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
+    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), SELECTION("Selection"), TRASH("Trash"), IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
 }
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right. */
@@ -87,6 +87,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.SIDEBAR -> SidebarEditor(s)
         SettingsSection.SELECTION -> SelectionSettings(s)
         SettingsSection.TRASH -> TrashSettings(lib, ui)
+        SettingsSection.IMPORT -> ImportSettings(storage)
         SettingsSection.STORAGE -> StorageSettings(storage, sync)
         SettingsSection.SYNC -> SyncSettings(sync, shown)
         SettingsSection.NEXUS -> Chips("Topic colours", NexusPalette.ALL.map { it.name }, s.nexusPalette) { s.nexusPalette = it }
@@ -172,6 +173,14 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     SyncStorageSettings(sync)
 }
 
+/** Bringing notes over from another app (see NoteImport). */
+@Composable
+private fun ImportSettings(storage: StorageControls) {
+    Note("Bring handwritten notes over from Notability (.note files) or Samsung Notes (.sdocx files), or a .zip of them. Each becomes a notebook in the ${NoteImport.FOLDER} folder, with its ink, text and pictures.")
+    Button(storage.onImport) { Text("Choose files") }
+    Note("Audio recordings and anything else Styli can't show yet are left out, and the summary says what. GoodNotes files can't be imported yet.")
+}
+
 /** Pairing this device with an atrium, and what sync is doing once it is. */
 @Composable
 private fun SyncSettings(sync: SyncCore, shown: Boolean) {
@@ -209,21 +218,34 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
     var addr by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     var words by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     var typed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
-    Note("Pair this tablet with your atrium to sync your notes. On the atrium, open Settings, Devices, and choose Pair new device: it shows four magic words.")
+    Note("Pair this tablet with your atrium to sync your notes. On the atrium, choose File, Pair new device (or Settings, Devices): it shows four magic words.")
+    // Look on the network as soon as the form shows, and fill in the atrium if it is the only one found.
+    androidx.compose.runtime.LaunchedEffect(shown) { if (shown) {
+        kotlinx.coroutines.withContext(io) { sync.search() }
+        loneAtrium(sync.found, addr)?.let { addr = it; typed = false }
+    } }
     androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() } } }) { Text("Look on this network") }
+        androidx.compose.material3.OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
+            enabled = !sync.searching) { Text(if (sync.searching) "Looking on this network…" else "Look again") }
         sync.found.forEach { (name, a) -> androidx.compose.material3.OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
     }
+    if (!sync.searching && sync.found.isEmpty()) Text("No atrium found on this network. Type its address above.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
     // The words are a one-time secret: no autocorrect, and a password-type field so the keyboard does not learn them.
     androidx.compose.material3.OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
-    val problem = if (words.isBlank()) "" else sync.checkWords(words)
-    if (problem.isNotEmpty()) Text(problem, color = sty.honeyText)
+    val reading = if (words.isBlank()) WordReading.EMPTY else sync.readWords(words)
+    // The words the one being typed could become: a tap finishes it.
+    if (reading.suggest.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        reading.suggest.forEach { w -> androidx.compose.material3.OutlinedButton({ words = completeLastWord(words, w) }) { Text(w) } }
+    }
+    if (reading.problem.isNotEmpty()) Text(reading.problem, color = sty.honeyText)
+    else reading.readsAs(words).takeIf { it.isNotEmpty() }?.let { Text(it, color = sty.inkMuted) }
+    Note("The first three letters of a word are enough when they fit only one word. A typo doesn't use the words up.")
     var choice by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(StorageChoice.DEFAULT) }
     Chips("What this device keeps of notes from other devices", StorageChoice.entries.map { it.label }, choice.ordinal) { choice = StorageChoice.entries[it] }
     Note(choice.help + " You can change it later in Settings, Storage.")
-    val ready = addr.isNotEmpty() && words.isNotBlank() && problem.isEmpty() && sync.pairing is PairState.Idle
+    val ready = addr.isNotEmpty() && reading.ready && sync.pairing is PairState.Idle
     Button({ keep = choice;  val a = if (':' in addr) addr else "$addr:7879"; scope.launch { kotlinx.coroutines.withContext(io) { sync.pair(a, words, typed) } } }, enabled = ready) { Text("Pair") }
     when (val p = sync.pairing) {
         is PairState.Working -> Text("Talking to the atrium…", color = sty.inkMuted)

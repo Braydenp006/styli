@@ -289,3 +289,37 @@ func TestPageListRemembersSizesUntilAPageChanges(t *testing.T) {
 		t.Fatalf("the changed page kept its old size: %+v", p)
 	}
 }
+
+// A page over a PDF names the PDF's version, and a new PDF gives a new one, so the web UI can tell when a thumbnail it
+// kept of that PDF page is out of date.
+func TestPagesNameTheirPDFsVersion(t *testing.T) {
+	e := newEnv(t)
+	e.v.SetNotebooks(true)
+	vault.Settle = 0
+	dir := filepath.Join(e.root, "Slides.ink")
+	must(0, os.MkdirAll(dir, 0o755))
+	must(0, os.WriteFile(filepath.Join(dir, "page-001.stylog"), []byte(pageLog(t, &inkpb.PageSet{Width: 21000, Height: 29700, PdfPage: 1}, "Handwritten over it")), 0o644))
+	sourceVersion := func(pdf []byte) string {
+		t.Helper()
+		must(0, os.WriteFile(filepath.Join(dir, "source.pdf"), pdf, 0o644))
+		e.v.Rescan()
+		var id string
+		for _, g := range must(e.v.List()) {
+			id = g.ID
+		}
+		var list struct{ Pages []nbPageDTO }
+		_, b := e.req(t, "GET", "/api/notes/"+id+"/pages", nil)
+		json.Unmarshal(b, &list)
+		if len(list.Pages) != 1 || list.Pages[0].SourceVersion == "" || list.Pages[0].SourceVersion == list.Pages[0].Version {
+			t.Fatalf("%s", b)
+		}
+		return list.Pages[0].SourceVersion
+	}
+	first := sourceVersion(originalPDF("FIRST SLIDE"))
+	if again := sourceVersion(originalPDF("FIRST SLIDE")); again != first {
+		t.Fatalf("the same PDF got a new version: %q then %q", first, again)
+	}
+	if second := sourceVersion(originalPDF("SECOND SLIDE")); second == first {
+		t.Fatal("a new PDF kept the old version")
+	}
+}

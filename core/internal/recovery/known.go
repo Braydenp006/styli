@@ -1,0 +1,127 @@
+package recovery
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"styli/core/internal/atomicfile"
+	"styli/core/internal/devices"
+)
+
+// KnownDevice is one paired device as every device knows it: enough to tell
+// whether a statement it signed is to be believed. The atrium sends the list
+// with every sync (GET /sync/v1/hello), and each device keeps the latest copy.
+type KnownDevice struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Revoked bool   `json:"revoked,omitempty"`
+}
+
+// KnownFile is the device's copy of the list, in its config folder (outside
+// the vault: it is about this device's trust, not the notes).
+const KnownFile = "known-devices.json"
+
+// MaxKnown is the most devices a list may hold. It only bounds what a device
+// or atrium accepts from the other side.
+const MaxKnown = 1000
+
+type knownFile struct {
+	Version int           `json:"version"`
+	Devices []KnownDevice `json:"devices"`
+}
+
+// LoadKnown reads the device list kept in configDir. A missing file is an
+// empty list (this device never synced with an atrium that sends it); a
+// damaged one is an error, never an empty list.
+func LoadKnown(configDir string) ([]KnownDevice, error) {
+	b, err := os.ReadFile(filepath.Join(configDir, KnownFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f knownFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, fmt.Errorf("recovery: %s is damaged: %w", KnownFile, err)
+	}
+	if f.Version > 1 {
+		return nil, fmt.Errorf("recovery: %s was written by a newer version of Styli; update this one", KnownFile)
+	}
+	return f.Devices, CheckKnown(f.Devices)
+}
+
+// SaveKnown keeps the list in configDir, if it differs from the one there.
+func SaveKnown(configDir string, list []KnownDevice) error {
+	if err := CheckKnown(list); err != nil {
+		return err
+	}
+	old, err := LoadKnown(configDir)
+	if err == nil && slices.Equal(old, list) {
+		return nil
+	}
+	b, err := json.MarshalIndent(knownFile{1, list}, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = atomicfile.Write(filepath.Join(configDir, KnownFile), bytes.NewReader(b), true)
+	return err
+}
+
+// CheckKnown refuses a list that is too long or holds a bad ID.
+func CheckKnown(list []KnownDevice) error {
+	if len(list) > MaxKnown {
+		return fmt.Errorf("recovery: a device list of %d is too long", len(list))
+	}
+	for _, d := range list {
+		if !validID(d.ID) || len(d.Name) > 400 {
+			return fmt.Errorf("recovery: the device list holds a bad entry")
+		}
+	}
+	return nil
+}
+
+func find(list []KnownDevice, id string) (KnownDevice, bool) {
+	for _, d := range list {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return KnownDevice{}, false
+}
+
+// Revoked reports whether the list marks the device id as removed.
+func Revoked(list []KnownDevice, id string) bool {
+	d, ok := find(list, id)
+	return ok && d.Revoked
+}
+
+// FromDevices is an atrium's device list as devices keep it.
+func FromDevices(list []devices.Device) []KnownDevice {
+	out := make([]KnownDevice, 0, len(list))
+	for _, d := range list {
+		out = append(out, KnownDevice{ID: d.ID, Name: d.Name, Revoked: d.RevokedAt != nil})
+	}
+	return out
+}
+
+// ToDevices is a device's kept list as an atrium's, for devices.List.Merge.
+func ToDevices(list []KnownDevice, now time.Time) []devices.Device {
+	out := make([]devices.Device, 0, len(list))
+	for _, d := range list {
+		e := devices.Device{ID: d.ID, Name: d.Name, PairedAt: now}
+		if d.Revoked {
+			t := now
+			e.RevokedAt = &t
+		}
+		out = append(out, e)
+	}
+	return out
+}

@@ -1,5 +1,6 @@
 // What the Tabularium remembers on this device only: pinned notes and folders,
-// recently opened notes, and the view options. Nothing here is a note, and it is
+// recently opened notes, the view options, and whether the offer to bring in
+// notes from other apps was made. Nothing here is a note, and it is
 // never sent anywhere. Storage may be blocked (a private window), so every read
 // and write is guarded and the screen works without it.
 const KEY = "styli.tabularium";
@@ -17,9 +18,10 @@ function read() {
       tabs: list(v.tabs), treeOpen: list(v.treeOpen), treeHidden: v.treeHidden === true,
       colors: v.colors && typeof v.colors === "object" && !Array.isArray(v.colors) ? v.colors : {},
       nexusUsed: v.nexusUsed === true,
+      importOffered: v.importOffered === true,
     };
   } catch {
-    return { pinNotes: [], pinFolders: [], recent: [], sort: "edited", pinnedOpen: true, recentOpen: true, titles: {}, tabs: [], treeOpen: [], treeHidden: false, colors: {}, nexusUsed: false };
+    return { pinNotes: [], pinFolders: [], recent: [], sort: "edited", pinnedOpen: true, recentOpen: true, titles: {}, tabs: [], treeOpen: [], treeHidden: false, colors: {}, nexusUsed: false, importOffered: false };
   }
 }
 

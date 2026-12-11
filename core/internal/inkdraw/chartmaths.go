@@ -42,6 +42,7 @@ const (
 	kTimeline  = inkpb.ChartKind_CHART_TIMELINE
 	kCalendar  = inkpb.ChartKind_CHART_CALENDAR
 	kFunction  = inkpb.ChartKind_CHART_FUNCTION
+	kMap       = inkpb.ChartKind_CHART_MAP
 )
 
 type bx struct{ l, t, r, b float64 }
@@ -112,6 +113,8 @@ type cht struct {
 	marker                        int64
 	heatLow, heatHigh             uint32
 	xMin, xMax, yMin, yMax        int64
+	legendPos                     inkpb.LegendPos
+	mapName                       string
 }
 
 func newChart(m *inkpb.ChartSet) *cht {
@@ -120,7 +123,8 @@ func newChart(m *inkpb.ChartSet) *cht {
 		horizontal: m.Horizontal, percent: m.Percent, curve: m.Curve, hideMarkers: m.HideMarkers, hole: int(m.Hole), filled: m.Filled, threeD: m.ThreeD,
 		totals: map[int]bool{}, showValues: m.ShowValues, gaugeMin: m.GaugeMin, gaugeMax: m.GaugeMax, pyramid: m.Pyramid, dateAxis: m.DateAxis,
 		groups: m.Groups, bins: int(m.Bins), binWidth: m.BinWidth, hideOutliers: m.HideOutliers, showMean: m.ShowMean, marker: m.Marker,
-		heatLow: m.HeatLow, heatHigh: m.HeatHigh, xMin: m.XMin, xMax: m.XMax, yMin: m.YMin, yMax: m.YMax}
+		heatLow: m.HeatLow, heatHigh: m.HeatHigh, xMin: m.XMin, xMax: m.XMax, yMin: m.YMin, yMax: m.YMax,
+		legendPos: m.LegendPos, mapName: m.Map}
 	for _, t := range m.Totals {
 		c.totals[int(t)] = true
 	}
@@ -222,7 +226,7 @@ func niceScale(lo, hi float64, maxTicks int, zero bool) scale {
 
 func hasAxes(k K) bool {
 	switch k {
-	case kPie, kDonut, kRadar, kPolar, kFunnel, kGauge, kSpark, kTree, kSankey, kSun, kCalendar:
+	case kPie, kDonut, kRadar, kPolar, kFunnel, kGauge, kSpark, kTree, kSankey, kSun, kCalendar, kMap:
 		return false
 	}
 	return true
@@ -387,13 +391,55 @@ func scaleFor(c *cht, secondary bool) scale {
 type layout struct {
 	plot                          bx
 	title, legend, xLabel, yLabel *bx
+	legendSide                    bool    // the legend is a column beside the plot (left or right), not a row
+	slant                         float64 // room below the plot for category names written on a slant; zero when they fit flat
+}
+
+// hasLegend is whether c shows a legend: names for the kinds that list them, a colour ramp for a map.
+func hasLegend(c *cht) bool {
+	return !c.hideLegend && (len(legendNames(c)) > 0 || c.kind == kMap)
+}
+
+// legendWidth is how wide a legend beside the plot is: enough for the longest name (a guess from its length, so the
+// tablet and the core agree), but no more than three tenths of the chart.
+func legendWidth(c *cht) float64 {
+	f := c.textSize()
+	if c.kind == kMap {
+		return math.Min(c.w*0.3, f*5.5)
+	}
+	longest := 1
+	for _, n := range legendNames(c) {
+		longest = max(longest, len([]rune(n)))
+	}
+	return math.Min(c.w*0.3, float64(longest)*f*0.5+f*2.6)
+}
+
+// sideRoom is how wide the names down the side of sideways bars, a Gantt chart or a heatmap may be.
+func sideRoom(c *cht) float64 {
+	f := c.textSize()
+	longest := 1
+	for _, n := range c.categories {
+		longest = max(longest, len([]rune(n)))
+	}
+	return math.Min(c.w*0.3, float64(longest)*f*0.5+f*0.6)
+}
+
+// namesUnder is whether the category names go along the bottom, one under each slot (the kinds axesChart draws upright).
+func namesUnder(c *cht) bool {
+	switch c.kind {
+	case kBar:
+		return !c.horizontal && !c.pyramid
+	case kLine, kArea, kWaterfall, kCombo, kCandle:
+		return true
+	}
+	return false
 }
 
 func legendNames(c *cht) []string {
 	switch c.kind {
 	case kPie, kDonut, kPolar, kFunnel:
 		return c.categories
-	case kGauge, kWaterfall, kCandle, kSpark, kHist, kBox, kHeat, kGantt, kSankey, kSun, kTimeline, kCalendar:
+	case kGauge, kWaterfall, kCandle, kSpark, kHist, kBox, kHeat, kGantt, kSankey, kSun, kTimeline, kCalendar, kMap:
 		return nil
 	case kTree:
 		seen := map[string]bool{}
@@ -423,7 +469,9 @@ func trimSpace(s string) string {
 	return s
 }
 
-// layoutOf lays the parts out for a box of w by h: a title on top, the legend and axis labels underneath, numbers down the sides.
+// layoutOf lays the parts out for a box of w by h: a title on top, the legend where it was put (underneath unless
+// said otherwise), the axis labels, numbers down the side and category names underneath (on a slant when they would
+// not fit flat).
 func layoutOf(c *cht) layout {
 	w, h := c.w, c.h
 	f := c.textSize()
@@ -441,9 +489,25 @@ func layoutOf(c *cht) layout {
 		l.title = &bx{pad, top, right, top + f*1.8}
 		top += f * 2
 	}
-	if !c.hideLegend && len(legendNames(c)) > 0 {
-		l.legend = &bx{pad, bottom - f*1.6, right, bottom}
-		bottom -= f * 1.9
+	legL := 0.0
+	if hasLegend(c) {
+		switch c.legendPos {
+		case inkpb.LegendPos_LEGEND_TOP:
+			l.legend = &bx{pad, top, right, top + f*1.6}
+			top += f * 1.9
+		case inkpb.LegendPos_LEGEND_LEFT:
+			l.legendSide = true
+			legL = left
+			left += legendWidth(c) + f*0.6
+		case inkpb.LegendPos_LEGEND_RIGHT:
+			l.legendSide = true
+			right -= legendWidth(c)
+			legL = right
+			right -= f * 0.6
+		default:
+			l.legend = &bx{pad, bottom - f*1.6, right, bottom}
+			bottom -= f * 1.9
+		}
 	}
 	axes := hasAxes(c.kind)
 	if axes && trimSpace(c.xLabel) != "" {
@@ -451,10 +515,10 @@ func layoutOf(c *cht) layout {
 		bottom -= f * 1.6
 	}
 	if axes && trimSpace(c.yLabel) != "" {
-		l.yLabel = &bx{pad, top, pad + f*1.4, bottom}
+		l.yLabel = &bx{left, top, left + f*1.4, bottom}
 		left += f * 1.6
 	}
-	if c.threeD && (axes || c.kind == kRadar || c.kind == kFunnel || c.kind == kTree || c.kind == kSankey || c.kind == kCalendar) {
+	if c.threeD && (axes || c.kind == kRadar || c.kind == kFunnel || c.kind == kTree || c.kind == kSankey || c.kind == kCalendar || c.kind == kMap) {
 		top += d3
 		right -= d3
 	}
@@ -463,15 +527,10 @@ func layoutOf(c *cht) layout {
 		switch {
 		case c.kind == kTimeline:
 		case sideBars:
-			longest := 1
-			for _, n := range c.categories {
-				longest = max(longest, len([]rune(n)))
-			}
-			left += math.Min(w*0.3, float64(longest)*f*0.5+f*0.6)
+			left += sideRoom(c)
 		default:
 			left += f * 3.6
 		}
-		bottom -= f * 1.6
 		if c.kind == kCombo {
 			for _, s := range c.series {
 				if s.secondary {
@@ -480,8 +539,27 @@ func layoutOf(c *cht) layout {
 				}
 			}
 		}
+		under := f * 1.6 // the category names (or, for sideways bars, the numbers) underneath
+		if n := len(c.categories); namesUnder(c) && n > 1 {
+			longest := 0
+			for _, s := range c.categories {
+				longest = max(longest, len([]rune(s)))
+			}
+			// About how wide the longest name is (a guess from its length, so the tablet and the core agree), against its slot.
+			wide := float64(longest) * f * 0.8 * 0.55
+			if wide > (right-left)/float64(n)*0.95 {
+				if room := math.Min(h*0.3, wide*0.71+f*0.9); room > under {
+					l.slant = room
+					under = room
+				}
+			}
+		}
+		bottom -= under
 	}
 	l.plot = bx{left, top, math.Max(left+1, right), math.Max(top+1, bottom)}
+	if l.legendSide {
+		l.legend = &bx{legL, l.plot.t, legL + legendWidth(c), l.plot.b}
+	}
 	return l
 }
 

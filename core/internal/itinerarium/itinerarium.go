@@ -32,6 +32,7 @@ type Path struct {
 	Title       string
 	Description string // text between the title and the first entry, trimmed
 	Entries     []Entry
+	Ending      Ending // the wrap-up after the last stop; see ending.go
 	Board       []Card // cards around the stops; see board.go
 	BoardLead   string // lines between the board's marker and its first card, kept as written
 }
@@ -52,7 +53,7 @@ func Parse(src string) (p Path, ok bool) {
 	}
 
 	var desc, lead []string
-	titled, onBoard := false, false
+	titled, onBoard, onEnding, ended := false, false, false, false
 	for _, line := range lines[first+1:] {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
@@ -71,6 +72,32 @@ func Parse(src string) (p Path, ok bool) {
 		}
 		if trimmed == boardMarker {
 			onBoard = true
+			continue
+		}
+		// The ending's marker: the lines after it are its text, until the
+		// board. A second marker (two endings met in a merge) adds to the
+		// first, so no line is lost.
+		if e, ok := parseEndingHead(trimmed); ok {
+			if !ended {
+				text := p.Ending.Text
+				p.Ending = e
+				p.Ending.Text = text
+				ended = true
+			}
+			onEnding = true
+			continue
+		}
+		// An entry under the ending (a stop added on another device) is
+		// still a stop, never text.
+		if onEnding && entryLine.MatchString(line) {
+			onEnding = false
+		}
+		if onEnding {
+			if p.Ending.Text == "" {
+				p.Ending.Text = trimmed
+			} else {
+				p.Ending.Text += "\n" + trimmed
+			}
 			continue
 		}
 		if !titled && (trimmed == "#" || strings.HasPrefix(trimmed, "# ")) {
@@ -127,6 +154,10 @@ func (p Path) String() string {
 			b.WriteString("\n")
 		}
 	}
+	if strings.TrimSpace(p.Ending.Text) != "" {
+		b.WriteString("\n")
+		p.Ending.write(&b)
+	}
 	if len(p.Board) > 0 || p.BoardLead != "" {
 		b.WriteString("\n")
 		b.WriteString(boardMarker)
@@ -159,7 +190,7 @@ func (p Path) Check() error {
 		return fmt.Errorf("%w: title has a line break", ErrInvalid)
 	}
 	for _, line := range strings.Split(p.Description, "\n") {
-		if entryLine.MatchString(line) || strings.TrimSpace(line) == boardMarker {
+		if entryLine.MatchString(line) || strings.TrimSpace(line) == boardMarker || endingLine.MatchString(strings.TrimSpace(line)) {
 			return fmt.Errorf("%w: a description line reads as an entry", ErrInvalid)
 		}
 	}
@@ -173,13 +204,16 @@ func (p Path) Check() error {
 			return fmt.Errorf("%w: entry %d: ID", ErrInvalid, i+1)
 		}
 		for _, line := range strings.Split(e.Comment, "\n") {
-			if entryLine.MatchString(line) || strings.TrimSpace(line) == marker || strings.TrimSpace(line) == boardMarker {
+			if t := strings.TrimSpace(line); entryLine.MatchString(line) || t == marker || t == boardMarker || endingLine.MatchString(t) {
 				return fmt.Errorf("%w: entry %d: comment line reads as an entry", ErrInvalid, i+1)
 			}
 		}
 	}
+	if err := p.Ending.check(); err != nil {
+		return err
+	}
 	for _, line := range strings.Split(p.BoardLead, "\n") {
-		if t := strings.TrimSpace(line); t == marker || t == boardMarker || cardLine.MatchString(t) {
+		if t := strings.TrimSpace(line); t == marker || t == boardMarker || cardLine.MatchString(t) || endingLine.MatchString(t) {
 			return fmt.Errorf("%w: a line above the board's cards reads as a card", ErrInvalid)
 		}
 	}

@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"styli/core/internal/recovery"
 	"styli/core/internal/store"
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
@@ -39,8 +40,9 @@ type MergeFunc func(ctx context.Context, id string, base *Base, local, remote va
 type Engine struct {
 	v    *vault.Vault
 	st   *store.Store // optional; kept in step with what is pulled
-	c    *client
+	c    *client      // replaced only by Follow; see client()
 	rec  records
+	poke chan struct{} // see Poke
 	logf func(string, ...any)
 
 	// Merge combines a group changed on both sides (mergeGroup). If nil, such a
@@ -50,6 +52,10 @@ type Engine struct {
 	// DeviceName is how this device is named in the file it keeps when an
 	// attached file changed on both sides ("Photo (Tablet).png").
 	DeviceName string
+
+	// KeepDevices, if set, is given the atrium's list of paired devices after
+	// each hello that has one, to keep for checking a recovered atrium.
+	KeepDevices func([]recovery.KnownDevice)
 
 	// OnlineOnly is the kinds (KindMarkdown, KindInk, KindPDF) of note that
 	// arrive from other devices online-only: on the atrium, not fetched. Set
@@ -71,6 +77,10 @@ type Engine struct {
 	choices  []vault.Choice // what a person chose about each rollback
 	until    uint64         // see Cursor.Until
 	reported bool           // whether it may hold a report of a rollback from here
+
+	// missing is what this device knows of but does not hold, to tell an
+	// atrium that came back from a backup or was rebuilt; nil when sent.
+	missing []recovery.KnownNote
 }
 
 // Status is what the device's screens show about sync.
@@ -91,10 +101,45 @@ type Waiting struct {
 // New makes an engine for the vault v, talking to the atrium at addr with the
 // pinned TLS setup tc (see syncsrv.ClientTLS).
 func New(v *vault.Vault, st *store.Store, tc *tls.Config, addr string, logf func(string, ...any)) *Engine {
-	e := &Engine{v: v, st: st, c: newClient(tc, addr), reported: true, rec: newRecords(v.Root()), logf: logf, status: Status{Atrium: addr, Waiting: []Waiting{}}}
+	e := &Engine{v: v, st: st, c: newClient(tc, addr), poke: make(chan struct{}, 1), reported: true, rec: newRecords(v.Root()), logf: logf, status: Status{Atrium: addr, Waiting: []Waiting{}}}
 	e.Merge = e.mergeGroup
 	e.c.protocol = e.protocol
 	return e
+}
+
+// Follow points the engine at another atrium: one that took over from the
+// last, checked by the person (see recovery). tc pins the new atrium's key.
+// The next pass sees a new epoch, so it checks every note and merges, as after
+// a restore; nothing here is dropped. It waits for a pass under way to end.
+func (e *Engine) Follow(tc *tls.Config, addr string, addrs []string) {
+	e.passMu.Lock()
+	defer e.passMu.Unlock()
+	c := newClient(tc, addr)
+	c.fallback(addrs...)
+	e.c.mu.Lock()
+	c.protocol, c.find, c.worked = e.c.protocol, e.c.find, e.c.worked
+	e.c.mu.Unlock()
+	e.mu.Lock()
+	e.c = c // under both passMu and mu: see client()
+	e.status.Atrium = addr
+	e.mu.Unlock()
+	e.Poke()
+}
+
+// client is the client, for use outside a pass (which holds passMu, so reads
+// e.c directly): Follow swaps it holding both locks.
+func (e *Engine) client() *client {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.c
+}
+
+// Poke ends Run's wait before the next pass, as after following a new atrium.
+func (e *Engine) Poke() {
+	select {
+	case e.poke <- struct{}{}:
+	default:
+	}
 }
 
 // Fallback adds addresses to try, after the one given to New, when the atrium
@@ -207,6 +252,14 @@ func (e *Engine) Sync(ctx context.Context) error {
 	defer e.passMu.Unlock()
 	p := &pass{waiting: map[string]string{}}
 	err := e.sync(ctx, p)
+	if err == nil && e.missing != nil {
+		// Only a notice too; it goes again after the next pass that works.
+		if rerr := e.c.reportMissing(ctx, e.missing); rerr != nil {
+			e.logf("sync: telling the atrium what is not on this device: %v", rerr)
+		} else {
+			e.missing = nil
+		}
+	}
 	if err == nil && e.asks() && (p.dif.Any() || e.reported) {
 		// Only a notice: if it does not get there, the next pass sends it.
 		if rerr := e.c.reportRollback(ctx, p.dif); rerr != nil {
@@ -245,6 +298,9 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	}
 	if err := e.checkProtocol(h.Protocol); err != nil {
 		return err
+	}
+	if h.Devices != nil && e.KeepDevices != nil {
+		e.KeepDevices(h.Devices)
 	}
 	cur, err := e.rec.cursor()
 	if err != nil {
@@ -406,7 +462,43 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 			p.waiting[id] = sk.reason
 		}
 	}
+	if restored && cur.Epoch != "" {
+		missing, err := e.notHeld(seen, live)
+		if err != nil {
+			return err
+		}
+		e.missing = missing
+	}
 	return nil
+}
+
+// notHeld lists the notes this device knows of but holds no copy of (online
+// only, or cleared to save space) that the atrium did not list: after the
+// atrium came back from a backup or was rebuilt, they may be on no device.
+func (e *Engine) notHeld(seen, live map[string]bool) ([]recovery.KnownNote, error) {
+	ids, err := e.rec.baseIDs()
+	if err != nil {
+		return nil, err
+	}
+	out := []recovery.KnownNote{}
+	for _, id := range ids {
+		if seen[id] || live[id] {
+			continue
+		}
+		b, err := e.rec.base(id)
+		if err != nil {
+			return nil, err
+		}
+		if b == nil || !b.Cleared || b.Deleted != 0 {
+			continue
+		}
+		g := b.Group(id)
+		if b.There != nil {
+			g = fromWire(*b.There)
+		}
+		out = append(out, recovery.KnownNote{ID: id, Path: firstPath(g)})
+	}
+	return out, nil
 }
 
 // doubts reports whether the atrium was restored from a backup since b was

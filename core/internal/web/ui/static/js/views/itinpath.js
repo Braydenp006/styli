@@ -9,6 +9,8 @@ import { showToast } from "../toast.js";
 import { dropIndex, entryFor, moveEntry, removeEntry, saveBody, stateText } from "../itinlogic.js";
 import { createBoard } from "./itinboard.js";
 import { here } from "../itinhere.js";
+import { END, endingNotes, MAX_PATH_NOTES, quizNotes, scores, scoreText, skippedTitles } from "../itinquiz.js";
+import { openQuiz } from "./itinquizview.js";
 
 export function createPathView() {
   const notice = h("div", { class: "itin-notice" });
@@ -31,12 +33,14 @@ export function createPathView() {
   let dragFrom = null; // the entry a drag started on, null when none is in flight
   let dropAfter = false; // the pointer was in the lower half of the row it is over
   let mode = "read"; // "read": the list; "arrange": the board
-  const board = createBoard({ save: () => save() });
+  let editingEnding = false; // the ending's text is open in a box
+  const board = createBoard({ save: () => save(), quiz: (stop) => quiz(stop), showEnding });
 
   // First the pending save of the previous path, then this one.
   async function load(nextId) {
     const mine = ++seq;
     searchOpen = false;
+    editingEnding = false;
     dragFrom = null;
     setChildren(body);
     setChildren(notice);
@@ -120,7 +124,8 @@ export function createPathView() {
       path.entries.length
         ? list
         : h("p", { class: "itin-empty" }, "Nothing here yet. Add a note to start the path."),
-      addSection(locked));
+      addSection(locked),
+      path.entries.length ? endingSection(locked) : null);
     restoreFocus();
   }
 
@@ -138,6 +143,7 @@ export function createPathView() {
       text
         ? h("span", { class: "sty-chip " + (entry.state === "missing" ? "sty-chip--danger" : "sty-chip--honey") }, text)
         : null,
+      ...quizBits(entry, i),
       h("textarea", {
         class: "sty-input", rows: 2, "aria-label": "About this entry", disabled: locked,
         onchange: (ev) => { entry.comment = ev.target.value; save(); },
@@ -214,6 +220,122 @@ export function createPathView() {
       row.draggable = false;
       row.classList.remove("is-dragging", "is-drop-before", "is-drop-after");
     }
+  }
+
+  // "Quiz me" on a stop, on it and the stops before it, with the last score
+  // here. Quizzes save nothing in the path, so they work while it is in conflict.
+  function quizBits(entry, i) {
+    if (!quizNotes(path.entries, i).focus) return [];
+    const last = scores().last(path.id, entry.id);
+    return [
+      h("button", {
+        class: "sty-btn sty-btn--ghost", type: "button", "aria-label": `Quiz me up to ${entry.title}`,
+        onclick: () => quiz(i),
+      }, "Quiz me"),
+      last ? h("span", { class: "sty-chip itin-score" }, scoreText(last)) : null,
+    ];
+  }
+
+  // A quiz at stop index `at`, or at the ending (END).
+  function quiz(at) {
+    const { notes, focus } = quizNotes(path.entries, at);
+    if (!notes.length) return;
+    const stop = at === END ? END : path.entries[at].id;
+    openQuiz({
+      pathId: path.id, stop, notes, focus,
+      heading: at === END ? "Quiz on the whole path" : `Quiz up to ${path.entries[at].title}`,
+      titleOf,
+      onDone: () => { if (mode === "read") draw(); else board.refresh?.(); },
+    });
+  }
+
+  // From the board's Finis: Read, scrolled to the ending.
+  function showEnding() {
+    mode = "read";
+    draw();
+    const section = body.querySelector(".itin-ending");
+    section?.scrollIntoView({ block: "start" });
+    section?.querySelector("button")?.focus();
+  }
+
+  function titleOf(noteId) {
+    return path.entries.find((e) => e.id === noteId)?.title || "";
+  }
+
+  // The ending: a few lines the reader writes from every stop, on a tap, kept
+  // in the path's file; and a quiz on the whole path.
+  function endingSection(locked) {
+    const ending = path.ending && path.ending.text ? path.ending : null;
+    const ids = endingNotes(path.entries);
+    const tooMany = ids.length > MAX_PATH_NOTES;
+    const problem = h("p", { class: "itin-card-problem", role: "alert" });
+    const parts = [h("h2", { class: "itin-ending-title", id: "itin-ending" }, "Ending")];
+
+    if (editingEnding) {
+      const box = h("textarea", { class: "sty-input", id: "itin-ending-text", rows: 6, "aria-label": "The ending" }, ending?.text || "");
+      parts.push(box, h("div", { class: "itin-ending-actions" },
+        h("button", {
+          class: "sty-btn sty-btn--primary", type: "button",
+          onclick: () => {
+            const text = box.value.trim();
+            path.ending = text ? { ...(ending || {}), text } : { text: "" };
+            editingEnding = false;
+            save();
+            draw();
+          },
+        }, "Save"),
+        h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => { editingEnding = false; draw(); } }, "Cancel")));
+      return h("section", { class: "itin-ending", "aria-labelledby": "itin-ending" }, ...parts);
+    }
+
+    if (ending) {
+      parts.push(h("div", { class: "itin-ending-text" },
+        ...ending.text.split("\n").filter((l) => l.trim()).map((l) => h("p", {}, l))));
+      if (ending.stale) parts.push(h("span", { class: "sty-chip sty-chip--honey" }, "Stops changed since this was written"));
+      const left = skippedTitles(path.entries, ending.skip);
+      if (left.length) parts.push(h("p", { class: "itin-card-hint" }, `Left out because they are locked or empty: ${left.join(", ")}.`));
+    } else {
+      parts.push(h("p", { class: "itin-card-hint" }, "A few lines that sum up the whole path, written by your reader when you ask."));
+    }
+    if (tooMany) parts.push(h("p", { class: "itin-card-hint" }, `An ending takes up to ${MAX_PATH_NOTES} stops.`));
+
+    const writeLabel = ending ? "Write it again" : "Write the ending";
+    const write = h("button", {
+      class: "sty-btn " + (ending ? "sty-btn--ghost" : "sty-btn--secondary"), type: "button",
+      disabled: locked || tooMany || !ids.length,
+      onclick: async () => {
+        const at = path;
+        write.disabled = true;
+        write.textContent = "Writing…";
+        problem.textContent = "";
+        try {
+          const r = await api.post("/api/itineraria/ending", { notes: ids });
+          if (path !== at) return; // another path was opened meanwhile
+          path.ending = { ...(path.ending || {}), text: r.text, made: r.made, skip: r.skip || [], stale: false };
+          save();
+          draw();
+        } catch (err) {
+          problem.textContent = err instanceof ApiError ? err.message : "Something went wrong.";
+          write.disabled = false;
+          write.textContent = writeLabel;
+        }
+      },
+    }, writeLabel);
+    const last = scores().last(path.id, END);
+    parts.push(h("div", { class: "itin-ending-actions" },
+      write,
+      ending ? h("button", {
+        class: "sty-btn sty-btn--ghost", type: "button", disabled: locked,
+        onclick: () => { editingEnding = true; draw(); body.querySelector("#itin-ending-text")?.focus(); },
+      }, "Edit") : null,
+      ending ? h("button", {
+        class: "sty-btn sty-btn--ghost", type: "button", disabled: locked,
+        onclick: () => { path.ending = { text: "" }; save(); draw(); },
+      }, "Remove") : null,
+      ids.length ? h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => quiz(END) }, "Quiz me on the whole path") : null,
+      last ? h("span", { class: "sty-chip itin-score" }, scoreText(last)) : null),
+      problem);
+    return h("section", { class: "itin-ending", "aria-labelledby": "itin-ending" }, ...parts);
   }
 
   function addSection(locked) {

@@ -116,6 +116,9 @@ func NewServer(d Deps, key *devicekey.Key, devs *devices.List) *Server {
 	if d.Logf == nil {
 		d.Logf = log.Printf
 	}
+	if d.Devices == nil {
+		d.Devices = devs
+	}
 	s := &Server{devs: devs, logf: d.Logf, observe: d.Observe, pairing: d.Pairing, conns: map[string]map[net.Conn]bool{}, owner: map[net.Conn]string{}}
 	s.srv = &http.Server{
 		Handler: s.check(newHandler(d)),

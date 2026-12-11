@@ -470,7 +470,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
      * a canvas that is not the screen's, an infinite page, or something being dragged or previewed on it.
      */
     private fun drawInkNode(canvas: Canvas): Boolean {
-        if (!canvas.isHardwareAccelerated || geometry.infinite || dragMap != null || linePreview != null || cropPreview != null || cheap) return false
+        if (!canvas.isHardwareAccelerated || geometry.infinite || dragMap != null || linePreview != null || cropPreview != null || chartPreview != null || cheap) return false
         val key = inkKey()
         val have = inkNodes[model]
         // Android frees a recording's contents once it is no longer drawn (the overview shows pictures instead): it is made again then.
@@ -745,7 +745,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val shape = model.shapeOf(id)
         if (shape != null) { drawShape(canvas, shape); return }
         val chart = model.chartOf(id)
-        if (chart != null) { drawChart(canvas, chart, vl, vt, vr, vb); return }
+        if (chart != null) { drawChart(canvas, chartPreview?.takeIf { it.id == chart.id } ?: chart, vl, vt, vr, vb); return }
         val pic = model.pictureOf(id)
         if (pic != null) { drawPicture(canvas, cropPreview?.takeIf { it.id == pic.id } ?: pic, vl, vt, vr, vb); return }
         val conn = model.connectorOf(id)
@@ -948,7 +948,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private val liveLayer = InProgressStrokesView(context)
     private val predictor = MotionEventPredictor.newInstance(this)
 
-    // shortcut: tracks one pen pointer only, so a second finger is ignored. Palm rejection comes later.
+    // shortcut: tracks one pen pointer only, so a second finger is ignored (palm rejection: see [PalmGuard]).
     private var strokeId: InProgressStrokeId? = null
     private var pointerId = -1
 
@@ -1037,6 +1037,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         cellSel = cellSel?.takeIf { (r, c) -> lineTable()?.let { r < it.rows && c < it.cols } == true }
         if (layoutKey() != shownKey) rebuildLayout(false) // an undo or redo of a size change
         pageLayer.invalidate()
+        onModelChanged?.invoke()
     }
 
     // What the stroke being drawn was made with, in case the tool is changed before the pen lifts.
@@ -1166,9 +1167,59 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         return Placed(item, stroke, l - pad, t - pad, r + pad, b + pad)
     }
 
-    // shortcut: the pen draws and fingers move the page; a finger resting on the glass while the pen draws is
-    // ignored but not told apart from a real touch by size. Proper palm rejection comes later.
+    // The pen draws and fingers move the page. A finger that lands while the pen is near, or that is as wide as a
+    // palm, is ignored until every finger lifts; see [PalmGuard] for the rules.
     private var gestureActive = false
+    private val palm = PalmGuard(PalmGuard.palmPx(resources.displayMetrics.xdpi))
+    private var palmLifted = false // Android cancelled one of the gesture's fingers as a palm: no tap, no glide
+    // Where the view was when the finger gesture began, so a palm's slide can be put back.
+    private var palmView: PageGeometry? = null
+    private var palmScale = 0.0
+    private var palmTx = 0.0
+    private var palmTy = 0.0
+
+    /** The pen in hover range tells [palm] that a finger landing now is the hand holding it. */
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val tool = event.getToolType(0)
+        if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) { // not a mouse
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> palm.penHover(true, event.eventTime)
+                MotionEvent.ACTION_HOVER_EXIT -> palm.penHover(false, event.eventTime)
+            }
+        }
+        return super.dispatchHoverEvent(event)
+    }
+
+    /** Tells [palm] when the pen touches and lifts, and when every finger is off. True if a palm's slide should be undone. */
+    private fun trackPen(event: MotionEvent): Boolean {
+        val t = event.eventTime
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> isPen(event.getToolType(event.actionIndex)) && palm.penDown(t)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (isPen(event.getToolType(event.actionIndex))) palm.penUp(t)
+                if (event.actionMasked == MotionEvent.ACTION_UP) palm.fingersUp() // nothing is left on the glass
+                false
+            }
+            MotionEvent.ACTION_CANCEL -> { palm.penUp(t); palm.fingersUp(); false }
+            else -> false
+        }
+    }
+
+    /** Puts the view back where it was before a finger that turned out to be the palm moved it. */
+    private fun undoPalm() {
+        if (palmView !== vp) return // the surface was laid out again since: nothing to go back to
+        stopGlide()
+        removeCallbacks(carryCheck)
+        velocity?.recycle(); velocity = null
+        pullX = 0.0; pullY = 0.0; pullDrawX = 0.0; pullDrawY = 0.0; pullReachedAt = 0L
+        vp.viewTo(palmScale, palmTx, palmTy)
+        pageLayer.invalidate()
+    }
+
+    /** Android (13 and later) marks a touch it takes for a palm as cancelled. */
+    private fun cancelledAsPalm(event: MotionEvent): Boolean =
+        android.os.Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0
+
     private var lastX = 0f
     private var lastY = 0f
 
@@ -1188,12 +1239,14 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        val undoPalmSlide = trackPen(event)
         if (dropper != null) return eyedropper(event)
         if (action == MotionEvent.ACTION_DOWN) stopGlide() // a touch catches the page
         if (rulerGrab(event)) return true
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             val i = event.actionIndex
             if (isPen(event.getToolType(i)) && strokeId == null && snapped == null && !erasing && !lassoing && !lining && !lasering && !shaping && !bucketing && !connecting && !dotting && !textTapping && !tabling && !charting) {
+                if (undoPalmSlide && gestureActive && !pinched && carryPage == null) undoPalm() // the finger just before was the palm
                 gestureActive = false // a pen landing after a palm takes over
                 penSeenAt = event.eventTime
                 pullX = 0.0; pullY = 0.0
@@ -1303,8 +1356,14 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 if (autoStraighten && liveTool == StrokeTool.TOOL_PEN) postDelayed(holdCheck, penmanship.holdMs)
                 return true
             }
-            if (!isPen(event.getToolType(i)) && strokeId == null && (action == MotionEvent.ACTION_DOWN || gestureActive)) {
-                if (action == MotionEvent.ACTION_DOWN) { slid = 0.0; moveTotal = 0.0; pinched = false; velocity?.recycle(); velocity = VelocityTracker.obtain(); beginGrid(); armCarry(event.getX(i), event.getY(i)) }
+            if (!isPen(event.getToolType(i)) && strokeId == null && (action == MotionEvent.ACTION_DOWN || gestureActive) &&
+                !(action == MotionEvent.ACTION_DOWN && palm.isPalm(event.getTouchMajor(i), event.eventTime))) { // a palm moves nothing
+                if (action == MotionEvent.ACTION_DOWN) {
+                    slid = 0.0; moveTotal = 0.0; pinched = false; palmLifted = false
+                    velocity?.recycle(); velocity = VelocityTracker.obtain(); beginGrid(); armCarry(event.getX(i), event.getY(i))
+                    palm.fingerDown(event.eventTime)
+                    palmView = vp; palmScale = vp.scale; palmTx = vp.tx; palmTy = vp.ty
+                }
                 gestureActive = true
             }
         }
@@ -1829,11 +1888,23 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     /** Asks for the data grid: the chart to edit, and whether it is new (not on the page yet, so Cancel leaves nothing behind). */
     var onChartEdit: ((Chart, Boolean) -> Unit)? = null
 
+    /** Told after every change to the pages, so an open chart window can follow its chart (see [chartNow]). */
+    var onModelChanged: (() -> Unit)? = null
+
+    /** The chart with this ID as it is now, on whichever page it is. */
+    fun chartNow(id: String): Chart? = notebook.pages.firstNotNullOfOrNull { it.chartOf(id) }
+
     /** Puts a chart made in the data grid on the page it was dragged on ([isNew]), or replaces the one with its ID. One undo step. */
     fun commitChart(chart: Chart, isNew: Boolean) {
         finishText()
         val made = if (isNew) chartPage.addChart { chart.copy(id = it) } else null
-        if (made == null) model.setChart(chart)
+        if (made == null) {
+            // A chart that follows a table takes the table's numbers as they are now, not as they were when its window opened.
+            val page = notebook.pages.firstOrNull { it.chartOf(chart.id) != null } ?: model
+            val src = chart.source
+            val table = src?.let { s -> page.tables.firstOrNull { it.id == s.table } }
+            page.setChart(if (src != null && table != null) TableChart.fill(chart, table, src) else chart)
+        }
         changed(true)
         if (made != null && chartPage === work) selectOnly(made.id) // so it can be moved at once
     }
@@ -2250,12 +2321,16 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     private val selection = HashSet<String>()
     private var lassoing = false
-    private enum class Drag { LOOP, MOVE, RESIZE, ROTATE, LINE, CONN_FROM, CONN_TO, CONN_BEND, CONN_VIA, ADD, SHAPE_VERTEX, SHAPE_CORNER, CROP }
+    private enum class Drag { LOOP, MOVE, RESIZE, ROTATE, LINE, CONN_FROM, CONN_TO, CONN_BEND, CONN_VIA, ADD, SHAPE_VERTEX, SHAPE_CORNER, CROP, CHART_SIZE }
     private var drag = Drag.LOOP
     private val loop = ArrayList<Float>() // page units: x0, y0, x1, y1, ...
     private var dragStartX = 0.0
     private var dragStartY = 0.0
     private var dragCorner = 0
+    // Stretching a chart on its own by a corner: its width and height change apart and its text keeps its size (see Chart.stretched).
+    private var chartBase: Chart? = null // as it was when the drag began
+    private var chartPreview: Chart? = null // as it would be now
+    private var chartCorner = 0 // the chart's own corner being dragged (0 top left, 1 top right, 2 bottom left, 3 bottom right)
     private var dragBox: Quad? = null // the selection's frame when the drag began
     private var dragMap: Affine? = null // the move or resize so far; the strokes are only changed when the pen lifts
     private var lineBase: Table? = null // the table whose line is being dragged, as it was when the drag began
@@ -2398,7 +2473,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val marks = model.highlights.filter { it.id in selection }.flatMap { h -> h.rects.map { Box(it.l.toDouble(), it.t.toDouble(), it.r.toDouble(), it.b.toDouble()) } }
         val conns = model.connectors.filter { it.id in selection }
         val pics = model.pictures.filter { it.id in selection }
-        val charts = model.charts.filter { it.id in selection }
+        val charts = model.charts.filter { it.id in selection }.map { chartPreview?.takeIf { p -> p.id == it.id } ?: it }
         val angles = boxes.map { it.angle } + shapes.map { it.angle } + pics.map { it.angle } + charts.map { it.angle }
         val base = if (strokes.isEmpty() && tables.isEmpty() && fills.isEmpty() && conns.isEmpty() && angles.isNotEmpty() && angles.all { LassoGeometry.sameTurn(it, angles[0]) }) {
             LassoGeometry.orientedQuad(boxes.flatMap { it.corners(layoutOf(it).height.toFloat()) } + shapes.flatMap { it.corners() } + pics.flatMap { it.corners() } + charts.flatMap { it.corners() }, angles[0])
@@ -2561,6 +2636,8 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         shapeBase = null
         cropPreview = null
         cropBase = null
+        chartPreview = null
+        chartBase = null
         guides = emptyList()
         val conn = connectorAlone()
         if (conn == null) addingBend = false
@@ -2615,6 +2692,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             for (c in 0..3) {
                 val (hx, hy) = box.corner(c)
                 if (kotlin.math.hypot(g.toScreenX(hx) - sx, g.toScreenY(hy) - sy) < HANDLE_PX) {
+                    val chart = selection.singleOrNull()?.let { model.chartOf(it) }
+                    if (chart != null) { // a chart alone stretches freely: wider, taller or both, its words the same size
+                        val (lx, ly) = chart.toLocal(hx.toFloat(), hy.toFloat())
+                        chartCorner = (if (lx < chart.width / 2) 0 else 1) + (if (ly < chart.height / 2) 0 else 2)
+                        drag = Drag.CHART_SIZE; chartBase = chart; chartPreview = chart
+                        return
+                    }
                     drag = Drag.RESIZE; dragCorner = c; dragBox = box
                     return
                 }
@@ -2674,6 +2758,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 }
                 Drag.ADD -> {}
                 Drag.CROP -> cropBase?.let { b -> cropPreview = b.cropDragged(cropHandle, px.toFloat(), py.toFloat()) }
+                Drag.CHART_SIZE -> chartBase?.let { b -> chartPreview = b.stretched(chartCorner, px.toFloat(), py.toFloat(), MIN_CHART_W, MIN_CHART_H) }
                 Drag.SHAPE_VERTEX -> shapeBase?.let { b ->
                     val e = ShapeEdit.moveVertex(b, geoIndex, px.toFloat(), py.toFloat(), SNAP_PX / geometry.scale.toFloat())
                     shapePreview = e.shape; guides = e.guides
@@ -2752,6 +2837,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                     Drag.LINE -> if (!cancelled) linePreview?.takeIf { it !== lineBase }?.let { model.setTable(it) }
                     Drag.SHAPE_VERTEX, Drag.SHAPE_CORNER -> if (!cancelled) shapePreview?.takeIf { it !== shapeBase }?.let { model.setShape(it) }
                     Drag.CROP -> { if (!cancelled) cropPreview?.takeIf { it !== cropBase }?.let { model.setPicture(it) }; cropPreview = null; cropBase = null }
+                    Drag.CHART_SIZE -> { if (!cancelled) chartPreview?.takeIf { it !== chartBase }?.let { model.setChart(it) }; chartPreview = null; chartBase = null }
                     Drag.ADD -> if (!cancelled) addBendAt(dragStartX.toFloat(), dragStartY.toFloat()) else addingBend = false
                     Drag.CONN_FROM, Drag.CONN_TO, Drag.CONN_BEND, Drag.CONN_VIA -> if (!cancelled) connPreview?.takeIf { it !== connBase }?.let { c ->
                         val (a, b) = c.resolve(model::shapeOf) // the ends remember where they landed
@@ -3114,6 +3200,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         if (a != MotionEvent.ACTION_DOWN && a != MotionEvent.ACTION_POINTER_DOWN) return false
         val i = event.actionIndex
         if (isPen(event.getToolType(i)) || gestureActive || rulerIds.size >= 2 || !r.contains(event.getX(i), event.getY(i))) return false
+        if (palm.tooBig(event.getTouchMajor(i))) return false // a palm does not take the ruler (a finger may, even while writing)
         val id = event.getPointerId(i)
         rulerIds.add(id)
         rulerLast[id] = event.getX(i) to event.getY(i)
@@ -3275,6 +3362,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         scaleDetector.onTouchEvent(event)
         velocity?.addMovement(event)
         val action = event.actionMasked
+        if (action == MotionEvent.ACTION_POINTER_UP && cancelledAsPalm(event)) palmLifted = true
         val skip = if (action == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
         var cx = 0f
         var cy = 0f
@@ -3318,15 +3406,15 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             val tracker = velocity
             velocity = null
             var glides = false
-            if (!pulled && !pinched && tracker != null) {
+            if (!pulled && !pinched && !palmLifted && tracker != null) {
                 tracker.computeCurrentVelocity(1000)
                 val id = event.getPointerId(0)
                 glides = startGlide(tracker.getXVelocity(id).toDouble(), tracker.getYVelocity(id).toDouble())
             }
             tracker?.recycle()
-            if (!glides && !pulled && !pinched && slid > SLIDE_MIN_PX) settle() // otherwise it settles when the glide ends
+            if (!glides && !pulled && !pinched && !palmLifted && slid > SLIDE_MIN_PX) settle() // otherwise it settles when the glide ends
             // A tap on a page, seen from afar, zooms into it.
-            if (!pinched && moveTotal < TAP_PX * 1.5 && layout != null && !vp.infinite && vp.percent(maxOf(1, work.page.width)) < ZOOMED_OUT_PERCENT) {
+            if (!pinched && !palmLifted && moveTotal < TAP_PX * 1.5 && layout != null && !vp.infinite && vp.percent(maxOf(1, work.page.width)) < ZOOMED_OUT_PERCENT) {
                 val wx = vp.toPageX(lastX.toDouble()); val wy = vp.toPageY(lastY.toDouble())
                 val hit = layout?.pageAt(wx, wy)
                 if (hit != null) zoomIntoPage(hit)
@@ -3336,10 +3424,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             }
         }
         // A clean finger tap on a picture (not seen from afar, not a palm, not just after the pen) selects it.
-        if (action == MotionEvent.ACTION_UP && !pinched && moveTotal < TAP_PX * 1.5 && carryPage == null &&
-            event.eventTime - penSeenAt > PEN_QUIET_MS && event.getTouchMajor(0) < 15 * resources.displayMetrics.xdpi / 25.4f &&
+        if (action == MotionEvent.ACTION_UP && !pinched && !palmLifted && moveTotal < TAP_PX * 1.5 && carryPage == null &&
+            event.eventTime - penSeenAt > PEN_QUIET_MS && !palm.tooBig(event.getTouchMajor(0)) &&
             (layout == null || vp.infinite || vp.percent(maxOf(1, work.page.width)) >= ZOOMED_OUT_PERCENT)) tapPicture(lastX, lastY)
-        if (action == MotionEvent.ACTION_CANCEL) { pullX = 0.0; pullY = 0.0; pullDrawX = 0.0; pullDrawY = 0.0; pullReachedAt = 0L; velocity?.recycle(); velocity = null; pageLayer.invalidate() }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            if (cancelledAsPalm(event) && !pinched) undoPalm() // the whole gesture was a palm: put the view back
+            pullX = 0.0; pullY = 0.0; pullDrawX = 0.0; pullDrawY = 0.0; pullReachedAt = 0L; velocity?.recycle(); velocity = null; pageLayer.invalidate()
+        }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) gestureActive = false
         return true
     }

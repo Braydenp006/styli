@@ -45,6 +45,9 @@ var (
 
 var idRe = regexp.MustCompile(`^[a-z2-7]{26}$`)
 
+// ValidID reports whether id has the form of a group ID.
+func ValidID(id string) bool { return idRe.MatchString(id) }
+
 // File is one file in the vault. Path is relative to the vault root and uses
 // forward slashes. Version is the hex sha256 of its content.
 type File struct {

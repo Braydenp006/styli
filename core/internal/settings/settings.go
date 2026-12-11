@@ -77,6 +77,9 @@ type AI struct {
 	Linking    Reader `json:"linking"`
 	FilerOn    bool   `json:"filer_on"`  // off by default (design, 2026-12-01)
 	LinkerOn   bool   `json:"linker_on"` // off by default: the linker embeds notes so the later passes can link them
+	// QuickNotesStay turns "File quick notes" off: notes in Quick notes are then left where they are. Stored this way
+	// round so the zero value, and every settings file written before quick notes, files them (design: "Quick notes").
+	QuickNotesStay bool `json:"quick_notes_stay,omitempty"`
 	// IdleMinutes is how long a page must go unchanged before it converts; 0 means DefaultIdleMinutes.
 	IdleMinutes int `json:"idle_minutes,omitempty"`
 	// LinkThreshold is how alike two notes must be, between 0 and 1, for the linker to call them linked; 0 means

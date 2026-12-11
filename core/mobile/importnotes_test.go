@@ -1,0 +1,35 @@
+package mobile
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestImportNotes(t *testing.T) {
+	sample := filepath.Join("..", "internal", "importer", "testdata", "samsung-image.sdocx")
+	dir := t.TempDir()
+	js, err := ImportNotes(sample, `C:\Downloads\Trip_251009_012211.sdocx`, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Notes []struct{ Title, Folder string }
+	}
+	if err := json.Unmarshal([]byte(js), &got); err != nil || len(got.Notes) != 1 || got.Notes[0].Title != "Trip" || got.Notes[0].Folder != "Imported/Trip.ink" {
+		t.Fatalf("%s (%v)", js, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Imported", "Trip.ink", "note.json")); err != nil {
+		t.Error(err)
+	}
+	other := filepath.Join(dir, "picked")
+	os.WriteFile(other, []byte("x"), 0o644)
+	if _, err := ImportNotes(other, "x.goodnotes", dir); err == nil || !strings.HasPrefix(err.Error(), "goodnotes: ") {
+		t.Errorf("GoodNotes: %v", err)
+	}
+	if _, err := ImportNotes(other, "x.txt", dir); err == nil || !strings.HasPrefix(err.Error(), "not_recognised: ") {
+		t.Errorf("text: %v", err)
+	}
+}

@@ -28,6 +28,7 @@ import (
 	"styli/core/internal/atomicfile"
 	"styli/core/internal/devicekey"
 	"styli/core/internal/devices"
+	"styli/core/internal/recovery"
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
 )
@@ -72,8 +73,9 @@ type device struct {
 	e     *Engine
 	net   *faultNet
 	merge MergeFunc
-	old   bool // notebooks stay off on this one
-	app   *app // the app on this device, if it has one
+	old   bool                   // notebooks stay off on this one
+	app   *app                   // the app on this device, if it has one
+	known []recovery.KnownDevice // the device list the atrium last sent
 }
 
 // notebooksOn turns notebooks on for the atrium and devices a test makes.
@@ -120,11 +122,17 @@ func (d *device) build() {
 		d.t.Fatal(err)
 	}
 	d.e = New(d.v, nil, syncsrv.ClientTLS(d.k, d.a.key.ID), d.a.addr, d.t.Logf)
-	d.net.next = d.e.c.hc.Transport
-	d.e.c.hc.Transport = d.net
+	d.e.KeepDevices = func(l []recovery.KnownDevice) { d.known = l }
+	d.hook()
 	if d.merge != nil { // nil keeps the real merge
 		d.e.Merge = d.merge
 	}
+}
+
+// hook puts the test network under the engine's client.
+func (d *device) hook() {
+	d.net.next = d.e.c.hc.Transport
+	d.e.c.hc.Transport = d.net
 }
 
 // sync runs a pass that must succeed.

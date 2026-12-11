@@ -22,10 +22,12 @@ import (
 
 	"styli/core/internal/activity"
 	"styli/core/internal/aiqueue"
+	"styli/core/internal/background"
 	"styli/core/internal/browsers"
 	"styli/core/internal/devices"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
+	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/store"
 	"styli/core/internal/syncdev"
@@ -55,6 +57,11 @@ type Deps struct {
 	AI *aiqueue.Queue
 	// Sync, if set, is this device's sync with its atrium (nil on an atrium).
 	Sync *syncdev.Engine
+	// Recovery, on an atrium, is its state as one that replaced a lost atrium
+	// (nil or not started otherwise). Moved, on a device, finds and follows
+	// such an atrium.
+	Recovery *recovery.State
+	Moved    Mover
 	// Browsers, if set, is the atrium's list of trusted browsers: every API
 	// call then needs a signed-in browser (see auth). nil on a device, whose
 	// page is for this machine only.
@@ -79,6 +86,9 @@ type Deps struct {
 	Window string
 	// OpenURL, with Window, opens a link from a note in the system browser.
 	OpenURL func(string)
+	// Background, with Window, is the desktop app's choice to keep running
+	// with its window closed and to open at sign-in, and its Quit Styli.
+	Background *background.Controller
 }
 
 type server struct {
@@ -129,9 +139,12 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/itineraria/{id}", s.getItinerarium)
 	mux.HandleFunc("PUT /api/itineraria/{id}", s.saveItinerarium)
 	mux.HandleFunc("POST /api/itineraria/overview", s.writeOverview)
+	mux.HandleFunc("POST /api/itineraria/ending", s.writeEnding)
+	mux.HandleFunc("POST /api/itineraria/quiz", s.writeQuiz)
 	mux.HandleFunc("GET /api/notes/{id}/headings", s.noteHeadings)
 	mux.HandleFunc("GET /api/notes/{id}/section", s.noteSection)
 	mux.HandleFunc("POST /api/notes", s.createNote)
+	mux.HandleFunc("POST /api/import", s.importNotes)
 	mux.HandleFunc("GET /api/notes/{id}", s.getNote)
 	mux.HandleFunc("PUT /api/notes/{id}", s.saveNote)
 	mux.HandleFunc("POST /api/notes/{id}/move", s.moveNote)
@@ -196,6 +209,11 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/pairing/approve", s.admin(s.approvePairing))
 	mux.HandleFunc("POST /api/pairing/cancel", s.cancelPairing)
 	mux.HandleFunc("GET /api/sync", s.syncStatus)
+	mux.HandleFunc("GET /api/sync/recovery", s.recoveryReport)
+	mux.HandleFunc("POST /api/sync/recovery/close", s.closeRecoveryReport)
+	mux.HandleFunc("GET /api/sync/moved", s.movedAtrium)
+	mux.HandleFunc("POST /api/sync/moved", s.movedAtrium)
+	mux.HandleFunc("POST /api/sync/follow", s.followAtrium)
 	mux.HandleFunc("GET /api/devices", s.listDevices)
 	mux.HandleFunc("POST /api/devices/{id}/revoke", s.admin(s.revokeDevice))
 	mux.HandleFunc("POST /api/devices/{id}/unrevoke", s.admin(s.unrevokeDevice))
@@ -215,6 +233,11 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	if s.Window != "" && s.OpenURL != nil {
 		mux.HandleFunc("POST /api/open-link", s.openLink)
+	}
+	if s.Window != "" && s.Background != nil {
+		mux.HandleFunc("GET /api/window/background", s.getBackground)
+		mux.HandleFunc("PUT /api/window/background", s.putBackground)
+		mux.HandleFunc("POST /api/window/quit", s.quitApp)
 	}
 
 	mux.HandleFunc("GET /api/settings", s.getSettings)

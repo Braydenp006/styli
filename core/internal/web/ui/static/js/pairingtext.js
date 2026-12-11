@@ -46,3 +46,23 @@ export function describeAddresses(st) {
   else if (away.length > 1) parts.push(`Devices at ${away.join(", ")} also tried and were turned away. If those weren't yours, restart for new words.`);
   return parts.join(" ");
 }
+
+// What typing a suggested word does to the magic words field: the word being
+// typed (the last one) becomes the whole word, followed by a space for the
+// next. The words before it stay as they were typed.
+export function completeLast(typed, word) {
+  const m = /^(.*?)([^\s,.\-]*)$/s.exec(typed);
+  return `${m[1]}${word} `;
+}
+
+// The line under the magic words field, from POST /api/setup/words:
+// { kind: "problem" | "reads" | "", text }. "reads" shows only when what was
+// typed is not already the four whole words, so beginnings are spelled out.
+export function wordsLine(reading, typed) {
+  if (!reading) return { kind: "", text: "" };
+  if (reading.problem) return { kind: "problem", text: reading.problem };
+  if (!reading.ready) return { kind: "", text: "" };
+  const whole = reading.words.join(" ");
+  const asTyped = typed.toLowerCase().split(/[\s,.\-]+/).filter(Boolean).join(" ");
+  return whole === asTyped ? { kind: "", text: "" } : { kind: "reads", text: `Reads as: ${whole}` };
+}

@@ -17,6 +17,7 @@ import (
 	"filippo.io/cpace"
 
 	"styli/core/internal/devicekey"
+	"styli/core/internal/recovery"
 )
 
 // Join pairs this device with the atrium at addr (host:port of its sync port)
@@ -24,6 +25,32 @@ import (
 // whether they match the atrium's screen. It returns the atrium's key ID,
 // which the caller saves: from then on sync only talks to that key.
 func Join(ctx context.Context, addr string, key *devicekey.Key, typedWords, name string, compare func([]Symbol) bool) (string, error) {
+	return join(ctx, addr, key, typedWords, name, compare, nil)
+}
+
+// ErrSameAtrium means the atrium a device tried to confirm is the one it
+// already follows: it was not lost.
+var ErrSameAtrium = errors.New("pairing: this is the atrium this device already follows")
+
+// ConfirmAtrium confirms, from a device that followed the lost atrium, the new
+// atrium at addr that replaces it (see recovery). It is pairing's words and
+// emoji, then the device signs a statement that this is its atrium now and
+// sends it with the device list it kept (known), so the new atrium knows the
+// devices even if it started from nothing. current is the atrium this device
+// followed. It returns the new atrium's key ID, which the caller saves.
+func ConfirmAtrium(ctx context.Context, addr string, key *devicekey.Key, typedWords, name, current string, known []recovery.KnownDevice, compare func([]Symbol) bool) (string, error) {
+	if recovery.Revoked(known, key.ID) {
+		return "", ErrRevokedKey // a removed device can never confirm a new atrium
+	}
+	return join(ctx, addr, key, typedWords, name, compare, &confirming{addr: addr, current: current, known: known})
+}
+
+type confirming struct {
+	addr, current string
+	known         []recovery.KnownDevice
+}
+
+func join(ctx context.Context, addr string, key *devicekey.Key, typedWords, name string, compare func([]Symbol) bool, cf *confirming) (string, error) {
 	words, err := NormalizeWords(typedWords)
 	if err != nil {
 		return "", err
@@ -71,6 +98,9 @@ func Join(ctx context.Context, addr string, key *devicekey.Key, typedWords, name
 		},
 	}}
 	p := peer{cl, "https://" + addr}
+	if cf != nil && atriumID == cf.current {
+		return "", ErrSameAtrium
+	}
 
 	msgA, st, err := cpace.Start(words, contextInfo(key.ID, atriumID, exporter))
 	if err != nil {
@@ -80,7 +110,11 @@ func Join(ctx context.Context, addr string, key *devicekey.Key, typedWords, name
 		MsgB  []byte `json:"msg_b"`
 		Proof []byte `json:"proof"`
 	}
-	if err := p.call(ctx, "POST", "/pair/v1/start", map[string]any{"msg_a": msgA, "name": name}, &started); err != nil {
+	start := map[string]any{"msg_a": msgA, "name": name}
+	if cf != nil {
+		start["confirm"] = true
+	}
+	if err := p.call(ctx, "POST", "/pair/v1/start", start, &started); err != nil {
 		// With no pairing open, the atrium refuses an unknown key during the
 		// TLS handshake; TLS 1.3 reports that on the first request.
 		// Go reports that alert from the other side as a "remote error"
@@ -118,6 +152,7 @@ func Join(ctx context.Context, addr string, key *devicekey.Key, typedWords, name
 	// cancelled on the atrium, or timed out): the status below says which.
 	p.call(ctx, "POST", "/pair/v1/approve", nil, nil)
 	// Wait for the person to approve on the atrium too.
+	vouched := false
 	for {
 		var s Status
 		if err := p.call(ctx, "GET", "/pair/v1/status", nil, &s); err != nil {
@@ -125,7 +160,30 @@ func Join(ctx context.Context, addr string, key *devicekey.Key, typedWords, name
 		}
 		switch s.Phase {
 		case Paired:
+			if cf != nil && !vouched {
+				return "", errors.New("pairing: the atrium did not wait for this device's confirmation")
+			}
 			return atriumID, nil
+		case Vouching:
+			if cf == nil || vouched {
+				break // not asked of a device that pairs; sent already
+			}
+			// Both sides approved: this device now says, under its own key,
+			// that this is its atrium. Its other devices check that.
+			stmt, err := recovery.Sign(key, recovery.Body{Kind: recovery.KindRecovery, Atrium: atriumID, Addrs: []string{cf.addr}, Epoch: s.Epoch, ByName: name, At: time.Now().UTC()})
+			if err != nil {
+				p.call(ctx, "POST", "/pair/v1/cancel", nil, nil)
+				return "", err
+			}
+			list := cf.known
+			if list == nil {
+				list = []recovery.KnownDevice{}
+			}
+			if err := p.call(ctx, "POST", "/pair/v1/vouch", map[string]any{"statement": stmt, "devices": list}, nil); err != nil {
+				return "", err
+			}
+			vouched = true
+			continue
 		case Comparing:
 		case Cancelled:
 			return "", ErrCancelled
@@ -160,12 +218,14 @@ type peer struct {
 
 // errorCodes turns the atrium's answers back into this package's errors.
 var errorCodes = map[string]error{
-	"no_pairing":  ErrNoPairing,
-	"wrong_words": ErrWrongWords,
-	"known_key":   ErrKnownKey,
-	"revoked_key": ErrRevokedKey,
-	"bad_name":    ErrBadName,
-	"busy":        ErrBusy,
+	"no_pairing":     ErrNoPairing,
+	"wrong_words":    ErrWrongWords,
+	"known_key":      ErrKnownKey,
+	"revoked_key":    ErrRevokedKey,
+	"bad_name":       ErrBadName,
+	"recovering":     ErrRecovering,
+	"not_recovering": ErrNotRecovering,
+	"busy":           ErrBusy,
 }
 
 func (p peer) call(ctx context.Context, method, path string, in, out any) error {

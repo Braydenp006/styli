@@ -16,6 +16,8 @@ import { prefs } from "../prefs.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName, newNoteFolder } from "../folders.js";
 import { loadPdfjs } from "./notebook.js";
+import { thumbKey, getThumb, putThumb } from "../thumbcache.js";
+import { openQuickNote } from "../quicknote.js";
 
 const MATCH_START = "\u0001"; // the server marks search matches with these two control characters
 const MATCH_END = "\u0002";
@@ -43,10 +45,11 @@ export function createFolderView(host) {
   const crumbBar = h("nav", { class: "crumbs", "aria-label": "Folder" });
   const searchInput = h("input", { type: "search", autocomplete: "off", spellcheck: "false", "aria-label": "Search notes" });
   const newBtn = h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: () => newNoteDialog() }, icon("newnote", 18), "New note");
+  const quickBtn = h("button", { class: "sty-btn sty-btn--secondary fv-quick", type: "button", onclick: () => openQuickNote() }, icon("edit", 18), "Quick note");
   const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
   const listBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show the list", "aria-expanded": "false", "aria-controls": "fv-drawer", onclick: () => setDrawer(!drawerOpen) }, icon("bullets", 22));
   const head = h("header", { class: "fv-head" }, treeBtn, h("div", { class: "fv-titles" }, title, crumbBar),
-    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), newBtn, listBtn, menuBtn));
+    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), quickBtn, newBtn, listBtn, menuBtn));
   const actions = h("div", { class: "fv-actions", hidden: true, role: "toolbar", "aria-label": "Selected items" });
   const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
   const coverBox = h("div", { class: "fv-covers" });
@@ -266,12 +269,16 @@ export function createFolderView(host) {
   }
 
   // A notebook's thumbnail is its cover, or else its first page, as the atrium draws it, with an imported PDF's own page
-  // behind the ink. Only the parts of the PDF that page needs are fetched.
+  // behind the ink. Only the parts of the PDF that page needs are fetched, and the picture of it is kept in this
+  // browser, so a reload fetches nothing from the PDF until it changes.
   async function notebookCover(url, { pages, cover }) {
     const p = cover >= 0 ? { index: cover } : pages.find((x) => !x.error);
     if (!p) return "";
     const src = `${url}/pages/${p.index}`;
     if (!(p.pdf_page > 0 && p.source >= 0)) return { src };
+    const key = thumbKey(p);
+    const kept = await getThumb(url, key);
+    if (kept) return { src: src + "?behind=1", under: kept };
     try {
       const doc = await (await loadPdfjs()).getDocument({ url: `${url}/files/${p.source}`, isEvalSupported: false, disableStream: true, disableAutoFetch: true }).promise;
       try {
@@ -279,7 +286,9 @@ export function createFolderView(host) {
         const viewport = page.getViewport({ scale: 400 / page.getViewport({ scale: 1 }).width });
         const canvas = h("canvas", { width: Math.ceil(viewport.width), height: Math.ceil(viewport.height) });
         await page.render({ canvas, viewport }).promise;
-        return { src: src + "?behind=1", under: canvas.toDataURL() };
+        const under = canvas.toDataURL();
+        putThumb(url, key, under);
+        return { src: src + "?behind=1", under };
       } finally {
         doc.loadingTask.destroy();
       }
@@ -583,6 +592,18 @@ export function createFolderView(host) {
     load();
     host.refreshFolders();
   }
+  // A quick note saved from anywhere: the list and the folders show it (a Quick notes folder may be new).
+  document.addEventListener("styli:quicknote-saved", () => {
+    if (!element.isConnected) return;
+    load();
+    host.refreshFolders();
+  });
+  // Notes brought in from another app: the same, for the Imported folder.
+  document.addEventListener("styli:notes-imported", () => {
+    if (!element.isConnected) return;
+    load();
+    host.refreshFolders();
+  });
   document.addEventListener("styli:trash-drop", (e) => {
     if (!element.isConnected || element.closest("[hidden]")) return;
     const notes = e.detail.map((id) => all.find((n) => n.id === id)).filter(Boolean);

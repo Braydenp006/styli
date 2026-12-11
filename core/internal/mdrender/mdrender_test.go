@@ -371,3 +371,13 @@ func TestASlowRenderIsAnsweredWithPlainText(t *testing.T) {
 		t.Errorf("Render waited %v past its deadline", d)
 	}
 }
+
+// The web UI and the tablet find diagrams by this exact shape (see mermaid.js), so it must not change: a ```mermaid
+// block comes out as <pre><code class="language-mermaid"> with its text escaped, never as markup.
+func TestMermaidBlockStaysCodeForTheBrowserToDraw(t *testing.T) {
+	got := render(t, "```mermaid\nflowchart LR\n  A[\"<script>x()</script>\"] --> B\n  B -.-> C & D\n```\n")
+	has(t, got, `<pre><code class="language-mermaid">flowchart LR`, `A[&quot;&lt;script&gt;x()&lt;/script&gt;&quot;] --&gt; B`, `B -.-&gt; C &amp; D`)
+	lacks(t, got, "<script>")
+	// $ inside a diagram is not math.
+	has(t, render(t, "```mermaid\npie\n  \"$5\": 1\n  \"$10\": 2\n```\n"), `&quot;$5&quot;: 1`)
+}

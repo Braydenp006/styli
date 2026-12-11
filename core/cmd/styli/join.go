@@ -62,6 +62,8 @@ func join(args []string, in io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&configDir, "config", "", "this device's settings folder (default: user config folder)")
 	fs.Var(&given, "atrium", "the atrium's address, host or host:port (port "+DefaultSyncPort+" if left out); give it more than once for other ways in, such as a VPN name. Left out, the atrium is looked for on this network")
 	fs.StringVar(&name, "name", "", "what to call this device on the atrium (default: its device name, or the computer's name)")
+	var confirm bool
+	fs.BoolVar(&confirm, "confirm-atrium", false, "this device is paired with an atrium that is gone: confirm the new atrium that replaces it (started with styli serve --recover)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -84,6 +86,9 @@ func join(args []string, in io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(stderr, "join:", err)
 		return 1
+	}
+	if confirm {
+		return confirmAtrium(set, configDir, name, given, in, stdout, stderr)
 	}
 	if a := set.Device().Atrium; a != nil {
 		fmt.Fprintf(stderr, "join: this device is already paired with the atrium at %s. Pairing it again is not supported yet.\n", a.Addr)
@@ -191,7 +196,7 @@ func join(args []string, in io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "join: pairing was cancelled. Nothing was saved.")
 			return 1
 		case errors.Is(err, pairing.ErrNoPairing):
-			fmt.Fprintln(stderr, "join: the atrium has no pairing open. On the atrium, open Settings, Devices, and choose Pair new device.")
+			fmt.Fprintln(stderr, "join: the atrium has no pairing open. On the atrium, choose File, Pair new device (or Settings, Devices).")
 			return 1
 		case errors.Is(err, pairing.ErrKnownKey):
 			fmt.Fprintln(stderr, "join: the atrium already knows this device's key. Remove it there first.")

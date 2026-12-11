@@ -271,3 +271,14 @@ test("roman falls back to digits outside 1 to 3999", () => {
   assert.equal(roman(4000), "4000");
   assert.equal(roman(2.5), "2.5");
 });
+
+test("saveBody sends the ending only when the path has one as an object", () => {
+  const path = { title: "T", description: "", entries: [] };
+  assert.equal("ending" in saveBody(path, "v1"), false);
+  path.ending = null;
+  assert.equal("ending" in saveBody(path, "v1"), false);
+  path.ending = { text: "Wrap.", made: "ab", skip: ["x"], stale: true };
+  assert.deepEqual(saveBody(path, "v1").ending, { text: "Wrap.", made: "ab", skip: ["x"] });
+  path.ending = { text: "" }; // removes it
+  assert.deepEqual(saveBody(path, "v1").ending, { text: "" });
+});

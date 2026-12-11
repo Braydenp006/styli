@@ -37,12 +37,12 @@ func (e *Engine) Run(ctx context.Context) {
 		case err != nil:
 			backoff = min(max(2*backoff, MinBackoff), MaxBackoff)
 			e.logf("sync: %v; trying again in %s", err, backoff)
-			if !sleep(ctx, backoff, nil) {
+			if !sleep(ctx, backoff, nil, e.poke) {
 				return
 			}
 		case e.holding():
 			backoff = 0
-			if !sleep(ctx, Retry, changed) || !e.stillHere(ctx, changed) {
+			if !sleep(ctx, Retry, changed, e.poke) || !e.stillHere(ctx, changed) {
 				return
 			}
 		default:
@@ -77,6 +77,9 @@ func (e *Engine) stillHere(ctx context.Context, changed <-chan struct{}) bool {
 			return false
 		case <-next:
 			t.Stop() // another change: wait again
+		case <-e.poke:
+			t.Stop() // asked to sync now (a new atrium): go ahead
+			return true
 		case <-t.C:
 			return true
 		}
@@ -95,26 +98,28 @@ func (e *Engine) holding() bool {
 func (e *Engine) waitForChange(ctx context.Context, local <-chan struct{}) bool {
 	cur, err := e.rec.cursor()
 	if err != nil {
-		return sleep(ctx, Retry, local)
+		return sleep(ctx, Retry, local, e.poke)
 	}
 	pollCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		e.c.changes(pollCtx, cur.Since, int(30))
+		e.client().changes(pollCtx, cur.Since, int(30))
 	}()
 	select {
 	case <-ctx.Done():
 		return false
 	case <-local:
 	case <-done:
+	case <-e.poke:
 	}
 	return true
 }
 
-// sleep waits d, or until wake is closed. False means ctx ended.
-func sleep(ctx context.Context, d time.Duration, wake <-chan struct{}) bool {
+// sleep waits d, or until wake is closed or poke gets a value. False means ctx
+// ended.
+func sleep(ctx context.Context, d time.Duration, wake, poke <-chan struct{}) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
@@ -122,6 +127,7 @@ func sleep(ctx context.Context, d time.Duration, wake <-chan struct{}) bool {
 		return false
 	case <-t.C:
 	case <-wake:
+	case <-poke:
 	}
 	return true
 }

@@ -211,6 +211,9 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 .dialog-text { margin: 0; color: var(--ink-muted); }
 .dialog-error { margin: 0; color: var(--danger); font-size: 14px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+/* What an import of notes from another app came to: the notes made, then what could not be brought in. */
+.import-results { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); }
+.import-results:empty { display: none; }
 .toast-region { position: fixed; left: 50%; bottom: var(--space-5); transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; gap: var(--space-2); width: min(92vw, 460px); }
 .toast { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); font-size: 14px; }
 
@@ -854,3 +857,41 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .sty-select:disabled { cursor: not-allowed; opacity: .55; }
 .sty-select-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sty-select svg { flex: none; transform: rotate(90deg); color: var(--ink-muted); }
+
+/* A path's ending and its quizzes */
+.itin-ending { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.itin-ending-title { margin: 0; font: 400 22px/28px var(--font-display); }
+.itin-ending-text { display: flex; flex-direction: column; gap: var(--space-2); }
+.itin-ending-text p { margin: 0; }
+.itin-ending-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.itin-ending .sty-chip { align-self: flex-start; }
+.itin-score { color: var(--ink-muted); }
+.itin-stop-quiz { color: var(--board-link); }
+.itin-finis .itin-entry-number { font-size: 20px; }
+.itin-finis-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; color: var(--ink-muted); }
+.itin-quiz { width: min(92vw, 560px); }
+.itin-quiz-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.itin-quiz-count { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.itin-quiz-question { margin: 0; font-weight: 600; }
+.itin-quiz-choices { display: flex; flex-direction: column; gap: var(--space-2); }
+.itin-quiz-choice { justify-content: flex-start; gap: var(--space-2); text-align: left; white-space: normal; }
+.itin-quiz-letter { font-family: var(--font-display); color: var(--honey-text); }
+.itin-quiz-choice.is-right { border-color: var(--success); color: var(--success); }
+.itin-quiz-choice.is-wrong { border-color: var(--danger); color: var(--danger); }
+.itin-quiz-choice:disabled { opacity: 1; }
+.itin-quiz-why { display: flex; flex-direction: column; gap: var(--space-1); }
+.itin-quiz-why p { margin: 0; }
+.itin-quiz-mark.is-right { color: var(--success); font-weight: 600; }
+.itin-quiz-mark.is-wrong { color: var(--danger); font-weight: 600; }
+.itin-quiz-score { margin: 0; font: 400 22px/28px var(--font-display); }
+
+/* Quick notes: the box, and the button in the menu bar beside the jump box. */
+.quicknote { width: min(92vw, 520px); }
+.quicknote-text { min-height: 140px; padding: var(--space-3); resize: vertical; font: 400 15px/24px var(--font-sans); }
+.menubar-quick { display: inline-flex; align-items: center; gap: var(--space-2); margin-right: var(--space-2); color: var(--ink-muted); }
+.menubar-quick:hover { color: var(--ink); }
+@media (max-width: 599px) { .fv-quick span { display: none; } }
+.words-hint { display: flex; flex-direction: column; gap: var(--space-1); }
+.words-hint:empty { display: none; }
+.words-hint p { margin: 0; }
+.words-chip { min-height: 32px; padding: 0 var(--space-3); }

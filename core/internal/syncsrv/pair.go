@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"styli/core/internal/pairing"
+	"styli/core/internal/recovery"
 )
 
 // The pairing endpoints. They are the only part of the sync port a device
@@ -17,12 +18,14 @@ func (s *server) pairRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /pair/v1/approve", s.pairApprove)
 	mux.HandleFunc("POST /pair/v1/cancel", s.pairCancel)
 	mux.HandleFunc("GET /pair/v1/status", s.pairStatus)
+	mux.HandleFunc("POST /pair/v1/vouch", s.pairVouch)
 }
 
 func (s *server) pairStart(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		MsgA []byte `json:"msg_a"`
-		Name string `json:"name"`
+		MsgA    []byte `json:"msg_a"`
+		Name    string `json:"name"`
+		Confirm bool   `json:"confirm,omitempty"` // a device confirming this recovered atrium
 	}
 	if !readSmall(w, r, &req) {
 		return
@@ -32,7 +35,7 @@ func (s *server) pairStart(w http.ResponseWriter, r *http.Request) {
 		s.pairFail(w, err)
 		return
 	}
-	msgB, proof, err := s.Pairing.Start(DeviceID(r.Context()), req.Name, exporter, req.MsgA)
+	msgB, proof, err := s.Pairing.StartAs(DeviceID(r.Context()), req.Name, exporter, req.MsgA, req.Confirm)
 	if err != nil {
 		s.pairFail(w, err)
 		return
@@ -76,6 +79,30 @@ func (s *server) pairStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// pairVouch takes the statement a device signed to confirm this recovered
+// atrium, with the device list it kept.
+func (s *server) pairVouch(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Statement recovery.Statement     `json:"statement"`
+		Devices   []recovery.KnownDevice `json:"devices"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "bad_request", "not a valid confirmation")
+		return
+	}
+	st, err := s.Pairing.Vouch(DeviceID(r.Context()), req.Statement, req.Devices)
+	switch {
+	case errors.Is(err, recovery.ErrBadStatement), errors.Is(err, recovery.ErrBadSignature):
+		fail(w, http.StatusBadRequest, "bad_statement", err.Error())
+	case err != nil:
+		s.pairFail(w, err)
+	default:
+		writeJSON(w, http.StatusOK, st)
+	}
 }
 
 func (s *server) pairFail(w http.ResponseWriter, err error) {

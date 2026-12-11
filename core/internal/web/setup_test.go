@@ -251,3 +251,21 @@ func TestSetupIsTheWindowsAlone(t *testing.T) {
 		t.Fatalf("notes on the setup handler: %d, want 404", code)
 	}
 }
+
+func TestSetupReadsTheWordsAsTheyAreTyped(t *testing.T) {
+	e := newSetupEnv(t)
+	code, m := e.call(t, "POST", "/api/setup/words", map[string]any{"words": "amb anch anv ap"})
+	if code != 200 || m["ready"] != false || len(m["suggest"].([]any)) == 0 {
+		t.Fatalf("%d %v", code, m)
+	}
+	code, m = e.call(t, "POST", "/api/setup/words", map[string]any{"words": "amb anch anv app"})
+	if code != 200 || m["ready"] != true || m["words"].([]any)[3] != "apple" {
+		t.Fatalf("%d %v", code, m)
+	}
+	if code, _ := e.call(t, "GET", "/api/setup/words", nil); code != 405 {
+		t.Fatalf("GET: %d, want 405 so the words stay out of logs", code)
+	}
+	if e.joins != 0 {
+		t.Fatal("reading the words tried to pair")
+	}
+}

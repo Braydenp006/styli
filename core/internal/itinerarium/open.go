@@ -3,6 +3,7 @@ package itinerarium
 import (
 	"errors"
 	"path"
+	"strings"
 
 	"styli/core/internal/vault"
 )
@@ -47,14 +48,27 @@ type Shown struct {
 
 // Opened is a path as the screens get it.
 type Opened struct {
-	ID          string      `json:"id"`
-	Path        string      `json:"path"` // the path's own file, from the vault root
-	Version     string      `json:"version"`
-	Conflict    bool        `json:"conflict"`
-	Title       string      `json:"title"`
-	Description string      `json:"description"`
-	Entries     []Shown     `json:"entries"`
-	Board       []ShownCard `json:"board"`
+	ID          string       `json:"id"`
+	Path        string       `json:"path"` // the path's own file, from the vault root
+	Version     string       `json:"version"`
+	Conflict    bool         `json:"conflict"`
+	Title       string       `json:"title"`
+	Description string       `json:"description"`
+	Entries     []Shown      `json:"entries"`
+	Ending      *ShownEnding `json:"ending"` // null when the path has none
+	Board       []ShownCard  `json:"board"`
+}
+
+// ShownEnding is a path's ending as the screens get it and send it back.
+type ShownEnding struct {
+	Text  string   `json:"text"` // "" sent back removes the ending
+	Made  string   `json:"made,omitempty"`
+	Skip  []string `json:"skip,omitempty"`  // stops it leaves out, by note ID
+	Extra string   `json:"extra,omitempty"` // marker settings this version does not know; send them back as they came
+	// Stale: the stops it covers changed since it was written (a note's text,
+	// or a stop added, removed or moved). Only set when every one of them can be
+	// read on this device. Never saved.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // ShownCard is one card of the board as the screens get it and send it back.
@@ -186,6 +200,15 @@ func Open(v *vault.Vault, id string, w Where) (Opened, error) {
 	for i, e := range p.Entries {
 		out.Entries = append(out.Entries, Shown{Title: e.Title, Path: e.Path, ID: e.ID, Comment: e.Comment, State: state(e, statuses[i])})
 	}
+	if strings.TrimSpace(p.Ending.Text) != "" {
+		se := &ShownEnding{Text: p.Ending.Text, Made: p.Ending.Made, Skip: append([]string{}, p.Ending.Skip...), Extra: p.Ending.Extra}
+		if ids := p.EndingNotes(); se.Made != "" && len(ids) > 0 {
+			if tag, ok := SourceTag(v, ids); ok && tag != se.Made {
+				se.Stale = true
+			}
+		}
+		out.Ending = se
+	}
 	for i, c := range p.Board {
 		sc := ShownCard{ID: c.ID, Kind: c.Kind, On: c.On, X: c.X, Y: c.Y, Text: c.Text,
 			Items: append([]Item{}, c.Items...), Notes: make([]Shown, 0, len(c.Notes)), Made: c.Made, Extra: c.Extra}
@@ -209,9 +232,10 @@ func Open(v *vault.Vault, id string, w Where) (Opened, error) {
 // It refuses a path marked as a conflict (ErrContested), a note that is not a
 // path (ErrNotPath), and entries or cards that cannot be written (BadEntry).
 // board nil keeps the board as the file has it, so a screen that knows nothing
-// of the board (an older page, the tablet's list) never drops it. It returns
-// the new version.
-func Save(v *vault.Vault, id, title, description string, entries []Shown, board *[]ShownCard, base string) (string, error) {
+// of the board (an older page, the tablet's list) never drops it; ending nil
+// keeps the ending the same way, and an ending with no text removes it. It
+// returns the new version.
+func Save(v *vault.Vault, id, title, description string, entries []Shown, ending *ShownEnding, board *[]ShownCard, base string) (string, error) {
 	g, old, _, err := read(v, id)
 	if err != nil {
 		return "", err
@@ -219,7 +243,10 @@ func Save(v *vault.Vault, id, title, description string, entries []Shown, board 
 	if g.Conflict {
 		return "", ErrContested
 	}
-	p := Path{Title: title, Description: description, Board: old.Board, BoardLead: old.BoardLead}
+	p := Path{Title: title, Description: description, Ending: old.Ending, Board: old.Board, BoardLead: old.BoardLead}
+	if ending != nil {
+		p.Ending = Ending{Text: strings.TrimSpace(ending.Text), Made: ending.Made, Skip: ending.Skip, Extra: ending.Extra}
+	}
 	for _, e := range entries {
 		p.Entries = append(p.Entries, Entry{Title: e.Title, Path: e.Path, ID: e.ID, Comment: e.Comment})
 	}

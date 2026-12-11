@@ -194,9 +194,10 @@ func TestEveryKindOfChartDraws(t *testing.T) {
 		inkpb.ChartKind_CHART_TIMELINE:    {Categories: []string{"Start", "Middle", "End"}, Series: []*inkpb.ChartSeries{ser("S", 0xFF1565C0, 1, 4, 9)}, ShowValues: true},
 		inkpb.ChartKind_CHART_CALENDAR:    {Categories: []string{"2026-12-02", "2026-12-09", "2026-12-20"}, Series: []*inkpb.ChartSeries{ser("S", 0, 1, 5, 3)}},
 		inkpb.ChartKind_CHART_FUNCTION:    {Series: []*inkpb.ChartSeries{{Name: "f", Color: 0xFF1565C0, Expr: "sin(x)/x"}, {Name: "g", Color: 0xFFC62828, Expr: "tan(x)"}}},
+		inkpb.ChartKind_CHART_MAP:         {Categories: []string{"Ontario", "QC", "british columbia", "Narnia"}, Series: []*inkpb.ChartSeries{ser("People", 0, 15.6, 8.9, 5.6, 1)}, Map: "canada", ShowValues: true},
 	}
 	_ = date
-	if len(kinds) != 25 {
+	if len(kinds) != 26 {
 		t.Fatal("a kind has no sample:", len(kinds))
 	}
 	for _, threeD := range []bool{false, true} {
@@ -234,5 +235,79 @@ func TestEveryKindOfChartDraws(t *testing.T) {
 		if strings.Contains(string(svg), "NaN") {
 			t.Errorf("%s, empty: a number that is not one", kind)
 		}
+	}
+}
+
+// Where the legend goes, and long names: the same numbers as the tablet's ChartLegendTest.kt.
+func TestLegendPlacesAndLongNames(t *testing.T) {
+	at := func(pos inkpb.LegendPos, cats ...string) layout {
+		return layoutOf(newChart(&inkpb.ChartSet{Kind: inkpb.ChartKind_CHART_BAR, Width: 400, Height: 300, FontSize: 10, Categories: cats,
+			Series: []*inkpb.ChartSeries{ser("S", 0, 1, 2, 3, 4, 5)}, LegendPos: pos}))
+	}
+	same := func(got bx, want ...float64) {
+		t.Helper()
+		if !near1(got.l, want[0]) || !near1(got.t, want[1]) || !near1(got.r, want[2]) || !near1(got.b, want[3]) {
+			t.Fatalf("got %+v, want %v", got, want)
+		}
+	}
+	l := at(inkpb.LegendPos_LEGEND_BOTTOM, "a", "b", "c")
+	same(*l.legend, 6, 278, 394, 294)
+	same(l.plot, 42, 6, 394, 259)
+	l = at(inkpb.LegendPos_LEGEND_TOP, "a", "b", "c")
+	same(*l.legend, 6, 6, 394, 22)
+	same(l.plot, 42, 25, 394, 278)
+	l = at(inkpb.LegendPos_LEGEND_LEFT, "a", "b", "c") // the legend is 31 wide: one letter, a swatch and gaps
+	same(l.plot, 79, 6, 394, 278)
+	same(*l.legend, 6, 6, 37, 278)
+	if !l.legendSide {
+		t.Fatal("a legend on the left is a column")
+	}
+	l = at(inkpb.LegendPos_LEGEND_RIGHT, "a", "b", "c")
+	same(l.plot, 42, 6, 357, 278)
+	same(*l.legend, 363, 6, 394, 278)
+	if l.slant != 0 {
+		t.Fatal("short names sit flat")
+	}
+	// Five names of 20 letters in slots about 70 wide: on a slant, with room below for them.
+	long := "abcdefghijklmnopqrst"
+	l = at(inkpb.LegendPos_LEGEND_BOTTOM, long, long, long, long, long)
+	if !near1(l.slant, 88*0.71+9) || !near1(l.plot.b, 300-6-19-(88*0.71+9)) {
+		t.Fatal(l.slant, l.plot.b)
+	}
+	// Names in a row too long to fit are cut to one length; the short ones stay whole.
+	if c := legendCap([]float64{10, 50, 100}, 100, 10, 5); !near1(c, 30) {
+		t.Fatal(c)
+	}
+	if c := legendCap([]float64{10, 20}, 100, 10, 5); !math.IsInf(c, 1) {
+		t.Fatal("everything fits:", c)
+	}
+}
+
+// A map chart: names and codes find their regions however they are written, two rows for one region add up, and a
+// name that is not on the map is set aside.
+func TestMapCharts(t *testing.T) {
+	ca := mapNamed("canada")
+	if ca.find("Québec") < 0 || ca.find("QC") != ca.find("quebec") || ca.find("P.E.I.") < 0 || ca.find("Narnia") != -1 {
+		t.Fatal("Canada's names")
+	}
+	w := mapNamed("nowhere")
+	if w != mapNamed("world") || w.find("United States of America") != w.find("USA") || w.find("usa") < 0 {
+		t.Fatal("the world's names")
+	}
+	if len(mapNamed("usa").regions) != 51 || len(ca.regions) != 13 {
+		t.Fatal(len(mapNamed("usa").regions), len(ca.regions))
+	}
+	c := newChart(&inkpb.ChartSet{Kind: inkpb.ChartKind_CHART_MAP, Map: "canada", Categories: []string{"Ontario", "ON", "Narnia", "QC", "Yukon"},
+		Series: []*inkpb.ChartSeries{ser("S", 0, 1, 2, 3, 4, math.NaN())}})
+	d := mapDataOf(c)
+	on, qc := ca.find("ontario"), ca.find("qc")
+	if d.value[on] != 3 || d.value[qc] != 4 || len(d.value) != 2 || len(d.unknown) != 1 || d.unknown[0] != 2 || d.lo != 3 || d.hi != 4 {
+		t.Fatalf("%+v", d)
+	}
+	if d.shadeOf(3) != 0 || d.shadeOf(4) != 1 {
+		t.Fatal("ramp")
+	}
+	if md := ChartMarkdown(&inkpb.ChartSet{Kind: inkpb.ChartKind_CHART_MAP, Map: "usa", Categories: []string{"Texas"}, Series: []*inkpb.ChartSeries{ser("People", 0, 30)}}); !strings.Contains(md, "A map of the United States") || !strings.Contains(md, "| Texas | 30 |") {
+		t.Fatal(md)
 	}
 }

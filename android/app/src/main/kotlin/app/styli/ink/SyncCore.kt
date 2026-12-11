@@ -149,16 +149,22 @@ class SyncCore(private val context: Context, private val root: File, private val
         return try { c.syncNow(); null } catch (e: Exception) { e.message ?: "could not sync" } finally { syncing = false; refresh() }
     }
 
+    /** True while [search] is looking. */
+    var searching by mutableStateOf(false)
+        private set
+
     /** Looks for atriums on the network for two seconds. Call off the UI thread. */
     fun search() {
-        found = runCatching {
+        searching = true
+        try { found = runCatching {
             val a = org.json.JSONArray(Mobile.findAtriums())
             (0 until a.length()).mapNotNull { i -> a.getJSONObject(i).let { o -> o.optJSONArray("addrs")?.optString(0)?.takeIf { it.isNotEmpty() }?.let { addr -> o.optString("name") to addr } } }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()) } finally { searching = false }
     }
 
-    /** What is wrong with the typed words, or "" if they are four of the magic words. */
-    fun checkWords(words: String): String = Mobile.checkWords(words)
+    /** How the magic words being typed read so far: see [WordReading]. */
+    fun readWords(words: String): WordReading = runCatching { WordReading.parse(Mobile.readWords(words)) }.getOrDefault(WordReading.EMPTY)
+
 
     /** Starts pairing; [typed] says the address was typed rather than found. Progress shows in [pairing]. */
     fun pair(addr: String, words: String, typed: Boolean) {
@@ -342,7 +348,7 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** One entry of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved. */
     data class PathEntry(val title: String, val path: String, val id: String, val comment: String, val state: String = "")
     /** An opened path; [path] is its own file, with slashes, which its links are relative to. Save it with [version] as the base. A path with [conflict] can't be saved here: it is settled in the Markdown editor. */
-    data class PathDoc(val id: String, val path: String, val version: String, val conflict: Boolean, val title: String, val description: String, val entries: List<PathEntry>, val board: List<BoardCard>? = null)
+    data class PathDoc(val id: String, val path: String, val version: String, val conflict: Boolean, val title: String, val description: String, val entries: List<PathEntry>, val board: List<BoardCard>? = null, val ending: PathEnding? = null)
 
     /** The paths on this tablet, by title. */
     fun itineraria(): List<PathListed> = asked {
@@ -355,15 +361,20 @@ class SyncCore(private val context: Context, private val root: File, private val
         val a = o.optJSONArray("entries")
         PathDoc(o.getString("id"), o.optString("path"), o.getString("version"), o.optBoolean("conflict"), o.optString("title"), o.optString("description"),
             (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { PathEntry(it.optString("title"), it.optString("path"), it.optString("id"), it.optString("comment"), it.optString("state")) } },
-            o.optJSONArray("board")?.let { b -> ItinBoard.fromJson(MiniJson.parse("""{"board":$b}""")["board"] as? List<Any?>) })
+            o.optJSONArray("board")?.let { b -> ItinBoard.fromJson(MiniJson.parse("""{"board":$b}""")["board"] as? List<Any?>) },
+            o.optJSONObject("ending")?.let { e ->
+                val skip = e.optJSONArray("skip")
+                PathEnding(e.optString("text"), e.optString("made"), (0 until (skip?.length() ?: 0)).map { skip!!.getString(it) }, e.optString("extra"), e.optBoolean("stale"))
+            })
     }
     /** Saves the whole path against [base] (the version it was opened at) and returns the new version. If the file changed since, nothing is written: open it again. */
-    /** [board] null leaves the file's board as it is. */
-    fun savePath(id: String, title: String, description: String, entries: List<PathEntry>, base: String, board: List<BoardCard>? = null): String {
+    /** [board] null leaves the file's board as it is, and [ending] null its ending; an ending with no text removes it. */
+    fun savePath(id: String, title: String, description: String, entries: List<PathEntry>, base: String, board: List<BoardCard>? = null, ending: PathEnding? = null): String {
         val a = org.json.JSONArray()
         entries.forEach { e -> a.put(JSONObject().put("title", e.title).put("path", e.path).put("id", e.id).put("comment", e.comment)) }
         val o = JSONObject().put("title", title).put("description", description).put("entries", a).put("base", base)
         if (board != null) o.put("board", JSONObject(MiniJson.write(mapOf("board" to board.map(ItinBoard::toJson)))).getJSONArray("board"))
+        if (ending != null) o.put("ending", JSONObject().put("text", ending.text).put("made", ending.made).put("skip", org.json.JSONArray(ending.skip)).put("extra", ending.extra))
         return asked { theCore().saveItinerarium(id, o.toString()) }.also { changes.trySend(Unit) }
     }
     /** The core's ID of the note at [rel] (with slashes, from the top of the notes folder), or "" when it has none yet. Works unpaired. */
@@ -382,6 +393,17 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun overview(ids: List<String>): Pair<String, String> = asked {
         val o = JSONObject(theCore().itinOverviewJSON(org.json.JSONArray(ids).toString()))
         o.optString("text") to o.optString("made")
+    }
+
+    /** The atrium's reader's ending of a path whose stops are [ids], in order. Slow: it may take minutes. */
+    fun ending(ids: List<String>): PathEnding = asked {
+        val o = JSONObject(theCore().itinEndingJSON(org.json.JSONArray(ids).toString()))
+        val skip = o.optJSONArray("skip")
+        PathEnding(o.optString("text"), o.optString("made"), (0 until (skip?.length() ?: 0)).map { skip!!.getString(it) })
+    }
+    /** A quiz the atrium's reader writes on [ids], in order; [focus] is the stop you are at ("" for the whole path). */
+    fun quiz(ids: List<String>, focus: String): Pair<List<QuizQuestion>, List<String>> = asked {
+        ItinQuiz.parse(theCore().itinQuizJSON(org.json.JSONArray(ids).toString(), focus))
     }
 
     /** Makes a new, empty path called [title] in the Itineraria folder and returns its id. */

@@ -2,6 +2,7 @@ package inkdraw
 
 import (
 	"math"
+	"sort"
 	"strconv"
 
 	"styli/core/internal/ink/inkpb"
@@ -80,13 +81,16 @@ func (g *gfx) haloLabel(s string, x, y, size float64, align int, c Color, bold b
 }
 
 // fitted is s cut short with an ellipsis so that it is no wider than max at size.
-func fitted(s string, max, size float64) string {
-	if Width(s, size, false) <= max {
+func fitted(s string, max, size float64) string { return fittedB(s, max, size, false) }
+
+// fittedB is fitted for text that may be bold.
+func fittedB(s string, max, size float64, bold bool) string {
+	if Width(s, size, bold) <= max {
 		return s
 	}
 	r := []rune(s)
 	n := len(r)
-	for n > 1 && Width(string(r[:n])+"…", size, false) > max {
+	for n > 1 && Width(string(r[:n])+"…", size, bold) > max {
 		n--
 	}
 	return trimRight(string(r[:n])) + "…"
@@ -117,7 +121,7 @@ func drawChart(c Canvas, m *inkpb.ChartSet) {
 	}
 	f := g.f
 	if lay.title != nil {
-		g.label(ch.title, (lay.title.l+lay.title.r)/2, lay.title.b-f*0.4, f*1.2, 1, g.ink, true)
+		g.label(fittedB(ch.title, lay.title.r-lay.title.l, f*1.2, true), (lay.title.l+lay.title.r)/2, lay.title.b-f*0.4, f*1.2, 1, g.ink, true)
 	}
 	p := lay.plot
 	switch ch.kind {
@@ -155,21 +159,23 @@ func drawChart(c Canvas, m *inkpb.ChartSet) {
 		g.calendar(ch, p)
 	case kFunction:
 		g.function(ch, p)
+	case kMap:
+		g.geoMap(ch, p)
 	default:
 		g.axesChart(ch, lay)
 	}
 	if lay.legend != nil {
-		g.legend(ch, *lay.legend)
+		g.legend(ch, *lay.legend, lay.legendSide)
 	}
 	if lay.xLabel != nil {
-		g.label(ch.xLabel, (lay.xLabel.l+lay.xLabel.r)/2, lay.xLabel.b-f*0.3, f, 1, g.ink, false)
+		g.label(fitted(ch.xLabel, lay.xLabel.r-lay.xLabel.l, f), (lay.xLabel.l+lay.xLabel.r)/2, lay.xLabel.b-f*0.3, f, 1, g.ink, false)
 	}
 	if lay.yLabel != nil {
 		c.Save()
 		cx, cy := (lay.yLabel.l+lay.yLabel.r)/2, (lay.yLabel.t+lay.yLabel.b)/2
 		c.Transform(Translate(cx, cy))
 		c.Transform(Rotate(-90))
-		g.label(ch.yLabel, 0, f*0.35, f, 1, g.ink, false)
+		g.label(fitted(ch.yLabel, lay.yLabel.b-lay.yLabel.t, f), 0, f*0.35, f, 1, g.ink, false)
 		c.Restore()
 	}
 }
@@ -264,13 +270,24 @@ func (g *gfx) axesChart(c0 *cht, lay layout) {
 	}
 	if side {
 		slot := (p.b - p.t) / float64(max(1, n))
+		room := sideRoom(c) - f*0.5
 		for i, name := range c.categories {
-			g.label(name, p.l-f*0.4, p.t+slot*(float64(i)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
+			g.label(fitted(name, room, f*0.8), p.l-f*0.4, p.t+slot*(float64(i)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
 		}
 	} else {
 		slot := (p.r - p.l) / float64(max(1, n))
 		for i, name := range c.categories {
-			g.label(fitted(name, slot*0.95, f*0.8), p.l+slot*(float64(i)+0.5), p.b+f*1.2, f*0.8, 1, g.ink, false)
+			x := p.l + slot*(float64(i)+0.5)
+			if lay.slant > 0 {
+				// Too long to sit flat: written on a slant, ending under its slot.
+				g.c.Save()
+				g.c.Transform(Translate(x, p.b+f*0.9))
+				g.c.Transform(Rotate(-45))
+				g.label(fitted(name, (lay.slant-f*0.9)/0.71, f*0.8), f*0.3, f*0.3, f*0.8, 2, g.ink, false)
+				g.c.Restore()
+				continue
+			}
+			g.label(fitted(name, slot*0.95, f*0.8), x, p.b+f*1.2, f*0.8, 1, g.ink, false)
 		}
 	}
 	switch c.kind {
@@ -793,10 +810,10 @@ func (g *gfx) heatmap(c *cht, p bx) {
 	}
 	rows, cols := len(c.categories), len(c.series)
 	for r := range rows {
-		g.label(c.categories[r], p.l-f*0.4, p.t+(p.b-p.t)/float64(rows)*(float64(r)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
+		g.label(fitted(c.categories[r], sideRoom(c)-f*0.5, f*0.8), p.l-f*0.4, p.t+(p.b-p.t)/float64(rows)*(float64(r)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
 	}
 	for k := range cols {
-		g.label(c.series[k].name, p.l+(p.r-p.l)/float64(cols)*(float64(k)+0.5), p.b+f*1.2, f*0.8, 1, g.ink, false)
+		g.label(fitted(c.series[k].name, (p.r-p.l)/float64(cols)*0.95, f*0.8), p.l+(p.r-p.l)/float64(cols)*(float64(k)+0.5), p.b+f*1.2, f*0.8, 1, g.ink, false)
 	}
 }
 
@@ -844,7 +861,7 @@ func (g *gfx) gantt(c *cht, p bx) {
 	n := len(c.categories)
 	slot := (p.b - p.t) / float64(max(1, n))
 	for i := range n {
-		g.label(c.categories[i], p.l-f*0.4, p.t+slot*(float64(i)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
+		g.label(fitted(c.categories[i], sideRoom(c)-f*0.5, f*0.8), p.l-f*0.4, p.t+slot*(float64(i)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
 	}
 	colour := uint32(colourFor(0))
 	if len(c.series) > 0 {
@@ -1483,8 +1500,12 @@ func (g *gfx) function(c *cht, p bx) {
 
 // ---- legend ----
 
-func (g *gfx) legend(c *cht, box bx) {
+func (g *gfx) legend(c *cht, box bx, column bool) {
 	f := g.f
+	if c.kind == kMap {
+		g.mapRamp(c, box, column)
+		return
+	}
 	names := legendNames(c)
 	var colours []uint32
 	switch c.kind {
@@ -1501,21 +1522,67 @@ func (g *gfx) legend(c *cht, box bx) {
 			colours = append(colours, s.color)
 		}
 	}
-	sw := f * 0.8
-	widths := make([]float64, len(names))
-	sum := 0.0
-	for i, n := range names {
-		widths[i] = sw + f*0.4 + Width(n, f*0.9, false) + f*1.2
-		sum += widths[i]
+	names = names[:min(len(names), len(colours))]
+	if len(names) == 0 {
+		return
 	}
-	x := math.Max((box.l+box.r)/2-sum/2, box.l)
+	sw := f * 0.8
+	size := f * 0.9
+	if column {
+		// One name under another, the column centred on the plot's height, names cut short to fit its width.
+		row := f * 1.4
+		fit := max(1, min(len(names), int((box.b-box.t)/row)))
+		y := (box.t+box.b)/2 - row*float64(fit)/2 + row/2
+		for k := range fit {
+			g.rect(bx{box.l, y - sw/2, box.l + sw, y + sw/2}, colours[k])
+			g.label(fitted(names[k], box.r-box.l-sw-f*0.4, size), box.l+sw+f*0.4, y+f*0.3, size, 0, g.ink, false)
+			y += row
+		}
+		return
+	}
+	widths := make([]float64, len(names))
+	for i, n := range names {
+		widths[i] = Width(n, size, false)
+	}
+	cap := legendCap(widths, box.r-box.l, sw+f*1.6, f*2)
+	total := 0.0
+	for _, w := range widths {
+		total += sw + f*0.4 + math.Min(w, cap) + f*1.2
+	}
+	x := math.Max((box.l+box.r)/2-total/2, box.l)
 	y := (box.t + box.b) / 2
 	for k, name := range names {
-		if x+widths[k] > box.r+f || k >= len(colours) { // no room for the rest
+		w := sw + f*0.4 + math.Min(widths[k], cap) + f*1.2
+		if x+w > box.r+f { // no room for the rest, even cut short
 			break
 		}
 		g.rect(bx{x, y - sw/2, x + sw, y + sw/2}, colours[k])
-		g.label(name, x+sw+f*0.4, y+f*0.3, f*0.9, 0, g.ink, false)
-		x += widths[k]
+		g.label(fitted(name, cap, size), x+sw+f*0.4, y+f*0.3, size, 0, g.ink, false)
+		x += w
 	}
+}
+
+// legendCap is the widest a name in a legend row may be so that all of them fit in room, each also taking extra for
+// its swatch and gaps: the long names are cut to one length and the short ones stay whole. It is never below least
+// (with too many names for that, the ones that do not fit are left off).
+func legendCap(widths []float64, room, extra, least float64) float64 {
+	sum := 0.0
+	for _, w := range widths {
+		sum += w + extra
+	}
+	if sum <= room || len(widths) == 0 {
+		return math.Inf(1)
+	}
+	sorted := append([]float64(nil), widths...)
+	sort.Float64s(sorted)
+	used := 0.0 // the names shorter than the cap, whole
+	for i, w := range sorted {
+		left := len(sorted) - i
+		cap := (room - used - float64(len(sorted))*extra) / float64(left)
+		if cap <= w {
+			return math.Max(cap, least)
+		}
+		used += w
+	}
+	return math.Max(sorted[len(sorted)-1], least)
 }
