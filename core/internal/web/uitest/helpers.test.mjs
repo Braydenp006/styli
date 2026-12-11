@@ -545,7 +545,7 @@ test("describeAIProgress formats page counts and failed pages", () => {
   assert.equal(describeAIProgress({ done: 5, total: 10, failed: 1 }), "5 of 10 pages (1 failed)");
 });
 
-import { describePairing, minutesLeft } from "../ui/static/js/pairingtext.js";
+import { describePairing, minutesLeft, completeLast, wordsLine } from "../ui/static/js/pairingtext.js";
 
 test("minutesLeft rounds down and never says zero", () => {
   const now = new Date("2026-11-25T12:00:00Z");
@@ -690,6 +690,8 @@ test("coverText drops hidden comments and stray blank lines", () => {
 test("settings has a keyboard shortcuts section, and nothing else below it", () => {
   assert.deepEqual(parseRoute("#/settings"), { name: "settings" });
   assert.deepEqual(parseRoute("#/settings/keys"), { name: "settings", section: "keys" });
+  assert.deepEqual(parseRoute("#/settings/pair"), { name: "settings", section: "pair" });
+  assert.deepEqual(parseRoute(href.pairDevice()), { name: "settings", section: "pair" });
   assert.deepEqual(parseRoute("#/settings/other"), { name: "notfound" });
 });
 
@@ -973,4 +975,23 @@ test("File quick notes is on unless the atrium stores it off, and only off is st
   assert.equal("quick_notes_stay" in f.aiRest, false, "kept by its own field, not passed through");
   assert.equal(toSettings({ ...f, aiFileQuickNotes: false }).hub.ai.quick_notes_stay, true);
   assert.equal("quick_notes_stay" in toSettings({ ...f, aiFileQuickNotes: true }).hub.ai, false);
+});
+
+test("completeLast finishes the word being typed and keeps the rest", () => {
+  assert.equal(completeLast("amb", "amber"), "amber ");
+  assert.equal(completeLast("Copper otter lan", "lantern"), "Copper otter lantern ");
+  assert.equal(completeLast("copper-otter-lan", "lantern"), "copper-otter-lantern ");
+  assert.equal(completeLast("copper ", "otter"), "copper otter ");
+  assert.equal(completeLast("", "amber"), "amber ");
+});
+
+test("wordsLine spells out beginnings and shows problems", () => {
+  assert.deepEqual(wordsLine(null, ""), { kind: "", text: "" });
+  assert.deepEqual(wordsLine({ words: ["", ""], ready: false, problem: "“arc” could be arch, archer. Type more of it." }, "arc an"),
+    { kind: "problem", text: "“arc” could be arch, archer. Type more of it." });
+  assert.deepEqual(wordsLine({ words: ["amber"], ready: false, problem: "" }, "amb"), { kind: "", text: "" });
+  assert.deepEqual(wordsLine({ words: ["amber", "anchor", "anvil", "apple"], ready: true, problem: "" }, "amb anch anv app"),
+    { kind: "reads", text: "Reads as: amber anchor anvil apple" });
+  assert.deepEqual(wordsLine({ words: ["amber", "anchor", "anvil", "apple"], ready: true, problem: "" }, "Amber-anchor, anvil apple"),
+    { kind: "", text: "" });
 });

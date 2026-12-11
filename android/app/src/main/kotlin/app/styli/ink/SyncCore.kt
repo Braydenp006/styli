@@ -146,16 +146,22 @@ class SyncCore(private val context: Context, private val root: File, private val
         return try { c.syncNow(); null } catch (e: Exception) { e.message ?: "could not sync" } finally { syncing = false; refresh() }
     }
 
+    /** True while [search] is looking. */
+    var searching by mutableStateOf(false)
+        private set
+
     /** Looks for atriums on the network for two seconds. Call off the UI thread. */
     fun search() {
-        found = runCatching {
+        searching = true
+        try { found = runCatching {
             val a = org.json.JSONArray(Mobile.findAtriums())
             (0 until a.length()).mapNotNull { i -> a.getJSONObject(i).let { o -> o.optJSONArray("addrs")?.optString(0)?.takeIf { it.isNotEmpty() }?.let { addr -> o.optString("name") to addr } } }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()) } finally { searching = false }
     }
 
-    /** What is wrong with the typed words, or "" if they are four of the magic words. */
-    fun checkWords(words: String): String = Mobile.checkWords(words)
+    /** How the magic words being typed read so far: see [WordReading]. */
+    fun readWords(words: String): WordReading = runCatching { WordReading.parse(Mobile.readWords(words)) }.getOrDefault(WordReading.EMPTY)
+
 
     /** Starts pairing; [typed] says the address was typed rather than found. Progress shows in [pairing]. */
     fun pair(addr: String, words: String, typed: Boolean) {

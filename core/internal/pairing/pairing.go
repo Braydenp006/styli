@@ -88,21 +88,22 @@ var known = func() map[string]bool {
 	return m
 }()
 
-// NormalizeWords turns what the person typed ("Copper otter, lantern  fig")
-// into the form both sides use ("copper-otter-lantern-fig"). It refuses
+// NormalizeWords turns what the person typed ("Copper otter, lan  fig")
+// into the form both sides use ("copper-otter-lantern-fig"). A word may be
+// typed by its first MinPrefix or more letters when they fit only one word. It refuses
 // anything that is not four words from the list, so a typing mistake is caught
 // here and does not use up the one try.
 func NormalizeWords(typed string) (string, error) {
-	ws := strings.FieldsFunc(strings.ToLower(typed), func(r rune) bool {
-		return unicode.IsSpace(r) || r == '-' || r == ',' || r == '.'
-	})
+	ws, _ := splitWords(typed)
 	if len(ws) != WordCount {
 		return "", ErrBadWords
 	}
-	for _, w := range ws {
-		if !known[w] {
+	for i, w := range ws {
+		full, ok := expand(w)
+		if !ok {
 			return "", fmt.Errorf("%w: %q is not one of the words", ErrBadWords, w)
 		}
+		ws[i] = full
 	}
 	return strings.Join(ws, "-"), nil
 }

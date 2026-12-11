@@ -81,6 +81,10 @@ def("view.read", "Switch to Read, and back", "View", "Mod+Shift+r", () => ws.tog
 def("view.modeDocument", "Document view", "View", null, () => ws.setMode("document"), ws.hasNote);
 def("view.modeMarkdown", "Markdown view", "View", null, () => ws.setMode("markdown"), ws.hasNote);
 def("view.modeRead", "Read view", "View", null, () => ws.setMode("preview"), ws.hasNote);
+// Only the atrium pairs devices; a device's /api/sync answers, the atrium's says not_device.
+let isAtrium = false;
+api.get("/api/sync").catch((err) => { isAtrium = err instanceof ApiError && err.code === "not_device"; });
+def("devices.pair", "Pair new device", "File", null, go(href.pairDevice()), () => isAtrium);
 def("help.shortcuts", "Keyboard shortcuts", "Help", "F1", go("#/settings/keys"));
 defineEditorCommands((name, arg) => ws.exec(name, arg), ws.hasNote);
 document.addEventListener("keydown", handleKeydown, true);
@@ -91,6 +95,7 @@ menubar = createMenuBar({
   quickNote: () => openQuickNote(),
   menus: [
     { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen"),
+      ...(isAtrium ? [{ separator: true }, commandItem("devices.pair")] : []),
       ...(inWindow ? [{ separator: true }, { label: "Quit Styli", onSelect: quitApp }] : [])] },
     { label: "Edit", items: () => [
       commandItem("editor.undo"), commandItem("editor.redo"), { separator: true },

@@ -191,7 +191,7 @@ func join(args []string, in io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "join: pairing was cancelled. Nothing was saved.")
 			return 1
 		case errors.Is(err, pairing.ErrNoPairing):
-			fmt.Fprintln(stderr, "join: the atrium has no pairing open. On the atrium, open Settings, Devices, and choose Pair new device.")
+			fmt.Fprintln(stderr, "join: the atrium has no pairing open. On the atrium, choose File, Pair new device (or Settings, Devices).")
 			return 1
 		case errors.Is(err, pairing.ErrKnownKey):
 			fmt.Fprintln(stderr, "join: the atrium already knows this device's key. Remove it there first.")

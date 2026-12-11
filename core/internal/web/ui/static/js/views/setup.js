@@ -6,6 +6,7 @@ import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { frame } from "./signin.js";
 import { STORAGE_CHOICES } from "../settingsform.js";
+import { completeLast, wordsLine } from "../pairingtext.js";
 
 const POLL_MS = 500;
 let nextId = 0;
@@ -69,7 +70,27 @@ export async function showSetup(root) {
       placeholder: "leonard.home or 192.168.2.10", "aria-describedby": `${addrId}-help` });
     const found = h("div", { "aria-live": "polite" }, h("p", { class: "hint" }, "Looking for your atrium on this network…"));
     let foundAddr = form.typed ? "" : form.addr;
-    const words = h("input", { class: "sty-input", id: uid(), type: "text", value: form.words, autocomplete: "off", spellcheck: "false", required: true });
+    const words = h("input", { class: "sty-input", id: uid(), type: "text", value: form.words, autocomplete: "off", spellcheck: "false", required: true,
+      oninput: () => readWords() });
+    // Under the words: the words the one being typed could become, and how a
+    // beginning reads or what is wrong. Asked of the app as they are typed.
+    const wordsHint = h("div", { class: "words-hint", "aria-live": "polite" });
+    let readSeq = 0;
+    async function readWords() {
+      const seq = ++readSeq;
+      const typed = words.value;
+      let reading = null;
+      if (typed.trim()) {
+        try { reading = await api.post("/api/setup/words", { words: typed }); } catch { /* checked again on Pair */ }
+      }
+      if (seq !== readSeq || !wordsHint.isConnected) return;
+      const line = wordsLine(reading, typed);
+      setChildren(wordsHint,
+        reading?.suggest?.length ? h("div", { class: "chip-row", role: "group", "aria-label": "Finish the word" },
+          reading.suggest.map((w) => h("button", { class: "sty-btn sty-btn--ghost words-chip", type: "button",
+            onclick: () => { words.value = completeLast(words.value, w); words.focus(); readWords(); } }, w))) : null,
+        line.text ? h("p", { class: line.kind === "problem" ? "field-error" : "hint" }, line.text) : null);
+    }
     const name = h("input", { class: "sty-input", id: uid(), type: "text", value: form.name, maxlength: "100", autocomplete: "off", required: true });
     const group = uid();
     const storage = h("fieldset", { class: "setting" }, h("legend", {}, "What this computer keeps"),
@@ -82,7 +103,7 @@ export async function showSetup(root) {
     const submit = btn("Pair", "primary", null, "submit");
     show(
       h("h1", { class: "signin-title" }, "Join your atrium"),
-      h("p", {}, "On the atrium, open Settings, Devices, and choose Pair new device. It shows four magic words."),
+      h("p", {}, "On the atrium, choose File, Pair new device (it is also in Settings, Devices). It shows four magic words."),
       message ? h("p", { class: "field-error", role: "alert" }, message) : null,
       h("form", { class: "signin-form", novalidate: true, onsubmit: async (e) => {
         e.preventDefault();
@@ -108,12 +129,15 @@ export async function showSetup(root) {
       h("h2", {}, "Your atrium"),
       found,
       field("Or type its address", addr, "Its name or address on your network or VPN. The sync port, 7879, is added if you leave it out."),
-      field("Magic words", words, "The four words on the atrium's screen. A typo doesn't use them up."),
+      // A div, not a label: the word buttons can't sit inside a label.
+      h("div", { class: "sty-field" }, h("label", { for: words.id }, "Magic words"), words, wordsHint,
+        h("span", { class: "sty-help" }, "The four words on the atrium's screen. The first three letters are enough when they fit only one word. A typo doesn't use them up.")),
       field("Name this computer", name, "The atrium shows this name in its device list."),
       storage,
       error,
       h("div", { class: "banner-actions" }, btn("Back", "ghost", choose), submit)));
     (form.words ? words : addr).focus();
+    if (form.words) readWords();
     look();
 
     async function look() {

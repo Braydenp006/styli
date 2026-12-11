@@ -888,3 +888,7 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .menubar-quick { display: inline-flex; align-items: center; gap: var(--space-2); margin-right: var(--space-2); color: var(--ink-muted); }
 .menubar-quick:hover { color: var(--ink); }
 @media (max-width: 599px) { .fv-quick span { display: none; } }
+.words-hint { display: flex; flex-direction: column; gap: var(--space-1); }
+.words-hint:empty { display: none; }
+.words-hint p { margin: 0; }
+.words-chip { min-height: 32px; padding: 0 var(--space-3); }

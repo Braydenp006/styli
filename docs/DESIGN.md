@@ -94,6 +94,7 @@ How pairing is built (phase 2):
 - **A key the atrium already knows** (paired, or revoked) is refused before the words are tried, so the words are not used up. A revoked device makes a new key: its old key file is moved aside, never deleted.
 - **The device side is `styli join --vault DIR [--atrium HOST]`.** Without `--atrium` it looks for an atrium on the network (3 seconds): exactly one found is used, none or several stop with a message (several are listed, to choose with `--atrium`). `--atrium` can be given more than once (a home name, a VPN name): the first that answers is used for pairing and all are kept for later. It checks that the typed words are four words from the list before sending them, so a typo does not use up the try. The device saves the atrium's key and address in its own settings; the Settings form can never overwrite them, only pairing can.
 - **The atrium side is the Devices card on the Settings screen:** the words, then the emoji with "They match" and "They don't match".
+- **Easier pairing (built 2026-12-11, from "pairing should be more seemless").** On the atrium, File, Pair new device opens Settings, Devices and starts a pairing straight away (one already open is shown, not replaced). The tablet looks for the atrium as soon as its pairing form shows and fills in the address when exactly one is found, as the desktop app's join screen already did. Where words are typed (the desktop app, the tablet, `styli join`), a word can be typed by its first three or more letters once they fit only one word, and a whole word always reads as itself (`bow`, not `bowl`); the desktop app and the tablet offer the words the one being typed could become, and say "Reads as" with the full words. This only saves typing: the PAKE still runs on the four full words, the one try and the two "They match" presses stay. The reading is `pairing.Read`, shared by the desktop app (`POST /api/setup/words`, a POST so the words never land in a log) and the tablet (`Mobile.readWords`).
 
 ## AI pipeline
 
@@ -727,7 +728,7 @@ OmniRoute (free and cheap models) is marked only for tasks that are isolated, lo
 - CRDT-based merging, if three-way merge ever proves limiting.
 - Lua scripting for user rules and custom AI prompts.
 - Branding and final name; a simplified favicon version of the logo.
-- pairing should be more seemless
+- pairing should be more seemless (first pass built 2026-12-11: see "Easier pairing" under How pairing is built)
 - more ideas in note.txt
 
 ## Open questions

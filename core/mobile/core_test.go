@@ -582,3 +582,18 @@ func TestMissingNoteComesBackOrIsDeletedEverywhere(t *testing.T) {
 		t.Fatalf("still missing: %s", js)
 	}
 }
+
+func TestReadWordsIsJSONTheTabletCanRead(t *testing.T) {
+	var r struct {
+		Words   []string `json:"words"`
+		Ready   bool     `json:"ready"`
+		Problem string   `json:"problem"`
+		Suggest []string `json:"suggest"`
+	}
+	if err := json.Unmarshal([]byte(ReadWords("amb anch anv app")), &r); err != nil || !r.Ready || r.Words[3] != "apple" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if err := json.Unmarshal([]byte(ReadWords("")), &r); err != nil || r.Ready || r.Words == nil || r.Suggest == nil {
+		t.Fatalf("empty: %+v %v", r, err)
+	}
+}

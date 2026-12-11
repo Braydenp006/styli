@@ -361,6 +361,16 @@ func CheckWords(typed string) string {
 	return ""
 }
 
+// ReadWords says how the magic words being typed read so far, as JSON
+// {"words":["copper",""],"ready":false,"problem":"","suggest":["otter"]}: each word as it reads ("" where it fits no
+// word or several), whether all four read and Pair can be pressed, what is wrong with the words finished so far, and
+// up to six words the one being typed could become. A word may be typed by its first three or more letters when they
+// fit only one word; Pair takes them the same way.
+func ReadWords(typed string) string {
+	b, _ := json.Marshal(pairing.Read(typed))
+	return string(b)
+}
+
 // Pair starts pairing with the atrium at addr (host:port of its sync port, the port 7879 unless it was changed) using
 // the magic words from its screen. It returns at once; the listener hears the rest. typed says addr was typed by the
 // person (rather than found on the network), so it is kept as a way back in when the home address changes.
@@ -429,7 +439,7 @@ func pairResult(err error) (code, msg string) {
 	case errors.Is(err, pairing.ErrWrongWords):
 		return "wrong_words", "The words did not match. They are used up now: start a new pairing on the atrium for new words."
 	case errors.Is(err, pairing.ErrNoPairing):
-		return "no_pairing", "The atrium has no pairing open. On the atrium, open Settings, Devices, and choose Pair new device."
+		return "no_pairing", "The atrium has no pairing open. On the atrium, choose File, Pair new device (or Settings, Devices)."
 	case errors.Is(err, pairing.ErrKnownKey):
 		return "known_key", "The atrium already knows this device's key. Remove it there first."
 	case errors.Is(err, pairing.ErrRevokedKey):

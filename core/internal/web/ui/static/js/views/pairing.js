@@ -10,6 +10,8 @@ import { showToast } from "../toast.js";
 
 const POLL_MS = 1000;
 
+// pairingCard; the card starts a pairing on its own when it is sent a
+// "pair-now" event (File, Pair new device), unless one is already open.
 export function pairingCard() {
   const body = h("div", { class: "pair-body", "aria-live": "polite" });
   const card = h("section", { class: "dash-card settings-card", "aria-labelledby": "pair-title" },
@@ -20,6 +22,9 @@ export function pairingCard() {
   card.insertBefore(list, body);
   let timer = null;
   let busy = false;
+  let wantStart = false; // asked from the menu: start once the atrium's pairing state is known
+  let atrium = false;
+  card.addEventListener("pair-now", () => { wantStart = true; if (atrium) call("GET", "/api/pairing"); });
 
   async function call(method, path) {
     if (busy) return;
@@ -102,11 +107,16 @@ export function pairingCard() {
     const text = describePairing(st);
     const start = () => call("POST", "/api/pairing");
     const cancel = () => call("POST", "/api/pairing/cancel");
+    if (["waiting", "checking", "comparing"].includes(st.phase)) wantStart = false; // one is open: show it
+    else if (wantStart) {
+      wantStart = false;
+      setTimeout(start); // after this call has finished
+    }
     switch (st.phase) {
       case "waiting":
         poll();
         setChildren(body,
-          h("p", {}, "On the new device, run ", h("code", {}, "styli join"), " and type these words:"),
+          h("p", {}, "On the new device, type these words where it asks for the magic words (on a computer without the app, run ", h("code", {}, "styli join"), "):"),
           h("p", { class: "pair-words" }, st.words.replaceAll("-", " ")),
           h("p", { class: "hint" }, text.detail),
           h("div", { class: "banner-actions" }, button("Cancel", "ghost", cancel)));
@@ -147,6 +157,7 @@ export function pairingCard() {
       showSync(await api.get("/api/sync"));
     } catch (err) {
       if (!(err instanceof ApiError) || err.code !== "not_device") return draw(null, err.message);
+      atrium = true;
       loadDevices();
       call("GET", "/api/pairing");
     }

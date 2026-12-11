@@ -67,6 +67,7 @@ export async function show(route) {
   if (dirty()) { // unsaved edits stay: coming back to this tab must not reload over them
     const keys = section === "keys" && element.querySelector("#card-keyboard-shortcuts");
     if (keys) showGroup(keys);
+    if (section === "pair") pairNow();
     syncAIPoll();
     return;
   }
@@ -339,8 +340,21 @@ function draw() {
   drawPresets();
   drawAIStatus();
   buildNav();
+  if (section === "pair") pairNow();
   observePane();
   syncDeviceDays();
+}
+
+// pairNow opens the Devices section and has it start a pairing (File, Pair
+// new device). The address goes back to #/settings, so a reload doesn't
+// start another.
+function pairNow() {
+  section = null;
+  history.replaceState(null, "", href.settings());
+  const card = element.querySelector("#pair-title")?.closest(".settings-card");
+  if (!card) return;
+  showGroup(card);
+  card.dispatchEvent(new CustomEvent("pair-now"));
 }
 
 // ---- the list of sections: one is shown at a time ----
@@ -360,7 +374,7 @@ function buildNav() {
   const btn = (c) => h("button", { class: "settings-navbtn", type: "button", "data-title": groupTitle(c), onclick: () => showGroup(c) }, groupTitle(c));
   const group = (label, list) => h("div", { class: "settings-navgroup" }, h("h3", {}, label), list.map(btn));
   setChildren(nav, group("On this device", cards.filter((c) => DEVICE_GROUPS.has(groupTitle(c)))), group("Atrium", cards.filter((c) => !DEVICE_GROUPS.has(groupTitle(c)))));
-  const want = section === "keys" ? "Keyboard shortcuts" : activeGroup;
+  const want = section === "keys" ? "Keyboard shortcuts" : section === "pair" ? "Devices" : activeGroup;
   showGroup(cards.find((c) => groupTitle(c) === want) || cards[0]);
   // A card that takes itself away (Browsers, on a device) also leaves the list.
   groupsObserver?.disconnect();
