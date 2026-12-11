@@ -140,7 +140,9 @@ type nbPageDTO struct {
 	PdfPage int    `json:"pdf_page,omitempty"`
 	Source  int    `json:"source"` // that PDF's place in the files, -1 if it is not there
 	Version string `json:"version"`
-	Error   string `json:"error,omitempty"`
+	// SourceVersion is that PDF's version, so the web UI knows when a thumbnail it kept of the PDF page is out of date.
+	SourceVersion string `json:"source_version,omitempty"`
+	Error         string `json:"error,omitempty"`
 }
 
 // listPages: GET /api/notes/{id}/pages
@@ -167,6 +169,9 @@ func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, p := range pages {
 		d := nbPageDTO{Index: p.index, Name: p.name, Width: p.width, Height: p.height, Version: g.Files[p.index].Version, PdfPage: p.pdfPage, Source: p.source}
+		if p.source >= 0 && p.source < len(g.Files) {
+			d.SourceVersion = g.Files[p.source].Version
+		}
 		if p.err != nil {
 			d.Error = "This page could not be read."
 		}

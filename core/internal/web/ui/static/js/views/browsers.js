@@ -7,6 +7,7 @@ import { openDialog, UserError } from "../dialogs.js";
 import { relativeTime } from "../time.js";
 import { showToast } from "../toast.js";
 import { accountField } from "./signin.js";
+import { clearThumbs } from "../thumbcache.js";
 
 const loopback = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
@@ -172,6 +173,7 @@ export function browsersCard() {
       submitLabel: "Sign out", danger: !passwordSet,
       onSubmit: async () => {
         await api.post("/api/signout");
+        await clearThumbs();
         location.reload(); // shows the signed-out screen
       },
     });
