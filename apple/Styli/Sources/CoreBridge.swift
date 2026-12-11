@@ -249,7 +249,7 @@ final class CoreBridge: ObservableObject {
 }
 
 /// The Go core as StyliKit sees it: every CoreAPI method is one of the core's own (core/mobile), as gomobile names it.
-extension MobileCore: CoreAPI {}
+extension MobileCore: @retroactive CoreAPI {} // the throwing forms it needs are in CoreThrows.swift
 
 // The core's callbacks. gomobile makes a protocol and a class of the same name for each Go interface; Swift imports the
 // protocol as `<Name>Protocol`. They are called from the core's own threads.

@@ -43,3 +43,5 @@ How the Kotlin code in `android/app/src/main/kotlin/app/styli/ink/` becomes Swif
 
 Keep the Kotlin names for types, functions, properties and parameters (Swift labels as Kotlin's named arguments would read), so `m.add(Tool.TOOL_PEN, 0, 40, pts)` becomes `m.add(.pen, 0, 40, pts)`. Do not add global helpers with general names: a helper only one file needs is `private` or `fileprivate`.
 - Tests: Tests/StyliKitTests/StyliKitNames.swift names every public StyliKit type, because on macOS Foundation's old Carbon names (Picture) make a bare name ambiguous in the tests. Regenerate it after adding a public type (the command is in the Makefile's apple-names target).
+- App: a StyliKit type that shares a SwiftUI name (Shape, Table) is written `StyliKit.Shape` in the app, and SwiftUI's as `SwiftUI.Shape`.
+- Core: gomobile gives a Go method that returns (string, error) to Swift as `name(_:error:) -> String`, not as `throws`. apple/Styli/Sources/CoreThrows.swift adds the throwing forms that CoreAPI expects; after adding a method to core/mobile, regenerate it with apple/tools/core_throws.py from the new Mobile.objc.h.
