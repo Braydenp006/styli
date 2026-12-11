@@ -52,13 +52,15 @@ There is no tray icon (Wails v2 has none). One copy runs per vault (`SingleInsta
 | 5 | Retire the device's loopback page: a device's `styli serve` syncs headless | Opus (login). **Built 2026-12-10:** a device opens no web page (its window still gets a handler); the atrium's window sets the web password (`browsers.ThisMachine`) |
 | 6 | Try it on Linux, then Windows in a VM | You. **Linux, 2026-12-10:** paired as a device with the test atrium and opened into the notes. Found and fixed on the way: the setup page waited forever after pairing (the app took over before the page saw "done"; a 404 from `/api/setup` now reloads), and notes not on this device were a bare list of links (now dimmed covers in the same grid). Windows and macOS move to phase 7 |
 
-## Where it stands (2026-12-10, end of the first build session)
+## Where it stands (2026-12-11)
 
-Steps 1 to 5 are built and nothing since the commit "initial web app is in place for linux" is committed (the user commits). Still to do before this file's decisions move into `DESIGN.md` and the file goes:
+Steps 1 to 5 were committed on 2026-12-10 (`a481283`). Built since, on 2026-12-11: background sync with the window closed and open at sign-in on Linux (`be06fc8`, see below), the first-run setup wizard (`b751999`), and the atrium lock with its three switches (`a5a98de`, written into `DESIGN.md`). The answers below are all built: the window is used in atrium mode too, the loopback page is gone, and syncing while closed is an opt-in.
 
-1. **The user tries the desktop app on Linux for a while,** as a device (`~/styli-desktop-device`) and as an atrium (a fresh folder, "Become the atrium"). Untried on screen: the window size being kept, the error page when a second copy opens the same vault, setting the web password from the atrium's window.
-2. **The test atrium in `~/styli-test-atrium` runs an old binary** (from before steps 4 and 5): copy `out/styli` there and restart it before testing against it.
-3. **Not checked:** the real `Origin` and `Sec-Fetch-Site` headers Wails sends (the guard accepts no Origin or the window's own); a burst of about a dozen `/api/activity` requests seen once; the editor copies the whole note on each keystroke (`tools/editor/src/editor.js:106`).
+Still to do before this file's decisions move into `DESIGN.md` and the file goes:
+
+1. **The user tries the desktop app on Linux for a while,** as a device and as an atrium ("Become the atrium"). Untried on screen: the window size being kept, the error page when a second copy opens the same vault, setting the web password from the atrium's window, the setup wizard and the atrium lock.
+2. **Not checked:** the real `Origin` and `Sec-Fetch-Site` headers Wails sends (the guard accepts no Origin or the window's own); a burst of about a dozen `/api/activity` requests seen once; the editor copies the whole note on each keystroke (`tools/editor/src/editor.js`, `u.state.doc.toString()`).
+3. **Windows and macOS** (phase 7 for the extras): desktop builds and icons, open at sign-in, and locking when the computer locks.
 4. **Then** move the decisions into `DESIGN.md` (How it is built, desktop app) and delete this file.
 
 ## Risks

@@ -1,6 +1,6 @@
 # Atrium handover and rebuild: plan (agreed 2026-12-10)
 
-Steps 1 to 5 are built (2026-12-11); step 6, trying it on your own machines, is next. Once that is done is built, the decisions move into `DESIGN.md` (Changing or replacing the atrium) and this file goes. All of it is Opus work: it moves the only full copy of the notes and changes which key every device trusts.
+Steps 1 to 5 are built (2026-12-11); step 6, trying it on your own machines, is next. Once that is done, the decisions move into `DESIGN.md` (Changing or replacing the atrium) and this file goes. All of it is Opus work: it moves the only full copy of the notes and changes which key every device trusts.
 
 ## The two cases
 

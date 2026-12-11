@@ -1,6 +1,6 @@
 # Android as the atrium: plan (proposed 2026-12-10, answered; the plan must be rewritten for the answers before it is agreed)
 
-No code yet. Once agreed, the decisions move into `DESIGN.md` and this file goes.
+No code for atrium mode yet (only the backup fix below). Once agreed, the decisions move into `DESIGN.md` and this file goes.
 
 ## What the first version does
 
@@ -55,6 +55,8 @@ I would write these myself: `.handoff.json` keeps workers out of `core/mobile`.
 ## Found while planning: app backup is on
 
 `AndroidManifest.xml` does not set `android:allowBackup`, which means on. Android may copy the app's private folder, including this device's key, to the user's Google account. That is true of the tablet app today, and in atrium mode the AI's output would go too. The design says no third-party cloud. The fix is `android:allowBackup="false"` and a data extraction rule excluding device-to-device transfer. It should be done now, whatever happens to this plan.
+
+**Done (security audit, 2026-12-10):** `android:allowBackup="false"` and `dataExtractionRules` are set, so backup is off. **Not built:** the opt-in in Settings, with a warning, that answer 3 asks for.
 
 ## Questions
 

@@ -1,6 +1,13 @@
-# Windows names: plan (agreed 2026-12-10: rename automatically; not built)
+# Windows names: plan (agreed 2026-12-10: rename automatically; built 2026-12-11)
 
-No code yet. Once agreed, the decisions move into `DESIGN.md` (and close the open question) and this file goes.
+Built in the security audit 2 commit (`98011ae`, `core/internal/vault/winnames.go`). The rule is written into `DESIGN.md` (Names Windows cannot hold). Once the last steps below are done, this file goes.
+
+## Where it stands (2026-12-11)
+
+- **Built:** steps 1 to 3 and the web part of step 5. `portableName`, `PortablePath` and `ErrNotPortable`; the vault refuses such names wherever it makes one (create, move, restore, recovery, notebooks), the filer and the itinerarium use the same rule, `abs` refuses them for reading on Windows, and the atrium renames ones it holds at start (`RenameUnportable`). The web UI says "Windows can't use this name. Avoid names like CON or NUL, the characters < > \" | ? *, and a dot or space at the end."
+- **Not built (step 4, in part):** a sync push does not check the name itself. A Linux atrium takes the note and renames it at its next start; a Windows atrium refuses it as a bad path, and the device holds it with the general "held" reason, not "This note's name can't be used on Windows".
+- **Not built (step 5, tablet):** the tablet has no check or wording of its own when a name is typed.
+- **Not done (step 6):** trying it on Windows in a VM.
 
 ## The problem
 

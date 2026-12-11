@@ -51,6 +51,23 @@ Things that are built but only unit-tested or never tried on a real device. Tick
 - [ ] The Nexus after adding notes on the real atrium: the map opens settled, new notes fade in beside their links, colours stay.
 - [ ] The Nexus in dark mode, and on a phone (the card as a bottom sheet).
 
+## Built 2026-12-11, not tried by hand yet
+
+- [ ] Atrium move between two real machines: handover to a new atrium, and recovery from the devices' copies when the old one is gone.
+- [ ] Pairing the tablet with the three steps (find the atrium, storage choice and room for opened notes, then the words and emoji); check the storage choice sticks after the first sync.
+- [ ] The desktop app's setup wizard on a fresh computer, as a device and as "Become the atrium".
+- [ ] Background sync with the window closed, and open at sign-in on Linux.
+- [ ] Palm rejection with the real pen: resting a palm while writing, and the numbers it uses.
+- [ ] Quick notes on the tablet and the web, and the filer moving them.
+- [ ] Document view on the tablet: tables, images and maths.
+- [ ] Charts fine tuning and maps on the tablet.
+- [ ] Mermaid diagrams in the tablet's Read view.
+- [ ] Notability and Samsung Notes import with real files (and a zip of them), at first start and from Settings.
+- [ ] PDF export of chosen pages, and adding a page now takes two taps.
+- [ ] The Itinerarium: heading pieces and "Write an overview" on the tablet, path endings and quizzes, and a tied card next to a tall stop on the board.
+- [ ] Pinch to zoom on the tablet Nexus.
+- [ ] Windows names on a Windows machine (a VM is enough).
+
 ## Atrium lock (desktop app on the atrium, built 2026-12-11)
 
 - [ ] Set a password (Settings, Browsers), then Lock now: the lock screen covers the window, a wrong password says so, the right one brings back the note as it was.

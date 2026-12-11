@@ -1,0 +1,115 @@
+# Still to do
+
+Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, the plan files in `docs/`, `notes.txt`, `newidea.txt` and the `shortcut:` comments in the code. Written 2026-12-11, for review. Each item says where it is planned. Built work is in `DESIGN.md` and `HANDOFF.md`.
+
+## Features still planned
+
+1. **Android as the atrium.** The tablet (or a phone) runs the atrium. Your answers: it may be the tablet you write on and it should still write, or we say openly that a tablet atrium has limits and a PC or server is better; the web UI for other devices can wait. The plan must be rewritten for those answers before any code. (Phase 6, `ANDROID-ATRIUM.md`)
+2. **Worker pull.** A paired device with a worker role takes AI reading jobs from the atrium. Waits for the Android atrium. (Phase 6, AI conversion rules in `DESIGN.md`)
+3. **Windows service install.** Run the atrium as a Windows service. (Phase 6, build plan)
+4. **Phone notifications** (optional). The Activity tab already has a disabled "Phone notifications…" button. (Phase 6, build plan)
+5. **Desktop app on Windows and macOS.** Builds and icons, open at sign-in, and locking the window when the computer locks (Linux has all three). (Phase 6 and 7, `DESKTOP-APP.md`)
+6. **Confirming a replacement atrium from a desktop device's window.** The tablet can, and so can `styli join --confirm-atrium` on a computer. (`ATRIUM-HANDOVER.md`)
+7. **Windows names, the last parts.** A sync push does not check the name, so a Windows atrium holds such a note with the general "held" reason instead of "This note's name can't be used on Windows"; the tablet has no check of its own when a name is typed. (`WINDOWS-NAMES.md`, steps 4 and 5)
+8. **App backup opt-in on Android.** Backup is off now; your answer asks for a Settings switch, with a warning, to turn it on. (`ANDROID-ATRIUM.md`)
+9. **GoodNotes import.** Waits until there is a proper, reliable way to read its format; `.goodnotes` files are refused for now. (Phase 7)
+10. **Samsung Notes text boxes.** Counted but not read on import. Notability text keeps its words but not fonts or colours. (Phase 7, `importer/samsung.go`, `importer/notability.go`)
+11. **Reader fine-tuning.** A small local vision model trained to write Styli's Markdown, Mermaid and `[?]` format, from corrected output and, as an opt-in, your own edits. Never sent outside. (Phase 7)
+12. **Stroke-based text recognition.** Read text straight from the ink's points and timing, without pictures. (Phase 7)
+13. **Linking fine-tuning.** Tune the threshold and the reader's check once your real notes are in your own atrium. (Phase 7)
+14. **Dragging notes in the tablet Nexus,** with their spots saved to the atrium. You chose to leave it for later. (Phase 7)
+15. **Optimisation pass.** Go through every known limit together (see Speed and known limits below). (Phase 7)
+16. **A real chart palette.** Chart colours come from a placeholder until `design/tokens.json` has one. (Phase 3 leftover)
+17. **Branches in an Itinerarium.** A path that splits into others and can join again. (`newidea.txt`)
+18. **Backups.** Styli-made backups and restore of the vault, ink, attached files, history and `.ids/`, with a tested restore. The Atrium page has a disabled "Backups" card. (Your to-do, 2026-12-11; List for the future)
+19. **Meeting notes in the style of Granola.** An idea from chat; not in `DESIGN.md` yet, so it needs a plan. (Your to-do, 2026-12-11)
+20. **Your own PDF view.** Whether to keep the browser's PDF viewer or draw PDFs ourselves. (Open question in `DESIGN.md`)
+
+## For the future (List for the future in `DESIGN.md`)
+
+- Device-to-device sync when the atrium can't be reached.
+- iOS and macOS as the main device, a native iPhone app that works offline, and an iPad app (Swift and PencilKit). The Swift port is under way on the `swift-port` branch, not on `main`.
+- Encryption at rest on each device.
+- Merging by CRDT, if three-way merge ever falls short.
+- Lua scripts for your own rules and AI prompts.
+- Branding, the final name and a simple favicon.
+- Pairing made more seamless still (a first pass is built).
+
+## Ideas from your notes (`notes.txt`)
+
+- Handwriting to text as a tool (low priority), and handwriting search.
+- Look into Heptabase.
+- Canvases (to be renamed to fit the theme): pages and PDFs arranged on a board.
+- Templates for handwritten and Markdown pages.
+- Attached source references.
+- Links that write links into the Markdown files.
+- Objects (books, people, projects, sources) with their own properties and views.
+- Write something, lasso it, and add it to the graph as its own note.
+- Sharing notes so others can edit them.
+
+## Fixes and polish
+
+From your tablet notes (`notes.txt`):
+
+- In landscape, the right side of the Tabularium doesn't scroll.
+- The animated highlight button and the folder panel's first slide-out are choppy; the overview transitions could use a little more polish (marked for later).
+- Deleting a table row or column doesn't delete the selected one.
+- Menus such as the table menu should be draggable with the pen.
+- Tables should allow more than 20 rows and columns.
+- The pen button is finicky, its settings could move into Penmanship, and pressing it sometimes brings up Android's own UI.
+
+From your web UI notes (`notes.txt`; some may have changed since they were written):
+
+- No All, Ink, Markdown and PDF chips.
+- Pins, recents and folder colours are kept on one device only.
+- No way to make an empty folder through the API.
+- Delete in Select mode asks once for each note.
+- The note screen is a stopgap and isn't redesigned yet.
+
+Other:
+
+- **The Itinerarium board's look.** Waits until you see it in person ("still looks like buns"), along with a tied card that overlaps a tall stop.
+- **Throwaway test code to remove** once testing is over: the Chart samples button (`ChartDemo.kt`), sample notes (`SampleLibrary.kt`) and test clips (`ClipSamples.kt`).
+- **A home-screen web app on the iPhone can't sign in yet.**
+
+## Checks before real use
+
+- **A full security review** of sync, pairing and sign-in. (Build plan)
+- **The pairing PAKE** (`filippo.io/cpace`) is unaudited; revisit when CPace is an RFC or an audited Go version exists. (Open question in `DESIGN.md`)
+- **A release signing key.** Release builds still use the debug key. (Yours)
+- **`govulncheck`.** (Yours)
+
+## Hand checks
+
+The full list is `HANDS-ON-TESTS.md`. The main ones:
+
+- A real atrium move between two machines (handover and recovery).
+- Pairing the tablet with the three steps, and the storage choice sticking.
+- Trying the desktop app on Linux for a while, and checking what Wails sends as `Origin` and `Sec-Fetch-Site`.
+- Palm rejection with the real pen, and everything else built 2026-12-11 on the tablet.
+- Windows names on a Windows machine (a VM is enough).
+
+## Speed and known limits
+
+Each is a `shortcut:` comment in the code, so `/ponytail-debt` lists them.
+
+- The first scan hashes every file while holding the vault's lock (`vault/scan.go`), and Reindex rereads every note (`store/index.go`).
+- The device reads every base on each call (`syncdev/storage.go`), and a version over 16 MiB can't be fetched (`syncdev/history.go`).
+- Ink merging compares every pair of objects (`ink/merge.go`).
+- The web Nexus draws every note and link each frame (`nexus.js`); the folder tree fetches up to 5,000 titles on each reload (`foldertree.js`).
+- The editor copies the whole note on each keystroke (`tools/editor/src/editor.js`).
+- Only 500 topics are named (`web/ai.go`).
+- The diff view has no proper Myers diff (`diff.js`).
+- PDF export draws no pen pressure and fills some shapes slightly wrong (`inkdraw/png.go`); bold text is approximated (`inkdraw/text.go`).
+- Inline maths must close on the same line (`mdrender/math.go`).
+- The tablet takes one pen at a time (`InkCanvasView.kt`) and uses an experimental Compose list API (`LibraryScreen.kt`).
+- Saving a file checks and renames in two steps, not one (`atomicfile.go`).
+- Atrium discovery reads the network interfaces once (`discovery.go`) and its responder has no probing or rate limit (`responder.go`).
+- A browser removed from the atrium keeps its PDF thumbnails until it next shows the signed-out screen (`thumbcache.js`).
+- The AI queue copies the web UI's notebook lookup (`aiqueue/queue.go`).
+
+## Docs and housekeeping
+
+- Once their last steps are done, move the decisions of `DESKTOP-APP.md`, `WINDOWS-NAMES.md`, `ATRIUM-HANDOVER.md` and `ANDROID-ATRIUM.md` into `DESIGN.md` and delete those files.
+- `README.md` still shows the project at phase 1 and says "hub". It is left as you wrote it until you want it changed.
+- Prune the merged branches on GitHub. (Yours: GitHub refused deletes from here.)
