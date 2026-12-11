@@ -6,6 +6,11 @@ android/.gradle/
 android/build/
 android/app/build/
 android/app/libs/
+# Apple
+apple/Frameworks/
+apple/**/.build/
+apple/**/.swiftpm/
+apple/Styli/Styli.xcodeproj/
 android/local.properties
 .idea/
 *.iml

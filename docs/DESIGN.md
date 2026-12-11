@@ -24,14 +24,15 @@ One Go core runs everywhere. On the atrium it holds the full vault, serves the w
 flowchart LR
   T["Android tablet<br/>Kotlin app, handwriting<br/>Go core inside"] <-- sync --> H["Main device (atrium)<br/>Go core: sync, vault, UI<br/>AI queue, pairing<br/>FreeBSD / Linux / Windows / Android"]
   L["Laptop / desktop<br/>Wails app, typing<br/>Go core, offline copy"] <-- sync --> H
-  I["iPhone<br/>Safari web UI, typing"] <-- web UI --> H
+  I["iPad and iPhone<br/>Swift app, handwriting and typing<br/>Go core inside"] <-- sync --> H
   H <-- AI handoff --> W["AI worker (optional)<br/>PC with GPU, reader"]
   H --- V[("Vault<br/>Markdown, ink, images")]
 ```
 
 - **Android tablet:** Kotlin app for handwriting, with the Go core embedded through gomobile.
 - **Laptop and desktop:** Wails app (the web UI in a native window), with its own Go core and synced copy, so it works offline.
-- **iPhone:** the atrium's web UI in Safari, added to the Home Screen. Typing-focused and needs a connection to the atrium.
+- **iPad and iPhone (started 2026-12-11):** one Swift app for both, with the Go core embedded through gomobile as an Apple framework, the same way the Android tablet embeds it. The iPad is a handwriting tablet like the Android one; the iPhone gets a phone layout of the same app. Until it is finished, the iPhone keeps using the atrium's web UI in Safari, added to the Home Screen. Plan and status: `docs/APPLE.md`.
+- **Android phone (started 2026-12-11):** the Android tablet app with a phone layout, chosen by screen width; not a second app.
 - **Atrium:** the Go core running as a background service, with no screen needed.
 
 ## Notes and file format
@@ -704,7 +705,10 @@ OmniRoute (free and cheap models) is marked only for tasks that are isolated, lo
 | Core language | Go | Single binary for FreeBSD, Linux, Windows and Android; good at networking |
 | Tablet app | Kotlin with androidx.ink | Best low-latency stylus support on Android |
 | Laptop and desktop | Wails app (web UI in a native window), after a measuring spike | One UI codebase; real app feel; a native UI would mean a second UI and a second editor |
-| iPhone and headless atrium | Web UI served by the Go core | No Mac needed; typing-focused |
+| iPhone and headless atrium | Web UI served by the Go core | No Mac needed; typing-focused (replaced for the iPhone by the Swift app, decided 2026-12-11) |
+| iPad and iPhone app | One Swift app (SwiftUI) with the Go core inside, logic ported from the Kotlin tablet app into a Swift package, StyliKit (decided 2026-12-11) | Native handwriting on iPad; one ink format and one sync engine on every device |
+| iPad ink | Styli's own Apple Pencil canvas, not PencilKit (decided 2026-12-11) | PencilKit keeps its own drawing format, so it cannot write the stroke log or offer the tablet's tools |
+| Phones | The iPhone shares the Apple app; Android phones share the tablet app; each picks a phone layout by screen width (decided 2026-12-11) | One app per platform, no second code base |
 | Main device | FreeBSD, Linux, Windows, Android | Atrium on whatever is always on |
 | Sync | Own sync in Go, offline-first | Merges edits; Syncthing only keeps conflict copies |
 | Transport | Wi-Fi/LAN plus VPN; no Bluetooth | Bluetooth is too slow for ink |
@@ -722,8 +726,6 @@ OmniRoute (free and cheap models) is marked only for tasks that are isolated, lo
 - Device-to-device sync when the atrium is unreachable.
 - Styli-managed backups and restore. When built, they cover the vault, ink data, attached files and the relevant history (and the `.ids/` records), with a clear, tested restore path.
 - iOS and macOS as the main device.
-- Native iPhone app with offline note-taking that syncs when connected. Needs a Mac to build and an Apple Developer account.
-- iPad handwriting app (Swift with PencilKit).
 - Encryption at rest on each device. For now, full-disk encryption covers lost devices.
 - CRDT-based merging, if three-way merge ever proves limiting.
 - Lua scripting for user rules and custom AI prompts.
