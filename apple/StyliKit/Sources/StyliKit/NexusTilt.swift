@@ -3,7 +3,7 @@ import Foundation
 /// The tablet's tilt, as how far the notes, links and titles sit from where they would be level: at most [MAX_DP] against the
 /// star chart, which stays put. The readings are TYPE_GRAVITY in m/s² on the device's natural axes, so [offset] turns them by
 /// the screen's rotation before clamping.
-enum NexusTilt {
+public enum NexusTilt {
     static let MAX_DP: Float = 8
     static let DP_PER_G: Float = 40
     static let STEP_DP: Float = 0.25

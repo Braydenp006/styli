@@ -87,6 +87,7 @@ typealias NexusCamera = StyliKit.NexusCamera
 typealias NexusMap = StyliKit.NexusMap
 typealias NexusPalette = StyliKit.NexusPalette
 typealias NexusSky = StyliKit.NexusSky
+typealias NexusTilt = StyliKit.NexusTilt
 typealias NexusView = StyliKit.NexusView
 typealias NoteFile = StyliKit.NoteFile
 typealias NoteImport = StyliKit.NoteImport

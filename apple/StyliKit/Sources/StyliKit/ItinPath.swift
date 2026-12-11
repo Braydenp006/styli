@@ -42,7 +42,7 @@ public func dragTarget(_ from: Int, _ offset: Float, _ rowHeight: Float, _ size:
 }
 
 /// A copy of [list] with the item at [from] moved to [to].
-func moved<T>(_ list: [T], _ from: Int, _ to: Int) -> [T] {
+public func moved<T>(_ list: [T], _ from: Int, _ to: Int) -> [T] {
     if !list.indices.contains(from) || !list.indices.contains(to) || from == to { return list }
     var out = list
     out.insert(out.remove(at: from), at: to)

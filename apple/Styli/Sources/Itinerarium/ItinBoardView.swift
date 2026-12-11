@@ -12,7 +12,7 @@ private let STOP_H: CGFloat = 72 // where a tie meets a stop: the middle of its 
 private let CARD_W: CGFloat = 240 // keep in step with the web's CARD_W
 
 /// Everything a card needs from the path it is on.
-private struct BoardCtx {
+@MainActor private struct BoardCtx {
     let m: ItinPathModel
     let onOpen: (LocalNote) -> Void
     var pathFile: String { m.path }
