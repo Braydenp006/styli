@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.styli.ink
 
 import android.widget.Toast
@@ -7,6 +9,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -400,7 +403,7 @@ private fun ItinRow(
             TextButton(onQuiz) { Text("Quiz me") }
             last?.let { Text(ItinQuiz.scoreText(it), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall) }
         }
-        if (!conflict) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        if (!conflict) FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { // wraps on a phone
             TextButton({ move(index, index - 1); save() }, enabled = index > 0) { Text("Move up") }
             TextButton({ move(index, index + 1); save() }, enabled = index < entries.size - 1) { Text("Move down") }
             TextButton({ entries.removeAt(index); save() }) { Text("Remove") }

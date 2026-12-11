@@ -210,18 +210,21 @@ fun ToolRail(side: RailSide, entries: List<RailEntry>, modifier: Modifier = Modi
 fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, coverActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null, modifier: Modifier = Modifier,
     status: String? = null, convertWhyNot: String? = null, onConvert: () -> Unit = {}, onConvertBlocked: (String) -> Unit = {}) {
     val sty = LocalSty.current
+    // A phone has room for the name, Add, Convert now and the menu: the conversion's status takes the subtitle's line, Full screen
+    // moves into the menu, and the lock that is not built yet is left out.
+    val phone = isPhone()
     Column(modifier.background(sty.surface)) {
-        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = if (phone) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 8.dp)) {
             IconBtn("Back to the Tabularium", Icons24.BACK, onClick = onBack)
             Column(Modifier.weight(1f)) {
                 Text(title, color = sty.ink, fontFamily = DisplayFont, fontSize = 17.sp, maxLines = 1)
-                Text(subtitle, color = sty.inkMuted, fontSize = 12.sp, maxLines = 1)
+                Text(if (phone && status != null && coverActions == null) status else subtitle, color = sty.inkMuted, fontSize = 12.sp, maxLines = 1)
             }
             if (coverActions != null) coverActions() else {
-            if (status != null) Text(status, color = sty.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            IconBtn("Lock: the AI won't change this note (not built yet)", Icons24.LOCK, enabled = false, onClick = {})
+            if (status != null && !phone) Text(status, color = sty.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            if (!phone) IconBtn("Lock: the AI won't change this note (not built yet)", Icons24.LOCK, enabled = false, onClick = {})
             IconBtn("Add an image or a photo", Icons24.PLUS, onClick = onAdd)
-            IconBtn("Full screen", Icons24.FULL, onClick = onFull)
+            if (!phone) IconBtn("Full screen", Icons24.FULL, onClick = onFull)
             // The one honey button of the screen. When it cannot be used it says why (a tap shows the reason too).
             Box(
                 Modifier.height(40.dp).alpha(if (convertWhyNot == null) 1f else 0.4f).clip(StyShapes.Md).background(sty.honey)
@@ -266,7 +269,7 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
     val minC = cells.minOf { it.col }; val minR = cells.minOf { it.row }
     val cols = cells.maxOf { it.col } - minC + 1; val rows = cells.maxOf { it.row } - minR + 1
     val slot = 28.dp
-    val k = minOf(1f, 36.dp / (slot * rows), 240.dp / (slot * cols))
+    val k = minOf(1f, 36.dp / (slot * rows), (if (isPhone()) 120.dp else 240.dp) / (slot * cols)) // a phone has room for half the map beside the buttons
     Row(modifier.fillMaxWidth().height(52.dp).background(sty.bg), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         IconBtn("Previous page", Icons24.BACK, enabled = current > 0, onClick = onPrev)
         Canvas(
@@ -394,7 +397,7 @@ private fun NoteHeading(text: String) = Text(text, Modifier.padding(top = 12.dp,
 fun androidx.compose.foundation.layout.RowScope.CoverHeaderActions(onTemplate: () -> Unit, onFull: () -> Unit, onDone: () -> Unit) {
     val sty = LocalSty.current
     androidx.compose.material3.TextButton(onTemplate) { Text("Save as template") }
-    IconBtn("Full screen", Icons24.FULL, onClick = onFull)
+    if (!isPhone()) IconBtn("Full screen", Icons24.FULL, onClick = onFull) // on a phone it is in the menu
     Box(Modifier.height(40.dp).clip(StyShapes.Md).background(sty.honey).clickable(onClick = onDone).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
         Text("Done", color = sty.onHoney, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
