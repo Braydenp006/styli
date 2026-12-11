@@ -38,7 +38,12 @@ def main(path):
             v = "v%d" % i
             params.append(("_ " if i == 0 else label + " ") + v + ": " + swift_type(typ))
             args.append(v if i == 0 else label + ": " + v)
-        call = "%s(%s, error: &e)" % (name, ", ".join(args))
+        objc = name
+        split = re.match(r"^([a-z]\w*?)(For|With|To|From|In|At|By|Of|On|Into|Using)([A-Z]\w*)$", name)
+        if split:  # Swift's importer splits at a preposition: idForPath(_:error:) is id(forPath:error:)
+            objc = split.group(1)
+            args[0] = split.group(2).lower() + split.group(3) + ": " + args[0]
+        call = "%s(%s, error: &e)" % (objc, ", ".join(args))
         out.append("    public func %s(%s) throws -> %s {" % (name, ", ".join(params), ret))
         out.append("        var e: NSError?")
         out.append("        let r = %s" % call)

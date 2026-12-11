@@ -49,7 +49,7 @@ extension MobileCore {
     }
     public func idForPath(_ v0: String?) throws -> String {
         var e: NSError?
-        let r = idForPath(v0, error: &e)
+        let r = id(forPath: v0, error: &e)
         if let e { throw e }
         return r
     }
