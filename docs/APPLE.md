@@ -32,6 +32,7 @@ gomobile turns `core/mobile` into an Objective-C framework, and Swift calls it d
 | `mobile.Open(vaultDir, configDir, deviceName, log, keeper)` | `MobileOpen(vaultDir, configDir, deviceName, log, keeper, &error)` returns `MobileCore?` (a plain C function, so the error comes back through `&error`, not `throws`) |
 | `(*Core).SyncNow() error` | `try core.syncNow()` |
 | `(*Core).Status() string` | `core.status()` |
+| `(*Core).History(id) (string, error)` | `core.history(id, error: &e)`, because the result can't be nil; `apple/Styli/Sources/CoreThrows.swift` adds `try core.history(id)` for each such method (regenerate it with `apple/tools/core_throws.py` after adding one) |
 | `mobile.Logger`, `NotebookKeeper`, `PairListener`, `ChangeListener` | protocols `MobileLogger` and so on, which a Swift class adopts |
 | `mobile.Version()`, `RenderMarkdown`, `FindAtriums`, `CheckWords` | `MobileVersion()`, `MobileRenderMarkdown(text, &error)` and so on |
 
@@ -43,7 +44,11 @@ gomobile turns `core/mobile` into an Objective-C framework, and Swift calls it d
 
 ## Where it stands
 
-- [x] Go core binds for iOS (`make ios-core`, `make apple-check`). Checked on Linux: `core/mobile` compiles for `ios/arm64` and gobind writes the headers. **Not yet run on a Mac:** the gomobile bind itself and the framework in Xcode.
-- [ ] StyliKit: the tablet's logic and tests in Swift.
-- [ ] The app for iPad and iPhone.
-- [ ] Android phone layout.
+Checked on 2026-12-11 by GitHub's Mac (`.github/workflows/apple.yml`, Xcode 26) on every push to swift-port.
+
+- [x] Go core binds for iOS (`make ios-core`): the xcframework builds on the Mac.
+- [x] StyliKit: the tablet's logic and tests in Swift, 699 tests, passing on Linux, macOS and in an iPad simulator.
+- [x] The app for iPad and iPhone builds for the simulator. **Not yet run:** nobody has opened it on a screen, so how it looks and behaves is untested.
+- [x] Android phone layout (`Phone.kt`, under 600 dp): builds and passes its tests in CI; not yet tried on a phone.
+- [ ] Not ported yet: the chart dialog, saving path endings into the path, the pairing form's storage choice, and some canvas tools (laser, connector, bucket, ruler and others).
+- [ ] On a real device: needs an Apple ID (a free one installs for 7 days at a time; TestFlight and the App Store need the $99 a year developer programme).
