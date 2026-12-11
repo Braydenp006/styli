@@ -50,5 +50,5 @@ Checked on 2026-12-11 by GitHub's Mac (`.github/workflows/apple.yml`, Xcode 26) 
 - [x] StyliKit: the tablet's logic and tests in Swift, 699 tests, passing on Linux, macOS and in an iPad simulator.
 - [x] The app for iPad and iPhone builds for the simulator. **Not yet run:** nobody has opened it on a screen, so how it looks and behaves is untested.
 - [x] Android phone layout (`Phone.kt`, under 600 dp): builds and passes its tests in CI; not yet tried on a phone.
-- [ ] Not ported yet: the chart dialog, saving path endings into the path, the pairing form's storage choice, and some canvas tools (laser, connector, bucket, ruler and others).
+- [ ] Not ported yet: the chart dialog, saving path endings into the path, and some canvas tools (laser, connector, bucket, ruler and others); and from main after the port, the three-step pairing, the atrium handover and move screens, PDF export of chosen pages and the overview taps.
 - [ ] On a real device: needs an Apple ID (a free one installs for 7 days at a time; TestFlight and the App Store need the $99 a year developer programme).
