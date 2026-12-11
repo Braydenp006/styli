@@ -181,9 +181,9 @@ final class RailState: ObservableObject {
         controller.with { c in
             settings.penColor = c.penColor; settings.penWidth = c.penWidth; settings.highlighterColor = c.highlighterColor; settings.highlighterWidth = c.highlighterWidth
             var m: JsonMap = ["tool": c.tool.ink.rawValue]
-            if let v = c.viewState() { m["zoom"] = Int((v.zoom * 1000).rounded()); m["left"] = Int(v.left.rounded()); m["top"] = Int(v.top.rounded()) }
+            if let v = c.viewState() { m.put("zoom", Int((v.zoom * 1000).rounded())); m.put("left", Int(v.left.rounded())); m.put("top", Int(v.top.rounded())) }
             func signed(_ x: UInt32) -> Int { Int(Int32(bitPattern: x)) } // kept as Kotlin's Int
-            m["penColor"] = signed(c.penColor); m["penWidth"] = c.penWidth; m["highlighterColor"] = signed(c.highlighterColor); m["highlighterWidth"] = c.highlighterWidth
+            m.put("penColor", signed(c.penColor)); m.put("penWidth", c.penWidth); m.put("highlighterColor", signed(c.highlighterColor)); m.put("highlighterWidth", c.highlighterWidth)
             file.view = m
             if ink != c.penColor { ink = c.penColor }
             if hlInk != c.highlighterColor { hlInk = c.highlighterColor }
