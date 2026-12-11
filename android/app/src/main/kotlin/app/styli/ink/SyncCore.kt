@@ -1,6 +1,7 @@
 package app.styli.ink
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
@@ -60,7 +61,9 @@ class SyncCore(private val context: Context, private val root: File, private val
 
     private var core: Core? = null
     private var multicast: WifiManager.MulticastLock? = null
-    private val log = object : Logger { override fun log(line: String) { Log.d("StyliCore", line) } }
+    /** The core's log lines name notes, folders and the atrium's address, so only a debuggable build sends them to logcat (and so to bug reports). */
+    private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    private val log = object : Logger { override fun log(line: String) { if (debuggable) Log.d("StyliCore", line) } }
 
     private val configDir get() = File(context.filesDir, "core")
 

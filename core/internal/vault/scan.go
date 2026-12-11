@@ -168,7 +168,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 			h, ok = c.hash, true
 		}
 		if !ok {
-			h, err = hashFile(filepath.Join(v.root, filepath.FromSlash(e.rel)))
+			h, err = v.hashes.hash(filepath.Join(v.root, filepath.FromSlash(e.rel)))
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
@@ -181,7 +181,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 			gi := groupOf[e.rel]
 			if h != f.Version && groups[gi].Note == f {
 				// A note edited outside the app: save the new text as a version.
-				b, err := readCapped(filepath.Join(v.root, filepath.FromSlash(e.rel)))
+				b, err := v.readCapped(filepath.Join(v.root, filepath.FromSlash(e.rel)))
 				switch {
 				case errors.Is(err, fs.ErrNotExist):
 					continue
@@ -255,7 +255,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 		g := Group{ID: newID(), Files: []File{}}
 		f := File{c.rel, candHash[c.rel]}
 		if isMD(c.rel) {
-			b, err := readCapped(filepath.Join(v.root, filepath.FromSlash(c.rel)))
+			b, err := v.readCapped(filepath.Join(v.root, filepath.FromSlash(c.rel)))
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
 				continue

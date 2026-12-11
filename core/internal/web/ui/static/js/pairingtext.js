@@ -35,6 +35,18 @@ export function describePairing(st, now = new Date()) {
   }
 }
 
+// Who has reached this pairing, for the line under the words: the address it
+// is kept to, and any other addresses that tried and were turned away. "" when
+// nothing has reached it yet.
+export function describeAddresses(st) {
+  const parts = [];
+  if (st.addr) parts.push(`Kept to the device at ${st.addr}.`);
+  const away = st.turned_away || [];
+  if (away.length === 1) parts.push(`A device at ${away[0]} also tried and was turned away. If that wasn't yours, restart for new words.`);
+  else if (away.length > 1) parts.push(`Devices at ${away.join(", ")} also tried and were turned away. If those weren't yours, restart for new words.`);
+  return parts.join(" ");
+}
+
 // What typing a suggested word does to the magic words field: the word being
 // typed (the last one) becomes the whole word, followed by a space for the
 // next. The words before it stay as they were typed.

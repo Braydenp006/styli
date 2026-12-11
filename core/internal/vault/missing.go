@@ -2,7 +2,6 @@ package vault
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 )
 
@@ -29,11 +28,12 @@ func (v *Vault) TrashMissing(id string, rev uint64) error {
 // note as wanted first). Its version history stays. rev as for TrashMissing.
 func (v *Vault) ForgetMissing(id string, rev uint64) error {
 	return v.missingDo(id, rev, func(g Group) error {
-		if err := os.Remove(filepath.Join(v.root, idsDir, id)); err != nil {
+		if err := v.fsRemove(filepath.Join(v.root, idsDir, id)); err != nil {
 			return err
 		}
 		delete(v.missing, id)
 		delete(v.revs, id)
+		delete(v.shapes, id)
 		v.signal()
 		return nil
 	})

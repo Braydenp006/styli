@@ -76,4 +76,9 @@
 .prose th { background: var(--sidebar); font-weight: 600; }
 .prose del { color: var(--ink-muted); }
 .prose .math-display { display: block; text-align: center; overflow-x: auto; overflow-y: hidden; margin: 0 0 var(--space-3); }
+/* Inline maths stays inside its own box: a formula with large negative spacing or raised parts cannot reach over the
+   note or the page around it. clip (not hidden) keeps the formula on the text's baseline. */
+.prose .math-inline { display: inline-block; max-width: 100%; overflow: clip; overflow-clip-margin: 0.2em; }
+/* A note too large or too costly to render is shown as written (see mdrender). */
+.prose pre.md-plain { white-space: pre-wrap; overflow-wrap: anywhere; background: none; padding: 0; }
 .prose .dead-link { text-decoration: line-through; text-decoration-color: var(--ink-muted); }

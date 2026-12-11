@@ -40,6 +40,7 @@ func (e *Engine) Open(ctx context.Context, id string) error {
 	if _, err := e.v.Get(id); err == nil {
 		if inCache {
 			m[id] = time.Now().UTC()
+			e.opened(id)
 			err = e.rec.saveCached(m)
 		}
 		e.cacheMu.Unlock()
@@ -58,6 +59,7 @@ func (e *Engine) Open(ctx context.Context, id string) error {
 	}
 	if inCache || !b.Wanted { // a download already asked for keeps the note for good
 		m[id] = time.Now().UTC()
+		e.opened(id)
 		if err := e.rec.saveCached(m); err != nil {
 			e.cacheMu.Unlock()
 			return err
@@ -103,20 +105,26 @@ func (e *Engine) uncache(id string) error {
 // cannot be reached it stops, and the next pass tries again. It runs between
 // passes, never during one. Entries for notes no longer cached (deleted, or
 // cleared by hand) are dropped.
+//
+// The list is only locked while it is read and written, never while the
+// atrium is asked, so opening a note never waits on the network: a note
+// opened meanwhile is left alone.
 func (e *Engine) trimCache(ctx context.Context) error {
 	e.cacheMu.Lock()
-	defer e.cacheMu.Unlock()
 	if e.cacheLimit <= 0 {
+		e.cacheMu.Unlock()
 		return nil
 	}
 	m, err := e.rec.cached()
 	if err != nil {
+		e.cacheMu.Unlock()
 		return err
 	}
 	type entry struct {
-		id   string
-		at   time.Time
-		size int64
+		id    string
+		at    time.Time
+		size  int64
+		opens uint64 // openCount when the list was read
 	}
 	var here []entry
 	var total int64
@@ -124,6 +132,7 @@ func (e *Engine) trimCache(ctx context.Context) error {
 	for id, at := range m {
 		b, err := e.rec.base(id)
 		if err != nil {
+			e.cacheMu.Unlock()
 			return err
 		}
 		if b == nil || b.Deleted != 0 || (b.Cleared && !b.Wanted) {
@@ -136,19 +145,29 @@ func (e *Engine) trimCache(ctx context.Context) error {
 			continue // on its way here, or in the trash and not synced yet
 		}
 		size := e.sizeOf(g)
-		here = append(here, entry{id, at, size})
+		here = append(here, entry{id, at, size, e.openCount(id)})
 		total += size
 	}
+	if changed {
+		if err := e.rec.saveCached(m); err != nil {
+			e.cacheMu.Unlock()
+			return err
+		}
+	}
+	limit := e.cacheLimit
+	e.cacheMu.Unlock()
+
 	slices.SortFunc(here, func(a, b entry) int { return a.at.Compare(b.at) })
+	var cleared []string
 	for i, c := range here {
-		if total <= e.cacheLimit || i == len(here)-1 || time.Since(c.at) < cacheGrace {
+		if total <= limit || i == len(here)-1 || time.Since(c.at) < cacheGrace {
 			break
 		}
-		err := e.Clear(ctx, c.id)
+		n := c.opens
+		err := e.clear(ctx, c.id, func() bool { return e.openCount(c.id) == n })
 		if err == nil {
 			total -= c.size
-			delete(m, c.id)
-			changed = true
+			cleared = append(cleared, c.id)
 			continue
 		}
 		e.logf("sync: keeping a cached note for now: %v", err)
@@ -156,10 +175,38 @@ func (e *Engine) trimCache(ctx context.Context) error {
 			break
 		}
 	}
-	if changed {
-		return e.rec.saveCached(m)
+	if len(cleared) == 0 {
+		return nil
 	}
-	return nil
+	e.cacheMu.Lock()
+	defer e.cacheMu.Unlock()
+	if m, err = e.rec.cached(); err != nil {
+		return err
+	}
+	for _, id := range cleared {
+		delete(m, id)
+	}
+	return e.rec.saveCached(m)
+}
+
+// opened counts an opening of the cached note id, so trimCache, which works
+// without cacheMu while it asks the atrium, leaves it alone. Called with
+// cacheMu held.
+func (e *Engine) opened(id string) {
+	e.openMu.Lock()
+	defer e.openMu.Unlock()
+	if e.openings == nil {
+		e.openings = map[string]uint64{}
+	}
+	e.openings[id]++
+}
+
+// openCount is how many times id was opened; compare it later to tell
+// whether it was opened in between.
+func (e *Engine) openCount(id string) uint64 {
+	e.openMu.Lock()
+	defer e.openMu.Unlock()
+	return e.openings[id]
 }
 
 // sizeOf is how many bytes g takes here: a notebook's whole folder, or the

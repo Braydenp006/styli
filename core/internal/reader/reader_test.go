@@ -164,3 +164,25 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 		t.Fatal("redirect followed")
 	}
 }
+
+func TestAPIKeyIsSentAndTheRefusalBodyIsNotShown(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte("router admin page: secret-token-123"))
+	}))
+	defer srv.Close()
+	cfg := Config{Server: srv.URL, Model: "m", APIKey: "k1"}
+	_, err := Client{}.Ask(context.Background(), cfg, "p", "t")
+	if err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Errorf("Ask error %v: want a refusal without the server's text", err)
+	}
+	_, err = Client{}.Embed(context.Background(), Config{Server: srv.URL, Model: "m"}, "t")
+	if err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Errorf("Embed error %v: want a refusal without the server's text", err)
+	}
+	if len(auth) != 2 || auth[0] != "Bearer k1" || auth[1] != "" {
+		t.Errorf("Authorization headers %q: want the key only when one is set", auth)
+	}
+}

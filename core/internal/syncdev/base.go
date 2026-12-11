@@ -138,8 +138,46 @@ type Cursor struct {
 }
 
 type records struct {
-	dir string     // <vault>/.ids/sync
-	at  *atriumNow // shared by every copy: a pass sets it while other calls read records
+	dir   string     // <vault>/.ids/sync
+	at    *atriumNow // shared by every copy: a pass sets it while other calls read records
+	clean *cleanMemo // shared too
+}
+
+// cleanMemo remembers the groups a pass found unchanged since they synced:
+// the local Rev it saw, the base file as it was then, and what the atrium's
+// numbers were. While all three are the same the next pass skips the group
+// without unzipping its base.
+type cleanMemo struct {
+	mu sync.Mutex
+	m  map[string]cleanEntry
+}
+
+type cleanEntry struct {
+	rev uint64
+	fi  os.FileInfo
+	key string
+}
+
+// isClean reports whether group id at local rev rev was found clean with the
+// same base file and key.
+func (r records) isClean(id string, rev uint64, key string) bool {
+	r.clean.mu.Lock()
+	c, ok := r.clean.m[id]
+	r.clean.mu.Unlock()
+	if !ok || c.rev != rev || c.key != key {
+		return false
+	}
+	fi, err := os.Stat(r.basePath(id))
+	return err == nil && os.SameFile(fi, c.fi) && fi.Size() == c.fi.Size() && fi.ModTime().Equal(c.fi.ModTime())
+}
+
+func (r records) markClean(id string, rev uint64, fi os.FileInfo, key string) {
+	r.clean.mu.Lock()
+	defer r.clean.mu.Unlock()
+	if r.clean.m == nil || len(r.clean.m) > 1<<17 {
+		r.clean.m = map[string]cleanEntry{}
+	}
+	r.clean.m[id] = cleanEntry{rev, fi, key}
 }
 
 // atriumNow is the atrium's epoch and newest choice, as of this pass.
@@ -161,21 +199,36 @@ func (a *atriumNow) set(epoch, choice string) {
 }
 
 func newRecords(vaultRoot string) records {
-	return records{dir: filepath.Join(vaultRoot, ".ids", "sync"), at: &atriumNow{}}
+	return records{dir: filepath.Join(vaultRoot, ".ids", "sync"), at: &atriumNow{}, clean: &cleanMemo{}}
 }
 
 func (r records) basePath(id string) string { return filepath.Join(r.dir, "state", id) }
 
 // base returns the group's base, or nil if it has never synced.
 func (r records) base(id string) (*Base, error) {
+	b, _, err := r.baseInfo(id)
+	return b, err
+}
+
+// baseInfo is base with the base file's details, for markClean.
+func (r records) baseInfo(id string) (*Base, os.FileInfo, error) {
 	f, err := os.Open(r.basePath(id))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := decodeBase(id, f)
+	return b, fi, err
+}
+
+func decodeBase(id string, f io.Reader) (*Base, error) {
 	zr, err := gzip.NewReader(f)
 	if err != nil {
 		return nil, fmt.Errorf("sync: base of %s is damaged: %w", id, err)

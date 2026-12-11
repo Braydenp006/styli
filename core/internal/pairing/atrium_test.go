@@ -294,3 +294,76 @@ func TestValidNameRefusesInvisibleCharacters(t *testing.T) {
 		}
 	}
 }
+
+// A pairing is kept to the first address that reaches it; others are turned away and listed for the atrium's screen
+// only. Restarting clears both.
+func TestPairingKeepsToTheFirstAddress(t *testing.T) {
+	a, _, _ := newTestAtrium(t)
+	words := a.Open().Words
+	if err := a.Claim("192.0.2.1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Claim("192.0.2.1"); err != nil {
+		t.Fatal("the same address again:", err)
+	}
+	for range 2 {
+		if err := a.Claim("198.51.100.7"); !errors.Is(err, ErrBusy) {
+			t.Fatalf("another address: %v", err)
+		}
+	}
+	st := a.Status()
+	if st.Phase != Waiting || st.Words != words || st.Addr != "192.0.2.1" || len(st.TurnedAway) != 1 || st.TurnedAway[0] != "198.51.100.7" {
+		t.Fatalf("%+v", st)
+	}
+	if _, dp, err := device(t, a, words); err != nil {
+		t.Fatal(err)
+	} else if _, err := a.Confirm(devID, dp); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := a.DeviceStatus(devID); err != nil || st.Addr != "" || st.TurnedAway != nil {
+		t.Fatalf("the device was shown addresses: %+v %v", st, err)
+	}
+	st = a.Open() // Restart
+	if st.Addr != "" || st.TurnedAway != nil {
+		t.Fatalf("restart kept the old addresses: %+v", st)
+	}
+	if err := a.Claim("198.51.100.7"); err != nil {
+		t.Fatal("after restart:", err)
+	}
+}
+
+// A device that uses the words and never proves them fails the pairing after StartedFor, not Window, and the
+// screen says who it was.
+func TestStartedButUnfinishedFailsSoon(t *testing.T) {
+	a, _, c := newTestAtrium(t)
+	words := a.Open().Words
+	a.Claim("192.0.2.1")
+	if _, _, err := device(t, a, words); err != nil {
+		t.Fatal(err)
+	}
+	c.t = c.t.Add(StartedFor - time.Second)
+	if st := a.Status(); st.Phase != Checking {
+		t.Fatalf("too soon: %s", st.Phase)
+	}
+	c.t = c.t.Add(time.Second)
+	st := a.Status()
+	if st.Phase != Failed || !strings.Contains(st.Reason, "192.0.2.1") || !strings.Contains(st.Reason, "Laptop") {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestWrongWordsSayWhoTried(t *testing.T) {
+	a, _, _ := newTestAtrium(t)
+	a.Open()
+	a.Claim("192.0.2.1")
+	_, dp, err := device(t, a, "amber-anchor-anvil-apple")
+	if err == nil {
+		_, err = a.Confirm(devID, dp)
+	}
+	if !errors.Is(err, ErrWrongWords) {
+		t.Fatal(err)
+	}
+	if st := a.Status(); !strings.Contains(st.Reason, "“Laptop” at 192.0.2.1") {
+		t.Fatalf("%+v", st)
+	}
+}

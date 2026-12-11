@@ -13,7 +13,10 @@ import (
 // Folder is where new paths are made.
 const Folder = "Itineraria"
 
-var badName = regexp.MustCompile(`[\x00-\x1f\x7f\\/:]+`)
+var badName = regexp.MustCompile(`[\x00-\x1f\x7f\\/:<>"|?*]+`)
+
+// winDevice is a name Windows keeps for a device (CON, NUL, COM1...), which a file can't have there with any extension.
+var winDevice = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$`)
 
 // FileName is the file name (without .md) a path called title gets: the web's noteFileName, so a path made on any
 // device is named alike. No characters a path can't hold, no leading dot, at most 120 characters, "Untitled" if empty.
@@ -23,8 +26,12 @@ func FileName(title string) string {
 	if r := []rune(name); len(r) > 120 {
 		name = strings.TrimSpace(string(r[:120]))
 	}
+	name = strings.TrimRight(name, ". ") // Windows drops a trailing dot or space
 	if name == "" {
 		name = "Untitled"
+	}
+	if stem, _, _ := strings.Cut(name, "."); winDevice.MatchString(strings.TrimSpace(stem)) {
+		name = strings.TrimSpace(stem) + "-1" + strings.TrimPrefix(name, stem)
 	}
 	return name
 }

@@ -225,6 +225,7 @@ var errorCodes = map[string]error{
 	"bad_name":       ErrBadName,
 	"recovering":     ErrRecovering,
 	"not_recovering": ErrNotRecovering,
+	"busy":           ErrBusy,
 }
 
 func (p peer) call(ctx context.Context, method, path string, in, out any) error {

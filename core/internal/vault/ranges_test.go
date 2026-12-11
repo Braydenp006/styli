@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,7 +44,7 @@ func TestRangesOverManyStarts(t *testing.T) {
 			}
 			gaps = append(gaps, real[n-1]+1, v.Seq()-1)
 		}
-		g := must(v.CreateNote(filepath.Join(string(rune('a'+i))+".md"), nil))
+		g := must(v.CreateNote(fmt.Sprintf("n%d.md", i), nil))
 		real = append(real, g.Rev)
 		for _, n := range real {
 			if !handed(v, n) {

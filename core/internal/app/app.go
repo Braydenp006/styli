@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"styli/core/internal/aiqueue"
+	"styli/core/internal/atomicfile"
 	"styli/core/internal/browsers"
 	"styli/core/internal/devicekey"
 	"styli/core/internal/devices"
@@ -44,6 +46,9 @@ const DefaultAddr = "127.0.0.1:7878"
 // DefaultSyncAddr is where an atrium listens for its devices unless told otherwise.
 const DefaultSyncAddr = ":7879"
 
+// SigninLinkFile is where the first sign-in link is saved, in the config folder, when there is no terminal to print it on.
+const SigninLinkFile = "signin-link.txt"
+
 // Config says what to run.
 type Config struct {
 	Vault      string // the notes folder; it must already exist
@@ -58,6 +63,10 @@ type Config struct {
 	// NewBrowserLink prints a one-time sign-in link at start even when some
 	// browser is already trusted (one is always printed when none is).
 	NewBrowserLink bool
+	// LinkTerminal, if set, is the terminal the first sign-in link is printed on. Otherwise the link is never logged
+	// (logs are often kept or shared): it is saved to SigninLinkFile in the config folder, readable only by this
+	// user, and the log says where.
+	LinkTerminal io.Writer
 	// ClearPassword removes the atrium's web password, for when it is
 	// forgotten: having this machine is the proof.
 	ClearPassword bool
@@ -182,6 +191,14 @@ func Run(parent context.Context, cfg Config) error {
 		}
 		if err != nil {
 			cfg.Logf("renaming notes whose names differ only in case: %v", err)
+		}
+		// Names Windows can't use (CON.md, a trailing dot) are renamed the same way, so a Windows device can hold them.
+		bad, err := v.RenameUnportable()
+		for _, t := range bad {
+			cfg.Logf("renamed %s to %s: Windows can't use the old name", t.From, t.To)
+		}
+		if err != nil {
+			cfg.Logf("renaming notes whose names Windows can't use: %v", err)
 		}
 	}
 	st, err := store.Open(cfg.DataDir)
@@ -509,7 +526,18 @@ func Run(parent context.Context, cfg Config) error {
 			host = addr
 		}
 		link := web.JoinURL(webTLS != nil, host, secret)
-		cfg.Logf("to sign in, open this link in a browser. It works once, until %s:\n\n    %s\n", expires.Local().Format("15:04"), link)
+		until := expires.Local().Format("15:04")
+		if cfg.LinkTerminal != nil {
+			fmt.Fprintf(cfg.LinkTerminal, "\nTo sign in, open this link in a browser. It works once, until %s:\n\n    %s\n\n", until, link)
+		} else {
+			p := filepath.Join(cfg.ConfigDir, SigninLinkFile)
+			text := fmt.Sprintf("Open this link in a browser to sign in to the atrium. It works once, until %s.\n\n%s\n", until, link)
+			if _, err := atomicfile.Write(p, strings.NewReader(text), true); err != nil { // a 0600 file
+				srv.Close()
+				return fmt.Errorf("saving the sign-in link: %w", err)
+			}
+			cfg.Logf("to sign in, open the one-time link saved in %s (only this user can read it). It works once, until %s.", p, until)
+		}
 		if cfg.BrowserLink != nil {
 			cfg.BrowserLink(link)
 		}

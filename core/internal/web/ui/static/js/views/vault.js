@@ -129,6 +129,7 @@ document.addEventListener("folders-changed", () => tree.reload());
 window.matchMedia("(min-width: 900px)").addEventListener("change", drawLayout);
 
 // ---- one note pane per open note ----
+const treeTitles = new Map(); // note id -> the title it had at its last save, so a save that keeps it changes nothing
 function hostFor(id) {
   return {
     folders: () => app.folders(),
@@ -137,11 +138,16 @@ function hostFor(id) {
     noteChanged(_id, patch) {
       if (patch.title) prefs.seen([{ id, title: patch.title, path: "Note" }]);
       drawTabs();
-      tree.reload();
+      // The tree shows titles only: a save that keeps the title does not fetch the whole list again.
+      if (patch.title !== undefined && treeTitles.get(id) !== patch.title) {
+        treeTitles.set(id, patch.title);
+        tree.reload();
+      }
     },
     noteShown(n) {
       const path = n.path || n.files?.[0]?.path || "";
       prefs.seen([{ id: n.id, title: n.title, path: path || "Note" }]); // so Recent, Pinned and the tabs can name it
+      if (!treeTitles.has(n.id)) treeTitles.set(n.id, n.title);
       if (id === activeId) { folder = dirname(path); tree.setCurrent({ folder, note: id }); }
       drawTabs();
     },
@@ -344,7 +350,16 @@ function drawTabs() {
   }
   tabsDrawn = true;
 }
-setInterval(() => { if (document.visibilityState === "visible" && tabs.length) drawTabs(); }, 800); // keeps the "not saved yet" dots honest
+// Keeps the "not saved yet" dots honest. It redraws only when a dot would change: a redraw measures every tab.
+let lastDots = "";
+setInterval(() => {
+  if (document.visibilityState !== "visible" || !tabs.length) return;
+  const dots = tabs.map((key) => {
+    const e = pool.get(key);
+    return (e?.inst ? e.inst.isDirty() : e?.page?.mod?.isDirty?.()) ? "1" : "0";
+  }).join("");
+  if (dots !== lastDots) { lastDots = dots; drawTabs(); }
+}, 800);
 
 function addTab(id) {
   if (!tabs.includes(id)) { tabs.push(id); prefs.set({ tabs }); }

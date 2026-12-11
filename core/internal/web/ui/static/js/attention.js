@@ -40,6 +40,7 @@ export function rollbackLine({ device, newer, only, back }) {
 // Why a recovery candidate exists, in one sentence.
 export function recoveryWhy({ why, from }) {
   if (why === "replaced") return "Another version was chosen after a rollback. This one is kept.";
+  if (why === "attachment_replaced") return "A PDF or picture in this note was replaced. This is how the note was before.";
   return why === "deleted_while_changed"
     ? `Deleted everywhere from ${from}, which hadn't seen this newer version.`
     : `Changed on ${from} after it was deleted everywhere.`;

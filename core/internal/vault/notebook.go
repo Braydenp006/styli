@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -137,17 +139,16 @@ func (v *Vault) strays(p string) bool { return v.notebooks && notebookOf(p) != "
 // one, has the folder dir, even if nothing is there on disk: a rename no scan
 // has seen yet. Two records must never point at one folder.
 func (v *Vault) nameTaken(id, dir string) (bool, error) {
-	groups, err := v.list()
-	if err != nil {
-		return false, err
+	if checkIndexes {
+		v.checkShapes()
 	}
-	for _, g := range groups {
-		if g.ID != id && g.Dir != "" && strings.EqualFold(g.Dir, dir) {
+	for other, s := range v.shapes {
+		if other != id && s.dir != "" && strings.EqualFold(s.dir, dir) {
 			return true, nil
 		}
 	}
 	own := ""
-	if b, err := os.ReadFile(v.pendingPath(id)); err == nil {
+	if b, err := v.fsReadFile(v.pendingPath(id)); err == nil {
 		var p pendingApply
 		if json.Unmarshal(b, &p) == nil {
 			own = p.Group.Dir
@@ -255,6 +256,8 @@ func (v *Vault) applyNotebook(cur, want Group, keep bool) (Group, error) {
 				return Group{}, ErrExists
 			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
+			return Group{}, err
+		} else if err := v.portableAbs(dst); err != nil {
 			return Group{}, err
 		} else if err := noTwin(dst, from); err != nil {
 			return Group{}, err
@@ -368,7 +371,7 @@ func (v *Vault) applyNotebook(cur, want Group, keep bool) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	if _, err := writeAtomic(v.pendingPath(want.ID), bytes.NewReader(b), true); err != nil {
+	if _, err := v.writeAtomic(v.pendingPath(want.ID), bytes.NewReader(b), true); err != nil {
 		return Group{}, err
 	}
 	if err := v.carryOut(p); err != nil {
@@ -403,7 +406,7 @@ func (v *Vault) moveNotebook(from, to string) error {
 	if err := v.mkdirs(filepath.Dir(dst)); err != nil {
 		return err
 	}
-	return os.Rename(src, dst)
+	return v.fsRename(src, dst)
 }
 
 // filesOnDisk lists the files in a notebook's folder that belong to its group,
@@ -821,7 +824,7 @@ func (v *Vault) trashNotebook(g Group, fdir string) error {
 	if _, err := os.Lstat(dst); err == nil {
 		return ErrExists
 	}
-	return os.Rename(src, dst)
+	return v.fsRename(src, dst)
 }
 
 // restoreNotebook moves a trashed notebook's folder back, into folder ("" for
@@ -858,7 +861,7 @@ func (v *Vault) restoreNotebook(rec trashRecord, folder string) (Group, error) {
 	case serr == nil && derr == nil:
 		return g, ErrExists
 	case derr == nil: // gone from the trash: moved by an interrupted restore, or a stranger at its name
-		if b, err := os.ReadFile(mark(dst)); err != nil || string(b) != g.ID {
+		if b, err := v.fsReadFile(mark(dst)); err != nil || string(b) != g.ID {
 			return g, ErrExists
 		}
 	}
@@ -872,10 +875,10 @@ func (v *Vault) restoreNotebook(rec trashRecord, folder string) (Group, error) {
 	if serr == nil {
 		err := v.mkdirs(filepath.Dir(dst))
 		if err == nil {
-			_, err = writeAtomic(mark(src), strings.NewReader(g.ID), true)
+			_, err = v.writeAtomic(mark(src), strings.NewReader(g.ID), true)
 		}
 		if err == nil {
-			err = os.Rename(src, dst)
+			err = v.fsRename(src, dst)
 		}
 		if err != nil {
 			if rec.Restoring == nil {
@@ -891,7 +894,7 @@ func (v *Vault) restoreNotebook(rec trashRecord, folder string) (Group, error) {
 // unmark removes the restoring mark once the restored record is saved.
 func (v *Vault) unmark(g Group) {
 	if dir, err := v.abs(g.Dir); err == nil {
-		os.Remove(filepath.Join(dir, restoringMark))
+		v.fsRemove(filepath.Join(dir, restoringMark))
 	}
 }
 
@@ -934,10 +937,10 @@ func (v *Vault) keepReplaced(g Group, name, old, next string, always bool) error
 		}
 		ms = max(ms, vs[n-1].Time.UnixMilli()+1)
 	}
-	if _, err := writeAtomic(filepath.Join(dir, "name"), strings.NewReader(name), true); err != nil {
+	if _, err := v.writeAtomic(filepath.Join(dir, "name"), strings.NewReader(name), true); err != nil {
 		return err
 	}
-	f, err := os.Open(old)
+	f, err := v.fsOpen(old)
 	if err != nil {
 		return err
 	}
@@ -949,7 +952,7 @@ func (v *Vault) keepReplaced(g Group, name, old, next string, always bool) error
 		_, err := io.Copy(zw, f)
 		pw.CloseWithError(errors.Join(err, zw.Close()))
 	}()
-	_, err = writeAtomic(filepath.Join(dir, versionName(ms)), pr, false)
+	_, err = v.writeAtomic(filepath.Join(dir, versionName(ms)), pr, false)
 	pr.CloseWithError(errors.Join(err, io.ErrClosedPipe))
 	if err != nil {
 		return err
@@ -964,7 +967,7 @@ func (v *Vault) keepReplaced(g Group, name, old, next string, always bool) error
 func (v *Vault) historyDirs(id string) ([]string, error) {
 	dir := v.historyPath(id)
 	out := []string{dir}
-	ents, err := os.ReadDir(dir)
+	ents, err := v.fsReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return out, nil
 	}
@@ -1068,4 +1071,22 @@ func sameAsGz(gz, p string) (bool, error) {
 		return false, err
 	}
 	return n == 0, nil
+}
+
+// checkIndexes makes the vault check its in-memory indexes against the
+// records on disk; tests turn it on.
+var checkIndexes bool
+
+func (v *Vault) checkShapes() {
+	groups, err := v.list()
+	if err != nil {
+		return
+	}
+	want := map[string]shape{}
+	for _, g := range groups {
+		want[g.ID] = shapeOf(g)
+	}
+	if !maps.Equal(want, v.shapes) {
+		panic(fmt.Sprintf("vault: notes in memory %v, records say %v", v.shapes, want))
+	}
 }

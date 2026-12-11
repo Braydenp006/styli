@@ -11,7 +11,7 @@ import (
 )
 
 // Tests write and scan files straight away, so do not skip "fresh" files.
-func init() { Settle = 0 }
+func init() { Settle = 0; checkIndexes = true }
 
 func open(t *testing.T) (*Vault, string) {
 	t.Helper()

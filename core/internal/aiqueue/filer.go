@@ -189,7 +189,7 @@ func (q *Queue) fileNote(ctx context.Context, cfg settings.Reader, fn filerNote,
 		list = strings.Join(folders, "\n")
 	}
 	text := fn.title + "\n\n" + clip(fn.text, 1500) + "\n\nFolders:\n" + list
-	answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, promptFor("filer"), text)
+	answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, promptFor("filer"), text)
 	if err != nil {
 		return err
 	}
@@ -245,9 +245,9 @@ func filingFolder(answer string, folders []string) string {
 	}
 	name = strings.TrimSpace(name)
 	switch {
-	case name == "" || name == "Inbox" || name == QuickNotesFolder || len(name) > 60,
+	case name == "" || strings.EqualFold(name, "Inbox") || strings.EqualFold(name, QuickNotesFolder) || len(name) > 60,
 		strings.ContainsAny(name, `/\`) || strings.Contains(name, ".."),
-		strings.HasPrefix(name, "."):
+		strings.HasPrefix(name, "."), !vault.PortablePath(name): // a name Windows can't use would stop sync to it
 		return ""
 	}
 	for _, r := range name {

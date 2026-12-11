@@ -87,7 +87,10 @@ type Deps struct {
 	Protocol int
 }
 
-type server struct{ Deps }
+type server struct {
+	Deps
+	staged *staged
+}
 
 func (s *server) protocol() int {
 	if s.Deps.Protocol != 0 {
@@ -130,7 +133,7 @@ func (s *server) known(h http.HandlerFunc) http.HandlerFunc {
 // newHandler returns the sync API's handlers, with no checks of who is
 // calling: Server puts them behind mutual TLS.
 func newHandler(d Deps) http.Handler {
-	s := &server{d}
+	s := &server{Deps: d, staged: &staged{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /sync/v1/hello", s.hello)
 	mux.HandleFunc("GET /sync/v1/changes", s.changes)
@@ -384,6 +387,10 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 	}
 	cr := r.Header.Get("Content-Range")
 	if cr == "" {
+		if err := s.reserve(DeviceID(r.Context()), hash, max(r.ContentLength, 0)); err != nil {
+			s.failErr(w, err)
+			return
+		}
 		if err := s.Vault.StageBlob(hash, r.Body, MaxBlob); err != nil {
 			s.failErr(w, err)
 			return
@@ -403,6 +410,10 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.ContentLength != total-from {
 		fail(w, http.StatusBadRequest, "bad_request", "the body must be exactly the bytes Content-Range names")
+		return
+	}
+	if err := s.reserve(DeviceID(r.Context()), hash, total); err != nil {
+		s.failErr(w, err)
 		return
 	}
 	err := s.Vault.StageBlobAt(hash, from, r.Body, MaxBlob)
@@ -545,6 +556,15 @@ func (s *server) recovery(w http.ResponseWriter, r *http.Request) {
 	if !s.allowed(w, r, want) {
 		return
 	}
+	if s.unknown(id) {
+		if many, err := s.tooManyUnknown(DeviceID(r.Context())); err != nil {
+			s.failErr(w, err)
+			return
+		} else if many {
+			busy(w)
+			return
+		}
+	}
 	if r.URL.Query().Has("replaced") {
 		if err := s.Vault.AddReplaced(id, want, DeviceID(r.Context())); err != nil {
 			s.failErr(w, err)
@@ -606,6 +626,8 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 		fail(w, http.StatusUnprocessableEntity, "hash_mismatch", "the content does not match its hash")
 	case errors.Is(err, vault.ErrBadPath), errors.Is(err, vault.ErrBadGroup):
 		fail(w, http.StatusBadRequest, "bad_request", err.Error())
+	case errors.Is(err, errBusy):
+		busy(w)
 	default:
 		if errors.Is(err, io.ErrUnexpectedEOF) {
 			fail(w, http.StatusBadRequest, "bad_request", "the upload was cut short")

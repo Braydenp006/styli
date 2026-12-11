@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -47,7 +48,7 @@ func (v *Vault) deletedPages(g *Group, dir string, s scanned, now time.Time) (go
 		logs := []string{filepath.Join(in, name)}
 		if name == Cover {
 			// Not filepath.Glob: the folder's own name may hold a "[".
-			ents, err := os.ReadDir(in)
+			ents, err := v.fsReadDir(in)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return nil, false, err
 			}
@@ -158,7 +159,7 @@ func (v *Vault) setPageAside(page, was string) error {
 	if err := makeRoom(to); err != nil {
 		return err
 	}
-	return os.Rename(page, to)
+	return v.fsRename(page, to)
 }
 
 // bringPageBack moves the page's log back from .deleted if it is the version
@@ -174,7 +175,7 @@ func (v *Vault) bringPageBack(page, ver string) (bool, error) {
 		return false, err
 	}
 	if h == ver {
-		return true, os.Rename(from, page)
+		return true, v.fsRename(from, page)
 	}
 	return false, makeRoom(from)
 }
@@ -186,7 +187,21 @@ func makeRoom(p string) error {
 	} else if err != nil {
 		return err
 	}
-	for n := 1; ; n++ {
+	// One look at the folder finds the highest number used, rather than
+	// trying each name in turn.
+	ents, err := os.ReadDir(filepath.Dir(p))
+	if err != nil {
+		return err
+	}
+	prefix, top := filepath.Base(p)+".", 0
+	for _, e := range ents {
+		if s, ok := strings.CutPrefix(e.Name(), prefix); ok {
+			if n, err := strconv.Atoi(s); err == nil && n > top && strconv.Itoa(n) == s {
+				top = n
+			}
+		}
+	}
+	for n := top + 1; ; n++ { // more than one only if names differ just in case
 		to := fmt.Sprintf("%s.%d", p, n)
 		if _, err := os.Lstat(to); errors.Is(err, fs.ErrNotExist) {
 			return os.Rename(p, to)

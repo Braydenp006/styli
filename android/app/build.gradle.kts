@@ -47,11 +47,21 @@ android {
         // folder choice and the "all files" grant. Replace the key before giving the app to anyone else.
         // R8 is on now. The app uses protobuf-lite and hand-written JSON, so only the generated protobuf messages need
         // an app-side keep rule (their field names are read by reflection). Review mapping/seeds after each build.
+        debug {
+            manifestPlaceholders["profileable"] = "false" // debuggable already
+        }
         release {
             isDebuggable = false
             isMinifyEnabled = true
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            manifestPlaceholders["profileable"] = "false" // no profiler can attach to the app people use
+        }
+        // The release build with profiling allowed, for Perfetto and Android Studio: `./gradlew assembleBenchmark`.
+        create("benchmark") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            manifestPlaceholders["profileable"] = "true"
         }
     }
 }

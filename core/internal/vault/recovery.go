@@ -32,7 +32,31 @@ const (
 	EditedAfterDelete   = "edited_after_delete"   // a device changed it after it was deleted
 	DeletedWhileChanged = "deleted_while_changed" // a device deleted a version older than this one
 	Replaced            = "replaced"              // another version was chosen after a rollback
+	AttachmentReplaced  = "attachment_replaced"   // a PDF or picture of the note was replaced
 )
+
+// keptAttachmentCopies is how many replaced versions of a note's attachments
+// are kept; older ones also go when they pass the history policy's MaxAge.
+const keptAttachmentCopies = 5
+
+// trimAttachmentCopies removes the oldest AttachmentReplaced candidates of id
+// beyond keptAttachmentCopies, and any older than the history policy allows
+// (id "" checks every note). Best effort: a leftover copy is only disk space.
+func (v *Vault) trimAttachmentCopies(id string, now time.Time) {
+	cs, _ := v.listCandidates() // oldest first
+	seen := map[string]int{}
+	for i := len(cs) - 1; i >= 0; i-- {
+		c := cs[i]
+		if c.Why != AttachmentReplaced || id != "" && c.Group.ID != id {
+			continue
+		}
+		seen[c.Group.ID]++
+		old := v.historyPolicy.MaxAge > 0 && now.Sub(c.AddedAt) > v.historyPolicy.MaxAge
+		if seen[c.Group.ID] > keptAttachmentCopies || old {
+			v.removeCandidate(c.Key)
+		}
+	}
+}
 
 // Candidate is one recovery candidate.
 type Candidate struct {
@@ -98,10 +122,10 @@ func (v *Vault) addCandidate(id string, want Group, device, why string) (Candida
 
 	tmp := v.recoveryPath(tmpPrefix + c.Key)
 	fail := func(err error) (Candidate, error) {
-		os.RemoveAll(tmp) // only the half-made temporary folder
+		v.fsRemoveAll(tmp) // only the half-made temporary folder
 		return Candidate{}, err
 	}
-	if err := os.MkdirAll(filepath.Join(tmp, "files"), 0o700); err != nil {
+	if err := v.fsMkdirAll(filepath.Join(tmp, "files"), 0o700); err != nil {
 		return fail(err)
 	}
 	for _, f := range want.all() {
@@ -117,10 +141,10 @@ func (v *Vault) addCandidate(id string, want Group, device, why string) (Candida
 	if err != nil {
 		return fail(err)
 	}
-	if _, err := writeAtomic(filepath.Join(tmp, "record.json"), bytes.NewReader(b), true); err != nil {
+	if _, err := v.writeAtomic(filepath.Join(tmp, "record.json"), bytes.NewReader(b), true); err != nil {
 		return fail(err)
 	}
-	if err := os.Rename(tmp, v.recoveryPath(c.Key)); err != nil {
+	if err := v.fsRename(tmp, v.recoveryPath(c.Key)); err != nil {
 		return fail(err)
 	}
 	if err := fsyncDir(filepath.Join(v.root, idsDir, recoveryDir)); err != nil {
@@ -198,7 +222,7 @@ func (v *Vault) keepCandidate(g Group, device, why string) error {
 		if err != nil {
 			return err
 		}
-		r, err := os.Open(src)
+		r, err := v.fsOpen(src)
 		if err != nil {
 			return err
 		}
@@ -235,7 +259,7 @@ func (v *Vault) ListCandidates() ([]Candidate, error) {
 }
 
 func (v *Vault) listCandidates() ([]Candidate, error) {
-	ents, err := os.ReadDir(filepath.Join(v.root, idsDir, recoveryDir))
+	ents, err := v.fsReadDir(filepath.Join(v.root, idsDir, recoveryDir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -248,7 +272,7 @@ func (v *Vault) listCandidates() ([]Candidate, error) {
 		if !e.IsDir() || !idRe.MatchString(e.Name()) {
 			continue
 		}
-		c, err := v.readCandidate(e.Name())
+		c, err := v.readCandidateMemo(e.Name())
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -259,11 +283,56 @@ func (v *Vault) listCandidates() ([]Candidate, error) {
 	return out, errors.Join(errs...)
 }
 
+// readCandidateMemo is readCandidate remembering what it read, so listing
+// many candidates (as each new one does, to spot one sent again) doesn't
+// read and parse every record each time. A record never changes once it is
+// in place; one whose file differs is read again anyway.
+func (v *Vault) readCandidateMemo(key string) (Candidate, error) {
+	fi, err := os.Stat(filepath.Join(v.recoveryPath(key), "record.json"))
+	if err != nil {
+		return v.readCandidate(key)
+	}
+	if m, ok := v.candMemo[key]; ok && os.SameFile(m.fi, fi) && m.fi.ModTime().Equal(fi.ModTime()) && m.fi.Size() == fi.Size() {
+		return m.c.clone(), nil
+	}
+	c, err := v.readCandidate(key)
+	if err == nil {
+		if v.candMemo == nil || len(v.candMemo) > 1<<16 {
+			v.candMemo = map[string]candMemo{}
+		}
+		v.candMemo[key] = candMemo{fi, c.clone()}
+	}
+	return c, err
+}
+
+type candMemo struct {
+	fi os.FileInfo
+	c  Candidate
+}
+
+func (c Candidate) clone() Candidate {
+	if c.Group.Note != nil {
+		n := *c.Group.Note
+		c.Group.Note = &n
+	}
+	if c.Group.Files != nil {
+		c.Group.Files = append(make([]File, 0, len(c.Group.Files)), c.Group.Files...)
+	}
+	if c.Group.Gone != nil {
+		c.Group.Gone = append(make([]File, 0, len(c.Group.Gone)), c.Group.Gone...)
+	}
+	if c.Group.History != nil {
+		h := *c.Group.History
+		c.Group.History = &h
+	}
+	return c
+}
+
 func (v *Vault) readCandidate(key string) (Candidate, error) {
 	if !idRe.MatchString(key) {
 		return Candidate{}, ErrNotFound
 	}
-	b, err := os.ReadFile(filepath.Join(v.recoveryPath(key), "record.json"))
+	b, err := v.fsReadFile(filepath.Join(v.recoveryPath(key), "record.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Candidate{}, ErrNotFound
 	}
@@ -335,6 +404,9 @@ func (v *Vault) RestoreCandidate(key, folder string) (Group, error) {
 		if _, err := os.Lstat(dst); err == nil && !v.ownsPath(id, f.Path) {
 			return Group{}, ErrExists
 		} else if err != nil && !v.ownsPath(id, f.Path) {
+			if err := v.portableAbs(dst); err != nil {
+				return Group{}, err
+			}
 			if err := noTwin(dst, ""); err != nil {
 				return Group{}, err
 			}
@@ -434,21 +506,22 @@ func (v *Vault) DeleteCandidate(key string) error {
 }
 
 func (v *Vault) removeCandidate(key string) error {
+	delete(v.candMemo, key)
 	dir := v.recoveryPath(key)
-	if err := os.RemoveAll(filepath.Join(dir, "files")); err != nil {
+	if err := v.fsRemoveAll(filepath.Join(dir, "files")); err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(dir, "record.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := v.fsRemove(filepath.Join(dir, "record.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return os.Remove(dir)
+	return v.fsRemove(dir)
 }
 
 // openRecovery removes temporary folders a crash left (candidates whose
 // sender was never told they arrived). Called from Open.
 func (v *Vault) openRecovery() error {
 	dir := filepath.Join(v.root, idsDir, recoveryDir)
-	ents, err := os.ReadDir(dir)
+	ents, err := v.fsReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -457,7 +530,7 @@ func (v *Vault) openRecovery() error {
 	}
 	for _, e := range ents {
 		if e.IsDir() && strings.HasPrefix(e.Name(), tmpPrefix) {
-			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			if err := v.fsRemoveAll(filepath.Join(dir, e.Name())); err != nil {
 				return err
 			}
 		}

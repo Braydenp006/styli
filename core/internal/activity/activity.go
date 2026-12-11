@@ -45,6 +45,11 @@ type Log struct {
 
 	mu sync.Mutex
 	n  int // lines in the file, counted on first use
+
+	// The events as last read, kept while the file's size and time are unchanged: the screen asks every few seconds.
+	seen    []Event
+	seenAt  time.Time
+	seenLen int64
 }
 
 // Open returns the feed stored at dir/activity.jsonl. The file is made on the
@@ -95,13 +100,30 @@ func (l *Log) Recent(limit int) []Event {
 		return []Event{}
 	}
 	l.mu.Lock()
-	all := l.read()
+	all := l.cached()
 	l.mu.Unlock()
 	out := make([]Event, 0, min(limit, len(all)))
 	for i := len(all) - 1; i >= 0 && len(out) < limit; i-- {
 		out = append(out, all[i])
 	}
 	return out
+}
+
+// cached is read, skipped when the file has not changed since the last call. It must hold l.mu.
+func (l *Log) cached() []Event {
+	fi, err := os.Stat(l.path)
+	if err != nil {
+		l.seen = nil
+		return nil
+	}
+	if l.seen != nil && fi.Size() == l.seenLen && fi.ModTime().Equal(l.seenAt) {
+		return l.seen
+	}
+	l.seen, l.seenLen, l.seenAt = l.read(), fi.Size(), fi.ModTime()
+	if l.seen == nil {
+		l.seen = []Event{}
+	}
+	return l.seen
 }
 
 // read returns every readable event, oldest first. A damaged line is skipped.

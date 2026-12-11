@@ -63,7 +63,9 @@ type Engine struct {
 	OnlineOnly map[string]bool
 
 	cacheMu    sync.Mutex // the list of cached notes and cacheLimit; taken before passMu
-	cacheLimit int64      // see SetCacheLimit
+	openMu     sync.Mutex // openings; taken after every other lock
+	openings   map[string]uint64
+	cacheLimit int64 // see SetCacheLimit
 
 	mu     sync.Mutex
 	status Status
@@ -401,15 +403,17 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	}
 
 	// 2. What changed here and wasn't handled above.
+	key := fmt.Sprint(e.v.Epoch(), e.epoch, e.ranges) // what else the answer depends on
 	for _, l := range locals {
-		if seen[l.ID] || e.unshown(l) {
+		if seen[l.ID] || e.unshown(l) || e.rec.isClean(l.ID, l.Rev, key) {
 			continue
 		}
-		b, err := e.rec.base(l.ID)
+		b, fi, err := e.rec.baseInfo(l.ID)
 		if err != nil {
 			return err
 		}
 		if b != nil && b.Deleted == 0 && !b.Cleared && !e.doubts(b) && vault.SameState(l, b.Group(l.ID)) {
+			e.rec.markClean(l.ID, l.Rev, fi, key)
 			continue // a base marked deleted with a live copy: restored here
 		}
 		if err := e.group(ctx, p, l.ID, nil); err != nil {

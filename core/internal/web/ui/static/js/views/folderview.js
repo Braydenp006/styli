@@ -72,9 +72,9 @@ export function createFolderView(host) {
     listBtn.setAttribute("aria-label", on ? "Hide the list" : "Show the list");
   }
 
-  searchInput.addEventListener("input", debounce(() => { q = searchInput.value.trim(); if (q) setDrawer(true); load(); }, 250));
+  searchInput.addEventListener("input", debounce(() => { q = searchInput.value.trim(); if (q) setDrawer(true); load({ search: true }); }, 250));
   searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && searchInput.value) { searchInput.value = ""; q = ""; load(); }
+    if (e.key === "Escape" && searchInput.value) { searchInput.value = ""; q = ""; load({ search: true }); }
     if (e.key === "ArrowDown") { e.preventDefault(); setDrawer(true); focusRow(0); }
   });
   menuBtn.addEventListener("click", () => {
@@ -102,7 +102,8 @@ export function createFolderView(host) {
   }
 
   // ---- loading ----
-  async function load() {
+  // A new search changes only which notes are listed, so the folders are not fetched again for it.
+  async function load({ search = false } = {}) {
     const my = ++seq;
     state = { ...state, loading: true, error: null };
     draw();
@@ -123,7 +124,7 @@ export function createFolderView(host) {
       atriumHits = q ? new Set((await api.get("/api/atrium/search?" + new URLSearchParams({ q })).catch(() => ({ hits: [] }))).hits.map((x) => x.id)) : null;
       if (my !== seq) return;
       state = { loading: false, error: null, loaded: true, truncated: out.length >= MAX_NOTES };
-      host.refreshFolders();
+      if (!search) host.refreshFolders();
       host.pinsChanged();
     } catch (err) {
       if (my !== seq) return;
@@ -531,7 +532,7 @@ export function createFolderView(host) {
       const url = "/api/notes/" + encodeURIComponent(id);
       const get = notebook
         ? api.get(url + "/pages").then((res) => notebookCover(url, res))
-        : api.get(url).then((n) => coverText(n.text || ""));
+        : api.get(url + "?cover=1").then((n) => coverText(n.text || ""));
       get.then((cover) => {
         covers.set(key, cover);
         for (const same of element.querySelectorAll(`[data-cover="${CSS.escape(id)}"]`)) fillCover(same, cover);

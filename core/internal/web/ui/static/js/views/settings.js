@@ -7,7 +7,7 @@ import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { openDialog } from "../dialogs.js";
 import { showToast } from "../toast.js";
-import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting, describeAILinking, describeLinkNow, NAME_MAX, PROFILE_LABELS, PRESET_KINDS, presetId } from "../settingsform.js";
+import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting, describeAILinking, describeLinkNow, plainHttpElsewhere, NAME_MAX, PROFILE_LABELS, PRESET_KINDS, presetId } from "../settingsform.js";
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { markdownCard, shortcutsCard, nexusCard, storageCard, desktopCard } from "./devicesettings.js";
@@ -37,6 +37,7 @@ let linkNowBtn = null;
 let linkNowReason = null;
 let aiLinkError = "";
 let presetsBox = null; // the list of PDF presets, redrawn whenever the list changes
+let readerKeys = {}; // task -> whether that reader has an API key (the browser is never sent the keys)
 
 export const element = h("form", { class: "settings-view", novalidate: true, autocomplete: "off" });
 element.addEventListener("submit", (e) => { e.preventDefault(); save(); });
@@ -79,6 +80,7 @@ export async function show(route) {
   try {
     const s = await api.get("/api/settings");
     if (mine !== seq) return;
+    readerKeys = s.reader_keys || {};
     saved = toForm(s);
     form = { ...saved };
     draw();
@@ -113,6 +115,59 @@ function field({ key, label, help, type = "text", width = "", suffix, step, min,
     suffix ? h("div", { class: "input-row" }, input, h("span", { class: "input-suffix" }, suffix)) : input,
     help ? h("span", { class: "sty-help", id: helpId }, help) : null,
     error);
+}
+
+// plainHttpWarning warns, under a reader's address, when notes would cross the network unencrypted.
+function plainHttpWarning(key) {
+  const note = h("p", { class: "hint field-warning", role: "status" });
+  const update = () => {
+    const warn = plainHttpElsewhere(form[key]);
+    note.hidden = !warn;
+    note.textContent = warn ? "This address uses plain http to another machine, so your notes and page pictures cross the network unencrypted. Use https for a reader on another computer." : "";
+  };
+  fields[key]?.addEventListener("input", update);
+  update();
+  return note;
+}
+
+// keyField sets or removes one reader's API key, for a hosted model. It is saved on its own, at once, in the atrium's
+// own settings folder (not in the vault), and is never shown again: the browser only learns whether one is set.
+function keyField(task, label) {
+  const inputId = id();
+  const helpId = id();
+  const input = h("input", { class: "sty-input", id: inputId, type: "password", autocomplete: "new-password", spellcheck: "false", maxlength: "1000", "aria-describedby": helpId });
+  const help = h("span", { class: "sty-help", id: helpId });
+  const error = h("span", { class: "field-error", role: "alert", hidden: true });
+  const setBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Save key");
+  const removeBtn = h("button", { class: "sty-btn sty-btn--ghost", type: "button" }, "Remove key");
+  const draw = () => {
+    const set = !!readerKeys[task];
+    help.textContent = set ? "A key is saved. It is sent to this reader only, and never shown again." : "Only for a hosted model that needs one. Saved on the atrium, outside your vault.";
+    input.placeholder = set ? "Saved" : "";
+    removeBtn.hidden = !set;
+  };
+  const put = async (key) => {
+    error.hidden = true;
+    setBtn.disabled = removeBtn.disabled = true;
+    try {
+      readerKeys = (await api.put("/api/settings/reader-key", { task, key })).reader_keys || {};
+      input.value = "";
+      showToast(key ? "API key saved." : "API key removed.");
+    } catch (err) {
+      error.textContent = err instanceof ApiError ? err.message : "Something went wrong.";
+      error.hidden = false;
+    } finally {
+      setBtn.disabled = removeBtn.disabled = false;
+      draw();
+    }
+  };
+  setBtn.addEventListener("click", () => { if (input.value.trim()) put(input.value.trim()); });
+  removeBtn.addEventListener("click", () => put(""));
+  draw();
+  return h("div", { class: "sty-field setting" },
+    h("label", { for: inputId }, label),
+    h("div", { class: "input-row" }, input, setBtn, removeBtn),
+    help, error);
 }
 
 function toggle({ key, label, help }) {
@@ -251,6 +306,8 @@ function draw() {
   aiCard = card("AI", "Turn handwritten notebooks into Markdown using a local AI model (the reader). Leave both the address and model empty to turn the reader off.",
     field({ key: "aiServer", label: "Reader address",
       help: "An OpenAI-compatible server with http or https, such as localhost:11434/v1 for Ollama." }),
+    plainHttpWarning("aiServer"),
+    keyField("conversion", "Reader API key"),
     field({ key: "aiModel", label: "Model",
       help: "The reader's context length must be 8192 or more (for Ollama, OLLAMA_CONTEXT_LENGTH)." }),
     field({ key: "aiIdleMinutes", label: "Wait before converting, in minutes", type: "number", width: "narrow",
@@ -269,6 +326,8 @@ function draw() {
       help: "On by default, even when the AI doesn't file other notes: quick notes wait in the Quick notes folder until the reader files them, once you've left them alone for the wait above. Off, they stay in Quick notes." }),
     field({ key: "aiFilingServer", label: "Filing reader address",
       help: "Leave empty to use the reader above." }),
+    plainHttpWarning("aiFilingServer"),
+    keyField("filing", "Filing reader API key"),
     field({ key: "aiFilingModel", label: "Filing model",
       help: "Leave empty to use the reader above." }),
     h("h3", {}, "Linking"),
@@ -276,6 +335,8 @@ function draw() {
       help: "Looks for notes about the same thing and lists them under each note. It changes nothing in your notes." }),
     field({ key: "aiLinkingServer", label: "Linking reader address",
       help: "An OpenAI-compatible server that can embed text, with http or https, such as localhost:11434/v1 for Ollama. Leave both empty to turn linking off." }),
+    plainHttpWarning("aiLinkingServer"),
+    keyField("linking", "Linking reader API key"),
     field({ key: "aiLinkingModel", label: "Linking model",
       help: "An embedding model, for example nomic-embed-text. Notes are sent only to this address. Each likely pair is then checked by the filing reader, or the conversion reader if filing is empty." }),
     field({ key: "aiLinkThreshold", label: "How alike notes must be", type: "number", width: "narrow", step: "0.01", min: "0.30", max: "0.99",
@@ -331,6 +392,10 @@ function draw() {
       field({ key: "timeServer", label: "Time server", help: "A name or address, like pool.ntp.org. Use your router's address to keep the check on your own network." })),
 
     aiCard,
+
+    card("Sign-in attempts", "After 10 wrong links or passwords in a minute, the atrium waits a minute before taking more. This only matters when the atrium is open to a network others use.",
+      toggle({ key: "signInPerAddress", label: "Count wrong tries for each network address",
+        help: "Wrong tries from one address then make only that address wait, instead of every browser. Leave this off if the atrium sits behind a reverse proxy: every browser then has the proxy's address." })),
 
     browsersCard(),
     pairingCard(),

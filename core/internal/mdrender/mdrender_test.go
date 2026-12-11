@@ -1,6 +1,7 @@
 package mdrender
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -327,6 +328,47 @@ func TestHugeAndOddInputsDoNotHang(t *testing.T) {
 		got := render(t, in)
 		assertSafe(t, got)
 		_ = name
+	}
+}
+
+func TestCostlyNotesComeBackAsPlainText(t *testing.T) {
+	for name, src := range map[string]string{
+		"too big":  strings.Repeat("a", MaxSize+1),
+		"too deep": strings.Repeat(">", MaxDepth+1) + " <b>x</b>",
+	} {
+		out, err := Render([]byte(src))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !strings.HasPrefix(string(out), `<pre class="md-plain">`) || strings.Contains(string(out), "<b>") {
+			t.Errorf("%s: want escaped plain text, got %.80q", name, out)
+		}
+	}
+	// Quotes nested as deep as allowed still render.
+	out, _ := Render([]byte(strings.Repeat(">", MaxDepth) + " x"))
+	if !strings.Contains(string(out), "<blockquote>") {
+		t.Errorf("nested quotes within the limit did not render: %.80q", out)
+	}
+}
+
+func TestASlowRenderIsAnsweredWithPlainText(t *testing.T) {
+	old := Deadline
+	Deadline = time.Millisecond
+	defer func() { Deadline = old }()
+	var b strings.Builder
+	for i := 0; b.Len() < 256<<10; i++ {
+		fmt.Fprintf(&b, "[l%d]: /u%d\n", i, i)
+	}
+	start := time.Now()
+	out, err := Render([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(out), `<pre class="md-plain">`) {
+		t.Errorf("want plain text after the deadline, got %.80q", out)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("Render waited %v past its deadline", d)
 	}
 }
 

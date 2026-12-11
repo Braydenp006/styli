@@ -3,6 +3,7 @@ package inkdraw
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image"
 	"image/png"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"styli/core/internal/ink"
 	"styli/core/internal/ink/inkpb"
 )
 
@@ -90,5 +92,33 @@ func TestHugeTableHeatmapAndCalendarStayCheap(t *testing.T) {
 		Categories: []string{"0001-01-01", "9999-12-31"}, Series: []*inkpb.ChartSeries{ser("S", 0, 1, 5)}})
 	if calendarOf(cal, bx{0, 0, 600, 250}) != nil {
 		t.Fatal("a calendar spanning 9999 years was laid out")
+	}
+}
+
+func TestDrawingStopsAtTheDeadline(t *testing.T) {
+	pg := &ink.Page{}
+	for i := 0; i < 50; i++ {
+		pg.Layers = append(pg.Layers, ink.Object{Kind: "stroke", Msg: &inkpb.StrokeAdded{Width: 10, Dx: []int32{0, 100}, Dy: []int32{0, 100}}})
+	}
+	past := Options{Deadline: time.Now().Add(-time.Second)}
+	if _, whole := SVGWithin(pg, past); whole {
+		t.Error("a page past its deadline was said to be drawn whole")
+	}
+	if _, err := PNGOf(pg, past, 0); !errors.Is(err, ErrTooSlow) {
+		t.Errorf("PNGOf past the deadline: got %v, want ErrTooSlow", err)
+	}
+	if _, whole := SVGWithin(pg, Options{}); !whole {
+		t.Error("an ordinary page was cut short")
+	}
+}
+
+// A picture whose name is not one the apps make is drawn as missing, and the drawing never asks for that file.
+func TestPictureWithABadNameIsNotLookedUp(t *testing.T) {
+	pg := &ink.Page{Set: &inkpb.PageSet{Width: 1000, Height: 1000}}
+	pg.Layers = append(pg.Layers, ink.Object{ID: "p", Kind: "image", Msg: &inkpb.ImageSet{File: "pictures/../../Download/x.apk", Width: 100, Height: 100}})
+	asked := false
+	SVGOf(pg, Options{Picture: func(string, []byte) (Image, bool) { asked = true; return Image{}, false }})
+	if asked {
+		t.Fatal("the bad name was looked up")
 	}
 }

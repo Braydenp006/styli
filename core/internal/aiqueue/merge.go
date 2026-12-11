@@ -138,7 +138,7 @@ func splitLines(s string) []string {
 // mergeLines is a three-way merge of lines that never drops a line the person wrote. A plain one calls it a conflict when
 // the changes only touch (a line corrected, and more written under it), which is what happens most, so it looks closer.
 func mergeLines(mine, base, theirs []string) (out []string, clash bool) {
-	for _, r := range diff3.Diff3Merge(mine, base, theirs, true) {
+	for _, r := range diff3.Diff3MergeWithOptions(mine, base, theirs, myers) {
 		if r.Conflict == nil {
 			out = append(out, r.Ok...)
 			continue
@@ -196,3 +196,7 @@ func tame(md string) string {
 	}
 	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }
+
+// myers is the merge's diff: the library's default (a longest common subsequence) grows with the square of the note's
+// length and more on repeated lines; an 8000-line note took seconds, against milliseconds this way.
+var myers = diff3.MergeOptions{Algorithm: diff3.DiffAlgorithmMyers, ExcludeFalseConflicts: true}

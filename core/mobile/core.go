@@ -39,7 +39,7 @@ type NotebookKeeper interface {
 
 // PairListener hears how a pairing goes. OnEmoji is called once the words matched: the person must check that the
 // atrium shows the same six symbols and answer with Core.ConfirmEmoji. OnFinished is called once, at the end, with an
-// empty code if the device is now paired, otherwise a short code ("wrong_words", "no_pairing", "known_key",
+// empty code if the device is now paired, otherwise a short code ("wrong_words", "busy", "no_pairing", "known_key",
 // "revoked_key", "bad_name", "cancelled", "unreachable" or "error") and a sentence for the person.
 type PairListener interface {
 	OnEmoji(chars string, names string)
@@ -451,6 +451,8 @@ func pairResult(err error) (code, msg string) {
 		return "", ""
 	case errors.Is(err, pairing.ErrWrongWords):
 		return "wrong_words", "The words did not match. They are used up now: start a new pairing on the atrium for new words."
+	case errors.Is(err, pairing.ErrBusy):
+		return "busy", "Another device is pairing with the atrium right now, and the words were not used. If it isn't yours, choose Restart on the atrium for new words."
 	case errors.Is(err, pairing.ErrNoPairing):
 		return "no_pairing", "The atrium has no pairing open. On the atrium, choose File, Pair new device (or Settings, Devices)."
 	case errors.Is(err, pairing.ErrKnownKey):

@@ -51,7 +51,7 @@ export function createPathView() {
     try {
       const [answer, note] = await Promise.all([
         api.get(`/api/itineraria/${encodeURIComponent(nextId)}`),
-        api.get(`/api/notes/${encodeURIComponent(nextId)}`),
+        api.get(`/api/notes/${encodeURIComponent(nextId)}?cover=1`), // only its path is used
       ]);
       if (mine !== seq) return;
       loadStatus.textContent = "";

@@ -64,6 +64,9 @@ const DefaultTimeServer = "pool.ntp.org"
 type Reader struct {
 	Server string `json:"server"` // e.g. http://localhost:11434/v1
 	Model  string `json:"model"`
+	// APIKey is for a hosted model. It is kept in this machine's own settings folder (see readerKeys), never in the
+	// vault, which every device syncs, and never sent to a browser: Hub fills it in, and SetHub ignores it.
+	APIKey string `json:"-"`
 }
 
 // AI holds the readers, one per task, and the filer switch. The zero value is
@@ -199,6 +202,10 @@ type Hub struct {
 	TrashRetentionDays int       `json:"trash_retention_days"` // 0 keeps trash forever
 	TimeCheck          TimeCheck `json:"time_check"`
 	AI                 AI        `json:"ai"`
+	// SignInPerAddress counts failed sign-ins, joins and password changes per network address, so wrong tries from
+	// one address no longer stop everyone else for a minute. Off by default: behind a reverse proxy every browser
+	// comes from the proxy's address, and the shared count is then the same as before.
+	SignInPerAddress bool `json:"signin_per_address,omitempty"`
 }
 
 // Device is this device's own settings.
@@ -271,8 +278,33 @@ type Store struct {
 	mu      sync.RWMutex
 	hubPath string
 	devPath string
+	keyPath string
 	hub     Hub
 	device  Device
+	keys    readerKeys
+}
+
+// readerKeys are the readers' API keys, by task, in keys.json beside device.json (private to this user, never synced).
+type readerKeys struct {
+	Version    int    `json:"version"`
+	Conversion string `json:"conversion,omitempty"`
+	Filing     string `json:"filing,omitempty"`
+	Linking    string `json:"linking,omitempty"`
+}
+
+// ReaderTasks are the tasks a reader (and so an API key) is set for.
+var ReaderTasks = []string{"conversion", "filing", "linking"}
+
+func (k *readerKeys) of(task string) *string {
+	switch task {
+	case "conversion":
+		return &k.Conversion
+	case "filing":
+		return &k.Filing
+	case "linking":
+		return &k.Linking
+	}
+	return nil
 }
 
 // DeviceDir is the default folder for this device's settings for a vault.
@@ -303,12 +335,13 @@ func Open(vaultRoot, deviceDir string) (*Store, error) {
 	s := &Store{
 		hubPath: filepath.Join(vaultRoot, ".ids", "settings.json"),
 		devPath: filepath.Join(deviceDir, "device.json"),
+		keyPath: filepath.Join(deviceDir, "keys.json"),
 	}
 	hf := hubFile{Hub: DefaultHub()}
 	if err := load(s.hubPath, &hf); err != nil {
 		return nil, err
 	}
-	if err := validateHub(hf.Hub); err != nil {
+	if err := validateHub(hf.Hub, false); err != nil {
 		return nil, fmt.Errorf("%s: %w", s.hubPath, err)
 	}
 	df := deviceFile{}
@@ -317,6 +350,9 @@ func Open(vaultRoot, deviceDir string) (*Store, error) {
 	}
 	if err := validateDevice(df.Device); err != nil {
 		return nil, fmt.Errorf("%s: %w", s.devPath, err)
+	}
+	if err := load(s.keyPath, &s.keys); err != nil {
+		return nil, err
 	}
 	s.hub, s.device = hf.Hub, df.Device
 	return s, nil
@@ -360,17 +396,50 @@ func save(path string, v any) error {
 	return err
 }
 
-// Hub returns the atrium settings.
+// Hub returns the atrium settings, with the readers' API keys.
 func (s *Store) Hub() Hub {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.hub
+	h := s.hub
+	h.AI.Conversion.APIKey, h.AI.Filing.APIKey, h.AI.Linking.APIKey = s.keys.Conversion, s.keys.Filing, s.keys.Linking
+	return h
+}
+
+// ReaderKeysSet says which tasks' readers have an API key, for the browser, which is never sent the keys.
+func (s *Store) ReaderKeysSet() map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[string]bool{}
+	for _, t := range ReaderTasks {
+		out[t] = *s.keys.of(t) != ""
+	}
+	return out
+}
+
+// SetReaderKey saves (or, with "", forgets) the API key for one task's reader.
+func (s *Store) SetReaderKey(task, key string) error {
+	if len(key) > 1000 || strings.ContainsFunc(key, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) {
+		return invalid("an API key is up to 1000 characters with no spaces")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := s.keys
+	f := k.of(task)
+	if f == nil {
+		return invalid("no such reader")
+	}
+	*f, k.Version = key, fileVersion
+	if err := save(s.keyPath, k); err != nil {
+		return err
+	}
+	s.keys = k
+	return nil
 }
 
 // SetHub validates and saves the atrium settings. It changes nothing if the
 // values are invalid or the save fails. Call ApplyTo afterwards.
 func (s *Store) SetHub(h Hub) error {
-	if err := validateHub(h); err != nil {
+	if err := validateHub(h, true); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -501,7 +570,9 @@ func (s *Store) ApplyTo(v *vault.Vault) error {
 
 var periods = map[string]vault.Period{"day": vault.PeriodDay, "week": vault.PeriodWeek, "month": vault.PeriodMonth}
 
-func validateHub(h Hub) error {
+// validateHub checks the atrium settings. strict adds the checks for a new reader address, which an older build did
+// not make: a saved file that fails only those still opens, so the atrium starts, but it cannot be saved that way again.
+func validateHub(h Hub, strict bool) error {
 	if err := validateHistory(h.History); err != nil {
 		return err
 	}
@@ -522,8 +593,8 @@ func validateHub(h Hub) error {
 		return invalid("a PDF preset needs a name of 60 characters or fewer, a kind (slides, textbook or none), a short id, and a folder that is a plain path")
 	case h.AI.DefaultPDFPreset != "" && !slices.ContainsFunc(h.AI.Presets(), func(p PDFPreset) bool { return p.ID == h.AI.DefaultPDFPreset }):
 		return invalid("the default PDF preset must be one of the presets")
-	case !validReader(h.AI.Conversion) || !validReader(h.AI.Filing) || !validReader(h.AI.Linking):
-		return invalid("a reader needs an http or https address and a model name of 200 characters or fewer")
+	case !validReader(h.AI.Conversion, strict) || !validReader(h.AI.Filing, strict) || !validReader(h.AI.Linking, strict):
+		return invalid("a reader needs an http or https address (with no user name, ? or #: put an API key in its own field) and a model name of 200 characters or fewer")
 	}
 	return nil
 }
@@ -564,17 +635,22 @@ func validServer(s string, on bool) bool {
 }
 
 // validReader allows an empty reader (task off), or an http(s) address with a
-// host plus a model name with no control characters.
-func validReader(r Reader) bool {
+// host plus a model name with no control characters. strict also refuses what
+// new addresses may not hold (see validateHub).
+func validReader(r Reader, strict bool) bool {
 	if r.Server == "" && r.Model == "" {
 		return true
 	}
 	u, err := url.Parse(r.Server)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		len(r.Server) > 300 || r.Model == "" || len(r.Model) > 200 || strings.ContainsFunc(r.Model+r.Server, unicode.IsControl) {
+		return false
+	}
 	// The app adds the endpoint's path to the address, so a query or fragment
-	// would swallow it and point the reader at whatever the rest names.
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" &&
-		!strings.ContainsAny(r.Server, "?#") &&
-		len(r.Server) <= 300 && r.Model != "" && len(r.Model) <= 200 && !strings.ContainsFunc(r.Model+r.Server, unicode.IsControl)
+	// would swallow it and point the reader at whatever the rest names. A user
+	// name or password in the address would be stored in the synced vault and
+	// shown to every admin browser: an API key has its own field.
+	return !strict || (u.User == nil && !strings.ContainsAny(r.Server, "?#"))
 }
 
 func validateDevice(d Device) error {

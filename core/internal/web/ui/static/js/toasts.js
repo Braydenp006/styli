@@ -93,7 +93,7 @@ async function poll() {
   pollBusy = true;
   const mine = ++pollSeq;
   try {
-    const res = await api.get("/api/activity");
+    const res = await api.get(lastSeen == null ? "/api/activity?limit=1" : "/api/activity?since=" + encodeURIComponent(lastSeen));
     if (stopped || mine !== pollSeq) return;
     const events = Array.isArray(res?.events) ? res.events : [];
     const fresh = selectNewEvents(events, lastSeen);

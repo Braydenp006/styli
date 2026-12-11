@@ -39,7 +39,7 @@ const (
 // that has none (records made before revisions existed). Called from Open.
 func (v *Vault) openRevs() error {
 	dir := filepath.Join(v.root, idsDir, syncDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := v.fsMkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	seq, err := readSeq(filepath.Join(dir, seqFile))
@@ -53,11 +53,12 @@ func (v *Vault) openRevs() error {
 		return err
 	}
 	v.seq = max(seq, top)
+	v.changeLog = changeLog{floor: v.seq} // the log starts here
 	if v.forgotten, err = readSeq(filepath.Join(dir, forgottenFile)); err != nil {
 		return err
 	}
 
-	b, err := os.ReadFile(filepath.Join(dir, epochFile))
+	b, err := v.fsReadFile(filepath.Join(dir, epochFile))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if err := v.newEpoch(); err != nil {
@@ -70,6 +71,8 @@ func (v *Vault) openRevs() error {
 		if !idRe.MatchString(v.epoch) {
 			return fmt.Errorf("vault: %s is not a valid epoch", filepath.Join(dir, epochFile))
 		}
+		e := v.epoch
+		v.epochNow.Store(&e)
 	}
 
 	if err := v.openRanges(); err != nil {
@@ -98,7 +101,7 @@ func (v *Vault) openRevs() error {
 		if err != nil {
 			return err
 		}
-		if _, err := writeAtomic(filepath.Join(v.trashPath(id), "record.json"), bytes.NewReader(b), true); err != nil {
+		if _, err := v.writeAtomic(filepath.Join(v.trashPath(id), "record.json"), bytes.NewReader(b), true); err != nil {
 			return err
 		}
 		v.dels[id] = r.DeletedRev
@@ -119,6 +122,7 @@ func (v *Vault) highestRev() (uint64, []string, []string, error) {
 	for _, g := range groups {
 		top = max(top, g.Rev)
 		v.revs[g.ID] = g.Rev
+		v.shapes[g.ID] = shapeOf(g)
 		if g.Rev == 0 {
 			unnumbered = append(unnumbered, g.ID)
 		}
@@ -218,18 +222,21 @@ func (v *Vault) Seq() uint64 {
 }
 
 // Epoch returns the vault's epoch. Numbers from different epochs cannot be compared.
+// It takes no lock, so every sync answer can say it cheaply.
 func (v *Vault) Epoch() string {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.epoch
+	if e := v.epochNow.Load(); e != nil {
+		return *e
+	}
+	return ""
 }
 
 func (v *Vault) newEpoch() error {
 	e := newID()
-	if _, err := writeAtomic(filepath.Join(v.root, idsDir, syncDir, epochFile), strings.NewReader(e+"\n"), true); err != nil {
+	if _, err := v.writeAtomic(filepath.Join(v.root, idsDir, syncDir, epochFile), strings.NewReader(e+"\n"), true); err != nil {
 		return err
 	}
 	v.epoch = e
+	v.epochNow.Store(&e)
 	return nil
 }
 

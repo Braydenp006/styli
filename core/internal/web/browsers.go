@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"styli/core/internal/activity"
 	"sync"
@@ -87,29 +89,100 @@ func clearSession(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 }
 
-// joinLimit counts failed joins in the last joinFailWindow.
+// joinLimit counts failed joins, sign-ins and password changes in the last joinFailWindow. By default the count is
+// shared by everyone. With SignInPerAddress on, each network address has its own count of joinFailLimit, and the
+// shared one only stops a flood from many addresses (joinFailShared).
 type joinLimit struct {
-	mu    sync.Mutex
-	fails []time.Time
+	mu     sync.Mutex
+	fails  []time.Time
+	byAddr map[string][]time.Time
 }
 
-func (l *joinLimit) blocked(now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	kept := l.fails[:0]
-	for _, t := range l.fails {
+// joinFailShared is the shared count while each address has its own.
+const joinFailShared = 100
+
+// joinAddrsKept bounds the addresses remembered; past it the oldest counts are dropped.
+const joinAddrsKept = 4096
+
+func recent(ts []time.Time, now time.Time) []time.Time {
+	kept := ts[:0]
+	for _, t := range ts {
 		if now.Sub(t) < joinFailWindow {
 			kept = append(kept, t)
 		}
 	}
-	l.fails = kept
-	return len(l.fails) >= joinFailLimit
+	return kept
 }
 
-func (l *joinLimit) fail(now time.Time) {
+// blocked says whether a try from addr is refused now. addr is "" when counts are shared.
+func (l *joinLimit) blocked(now time.Time, addr string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.fails = recent(l.fails, now)
+	if addr == "" {
+		return len(l.fails) >= joinFailLimit
+	}
+	mine := recent(l.byAddr[addr], now)
+	if len(mine) == 0 {
+		delete(l.byAddr, addr)
+	} else {
+		l.byAddr[addr] = mine
+	}
+	return len(mine) >= joinFailLimit || len(l.fails) >= joinFailShared
+}
+
+func (l *joinLimit) fail(now time.Time, addr string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.fails = append(l.fails, now)
+	if addr == "" {
+		return
+	}
+	if l.byAddr == nil {
+		l.byAddr = map[string][]time.Time{}
+	}
+	if _, ok := l.byAddr[addr]; !ok && len(l.byAddr) >= joinAddrsKept {
+		for a, ts := range l.byAddr {
+			if ts = recent(ts, now); len(ts) == 0 {
+				delete(l.byAddr, a)
+			}
+		}
+		if len(l.byAddr) >= joinAddrsKept {
+			clear(l.byAddr) // a flood from many addresses: the shared count still holds
+		}
+	}
+	l.byAddr[addr] = append(l.byAddr[addr], now)
+}
+
+// limitAddr is the address a try is counted under: "" (shared) unless SignInPerAddress is on. An IPv6 address counts
+// by its /64, which one home or host usually holds whole.
+func (s *server) limitAddr(r *http.Request) string {
+	if s.Settings == nil || !s.Settings.Hub().SignInPerAddress {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	ip = ip.Unmap()
+	if ip.Is6() {
+		p, _ := ip.Prefix(64)
+		return p.String()
+	}
+	return ip.String()
+}
+
+// tooMany refuses a try from r if its count is used up; it answers and returns true then.
+func (s *server) tooMany(w http.ResponseWriter, r *http.Request, now time.Time, msg string) bool {
+	if s.joins.blocked(now, s.limitAddr(r)) {
+		fail(w, http.StatusTooManyRequests, "too_many_attempts", msg)
+		return true
+	}
+	return false
 }
 
 type browserDTO struct {
@@ -172,14 +245,13 @@ func (s *server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := timeNow()
-	if s.joins.blocked(now) {
-		fail(w, http.StatusTooManyRequests, "too_many_attempts", "Too many links that didn't work. Wait a minute, then try again.")
+	if s.tooMany(w, r, now, "Too many links that didn't work. Wait a minute, then try again.") {
 		return
 	}
 	b, secret, err := s.Browsers.Redeem(req.Token, req.Name)
 	switch {
 	case errors.Is(err, browsers.ErrBadLink):
-		s.joins.fail(now)
+		s.joins.fail(now, s.limitAddr(r))
 		fail(w, http.StatusBadRequest, "bad_link", "This link has expired or was already used. Make a new one on a browser that's signed in: Settings, Browsers, Add a browser.")
 		return
 	case errors.Is(err, browsers.ErrBadName):
@@ -226,13 +298,12 @@ func (s *server) signin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := timeNow()
-	if s.joins.blocked(now) {
-		fail(w, http.StatusTooManyRequests, "too_many_attempts", "Too many tries that didn't work. Wait a minute, then try again.")
+	if s.tooMany(w, r, now, "Too many tries that didn't work. Wait a minute, then try again.") {
 		return
 	}
 	secret := cookieSecret(r)
 	b, err := s.Browsers.SignIn(secret, req.Password)
-	if s.passwordErr(w, err, now) {
+	if s.passwordErr(w, r, err, now) {
 		return
 	}
 	s.Logf("web: %q signed in with the password", b.Name)
@@ -242,12 +313,12 @@ func (s *server) signin(w http.ResponseWriter, r *http.Request) {
 }
 
 // passwordErr answers for a failed password step; false if err is nil.
-func (s *server) passwordErr(w http.ResponseWriter, err error, now time.Time) bool {
+func (s *server) passwordErr(w http.ResponseWriter, r *http.Request, err error, now time.Time) bool {
 	switch {
 	case err == nil:
 		return false
 	case errors.Is(err, browsers.ErrBadPassword):
-		s.joins.fail(now)
+		s.joins.fail(now, s.limitAddr(r))
 		fail(w, http.StatusBadRequest, "wrong_password", "That password isn't right.")
 	case errors.Is(err, browsers.ErrLocked):
 		fail(w, http.StatusTooManyRequests, "locked", fmt.Sprintf("Too many wrong passwords on this browser. Wait %d minutes, or sign in with a link from a browser that's signed in.", int(browsers.LockFor.Minutes())))
@@ -293,8 +364,7 @@ func (s *server) setPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := timeNow()
-	if s.joins.blocked(now) {
-		fail(w, http.StatusTooManyRequests, "too_many_attempts", "Too many tries that didn't work. Wait a minute, then try again.")
+	if s.tooMany(w, r, now, "Too many tries that didn't work. Wait a minute, then try again.") {
 		return
 	}
 	had := s.Browsers.HasPassword()
@@ -302,7 +372,7 @@ func (s *server) setPassword(w http.ResponseWriter, r *http.Request) {
 	if s.Window != "" {
 		who = browsers.ThisMachine // the atrium's own window: no browser, and only this machine reaches it
 	}
-	if s.passwordErr(w, s.Browsers.SetPassword(who, req.Current, req.New), now) {
+	if s.passwordErr(w, r, s.Browsers.SetPassword(who, req.Current, req.New), now) {
 		return
 	}
 	switch {
@@ -314,6 +384,42 @@ func (s *server) setPassword(w http.ResponseWriter, r *http.Request) {
 		s.Logf("web: the atrium's password was set")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"password_set": s.Browsers.HasPassword()})
+}
+
+// admin guards a step that changes who can reach the atrium or how it works (adding or removing a browser or device,
+// pairing, settings). With a password set, the browser must have given it within browsers.ConfirmFor (confirmPassword);
+// otherwise the answer is 403 "confirm_password" and the page asks for it, then tries again. The atrium's own window,
+// and a device's server, which keeps no browser list, need no password.
+func (s *server) admin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Browsers == nil || s.Window != "" || s.Browsers.Confirmed(thisBrowser(r)) {
+			next(w, r)
+			return
+		}
+		fail(w, http.StatusForbidden, "confirm_password", "Enter the atrium's password to do this.")
+	}
+}
+
+// confirmPassword takes the atrium's password before admin steps; it holds for browsers.ConfirmFor.
+func (s *server) confirmPassword(w http.ResponseWriter, r *http.Request) {
+	if s.notAtrium(w) {
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	now := timeNow()
+	if s.tooMany(w, r, now, "Too many tries that didn't work. Wait a minute, then try again.") {
+		return
+	}
+	if s.passwordErr(w, r, s.Browsers.Confirm(thisBrowser(r), req.Password), now) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"confirmed": true, "for_minutes": int(browsers.ConfirmFor.Minutes())})
 }
 
 func (s *server) listBrowsers(w http.ResponseWriter, r *http.Request) {

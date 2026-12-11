@@ -57,6 +57,9 @@ func TestRunConvergesOverAFlakyNetwork(t *testing.T) {
 	min, max, retry := MinBackoff, MaxBackoff, Retry
 	MinBackoff, MaxBackoff, Retry = 5*time.Millisecond, 40*time.Millisecond, 40*time.Millisecond
 	t.Cleanup(func() { MinBackoff, MaxBackoff, Retry = min, max, retry })
+	deb := Debounce
+	Debounce = 5 * time.Millisecond
+	t.Cleanup(func() { Debounce = deb })
 
 	w := newWorld(t)
 	for i, d := range w.devices() {
@@ -94,4 +97,58 @@ func TestRunConvergesOverAFlakyNetwork(t *testing.T) {
 			t.Fatalf("lost %q", s)
 		}
 	}
+}
+
+// After an edit, a pass waits until typing stops, but not past MaxDebounce.
+func TestPassWaitsForTypingToStop(t *testing.T) {
+	deb, most := Debounce, MaxDebounce
+	Debounce, MaxDebounce = 150*time.Millisecond, 2*time.Second
+	t.Cleanup(func() { Debounce, MaxDebounce = deb, most })
+	a := newAtrium(t)
+	d := a.device(t)
+	g := must(d.v.CreateNote("typing.md", []byte("a")))
+	typing := func(every time.Duration, n int) chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for i := 0; i < n; i++ {
+				appendRetry(t, d.v, g.ID, "b")
+				time.Sleep(every)
+			}
+		}()
+		return done
+	}
+
+	start := time.Now()
+	done := typing(50*time.Millisecond, 6) // a save every 50ms for 300ms
+	if !d.e.stillHere(context.Background(), closed()) {
+		t.Fatal("ended early")
+	}
+	if took := time.Since(start); took < 300*time.Millisecond {
+		t.Fatalf("passed after %v, while typing went on", took)
+	}
+	<-done
+
+	// Typing that never stops still gets a pass after MaxDebounce.
+	MaxDebounce = 400 * time.Millisecond
+	done = typing(20*time.Millisecond, 60)
+	start = time.Now()
+	d.e.stillHere(context.Background(), closed())
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("waited %v", took)
+	}
+	<-done
+
+	// Woken by the atrium, not by an edit: no wait.
+	start = time.Now()
+	d.e.stillHere(context.Background(), make(chan struct{}))
+	if took := time.Since(start); took > 50*time.Millisecond {
+		t.Fatalf("waited %v with no edit", took)
+	}
+}
+
+func closed() <-chan struct{} {
+	c := make(chan struct{})
+	close(c)
+	return c
 }

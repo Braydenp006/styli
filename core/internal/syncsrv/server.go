@@ -14,6 +14,7 @@ import (
 
 	"styli/core/internal/devicekey"
 	"styli/core/internal/devices"
+	"styli/core/internal/pairing"
 )
 
 // Mutual TLS with pinned keys. There is no certificate authority: the atrium
@@ -102,6 +103,7 @@ type Server struct {
 	devs    *devices.List
 	logf    func(string, ...any)
 	observe func(kind, text string)
+	pairing *pairing.Atrium
 
 	mu    sync.Mutex
 	conns map[string]map[net.Conn]bool // device ID → its open connections
@@ -117,7 +119,7 @@ func NewServer(d Deps, key *devicekey.Key, devs *devices.List) *Server {
 	if d.Devices == nil {
 		d.Devices = devs
 	}
-	s := &Server{devs: devs, logf: d.Logf, observe: d.Observe, conns: map[string]map[net.Conn]bool{}, owner: map[net.Conn]string{}}
+	s := &Server{devs: devs, logf: d.Logf, observe: d.Observe, pairing: d.Pairing, conns: map[string]map[net.Conn]bool{}, owner: map[net.Conn]string{}}
 	s.srv = &http.Server{
 		Handler: s.check(newHandler(d)),
 		TLSConfig: ServerTLS(key, func(id string) bool {
@@ -171,6 +173,14 @@ func (s *Server) check(next http.Handler) http.Handler {
 		}
 		ctx := context.WithValue(r.Context(), deviceKey, id)
 		if strings.HasPrefix(r.URL.Path, "/pair/v1/") {
+			// A pairing is kept to the first address that reaches it: another can't use up the words meanwhile.
+			if s.pairing != nil && !s.devs.Trusted(id) {
+				if err := s.pairing.Claim(hostOf(r.RemoteAddr)); err != nil {
+					w.Header().Set("Connection", "close")
+					fail(w, http.StatusForbidden, pairing.ErrorCode(err), err.Error())
+					return
+				}
+			}
 			next.ServeHTTP(w, r.WithContext(ctx)) // the pairing endpoints check the device themselves
 			return
 		}
@@ -237,4 +247,12 @@ type logWriter func(string, ...any)
 func (f logWriter) Write(p []byte) (int, error) {
 	f("%s", strings.TrimRight(string(p), "\n"))
 	return len(p), nil
+}
+
+// hostOf is the address without its port: a pairing is kept to a machine, not to one connection.
+func hostOf(addr string) string {
+	if h, _, err := net.SplitHostPort(addr); err == nil {
+		return h
+	}
+	return addr
 }

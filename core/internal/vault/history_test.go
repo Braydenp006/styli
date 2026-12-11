@@ -594,3 +594,25 @@ func TestObserverHearsAboutANewConflictOnce(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A save compares against the newest version from memory. Folding edits back and forth, and someone replacing the
+// version file between saves, must still leave the version holding the note's text.
+func TestNewestVersionMemoFollowsRewrites(t *testing.T) {
+	v, _ := open(t)
+	clock := fakeClock(v)
+	g := must(v.CreateNote("n.md", []byte("aa")))
+	for _, s := range []string{"bb", "aa", "bb", "aa"} { // same length, inside one window
+		*clock = clock.Add(time.Second)
+		write2(t, v, g.ID, s)
+		eq(t, versions(t, v, g.ID), s)
+	}
+	vs := must(v.History(g.ID))
+	if err := writeGz(filepath.Join(v.historyPath(g.ID), vs[0].ID+".gz"), []byte("zz"), true); err != nil {
+		t.Fatal(err)
+	}
+	*clock = clock.Add(time.Second)
+	// The note held "aa", which the newest version no longer does, so "aa" is kept first. A memo still saying "aa"
+	// would have folded "zz" over the replaced version instead.
+	write2(t, v, g.ID, "zz")
+	eq(t, versions(t, v, g.ID), "zz", "aa", "zz")
+}

@@ -379,7 +379,7 @@ func (q *Queue) suggestPaths(ctx context.Context) error {
 		if ai.PathOrderByAI {
 			prompt += "\n" + promptFor("pathorder")
 		}
-		answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, prompt, b.String())
+		answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, prompt, b.String())
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil

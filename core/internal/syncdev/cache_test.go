@@ -66,6 +66,19 @@ func TestCache(t *testing.T) {
 		}
 		settle(t, a, d1, d2)
 	})
+	t.Run("one opened while the atrium is asked stays", func(t *testing.T) {
+		_, _, d2, ida, idb := cachedPair(t)
+		openedAgo(t, d2, ida, 3*time.Hour)
+		openedAgo(t, d2, idb, 2*time.Hour)
+		n := d2.e.openCount(ida)
+		must(0, d2.e.Open(ctx, ida)) // opened again, as if during the trim
+		if err := d2.e.clear(ctx, ida, func() bool { return d2.e.openCount(ida) == n }); !errors.Is(err, errReopened) {
+			t.Fatalf("cleared a note opened meanwhile: %v", err)
+		}
+		if !live(d2.v, ida) || cleared(t, d2, ida) {
+			t.Fatal("the reopened note went")
+		}
+	})
 	t.Run("never the newest, nor one opened within the hour", func(t *testing.T) {
 		_, _, d2, ida, idb := cachedPair(t)
 		must(0, d2.e.trimCache(ctx)) // both opened just now

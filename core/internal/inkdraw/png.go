@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"math"
+	"sync"
 
 	"github.com/srwiley/rasterx"
 	"golang.org/x/image/font"
@@ -45,7 +46,9 @@ func PNGOf(pg *ink.Page, o Options, maxEdge int) ([]byte, error) {
 		scale = float64(maxEdge) / math.Max(w, h)
 	}
 	c := newPNG(x, y, w, h, scale, PaperFor(pg, o))
-	DrawPage(c, pg, o)
+	if !DrawPage(c, pg, o) {
+		return nil, ErrTooSlow // half a page would be read as the whole page
+	}
 	var b bytes.Buffer
 	if err := png.Encode(&b, c.img); err != nil {
 		return nil, err
@@ -279,9 +282,61 @@ func decodeImage(data []byte) (image.Image, error) {
 	return src, err
 }
 
+// decoded keeps the last pictures drawn, by their key, so that a page drawn again (each page the reader reads, each
+// retry) does not decode its pictures again. It holds at most cachePixels pixels.
+var decoded struct {
+	sync.Mutex
+	keys   []string
+	images map[string]*image.NRGBA
+	pixels int
+}
+
+const cachePixels = 48 << 20
+
+func nrgbaOf(img Image) (*image.NRGBA, error) {
+	if img.Key != "" {
+		decoded.Lock()
+		src, ok := decoded.images[img.Key]
+		decoded.Unlock()
+		if ok {
+			return src, nil
+		}
+	}
+	any, err := decodeImage(img.Data)
+	if err != nil {
+		return nil, err
+	}
+	src, ok := any.(*image.NRGBA)
+	if !ok {
+		src = image.NewNRGBA(any.Bounds())
+		draw.Draw(src, src.Bounds(), any, any.Bounds().Min, draw.Src)
+	}
+	n := src.Bounds().Dx() * src.Bounds().Dy()
+	if img.Key == "" || n > cachePixels {
+		return src, nil
+	}
+	decoded.Lock()
+	defer decoded.Unlock()
+	if decoded.images == nil {
+		decoded.images = map[string]*image.NRGBA{}
+	}
+	if _, ok := decoded.images[img.Key]; !ok {
+		for decoded.pixels+n > cachePixels && len(decoded.keys) > 0 { // oldest out first
+			old := decoded.images[decoded.keys[0]]
+			decoded.pixels -= old.Bounds().Dx() * old.Bounds().Dy()
+			delete(decoded.images, decoded.keys[0])
+			decoded.keys = decoded.keys[1:]
+		}
+		decoded.images[img.Key] = src
+		decoded.keys = append(decoded.keys, img.Key)
+		decoded.pixels += n
+	}
+	return src, nil
+}
+
 // Image draws the picked part of img into the box (0, 0, w, h), sampling each pixel back through the current transform.
 func (p *PNG) Image(img Image, w, h, cx, cy, cw, ch float64) bool {
-	src, err := decodeImage(img.Data)
+	src, err := nrgbaOf(img)
 	if err != nil || cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
 		return false
 	}
@@ -312,13 +367,14 @@ func (p *PNG) Image(img Image, w, h, cx, cy, cw, ch float64) bool {
 	return true
 }
 
-func bilinear(src image.Image, x, y float64) color.NRGBA {
+func bilinear(src *image.NRGBA, x, y float64) color.NRGBA {
 	b := src.Bounds()
 	x0, y0 := math.Floor(x), math.Floor(y)
 	fx, fy := x-x0, y-y0
-	at := func(i, j int) [4]float64 {
-		c := color.NRGBAModel.Convert(src.At(min(max(i, b.Min.X), b.Max.X-1), min(max(j, b.Min.Y), b.Max.Y-1))).(color.NRGBA)
-		return [4]float64{float64(c.R), float64(c.G), float64(c.B), float64(c.A)}
+	at := func(i, j int) [4]float64 { // read straight from the pixels: no interface call or colour conversion per sample
+		o := src.PixOffset(min(max(i, b.Min.X), b.Max.X-1), min(max(j, b.Min.Y), b.Max.Y-1))
+		px := src.Pix[o : o+4 : o+4]
+		return [4]float64{float64(px[0]), float64(px[1]), float64(px[2]), float64(px[3])}
 	}
 	a, bb, c, d := at(int(x0), int(y0)), at(int(x0)+1, int(y0)), at(int(x0), int(y0)+1), at(int(x0)+1, int(y0)+1)
 	var o [4]uint8

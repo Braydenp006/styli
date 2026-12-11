@@ -9,7 +9,16 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, path, body) {
+// askPassword (set by onConfirmPassword) asks the person for the atrium's password when an admin step needs it
+// (403 "confirm_password"), and resolves true once it was accepted. Calls that need it at the same time share one ask.
+let askPassword = null;
+let asking = null;
+
+export function onConfirmPassword(fn) {
+  askPassword = fn;
+}
+
+async function request(method, path, body, retried = false) {
   let res;
   try {
     res = await fetch(path, {
@@ -30,6 +39,11 @@ async function request(method, path, body) {
   if (!res.ok) {
     if (res.status === 401 && data?.code === "login_required") {
       globalThis.dispatchEvent?.(new CustomEvent("styli:signed-out")); // app.js shows how to sign in again
+    }
+    if (res.status === 403 && data?.code === "confirm_password" && askPassword && !retried) {
+      asking ??= Promise.resolve(askPassword()).finally(() => { asking = null; });
+      if (await asking) return request(method, path, body, true);
+      throw new ApiError(403, "confirm_password", "Not done: this needs the atrium's password.");
     }
     throw new ApiError(res.status, data?.code ?? "error", data?.error ?? `Something went wrong (${res.status}).`);
   }

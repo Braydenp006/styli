@@ -19,16 +19,8 @@ func (c *Core) IDForPath(rel string) (string, error) {
 	if err := c.settle(); err != nil {
 		return "", err
 	}
-	gs, err := c.v.List()
-	if err != nil {
-		return "", err
-	}
-	for _, g := range gs {
-		if g.Note != nil && g.Note.Path == rel || g.Dir != "" && g.Dir == rel {
-			return g.ID, nil
-		}
-	}
-	return "", nil
+	id, _ := c.v.IDForPath(rel)
+	return id, nil
 }
 
 // NoteIDsJSON is IDForPath for every note at once: {"path":"id"}, each note's path and each notebook's folder. Screens

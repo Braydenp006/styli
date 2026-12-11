@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 type Config struct {
 	Server string // base address, e.g. http://localhost:11434/v1
 	Model  string
+	APIKey string // sent as a bearer token when set (a hosted model); never part of Server
 }
 
 // ErrEmpty means the server answered with nothing (often a thinking model
@@ -79,7 +81,7 @@ func (c Client) Embed(ctx context.Context, cfg Config, text string) ([]float32, 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	header(req, cfg)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err
@@ -90,7 +92,7 @@ func (c Client) Embed(ctx context.Context, cfg Config, text string) ([]float32, 
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("reader: server said %d: %.200s", resp.StatusCode, data)
+		return nil, refused(req, resp.StatusCode, data)
 	}
 	var r struct {
 		Data []struct {
@@ -121,7 +123,7 @@ func (c Client) ask(ctx context.Context, cfg Config, content []any) (string, str
 	if err != nil {
 		return "", "", err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	header(req, cfg)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return "", "", err
@@ -132,7 +134,7 @@ func (c Client) ask(ctx context.Context, cfg Config, content []any) (string, str
 		return "", "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("reader: server said %d: %.200s", resp.StatusCode, data)
+		return "", "", refused(req, resp.StatusCode, data)
 	}
 	var r struct {
 		Choices []struct {
@@ -150,6 +152,20 @@ func (c Client) ask(ctx context.Context, cfg Config, content []any) (string, str
 		return "", "", ErrEmpty
 	}
 	return c0.Message.Content, c0.FinishReason, nil
+}
+
+func header(req *http.Request, cfg Config) {
+	req.Header.Set("Content-Type", "application/json")
+	if cfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	}
+}
+
+// refused is the error for an answer that is not 200. What the server sent back goes to the atrium's own log, not
+// into the error: errors are shown in the browser, and the reader's address could be any machine on the network.
+func refused(req *http.Request, code int, body []byte) error {
+	log.Printf("reader: %s answered %d: %.500q", req.URL.Redacted(), code, body)
+	return fmt.Errorf("reader: server said %d %s", code, http.StatusText(code))
 }
 
 // stripFence removes a ```markdown fence the model sometimes wraps around the whole page.

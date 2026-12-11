@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
-	"os"
 	"regexp"
 	"slices"
 
@@ -102,7 +101,7 @@ func (v *Vault) readLog(g Group, name, ver string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(p)
+	b, err := v.fsReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrMissingFile
 	}

@@ -45,6 +45,9 @@ const (
 	// Window is how long the words work, and how long the emoji wait to be
 	// compared.
 	Window = 5 * time.Minute
+	// StartedFor is how long a device that used the words has to prove it knew them. A device that starts and never
+	// finishes would otherwise hold the pairing until Window ends.
+	StartedFor = 30 * time.Second
 
 	protocolLabel = "styli pairing v1"
 	// ExporterLabel names the value both sides take from their TLS connection.
@@ -59,6 +62,9 @@ var (
 	ErrCancelled  = errors.New("pairing: cancelled")
 	ErrBadWords   = errors.New("pairing: not four magic words")
 	ErrBadName    = errors.New("pairing: bad device name")
+	// ErrBusy means another network address is already pairing with the atrium: a pairing is kept to the first
+	// address that reaches it.
+	ErrBusy = errors.New("pairing: another device is pairing with the atrium right now; if it isn't yours, restart pairing on the atrium for new words")
 	// ErrRecovering: this atrium replaces a lost one and waits to be confirmed
 	// by one of the devices before anything can pair with it.
 	ErrRecovering = errors.New("pairing: this atrium is waiting to be confirmed by one of your devices first")

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,7 +13,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,9 +138,18 @@ func TestWholeHubEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	addrCh, linkCh := make(chan string, 1), make(chan string, 1)
 	done := make(chan error, 1)
+	confDir := t.TempDir()
+	var logged strings.Builder
+	var logMu sync.Mutex
+	logf := func(f string, a ...any) {
+		t.Logf(f, a...)
+		logMu.Lock()
+		fmt.Fprintf(&logged, f+"\n", a...)
+		logMu.Unlock()
+	}
 	go func() {
-		done <- Run(ctx, Config{Vault: vaultDir, Addr: "127.0.0.1:0", DataDir: t.TempDir(), ConfigDir: t.TempDir(),
-			Logf: t.Logf, Ready: func(a string) { addrCh <- a }, BrowserLink: func(l string) { linkCh <- l }})
+		done <- Run(ctx, Config{Vault: vaultDir, Addr: "127.0.0.1:0", DataDir: t.TempDir(), ConfigDir: confDir,
+			Logf: logf, Ready: func(a string) { addrCh <- a }, BrowserLink: func(l string) { linkCh <- l }})
 	}()
 	var addr string
 	select {
@@ -153,7 +165,26 @@ func TestWholeHubEndToEnd(t *testing.T) {
 	if code, m := get(t, base+"/api/status"); code != 401 || m["code"] != "login_required" {
 		t.Fatalf("before signing in: %d %v", code, m)
 	}
-	signIn(t, <-linkCh)
+	link := <-linkCh
+	// With no terminal the link is never logged: it is in a file only this user can read, and the log says where.
+	logMu.Lock()
+	_, token, _ := strings.Cut(link, "/#/join/")
+	inLog := strings.Contains(logged.String(), token)
+	logMu.Unlock()
+	if inLog {
+		t.Fatal("the sign-in link was logged")
+	}
+	lf := filepath.Join(confDir, SigninLinkFile)
+	if b, err := os.ReadFile(lf); err != nil || !strings.Contains(string(b), link) {
+		t.Fatalf("link file: %q %v", b, err)
+	}
+	if fi, _ := os.Stat(lf); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("link file is %v", fi.Mode().Perm())
+	}
+	signIn(t, link)
+	if code := post(t, base+"/api/join", `{"token":"`+token+`","name":"Again"}`); code != 400 {
+		t.Fatalf("the first link worked twice: %d", code)
+	}
 
 	// The first scan finished before it started listening.
 	if code, m := get(t, base+"/api/notes?q=plum"); code != 200 || len(m["notes"].([]any)) != 1 {

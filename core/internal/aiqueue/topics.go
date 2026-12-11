@@ -96,7 +96,7 @@ func (q *Queue) nameTopics(ctx context.Context) error {
 		text := q.topicText(ids)
 		name := ""
 		if text != "" {
-			answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, promptFor("topic"), text)
+			answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, promptFor("topic"), text)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil
