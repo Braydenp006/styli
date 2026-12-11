@@ -115,7 +115,7 @@ func TestSetupJoinsAnAtriumAndSavesTheChoices(t *testing.T) {
 	if code, m := e.call(t, "GET", "/api/setup/atriums", nil); code != 200 || len(m["atriums"].([]any)) != 1 {
 		t.Fatalf("atriums: %d %v", code, m)
 	}
-	if code, m := e.call(t, "POST", "/api/setup/join", map[string]any{"addr": "leonard.home", "typed": true, "words": goodWords, "name": "Laptop", "storage": "text"}); code != 202 {
+	if code, m := e.call(t, "POST", "/api/setup/join", map[string]any{"addr": "leonard.home", "typed": true, "words": goodWords, "name": "Laptop", "storage": "text", "cache_limit_mb": 3072}); code != 202 {
 		t.Fatalf("join: %d %v", code, m)
 	}
 	j := e.waitFor(t, "emoji")
@@ -130,8 +130,8 @@ func TestSetupJoinsAnAtriumAndSavesTheChoices(t *testing.T) {
 	if d.Atrium == nil || d.Atrium.ID != testAtriumID || d.Atrium.Addr != "leonard.home:7879" || !slices.Equal(d.Atrium.Addrs, []string{"leonard.home:7879"}) {
 		t.Fatalf("saved atrium: %+v", d.Atrium)
 	}
-	if d.Name != "Laptop" || !slices.Equal(d.OnlineOnly, []string{"ink", "pdf"}) {
-		t.Fatalf("name %q, online only %v", d.Name, d.OnlineOnly)
+	if d.Name != "Laptop" || !slices.Equal(d.OnlineOnly, []string{"ink", "pdf"}) || d.CacheLimitMB != 3072 {
+		t.Fatalf("name %q, online only %v, room for opened notes %d MiB", d.Name, d.OnlineOnly, d.CacheLimitMB)
 	}
 	if r := e.roles(); !slices.Equal(r, []string{"device"}) {
 		t.Fatalf("done: %v", r)
@@ -144,12 +144,13 @@ func TestSetupJoinsAnAtriumAndSavesTheChoices(t *testing.T) {
 
 func TestSetupFullSyncKeepsEverything(t *testing.T) {
 	e := newSetupEnv(t)
-	e.call(t, "POST", "/api/setup/join", map[string]any{"addr": "192.168.2.10:7879", "words": goodWords, "name": "Desk", "storage": "full"})
+	e.call(t, "POST", "/api/setup/join", map[string]any{"addr": "192.168.2.10:7879", "words": goodWords, "name": "Desk", "storage": "full", "cache_limit_mb": 2048})
 	e.waitFor(t, "emoji")
 	e.call(t, "POST", "/api/setup/join/answer", map[string]any{"match": true})
 	e.waitFor(t, "done")
-	if d := e.set.Device(); len(d.OnlineOnly) != 0 || len(d.Atrium.Addrs) != 0 {
-		t.Fatalf("full sync, found address: online only %v, addrs %v", d.OnlineOnly, d.Atrium.Addrs)
+	// Full sync keeps every note, so a room for opened notes means nothing and is not kept.
+	if d := e.set.Device(); len(d.OnlineOnly) != 0 || len(d.Atrium.Addrs) != 0 || d.CacheLimitMB != 0 {
+		t.Fatalf("full sync, found address: online only %v, addrs %v, room %d MiB", d.OnlineOnly, d.Atrium.Addrs, d.CacheLimitMB)
 	}
 }
 
@@ -179,6 +180,8 @@ func TestSetupRefusesBadInputBeforeUsingTheWords(t *testing.T) {
 		"not the words": {"addr": "a", "words": "hello world foo bar", "name": "Desk", "storage": "default"},
 		"no name":       {"addr": "a", "words": goodWords, "name": " ", "storage": "default"},
 		"bad storage":   {"addr": "a", "words": goodWords, "name": "Desk", "storage": "everything"},
+		"negative room": {"addr": "a", "words": goodWords, "name": "Desk", "storage": "default", "cache_limit_mb": -1},
+		"too much room": {"addr": "a", "words": goodWords, "name": "Desk", "storage": "default", "cache_limit_mb": 100000*1024 + 1},
 		"no address":    {"addr": "", "words": goodWords, "name": "Desk", "storage": "default"},
 		"unknown field": {"addr": "a", "words": goodWords, "name": "Desk", "storage": "default", "extra": 1},
 	} {
