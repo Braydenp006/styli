@@ -99,7 +99,7 @@ final class InkCanvasView: UIView {
     // ---- Caches, each keyed by ID and checked against the object it was made for (a change makes a new object) ----
     var placed: [String: Placed] = [:]
     var layouts: [String: (TextBox, TextRender.Layout)] = [:]
-    var shapeLayouts: [String: (Shape, TextRender.Layout)] = [:]
+    var shapeLayouts: [String: (StyliKit.Shape, TextRender.Layout)] = [:]
     var cellLayouts: [String: TextRender.Layout] = [:]
     var fillPaths: [String: (Fill, CGPath)] = [:]
     var dottedPaths: [String: (Item, CGPath, CGRect)] = [:]
@@ -157,21 +157,21 @@ final class InkCanvasView: UIView {
     // ---- Shapes: pick a premade shape, drag out its box; the lasso then moves, resizes, turns and styles it, and the text tool types inside it. ----
     var shapePreset = ShapePreset.rectangle
     var shapeFromX: Float = 0, shapeFromY: Float = 0, shapeToX: Float = 0, shapeToY: Float = 0
-    var editShape: Shape? // the shape whose text is being typed
+    var editShape: StyliKit.Shape? // the shape whose text is being typed
     /// The shape being reshaped by a handle, as it would be now (saved when the pen lifts), and as it was when the drag began.
-    var shapePreview: Shape?
-    var shapeBase: Shape?
+    var shapePreview: StyliKit.Shape?
+    var shapeBase: StyliKit.Shape?
     var geoIndex = 0 // which corner a drag has hold of
     /// Lines to draw while something snaps (page units); empty otherwise.
     var guides: [ShapeEdit.Guide] = []
 
     // ---- Tables ----
     /// How many rows and columns the next table has (1 to [Table.MAX_LINES]).
-    var tableRows = 3 { didSet { tableRows = min(max(tableRows, 1), Table.MAX_LINES) } }
-    var tableCols = 3 { didSet { tableCols = min(max(tableCols, 1), Table.MAX_LINES) } }
+    var tableRows = 3 { didSet { tableRows = min(max(tableRows, 1), StyliKit.Table.MAX_LINES) } }
+    var tableCols = 3 { didSet { tableCols = min(max(tableCols, 1), StyliKit.Table.MAX_LINES) } }
     var tableFromX: Float = 0, tableFromY: Float = 0, tableToX: Float = 0, tableToY: Float = 0
     /// Asks for the table's data window (not ported yet: the screen gets the table).
-    var onTableEdit: ((Table) -> Void)?
+    var onTableEdit: ((StyliKit.Table) -> Void)?
 
     // ---- Charts: drag out a box with the Chart tool, then type the data in a grid (the screen shows it). ----
     var chartFromX: Float = 0, chartFromY: Float = 0, chartToX: Float = 0, chartToY: Float = 0
@@ -191,8 +191,8 @@ final class InkCanvasView: UIView {
     var editIsNew = false
     var editFixedHeight: Float? // a shape's text: the editor keeps the shape's height
     var textHit: TextBox?
-    var shapeHit: Shape?
-    var tableHit: Table?
+    var shapeHit: StyliKit.Shape?
+    var tableHit: StyliKit.Table?
     var textDragging = false
     var textFromX: Float = 0, textFromY: Float = 0, textToX: Float = 0, textToY: Float = 0
     var editingText: Bool { editor != nil }
@@ -211,8 +211,8 @@ final class InkCanvasView: UIView {
     var chartCorner = 0 // the chart's own corner being dragged (0 top left, 1 top right, 2 bottom left, 3 bottom right)
     var dragBox: Quad? // the selection's frame when the drag began
     var dragMap: Affine? // the move or resize so far; the strokes are only changed when the pen lifts
-    var lineBase: Table? // the table whose line is being dragged, as it was when the drag began
-    var linePreview: Table? // and as it would be now (it is only saved when the pen lifts)
+    var lineBase: StyliKit.Table? // the table whose line is being dragged, as it was when the drag began
+    var linePreview: StyliKit.Table? // and as it would be now (it is only saved when the pen lifts)
     var lineVertical = false
     var lineIndex = 0
     /// The cell last tapped on a table that is selected on its own: (row, column).

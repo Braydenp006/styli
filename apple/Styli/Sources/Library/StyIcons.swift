@@ -3,7 +3,7 @@ import StyliKit
 import SwiftUI
 
 /// One of the Icons24 path strings (StyliKit's, or the few the app adds below) as a SwiftUI shape on the 24 grid.
-struct SvgShape: Shape {
+struct SvgShape: SwiftUI.Shape {
     let d: String
 
     private static var cache: [String: [SvgPath.Op]] = [:] // the paths are read once each; the rail draws the same few many times

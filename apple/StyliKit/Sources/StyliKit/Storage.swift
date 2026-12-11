@@ -1,10 +1,18 @@
 import Foundation
 
 // From Storage.kt. Left out, being Android only: saved and save (the app's SharedPreferences), default (Vault.rootDir),
-// fromTree (Android's folder picker) and shortName (Android's storage paths).
+// fromTree (Android's folder picker) and shortName (Android's storage paths). importOffered keeps its flag in UserDefaults
+// (SharedPreferences in Kotlin).
 
 /// Where the notes folder is. What is in the folder is [Vault]'s business.
 public enum Storage {
+    private static let IMPORT_OFFERED = "importOffered"
+
+    /// True once the offer to import notes from another app has been shown (it shows once, after the folder is chosen).
+    public static func importOffered(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: IMPORT_OFFERED) }
+
+    public static func markImportOffered(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: IMPORT_OFFERED) }
+
     /// "primary:Documents/Notes" is Documents/Notes on the phone's storage; "1A2B-3C4D:Notes" is Notes on that card. Anything else (a cloud drive) is null.
     public static func treeIdToFile(_ docId: String, _ primary: URL, volumes: URL = URL(fileURLWithPath: "/storage", isDirectory: false)) -> URL? {
         guard let colon = docId.firstIndex(of: ":"), colon != docId.startIndex else { return nil }

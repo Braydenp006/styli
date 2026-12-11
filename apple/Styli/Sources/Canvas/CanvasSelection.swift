@@ -151,7 +151,7 @@ extension InkCanvasView {
     func canRotate() -> Bool { !model.tables.contains { selection.contains($0.id) } }
 
     /// The table that is selected on its own (as it would be now), whose lines can be dragged; nil otherwise.
-    func lineTable() -> Table? {
+    func lineTable() -> StyliKit.Table? {
         let has = { (id: String) in self.selection.contains(id) }
         if model.items.contains(where: { has($0.id) }) || model.texts.contains(where: { has($0.id) }) || model.shapes.contains(where: { has($0.id) }) ||
             model.fills.contains(where: { has($0.id) }) || model.pictures.contains(where: { has($0.id) }) || model.charts.contains(where: { has($0.id) }) ||
@@ -175,13 +175,13 @@ extension InkCanvasView {
 
     // ---- Shapes on their own: their geometry handles ----
 
-    func shapeAlone() -> Shape? {
+    func shapeAlone() -> StyliKit.Shape? {
         guard selection.count == 1, let s = model.shapeOf(selection.first!) else { return nil }
         return shapePreview.flatMap { $0.id == s.id ? $0 : nil } ?? s
     }
 
     /// The handles that edit a shape's geometry: (drag, index, where on the page).
-    func geometryHandles(_ s: Shape) -> [(Drag, Int, (Float, Float))] {
+    func geometryHandles(_ s: StyliKit.Shape) -> [(Drag, Int, (Float, Float))] {
         switch s.kind {
         case .polygon: return s.vertices.enumerated().map { (Drag.shapeVertex, $0.offset, s.spot($0.element.0, $0.element.1)) }
         case .rect: return [(Drag.shapeCorner, 0, ShapeEdit.cornerHandle(s, Float(Double(Self.CORNER_INSET_PX) / geometry.scale)))]

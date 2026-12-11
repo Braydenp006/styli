@@ -1,6 +1,7 @@
 import StyliKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The app's sections, as the tablet's bar (LibraryScreen.kt): Tabularium, Nexus, Itinerarium, Trash and Settings.
 enum AppSection: String, CaseIterable, Identifiable {
@@ -51,6 +52,8 @@ struct AppShell: View {
     @EnvironmentObject private var core: CoreBridge
     @StateObject private var model = LibraryModel()
     @State private var section: AppSection = .tabularium
+    /// The first start (or the first since importing came in): offer it once (MainActivity.kt's offerImport).
+    @State private var offerImport = !Storage.importOffered()
 
     var body: some View {
         shell
@@ -61,6 +64,21 @@ struct AppShell: View {
                     .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
             }
             .onChange(of: folder.url, initial: true) { _, url in model.use(url) }
+            // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
+            // Any type: .note and .sdocx have no type of their own; the core says what it can't read.
+            .fileImporter(isPresented: $model.pickingNotes, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls): model.importNotes(urls)
+                case .failure(let e): model.notice = e.localizedDescription
+                }
+            }
+            // Offered once the notes folder is open.
+            .alert("Bring notes over from another app?", isPresented: Binding(get: { offerImport && folder.url != nil }, set: { if !$0 { Storage.markImportOffered(); offerImport = false } })) {
+                Button("Choose files") { Storage.markImportOffered(); offerImport = false; model.pickingNotes = true }
+                Button("Not now", role: .cancel) { Storage.markImportOffered(); offerImport = false }
+            } message: {
+                Text("Styli can import handwritten notes from Notability (.note) and Samsung Notes (.sdocx), or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
+            }
             .onAppear { let c = core; model.onWritten = { [weak c] in c?.rescan() } }
             .onChange(of: core.changes) { model.coreChanged() } // the core changed notes (a pull): look at the folder again
             .onChange(of: phase) { _, p in

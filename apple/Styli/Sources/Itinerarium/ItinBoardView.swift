@@ -266,7 +266,7 @@ private struct FinisBox: View {
 }
 
 /// An icon button that only shows a symbol, with its words for a screen reader.
-private struct IconBtn: View {
+private struct SymbolBtn: View {
     let label: String
     var symbol = "xmark"
     let action: () -> Void
@@ -293,7 +293,7 @@ private struct CardBox: View {
                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                         .onChanged { onDrag($0.translation) }.onEnded { _ in onDragEnd() }, including: ctx.locked ? .none : .all)
                 Text(label).font(StyType.ui).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, alignment: .leading)
-                if !ctx.locked { IconBtn(label: "Delete this \(label.lowercased())", action: onDelete) }
+                if !ctx.locked { SymbolBtn(label: "Delete this \(label.lowercased())", action: onDelete) }
             }
             TieChoice(card: card, ctx: ctx)
             switch card.kind {
@@ -395,7 +395,7 @@ private struct TodoBody: View {
                     }
                     .buttonStyle(.plain).disabled(ctx.locked).accessibilityLabel(item.text).accessibilityAddTraits(item.done ? .isSelected : [])
                     Text(item.text).font(StyType.body).foregroundStyle(item.done ? Sty.inkMuted : Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
-                    if !ctx.locked { IconBtn(label: "Remove \(item.text)") { ctx.update(card.id) { var c = $0; c.items.remove(at: n); return c } } }
+                    if !ctx.locked { SymbolBtn(label: "Remove \(item.text)") { ctx.update(card.id) { var c = $0; c.items.remove(at: n); return c } } }
                 }
             }
             if !ctx.locked {
@@ -427,7 +427,7 @@ private struct NoteLine: View {
                 if let s = stateText(note.state) { Text(s).font(StyType.small).foregroundStyle(Sty.inkMuted) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let onRemove, !ctx.locked { IconBtn(label: "Take \(note.title) off this card", action: onRemove) }
+            if let onRemove, !ctx.locked { SymbolBtn(label: "Take \(note.title) off this card", action: onRemove) }
         }
     }
 }

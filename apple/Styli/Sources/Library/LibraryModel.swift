@@ -1,5 +1,5 @@
 // Untested: written on Linux from MainActivity.kt (the library's loading, page reading, autosave and rescans) and LibUi.kt
-// (attempt); not compiled until it is built on a Mac.
+// (attempt) and ImportNotes.kt (importNotes); not compiled until it is built on a Mac.
 import Foundation
 import StyliKit
 import SwiftUI
@@ -19,6 +19,8 @@ final class LibraryModel: ObservableObject {
     @Published var markdown: NoteFile?
     /// The note whose conflicts are being settled.
     @Published var settling: NoteFile?
+    /// True while the document picker for "Import notes" is up (the shell shows it; Settings and the first-start offer ask for it).
+    @Published var pickingNotes = false
 
     private(set) var vault: Vault?
     private(set) var lib: Library?
@@ -140,6 +142,40 @@ final class LibraryModel: ObservableObject {
                 if self.wanted === file && file.notebook != nil { self.wanted = nil }
                 self.changed() // draws the cover, and reads the next note
             }
+        }
+    }
+
+    // MARK: Import notes (ImportNotes.kt's importNotes; the reading and writing are StyliKit's NoteImport.bringIn and the core's)
+
+    /// Brings in the files picked with the document picker, then shows the new notes in the library and says what came of it.
+    func importNotes(_ urls: [URL]) {
+        guard !urls.isEmpty, let vault, let lib else { return }
+        let ui = self.ui, wrote = onWritten
+        notice = urls.count == 1 ? "Importing the file…" : "Importing \(urls.count) files…"
+        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        Task { @MainActor [weak self] in
+            let got = await Task.detached { () -> NoteImport.Imported in
+                // A picked file is readable only inside its security scope.
+                let scoped = urls.map { $0.startAccessingSecurityScopedResource() }
+                defer { for (u, s) in zip(urls, scoped) where s { u.stopAccessingSecurityScopedResource() } }
+                return NoteImport.bringIn(urls.map { ($0, $0.lastPathComponent) }, vault: vault, ui: ui, cacheDir: cache, core: CoreBridge.importNotes)
+            }.value
+            if !got.titles.isEmpty {
+                wrote() // the core looks at the folder too
+                var tries = 0
+                while true { // the files were just written: they count as settled only after a moment (see Vault.settleMs)
+                    try? await Task.sleep(for: .seconds(2.5))
+                    guard let self, self.vault === vault else { return } // the folder changed meanwhile
+                    let seen = await Task.detached { vault.look() }.value
+                    ui.disk.lock()
+                    let r = vault.rescan(lib, seen, nil)
+                    ui.disk.unlock()
+                    if r.changed { self.changed() }
+                    tries += 1
+                    if !r.pending || tries > 3 { break }
+                }
+            }
+            self?.notice = got.summary
         }
     }
 
