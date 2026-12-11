@@ -164,7 +164,7 @@ func (v *Vault) checkNotebook(cur, want Group) error {
 		cur.Dir == "" && len(cur.all()) > 0 { // a note stays one; a notebook may have no files left
 		return ErrBadGroup
 	}
-	if _, err := v.abs(want.Dir); err != nil {
+	if _, err := v.abs(want.Dir); err != nil || hiddenPart(want.Dir) {
 		return ErrBadPath
 	}
 	seen := map[string]bool{} // names as a file system that ignores case sees them

@@ -185,7 +185,11 @@ func (s *server) getPage(w http.ResponseWriter, r *http.Request) {
 	}
 	dark := r.URL.Query().Get("dark") == "1"
 	behind := r.URL.Query().Get("behind") == "1"
-	tag := `"` + g.Files[n].Version[:16] + strconv.FormatBool(dark) + strconv.FormatBool(behind) + `"`
+	ver := g.Files[n].Version
+	if len(ver) > 16 {
+		ver = ver[:16]
+	}
+	tag := `"` + ver + strconv.FormatBool(dark) + strconv.FormatBool(behind) + `"`
 	h := w.Header()
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
 	h.Set("Cache-Control", "private, no-cache")

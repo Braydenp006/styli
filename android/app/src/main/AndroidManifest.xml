@@ -8,7 +8,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- No backup or device transfer: the app's private files hold its device key and pairing, which must stay on this
+         tablet. The notes themselves are in shared storage and are not affected. After a restore, pair again. -->
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="Styli ink test"
         android:theme="@style/Theme.Styli">
         <!-- The release build is not debuggable; this lets Perfetto and Android Studio profile it. -->

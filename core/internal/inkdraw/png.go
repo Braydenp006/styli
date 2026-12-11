@@ -2,6 +2,7 @@ package inkdraw
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
@@ -259,9 +260,28 @@ func (p *PNG) Text(x, y float64, s string, size float64, c Color, bold bool, ali
 	p.Path(path, Style{Fill: c})
 }
 
+// maxPixels is the most pixels a picture may have to be drawn. A file can claim any size in a few bytes, and decoding
+// it whole would run the hub out of memory (a 6 MB PNG that says 30000 by 30000 took 900 MB).
+const maxPixels = 40 << 20
+
+var errTooManyPixels = errors.New("picture too big to draw")
+
+// decodeImage decodes a picture, after checking from its header that it is not too big.
+func decodeImage(data []byte) (image.Image, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
+		return nil, errTooManyPixels
+	}
+	src, _, err := image.Decode(bytes.NewReader(data))
+	return src, err
+}
+
 // Image draws the picked part of img into the box (0, 0, w, h), sampling each pixel back through the current transform.
 func (p *PNG) Image(img Image, w, h, cx, cy, cw, ch float64) bool {
-	src, _, err := image.Decode(bytes.NewReader(img.Data))
+	src, err := decodeImage(img.Data)
 	if err != nil || cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
 		return false
 	}

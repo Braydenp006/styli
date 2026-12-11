@@ -159,13 +159,15 @@ func certID(raw [][]byte) (string, error) {
 }
 
 // ValidName reports whether a device name is acceptable: up to 100
-// characters, none of them control characters, not empty.
+// characters, none of them control or invisible format characters, not empty.
 func ValidName(n string) bool {
 	if n == "" || !utf8.ValidString(n) || utf8.RuneCountInString(n) > 100 {
 		return false
 	}
 	for _, r := range n {
-		if unicode.IsControl(r) {
+		// Format characters (invisible ones, and the controls that turn text
+		// right to left) can make one name look like another.
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return false
 		}
 	}

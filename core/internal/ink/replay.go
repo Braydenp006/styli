@@ -31,9 +31,10 @@ func (o *object) equal(p *object) bool {
 // state is a page after some events: what is on it, its layers bottom to top,
 // and its PageSet (nil if none).
 type state struct {
-	objs  map[string]*object
-	order []string
-	page  *inkpb.PageSet
+	objs    map[string]*object
+	order   []string
+	inOrder map[string]bool // the IDs in order, so checking one is not a walk through them all
+	page    *inkpb.PageSet
 }
 
 // setOf gives the kind and the whole new state an event carries for its object;
@@ -89,7 +90,7 @@ func removedOf(e *inkpb.Event) string {
 // replay applies events the way the app's InkLogReader does. It is false for
 // anything it cannot be sure the app would read the same way.
 func replay(events ...[]*inkpb.Event) (*state, bool) {
-	s := &state{objs: map[string]*object{}}
+	s := &state{objs: map[string]*object{}, inOrder: map[string]bool{}}
 	for _, part := range events {
 		for _, e := range part {
 			if !s.apply(e) {
@@ -103,11 +104,21 @@ func replay(events ...[]*inkpb.Event) (*state, bool) {
 }
 
 func (s *state) apply(e *inkpb.Event) bool {
+	if s.inOrder == nil {
+		s.inOrder = map[string]bool{}
+		for _, id := range s.order {
+			s.inOrder[id] = true
+		}
+	}
 	id := string(e.Id)
 	leave := func() {
+		if !s.inOrder[id] {
+			return
+		}
 		if i := slices.Index(s.order, id); i >= 0 {
 			s.order = slices.Delete(s.order, i, i+1)
 		}
+		delete(s.inOrder, id)
 	}
 	if kind, msg := setOf(e); msg != nil {
 		old := s.objs[id]
@@ -115,7 +126,7 @@ func (s *state) apply(e *inkpb.Event) bool {
 			return false
 		}
 		if old == nil && kind != "highlight" {
-			if slices.Contains(s.order, id) {
+			if s.inOrder[id] {
 				return false // moved in the layers before it existed
 			}
 			if kind == "table" || kind == "fill" {
@@ -123,6 +134,7 @@ func (s *state) apply(e *inkpb.Event) bool {
 			} else {
 				s.order = append(s.order, id)
 			}
+			s.inOrder[id] = true
 		}
 		s.objs[id] = &object{kind: kind, msg: msg}
 		return true
@@ -148,6 +160,7 @@ func (s *state) apply(e *inkpb.Event) bool {
 			at = slices.Index(s.order, string(k.ZMoved.Above)) + 1
 		}
 		s.order = slices.Insert(s.order, at, id)
+		s.inOrder[id] = true
 	case *inkpb.Event_Transformed:
 		for _, b := range k.Transformed.Ids {
 			if o := s.objs[string(b)]; o != nil && o.kind == "stroke" {

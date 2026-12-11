@@ -217,3 +217,31 @@ func TestResponderOnTheNetwork(t *testing.T) {
 		t.Fatalf("question from a random port: TTL %d, to the group %v", ttl, toGroup)
 	}
 }
+
+// Unicast answers only go to askers on the local network, and a packet stuffed
+// with questions gets no answer at all, so the responder cannot be used to
+// bounce bigger replies at someone else.
+func TestNoReflectionOffTheNetwork(t *testing.T) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip("no loopback interface named lo")
+	}
+	r := &responder{zone: testZone(t, net.ParseIP("192.0.2.10")), ifi: lo}
+	if !r.onLink(net.ParseIP("127.0.0.1")) || !r.onLink(net.ParseIP("fe80::1")) {
+		t.Fatal("local asker refused")
+	}
+	if r.onLink(net.ParseIP("203.0.113.9")) {
+		t.Fatal("off-network asker answered")
+	}
+	m := new(dns.Msg)
+	for range maxQuestions + 1 {
+		m.Question = append(m.Question, dns.Question{Name: testHost, Qtype: dns.TypeA, Qclass: dns.ClassINET})
+	}
+	b, err := m.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := r.answer(b, true); len(out) != 0 {
+		t.Fatalf("stuffed packet answered: %d replies", len(out))
+	}
+}

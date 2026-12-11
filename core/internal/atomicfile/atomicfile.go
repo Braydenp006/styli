@@ -76,6 +76,13 @@ func Append(dst string, offset int64, r io.Reader) (int64, error) {
 // shortcut: the exists check and the rename are not one atomic step, so two
 // processes writing the same new file at once could both succeed.
 func Write(dst string, r io.Reader, overwrite bool) (string, error) {
+	return WriteIf(dst, r, overwrite, nil)
+}
+
+// WriteIf is Write, but ok (if not nil) is called with the sha256 of what was
+// read before the file is put in place: an error from it leaves dst as it was
+// and is returned. So content that turns out wrong never replaces a good copy.
+func WriteIf(dst string, r io.Reader, overwrite bool, ok func(sum string) error) (string, error) {
 	if f := beforeWrite.Load(); f != nil {
 		(*f)(dst)
 	}
@@ -100,6 +107,10 @@ func Write(dst string, r io.Reader, overwrite bool) (string, error) {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if err == nil && ok != nil {
+		err = ok(sum)
+	}
 	if err == nil {
 		err = os.Rename(f.Name(), dst)
 	}
@@ -111,5 +122,5 @@ func Write(dst string, r io.Reader, overwrite bool) (string, error) {
 		d.Sync()
 		d.Close()
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return sum, nil
 }

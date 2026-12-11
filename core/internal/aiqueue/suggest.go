@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -218,13 +219,26 @@ func cleanLine(s string) string {
 	return s
 }
 
+// maxNoteJSON is the most of a notebook's note.json that is read.
+const maxNoteJSON = 1 << 20
+
 // noteInfo is what a notebook's note.json says that the queue uses: its own date ("made", milliseconds, given here in
 // seconds) and the PDF preset it was added with. Zero values when it has none or it cannot be read.
 func (q *Queue) noteInfo(g vault.Group) (made int64, preset string) {
 	if g.Dir == "" {
 		return 0, ""
 	}
-	b, err := os.ReadFile(filepath.Join(q.v.Root(), filepath.FromSlash(path.Join(g.Dir, "note.json"))))
+	// note.json is a few fields: a symlink or a big file is not one.
+	p := filepath.Join(q.v.Root(), filepath.FromSlash(path.Join(g.Dir, "note.json")))
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() || fi.Size() > maxNoteJSON {
+		return 0, ""
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return 0, ""
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxNoteJSON))
+	f.Close()
 	if err != nil {
 		return 0, ""
 	}

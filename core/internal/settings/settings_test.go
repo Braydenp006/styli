@@ -91,6 +91,8 @@ func TestInvalidValuesAreRejectedAndWriteNothing(t *testing.T) {
 		"reader no model":      bad(func(h *Hub) { h.AI.Conversion = Reader{Server: "http://x:1/v1"} }),
 		"reader bad scheme":    bad(func(h *Hub) { h.AI.Filing = Reader{Server: "ftp://x", Model: "m"} }),
 		"reader no host":       bad(func(h *Hub) { h.AI.Linking = Reader{Server: "http://", Model: "m"} }),
+		"reader query":         bad(func(h *Hub) { h.AI.Linking = Reader{Server: "http://x:1/v1?u=", Model: "m"} }),
+		"reader fragment":      bad(func(h *Hub) { h.AI.Linking = Reader{Server: "http://x:1/v1#", Model: "m"} }),
 		"per period no period": bad(func(h *Hub) { h.History.PerPeriod = 1 }),
 		"bad period":           bad(func(h *Hub) { h.History.PerPeriod = 1; h.History.Period = "year" }),
 		"negative retention":   bad(func(h *Hub) { h.TrashRetentionDays = -5 }),

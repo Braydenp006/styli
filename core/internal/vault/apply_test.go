@@ -166,6 +166,17 @@ func TestApplyRefusesBadPushes(t *testing.T) {
 		{"two folders", Group{Note: &File{"x/a.md", g.Note.Version}, Files: g.Files}, ErrBadGroup},
 		{"into .ids", Group{Note: &File{".ids/a.md", g.Note.Version}, Files: []File{{".ids/pic.png", g.Files[0].Version}}}, ErrBadPath},
 		{"escapes", Group{Note: &File{"../a.md", g.Note.Version}, Files: []File{{"../pic.png", g.Files[0].Version}}}, ErrBadPath},
+		// Case-insensitive file systems (Windows, macOS, Android shared storage)
+		// and Windows' own aliases all reach the real .ids folder.
+		{"into .IDS", Group{Note: &File{".IDS/a.md", g.Note.Version}, Files: []File{{".IDS/pic.png", g.Files[0].Version}}}, ErrBadPath},
+		{"into .Ids", Group{Note: &File{".Ids/a.md", g.Note.Version}, Files: []File{{".Ids/pic.png", g.Files[0].Version}}}, ErrBadPath},
+		{"into .ids. (trailing dot)", Group{Note: &File{".ids./a.md", g.Note.Version}, Files: []File{{".ids./pic.png", g.Files[0].Version}}}, ErrBadPath},
+		{"into .ids  (trailing space)", Group{Note: &File{".ids /a.md", g.Note.Version}, Files: []File{{".ids /pic.png", g.Files[0].Version}}}, ErrBadPath},
+		{"into IDS~1 (short name)", Group{Note: &File{"IDS~1/a.md", g.Note.Version}, Files: []File{{"IDS~1/pic.png", g.Files[0].Version}}}, ErrBadPath},
+		// Names the scanner never shows are refused too.
+		{"into .git", Group{Note: &File{".git/hooks/a.md", g.Note.Version}, Files: []File{{".git/hooks/pic.png", g.Files[0].Version}}}, ErrBadPath},
+		{"hidden file", Group{Note: g.Note, Files: []File{g.Files[0], {".hidden.png", h}}}, ErrBadPath},
+		{"editor leftover", Group{Note: g.Note, Files: []File{g.Files[0], {"pic.png.swp", h}}}, ErrBadPath},
 		{"bad hash", Group{Note: &File{"a.md", "nope"}, Files: g.Files}, ErrBadGroup},
 		{"not uploaded", Group{Note: &File{"a.md", missing}, Files: g.Files}, ErrMissingBlob},
 	}
@@ -756,3 +767,43 @@ func TestCleanBlobsRemovesStaleParts(t *testing.T) {
 type iotestErr struct{}
 
 func (iotestErr) Read([]byte) (int, error) { return 0, errors.New("connection lost") }
+
+// A journal planted in .ids (by a device that reached it through a case or
+// short-name alias) is checked like a push: its names cannot leave the vault.
+func TestPlantedJournalCannotLeaveTheVault(t *testing.T) {
+	v, root := open(t)
+	g := must(v.CreateNote("a.md", []byte("one")))
+	outside := filepath.Join(filepath.Dir(root), "outside.txt")
+	os.WriteFile(outside, []byte("keep me"), 0o600)
+	t.Cleanup(func() { os.Remove(outside) })
+	h := hashBytes([]byte("one"))
+	for name, p := range map[string]pendingApply{
+		"from escapes":       {ID: g.ID, From: "../../outside.txt", Group: Group{Note: &File{"a.md", h}}},
+		"note from escapes":  {ID: g.ID, NoteFrom: "../../outside.txt", Group: Group{Dir: "N.ink"}},
+		"step escapes":       {ID: g.ID, Group: Group{Note: &File{"a.md", h}}, Steps: []applyStep{{Src: "../outside.txt", Dst: "a.md", Ver: h}}},
+		"version escapes":    {ID: g.ID, Group: Group{Note: &File{"a.md", h}}, Steps: []applyStep{{Dst: "a.md", Ver: "../../outside.txt", Content: true}}},
+		"group path escapes": {ID: g.ID, Group: Group{Note: &File{"../outside.txt", h}}},
+	} {
+		if _, err := v.readPending(mustJSON(t, p), g.ID); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	os.MkdirAll(filepath.Dir(v.pendingPath(g.ID)), 0o700)
+	writeJSONFile(t, v.pendingPath(g.ID), pendingApply{ID: g.ID, From: "../../outside.txt", Group: Group{Note: &File{"a.md", h}}})
+	v2 := must(Open(root))
+	if f := must(v2.FailedCommits()); len(f) != 1 {
+		t.Fatalf("not set aside: %+v", f)
+	}
+	if b, err := os.ReadFile(outside); err != nil || string(b) != "keep me" {
+		t.Fatalf("file outside the vault touched: %q, %v", b, err)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

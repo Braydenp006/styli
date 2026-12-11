@@ -38,6 +38,9 @@ func parseFormula(text string) formula {
 			b.WriteRune(r)
 		}
 	}
+	if b.Len() > maxFormulaLen { // a long chain of terms nests as deep when it is worked out
+		return nil
+	}
 	p := &parser{s: []rune(b.String())}
 	f, err := p.expression()
 	if err != nil || p.i < len(p.s) {
@@ -46,9 +49,17 @@ func parseFormula(text string) formula {
 	return f
 }
 
+// A formula comes from a page that may come from another device. The parser calls itself once per bracket, and a
+// stack overflow is not something Go can recover from, so nesting and length are capped well past any real formula.
+const (
+	maxFormulaDepth = 200
+	maxFormulaLen   = 2000
+)
+
 type parser struct {
-	s []rune
-	i int
+	s     []rune
+	i     int
+	depth int
 }
 
 func (p *parser) peek() rune {
@@ -59,6 +70,10 @@ func (p *parser) peek() rune {
 }
 
 func (p *parser) expression() (formula, error) {
+	if p.depth++; p.depth > maxFormulaDepth {
+		return nil, errBad
+	}
+	defer func() { p.depth-- }()
 	left, err := p.term()
 	if err != nil {
 		return nil, err

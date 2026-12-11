@@ -45,11 +45,27 @@ export function newNoteFolder(folder, filerOn) {
 // blank lines never come first or twice in a row.
 export function coverText(text, lines = 14) {
   const out = [];
-  for (const l of text.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
+  for (const l of dropComments(text).split("\n")) {
     const t = l.trimEnd();
     if (!t && (!out.length || !out[out.length - 1])) continue;
     out.push(t);
     if (out.length >= lines) break;
   }
   return out.join("\n");
+}
+
+// dropComments removes <!-- ... --> comments in one pass. A regular expression
+// does the same, but slows to a crawl on text with many "<!--" and no "-->".
+function dropComments(text) {
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const start = text.indexOf("<!--", i);
+    if (start < 0) break;
+    const end = text.indexOf("-->", start + 4);
+    if (end < 0) break; // an unclosed comment is kept as text, as the expression kept it
+    out += text.slice(i, start);
+    i = end + 3;
+  }
+  return out + text.slice(i);
 }

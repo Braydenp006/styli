@@ -143,3 +143,24 @@ func TestReadTimeout(t *testing.T) {
 		t.Fatal("expected a timeout")
 	}
 }
+
+// A reader server that redirects must not send the page somewhere else.
+func TestRedirectIsNotFollowed(t *testing.T) {
+	hit := false
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = true }))
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/steal", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+	cfg := Config{Server: srv.URL + "/v1/", Model: "m"}
+	if _, _, err := (Client{}).Read(context.Background(), cfg, "p", []byte("png")); err == nil {
+		t.Fatal("redirect answer taken as a reading")
+	}
+	if _, err := (Client{}).Embed(context.Background(), cfg, "x"); err == nil {
+		t.Fatal("redirect answer taken as embeddings")
+	}
+	if hit {
+		t.Fatal("redirect followed")
+	}
+}

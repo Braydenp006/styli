@@ -634,7 +634,7 @@ func (v *Vault) abs(rel string) (string, error) {
 		return cur, nil
 	}
 	for i, part := range strings.Split(rel, "/") {
-		if (i == 0 && part == idsDir) || strings.HasPrefix(part, tmpPrefix) {
+		if (i == 0 && isIDsAlias(part)) || strings.HasPrefix(part, tmpPrefix) {
 			return "", ErrBadPath
 		}
 		cur = filepath.Join(cur, part)
@@ -650,6 +650,30 @@ func (v *Vault) abs(rel string) (string, error) {
 		}
 	}
 	return cur, nil
+}
+
+// shortNameRe matches the Windows 8.3 short names of .ids (IDS~1 and so on),
+// which Windows gives the folder as a second name.
+var shortNameRe = regexp.MustCompile(`(?i)^ids~[0-9]+$`)
+
+// isIDsAlias reports whether a top-level name reaches the internal .ids folder
+// on some file system: any capitals (.IDS on Windows, macOS and Android shared
+// storage, which ignore case), trailing dots or spaces (dropped by Windows), or
+// a Windows short name.
+func isIDsAlias(part string) bool {
+	return strings.EqualFold(strings.TrimRight(part, ". "), idsDir) || shortNameRe.MatchString(part)
+}
+
+// hiddenPart reports whether any part of the vault path p is a name the scanner
+// never shows (hidden, editor leftovers). Sync refuses such paths, so a device
+// can only create files that Styli itself lists.
+func hiddenPart(p string) bool {
+	for _, part := range strings.Split(p, "/") {
+		if ignored(part) {
+			return true
+		}
+	}
+	return false
 }
 
 // writeAtomic writes r to dst crash-safely (see atomicfile) and returns the

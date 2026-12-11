@@ -208,3 +208,32 @@ func TestUnrevokedDeviceConnectsAgain(t *testing.T) {
 		t.Fatalf("restored device refused: %d %v", code, err)
 	}
 }
+
+// A revoked device cannot come back by resuming an earlier TLS session: the
+// handshake itself turns it away, as it does a fresh one.
+func TestRevokedDeviceCannotResumeASession(t *testing.T) {
+	e := tlsSetup(t)
+	k, _ := e.device(t, true)
+	cache := tls.NewLRUClientSessionCache(4)
+	fresh := func() *http.Client {
+		c := ClientTLS(k, e.atrium.ID)
+		c.ClientSessionCache = cache
+		return clientFor(c)
+	}
+	if _, err := get(fresh(), e.url+"/sync/v1/hello"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := fresh().Get(e.url + "/sync/v1/hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if !res.TLS.DidResume {
+		t.Skip("the session was not resumed, so there is nothing to test")
+	}
+	e.devs.OnRevoke = nil
+	e.devs.Revoke(k.ID)
+	if code, err := get(fresh(), e.url+"/sync/v1/hello"); err == nil {
+		t.Fatalf("revoked device resumed its session: %d", code)
+	}
+}

@@ -374,13 +374,20 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         val live = p.pictures.map { it.id }.toSet()
         val pics = p.pictures + p.log.filterIsInstance<Ev.PictureSet>().map { it.picture }
         for (pic in pics) {
-            val target = File(File(dir, PICTURES.trimEnd('/')), pic.file)
+            val target = pictureFile(dir, pic.file) ?: throw IOException("the picture ${pic.file} has a name that is not allowed")
             if (target.exists()) continue
             val bytes = nb.pictureFiles.get(pic.sha)
             if (bytes == null) { if (pic.id in live) throw IOException("the picture ${pic.file} has lost its file"); continue }
             target.parentFile.mkdirs()
             atomicWrite(target, bytes)
         }
+    }
+
+    /** The file of the picture [name] in [dir]'s pictures folder, or null if the name would land anywhere else. */
+    private fun pictureFile(dir: File, name: String): File? {
+        val pics = File(dir, PICTURES.trimEnd('/'))
+        val f = File(pics, name)
+        return f.takeIf { name.isNotEmpty() && it.canonicalFile.parentFile == pics.canonicalFile }
     }
 
     private fun nextPageName(dir: File, file: NoteFile): String {
@@ -984,7 +991,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             atomicWrite(File(clipDir, "$base.stylog"), ClipFile.encode(clip, w))
             writeMeta(File(clipDir, "$base.json"), mapOf("name" to clip.name, "width" to clip.width.toLong(), "height" to clip.height.toLong()))
             for (pic in clip.pictures) {
-                val f = File(File(clipDir, PICTURES.trimEnd('/')), pic.file)
+                val f = pictureFile(clipDir, pic.file) ?: continue
                 if (!f.exists()) shelf.pictures.get(pic.sha)?.let { f.parentFile.mkdirs(); atomicWrite(f, it) }
             }
         }

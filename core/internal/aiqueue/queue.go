@@ -59,6 +59,11 @@ var backoff = [maxAttempts - 1]time.Duration{time.Minute, 5 * time.Minute, 30 * 
 
 // Queue is the list and its loop.
 type Queue struct {
+	pdfMu  sync.Mutex // the last PDF opened, for pdfText
+	pdfKey string
+	pdfDoc *pdftext.Doc
+	pdfErr error
+
 	db     *sql.DB
 	v      *vault.Vault
 	set    *settings.Store
@@ -200,8 +205,15 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		db.Close()
 		return nil, err
 	}
-	// A page that was being read when the program stopped starts again.
-	if _, err := db.Exec(`UPDATE pages SET state='pending' WHERE state='running'`); err != nil {
+	// A page that was being read when the program stopped may be what stopped it: a crafted PDF, picture or chart can
+	// run the hub out of memory or stack, which nothing can catch. So it counts as a failed try, and the first time it
+	// waits as long as a last try does; if it stops the program again, it is set aside as failed instead of crashing
+	// the hub on every start. (A clean stop puts the page back first, so this is only a crash or a kill.)
+	if _, err := db.Exec(`UPDATE pages SET
+			state=CASE WHEN attempts >= ?1 - 1 THEN 'failed' ELSE 'pending' END,
+			attempts=CASE WHEN attempts >= ?1 - 1 THEN ?1 ELSE ?1 - 1 END,
+			next_try=?2, force=0, error='Styli stopped while reading this page'
+			WHERE state='running'`, maxAttempts, o.now().Add(backoff[maxAttempts-2]).Unix()); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -451,6 +463,7 @@ func (q *Queue) Run(ctx context.Context) {
 		if err != nil && ctx.Err() == nil {
 			q.trouble(err) // and it is tried again after the wait
 		}
+		q.dropPDF() // no page is waiting, so the last PDF need not be kept in memory
 		select {
 		case <-ctx.Done():
 		case <-changed:
@@ -635,7 +648,14 @@ func isPDF(g vault.Group) bool {
 
 // pdfText is the printed text of one page of one of a notebook's PDFs (source 0 is source.pdf, n is source-(n+1).pdf).
 // A PDF that is missing, needs a password or cannot be read gives "", so the ink is still read; the feed says so once.
-// shortcut: the whole PDF is read and parsed again for each page; keep the parsed file per notebook if big PDFs are slow.
+// dropPDF lets go of the PDF pdfText keeps.
+func (q *Queue) dropPDF() {
+	q.pdfMu.Lock()
+	q.pdfKey, q.pdfDoc, q.pdfErr = "", nil, nil
+	q.pdfMu.Unlock()
+}
+
+// The last PDF opened is kept, by its version, so reading a long PDF page by page parses it once.
 func (q *Queue) pdfText(g vault.Group, source uint32, page int) (string, error) {
 	want := "source.pdf"
 	if source > 0 {
@@ -645,13 +665,23 @@ func (q *Queue) pdfText(g vault.Group, source uint32, page int) (string, error) 
 		if g.Name(f) != want {
 			continue
 		}
-		b, err := q.readFile(g.ID, i, maxPDF)
-		if err != nil && !errors.Is(err, vault.ErrTooLarge) {
-			return "", err // the vault could not be read: try again later
+		q.pdfMu.Lock()
+		defer q.pdfMu.Unlock()
+		key := g.ID + "/" + f.Version
+		if f.Version == "" || q.pdfKey != key {
+			q.pdfKey, q.pdfDoc, q.pdfErr = "", nil, nil
+			b, err := q.readFile(g.ID, i, maxPDF)
+			if err != nil && !errors.Is(err, vault.ErrTooLarge) {
+				return "", err // the vault could not be read: try again later
+			}
+			if err == nil {
+				q.pdfDoc, err = pdftext.Open(b)
+			}
+			q.pdfKey, q.pdfErr = key, err
 		}
-		text := ""
+		text, err := "", q.pdfErr
 		if err == nil {
-			text, err = pdftext.Page(b, page)
+			text, err = q.pdfDoc.Page(page)
 		}
 		if err != nil {
 			q.pdfTrouble(g, err)
@@ -722,4 +752,12 @@ func b2i(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// now is Options.Now, or the clock.
+func (o Options) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
 }

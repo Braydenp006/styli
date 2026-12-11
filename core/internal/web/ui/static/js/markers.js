@@ -7,10 +7,18 @@ import { splitLines } from "./diff.js";
 
 export function parseMarkers(text) {
   const lines = splitLines(text);
+  // The next "=======" and ">>>>>>>" line at or after each line, worked out once,
+  // so a note full of unmatched "<<<<<<<" lines is read in one pass.
+  const nextMid = new Array(lines.length + 1).fill(-1);
+  const nextEnd = new Array(lines.length + 1).fill(-1);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    nextMid[i] = lines[i] === "=======" ? i : nextMid[i + 1];
+    nextEnd[i] = lines[i].startsWith(">>>>>>>") ? i : nextEnd[i + 1];
+  }
   const parts = [];
   let same = [];
   for (let i = 0; i < lines.length; i++) {
-    const clash = lines[i].startsWith("<<<<<<<") ? readClash(lines, i) : null;
+    const clash = lines[i].startsWith("<<<<<<<") ? readClash(lines, i, nextMid, nextEnd) : null;
     if (!clash) { same.push(lines[i]); continue; }
     if (same.length) parts.push({ type: "same", lines: same });
     same = [];
@@ -21,10 +29,10 @@ export function parseMarkers(text) {
   return parts;
 }
 
-function readClash(lines, start) {
-  const mid = lines.findIndex((l, i) => i > start && l === "=======");
+function readClash(lines, start, nextMid, nextEnd) {
+  const mid = nextMid[start + 1];
   if (mid < 0) return null;
-  const end = lines.findIndex((l, i) => i > mid && l.startsWith(">>>>>>>"));
+  const end = nextEnd[mid + 1];
   if (end < 0) return null;
   return { mine: lines.slice(start + 1, mid), theirs: lines.slice(mid + 1, end), end };
 }

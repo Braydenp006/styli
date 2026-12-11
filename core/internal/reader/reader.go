@@ -35,6 +35,18 @@ type Client struct {
 	HTTP *http.Client
 }
 
+// httpClient is c.HTTP, or one that waits long enough for a slow model. It
+// never follows a redirect: the reader is set to one address, and following
+// one would let the setting reach any other machine on the network.
+func (c Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return &http.Client{Timeout: 10 * time.Minute, CheckRedirect: noRedirect}
+}
+
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 // Read sends a prompt and one PNG page image and returns the Markdown.
 // truncated is true when the reader hit its limit, so the page may be cut off;
 // the caller warns on it.
@@ -61,10 +73,7 @@ func (c Client) Ask(ctx context.Context, cfg Config, prompt, text string) (strin
 // vector, as the server made it. An empty vector is an error. The same reader
 // as Ask, asked for an embedding rather than an answer.
 func (c Client) Embed(ctx context.Context, cfg Config, text string) ([]float32, error) {
-	hc := c.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Minute}
-	}
+	hc := c.httpClient()
 	body, _ := json.Marshal(map[string]any{"model": cfg.Model, "input": text})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(cfg.Server, "/")+"/embeddings", bytes.NewReader(body))
 	if err != nil {
@@ -101,10 +110,7 @@ func (c Client) Embed(ctx context.Context, cfg Config, text string) ([]float32, 
 // ended. Thinking builds spend the token limit and answer nothing (phase 0b),
 // so the effort is off.
 func (c Client) ask(ctx context.Context, cfg Config, content []any) (string, string, error) {
-	hc := c.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Minute}
-	}
+	hc := c.httpClient()
 	body, _ := json.Marshal(map[string]any{
 		"model":            cfg.Model,
 		"temperature":      0,

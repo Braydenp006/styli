@@ -137,8 +137,23 @@ func (v *Vault) addCandidate(id string, want Group, device, why string) (Candida
 func (v *Vault) TrashKeeping(id string, base uint64, device string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.refused { // or the rest of an interrupted commit would land after the trashing
+		if err := v.finishPending(id); err != nil {
+			return err
+		}
+	}
 	g, err := v.load(id)
 	if err != nil {
+		return err
+	}
+	release, err := v.take(g.Dir, "")
+	if err != nil {
+		return err
+	}
+	defer release()
+	// An edit made here and not scanned yet is not in the record: it would go to
+	// the trash unseen, so the device is told to try again once it is scanned.
+	if err := v.editedHere(g); err != nil {
 		return err
 	}
 	if g.Rev != base {
@@ -147,6 +162,32 @@ func (v *Vault) TrashKeeping(id string, base uint64, device string) error {
 		}
 	}
 	return v.trash(g, false)
+}
+
+// editedHere is ErrConflict if a file of g on disk holds something its record
+// does not: an edit not scanned yet. A file that is gone is not one (a missing
+// note may still be deleted).
+func (v *Vault) editedHere(g Group) error {
+	if err := v.unscanned(g); err != nil {
+		return err
+	}
+	for _, f := range g.all() {
+		p, err := v.absOf(&g, f.Path)
+		if err != nil {
+			return err
+		}
+		h, err := hashFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if h != f.Version {
+			return ErrConflict
+		}
+	}
+	return nil
 }
 
 // keepCandidate keeps a live group as it is as a candidate.
@@ -234,6 +275,15 @@ func (v *Vault) readCandidate(key string) (Candidate, error) {
 		return Candidate{}, err
 	}
 	r.Candidate.Key, r.Candidate.Group.ID = key, r.GroupID
+	// Versions name files under the candidate's folder, so they must be hashes.
+	if !idRe.MatchString(r.GroupID) || !v.safeGroup(r.Candidate.Group) {
+		return Candidate{}, ErrBadGroup
+	}
+	for _, f := range r.Candidate.Group.all() {
+		if !hashRe.MatchString(f.Version) {
+			return Candidate{}, ErrBadGroup
+		}
+	}
 	return r.Candidate, nil
 }
 

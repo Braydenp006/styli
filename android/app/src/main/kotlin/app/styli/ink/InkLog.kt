@@ -18,6 +18,17 @@ import kotlin.math.roundToInt
 /** Where a picture's file sits, relative to the page's log (see [Vault]). */
 internal const val PICTURES = "pictures/"
 
+private val PICTURE_NAME = Regex("[0-9a-f]{64}\\.[a-z0-9]{1,5}")
+private val SHA_HEX = Regex("[0-9a-f]{64}")
+
+/**
+ * The name a picture's file has in the pictures folder: `<sha256>.<ext>`, as [InkCanvasView.insertPicture] makes it.
+ * A log from another device could name anything (such as ../../Download/x.apk), so any other name is replaced by one
+ * made from the picture's hash, which can only point inside the pictures folder.
+ */
+internal fun safePictureName(file: String, sha: String): String =
+    file.removePrefix(PICTURES).takeIf { PICTURE_NAME.matches(it) } ?: ((if (SHA_HEX.matches(sha)) sha else "0".repeat(64)) + ".img")
+
 /** The format version this code writes and the newest it reads (see `proto/ink.proto`). */
 private const val FORMAT_VERSION = 1
 
@@ -306,7 +317,7 @@ object InkLogReader {
     })
 
     private fun picture(id: String, p: app.styli.ink.proto.ImageSet) = Picture(
-        id, p.x.toFloat(), p.y.toFloat(), p.width.toFloat(), p.height.toFloat(), p.file.removePrefix(PICTURES), idString(p.sha256), p.srcWidth, p.srcHeight, angle(p.angle),
+        id, p.x.toFloat(), p.y.toFloat(), p.width.toFloat(), p.height.toFloat(), safePictureName(p.file, idString(p.sha256)), idString(p.sha256), p.srcWidth, p.srcHeight, angle(p.angle),
         frac(p.cropX), frac(p.cropY), if (p.cropW == 0) 1f else frac(p.cropW), if (p.cropH == 0) 1f else frac(p.cropH), // a zero size means the whole file
     )
 
