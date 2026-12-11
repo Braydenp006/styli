@@ -1,4 +1,6 @@
+import StyliKit
 import SwiftUI
+import UIKit
 
 /// The app's sections, as the tablet's bar (LibraryScreen.kt): Tabularium, Nexus, Itinerarium, Trash and Settings.
 enum AppSection: String, CaseIterable, Identifiable {
@@ -40,12 +42,37 @@ enum AppSection: String, CaseIterable, Identifiable {
 }
 
 /// The frame of the app: a rail on the left on a wide screen (iPad), a tab bar at the bottom on a narrow one (iPhone, and
-/// iPad in a narrow split view).
+/// iPad in a narrow split view). It holds the library (one for the whole app, on the notes folder) and shows an open note,
+/// Markdown file or conflict over every section.
 struct AppShell: View {
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.scenePhase) private var phase
+    @EnvironmentObject private var folder: NotesFolder
+    @EnvironmentObject private var core: CoreBridge
+    @StateObject private var model = LibraryModel()
     @State private var section: AppSection = .tabularium
 
     var body: some View {
+        shell
+            .environmentObject(model)
+            .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
+            .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil }, set: { if !$0 { closeAll() } })) {
+                cover.environmentObject(model).environmentObject(core)
+                    .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
+            }
+            .onChange(of: folder.url, initial: true) { _, url in model.use(url) }
+            .onAppear { let c = core; model.onWritten = { [weak c] in c?.rescan() } }
+            .onChange(of: core.changes) { model.coreChanged() } // the core changed notes (a pull): look at the folder again
+            .onChange(of: phase) { _, p in
+                switch p {
+                case .background: model.leave() // everything saved, so the core may sync it while the app is away
+                case .active: model.back()
+                default: break
+                }
+            }
+    }
+
+    @ViewBuilder private var shell: some View {
         if width == .regular {
             HStack(spacing: 0) {
                 SectionRail(selection: $section)
@@ -65,7 +92,62 @@ struct AppShell: View {
     }
 
     @ViewBuilder private func page(_ s: AppSection) -> some View {
-        if s == .settings { SettingsView() } else { ComingSoon(section: s) }
+        switch s {
+        case .tabularium: LibraryView()
+        case .trash: TrashView { model.settings.section = .trash; section = .settings }
+        case .settings: SettingsView()
+        case .nexus: NexusView()
+        case .itinerarium: ItinerariumView()
+        }
+    }
+
+    /// What shows over the sections: the conflict screen, the Markdown editor, or the open note.
+    @ViewBuilder private var cover: some View {
+        if let f = model.settling {
+            ClashView(note: f) { model.settling = nil }
+        } else if let f = model.markdown, let url = Self.markdownFile(f), let root = model.root {
+            MarkdownEditorView(file: url, root: root, onSaved: { core.rescan() }, onClose: { model.markdown = nil; model.changed() })
+        } else if let f = model.open {
+            NoteScreen(file: f)
+        } else {
+            Color.clear.onAppear { closeAll() } // a Markdown file with nothing on disk yet
+        }
+    }
+
+    private func closeAll() {
+        model.settling = nil
+        model.markdown = nil
+        model.closeNote()
+    }
+
+    /// The .md file of a Markdown note: its place on disk, or the Markdown file inside it when that is a folder.
+    private static func markdownFile(_ f: NoteFile) -> URL? {
+        guard let d = LibraryModel.disk(f) else { return nil }
+        var dir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: d.path, isDirectory: &dir) else { return nil }
+        if !dir.boolValue { return d }
+        let inside = (try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? []
+        return inside.sorted { $0.lastPathComponent < $1.lastPathComponent }.first(where: Vault.isMd)
+    }
+}
+
+/// A short message at the bottom (Android's Toast), gone after a few seconds.
+private struct Toast: View {
+    let text: String?
+    let onGone: () -> Void
+
+    var body: some View {
+        if let text {
+            Text(text).font(StyType.ui).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
+                .padding(.horizontal, StySize.space4).padding(.vertical, StySize.space3)
+                .background(Sty.surface, in: StyShape.md)
+                .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                .styDepth(.card, in: StyShape.md)
+                .padding(StySize.space6).frame(maxWidth: 560)
+                .task(id: text) { try? await Task.sleep(for: .seconds(4)); onGone() }
+                .accessibilityAddTraits(.isStaticText)
+                .onAppear { UIAccessibility.post(notification: .announcement, argument: text) }
+        }
     }
 }
 

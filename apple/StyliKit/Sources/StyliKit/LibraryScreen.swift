@@ -10,10 +10,10 @@ public func agoText(_ now: Int, _ then: Int) -> String {
     return "Edited " + when
 }
 
-func kindLabel(_ k: FileKind) -> String { switch k { case .ink: return "Ink"; case .markdown: return "Markdown"; case .pdf: return "PDF" } }
+public func kindLabel(_ k: FileKind) -> String { switch k { case .ink: return "Ink"; case .markdown: return "Markdown"; case .pdf: return "PDF" } }
 
 /// Every folder of the library as a choice, indented by depth, leaving out [exclude] and what is inside it.
-func folderChoices(_ lib: Library, _ exclude: Folder? = nil) -> [(Folder, String)] {
+public func folderChoices(_ lib: Library, _ exclude: Folder? = nil) -> [(Folder, String)] {
     let skip = exclude?.allFolders() ?? []
     func walk(_ f: Folder, _ depth: Int) -> [(Folder, String)] {
         if skip.contains(where: { $0 === f }) { return [] }
@@ -23,7 +23,7 @@ func folderChoices(_ lib: Library, _ exclude: Folder? = nil) -> [(Folder, String
 }
 
 /// The first lines of [file] for its cover (marks like # and ** left in, as the desktop's covers have them). Empty if it cannot be read.
-func markdownCoverText(_ file: NoteFile) -> String {
+public func markdownCoverText(_ file: NoteFile) -> String {
     guard let d = file.disk else { return "" }
     guard let f = d.isDir ? d.listFiles()?.first(where: Vault.isMd) : d, f.isFileOnDisk, let h = FileHandle(forReadingAtPath: f.path) else { return "" }
     defer { try? h.close() }
@@ -39,7 +39,7 @@ func markdownCoverText(_ file: NoteFile) -> String {
 }
 
 /// The look a new note starts with: the paper, template and colour chosen last in the new note dialog.
-func defaultLook(_ settings: AppSettings) -> NewFileLook {
+public func defaultLook(_ settings: AppSettings) -> NewFileLook {
     NewFileLook(paper: PageSizes.Paper.allCases[settings.newPaper], landscape: settings.newLandscape, infinite: false,
                 template: Template.allCases.first { $0.rawValue == settings.newTemplate } ?? Paper.NEW_NOTE, // Template.forNumber: null for an unknown number
                 color: UInt32(truncatingIfNeeded: settings.newColor))

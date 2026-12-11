@@ -1,0 +1,468 @@
+// Untested: written on Linux from LibraryScreen.kt; not compiled until it is built on a Mac.
+import StyliKit
+import SwiftUI
+
+/// Something that needs a dialog (LibraryScreen.kt's Action).
+enum LibAction: Identifiable {
+    case renameFile(Folder, NoteFile), moveFile(Folder, NoteFile), deleteFile(Folder, NoteFile)
+    case renameFolder(Folder), moveFolder(Folder), deleteFolder(Folder), colourFolder(Folder), newFolder(Folder)
+    case viewOptions, moveSelected, deleteSelected, newFile(Folder), newMarkdown(Folder)
+
+    var id: String {
+        switch self {
+        case .renameFile(_, let f), .moveFile(_, let f), .deleteFile(_, let f): return "\(self.kind)-\(ObjectIdentifier(f).hashValue)"
+        case .renameFolder(let f), .moveFolder(let f), .deleteFolder(let f), .colourFolder(let f), .newFolder(let f), .newFile(let f), .newMarkdown(let f):
+            return "\(self.kind)-\(ObjectIdentifier(f).hashValue)"
+        default: return kind
+        }
+    }
+
+    private var kind: String { String(describing: self).components(separatedBy: "(").first ?? "" }
+}
+
+/// Throwaway folder colours (not in tokens.json yet, as on Android); nil is the default.
+let folderColours: [(String, UInt32?)] = [
+    ("Default", nil), ("Honey", 0xFFC8_902E), ("Red", 0xFFC0_504D), ("Orange", 0xFFD9_772B),
+    ("Green", 0xFF4F_9A6B), ("Teal", 0xFF3A_9AA0), ("Blue", 0xFF4A_78C2), ("Purple", 0xFF8A_64B8),
+]
+
+/// The Tabularium: folders as coloured icons, files as covers, pinned and recent files, a kind filter, search, select mode,
+/// and the buttons that make notes. Opening a note is the model's (AppShell shows it over everything).
+struct LibraryView: View {
+    @EnvironmentObject private var model: LibraryModel
+    @EnvironmentObject private var core: CoreBridge
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var query = ""
+    @State private var action: LibAction?
+    @State private var minute = 0 // "Edited 5 min ago" moves once a minute
+
+    private var ui: LibUi { model.ui }
+
+    var body: some View {
+        if let lib = model.lib { screen(lib) } else {
+            Text("Opening…").font(StyType.body).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, maxHeight: .infinity).background(Sty.bg)
+        }
+    }
+
+    private func screen(_ lib: Library) -> some View {
+        _ = model.version; _ = minute
+        let inFolder = ui.openFolder.flatMap { lib.contains($0) ? $0 : nil }
+        let here = inFolder ?? lib.root
+        let compact = width == .compact
+        return VStack(alignment: .leading, spacing: 0) {
+            header(lib, inFolder, compact)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: StySize.space2) {
+                    FilterChip(text: "All", on: ui.filter == nil) { set { ui.filter = nil } }
+                    ForEach(FileKind.allCases, id: \.self) { k in FilterChip(text: kindLabel(k), on: ui.filter == k) { set { ui.filter = k } } }
+                }
+            }
+            .padding(.top, StySize.space3)
+            ScrollView {
+                content(lib, inFolder, now: nowMs())
+                    .padding(.top, StySize.space4).padding(.bottom, 96)
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { g in
+                // In a folder, a swipe from left to right goes up one level. Only a move that is mostly sideways counts.
+                guard let f = inFolder, !ui.selecting, g.translation.width > 96, abs(g.translation.height) < g.translation.width / 2 else { return }
+                set { ui.openFolder = f.parent.flatMap { $0 === lib.root ? nil : $0 } }
+            })
+        }
+        .padding(.horizontal, compact ? StySize.space4 : StySize.space6)
+        .padding(.top, StySize.space5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Sty.bg.ignoresSafeArea())
+        .overlay(alignment: .bottomTrailing) { if !ui.selecting { buttons(lib, here) } }
+        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute += 1 } }
+        .sheet(item: $action) { a in dialog(lib, a).presentationDetents([.medium, .large]) }
+    }
+
+    // MARK: The bar at the top
+
+    @ViewBuilder private func header(_ lib: Library, _ inFolder: Folder?, _ compact: Bool) -> some View {
+        if ui.selecting {
+            let any = !ui.selected.isEmpty
+            let allPinned = ui.selected.allSatisfy { ($0 as? NoteFile)?.pinned ?? ($0 as! Folder).pinned }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: StySize.space2) {
+                    Button("Done") { set { ui.stopSelect() } }.buttonStyle(StyButtonStyle(primary: true))
+                    Text("\(ui.selected.count) selected").font(StyType.heading).foregroundStyle(Sty.ink).padding(.horizontal, StySize.space2)
+                    Button(allPinned && any ? "Unpin" : "Pin") {
+                        set { for x in ui.selected { if let f = x as? NoteFile { lib.setPinned(f, !allPinned) } else if let f = x as? Folder { lib.setPinned(f, !allPinned) } } }
+                    }.buttonStyle(StyButtonStyle()).disabled(!any)
+                    Button("Move") { action = .moveSelected }.buttonStyle(StyButtonStyle()).disabled(!any)
+                    Button("Delete") { action = .deleteSelected }.buttonStyle(DangerButtonStyle()).disabled(!any)
+                }
+            }
+        } else {
+            let row = HStack(spacing: StySize.space3) {
+                if let f = inFolder {
+                    Button { set { ui.openFolder = f.parent.flatMap { $0 === lib.root ? nil : $0 } } } label: {
+                        StyIcon(ic: .chevron).rotationEffect(.degrees(180))
+                            .frame(width: StySize.touch, height: StySize.touch)
+                            .background(Sty.honeyTint, in: StyShape.md)
+                            .overlay { StyShape.md.strokeBorder(Sty.honey, lineWidth: 2) }
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Back")
+                }
+                trail(lib, inFolder).frame(maxWidth: .infinity, alignment: .leading)
+                if !compact { search.frame(width: 260) }
+                Menu {
+                    Button("Select") { set { ui.startSelect() } }
+                    Button("View options") { action = .viewOptions }
+                } label: {
+                    MenuIcon(open: false).frame(width: StySize.touch, height: StySize.touch)
+                        .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                }
+                .accessibilityLabel("Menu")
+            }
+            if compact { VStack(alignment: .leading, spacing: StySize.space3) { row; search } } else { row }
+        }
+    }
+
+    private var search: some View {
+        TextField("Search by name", text: $query)
+            .textFieldStyle(.plain).font(StyType.body)
+            .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+            .background(Sty.surface, in: StyShape.md)
+            .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+            .autocorrectionDisabled()
+    }
+
+    /// The way back up: each folder above this one is a link.
+    @ViewBuilder private func trail(_ lib: Library, _ inFolder: Folder?) -> some View {
+        if let f = inFolder {
+            let up = sequence(first: f) { $0.parent }.prefix { $0 !== lib.root }.reversed().map { $0 }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: StySize.space1) {
+                    crumb("Tabularium") { set { ui.openFolder = nil } }
+                    ForEach(up.indices, id: \.self) { i in
+                        Text("/").font(StyType.ui).foregroundStyle(Sty.inkMuted)
+                        if i == up.count - 1 {
+                            if let c = up[i].color { Circle().fill(Color(argb: c)).frame(width: 14, height: 14) }
+                            Text(up[i].name).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
+                        } else {
+                            crumb(up[i].name) { set { ui.openFolder = up[i] } }
+                        }
+                    }
+                }
+            }
+        } else {
+            Text("Tabularium").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1)
+        }
+    }
+
+    private func crumb(_ text: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            Text(text).font(StyType.ui).foregroundStyle(Sty.honeyText)
+                .padding(.horizontal, StySize.space2).padding(.vertical, StySize.space1).frame(minHeight: StySize.touch)
+        }.buttonStyle(.plain)
+    }
+
+    // MARK: The lists
+
+    private func visible(_ lib: Library, _ files: [NoteFile]) -> [NoteFile] { lib.sorted(files.filter { ui.filter == nil || $0.kind == ui.filter }, ui.sort) }
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: max(noteWidth(ui.noteSize), folderWidth(ui.folderSize))), spacing: StySize.space3, alignment: .top)]
+    }
+
+    @ViewBuilder private func content(_ lib: Library, _ inFolder: Folder?, now: Int) -> some View {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty {
+            let hits = lib.search(q, ui.filter)
+            if hits.isEmpty { muted("Nothing named like that.") }
+            grid(folders: [], files: hits, now: now)
+        } else if let f = inFolder {
+            let files = visible(lib, f.files)
+            if f.folders.isEmpty && f.files.isEmpty {
+                muted("Empty folder. Tap the pen and paper to add a note.")
+            } else {
+                if files.isEmpty && !f.files.isEmpty { muted("No \(ui.filter.map(kindLabel) ?? "") files here.") }
+                grid(folders: f.folders.sorted { $0.name.lowercased() < $1.name.lowercased() }, files: files.map { (f, $0) }, now: now)
+            }
+        } else if lib.root.allFolders().count == 1 && lib.root.files.isEmpty {
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                Text("Nothing here yet").font(StyType.heading).foregroundStyle(Sty.ink)
+                muted("Tap the pen and paper to write your first note, or the plus to add a folder.")
+            }
+        } else {
+            home(lib, now: now)
+        }
+    }
+
+    private func muted(_ s: String) -> some View { Text(s).font(StyType.body).foregroundStyle(Sty.inkMuted) }
+
+    @ViewBuilder private func home(_ lib: Library, now: Int) -> some View {
+        let pinnedFolders = lib.pinnedFolders()
+        let pinnedFiles = lib.pinnedFiles(ui.filter)
+        let recent = lib.recent(6, kind: ui.filter)
+        let loose = visible(lib, lib.root.files)
+        VStack(alignment: .leading, spacing: StySize.space5) {
+            if !pinnedFolders.isEmpty || !pinnedFiles.isEmpty {
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    section("Pinned", open: ui.pinnedOpen) { set { ui.pinnedOpen.toggle() } }
+                    if ui.pinnedOpen {
+                        if !pinnedFolders.isEmpty {
+                            subHeading("Pinned folders")
+                            FlowLayout { ForEach(pinnedFolders.indices, id: \.self) { i in tile(pinnedFolders[i]) } }
+                        }
+                        if !pinnedFiles.isEmpty {
+                            subHeading("Pinned notes").padding(.top, pinnedFolders.isEmpty ? 0 : StySize.space4)
+                            FlowLayout(spacing: StySize.space3, lineSpacing: StySize.space3) {
+                                ForEach(pinnedFiles.indices, id: \.self) { i in card(pinnedFiles[i].0, pinnedFiles[i].1, now: now) }
+                            }
+                        }
+                    }
+                }
+            }
+            if !recent.isEmpty {
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    section("Recent", open: ui.recentOpen) { set { ui.recentOpen.toggle() } }
+                    if ui.recentOpen {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: StySize.space3) { ForEach(recent.indices, id: \.self) { i in card(recent[i].0, recent[i].1, now: now) } }
+                                .padding(.vertical, StySize.space2) // room for the cards' shadow
+                        }
+                    }
+                }
+            }
+            if !lib.root.folders.isEmpty {
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    section("Folders")
+                    grid(folders: lib.root.folders.sorted { $0.name.lowercased() < $1.name.lowercased() }, files: [], now: now)
+                }
+            }
+            if !loose.isEmpty {
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    section("Files")
+                    grid(folders: [], files: loose.map { (lib.root, $0) }, now: now)
+                }
+            }
+        }
+    }
+
+    private func grid(folders: [Folder], files: [(Folder, NoteFile)], now: Int) -> some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: StySize.space3) {
+            ForEach(folders.indices, id: \.self) { i in tile(folders[i]) }
+            ForEach(files.indices, id: \.self) { i in card(files[i].0, files[i].1, now: now) }
+        }
+    }
+
+    /// A heading; with `open` it is an accordion: tap to fold the section up or down.
+    private func section(_ text: String, open: Bool? = nil, toggle: @escaping () -> Void = {}) -> some View {
+        Button(action: toggle) {
+            HStack(spacing: StySize.space1) {
+                if let o = open { StyIcon(ic: .chevron, color: Sty.inkMuted, size: 22).rotationEffect(.degrees(o ? 90 : 0)) }
+                Text(text).font(StyType.heading).foregroundStyle(Sty.ink)
+            }
+        }
+        .buttonStyle(.plain).disabled(open == nil)
+        .accessibilityAddTraits(open == nil ? .isHeader : [.isHeader, .isButton])
+    }
+
+    private func subHeading(_ text: String) -> some View {
+        Text(text).font(StyType.ui).foregroundStyle(Sty.inkMuted).padding(.leading, StySize.space2)
+    }
+
+    // MARK: Cards and tiles
+
+    private func card(_ folder: Folder, _ file: NoteFile, now: Int) -> some View {
+        CardFace(color: folder.color, file: file, width: noteWidth(ui.noteSize), sub: cardSub(file, now),
+                 picked: ui.selecting ? ui.selected.contains { ($0 as AnyObject) === file } : nil,
+                 onConflict: ui.selecting ? nil : { model.settling = file }, refresh: model.version)
+            .onTapGesture { if ui.selecting { set { ui.toggle(file) } } else { model.show(file) } }
+            .contextMenu {
+                if !ui.selecting {
+                    if file.contested && !file.missing { Button("Settle conflict") { model.settling = file } }
+                    Button("Select") { set { ui.startSelect(file) } }
+                    Button(file.pinned ? "Unpin" : "Pin") { set { model.lib?.setPinned(file, !file.pinned) } }
+                    Button("Rename") { action = .renameFile(folder, file) }
+                    Button("Move to folder") { action = .moveFile(folder, file) }
+                    Button("Delete", role: .destructive) { action = .deleteFile(folder, file) }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+    }
+
+    private func tile(_ folder: Folder) -> some View {
+        FolderFace(folder: folder, width: folderWidth(ui.folderSize), picked: ui.selecting ? ui.selected.contains { ($0 as AnyObject) === folder } : nil)
+            .onTapGesture { set { if ui.selecting { ui.toggle(folder) } else { ui.openFolder = folder } } }
+            .contextMenu {
+                if !ui.selecting {
+                    Button("Select") { set { ui.startSelect(folder) } }
+                    Button(folder.pinned ? "Unpin" : "Pin") { set { model.lib?.setPinned(folder, !folder.pinned) } }
+                    Button("Change colour") { action = .colourFolder(folder) }
+                    Button("Rename folder") { action = .renameFolder(folder) }
+                    Button("Move to folder") { action = .moveFolder(folder) }
+                    Button("Delete folder", role: .destructive) { action = .deleteFolder(folder) }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+    }
+
+    // MARK: The buttons at the bottom right: plus, quick note, new note
+
+    private func buttons(_ lib: Library, _ here: Folder) -> some View {
+        HStack(spacing: StySize.space3) {
+            Menu {
+                Button("New folder") { action = .newFolder(here) }
+                Button("New Markdown file") { action = .newMarkdown(here) }
+                Button("Import notes from other services: later") {}.disabled(true)
+            } label: { fab { StyIcon(ic: .plus, size: 28) } }
+            .accessibilityLabel("Add")
+            // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
+            Button {
+                var made: NoteFile?
+                model.attempt("make the quick note") { made = try lib.quickNote(defaultLook(model.settings)) }
+                if let f = made { model.show(f) }
+            } label: { fab { StyIcon(ic: .pen, size: 26) } }
+            .buttonStyle(.plain).accessibilityLabel("Quick note")
+            Button { action = .newFile(here) } label: {
+                StyIcon(ic: .newNote, color: Sty.onHoney, size: 28)
+                    .frame(width: 60, height: 60)
+                    .background(Sty.honey, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain).accessibilityLabel("New note")
+        }
+        .padding(.trailing, width == .compact ? StySize.space4 : StySize.space6)
+        .padding(.bottom, StySize.space4)
+    }
+
+    private func fab<C: View>(@ViewBuilder _ icon: () -> C) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return icon()
+            .frame(width: 60, height: 60)
+            .background(Sty.honeyTint, in: shape)
+            .background(Sty.bg.opacity(0.7), in: shape)
+            .overlay { shape.strokeBorder(Sty.honey, lineWidth: 2) }
+            .styDepth(.card, in: shape)
+    }
+
+    // MARK: Dialogs
+
+    @ViewBuilder private func dialog(_ lib: Library, _ a: LibAction) -> some View {
+        let close = { action = nil }
+        switch a {
+        case let .renameFile(folder, file):
+            NameDialog(title: "Rename file", start: file.name, onDismiss: close) { n in close(); model.attempt("rename it") { try lib.renameFile(folder, file, n) } }
+        case let .renameFolder(f):
+            NameDialog(title: "Rename folder", start: f.name, onDismiss: close) { n in close(); model.attempt("rename it") { try lib.renameFolder(f, n) } }
+        case let .moveFile(folder, file):
+            MoveDialog(lib: lib, exclude: nil, onDismiss: close) { to in close(); model.attempt("move it") { try lib.moveFile(folder, file, to) } }
+        case let .moveFolder(f):
+            MoveDialog(lib: lib, exclude: f, onDismiss: close) { to in
+                close()
+                model.attempt("move it") { if try !lib.moveFolder(f, to) { model.notice = "A folder cannot go inside itself" } }
+            }
+        case .moveSelected:
+            MoveDialog(lib: lib, exclude: nil, onDismiss: close) { to in close(); moveSelected(lib, to) }
+        case let .colourFolder(f):
+            DialogCard(title: "Colour for \"\(f.name)\"", onDismiss: close) {
+                Swatches(chosen: f.color) { c in f.color = c; close(); model.changed() }
+            } buttons: { Button("Cancel", action: close).buttonStyle(StyButtonStyle()) }
+        case let .newFolder(parent):
+            NewFolderDialog(onDismiss: close) { name, color in close(); model.attempt("make the folder") { try lib.newFolder(name, color, parent: parent) } }
+        case .viewOptions:
+            ViewOptionsDialog(ui: ui, onChange: { model.changed() }, onDone: close)
+        case let .newFile(start):
+            NewFileDialog(lib: lib, start: start, look: defaultLook(model.settings), onDismiss: close) { name, folder, look in
+                close()
+                var made: NoteFile?
+                model.attempt("make the note") { made = try lib.newFile(folder, name, look) }
+                if let f = made { model.show(f) }
+            }
+        case let .newMarkdown(folder):
+            NameDialog(title: "New Markdown file", start: "", onDismiss: close) { n in
+                close()
+                var made: NoteFile?
+                model.attempt("make the file") { made = try lib.addFile(folder, n, .markdown) }
+                if let f = made { model.show(f) }
+            }
+        case .deleteFile, .deleteFolder, .deleteSelected:
+            let items = deleteItemsOf(a)
+            DialogCard(title: deleteTitle(a), onDismiss: close) {
+                Text(deleteMessage(items)).font(StyType.body).foregroundStyle(Sty.ink)
+            } buttons: {
+                Button("Cancel", action: close).buttonStyle(StyButtonStyle())
+                Button("Delete everywhere") { close(); delete(items, .everywhere) }
+                    .buttonStyle(StyButtonStyle()).disabled(!(paired && canDeleteEverywhere(items, core.status.notebooks)))
+                Button("Delete from this device") { close(); delete(items, .thisDevice) }.buttonStyle(DangerButtonStyle())
+            }
+        }
+    }
+
+    /// Moves every selected thing into `to`; any the disk refuses are left as they were and counted in one message.
+    private func moveSelected(_ lib: Library, _ to: Folder) {
+        let items = ui.selected
+        var done = 0, refused = 0
+        var why: String?
+        for x in items {
+            do {
+                if let f = x as? NoteFile { if let from = model.folder(of: f) { try lib.moveFile(from, f, to) } } else if let f = x as? Folder, try !lib.moveFolder(f, to) { refused += 1 }
+                done += 1
+            } catch { why = LibraryModel.message(error) }
+        }
+        if let why { model.notice = "Moved \(done) of \(items.count). Could not do the rest: \(why)" } else if refused > 0 { model.notice = "A folder cannot go inside itself" }
+        ui.stopSelect(); model.changed()
+    }
+
+    // MARK: Deleting (always says where it reaches; it goes to the trash first)
+
+    /// Delete everywhere needs the atrium, and the core's trash wired to the vault (until then everything goes to this device's trash).
+    private var paired: Bool { core.status.paired && model.vault?.coreTrash != nil }
+
+    private func deleteItemsOf(_ a: LibAction) -> [Any] {
+        switch a {
+        case let .deleteFile(_, f): return [f]
+        case let .deleteFolder(f): return [f]
+        case .deleteSelected: return ui.selected
+        default: return []
+        }
+    }
+
+    private func deleteTitle(_ a: LibAction) -> String {
+        switch a {
+        case let .deleteFile(_, f): return "Delete \"\(f.name)\"?"
+        case let .deleteFolder(f): return "Delete the folder \"\(f.name)\" and everything in it (\(f.allFiles().count) file(s))?"
+        case .deleteSelected: return "Delete \(ui.selected.count) selected item(s)?"
+        default: return ""
+        }
+    }
+
+    private func deleteMessage(_ items: [Any]) -> String {
+        if paired && !canDeleteEverywhere(items, core.status.notebooks) {
+            return "Only Markdown files sync for now, so this can only be deleted from this device. It goes to the trash first, so you can bring it back."
+        }
+        if paired {
+            return "From this device only: it is removed here once the atrium has this exact version, and stays on the atrium. Everywhere: it goes to the trash here and on the atrium, and on your other devices when they sync. Either way it goes to the trash first, so you can bring it back."
+        }
+        return "It goes to the trash on this device first, so you can bring it back. \"Delete everywhere\" is not available until this device is paired with an atrium."
+    }
+
+    private func delete(_ items: [Any], _ scope: DeleteScope) {
+        guard let lib = model.lib else { return }
+        let why: String?
+        do { why = try deleteItems(lib, items, scope, ui.disk) } catch { why = LibraryModel.message(error) }
+        if let why { model.notice = "Not everything was deleted. \(why)" }
+        if ui.selecting { ui.stopSelect() }
+        model.changed()
+    }
+
+    /// Changes LibUi (a plain class) and draws again.
+    private func set(_ change: () -> Void) { change(); model.changed() }
+}
+
+/// The red button of a screen (a delete).
+struct DangerButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(StyType.ui).foregroundStyle(Color.white)
+            .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
+            .background(Sty.danger, in: StyShape.md)
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+            .contentShape(StyShape.md)
+    }
+}

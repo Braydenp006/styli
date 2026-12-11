@@ -355,7 +355,12 @@ public enum Routes {
     /// The middle of a route by length: where the bend handle sits.
     public static func middle(_ path: [P]) -> P {
         if path.count < 2 { return path.first ?? (0, 0) }
-        let total = Float((1..<path.count).reduce(0.0) { $0 + Double(hypot(path[$1].0 - path[$1 - 1].0, path[$1].1 - path[$1 - 1].1)) })
+        var sum = 0.0 // in Double, as the Kotlin's sumOf; one step at a time so the type-checker keeps up
+        for i in 1..<path.count {
+            let dx: Float = path[i].0 - path[i - 1].0, dy: Float = path[i].1 - path[i - 1].1
+            sum += Double(hypot(dx, dy))
+        }
+        let total = Float(sum)
         var left = total / 2
         for i in 1..<path.count {
             let len = hypot(path[i].0 - path[i - 1].0, path[i].1 - path[i - 1].1)

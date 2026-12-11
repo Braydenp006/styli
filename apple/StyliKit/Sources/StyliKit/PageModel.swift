@@ -797,9 +797,13 @@ public final class PageModel: Equatable {
         to.pictures.list.forEach { have.insert($0.id) }; to.charts.list.forEach { have.insert($0.id) }
         let known = Set(old.list)
         let kept = old.list.filter { have.contains($0) }
-        let top = to.items.list.filter { !known.contains($0.id) }.map { $0.id } + to.texts.list.filter { !known.contains($0.id) }.map { $0.id } +
-            to.shapes.list.filter { !known.contains($0.id) }.map { $0.id } + to.connectors.list.filter { !known.contains($0.id) }.map { $0.id } +
-            to.pictures.list.filter { !known.contains($0.id) }.map { $0.id } + to.charts.list.filter { !known.contains($0.id) }.map { $0.id }
+        // One list at a time: the same order as the Kotlin's sum, and quick for the type-checker.
+        var top: [String] = to.items.list.filter { !known.contains($0.id) }.map { $0.id }
+        top += to.texts.list.filter { !known.contains($0.id) }.map { $0.id }
+        top += to.shapes.list.filter { !known.contains($0.id) }.map { $0.id }
+        top += to.connectors.list.filter { !known.contains($0.id) }.map { $0.id }
+        top += to.pictures.list.filter { !known.contains($0.id) }.map { $0.id }
+        top += to.charts.list.filter { !known.contains($0.id) }.map { $0.id }
         let bottom = to.fills.list.filter { !known.contains($0.id) }.map { $0.id } + to.tables.list.filter { !known.contains($0.id) }.map { $0.id }
         return kept.count == old.list.count && top.isEmpty && bottom.isEmpty ? old : Shelf(bottom + kept + top)
     }

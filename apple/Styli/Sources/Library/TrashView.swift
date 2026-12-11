@@ -1,0 +1,120 @@
+// Untested: written on Linux from TrashScreen.kt; not compiled until it is built on a Mac.
+import StyliKit
+import SwiftUI
+
+/// The Trash tab: files deleted on this device, newest first, as cards like the Tabularium's. Select picks several to
+/// restore at once. A file goes back to the folder it came from (made again if it is gone); deleting for good always asks first.
+struct TrashView: View {
+    let onSettings: () -> Void
+    @EnvironmentObject private var model: LibraryModel
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var selecting = false
+    @State private var picked: [Trashed] = []
+    @State private var ask: [Trashed]? // what a delete-for-good dialog is about
+
+    var body: some View {
+        _ = model.version
+        let compact = width == .compact
+        let items = (model.lib?.trash ?? []).sorted { $0.at > $1.at }
+        let now = nowMs()
+        return VStack(alignment: .leading, spacing: 0) {
+            bar(items, compact)
+            Text(items.isEmpty ? "Nothing in the trash." : "Deleted files stay here until you bring them back or delete them for good. Hold one for more.")
+                .font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
+            ScrollView {
+                FlowLayout(spacing: StySize.space3, lineSpacing: StySize.space3) {
+                    ForEach(items.indices, id: \.self) { i in card(items[i], now) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, StySize.space4).padding(.bottom, StySize.space6)
+            }
+        }
+        .padding(.horizontal, compact ? StySize.space4 : StySize.space6)
+        .padding(.top, StySize.space5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Sty.bg.ignoresSafeArea())
+        .sheet(isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
+            if let list = ask { purgeDialog(list).presentationDetents([.medium]) }
+        }
+    }
+
+    @ViewBuilder private func bar(_ items: [Trashed], _ compact: Bool) -> some View {
+        if selecting {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: StySize.space2) {
+                    Button("Done") { stop() }.buttonStyle(StyButtonStyle(primary: true))
+                    Text("\(picked.count) selected").font(StyType.heading).foregroundStyle(Sty.ink).padding(.horizontal, StySize.space2)
+                    Button("Restore") { restore(picked) }.buttonStyle(StyButtonStyle()).disabled(picked.isEmpty)
+                    Button("Delete for good") { ask = picked }.buttonStyle(StyButtonStyle()).disabled(picked.isEmpty)
+                }
+            }
+        } else {
+            let buttons = HStack(spacing: StySize.space2) {
+                Button("Trash settings", action: onSettings).buttonStyle(.plain).font(StyType.ui).foregroundStyle(Sty.honeyText).frame(minHeight: StySize.touch)
+                Button("Select") { selecting = true }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
+                Button("Empty trash") { ask = items }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
+            }
+            let title = Text("Trash").font(StyType.title).foregroundStyle(Sty.ink)
+            if compact {
+                VStack(alignment: .leading, spacing: StySize.space2) { title; buttons }
+            } else {
+                HStack(spacing: StySize.space2) { title.frame(maxWidth: .infinity, alignment: .leading); buttons }
+            }
+        }
+    }
+
+    private func card(_ t: Trashed, _ now: Int) -> some View {
+        let from = "From " + (t.from.last ?? "Tabularium")
+        let ago = agoText(now, t.at)
+        let deleted = ago.hasPrefix("Edited") ? "Deleted" + ago.dropFirst("Edited".count) : ago // Kotlin's replaceFirst on a text that starts with it
+        let isPicked = picked.contains { $0 === t }
+        return CardFace(color: nil, file: t.file, width: noteWidth(model.ui.noteSize),
+                        sub: from + "\n" + deleted + (t.stillOnAtrium ? "\nStill on the atrium" : ""),
+                        picked: selecting ? isPicked : nil, refresh: model.version)
+            .onTapGesture {
+                guard selecting else { return }
+                if isPicked { picked.removeAll { $0 === t } } else { picked.append(t) }
+            }
+            .contextMenu {
+                if !selecting {
+                    Button("Restore") { restore([t]) }
+                    Button("Select") { selecting = true; picked.append(t) }
+                    Button("Delete for good", role: .destructive) { ask = [t] }
+                }
+            }
+            .accessibilityElement(children: .combine)
+    }
+
+    private func stop() { selecting = false; picked.removeAll() }
+
+    private func restore(_ list: [Trashed]) {
+        guard let lib = model.lib else { return }
+        var folders: [Folder] = []
+        var why: String?
+        do { (folders, why) = try restoreItems(lib, list, model.ui.disk) } catch { why = LibraryModel.message(error) }
+        var places: [String] = []
+        for f in folders { let p = lib.path(f).joined(separator: " / "); let w = p.isEmpty ? "Tabularium" : p; if !places.contains(w) { places.append(w) } }
+        let done = folders.isEmpty ? "" : (folders.count == 1 ? "Restored" : "Restored \(folders.count) files") + " to " + places.joined(separator: ", ") + ". "
+        model.notice = done + (why.map { "Could not bring back \($0)" } ?? "")
+        stop(); model.changed()
+    }
+
+    private func purgeDialog(_ list: [Trashed]) -> some View {
+        let close = { ask = nil }
+        let extra = list.contains { $0.stillOnAtrium } ? " What is marked \"Still on the atrium\" stays there."
+            : list.contains { $0.coreId != nil } ? " The atrium keeps its own copy in its trash until it is emptied there." : ""
+        return DialogCard(title: list.count == 1 ? "Delete \"\(list[0].file.name)\" for good?" : "Delete \(list.count) files for good?", onDismiss: close) {
+            Text("This removes \(list.count == 1 ? "it" : "them") from this device and cannot be undone." + extra).font(StyType.body).foregroundStyle(Sty.ink)
+        } buttons: {
+            Button("Cancel", action: close).buttonStyle(StyButtonStyle())
+            Button("Delete for good") {
+                close(); stop()
+                guard let lib = model.lib else { return }
+                let why: String?
+                do { why = try purgeItems(lib, list, model.ui.disk) } catch { why = LibraryModel.message(error) }
+                if let why { model.notice = "Could not delete for good: \(why)" }
+                model.changed()
+            }.buttonStyle(DangerButtonStyle())
+        }
+    }
+}

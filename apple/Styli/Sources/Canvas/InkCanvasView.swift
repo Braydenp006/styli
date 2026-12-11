@@ -40,6 +40,10 @@ final class InkCanvasView: UIView {
     /// Called after anything on a page changed (for undo and redo buttons, and saving).
     var onChanged: (() -> Void)?
 
+    /// Apple Pencil double-tap, as the S Pen's side button (PenButton.kt): the tool rail does the action the Settings chose
+    /// and returns true, or returns false to leave the tap to the canvas's own handling below.
+    var onPencilTap: (() -> Bool)?
+
     var previousTool: Tool = .pen
     var tool: Tool = .pen {
         didSet {

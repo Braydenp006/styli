@@ -1,0 +1,180 @@
+// Untested: written on Linux from StyIcons.kt and ToolRail.kt (SvgIcon, IconBtn); not compiled until it is built on a Mac.
+import StyliKit
+import SwiftUI
+
+/// One of the Icons24 path strings (StyliKit's, or the few the app adds below) as a SwiftUI shape on the 24 grid.
+struct SvgShape: Shape {
+    let d: String
+
+    private static var cache: [String: [SvgPath.Op]] = [:] // the paths are read once each; the rail draws the same few many times
+
+    func path(in rect: CGRect) -> Path {
+        let ops: [SvgPath.Op]
+        if let c = Self.cache[d] { ops = c } else { ops = SvgPath.parse(d); Self.cache[d] = ops }
+        let k = min(rect.width, rect.height) / 24
+        func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: rect.minX + CGFloat(x) * k, y: rect.minY + CGFloat(y) * k) }
+        var path = Path()
+        for op in ops {
+            switch op {
+            case let .move(x, y): path.move(to: p(x, y))
+            case let .line(x, y): path.addLine(to: p(x, y))
+            case let .cubic(a, b, c, e, x, y): path.addCurve(to: p(x, y), control1: p(a, b), control2: p(c, e))
+            case let .quad(a, b, x, y): path.addQuadCurve(to: p(x, y), control: p(a, b))
+            case .close: path.closeSubpath()
+            }
+        }
+        return path
+    }
+}
+
+/// SvgIcon: a line icon, 1.5 stroke on the 24 grid with round caps and joins.
+struct SvgIcon: View {
+    let d: String
+    var color: Color = Sty.ink
+    var size: CGFloat = 20
+
+    var body: some View {
+        SvgShape(d: d)
+            .stroke(color, style: StrokeStyle(lineWidth: 1.5 * size / 24, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+    }
+}
+
+/// The paths ToolRail.kt's Icons24 has that StyliKit's copy leaves out (only the ones the rail and popouts use).
+enum MoreIcons {
+    static let back = "M15 18l-6-6 6-6"
+    static let next = "M9 18l6-6-6-6"
+    static let down = "M6 9l6 6 6-6"
+    static let plus = "M12 5v14M5 12h14"
+    static let dottedPen = "M12 20h.01M15 20h.01M18 20h.01M21 20h.01M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"
+    static let dottedLine = "M4 20h.01M8 16h.01M12 12h.01M16 8h.01M20 4h.01"
+    static let lineHighlighter = "M5 19L19 5M3 15L15 3M9 21L21 9"
+    static let eraserWhole = "M7 21l-4.3-4.3a1 1 0 010-1.4l10-10a1 1 0 011.4 0l5.6 5.6a1 1 0 010 1.4L11 21M22 21H7"
+    static let check = "M20 6L9 17l-5-5"
+}
+
+/// IconBtn: a 44 pt button; the chosen one has the honey tint behind it (the icon stays ink).
+struct IconBtn<Content: View>: View {
+    let label: String
+    var chosen = false
+    var enabled = true
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Button(action: action) {
+            content()
+                .frame(width: StySize.touch, height: StySize.touch)
+                .background(chosen ? Sty.honeyTint : Color.clear, in: StyShape.md)
+                .contentShape(StyShape.md)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+extension IconBtn where Content == SvgIcon {
+    init(_ label: String, _ d: String, chosen: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
+        self.init(label: label, chosen: chosen, enabled: enabled, action: action) { SvgIcon(d: d) }
+    }
+}
+
+/// Line icons on a 24 grid, 1.5 stroke, rounded caps and joins (StyIcons.kt's Ic).
+enum Ic { case library, nexus, itinerarium, newNote, trash, settings, plus, pin, chevron, grip, pen }
+
+struct StyIcon: View {
+    let ic: Ic
+    var color: Color = Sty.ink
+    var size: CGFloat = 24
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let k = sz.width / 24
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+            var path = Path()
+            func line(_ a: CGPoint, _ b: CGPoint) { path.move(to: a); path.addLine(to: b) }
+            func circle(_ c: CGPoint, _ r: CGFloat) { path.addEllipse(in: CGRect(x: c.x - r * k, y: c.y - r * k, width: 2 * r * k, height: 2 * r * k)) }
+            func round(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) {
+                path.addRoundedRect(in: CGRect(x: x * k, y: y * k, width: w * k, height: h * k), cornerSize: CGSize(width: r * k, height: r * k))
+            }
+            switch ic {
+            case .pin: round(8, 3, 8, 8, 2); line(p(6, 11), p(18, 11)); line(p(12, 11), p(12, 21))
+            case .chevron: line(p(9, 6), p(15, 12)); line(p(15, 12), p(9, 18)) // points right
+            case .plus: line(p(12, 5), p(12, 19)); line(p(5, 12), p(19, 12))
+            case .library: round(5, 4, 14, 16, 2); line(p(9, 4), p(9, 20)); line(p(12, 8), p(16, 8))
+            case .nexus:
+                line(p(7, 16), p(12, 7)); line(p(12, 7), p(17, 16)); line(p(7, 16), p(17, 16))
+                for c in [p(12, 6), p(6, 17), p(18, 17)] { circle(c, 2.5) }
+            case .itinerarium:
+                path.move(to: p(7, 18)); path.addCurve(to: p(17, 6), control1: p(18, 18), control2: p(6, 11))
+                circle(p(6, 18), 2); circle(p(18, 6), 2)
+            case .newNote:
+                path.move(to: p(14, 4)); path.addLine(to: p(6, 4)); path.addLine(to: p(6, 20)); path.addLine(to: p(18, 20)); path.addLine(to: p(18, 11))
+                line(p(9, 9), p(12, 9)); line(p(9, 13), p(15, 13))
+                path.move(to: p(20, 4)); path.addLine(to: p(13, 11)); path.addLine(to: p(12.5, 12.5)); path.addLine(to: p(14, 12)); path.addLine(to: p(21, 5))
+            case .trash:
+                line(p(4, 7), p(20, 7)); path.move(to: p(9, 7)); path.addLine(to: p(9, 4)); path.addLine(to: p(15, 4)); path.addLine(to: p(15, 7))
+                path.move(to: p(6, 7)); path.addLine(to: p(7, 20)); path.addLine(to: p(17, 20)); path.addLine(to: p(18, 7))
+            case .pen:
+                path.move(to: p(4, 20)); path.addLine(to: p(8, 20)); path.addLine(to: p(19, 9)); path.addLine(to: p(15, 5)); path.addLine(to: p(4, 16)); path.closeSubpath()
+                line(p(13.5, 6.5), p(17.5, 10.5))
+            case .grip: line(p(5, 8), p(19, 8)); line(p(5, 12), p(19, 12)); line(p(5, 16), p(19, 16))
+            case .settings:
+                for (y, x) in [(CGFloat(6), CGFloat(9)), (12, 15), (18, 8)] { line(p(4, y), p(20, y)); circle(p(x, y), 2.5) }
+            }
+            ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 1.5 * k, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A filled folder in `color`: a back with a tab, and a lighter front.
+struct FolderIcon: View {
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let w = sz.width, h = sz.height, r = CGSize(width: h * 0.1, height: h * 0.1)
+            // The back is the colour a quarter of the way to black: the colour, then black at 25% over it.
+            for back in [Path(roundedRect: CGRect(x: 0, y: 0, width: w * 0.42, height: h * 0.3), cornerSize: r),
+                         Path(roundedRect: CGRect(x: 0, y: h * 0.12, width: w, height: h * 0.88), cornerSize: r)] {
+                ctx.fill(back, with: .color(color)); ctx.fill(back, with: .color(.black.opacity(0.25)))
+            }
+            ctx.fill(Path(roundedRect: CGRect(x: 0, y: h * 0.3, width: w, height: h * 0.7), cornerSize: r), with: .color(color))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The two-line menu icon; when `open` the lines swing across each other into an X.
+struct MenuIcon: View {
+    let open: Bool
+    var color: Color = Sty.ink
+    var size: CGFloat = 24
+
+    var body: some View {
+        let t: CGFloat = open ? 1 : 0
+        ZStack {
+            ForEach([-1.0, 1.0], id: \.self) { sign in
+                Capsule().fill(color)
+                    .frame(width: 16 * size / 24, height: 1.5 * size / 24)
+                    .rotationEffect(.degrees(sign * -45 * t))
+                    .offset(y: sign * 3 * (1 - t) * size / 24)
+            }
+        }
+        .frame(width: size, height: size)
+        .animation(.easeInOut(duration: 0.22), value: open)
+        .accessibilityHidden(true)
+    }
+}
+
+extension Color {
+    /// A colour from StyliKit's ARGB (Kotlin's Int colours), alpha included.
+    init(argb c: UInt32) {
+        self.init(.sRGB, red: Double((c >> 16) & 0xFF) / 255, green: Double((c >> 8) & 0xFF) / 255, blue: Double(c & 0xFF) / 255, opacity: Double((c >> 24) & 0xFF) / 255)
+    }
+}

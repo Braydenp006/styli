@@ -2,37 +2,271 @@ import SwiftUI
 import UniformTypeIdentifiers
 import StyliKit
 
-/// Settings (SettingsScreen.kt, in part): About, Storage (where the notes folder is) and Sync (what the core says).
-/// The tablet's other groups (penmanship, pages, toolbar, selection) wait for the canvas; pairing waits for its own screen.
-struct SettingsView: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: StySize.space5) {
-                VStack(alignment: .leading, spacing: StySize.space2) {
-                    Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
-                    Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted)
-                }
-                AboutCard()
-                StorageCard()
-                SyncCard()
-            }
-            .padding(StySize.space5)
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .background(Sty.bg.ignoresSafeArea())
+/// The app's settings (StyliKit's AppSettings), shared by every screen that follows them and kept on this device.
+/// shortcut: the Kotlin keeps them in the vault (vault.writeSettings); here they go in UserDefaults until the vault is ported.
+final class AppSettingsStore: ObservableObject {
+    static let shared = AppSettingsStore()
+    private static let key = "settings"
+    let settings = AppSettings()
+
+    private init() {
+        if let json = UserDefaults.standard.string(forKey: Self.key), let m = try? MiniJson.parse(json) { settings.restore(m) }
+    }
+
+    /// Changes the settings, tells the screens, and keeps them.
+    func change(_ edit: (AppSettings) -> Void) {
+        objectWillChange.send()
+        edit(settings)
+        UserDefaults.standard.set(MiniJson.write(settings.snapshot()), forKey: Self.key)
     }
 }
 
-private struct CardHeading: View {
-    let text: String
-    var body: some View { Text(text).font(StyType.heading).foregroundStyle(Sty.ink) }
+/// Settings (SettingsScreen.kt): the groups down the side on a wide screen (along the top on a narrow one), the chosen
+/// group's settings beside them. Left out, as they need what iOS does not have yet: the Trash count and "Empty the trash for
+/// good" (no trash list), what this device keeps and the missing notes (Storage, Sync: their core calls), pairing, and the
+/// rail's icons (SVG paths with no renderer here). Android's storage permission and folder picker have no place on iOS:
+/// the Files picker in Storage stands in for the picker.
+struct SettingsView: View {
+    @Environment(\.horizontalSizeClass) private var width
+    @ObservedObject private var store = AppSettingsStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
+            Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
+            if width == .regular {
+                HStack(alignment: .top, spacing: StySize.space5) {
+                    VStack(spacing: StySize.space1) { ForEach(SettingsSection.allCases, id: \.self) { sectionButton($0) } }.frame(width: 220)
+                    content
+                }
+                .padding(.top, StySize.space4)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: StySize.space1) { ForEach(SettingsSection.allCases, id: \.self) { sectionButton($0) } }
+                }
+                .padding(.top, StySize.space4)
+                content.padding(.top, StySize.space3)
+            }
+        }
+        .padding(StySize.space5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Sty.bg.ignoresSafeArea())
+    }
+
+    private func sectionButton(_ g: SettingsSection) -> some View {
+        let on = g == store.settings.section
+        return Button { store.change { $0.section = g } } label: {
+            Text(g.label).font(StyType.bodyStrong).foregroundStyle(on ? Sty.honeyText : Sty.ink)
+                .padding(.horizontal, StySize.space3).frame(maxWidth: width == .regular ? .infinity : nil, minHeight: StySize.touch, alignment: .leading)
+                .background(on ? Sty.honeyTint : Color.clear, in: StyShape.md).contentShape(StyShape.md)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Each group is its own view: a change in one group does not rebuild the others.
+    private var content: some View {
+        let section = store.settings.section
+        return ScrollView {
+            VStack(alignment: .leading, spacing: StySize.space3) {
+                Text(section.label).font(StyType.heading).foregroundStyle(Sty.ink)
+                switch section {
+                case .penmanship: PenmanshipSettings()
+                case .pages: PageSettings()
+                case .sidebar: SidebarEditor()
+                case .selection:
+                    Chips(label: "Outline", options: ["Dashed", "Solid"], chosen: store.settings.solid ? 1 : 0) { i in store.change { $0.solid = i == 1 } }
+                case .trash:
+                    Note(text: "Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.")
+                case .storage: StorageCard()
+                case .sync: SyncCard()
+                case .nexus:
+                    Chips(label: "Topic colours", options: NexusPalette.ALL.map(\.name), chosen: store.settings.nexusPalette) { i in store.change { $0.nexusPalette = i } }
+                case .about: AboutCard()
+                case .later: Note(text: "Device, storage per notebook, pen and palm rejection, tool rail position and pairing.")
+                }
+            }
+            .frame(maxWidth: 720, alignment: .leading)
+            .padding(.bottom, StySize.space6)
+        }
+    }
 }
 
-/// A line of explanation (SettingsScreen.kt's Note).
+/// A row of choices under a label (LibraryScreen.kt's Chips). A special (important) setting picks in solid honey.
+struct Chips: View {
+    let label: String
+    let options: [String]
+    let chosen: Int
+    var special = false
+    let onPick: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            FlowRow { // wraps, so every option is in view
+                ForEach(Array(options.enumerated()), id: \.offset) { i, o in
+                    let on = i == chosen
+                    Button { onPick(i) } label: {
+                        Text(o).font(StyType.ui).foregroundStyle(on && special ? Sty.onHoney : Sty.ink)
+                            .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+                            .background(on ? (special ? Sty.honey : Sty.honeyTint) : Color.clear, in: StyShape.md)
+                            .overlay { StyShape.md.strokeBorder(on ? Color.clear : Sty.borderStrong, lineWidth: 1) }
+                            .contentShape(StyShape.md)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
+private struct PenmanshipSettings: View {
+    @ObservedObject private var store = AppSettingsStore.shared
+
+    var body: some View {
+        let s = store.settings
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Note(text: "A line or shape is drawn clean when you hold the pen still at the end of a stroke.")
+            Chips(label: "Lines", options: AppSettings.LEVELS, chosen: s.pLines) { i in store.change { $0.pLines = i } }
+            Chips(label: "Shapes", options: AppSettings.LEVELS, chosen: s.pShapes) { i in store.change { $0.pShapes = i } }
+            Chips(label: "Snap to level and upright", options: AppSettings.LEVELS, chosen: s.pLevel) { i in store.change { $0.pLevel = i } }
+            Chips(label: "Hold time", options: ["0.3 s", "0.5 s", "0.8 s", "1.2 s"], chosen: s.pHold) { i in store.change { $0.pHold = i } }
+
+            SubHeading(text: "Pen button")
+            Note(text: "The button on the side of the pen. A click is a quick press while the pen hovers or touches; hold it to turn the pen into another tool for as long as you hold it.")
+            Chips(label: "When I click it", options: PenAction.allCases.map(\.label), chosen: s.penClick) { i in store.change { $0.penClick = i } }
+            let hold = PenAction.allCases.indices.contains(s.penHold) ? PenAction.HOLD.firstIndex(of: PenAction.allCases[s.penHold]) ?? 0 : 0
+            Chips(label: "While I hold it, the pen is", options: PenAction.HOLD.map(\.label), chosen: hold) { i in store.change { $0.penHold = PenAction.HOLD[i].ordinal } }
+
+            SubHeading(text: "Pens")
+            Chips(label: "When a note opens, its pens are", options: ["The ones I used last", "Its own (starting from the defaults)", "Always the defaults"], chosen: s.pens) { i in store.change { $0.pens = i } }
+            Note(text: "Defaults. Choosing one here also makes it the pen you used last.")
+            Swatches(label: "Pen colour", colours: PEN_COLOURS, chosen: s.defPenColor) { c in store.change { $0.defPenColor = c; $0.penColor = c } }
+            Chips(label: "Pen width", options: PEN_WIDTHS.map(\.0), chosen: PEN_WIDTHS.firstIndex { $0.1 == s.defPenWidth } ?? -1) { i in
+                store.change { $0.defPenWidth = PEN_WIDTHS[i].1; $0.penWidth = PEN_WIDTHS[i].1 }
+            }
+            Swatches(label: "Highlighter colour", colours: HIGHLIGHT_COLOURS, chosen: s.defHighlighterColor) { c in store.change { $0.defHighlighterColor = c; $0.highlighterColor = c } }
+            Chips(label: "Highlighter width", options: HIGHLIGHT_WIDTHS.map(\.0), chosen: HIGHLIGHT_WIDTHS.firstIndex { $0.1 == s.defHighlighterWidth } ?? -1) { i in
+                store.change { $0.defHighlighterWidth = HIGHLIGHT_WIDTHS[i].1; $0.highlighterWidth = HIGHLIGHT_WIDTHS[i].1 }
+            }
+        }
+    }
+}
+
+private struct PageSettings: View {
+    @ObservedObject private var store = AppSettingsStore.shared
+
+    var body: some View {
+        let s = store.settings
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Note(text: "Important: seamless scrolling cannot add pages.", special: true)
+            Chips(label: "Scrolling over pages", options: ["Grid (pull past the end to add a page)", "Seamless"], chosen: s.gridScroll ? 0 : 1, special: true) { i in store.change { $0.gridScroll = i == 0 } }
+            Chips(label: "Scroll glide", options: AppSettings.LEVELS, chosen: s.scroll) { i in store.change { $0.scroll = i } }
+            Chips(label: "When a note opens", options: ["Where I left off", "At the top, fitted to the page"], chosen: s.startFit ? 1 : 0) { i in store.change { $0.startFit = i == 1 } }
+        }
+    }
+}
+
+/// Where the tool rail sits and what is on it: reorder, remove, add, with dividers and spaces.
+private struct SidebarEditor: View {
+    @ObservedObject private var store = AppSettingsStore.shared
+
+    var body: some View {
+        let s = store.settings
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Note(text: "The toolbar beside the page: which side it sits on, and what is on it. Use the arrows to reorder; add dividers and spaces to group things.")
+            Chips(label: "Position", options: RailSide.allCases.map(\.label), chosen: s.rail) { i in store.change { $0.rail = i } }
+            Text("On the rail").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            // Dividers and spaces can appear more than once, so each row is told apart by its place.
+            ForEach(Array(s.sidebar.enumerated()), id: \.offset) { i, key in
+                if let d = SidebarItems.def(key) {
+                    HStack(spacing: 0) {
+                        Text(d.label).font(StyType.body).foregroundStyle(Sty.ink).padding(.leading, StySize.space3).frame(maxWidth: .infinity, alignment: .leading)
+                        RowIcon(label: "Move up", symbol: "chevron.up") { store.change { let k = $0.sidebar.remove(at: i); $0.sidebar.insert(k, at: i - 1) } }.disabled(i == 0)
+                        RowIcon(label: "Move down", symbol: "chevron.down") { store.change { let k = $0.sidebar.remove(at: i); $0.sidebar.insert(k, at: i + 1) } }.disabled(i == s.sidebar.count - 1)
+                        RowIcon(label: "Remove from the rail", symbol: "xmark") { store.change { $0.sidebar.remove(at: i) } }
+                    }
+                    .background(Sty.surface, in: StyShape.md)
+                    .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                    .styDepth(.raised, in: StyShape.md)
+                }
+            }
+            Text("Add").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            FlowRow(spacing: StySize.space1) {
+                ForEach(SidebarItems.all.filter { !s.sidebar.contains($0.key) } + [SidebarItems.sep, SidebarItems.gap], id: \.key) { d in
+                    Button(d.label) { store.change { $0.sidebar.append(d.key) } }.buttonStyle(StyButtonStyle())
+                }
+            }
+            Button("Reset to the standard layout") { store.change { $0.sidebar = SidebarItems.DEFAULT } }.buttonStyle(StyTextButtonStyle())
+            Note(text: "Planned: keep this layout the same on all your devices. For now it is kept on this device only.")
+        }
+    }
+}
+
+private struct RowIcon: View {
+    let label: String
+    let symbol: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).foregroundStyle(Sty.ink).frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).opacity(enabled ? 1 : 0.4).accessibilityLabel(label)
+    }
+}
+
+private let PEN_COLOURS: [(String, UInt32)] = [("Black", 0xFF000000), ("Blue", 0xFF1B3A8A), ("Red", 0xFFC0392B), ("Green", 0xFF2E7D32), ("Orange", 0xFFD9772B), ("Purple", 0xFF6A3FA0)]
+private let PEN_WIDTHS: [(String, Int)] = [("Fine 0.25 mm", 25), ("Medium 0.4 mm", 40), ("Bold 0.6 mm", 60), ("Heavy 1 mm", 100)]
+private let HIGHLIGHT_COLOURS: [(String, UInt32)] = [("Yellow", 0x99FFEB3B), ("Green", 0x9969F0AE), ("Pink", 0x99FF80AB), ("Blue", 0x9980D8FF), ("Orange", 0x99FFB74D)]
+private let HIGHLIGHT_WIDTHS: [(String, Int)] = [("3 mm", 300), ("4 mm", 400), ("6 mm", 600)]
+
+/// A row of colour dots to pick from; the chosen one has a thick ring.
+private struct Swatches: View {
+    let label: String
+    let colours: [(String, UInt32)]
+    let chosen: UInt32
+    let onPick: (UInt32) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: StySize.space2) {
+                    ForEach(colours, id: \.1) { swatch($0.0, $0.1) }
+                }
+            }
+        }
+    }
+
+    private func swatch(_ name: String, _ c: UInt32) -> some View {
+        let on = c == chosen
+        return Button { onPick(c) } label: {
+            VStack(spacing: 2) {
+                Circle().fill(Color(.sRGB, red: Double((c >> 16) & 0xFF) / 255, green: Double((c >> 8) & 0xFF) / 255, blue: Double(c & 0xFF) / 255, opacity: Double(c >> 24) / 255))
+                    .frame(width: 40, height: 40)
+                    .overlay { Circle().strokeBorder(on ? Sty.ink : Sty.borderStrong, lineWidth: on ? 3 : 1) }
+                Text(name).font(StyType.caption).foregroundStyle(on ? Sty.ink : Sty.inkMuted)
+            }
+            .padding(StySize.space1).contentShape(StyShape.md)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+private struct SubHeading: View {
+    let text: String
+    var body: some View { Text(text).font(StyType.heading).foregroundStyle(Sty.ink).padding(.top, StySize.space3) }
+}
+
+/// A line of explanation. `special` makes it honey, like the important settings it sits above.
 private struct Note: View {
     let text: String
-    var body: some View { Text(text).font(StyType.small).foregroundStyle(Sty.inkMuted).fixedSize(horizontal: false, vertical: true) }
+    var special = false
+    var body: some View { Text(text).font(StyType.body).foregroundStyle(special ? Sty.honeyText : Sty.inkMuted).fixedSize(horizontal: false, vertical: true) }
 }
 
 private struct AboutCard: View {
@@ -40,9 +274,8 @@ private struct AboutCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
-            CardHeading(text: "About")
             Text("Styli \(appVersion)").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-            Note(text: "The Go core inside this app renders Markdown and syncs your notes with your atrium.")
+            Note(text: "The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
             Text("Core \(CoreBridge.version)").font(StyType.body).foregroundStyle(Sty.ink).textSelection(.enabled)
         }
         .styCard()
@@ -63,7 +296,6 @@ private struct StorageCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
-            CardHeading(text: "Storage")
             Note(text: "Your notes are ordinary files in this folder, so any app or computer can open and copy them. The default folder shows in the Files app and is removed with the app; the copy on your atrium is the safe one.")
             Text(folder.shortName).font(StyType.bodyStrong).foregroundStyle(Sty.ink)
             if let problem = folder.problem {
@@ -154,15 +386,15 @@ private struct SyncCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
-            CardHeading(text: "Sync")
             let st = core.status
             if let e = core.openError {
                 Note(text: "The sync core could not start: \(e)")
             } else if st.paired {
+                Note(text: st.notebooks ? "This device syncs its notes, Markdown and notebooks, with your atrium." : "This device syncs its Markdown notes with your atrium. This atrium does not take notebooks yet.")
                 Text(st.atrium).font(StyType.bodyStrong).foregroundStyle(Sty.ink)
                 Note(text: "This device is called \u{201C}\(st.device)\u{201D} on the atrium.")
                 Text(st.lastSync.isEmpty ? "Not synced yet." : "Last synced \(relativeTimeText(st.lastSync)).").font(StyType.body).foregroundStyle(Sty.ink)
-                if !st.error.isEmpty { Text("Last attempt failed: \(st.error)").font(StyType.small).foregroundStyle(Sty.danger) }
+                if !st.error.isEmpty { Text("Last attempt failed: \(st.error)").font(StyType.small).foregroundStyle(Sty.honeyText) }
                 if st.waiting > 0 {
                     Note(text: "\(st.waiting) \(st.waiting == 1 ? "note is" : "notes are") waiting; nothing is lost, they sync when the problem clears.")
                     ForEach(Array(st.waitingWhy.prefix(10).enumerated()), id: \.offset) { Text($0.element).font(StyType.caption).foregroundStyle(Sty.inkMuted) }

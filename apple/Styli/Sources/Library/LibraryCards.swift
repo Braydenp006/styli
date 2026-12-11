@@ -1,0 +1,288 @@
+// Untested: written on Linux from LibraryScreen.kt (CardFace, FolderFace, Cover, MarkdownCover, SelectTab, PinBadge); not
+// compiled until it is built on a Mac.
+import StyliKit
+import SwiftUI
+
+func noteWidth(_ s: Size3) -> CGFloat { switch s { case .small: return 96; case .medium: return 132; case .large: return 180 } }
+func folderWidth(_ s: Size3) -> CGFloat { switch s { case .small: return 88; case .medium: return 120; case .large: return 168 } }
+
+/// What a card says under its name: when it was opened, or its kind for a file with no pages.
+func cardSub(_ file: NoteFile, _ now: Int) -> String { file.hasPages ? agoText(now, file.opened) : kindLabel(file.kind) }
+
+/// The time now in Kotlin's milliseconds.
+func nowMs() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
+
+/// A file as a card: cover, name, and a line under it. `picked` is nil outside select mode.
+struct CardFace: View {
+    let color: UInt32?
+    let file: NoteFile
+    let width: CGFloat
+    let sub: String
+    var picked: Bool? = nil
+    var onConflict: (() -> Void)? = nil
+    var refresh = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let c = color { Capsule().fill(Color(argb: c)).frame(height: 4) }
+            ZStack {
+                CoverView(file: file, width: width - StySize.space3 * 2, height: width * 1.1 - StySize.space2, refresh: refresh)
+                    .padding(.top, StySize.space2)
+                if file.pinned { PinBadge().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(StySize.space1) }
+                if let label = file.missing ? "Missing" : file.contested ? "Conflict" : nil {
+                    let settle = onConflict != nil && file.contested && !file.missing
+                    Text(label).font(StyType.caption).foregroundStyle(Sty.danger)
+                        .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space1)
+                        .frame(minHeight: settle ? StySize.touch : nil)
+                        .background(Sty.surface.opacity(0.9), in: StyShape.md)
+                        .overlay { StyShape.md.strokeBorder(Sty.danger, lineWidth: 1) }
+                        .onTapGesture { if settle { onConflict?() } }
+                        .accessibilityAddTraits(settle ? .isButton : [])
+                        .accessibilityHint(settle ? "Settle the conflict" : "")
+                }
+            }
+            Text(file.name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
+            Text(sub).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(3)
+        }
+        .padding(StySize.space3)
+        .frame(width: width, alignment: .leading)
+        .background(Sty.surface, in: StyShape.lg)
+        .overlay { StyShape.lg.strokeBorder(picked == true ? Sty.honey : Sty.border, lineWidth: picked == true ? 2 : 1) }
+        .styDepth(.raised, in: StyShape.lg)
+        .overlay(alignment: .top) { if let p = picked { SelectTab(picked: p) } }
+        .contentShape(StyShape.lg)
+    }
+}
+
+/// A folder tile: coloured icon, name, file count.
+struct FolderFace: View {
+    let folder: Folder
+    let width: CGFloat
+    var picked: Bool? = nil
+
+    var body: some View {
+        let total = folder.allFiles().count
+        VStack(spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                FolderIcon(color: folder.color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: width * 0.73, height: width * 0.59)
+                if folder.pinned { PinBadge() }
+            }
+            Text(folder.name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
+            Text(total == 1 ? "1 file" : "\(total) files").font(StyType.small).foregroundStyle(Sty.inkMuted)
+        }
+        .padding(.horizontal, StySize.space3).padding(.bottom, StySize.space3).padding(.top, picked != nil ? StySize.space6 : StySize.space3)
+        .frame(width: width)
+        .background(picked == true ? Sty.honeyTint : picked == false ? Sty.surface : Color.clear, in: StyShape.lg)
+        .overlay { if let p = picked { StyShape.lg.strokeBorder(p ? Sty.honey : Sty.border, lineWidth: p ? 2 : 1) } }
+        .overlay(alignment: .top) { if let p = picked { SelectTab(picked: p) } }
+        .contentShape(StyShape.lg)
+    }
+}
+
+/// The pin mark: a honey pin on a small badge.
+struct PinBadge: View {
+    var body: some View {
+        StyIcon(ic: .pin, color: Sty.honey, size: 20)
+            .frame(width: 28, height: 28)
+            .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusSm, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: StySize.radiusSm, style: .continuous).strokeBorder(Sty.honey, lineWidth: 1) }
+            .accessibilityLabel("Pinned")
+    }
+}
+
+/// The tab hung from the top edge of a card in select mode: an angular notch, filled honey (with a tick) once picked.
+struct SelectTab: View {
+    let picked: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height, slant = h * 0.9, r = h * 0.45
+            var tab = Path()
+            tab.move(to: .zero); tab.addLine(to: CGPoint(x: slant - r * 0.6, y: h - r * 0.7)); tab.addQuadCurve(to: CGPoint(x: slant + r, y: h), control: CGPoint(x: slant, y: h))
+            tab.addLine(to: CGPoint(x: w - slant - r, y: h)); tab.addQuadCurve(to: CGPoint(x: w - slant + r * 0.6, y: h - r * 0.7), control: CGPoint(x: w - slant, y: h))
+            tab.addLine(to: CGPoint(x: w, y: 0)); tab.closeSubpath()
+            ctx.fill(tab, with: .color(picked ? Sty.honey : Sty.surface))
+            ctx.stroke(tab, with: .color(picked ? Sty.honey : Sty.borderStrong), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            if picked {
+                let c = CGPoint(x: w / 2, y: h * 0.5), u = h * 0.22
+                var tick = Path()
+                tick.move(to: CGPoint(x: c.x - 2 * u, y: c.y)); tick.addLine(to: CGPoint(x: c.x - 0.5 * u, y: c.y + 1.5 * u)); tick.addLine(to: CGPoint(x: c.x + 2.2 * u, y: c.y - 1.5 * u))
+                ctx.stroke(tick, with: .color(Sty.onHoney), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .frame(width: 76, height: 16)
+        .accessibilityLabel(picked ? "Selected" : "Not selected")
+    }
+}
+
+/// A tiny picture of the file: its cover or first page for ink, text lines for Markdown, a page with bars for a PDF placeholder.
+struct CoverView: View {
+    let file: NoteFile
+    let width: CGFloat
+    let height: CGFloat
+    var refresh = 0
+    @State private var picture: UIImage?
+
+    var body: some View {
+        if file.kind == .markdown { MarkdownCover(file: file, width: width, height: height, refresh: refresh) } else { ink }
+    }
+
+    private var ink: some View {
+        let p = Covers.shown(file)?.page
+        let aspect: CGFloat = p == nil ? 0.75 : p!.infinite ? 1 : CGFloat(p!.width) / CGFloat(max(1, p!.height))
+        let h = min(height, width / aspect), w = h * aspect
+        let paper: Color = p.map { $0.color != 0 ? Color(argb: $0.color) : .white } ?? .white
+        return ZStack {
+            Rectangle().fill(paper)
+            if let pic = picture {
+                Image(uiImage: pic).resizable().interpolation(.medium)
+            } else {
+                PaperLines(template: p?.template, placeholder: p == nil)
+            }
+        }
+        .frame(width: w, height: h)
+        .overlay { Rectangle().strokeBorder(Sty.border, lineWidth: 1) }
+        .frame(width: width, height: height)
+        .task(id: "\(Covers.version(file))-\(Covers.bucket(Int(w)))-\(refresh)") { picture = PagePicture.cover(file, px: w) }
+    }
+}
+
+/// What a cover shows while it has no picture: the paper's ruling (the paper is white in both themes, so its lines are too).
+private struct PaperLines: View {
+    let template: Template?
+    let placeholder: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height, step = h / 14
+            let ruling = Color(argb: 0xFFC9_D3E6)
+            var path = Path()
+            if placeholder { // a PDF with no pages yet: grey bars like a page of text
+                var y = step * 2, i = 0
+                while y < h - step { path.move(to: CGPoint(x: step, y: y)); path.addLine(to: CGPoint(x: w - step * (i % 3 == 2 ? 4 : 1), y: y)); y += step; i += 1 }
+                ctx.stroke(path, with: .color(Color(argb: 0xFFB8_B8B8)), lineWidth: 1.5)
+                return
+            }
+            guard let t = template, t != .blank else { return }
+            if [.lined, .linedNarrow, .linedWide].contains(t) {
+                var y = step * 2
+                while y < h { path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: w, y: y)); y += step }
+            } else { // every other style looks like a grid at this size
+                var y = step; while y < h { path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: w, y: y)); y += step }
+                var x = step; while x < w { path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: h)); x += step }
+            }
+            ctx.stroke(path, with: .color(ruling), lineWidth: 0.5)
+        }
+    }
+}
+
+/// A Markdown file's cover: a white page with the first lines of its text, read again whenever the file changes.
+private struct MarkdownCover: View {
+    let file: NoteFile
+    let width: CGFloat
+    let height: CGFloat
+    let refresh: Int
+    @State private var text = ""
+
+    var body: some View {
+        let h = min(height, width / 0.75)
+        Text(text)
+            .font(.system(size: h * 0.065))
+            .lineSpacing(h * 0.02)
+            .foregroundStyle(Color(argb: 0xFF3A_3630))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(h * 0.07)
+            .frame(width: h * 0.75, height: h)
+            .clipped()
+            .background(Color.white)
+            .overlay { Rectangle().strokeBorder(Sty.border, lineWidth: 1) }
+            .frame(width: width, height: height)
+            .task(id: "\(file.modified)-\(refresh)") {
+                let f = file
+                text = await Task.detached { markdownCoverText(f) }.value
+            }
+    }
+}
+
+/// Compose's FlowRow: children left to right, wrapping onto new rows, so every one is in view.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = StySize.space2
+    var lineSpacing: CGFloat = StySize.space2
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(proposal.width ?? .infinity, subviews)
+        let w = rows.map { $0.width }.max() ?? 0
+        let h = rows.map { $0.height }.reduce(0, +) + lineSpacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width.map { min($0, w) } ?? w, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(bounds.width, subviews) {
+            var x = bounds.minX
+            for i in row.items {
+                let s = subviews[i].sizeThatFits(.unspecified)
+                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+                x += s.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(_ maxWidth: CGFloat, _ subviews: Subviews) -> [Row] {
+        var rows: [Row] = [], row = Row()
+        for i in subviews.indices {
+            let s = subviews[i].sizeThatFits(.unspecified)
+            if !row.items.isEmpty && row.width + spacing + s.width > maxWidth { rows.append(row); row = Row() }
+            row.width += (row.items.isEmpty ? 0 : spacing) + s.width
+            row.height = max(row.height, s.height)
+            row.items.append(i)
+        }
+        if !row.items.isEmpty { rows.append(row) }
+        return rows
+    }
+}
+
+/// Chips: a label and a row of choices that wraps (LibraryScreen.kt's Chips). `special` picks in solid honey.
+struct Chips: View {
+    let label: String
+    let options: [String]
+    let chosen: Int
+    var special = false
+    let onPick: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space1) {
+                ForEach(options.indices, id: \.self) { i in
+                    FilterChip(text: options[i], on: i == chosen, special: special) { onPick(i) }
+                }
+            }
+        }
+    }
+}
+
+/// One choice chip: tinted when chosen (solid honey when `special`).
+struct FilterChip: View {
+    let text: String
+    let on: Bool
+    var special = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(text).font(StyType.ui)
+                .foregroundStyle(on && special ? Sty.onHoney : Sty.ink)
+                .padding(.horizontal, StySize.space3)
+                .frame(minHeight: StySize.touch)
+                .background(on ? (special ? Sty.honey : Sty.honeyTint) : Color.clear, in: StyShape.md)
+                .overlay { StyShape.md.strokeBorder(on ? Color.clear : Sty.borderStrong, lineWidth: 1) }
+                .contentShape(StyShape.md)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}

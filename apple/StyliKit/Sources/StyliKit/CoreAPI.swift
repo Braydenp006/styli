@@ -35,7 +35,7 @@ extension CoreAPI {
     }
 
     /// SyncCore.idsByPath: the ID of every note on this tablet, by its path in the notes folder. Empty when not paired.
-    func idsByPath() throws -> [String: String] {
+    public func idsByPath() throws -> [String: String] {
         if !paired() { return [:] }
         let o = try CoreJson.object(try noteIDsJSON())
         var out: [String: String] = [:]
@@ -62,7 +62,7 @@ public struct IOException: Error, CustomStringConvertible {
     public var description: String { message ?? "IOException" }
 
     /// Kotlin's `e.message` for any error: an error from the core (gomobile's NSError) carries the Go error's text.
-    static func messageOf(_ e: Error) -> String? {
+    public static func messageOf(_ e: Error) -> String? {
         if let e = e as? IOException { return e.message }
         if let e = e as? MiniJson.BadJson { return e.message }
         if let e = e as? CoreJson.Bad { return e.message }

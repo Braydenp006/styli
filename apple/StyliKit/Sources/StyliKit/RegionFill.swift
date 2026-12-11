@@ -94,8 +94,8 @@ public enum RegionFill {
         let traced = trace(mask, nx, ny).map { r in simplify(r, 0.75).map { (x, y) in (bx + x * cell, by + y * cell) } }
             .filter { $0.count >= 3 }
         // Kotlin's sortedByDescending is stable; Swift's sort is not, so the index breaks ties.
-        let rings = traced.enumerated().map { ($0.offset, abs(areaOf($0.element)), $0.element) }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }.map { $0.2 }
+        let sized = traced.enumerated().map { e in (e.offset, abs(areaOf(e.element)), e.element) }
+        let rings = sized.sorted { (a, b) -> Bool in a.1 != b.1 ? a.1 > b.1 : a.0 < b.0 }.map { $0.2 }
         return rings.isEmpty ? nil : Region(rings, area)
     }
 

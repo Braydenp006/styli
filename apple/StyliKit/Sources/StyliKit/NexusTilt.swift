@@ -9,7 +9,7 @@ enum NexusTilt {
     static let STEP_DP: Float = 0.25
 
     /// The screen offset in dp of the reading [gx], [gy] against the level reading [bx], [by] on a screen turned [rotation].
-    static func offset(_ gx: Float, _ gy: Float, _ bx: Float, _ by: Float, _ rotation: Int) -> (Float, Float) {
+    public static func offset(_ gx: Float, _ gy: Float, _ bx: Float, _ by: Float, _ rotation: Int) -> (Float, Float) {
         let dx0 = (gx - bx) / 9.81 * DP_PER_G
         let dy0 = (gy - by) / 9.81 * DP_PER_G
         let (x, y): (Float, Float)
@@ -23,7 +23,7 @@ enum NexusTilt {
     }
 
     /// Whether the offset [b] is far enough from [a] to be worth drawing: below [STEP_DP] a frame would look the same.
-    static func moved(_ a: (Float, Float), _ b: (Float, Float)) -> Bool {
+    public static func moved(_ a: (Float, Float), _ b: (Float, Float)) -> Bool {
         abs(a.0 - b.0) >= STEP_DP || abs(a.1 - b.1) >= STEP_DP
     }
 }
