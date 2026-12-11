@@ -107,6 +107,9 @@ func (q *Queue) linkPass(ctx context.Context) error {
 	if err := q.dropVectors(groups); err != nil {
 		return err
 	}
+	if len(q.hashes) > 2*len(groups)+64 { // notes gone from the vault
+		q.hashes = nil
+	}
 	now, idle := q.now().Unix(), int64(ai.Idle()/time.Second)
 	threshold := ai.Threshold()
 	var linked int
@@ -121,12 +124,10 @@ func (q *Queue) linkPass(ctx context.Context) error {
 		if locked {
 			continue
 		}
-		title, text, ok := q.noteText(g)
+		title, hash, ok := q.textHash(g)
 		if !ok {
 			continue
 		}
-		sum := sha256.Sum256([]byte(text))
-		hash := hex.EncodeToString(sum[:])
 		due, err := q.linkDue(g.ID, hash, cfg.Model, now, idle, force)
 		if err != nil {
 			return err
@@ -134,7 +135,14 @@ func (q *Queue) linkPass(ctx context.Context) error {
 		if !due {
 			continue
 		}
-		vec, err := q.client.Embed(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, title+"\n\n"+clip(text, 1500))
+		title, text, ok := q.noteText(g)
+		if !ok {
+			continue
+		}
+		if sum := sha256.Sum256([]byte(text)); hex.EncodeToString(sum[:]) != hash {
+			continue // changed since it was listed: the next pass sees it
+		}
+		vec, err := q.client.Embed(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, title+"\n\n"+clip(text, 1500))
 		if err != nil {
 			return fmt.Errorf("embedding with %s: %w", cfg.Model, err)
 		}
@@ -158,6 +166,28 @@ func (q *Queue) linkPass(ctx context.Context) error {
 		return q.settleForce()
 	}
 	return nil
+}
+
+// textHash is a note's title and the hash of its text, as noteText would give them. Each pass of the linker looks at
+// every note, so the hash is kept for the note's revision: a note is read again only once it has changed.
+func (q *Queue) textHash(g vault.Group) (title, hash string, ok bool) {
+	if h, kept := q.hashes[g.ID]; kept && g.Rev != 0 && h.rev == g.Rev {
+		return h.title, h.hash, h.ok
+	}
+	title, text, ok := q.noteText(g)
+	sum := sha256.Sum256([]byte(text))
+	hash = hex.EncodeToString(sum[:])
+	if q.hashes == nil {
+		q.hashes = map[string]textHash{}
+	}
+	q.hashes[g.ID] = textHash{g.Rev, title, hash, ok}
+	return title, hash, ok
+}
+
+type textHash struct {
+	rev         uint64
+	title, hash string
+	ok          bool
 }
 
 // forceUntil is when "find related notes now" stops being asked for, in unix seconds; 0 for not asked. (shortcut: in memory,
@@ -348,7 +378,7 @@ func (q *Queue) confirmLinks(ctx context.Context, cfg settings.Reader, force boo
 			}
 			continue
 		}
-		answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, promptFor("link"), text)
+		answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, promptFor("link"), text)
 		if err != nil {
 			return err
 		}

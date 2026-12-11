@@ -20,8 +20,10 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"styli/core/internal/atomicfile"
@@ -89,6 +91,7 @@ type Vault struct {
 	root    string
 	dirMode fs.FileMode // the vault folder's permissions, given to folders the vault creates
 	mu      sync.Mutex
+	windows bool // refuse names Windows can't use even to read (see winnames.go)
 
 	// Used only by Rescan (see scan.go).
 	seen    map[string]cached // size, modified time and hash from the last scan
@@ -102,9 +105,16 @@ type Vault struct {
 	now           func() time.Time // replaced in tests
 
 	// Change numbering (see rev.go).
-	seq    uint64
-	epoch  string
-	mirror string // copy of seq outside the vault; "" until SetSeqMirror
+	seq       uint64
+	epoch     string
+	epochNow  atomic.Pointer[string] // epoch, for Epoch without the lock
+	hashes    hashMemo               // see hashmemo.go
+	changeLog changeLog              // see changelog.go
+	dir       *os.Root               // the vault folder; see rootfs.go
+	candMemo  map[string]candMemo    // see readCandidateMemo
+	versions  map[string]versionMemo // see versionSum
+	shapes    map[string]shape       // every live record's note path or notebook folder (see IDForPath)
+	mirror    string                 // copy of seq outside the vault; "" until SetSeqMirror
 
 	// For the change feed (see apply.go): each live group's Rev, and a channel
 	// closed (then replaced) whenever a record is saved.
@@ -165,11 +175,14 @@ func OpenWith(root string, k Keeper) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Vault{
+	v := &Vault{windows: runtime.GOOS == "windows",
 		root: root, dirMode: fi.Mode().Perm(), seen: map[string]cached{}, missing: map[string]bool{},
 		historyOn: true, historyWindow: 30 * time.Minute, loc: time.Local, now: time.Now,
-		parts: map[string]*partLock{}, revs: map[string]uint64{}, changed: make(chan struct{}), dels: map[string]uint64{},
+		parts: map[string]*partLock{}, revs: map[string]uint64{}, shapes: map[string]shape{}, changed: make(chan struct{}), dels: map[string]uint64{},
 		keeper: k, held: map[string]bool{},
+	}
+	if err := v.openRoot(); err != nil {
+		return nil, err
 	}
 	if err := v.openRevs(); err != nil {
 		return nil, err
@@ -189,7 +202,7 @@ func OpenWith(root string, k Keeper) (*Vault, error) {
 // mkdirs makes the folders for a path in the vault with the vault folder's own
 // permissions, so a private vault stays private and a shared one stays shared.
 func (v *Vault) mkdirs(dir string) error {
-	return os.MkdirAll(dir, v.dirMode)
+	return v.fsMkdirAll(dir, v.dirMode)
 }
 
 // CreateNote makes a new group from a Markdown note. p must end in .md.
@@ -219,6 +232,9 @@ func (v *Vault) create(p string, r io.Reader, content []byte, isNote bool) (Grou
 	if v.strays(p) {
 		return Group{}, ErrBadPath
 	}
+	if err := v.portableAbs(abs); err != nil {
+		return Group{}, err
+	}
 	if err := noTwin(abs, ""); err != nil {
 		return Group{}, err
 	}
@@ -239,7 +255,7 @@ func (v *Vault) create(p string, r io.Reader, content []byte, isNote bool) (Grou
 	}
 	// File first, record second: a crash in between leaves an unrecorded file
 	// (the later watcher can adopt it), never a record pointing at nothing.
-	ver, err := writeAtomic(abs, r, false)
+	ver, err := v.writeAtomic(abs, r, false)
 	if err != nil {
 		if isNote {
 			v.dropHistory(g.ID)
@@ -270,7 +286,7 @@ func (v *Vault) AddFile(id, name string, r io.Reader) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	ver, err := writeAtomic(abs, r, false)
+	ver, err := v.writeAtomic(abs, r, false)
 	if err != nil {
 		return Group{}, err
 	}
@@ -301,7 +317,7 @@ func (v *Vault) SetNote(id, name string, content []byte) (Group, error) {
 	if err := v.snapshot(g, content, nil, false); err != nil {
 		return Group{}, err
 	}
-	ver, err := writeAtomic(abs, bytes.NewReader(content), false)
+	ver, err := v.writeAtomic(abs, bytes.NewReader(content), false)
 	if err != nil {
 		return Group{}, err
 	}
@@ -358,7 +374,7 @@ func (v *Vault) readNote(id string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	b, err := readCapped(abs)
+	b, err := v.readCapped(abs)
 	if err != nil {
 		return nil, "", err
 	}
@@ -446,7 +462,7 @@ func (v *Vault) writeNote(id string, content []byte, base string, newVersion, al
 	if err := v.snapshot(hg, content, seed, newVersion); err != nil {
 		return "", err
 	}
-	ver, err := writeAtomic(abs, bytes.NewReader(content), true)
+	ver, err := v.writeAtomic(abs, bytes.NewReader(content), true)
 	if err != nil {
 		return "", err
 	}
@@ -532,6 +548,9 @@ func (v *Vault) Move(id, folder string) error {
 		if _, err := os.Lstat(ta); err == nil || seen[to] {
 			return ErrExists
 		}
+		if err := v.portableAbs(ta); err != nil {
+			return err
+		}
 		if err := noTwin(ta, from); err != nil {
 			return err
 		}
@@ -542,9 +561,9 @@ func (v *Vault) Move(id, folder string) error {
 		return err
 	}
 	for i, m := range mvs {
-		if err := os.Rename(m.from, m.ta); err != nil {
+		if err := v.fsRename(m.from, m.ta); err != nil {
 			for _, d := range mvs[:i] { // undo, so the group is not left split
-				os.Rename(d.ta, d.from)
+				v.fsRename(d.ta, d.from)
 			}
 			return err
 		}
@@ -571,7 +590,7 @@ func (v *Vault) load(id string) (Group, error) {
 	if !idRe.MatchString(id) {
 		return Group{}, ErrNotFound
 	}
-	b, err := os.ReadFile(filepath.Join(v.root, idsDir, id))
+	b, err := v.fsReadFile(filepath.Join(v.root, idsDir, id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Group{}, ErrNotFound
 	}
@@ -596,16 +615,18 @@ func (v *Vault) save(g *Group) error {
 	if err != nil {
 		return err
 	}
-	if _, err = writeAtomic(filepath.Join(v.root, idsDir, g.ID), bytes.NewReader(b), true); err != nil {
+	if _, err = v.writeAtomic(filepath.Join(v.root, idsDir, g.ID), bytes.NewReader(b), true); err != nil {
 		return err
 	}
 	v.revs[g.ID] = g.Rev
+	v.shapes[g.ID] = shapeOf(*g)
+	v.noteChange(g.ID, g.Rev)
 	v.signal()
 	return nil
 }
 
 func (v *Vault) list() ([]Group, error) {
-	ents, err := os.ReadDir(filepath.Join(v.root, idsDir))
+	ents, err := v.fsReadDir(filepath.Join(v.root, idsDir))
 	if err != nil {
 		return nil, err
 	}
@@ -636,6 +657,9 @@ func (v *Vault) abs(rel string) (string, error) {
 	for i, part := range strings.Split(rel, "/") {
 		if (i == 0 && isIDsAlias(part)) || strings.HasPrefix(part, tmpPrefix) {
 			return "", ErrBadPath
+		}
+		if v.windows && !portableName(part) { // CON.md would open the console there: never touched, even to read
+			return "", ErrNotPortable
 		}
 		cur = filepath.Join(cur, part)
 		fi, err := os.Lstat(cur)
@@ -678,6 +702,7 @@ func hiddenPart(p string) bool {
 
 // writeAtomic writes r to dst crash-safely (see atomicfile) and returns the
 // sha256 of what it wrote.
+// writeAtomic writes a file outside a vault's own calls (helpers that get no vault). Methods use v.writeAtomic.
 func writeAtomic(dst string, r io.Reader, overwrite bool) (string, error) {
 	return atomicfile.Write(dst, r, overwrite)
 }
@@ -715,7 +740,7 @@ func (v *Vault) OpenFile(id string, index int) (*os.File, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	f, err := os.Open(abs)
+	f, err := v.fsOpen(abs)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, "", ErrNotFound
 	}
@@ -740,11 +765,7 @@ var MaxNoteSize int64 = 64 << 20
 // ErrTooLarge means a note is bigger than MaxNoteSize.
 var ErrTooLarge = errors.New("vault: note is too large to open")
 
-func readCapped(path string) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
+func readCappedFile(f *os.File) ([]byte, error) {
 	defer f.Close()
 	if fi, err := f.Stat(); err != nil {
 		return nil, err
@@ -756,4 +777,32 @@ func readCapped(path string) ([]byte, error) {
 		return nil, ErrTooLarge
 	}
 	return b, err
+}
+
+// shape is where a live record says its note is: a notebook's folder, or a
+// note's path ("" for a group with neither). Kept in memory for lookups.
+type shape struct{ dir, note string }
+
+func shapeOf(g Group) shape {
+	s := shape{dir: g.Dir}
+	if g.Note != nil {
+		s.note = g.Note.Path
+	}
+	return s
+}
+
+// IDForPath returns the ID of the live note whose file is at rel, or the
+// notebook whose folder is rel, without reading every record.
+func (v *Vault) IDForPath(rel string) (string, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if checkIndexes {
+		v.checkShapes()
+	}
+	for id, s := range v.shapes {
+		if s.note == rel || s.dir != "" && s.dir == rel {
+			return id, true
+		}
+	}
+	return "", false
 }

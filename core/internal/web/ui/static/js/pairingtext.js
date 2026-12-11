@@ -34,3 +34,15 @@ export function describePairing(st, now = new Date()) {
       return { headline: st.reason || "The pairing ended.", detail: "Nothing was saved." };
   }
 }
+
+// Who has reached this pairing, for the line under the words: the address it
+// is kept to, and any other addresses that tried and were turned away. "" when
+// nothing has reached it yet.
+export function describeAddresses(st) {
+  const parts = [];
+  if (st.addr) parts.push(`Kept to the device at ${st.addr}.`);
+  const away = st.turned_away || [];
+  if (away.length === 1) parts.push(`A device at ${away[0]} also tried and was turned away. If that wasn't yours, restart for new words.`);
+  else if (away.length > 1) parts.push(`Devices at ${away.join(", ")} also tried and were turned away. If those weren't yours, restart for new words.`);
+  return parts.join(" ");
+}

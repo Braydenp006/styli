@@ -268,3 +268,24 @@ func TestExportPutsTheOriginalPDFUnderTheInk(t *testing.T) {
 		}
 	}
 }
+
+// A page list keeps page sizes by version: listing again reads no logs, and a changed page is read afresh.
+func TestPageListRemembersSizesUntilAPageChanges(t *testing.T) {
+	e, id := notebookEnv(t)
+	list := func() []nbPageDTO {
+		var l struct{ Pages []nbPageDTO }
+		_, b := e.req(t, "GET", "/api/notes/"+id+"/pages", nil)
+		must(0, json.Unmarshal(b, &l))
+		return l.Pages
+	}
+	first := list()
+	if again := list(); len(again) != 2 || again[1].Width != first[1].Width {
+		t.Fatalf("%+v", again)
+	}
+	dir := filepath.Join(e.root, "Maths", "N.ink")
+	must(0, os.WriteFile(filepath.Join(dir, "page-002.stylog"), []byte(pageLog(t, &inkpb.PageSet{Width: 10000, Height: 10000, Col: 1}, "Second page")), 0o644))
+	e.v.Rescan()
+	if p := list(); len(p) != 2 || p[1].Width != 10000 || p[1].Version == first[1].Version {
+		t.Fatalf("the changed page kept its old size: %+v", p)
+	}
+}

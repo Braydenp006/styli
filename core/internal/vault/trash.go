@@ -51,7 +51,7 @@ func (v *Vault) readTrash(id string) (trashRecord, error) {
 	if !idRe.MatchString(id) {
 		return trashRecord{}, ErrNotFound
 	}
-	b, err := os.ReadFile(filepath.Join(v.trashPath(id), "record.json"))
+	b, err := v.fsReadFile(filepath.Join(v.trashPath(id), "record.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return trashRecord{}, ErrNotFound
 	}
@@ -82,6 +82,7 @@ func (v *Vault) Trash(id string) error {
 // is). Otherwise it returns the current group and ErrConflict: a device
 // deleting a version that has since changed here.
 func (v *Vault) TrashIf(id string, base uint64) (Group, error) {
+	v.warmID(id)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.refused { // or the rest of an interrupted commit would land after the trashing
@@ -113,6 +114,7 @@ func (v *Vault) TrashIf(id string, base uint64) (Group, error) {
 // still has the content its record says. An edit not scanned yet (or a file
 // gone missing) is ErrConflict: the record can't be trusted for this group yet.
 func (v *Vault) Verify(id string) (Group, error) {
+	v.warmID(id)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	g, err := v.load(id)
@@ -133,7 +135,7 @@ func (v *Vault) verify(g Group) error {
 		if err != nil {
 			return err
 		}
-		h, err := hashFile(src)
+		h, err := v.hashes.hash(src)
 		if errors.Is(err, fs.ErrNotExist) || (err == nil && h != f.Version) {
 			return ErrConflict
 		}
@@ -159,6 +161,7 @@ func (v *Vault) TrashEverywhereIfVerified(id string, base uint64) error {
 }
 
 func (v *Vault) trashVerified(id string, base uint64, localOnly bool) error {
+	v.warmID(id)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.refused { // or the rest of an interrupted commit would land after the trashing
@@ -218,7 +221,7 @@ func (v *Vault) trash(g Group, localOnly bool) error {
 		}
 		mvs = append(mvs, mv{src, filepath.Join(fdir, base)})
 	}
-	if err := os.MkdirAll(fdir, 0o700); err != nil { // inside .ids, which is private anyway
+	if err := v.fsMkdirAll(fdir, 0o700); err != nil { // inside .ids, which is private anyway
 		return err
 	}
 	rev, err := v.nextRev()
@@ -231,38 +234,40 @@ func (v *Vault) trash(g Group, localOnly bool) error {
 	}
 	// Record first, files second, live record last: at every step the note is
 	// either still live or restorable from the trash.
-	if _, err := writeAtomic(filepath.Join(tdir, "record.json"), bytes.NewReader(b), true); err != nil {
+	if _, err := v.writeAtomic(filepath.Join(tdir, "record.json"), bytes.NewReader(b), true); err != nil {
 		return err
 	}
 	if g.Dir != "" {
 		if err := v.trashNotebook(g, fdir); err != nil {
-			if os.Remove(fdir) == nil { // only if empty, as below
-				os.Remove(filepath.Join(tdir, "record.json"))
-				os.Remove(tdir)
+			if v.fsRemove(fdir) == nil { // only if empty, as below
+				v.fsRemove(filepath.Join(tdir, "record.json"))
+				v.fsRemove(tdir)
 			}
 			return err
 		}
 	}
 	for i, m := range mvs {
-		if err := os.Rename(m.src, m.dst); err != nil {
+		if err := v.fsRename(m.src, m.dst); err != nil {
 			for _, d := range mvs[:i] {
-				os.Rename(d.dst, d.src)
+				v.fsRename(d.dst, d.src)
 			}
 			// Tidy the half-made entry, but only if it is empty: never RemoveAll
 			// here, an earlier interrupted attempt may have left files in it.
-			if os.Remove(fdir) == nil {
-				os.Remove(filepath.Join(tdir, "record.json"))
-				os.Remove(tdir)
+			if v.fsRemove(fdir) == nil {
+				v.fsRemove(filepath.Join(tdir, "record.json"))
+				v.fsRemove(tdir)
 			}
 			return err
 		}
 	}
-	if err := os.Remove(filepath.Join(v.root, idsDir, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := v.fsRemove(filepath.Join(v.root, idsDir, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	delete(v.missing, id)
 	delete(v.revs, id)
+	delete(v.shapes, id)
 	v.dels[id] = rev
+	v.noteChange(id, rev)
 	v.signal()
 	return nil
 }
@@ -293,7 +298,7 @@ func (v *Vault) ListTrash() ([]TrashedGroup, error) {
 }
 
 func (v *Vault) trashIDs() ([]string, error) {
-	ents, err := os.ReadDir(filepath.Join(v.root, idsDir, trashDir))
+	ents, err := v.fsReadDir(filepath.Join(v.root, idsDir, trashDir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -314,7 +319,7 @@ func (v *Vault) writeTrashRecord(id string, r trashRecord) error {
 	if err != nil {
 		return err
 	}
-	_, err = writeAtomic(filepath.Join(v.trashPath(id), "record.json"), bytes.NewReader(b), true)
+	_, err = v.writeAtomic(filepath.Join(v.trashPath(id), "record.json"), bytes.NewReader(b), true)
 	return err
 }
 
@@ -409,7 +414,7 @@ func (v *Vault) TrashedText(id string, max int) ([]byte, error) {
 	if r.Group.Note == nil {
 		return nil, ErrNotFound
 	}
-	f, err := os.Open(filepath.Join(v.trashPath(id), "files", path.Base(r.Group.Note.Path)))
+	f, err := v.fsOpen(filepath.Join(v.trashPath(id), "files", path.Base(r.Group.Note.Path)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNotFound
 	}
@@ -492,6 +497,9 @@ func (v *Vault) restore(id, folder string) error {
 		case serr == nil && derr == nil:
 			return ErrExists
 		case serr == nil:
+			if err := v.portableAbs(dst); err != nil {
+				return err
+			}
 			if err := noTwin(dst, ""); err != nil {
 				return err
 			}
@@ -515,11 +523,11 @@ func (v *Vault) restore(id, folder string) error {
 	for i, m := range mvs {
 		err := v.mkdirs(filepath.Dir(m.dst))
 		if err == nil {
-			err = os.Rename(m.src, m.dst)
+			err = v.fsRename(m.src, m.dst)
 		}
 		if err != nil {
 			for _, d := range mvs[:i] {
-				os.Rename(d.dst, d.src)
+				v.fsRename(d.dst, d.src)
 			}
 			if !resuming { // all back in the trash: not a restore to finish on open
 				v.writeTrashRecord(id, rec)
@@ -543,9 +551,9 @@ func (v *Vault) restore(id, folder string) error {
 // dropTrash removes the entry of a group that is live again, record first so
 // it stops being listed.
 func (v *Vault) dropTrash(id string) {
-	os.Remove(filepath.Join(v.trashPath(id), "record.json"))
-	os.Remove(filepath.Join(v.trashPath(id), "files"))
-	os.Remove(v.trashPath(id))
+	v.fsRemove(filepath.Join(v.trashPath(id), "record.json"))
+	v.fsRemove(filepath.Join(v.trashPath(id), "files"))
+	v.fsRemove(v.trashPath(id))
 }
 
 // Purge permanently deletes trash entries deleted before the given time. It
@@ -624,15 +632,15 @@ func (v *Vault) removeTrashEntry(id string, r trashRecord) error {
 	}
 	delete(v.dels, id)
 	tdir := v.trashPath(id)
-	if err := os.RemoveAll(filepath.Join(tdir, "files")); err != nil {
+	if err := v.fsRemoveAll(filepath.Join(tdir, "files")); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(v.historyPath(id)); err != nil {
+	if err := v.fsRemoveAll(v.historyPath(id)); err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(tdir, "record.json")); err != nil {
+	if err := v.fsRemove(filepath.Join(tdir, "record.json")); err != nil {
 		return err
 	}
-	os.Remove(tdir)
+	v.fsRemove(tdir)
 	return nil
 }

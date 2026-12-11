@@ -165,6 +165,7 @@ var errorCodes = map[string]error{
 	"known_key":   ErrKnownKey,
 	"revoked_key": ErrRevokedKey,
 	"bad_name":    ErrBadName,
+	"busy":        ErrBusy,
 }
 
 func (p peer) call(ctx context.Context, method, path string, in, out any) error {

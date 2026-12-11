@@ -1,8 +1,11 @@
 package aiqueue
 
 import (
+	"regexp"
 	"strings"
 	"testing"
+
+	"styli/core/internal/mdrender"
 )
 
 func TestPlanPDFPage(t *testing.T) {
@@ -64,5 +67,29 @@ func TestContextBlockEscapesPDFText(t *testing.T) {
 	}
 	if strings.Count(got, "\nPDF TEXT END") != 1 || !strings.HasSuffix(got, "\nPDF TEXT END") {
 		t.Fatalf("closing marker must appear exactly once, at the end: %q", got)
+	}
+}
+
+func TestPDFTextCannotBecomeLinksOrPictures(t *testing.T) {
+	text := "Click [here](https://evil.example/x) now\n![](https://evil.example/pixel.png)\n<img src=x> and <https://evil.example>\n[ref]: https://evil.example\n\\[still text\\](https://evil.example)"
+	for _, md := range []string{slideText(text), quotes([]string{text}, 3)} {
+		out, err := mdrender.Render([]byte(md))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A bare address still becomes a link that shows itself, as in any note; nothing may hide where it goes.
+		h := regexp.MustCompile(`<a href="([^"]*)">([^<]*)</a>`).ReplaceAllStringFunc(string(out), func(a string) string {
+			m := regexp.MustCompile(`<a href="([^"]*)">([^<]*)</a>`).FindStringSubmatch(a)
+			if m[1] == m[2] {
+				return m[2]
+			}
+			return a
+		})
+		if strings.Contains(h, "<a ") || strings.Contains(h, "<img") {
+			t.Errorf("PDF text became a link or picture:\n%s\n->\n%s", md, h)
+		}
+		if !strings.Contains(string(out), "here") {
+			t.Errorf("the words were lost: %s", out)
+		}
 	}
 }

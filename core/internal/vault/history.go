@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -182,13 +183,14 @@ func (v *Vault) saveVersion(g Group, content []byte, seed *historySeed, force bo
 		return err
 	}
 	now := v.now()
-	var prev []byte // text of the newest version
+	var prev [32]byte // sha256 of the newest version's text
 	if n := len(vs); n > 0 {
-		if prev, err = readGzNote(filepath.Join(dir, vs[n-1].ID+".gz")); err != nil {
+		if prev, err = v.versionSum(g.ID, filepath.Join(dir, vs[n-1].ID+".gz")); err != nil {
 			return err
 		}
 	}
-	if seed != nil && !bytes.Equal(seed.content, content) && (len(vs) == 0 || !bytes.Equal(prev, seed.content)) {
+	sum := sha256.Sum256(content)
+	if seed != nil && !bytes.Equal(seed.content, content) && (len(vs) == 0 || prev != sha256.Sum256(seed.content)) {
 		at := seed.at
 		if at.After(now) {
 			at = now
@@ -196,14 +198,14 @@ func (v *Vault) saveVersion(g Group, content []byte, seed *historySeed, force bo
 		if err := addVersion(dir, seed.content, at); err != nil {
 			return err
 		}
-		prev, force = seed.content, true // the new text gets its own version
+		prev, force = sha256.Sum256(seed.content), true // the new text gets its own version
 		vs = append(vs, Version{})
 	}
 	if len(vs) > 0 {
-		if sealed, err := os.ReadFile(filepath.Join(dir, sealFile)); err == nil && string(sealed) == vs[len(vs)-1].ID {
+		if sealed, err := v.fsReadFile(filepath.Join(dir, sealFile)); err == nil && string(sealed) == vs[len(vs)-1].ID {
 			force = true // what the reader or a person's choice put there is not folded into
 		}
-		if bytes.Equal(prev, content) {
+		if prev == sum {
 			return nil
 		}
 		last := vs[len(vs)-1]
@@ -214,6 +216,36 @@ func (v *Vault) saveVersion(g Group, content []byte, seed *historySeed, force bo
 	return addVersion(dir, content, now)
 }
 
+// versionMemo is the sha256 of a note's newest version, so a save compares against it without unzipping the file.
+// It is used only while the file is the same one (same inode, size and times) it was read from; every rewrite of a
+// version puts a new file in place, so it never matches a rewritten one.
+type versionMemo struct {
+	path string
+	fi   os.FileInfo
+	sum  [32]byte
+}
+
+// versionSum is the sha256 of the version at p (id's newest). Call with the lock held.
+func (v *Vault) versionSum(id, p string) ([32]byte, error) {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	if m, ok := v.versions[id]; ok && m.path == p && same(m.fi, fi) {
+		return m.sum, nil
+	}
+	b, err := readGzNote(p)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	sum := sha256.Sum256(b)
+	if v.versions == nil || len(v.versions) >= memoMaxFiles {
+		v.versions = map[string]versionMemo{}
+	}
+	v.versions[id] = versionMemo{p, fi, sum}
+	return sum, nil
+}
+
 // sealFile names the version that later edits are not folded into.
 const sealFile = "sealed"
 
@@ -221,7 +253,7 @@ const sealFile = "sealed"
 func (v *Vault) seal(id string) {
 	dir := v.historyPath(id)
 	if vs, err := listVersions(dir); err == nil && len(vs) > 0 {
-		writeAtomic(filepath.Join(dir, sealFile), strings.NewReader(vs[len(vs)-1].ID), true)
+		v.writeAtomic(filepath.Join(dir, sealFile), strings.NewReader(vs[len(vs)-1].ID), true)
 	}
 }
 
@@ -371,6 +403,9 @@ func (v *Vault) PruneHistory(now time.Time, dryRun bool) (deleted, total int, er
 			}
 		}
 	}
+	if !dryRun {
+		v.trimAttachmentCopies("", now)
+	}
 	return deleted, total, errors.Join(errs...)
 }
 
@@ -427,7 +462,7 @@ func (v *Vault) pruneDir(dir string, p HistoryPolicy, now time.Time, dryRun bool
 			continue
 		}
 		if !dryRun {
-			if err := os.Remove(filepath.Join(dir, vs[i].ID+".gz")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if err := v.fsRemove(filepath.Join(dir, vs[i].ID+".gz")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				errs = append(errs, err)
 				continue
 			}

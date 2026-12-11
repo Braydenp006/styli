@@ -27,7 +27,7 @@ var newWatcher = fsnotify.NewWatcher // swapped in tests
 // Options tune Run. Zero values use the defaults.
 type Options struct {
 	Debounce time.Duration                 // quiet time after an event before scanning (300 ms)
-	Interval time.Duration                 // safety-net scan period (60 s)
+	Interval time.Duration                 // safety-net scan period (5 min with file events, 60 s without)
 	OnChange func([]vault.Change)          // called with every non-empty scan result
 	Ready    func()                        // called once the first scan is done
 	Logf     func(format string, a ...any) // defaults to log.Printf
@@ -40,9 +40,6 @@ func Run(ctx context.Context, v *vault.Vault, s *store.Store, o Options) error {
 	if o.Debounce == 0 {
 		o.Debounce = 300 * time.Millisecond
 	}
-	if o.Interval == 0 {
-		o.Interval = 60 * time.Second
-	}
 	if o.Logf == nil {
 		o.Logf = log.Printf
 	}
@@ -50,6 +47,12 @@ func Run(ctx context.Context, v *vault.Vault, s *store.Store, o Options) error {
 	var events chan fsnotify.Event // a nil channel never fires in select
 	var errs chan error
 	w, err := newWatcher()
+	if o.Interval == 0 {
+		o.Interval = 5 * time.Minute // events tell of changes; this only catches what they miss
+		if err != nil {
+			o.Interval = 60 * time.Second
+		}
+	}
 	if err != nil {
 		o.Logf("watch: file events unavailable, scanning every %s: %v", o.Interval, err)
 	} else {
@@ -79,6 +82,7 @@ func Run(ctx context.Context, v *vault.Vault, s *store.Store, o Options) error {
 		retryAfterSettle()
 	}
 	scan := func() {
+		v.WarmScan() // reads changed files before the scan takes the vault's lock
 		changes, pending, err := v.Rescan()
 		if err != nil {
 			o.Logf("watch: scan: %v", err)

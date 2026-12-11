@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -95,24 +94,14 @@ func (s *server) caCert(w http.ResponseWriter, r *http.Request) {
 	w.Write(s.CA.DER)
 }
 
-var renderSlots = make(chan struct{}, max(1, runtime.NumCPU()/2))
-
-// render turns a note's Markdown into safe HTML (see mdrender).
+// render turns a note's Markdown into safe HTML (see mdrender, which limits
+// how long and how many renders run).
 func (s *server) render(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Text string `json:"text"`
 	}
 	if err := readJSON(w, r, &req); err != nil {
 		s.failErr(w, err)
-		return
-	}
-	// Some Markdown takes goldmark minutes to render, and a render cannot be
-	// stopped once started: at most half the cores render at once, and a
-	// request whose browser gave up while it waited never starts.
-	select {
-	case renderSlots <- struct{}{}:
-		defer func() { <-renderSlots }()
-	case <-r.Context().Done():
 		return
 	}
 	out, err := mdrender.Render([]byte(req.Text))

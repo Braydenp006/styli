@@ -3,7 +3,10 @@ package web
 import (
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -236,5 +239,68 @@ func TestActivityFeed(t *testing.T) {
 	first := ev[0].(map[string]any)
 	if first["kind"] != "browser" || !strings.Contains(first["text"].(string), "Laptop") {
 		t.Fatalf("newest event: %v", first)
+	}
+	// The notifications ask only for what came after the newest event they saw.
+	all := e.call(t, "GET", "/api/activity", nil, 200)["events"].([]any)
+	older := all[1].(map[string]any)["time"].(string)
+	if ev := e.call(t, "GET", "/api/activity?since="+url.QueryEscape(older), nil, 200)["events"].([]any); len(ev) != 1 || ev[0].(map[string]any)["text"] != first["text"] {
+		t.Fatalf("since: %v", ev)
+	}
+	if ev := e.call(t, "GET", "/api/activity?since="+url.QueryEscape(first["time"].(string)), nil, 200)["events"].([]any); len(ev) != 0 {
+		t.Fatalf("nothing is newer: %v", ev)
+	}
+}
+
+// With the per-address setting on, wrong tries from one address stop that address, not everyone. A flood from many
+// addresses still stops all of them.
+func TestSignInLimitPerAddress(t *testing.T) {
+	e := newEnv(t)
+	token := strings.TrimPrefix(e.call(t, "POST", "/api/browsers/links", nil, 201)["url"].(string), "http://"+e.host+"/#/join/")
+	h := e.set.Hub()
+	h.SignInPerAddress = true
+	if err := e.set.SetHub(h); err != nil {
+		t.Fatal(err)
+	}
+	join := func(addr, tok string) int {
+		r := httptest.NewRequest("POST", "/api/join", strings.NewReader(`{"token":"`+tok+`","name":"x"}`))
+		r.RemoteAddr = addr
+		r.Host = e.host
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "http://"+e.host)
+		w := httptest.NewRecorder()
+		e.ts.Config.Handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	for i := range joinFailLimit {
+		if c := join("192.0.2.7:4000", "guess"); c != 400 {
+			t.Fatalf("guess %d: %d", i, c)
+		}
+	}
+	if c := join("192.0.2.7:4001", "guess"); c != 429 {
+		t.Fatalf("the guessing address was not stopped: %d", c)
+	}
+	if c := join("[2001:db8::1]:4000", "guess"); c != 400 {
+		t.Fatalf("another address was stopped: %d", c)
+	}
+	for range joinFailLimit - 1 {
+		join("[2001:db8::2]:4000", "guess") // the same /64 as ::1
+	}
+	if c := join("[2001:db8::3]:4000", token); c != 429 {
+		t.Fatalf("one /64 counted as many addresses: %d", c)
+	}
+	if c := join("198.51.100.9:4000", token); c != 201 {
+		t.Fatalf("a real link from a quiet address: %d", c)
+	}
+
+	var l joinLimit
+	now := time.Now()
+	for i := range joinFailShared {
+		l.fail(now, fmt.Sprint("10.0.", i/250, ".", i%250))
+	}
+	if !l.blocked(now, "10.9.9.9") {
+		t.Fatal("a flood from many addresses was not stopped")
+	}
+	if l.blocked(now.Add(joinFailWindow), "10.9.9.9") {
+		t.Fatal("still stopped a minute later")
 	}
 }

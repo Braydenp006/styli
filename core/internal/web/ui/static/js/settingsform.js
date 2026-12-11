@@ -110,6 +110,7 @@ export function toForm(s) {
     period: h.history.period || "day",
     trashDays: String(h.trash_retention_days),
     timeOn: h.time_check.on,
+    signInPerAddress: h.signin_per_address === true,
     timeServer: h.time_check.server || DEFAULT_TIME_SERVER,
     aiServer: conv.server || "",
     aiModel: conv.model || "",
@@ -158,13 +159,16 @@ function checkReader(server, model, serverKey, modelKey, errors) {
   }
   if (server) {
     let ok = false;
+    let extra = false;
     try {
       const u = new URL(server);
       ok = (u.protocol === "http:" || u.protocol === "https:") && !!u.hostname;
+      extra = !!(u.username || u.password) || /[?#]/.test(server);
     } catch {
       ok = false;
     }
     if (!ok || hasControl(server)) errors[serverKey] = "Enter a full address starting with http or https and a host name.";
+    else if (extra) errors[serverKey] = "Leave out any user name, password, ? or #. Put an API key in its own field.";
     else if (utf8Bytes(server) > 300) errors[serverKey] = "The reader address must be 300 characters or fewer.";
   }
   if (model && (hasControl(model) || utf8Bytes(model) > 200)) {
@@ -237,6 +241,7 @@ export function toSettings(f) {
       },
       trash_retention_days: trashDays,
       time_check: { on: f.timeOn, server },
+      ...(f.signInPerAddress === true ? { signin_per_address: true } : {}), // off is stored by leaving it out
       ai: {
         ...(f.aiRest || {}),
         ...(aiProfile ? { default_profile: aiProfile } : {}),
@@ -328,4 +333,13 @@ export function parseCacheGb(text) {
   if (!/^\d+(\.\d+)?$/.test(t)) return null;
   const gb = Number(t);
   return gb > 100000 ? null : Math.round(gb * 1024);
+}
+
+// plainHttpElsewhere says whether a reader address is plain http to a machine other than this one.
+export function plainHttpElsewhere(server) {
+  let u;
+  try { u = new URL(String(server || "").trim()); } catch { return false; }
+  if (u.protocol !== "http:") return false;
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  return !(host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\./.test(host));
 }

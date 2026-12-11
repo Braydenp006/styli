@@ -300,7 +300,7 @@ test("baseName", () => {
   assert.equal(baseName("c.md"), "c.md");
 });
 
-import { toForm, toSettings, sameForm, describeAIProgress, linkThresholdSetting, DEFAULT_TIME_SERVER } from "../ui/static/js/settingsform.js";
+import { toForm, toSettings, sameForm, describeAIProgress, linkThresholdSetting, DEFAULT_TIME_SERVER, plainHttpElsewhere } from "../ui/static/js/settingsform.js";
 
 const stored = (o = {}) => ({
   hub: {
@@ -387,6 +387,16 @@ test("the time check needs a server only while it is on", () => {
   for (const ok of ["pool.ntp.org", "192.168.1.1", "::1", "[fe80::1]:123", "time.local:123"]) {
     assert.equal(toSettings({ ...toForm(stored()), timeOn: true, timeServer: ok }).errors, undefined, ok);
   }
+});
+
+test("the per-address sign-in count is off unless set, and kept when it is", () => {
+  assert.equal(toForm(stored()).signInPerAddress, false);
+  assert.equal("signin_per_address" in toSettings(toForm(stored())).hub, false);
+  const on = stored();
+  on.hub.signin_per_address = true;
+  assert.equal(toForm(on).signInPerAddress, true);
+  assert.equal(toSettings(toForm(on)).hub.signin_per_address, true);
+  assert.equal("signin_per_address" in toSettings({ ...toForm(on), signInPerAddress: false }).hub, false);
 });
 
 test("device trash retention: the atrium's, a number of days, or forever", () => {
@@ -959,4 +969,34 @@ test("hostile text is read quickly: unmatched markers and unclosed comments", ()
   assert.equal(coverText("<!--".repeat(100000) + "\nhello").startsWith("<!--"), true);
   assert.equal(coverText("a<!-- hid\nden -->b\nc<!--x-->d"), "ab\ncd");
   assert.ok(Date.now() - t0 < 2000, "took " + (Date.now() - t0) + "ms");
+});
+
+test("a reader address keeps keys out of it, and plain http to another machine is pointed out", () => {
+  for (const server of ["https://key:secret@host/v1", "http://host/v1?x=", "http://host/v1#a"]) {
+    const { errors } = toSettings({ ...toForm(stored()), aiServer: server, aiModel: "m" });
+    assert.ok(errors?.aiServer, server);
+  }
+  assert.equal(toSettings({ ...toForm(stored()), aiServer: "https://host/v1", aiModel: "m" }).errors, undefined);
+  assert.equal(plainHttpElsewhere("http://192.168.1.5:11434/v1"), true);
+  assert.equal(plainHttpElsewhere("http://ollama.lan/v1"), true);
+  for (const ok of ["http://localhost:11434/v1", "http://127.0.0.1:1/v1", "http://[::1]:1/v1", "https://host/v1", "", "nonsense"]) {
+    assert.equal(plainHttpElsewhere(ok), false, ok);
+  }
+});
+
+test("noteFileName makes names Windows can use", () => {
+  assert.equal(noteFileName("con"), "con-1");
+  assert.equal(noteFileName("NUL.tar"), "NUL-1.tar");
+  assert.equal(noteFileName("What? Why*"), "What Why");
+  assert.equal(noteFileName("Ends with a dot."), "Ends with a dot");
+  assert.equal(noteFileName("Console"), "Console");
+});
+
+import { describeAddresses } from "../ui/static/js/pairingtext.js";
+
+test("pairing names the address it is kept to and the ones turned away", () => {
+  assert.equal(describeAddresses({ phase: "waiting" }), "");
+  assert.equal(describeAddresses({ addr: "192.168.1.5" }), "Kept to the device at 192.168.1.5.");
+  assert.match(describeAddresses({ addr: "192.168.1.5", turned_away: ["192.168.1.9"] }), /A device at 192\.168\.1\.9 also tried and was turned away/);
+  assert.match(describeAddresses({ addr: "a", turned_away: ["b", "c"] }), /Devices at b, c also tried and were turned away/);
 });

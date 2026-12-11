@@ -114,7 +114,7 @@ func (v *Vault) unscanned(g Group) error {
 		if err != nil {
 			return err
 		}
-		if h, err := hashFile(p); err != nil {
+		if h, err := v.hashes.hash(p); err != nil {
 			return err
 		} else if h != has[name].Version {
 			return ErrConflict

@@ -3,6 +3,8 @@ package pairing
 import (
 	"crypto/hmac"
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -36,6 +38,10 @@ type Status struct {
 	AtriumApproved bool      `json:"atrium_approved,omitempty"`
 	DeviceApproved bool      `json:"device_approved,omitempty"`
 	Reason         string    `json:"reason,omitempty"`
+	// Addr is the network address the pairing is kept to (the first that reached it), and TurnedAway the other
+	// addresses that tried meanwhile. Only on the atrium's own screen: a device in the pairing never gets them.
+	Addr       string   `json:"addr,omitempty"`
+	TurnedAway []string `json:"turned_away,omitempty"`
 }
 
 // Atrium runs pairings on the atrium. One pairing at a time; opening a new one
@@ -66,7 +72,12 @@ type session struct {
 	atrium   bool // the person approved on the atrium
 	device   bool // the person approved on the device
 	reason   string
+	addr     string    // the first address that reached the pairing; no other may (Claim)
+	others   []string  // addresses turned away, at most maxOthers
+	startBy  time.Time // in Checking: when the device must have proved the words (StartedFor)
 }
+
+const maxOthers = 5
 
 // NewAtrium makes the pairing service for an atrium with key atriumID.
 func NewAtrium(atriumID string, devs *devices.List) *Atrium {
@@ -86,6 +97,37 @@ func (a *Atrium) tick() {
 			s.key = nil
 		}
 	}
+	if s.phase == Checking && !a.now().Before(s.startBy) {
+		s.end(Failed, fmt.Sprintf("“%s” at %s used the words but did not finish pairing. If that wasn't your device, someone else on the network tried. Restart for new words.", s.name, s.addr))
+	}
+}
+
+// Claim keeps a pairing to the first network address that reaches it. The sync server calls it for every pairing
+// request with the request's address; another address gets ErrBusy, and is listed on the atrium's screen.
+func (a *Atrium) Claim(addr string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tick()
+	s := a.s
+	if s == nil {
+		return nil // the endpoints answer that no pairing is open
+	}
+	switch s.phase {
+	case Waiting, Checking, Comparing:
+	default:
+		return nil
+	}
+	switch s.addr {
+	case "":
+		s.addr = addr
+		return nil
+	case addr:
+		return nil
+	}
+	if !slices.Contains(s.others, addr) && len(s.others) < maxOthers {
+		s.others = append(s.others, addr)
+	}
+	return ErrBusy
 }
 
 // end finishes a session that did not pair. Call with the lock held.
@@ -114,7 +156,8 @@ func (a *Atrium) status() Status {
 	if s == nil {
 		return Status{Phase: Idle}
 	}
-	st := Status{Phase: s.phase, DeviceName: s.name, AtriumApproved: s.atrium, DeviceApproved: s.device, Reason: s.reason}
+	st := Status{Phase: s.phase, DeviceName: s.name, AtriumApproved: s.atrium, DeviceApproved: s.device, Reason: s.reason,
+		Addr: s.addr, TurnedAway: slices.Clone(s.others)}
 	switch s.phase {
 	case Waiting:
 		st.Words, st.Expires = s.words, s.expires
@@ -174,10 +217,10 @@ func (a *Atrium) Start(deviceID, name string, exporter, msgA []byte) (msgB, atri
 	}
 
 	// From here the words are used up: one try.
-	s.phase, s.deviceID, s.name, s.exporter = Checking, deviceID, name, exporter
+	s.phase, s.deviceID, s.name, s.exporter, s.startBy = Checking, deviceID, name, exporter, a.now().Add(StartedFor)
 	msgB, key, err := cpace.Exchange(s.words, contextInfo(deviceID, a.id, exporter), msgA)
 	if err != nil {
-		s.end(Failed, "The device sent something that was not valid. Start again for new words.")
+		s.end(Failed, fmt.Sprintf("“%s” at %s sent something that was not valid. Restart for new words.", name, s.addr))
 		return nil, nil, ErrWrongWords
 	}
 	s.key = key
@@ -195,7 +238,7 @@ func (a *Atrium) Confirm(deviceID string, deviceProof []byte) ([]Symbol, error) 
 		return nil, ErrNoPairing
 	}
 	if !hmac.Equal(deviceProof, proof(s.key, "device")) {
-		s.end(Failed, "The words did not match. Start again for new words.")
+		s.end(Failed, fmt.Sprintf("“%s” at %s tried the words, and they did not match. If that wasn't your device, someone else on the network tried. Restart for new words.", s.name, s.addr))
 		return nil, ErrWrongWords
 	}
 	s.phase, s.expires = Comparing, a.now().Add(Window)
@@ -259,6 +302,6 @@ func (a *Atrium) DeviceStatus(deviceID string) (Status, error) {
 		return Status{}, ErrNoPairing
 	}
 	st := a.status()
-	st.Words = ""
+	st.Words, st.Addr, st.TurnedAway = "", "", nil
 	return st, nil
 }

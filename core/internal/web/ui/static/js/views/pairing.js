@@ -3,7 +3,7 @@
 // `styli join`. Nothing is saved until the person approves on both devices.
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
-import { describePairing } from "../pairingtext.js";
+import { describeAddresses, describePairing } from "../pairingtext.js";
 import { openDialog } from "../dialogs.js";
 import { relativeTime } from "../time.js";
 import { showToast } from "../toast.js";
@@ -100,7 +100,10 @@ export function pairingCard() {
       return;
     }
     const text = describePairing(st);
+    const where = describeAddresses(st);
+    const whereLine = where ? h("p", { class: st.turned_away?.length ? "field-error" : "hint", role: st.turned_away?.length ? "alert" : null }, where) : null;
     const start = () => call("POST", "/api/pairing");
+    const restart = button("Restart", "secondary", start);
     const cancel = () => call("POST", "/api/pairing/cancel");
     switch (st.phase) {
       case "waiting":
@@ -109,11 +112,12 @@ export function pairingCard() {
           h("p", {}, "On the new device, run ", h("code", {}, "styli join"), " and type these words:"),
           h("p", { class: "pair-words" }, st.words.replaceAll("-", " ")),
           h("p", { class: "hint" }, text.detail),
-          h("div", { class: "banner-actions" }, button("Cancel", "ghost", cancel)));
+          whereLine,
+          h("div", { class: "banner-actions" }, restart, button("Cancel", "ghost", cancel)));
         return;
       case "checking":
         poll();
-        setChildren(body, h("p", {}, text.headline), h("div", { class: "banner-actions" }, button("Cancel", "ghost", cancel)));
+        setChildren(body, h("p", {}, text.headline), whereLine, h("div", { class: "banner-actions" }, restart, button("Cancel", "ghost", cancel)));
         return;
       case "comparing":
         poll();
@@ -123,6 +127,7 @@ export function pairingCard() {
           h("ol", { class: "pair-emoji", "aria-label": st.emoji.map((e) => e.name).join(", ") },
             st.emoji.map((e) => h("li", {}, h("span", { class: "pair-emoji-char", "aria-hidden": "true" }, e.char), h("span", { class: "pair-emoji-name" }, e.name)))),
           h("p", { class: "hint" }, text.detail),
+          whereLine,
           h("div", { class: "banner-actions" },
             st.atrium_approved ? null : button("They match", "secondary", () => call("POST", "/api/pairing/approve")),
             button("They don't match", "danger", cancel)));
@@ -133,7 +138,7 @@ export function pairingCard() {
         setChildren(body,
           text.headline ? h("p", { class: st.phase === "paired" ? "" : "field-error", role: st.phase === "paired" ? "status" : "alert" }, text.headline) : null,
           text.detail ? h("p", { class: "hint" }, text.detail) : null,
-          h("div", { class: "banner-actions" }, button(st.phase === "idle" ? "Pair new device" : "Pair another device", "secondary", start)));
+          h("div", { class: "banner-actions" }, button(st.phase === "idle" ? "Pair new device" : st.phase === "paired" ? "Pair another device" : "Restart pairing", "secondary", start)));
     }
   }
 

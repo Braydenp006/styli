@@ -76,10 +76,12 @@ type Queue struct {
 	silent bool   // the reader gives no answer, and the feed was told so
 	told   string // the last trouble put in the feed, so that it is there once and not every minute
 
-	suggestedAt time.Time // when suggestPaths last ran; only the Run loop touches it
-	nightlyDay  string    // the day the nightly "find related notes now" last ran, "" for none; only the Run loop touches it
+	suggestedAt time.Time           // when suggestPaths last ran; only the Run loop touches it
+	nightlyDay  string              // the day the nightly "find related notes now" last ran, "" for none; only the Run loop touches it
+	hashes      map[string]textHash // see textHash; only the Run loop touches it
 
 	scanning sync.Mutex
+	scanned  string // what the last full Scan saw (see scanKey); under scanning
 
 	forceUntil  atomic.Int64 // see LinkNow
 	linkTrouble atomic.Value // string: why the last linking pass failed, "" when it went through
@@ -279,6 +281,47 @@ func pageFiles(g vault.Group) []vault.File {
 func (q *Queue) Scan() error {
 	q.scanning.Lock() // so an older look at the vault never overwrites a newer one
 	defer q.scanning.Unlock()
+	key := q.scanKey()
+	if key == q.scanned { // nothing in the vault or the readers' settings changed since the last look
+		tx, err := q.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := settle(tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if err := q.scan(); err != nil {
+		return err
+	}
+	q.scanned = key
+	return nil
+}
+
+// settle reads a notebook with a page to read whole, and then writes it.
+func settle(tx *sql.Tx) error {
+	for _, s := range []string{
+		`UPDATE pages SET state='pending' WHERE state='held' AND live=1 AND note_id IN (SELECT note_id FROM pages WHERE state='pending' AND live=1)`,
+		`UPDATE pages SET round=1 WHERE state='pending' AND live=1`,
+		`INSERT INTO notes (note_id, dirty) SELECT DISTINCT note_id, 1 FROM pages WHERE state='pending' AND live=1 ON CONFLICT (note_id) DO UPDATE SET dirty=1`,
+	} {
+		if _, err := tx.Exec(s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// scanKey changes whenever anything Scan reads may have: every change to the vault takes a new number, and the
+// readers' settings say what waits and what is held.
+func (q *Queue) scanKey() string {
+	ai := q.set.Hub().AI
+	return fmt.Sprint(q.v.Epoch(), q.v.Seq(), ai.Conversion.Server != "", ai.Presets())
+}
+
+func (q *Queue) scan() error {
 	groups, err := q.v.List()
 	if err != nil {
 		return err
@@ -384,15 +427,8 @@ func (q *Queue) Scan() error {
 			}
 		}
 	}
-	// A notebook with a page to read is read whole, and then written.
-	for _, s := range []string{
-		`UPDATE pages SET state='pending' WHERE state='held' AND live=1 AND note_id IN (SELECT note_id FROM pages WHERE state='pending' AND live=1)`,
-		`UPDATE pages SET round=1 WHERE state='pending' AND live=1`,
-		`INSERT INTO notes (note_id, dirty) SELECT DISTINCT note_id, 1 FROM pages WHERE state='pending' AND live=1 ON CONFLICT (note_id) DO UPDATE SET dirty=1`,
-	} {
-		if _, err := tx.Exec(s); err != nil {
-			return err
-		}
+	if err := settle(tx); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -535,6 +571,9 @@ func (q *Queue) fail(j job, title string, n int, err error) error {
 		return err
 	}
 	attempts++
+	if errors.Is(err, inkdraw.ErrTooSlow) {
+		attempts = maxAttempts // drawing it again would take as long: it waits for the page to change
+	}
 	if attempts >= maxAttempts {
 		if _, err := q.db.Exec(`UPDATE pages SET state='failed', attempts=?, error=?, force=0 WHERE note_id=? AND name=?`, attempts, err.Error(), j.noteID, j.name); err != nil {
 			return err
@@ -628,7 +667,7 @@ func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (readin
 	if plan.Context != "" {
 		prompt += "\n\n" + plan.Context
 	}
-	md, truncated, err := q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, prompt, img)
+	md, truncated, err := q.client.Read(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, prompt, img)
 	if err != nil {
 		return reading{}, err
 	}

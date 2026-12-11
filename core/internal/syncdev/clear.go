@@ -25,7 +25,14 @@ var (
 // Order, for crashes: the base is marked Cleared first, then the copy moves.
 // A crash in between leaves a live copy with a cleared base, which the next
 // pass treats as a copy that came back (cleared).
-func (e *Engine) Clear(ctx context.Context, id string) error {
+func (e *Engine) Clear(ctx context.Context, id string) error { return e.clear(ctx, id, nil) }
+
+// errReopened: the note was opened while it was being cleared to make room.
+var errReopened = errors.New("sync: opened again meanwhile")
+
+// clear is Clear that, if keep is given, clears only if keep still says so
+// once the atrium has confirmed it (the note was not opened meanwhile).
+func (e *Engine) clear(ctx context.Context, id string, keep func() bool) error {
 	e.passMu.Lock()
 	defer e.passMu.Unlock()
 	local, err := e.v.Verify(id)
@@ -62,6 +69,9 @@ func (e *Engine) Clear(ctx context.Context, id string) error {
 		return ErrAtriumDiffers
 	}
 
+	if keep != nil && !keep() {
+		return errReopened
+	}
 	nb := *base
 	nb.Cleared = true
 	if err := e.rec.saveBase(id, nb); err != nil {

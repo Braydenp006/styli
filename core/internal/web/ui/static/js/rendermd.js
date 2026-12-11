@@ -43,8 +43,13 @@ function linkTarget(href) {
 // KaTeX turns it into typeset math. If KaTeX did not load, or a formula is
 // broken, the TeX source stays visible instead of disappearing.
 export function renderMath(root) {
-  if (!window.katex) return;
-  for (const el of root.querySelectorAll(".math")) {
+  const found = root.querySelectorAll(".math");
+  if (!found.length) return;
+  if (!window.katex) { // KaTeX is large, so a page fetches it the first time a note has maths
+    loadKatex().then(() => { if (root.isConnected !== false) renderMath(root); }, () => {});
+    return;
+  }
+  for (const el of found) {
     try {
       window.katex.render(el.textContent, el, {
         displayMode: el.classList.contains("math-display"),
@@ -58,4 +63,18 @@ export function renderMath(root) {
       // leave the source text as it is
     }
   }
+}
+
+let katexLoading = null;
+function loadKatex() {
+  if (!katexLoading) {
+    katexLoading = new Promise((resolve, reject) => {
+      const tag = document.createElement("script");
+      tag.src = "/static/vendor/katex/katex.min.js";
+      tag.onload = () => (window.katex ? resolve() : reject(new Error("no katex")));
+      tag.onerror = () => { katexLoading = null; reject(new Error("katex did not load")); };
+      document.head.append(tag);
+    });
+  }
+  return katexLoading;
 }

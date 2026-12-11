@@ -700,7 +700,7 @@ function create() {
   // the atrium; a typed note's first lines.
   async function coverOf(nd) {
     if (covers.has(nd.id)) return covers.get(nd.id);
-    const note = await api.get("/api/notes/" + encodeURIComponent(nd.id));
+    const note = await api.get("/api/notes/" + encodeURIComponent(nd.id) + "?cover=1");
     const files = Array.isArray(note?.files) ? note.files : [];
     let cv;
     if (note?.notebook) {

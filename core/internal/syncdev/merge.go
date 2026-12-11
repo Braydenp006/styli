@@ -211,7 +211,7 @@ func (e *Engine) keptName(p string, taken map[string]bool) string {
 func merge3(mine, base, theirs []byte) ([]byte, bool) {
 	var out []string
 	conflict := false
-	for _, r := range diff3.Diff3Merge(lines(mine), lines(base), lines(theirs), true) {
+	for _, r := range diff3.Diff3MergeWithOptions(lines(mine), lines(base), lines(theirs), myers) {
 		if r.Conflict == nil {
 			out = append(out, r.Ok...)
 			continue
@@ -281,3 +281,7 @@ func pick[T any](base, local, remote T, same func(a, b T) bool) T {
 func eq[T comparable](a, b T) bool { return a == b }
 
 func ptrEq(a, b *bool) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
+// myers is the merge's diff: the library's default (a longest common subsequence) grows with the square of the note's
+// length and more on repeated lines; an 8000-line note took seconds, against milliseconds this way.
+var myers = diff3.MergeOptions{Algorithm: diff3.DiffAlgorithmMyers, ExcludeFalseConflicts: true}

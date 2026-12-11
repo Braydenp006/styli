@@ -30,6 +30,10 @@ func (s *server) listTrash(w http.ResponseWriter, r *http.Request) {
 	if err != nil { // some entries were unreadable: show the rest, log the problem
 		s.Logf("web: trash: %v", err)
 	}
+	if r.URL.Query().Get("count") == "1" { // the tab's number
+		writeJSON(w, http.StatusOK, map[string]any{"count": len(tr)})
+		return
+	}
 	out := make([]trashDTO, 0, len(tr))
 	for _, t := range tr {
 		d := trashDTO{ID: t.Group.ID, Folder: t.Folder, DeletedAt: t.DeletedAt, Files: []string{}, LocalOnly: t.LocalOnly}
@@ -88,7 +92,7 @@ type candidateDTO struct {
 	Folder    string    `json:"folder"`
 	Files     []string  `json:"files"`
 	From      string    `json:"from"` // the device's name
-	Why       string    `json:"why"`  // vault.EditedAfterDelete, DeletedWhileChanged or Replaced
+	Why       string    `json:"why"`  // vault.EditedAfterDelete, DeletedWhileChanged, Replaced or AttachmentReplaced
 	DeletedAt time.Time `json:"deleted_at,omitzero"`
 	AddedAt   time.Time `json:"added_at"`
 }
@@ -232,7 +236,15 @@ func (s *server) listActivity(w http.ResponseWriter, r *http.Request) {
 	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
 		limit = min(n, 500)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": s.Activity.Recent(limit)})
+	events := s.Activity.Recent(limit)
+	if since, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since")); err == nil { // only what came after
+		n := 0
+		for n < len(events) && events[n].Time.After(since) {
+			n++
+		}
+		events = events[:n]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events})
 }
 
 func (s *server) status(w http.ResponseWriter, r *http.Request) {
@@ -337,7 +349,8 @@ func (s *server) maidRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) settingsJSON() map[string]any {
 	return map[string]any{
-		"hub":                  s.Settings.Hub(),
+		"hub":                  s.Settings.Hub(), // the readers' API keys are never in it (see settings.Reader)
+		"reader_keys":          s.Settings.ReaderKeysSet(),
 		"device":               s.Settings.Device(),
 		"trash_retention_days": int(s.Settings.TrashRetention() / (24 * time.Hour)),
 		"is_device":            s.Sync != nil, // a device has storage choices; the atrium holds every note
@@ -361,6 +374,24 @@ func (s *server) putHub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Settings.ApplyTo(s.Vault); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.settingsJSON())
+}
+
+// putReaderKey sets or (with an empty key) forgets one reader's API key. The browser can set a key but never read
+// one back: it only learns whether each is set.
+func (s *server) putReaderKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Task string `json:"task"`
+		Key  string `json:"key"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	if err := s.Settings.SetReaderKey(req.Task, req.Key); err != nil {
 		s.failErr(w, err)
 		return
 	}

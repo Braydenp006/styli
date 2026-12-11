@@ -93,6 +93,7 @@ func TestInvalidValuesAreRejectedAndWriteNothing(t *testing.T) {
 		"reader no host":       bad(func(h *Hub) { h.AI.Linking = Reader{Server: "http://", Model: "m"} }),
 		"reader query":         bad(func(h *Hub) { h.AI.Linking = Reader{Server: "http://x:1/v1?u=", Model: "m"} }),
 		"reader fragment":      bad(func(h *Hub) { h.AI.Linking = Reader{Server: "http://x:1/v1#", Model: "m"} }),
+		"reader user name":     bad(func(h *Hub) { h.AI.Linking = Reader{Server: "https://key:secret@x/v1", Model: "m"} }),
 		"per period no period": bad(func(h *Hub) { h.History.PerPeriod = 1 }),
 		"bad period":           bad(func(h *Hub) { h.History.PerPeriod = 1; h.History.Period = "year" }),
 		"negative retention":   bad(func(h *Hub) { h.TrashRetentionDays = -5 }),
@@ -380,7 +381,7 @@ func TestAIDefaultsOffAndSaves(t *testing.T) {
 	}
 	h := DefaultHub()
 	h.AI = AI{Conversion: Reader{Server: "http://localhost:11434/v1", Model: "qwen3-vl:8b-instruct"}}
-	if err := validateHub(h); err != nil {
+	if err := validateHub(h, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -394,7 +395,7 @@ func TestLinkThreshold(t *testing.T) {
 	}
 	h := DefaultHub()
 	h.AI.LinkThreshold = 0.9
-	if err := validateHub(h); err != nil {
+	if err := validateHub(h, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -433,5 +434,55 @@ func TestNewlyPairedStartsOnTheDefault(t *testing.T) {
 	}
 	if err := s.SetDevice(Device{CacheLimitMB: -1}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("negative cache limit: %v", err)
+	}
+}
+
+func TestAnOldReaderAddressStillOpens(t *testing.T) {
+	root, dev := t.TempDir(), t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".ids"), 0o755)
+	os.WriteFile(filepath.Join(root, ".ids/settings.json"), []byte(`{"version":1,"hub":{"ai":{"conversion":{"server":"https://u:p@x/v1","model":"m"}}}}`), 0o600)
+	s, err := Open(root, dev)
+	if err != nil {
+		t.Fatalf("a saved address with a user name stopped the atrium from opening: %v", err)
+	}
+	if err := s.SetHub(s.Hub()); !errors.Is(err, ErrInvalid) {
+		t.Errorf("saving it again: %v, want ErrInvalid", err)
+	}
+}
+
+func TestReaderKeysStayOutOfTheVault(t *testing.T) {
+	root, dev := t.TempDir(), t.TempDir()
+	s := must(Open(root, dev))
+	if err := s.SetReaderKey("filing", "sk-123"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetReaderKey("filing", "has space"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("key with a space: %v", err)
+	}
+	if err := s.SetReaderKey("nope", "k"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("unknown task: %v", err)
+	}
+	h := s.Hub()
+	h.Name = "Home"
+	h.AI.Filing = Reader{Server: "https://x/v1", Model: "m", APIKey: "from the browser"}
+	if err := s.SetHub(h); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, ".ids/settings.json"))
+	if strings.Contains(string(b), "sk-123") || strings.Contains(string(b), "from the browser") {
+		t.Errorf("an API key is in the vault's settings: %s", b)
+	}
+	s2 := must(Open(root, dev))
+	if got := s2.Hub().AI.Filing.APIKey; got != "sk-123" {
+		t.Errorf("filing key after reopening: %q", got)
+	}
+	if set := s2.ReaderKeysSet(); !set["filing"] || set["conversion"] {
+		t.Errorf("keys set: %v", set)
+	}
+	if fi, err := os.Stat(filepath.Join(dev, "keys.json")); err != nil || fi.Mode().Perm()&0o077 != 0 {
+		t.Errorf("keys.json: %v %v", fi.Mode(), err)
+	}
+	if err := s2.SetReaderKey("filing", ""); err != nil || s2.Hub().AI.Filing.APIKey != "" {
+		t.Errorf("forgetting the key: %v", err)
 	}
 }

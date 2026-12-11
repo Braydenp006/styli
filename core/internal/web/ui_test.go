@@ -126,10 +126,14 @@ func TestEveryReferencedFileExistsAndNothingLeavesTheHub(t *testing.T) {
 		}
 	}
 	visit("/")
-	for _, must := range []string{"/static/css/app.css", "/static/js/app.js", "/static/js/api.js", "/static/vendor/katex/katex.min.js", "/static/fonts/inter-latin-400-normal.woff2", "/static/fonts/marcellus-latin-400-normal.woff2"} {
+	for _, must := range []string{"/static/css/app.css", "/static/js/app.js", "/static/js/api.js", "/static/fonts/inter-latin-400-normal.woff2", "/static/fonts/marcellus-latin-400-normal.woff2"} {
 		if !seen[must] {
 			t.Errorf("%s is not reachable from the page", must)
 		}
+	}
+	// KaTeX is fetched by rendermd.js the first time a note has maths, so it is not in the page itself.
+	if resp, _ := e.req(t, "GET", "/static/vendor/katex/katex.min.js", nil); resp.StatusCode != 200 {
+		t.Errorf("KaTeX is not served: %d", resp.StatusCode)
 	}
 }
 

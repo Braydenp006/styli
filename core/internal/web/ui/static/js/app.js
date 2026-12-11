@@ -1,7 +1,9 @@
 // The first thing the page runs: it decides between signing in and the app.
 // The atrium's web UI is for trusted browsers only; the page itself holds no
 // notes, so it loads for anyone and asks the atrium who this is first.
-import { api } from "./api.js";
+import { api, onConfirmPassword } from "./api.js";
+import { openDialog } from "./dialogs.js";
+import { h } from "./dom.js";
 import { parseRoute } from "./router.js";
 import { showJoin, showSignedOut } from "./views/signin.js";
 import { themeSelects } from "./selectmenu.js";
@@ -53,8 +55,21 @@ if (inSetup) {
     // Signed out while using the app (removed from another browser, or the
     // session ended): every later call fails, so show how to sign in again.
     window.addEventListener("styli:signed-out", () => showSignedOut(root), { once: true });
+    onConfirmPassword(confirmPassword);
     await import("./shell.js");
   } else {
     showSignedOut(root);
   }
+}
+
+// Steps that change who can reach the atrium or how it works ask for its password, at most once every 10 minutes.
+function confirmPassword() {
+  return openDialog({
+    title: "Enter the atrium's password",
+    description: "Adding or removing browsers and devices, pairing and changing settings need the password. You won't be asked again for 10 minutes.",
+    fields: [h("label", { class: "sty-field" }, "Password",
+      h("input", { class: "sty-input", name: "password", type: "password", autocomplete: "current-password", required: true }))],
+    submitLabel: "Continue",
+    onSubmit: (data) => api.post("/api/confirm", { password: data.get("password") }),
+  });
 }

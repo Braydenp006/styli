@@ -169,3 +169,55 @@ func TestSignInOverHTTPS(t *testing.T) {
 		t.Fatalf("%d %+v", resp.StatusCode, c)
 	}
 }
+
+// With a password set, steps that change who can reach the atrium or how it works ask for it again, once per
+// browsers.ConfirmFor. Without one, nothing is asked.
+func TestAdminStepsAskForThePassword(t *testing.T) {
+	e := newEnv(t)
+	other := e.joinNew(t, "Laptop") // no password yet: nothing asked
+	e.setPassword(t)                // typing it counts as giving it
+	e.call(t, "POST", "/api/browsers/links", nil, 201)
+
+	admin := []struct{ method, path string }{
+		{"POST", "/api/browsers/links"},
+		{"PUT", "/api/settings/hub"},
+		{"PUT", "/api/settings/device"},
+		{"POST", "/api/pairing"},
+		{"POST", "/api/devices/x/revoke"},
+		{"POST", "/api/browsers/x/remove"},
+	}
+	for _, a := range admin {
+		if resp, m := e.as(t, other, a.method, a.path, map[string]any{}); resp.StatusCode != 403 || m["code"] != "confirm_password" {
+			t.Fatalf("%s %s without the password: %d %v", a.method, a.path, resp.StatusCode, m)
+		}
+	}
+	// Reading and ordinary note work is not asked.
+	if resp, _ := e.as(t, other, "GET", "/api/settings", nil); resp.StatusCode != 200 {
+		t.Fatal("reading settings asked for the password")
+	}
+	if resp, m := e.as(t, other, "POST", "/api/confirm", map[string]string{"password": "wrong password"}); resp.StatusCode != 400 || m["code"] != "wrong_password" {
+		t.Fatalf("wrong password: %d %v", resp.StatusCode, m)
+	}
+	if resp, m := e.as(t, other, "POST", "/api/confirm", map[string]string{"password": testPassword}); resp.StatusCode != 200 || m["confirmed"] != true {
+		t.Fatalf("confirm: %d %v", resp.StatusCode, m)
+	}
+	if resp, _ := e.as(t, other, "POST", "/api/browsers/links", nil); resp.StatusCode != 201 {
+		t.Fatalf("after confirming: %d", resp.StatusCode)
+	}
+
+	was := browsers.ConfirmFor
+	browsers.ConfirmFor = 0
+	t.Cleanup(func() { browsers.ConfirmFor = was })
+	if resp, m := e.as(t, other, "POST", "/api/browsers/links", nil); resp.StatusCode != 403 || m["code"] != "confirm_password" {
+		t.Fatalf("after ConfirmFor: %d %v", resp.StatusCode, m)
+	}
+	// Signing back in with the password counts as giving it.
+	browsers.ConfirmFor = was
+	e.as(t, other, "POST", "/api/signout", nil)
+	if resp, m := e.as(t, other, "POST", "/api/signin", map[string]string{"password": testPassword}); resp.StatusCode != 200 {
+		t.Fatalf("sign in: %d %v", resp.StatusCode, m)
+	}
+	if resp, _ := e.as(t, other, "POST", "/api/browsers/links", nil); resp.StatusCode != 201 {
+		t.Fatalf("after signing in with the password: %d", resp.StatusCode)
+	}
+}

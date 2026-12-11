@@ -289,6 +289,9 @@ func TestMoveTrashRestoreDeleteForever(t *testing.T) {
 	if len(tr) != 1 || tr[0].(map[string]any)["id"] != id || tr[0].(map[string]any)["note_path"] != "c/n.md" {
 		t.Fatalf("%v", tr)
 	}
+	if n := e.call(t, "GET", "/api/trash?count=1", nil, 200)["count"]; n != float64(1) {
+		t.Fatalf("trash count: %v", n)
+	}
 
 	// A name is taken: the restore is refused and nothing moves.
 	e.create(t, "c/n.md", "someone else")
@@ -410,6 +413,9 @@ func TestConflictsListHoldsOnlyFlaggedNotes(t *testing.T) {
 	got := e.call(t, "GET", "/api/conflicts", nil, 200)["conflicts"].([]any)
 	if len(got) != 1 || got[0].(map[string]any)["id"] != id || !strings.Contains(got[0].(map[string]any)["text"].(string), "theirs") {
 		t.Fatalf("%v", got)
+	}
+	if n := e.call(t, "GET", "/api/conflicts?count=1", nil, 200)["count"]; n != float64(1) {
+		t.Fatalf("count: %v", n)
 	}
 	e.call(t, "DELETE", "/api/notes/"+id+"/conflict", nil, 200)
 	if got := e.call(t, "GET", "/api/conflicts", nil, 200)["conflicts"].([]any); len(got) != 0 {
@@ -558,6 +564,32 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("%v", s)
 	}
 	e.call(t, "PUT", "/api/settings/device", map[string]any{"trash_retention_days": -3}, 400)
+}
+
+func TestReaderKeysAreWrittenButNeverRead(t *testing.T) {
+	e := newEnv(t)
+	s := e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "conversion", "key": "sk-secret"}, 200)
+	if s["reader_keys"].(map[string]any)["conversion"] != true {
+		t.Fatalf("%v", s["reader_keys"])
+	}
+	if e.set.Hub().AI.Conversion.APIKey != "sk-secret" {
+		t.Fatal("key not saved")
+	}
+	resp, body := e.req(t, "GET", "/api/settings", nil)
+	if resp.StatusCode != 200 || strings.Contains(string(body), "sk-secret") {
+		t.Fatalf("the key reached the browser: %s", body)
+	}
+	// Changing the reader does not lose the key, and the browser cannot set it this way.
+	e.call(t, "PUT", "/api/settings/hub", map[string]any{"ai": map[string]any{"conversion": map[string]any{"server": "http://localhost:1/v1", "model": "m", "api_key": "x", "APIKey": "x"}}}, 400)
+	e.call(t, "PUT", "/api/settings/hub", map[string]any{"ai": map[string]any{"conversion": map[string]any{"server": "http://localhost:1/v1", "model": "m"}}}, 200)
+	if e.set.Hub().AI.Conversion.APIKey != "sk-secret" {
+		t.Fatal("changing the reader lost its key")
+	}
+	e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "conversion", "key": ""}, 200)
+	if e.set.Hub().AI.Conversion.APIKey != "" {
+		t.Fatal("key not forgotten")
+	}
+	e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "other", "key": "k"}, 400)
 }
 
 func TestUnknownRoutesAndMethods(t *testing.T) {
@@ -801,4 +833,19 @@ func TestStorageEndpoints(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 	e.call(t, "PUT", "/api/settings/device", map[string]any{"cache_limit_mb": -5}, 400)
+}
+
+// A cover asks for the first lines only: a long note comes back cut at a line, with no version to save over.
+func TestCoverAnswerIsShort(t *testing.T) {
+	e := newEnv(t)
+	long := strings.Repeat("a line of the note\n", 4000)
+	id := e.create(t, "long.md", long)
+	n := e.call(t, "GET", "/api/notes/"+id+"?cover=1", nil, 200)
+	text := n["text"].(string)
+	if len(text) > coverBytes || !strings.HasPrefix(long, text) || !strings.HasSuffix(text, "of the note") || n["version"] != "" {
+		t.Fatalf("%d bytes, version %v", len(text), n["version"])
+	}
+	if full := e.call(t, "GET", "/api/notes/"+id, nil, 200); full["text"] != long || full["version"] == "" {
+		t.Fatal("the full note changed")
+	}
 }

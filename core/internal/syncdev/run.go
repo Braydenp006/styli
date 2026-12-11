@@ -12,6 +12,10 @@ var (
 	MinBackoff = 2 * time.Second
 	MaxBackoff = 5 * time.Minute
 	Retry      = time.Minute
+	// After an edit here, Run waits until the vault has been still for
+	// Debounce (at most MaxDebounce), so typing makes one pass, not one a save.
+	Debounce    = 750 * time.Millisecond
+	MaxDebounce = 5 * time.Second
 )
 
 // Run syncs until ctx ends: a pass now, then another whenever the atrium
@@ -38,14 +42,43 @@ func (e *Engine) Run(ctx context.Context) {
 			}
 		case e.holding():
 			backoff = 0
-			if !sleep(ctx, Retry, changed) {
+			if !sleep(ctx, Retry, changed) || !e.stillHere(ctx, changed) {
 				return
 			}
 		default:
 			backoff = 0
-			if !e.waitForChange(ctx, changed) {
+			if !e.waitForChange(ctx, changed) || !e.stillHere(ctx, changed) {
 				return
 			}
+		}
+	}
+}
+
+// stillHere, if changed has fired (this vault changed), waits until the vault
+// has had no change for Debounce, or MaxDebounce has passed. False means ctx
+// ended.
+func (e *Engine) stillHere(ctx context.Context, changed <-chan struct{}) bool {
+	select {
+	case <-changed:
+	default:
+		return true // woken by the atrium or a retry: no edit to wait out
+	}
+	end := time.Now().Add(MaxDebounce)
+	for {
+		next := e.v.Changed()
+		left := time.Until(end)
+		if left <= 0 {
+			return true
+		}
+		t := time.NewTimer(min(Debounce, left))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return false
+		case <-next:
+			t.Stop() // another change: wait again
+		case <-t.C:
+			return true
 		}
 	}
 }

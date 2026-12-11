@@ -8,11 +8,17 @@ import (
 
 // SVGOf is the page as an SVG picture.
 func SVGOf(pg *ink.Page, o Options) []byte {
+	b, _ := SVGWithin(pg, o)
+	return b
+}
+
+// SVGWithin is SVGOf, saying false if the deadline came first and some of the page was left off.
+func SVGWithin(pg *ink.Page, o Options) ([]byte, bool) {
 	x, y, w, h := Frame(pg)
 	paper := PaperFor(pg, o)
 	s := NewSVG(x, y, w, h, paper)
-	DrawPage(s, pg, o)
-	return s.Bytes()
+	whole := DrawPage(s, pg, o)
+	return s.Bytes(), whole
 }
 
 // AddPage draws the page on a new page of the PDF, in the light colours of paper.

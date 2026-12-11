@@ -16,9 +16,10 @@ function read() {
       titles: v.titles && typeof v.titles === "object" && !Array.isArray(v.titles) ? v.titles : {},
       tabs: list(v.tabs), treeOpen: list(v.treeOpen), treeHidden: v.treeHidden === true,
       colors: v.colors && typeof v.colors === "object" && !Array.isArray(v.colors) ? v.colors : {},
+      nexusUsed: v.nexusUsed === true,
     };
   } catch {
-    return { pinNotes: [], pinFolders: [], recent: [], sort: "edited", pinnedOpen: true, recentOpen: true, titles: {}, tabs: [], treeOpen: [], treeHidden: false, colors: {} };
+    return { pinNotes: [], pinFolders: [], recent: [], sort: "edited", pinnedOpen: true, recentOpen: true, titles: {}, tabs: [], treeOpen: [], treeHidden: false, colors: {}, nexusUsed: false };
   }
 }
 
@@ -37,18 +38,27 @@ export const prefs = {
     write();
     return state[f].includes(key);
   },
-  // Remember the titles of notes seen, so Pinned and Recent can name them without asking the atrium.
+  // Remember the titles of pinned, recent and open notes, so Pinned, Recent and
+  // the tabs can name them without asking the atrium. Titles of other notes
+  // listed are not kept: they would stay in the browser after sign-out.
   seen(notes) {
-    const titles = { ...state.titles };
-    let changed = false;
+    const keep = new Set([...state.pinNotes, ...state.recent, ...state.tabs]);
+    const titles = {};
+    for (const [id, t] of Object.entries(state.titles)) if (keep.has(id)) titles[id] = t;
+    let changed = Object.keys(titles).length !== Object.keys(state.titles).length;
     for (const n of notes) {
+      if (!keep.has(n.id)) continue;
       const t = n.title || n.path.slice(n.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
       if (titles[n.id] !== t) { titles[n.id] = t; changed = true; }
     }
     if (!changed) return;
-    const keep = new Set([...state.pinNotes, ...state.recent, ...notes.map((n) => n.id)]);
-    for (const id of Object.keys(titles)) if (!keep.has(id)) delete titles[id];
     state = { ...state, titles };
+    write();
+  },
+  // Forget everything that names a note or folder, on sign-out: only the view
+  // options stay. The next person at this browser sees nothing of the vault.
+  forget() {
+    state = { ...read(), pinNotes: [], pinFolders: [], recent: [], titles: {}, tabs: [], treeOpen: [], colors: {} };
     write();
   },
   opened(id) {

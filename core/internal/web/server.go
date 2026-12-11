@@ -83,8 +83,9 @@ type Deps struct {
 
 type server struct {
 	Deps
-	hosts map[string]bool
-	joins joinLimit
+	hosts  map[string]bool
+	joins  joinLimit
+	shapes shapeCache // page sizes by page log version, for page lists
 }
 
 // New returns the API handler.
@@ -191,13 +192,13 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/rollback", s.chooseRollback)
 	mux.HandleFunc("POST /api/sync/failed/{name}/dismiss", s.dismissFailedCommit)
 	mux.HandleFunc("GET /api/pairing", s.getPairing)
-	mux.HandleFunc("POST /api/pairing", s.openPairing)
-	mux.HandleFunc("POST /api/pairing/approve", s.approvePairing)
+	mux.HandleFunc("POST /api/pairing", s.admin(s.openPairing))
+	mux.HandleFunc("POST /api/pairing/approve", s.admin(s.approvePairing))
 	mux.HandleFunc("POST /api/pairing/cancel", s.cancelPairing)
 	mux.HandleFunc("GET /api/sync", s.syncStatus)
 	mux.HandleFunc("GET /api/devices", s.listDevices)
-	mux.HandleFunc("POST /api/devices/{id}/revoke", s.revokeDevice)
-	mux.HandleFunc("POST /api/devices/{id}/unrevoke", s.unrevokeDevice)
+	mux.HandleFunc("POST /api/devices/{id}/revoke", s.admin(s.revokeDevice))
+	mux.HandleFunc("POST /api/devices/{id}/unrevoke", s.admin(s.unrevokeDevice))
 	mux.HandleFunc("GET /api/maid/preview", s.maidPreview)
 	mux.HandleFunc("POST /api/maid/run", s.maidRun)
 
@@ -207,17 +208,19 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/signin", s.signin)
 	mux.HandleFunc("POST /api/signout", s.signout)
 	mux.HandleFunc("POST /api/password", s.setPassword)
+	mux.HandleFunc("POST /api/confirm", s.confirmPassword)
 	mux.HandleFunc("GET /api/browsers", s.listBrowsers)
-	mux.HandleFunc("POST /api/browsers/links", s.newBrowserLink)
-	mux.HandleFunc("POST /api/browsers/{id}/remove", s.removeBrowser)
+	mux.HandleFunc("POST /api/browsers/links", s.admin(s.newBrowserLink))
+	mux.HandleFunc("POST /api/browsers/{id}/remove", s.admin(s.removeBrowser))
 
 	if s.Window != "" && s.OpenURL != nil {
 		mux.HandleFunc("POST /api/open-link", s.openLink)
 	}
 
 	mux.HandleFunc("GET /api/settings", s.getSettings)
-	mux.HandleFunc("PUT /api/settings/hub", s.putHub)
-	mux.HandleFunc("PUT /api/settings/device", s.putDevice)
+	mux.HandleFunc("PUT /api/settings/hub", s.admin(s.putHub))
+	mux.HandleFunc("PUT /api/settings/device", s.admin(s.putDevice))
+	mux.HandleFunc("PUT /api/settings/reader-key", s.admin(s.putReaderKey))
 }
 
 // guard applies the rules every request must pass, then sets the security
@@ -360,6 +363,8 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 		fail(w, http.StatusConflict, "contested", "This notebook still has pages with two versions, or text marked as changed on two devices. Settle those first.")
 	case errors.Is(err, vault.ErrExists), errors.Is(err, vault.ErrHasNote):
 		fail(w, http.StatusConflict, "exists", "Something with that name is already there.")
+	case errors.Is(err, vault.ErrNotPortable):
+		fail(w, http.StatusBadRequest, "bad_path", "Windows can't use this name. Avoid names like CON or NUL, the characters < > \" | ? *, and a dot or space at the end.")
 	case errors.Is(err, vault.ErrBadPath):
 		fail(w, http.StatusBadRequest, "bad_path", "That name or folder isn't allowed. Avoid slashes, colons and a leading dot.")
 	case errors.Is(err, vault.ErrBadPolicy), errors.Is(err, settings.ErrInvalid):

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
-	"os"
 	"path/filepath"
 )
 
@@ -50,7 +49,7 @@ func (v *Vault) rangesPath() string { return filepath.Join(v.root, idsDir, syncD
 // openRanges jumps ahead if this vault is an atrium's. Called from Open before
 // anything takes a number (finishing a commit does).
 func (v *Vault) openRanges() error {
-	b, err := os.ReadFile(v.rangesPath())
+	b, err := v.fsReadFile(v.rangesPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -111,7 +110,7 @@ func (v *Vault) jump(above uint64) error {
 	if err != nil {
 		return err
 	}
-	if _, err := writeAtomic(v.rangesPath(), bytes.NewReader(b), true); err != nil {
+	if _, err := v.writeAtomic(v.rangesPath(), bytes.NewReader(b), true); err != nil {
 		return err
 	}
 	if err := writeSeq(filepath.Join(v.root, idsDir, syncDir, seqFile), next); err != nil {
@@ -207,7 +206,7 @@ func (v *Vault) ReportRollback(device string, d Differs) error {
 	if err != nil {
 		return err
 	}
-	if _, err := writeAtomic(filepath.Join(v.root, idsDir, syncDir, rollbackFile), bytes.NewReader(b), true); err != nil {
+	if _, err := v.writeAtomic(filepath.Join(v.root, idsDir, syncDir, rollbackFile), bytes.NewReader(b), true); err != nil {
 		return err
 	}
 	if first {
@@ -225,7 +224,7 @@ func (v *Vault) Rollbacks() (map[string]Differs, error) {
 
 func (v *Vault) rollbacks() (map[string]Differs, error) {
 	out := map[string]Differs{}
-	b, err := os.ReadFile(filepath.Join(v.root, idsDir, syncDir, rollbackFile))
+	b, err := v.fsReadFile(filepath.Join(v.root, idsDir, syncDir, rollbackFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return out, nil
 	}
@@ -261,7 +260,7 @@ func (v *Vault) Choices() ([]Choice, error) {
 func (v *Vault) choices() ([]Choice, error) {
 	var out []Choice
 	p := filepath.Join(v.root, idsDir, syncDir, choicesFile)
-	b, err := os.ReadFile(p)
+	b, err := v.fsReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -290,7 +289,7 @@ func (v *Vault) Choose(keep string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := writeAtomic(filepath.Join(v.root, idsDir, syncDir, choicesFile), bytes.NewReader(b), true); err != nil {
+	if _, err := v.writeAtomic(filepath.Join(v.root, idsDir, syncDir, choicesFile), bytes.NewReader(b), true); err != nil {
 		return err
 	}
 	what := "the devices' versions are kept"

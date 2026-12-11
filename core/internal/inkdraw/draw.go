@@ -2,7 +2,9 @@ package inkdraw
 
 import (
 	"bytes"
+	"errors"
 	"math"
+	"time"
 
 	"styli/core/internal/ink"
 	"styli/core/internal/ink/inkpb"
@@ -17,7 +19,16 @@ type Options struct {
 	// PDFBehind says that the original PDF page of an imported PDF's page will be put under this picture (the browser draws it,
 	// or Underlay does): the paper is left clear, and nothing says the page is missing.
 	PDFBehind bool
+	// Deadline stops drawing a page that takes too long (a page from a bad or broken device can hold huge tables or
+	// charts): what is not drawn by then is left off. Zero means DrawTime from when drawing starts.
+	Deadline time.Time
 }
+
+// DrawTime is how long one page may take to draw when Options.Deadline is not set.
+const DrawTime = 5 * time.Second
+
+// ErrTooSlow says a page took longer than its deadline to draw.
+var ErrTooSlow = errors.New("this page takes too long to draw")
 
 const (
 	a4W, a4H     = 21000.0, 29700.0
@@ -92,7 +103,13 @@ func inkColor(c uint32, dark bool) Color {
 }
 
 // DrawPage draws the page's paper (the sheet itself is the canvas's own) and everything on it, in the order the app does.
-func DrawPage(c Canvas, pg *ink.Page, o Options) {
+// It says false if the deadline came first and some of the page was left off.
+func DrawPage(c Canvas, pg *ink.Page, o Options) (whole bool) {
+	deadline := o.Deadline
+	if deadline.IsZero() {
+		deadline = time.Now().Add(DrawTime)
+	}
+	whole = true
 	set := pageSet(pg)
 	x, y, w, h := Frame(pg)
 	_, dark := Paper(pg, o.Dark)
@@ -113,9 +130,14 @@ func DrawPage(c Canvas, pg *ink.Page, o Options) {
 		c.Path(p, Style{Fill: ARGB(m.Color), Blend: "darken"})
 	}
 	for _, ob := range pg.Layers {
+		if time.Now().After(deadline) {
+			whole = false
+			break
+		}
 		drawObject(c, pg, ob, o, dark)
 	}
 	c.Restore()
+	return whole
 }
 
 func at(c Canvas, x, y, deg float64) {
@@ -469,7 +491,7 @@ func picture(c Canvas, m *inkpb.ImageSet, o Options) {
 	if m.CropW == 0 || m.CropH == 0 {
 		cx, cy, cw, ch = 0, 0, 1, 1
 	}
-	if o.Picture != nil {
+	if o.Picture != nil && ink.PictureName(m.File) {
 		if img, ok := o.Picture(m.File, m.Sha256); ok && c.Image(img, w, h, cx, cy, cw, ch) {
 			return
 		}

@@ -4,6 +4,7 @@
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { guessBrowserName } from "../browsername.js";
+import { prefs } from "../prefs.js";
 
 export function frame(root, ...children) {
   document.title = "Sign in · Styli";
@@ -31,6 +32,7 @@ const howToSignIn = () => [
 // trusted (it signed out, or went 30 days unused) can sign back in with the
 // atrium's password, if it has one; any other needs a link.
 export async function showSignedOut(root) {
+  prefs.forget(); // a signed-out browser keeps no note or folder names
   let password = false;
   try {
     password = (await api.get("/api/signin")).password;

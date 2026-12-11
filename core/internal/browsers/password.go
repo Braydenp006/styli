@@ -137,6 +137,10 @@ func (l *List) SignIn(secret, password string) (Browser, error) {
 		*br = was
 		return Browser{}, err
 	}
+	if l.confirmed == nil {
+		l.confirmed = map[string]time.Time{}
+	}
+	l.confirmed[id] = now // typed just now: it counts for admin steps too
 	return *br, nil
 }
 
@@ -166,7 +170,58 @@ func (l *List) SignOut(id string) (kept bool, err error) {
 		*br = was
 		return false, err
 	}
+	delete(l.confirmed, id)
 	return true, nil
+}
+
+// ConfirmFor is how long a browser's Confirm holds for admin steps.
+var ConfirmFor = 10 * time.Minute
+
+// Confirm checks the atrium's password for browser id before an admin step (removing a browser or device, pairing,
+// changing settings). A wrong one counts towards id's lock-out, as in SignIn. With no password set there is nothing
+// to confirm, and it fails with ErrBadPassword.
+func (l *List) Confirm(id, password string) error {
+	l.mu.Lock()
+	hash := l.password
+	if _, ok := l.bs[id]; !ok || hash == "" {
+		l.mu.Unlock()
+		return ErrBadPassword
+	}
+	if l.locked(id) {
+		l.mu.Unlock()
+		return ErrLocked
+	}
+	l.mu.Unlock()
+
+	ok := verify(hash, password) // slow, so outside the lock
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, still := l.bs[id]; !still || l.password != hash {
+		return ErrBadPassword
+	}
+	if !ok {
+		l.failed(id)
+		return ErrBadPassword
+	}
+	delete(l.tries, id)
+	if l.confirmed == nil {
+		l.confirmed = map[string]time.Time{}
+	}
+	l.confirmed[id] = l.now()
+	return nil
+}
+
+// Confirmed says whether browser id may take an admin step now: the atrium has no password, or id gave it with
+// Confirm within ConfirmFor.
+func (l *List) Confirmed(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.password == "" {
+		return true
+	}
+	at, ok := l.confirmed[id]
+	return ok && l.now().Sub(at) < ConfirmFor
 }
 
 // ThisMachine stands for the atrium's own desktop window in SetPassword: it is
@@ -216,7 +271,14 @@ func (l *List) SetPassword(id, current, next string) error {
 		return ErrBadPassword
 	}
 	delete(l.tries, id)
-	return l.setPassword(hash)
+	if err := l.setPassword(hash); err != nil {
+		return err
+	}
+	if l.confirmed == nil {
+		l.confirmed = map[string]time.Time{}
+	}
+	l.confirmed[id] = l.now() // it was just typed: admin steps need it again only after ConfirmFor
+	return nil
 }
 
 // ClearPassword removes the password without the current one, for

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"styli/core/internal/ink"
 	"styli/core/internal/inkdraw"
@@ -37,8 +38,35 @@ type nbPage struct {
 	source        int // that PDF's place in the group's files, -1 if it is not there
 }
 
+// pageShape is what a page list needs of a page log, kept by the log's version so that drawing covers reads no logs.
+type pageShape struct {
+	width, height, col, row, pdfPage, pdfSource int
+}
+
+type shapeCache struct {
+	mu sync.Mutex
+	m  map[string]pageShape
+}
+
+func (c *shapeCache) get(k string) (pageShape, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.m[k]
+	return v, ok
+}
+
+func (c *shapeCache) put(k string, v pageShape) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil || len(c.m) >= 8192 { // a page shape is small; start over rather than track age
+		c.m = map[string]pageShape{}
+	}
+	c.m[k] = v
+}
+
 // pageLogs is a notebook's pages in reading order: row by row, left to right.
-func (s *server) pageLogs(g vault.Group) ([]nbPage, error) {
+// With ink false the pages carry only their shapes, from the cache where it has them, and page is nil.
+func (s *server) pageLogs(g vault.Group, withInk bool) ([]nbPage, error) {
 	var out []nbPage
 	at := map[string]int{}
 	for i, f := range g.Files {
@@ -50,19 +78,29 @@ func (s *server) pageLogs(g vault.Group) ([]nbPage, error) {
 			continue
 		}
 		p := nbPage{index: i, name: name, width: 21000, height: 29700, source: -1}
-		p.page, p.err = s.readPage(g.ID, i)
-		if p.page != nil && p.page.Set != nil && p.page.Set.Width > 0 {
-			_, _, w, h := inkdraw.Frame(p.page)
-			p.width, p.height = int(w), int(h)
-			p.col, p.row = int(p.page.Set.Col), int(p.page.Set.Row)
-			if p.pdfPage = int(p.page.Set.PdfPage); p.pdfPage > 0 {
-				src := "source.pdf" // source-2.pdf and on for further PDFs of the note
-				if n := p.page.Set.PdfSource; n > 0 {
-					src = "source-" + strconv.Itoa(int(n)+1) + ".pdf"
-				}
-				if j, ok := at[src]; ok {
-					p.source = j
-				}
+		key := g.ID + "/" + f.Version
+		sh, cached := s.shapes.get(key)
+		if withInk || !cached || f.Version == "" {
+			p.page, p.err = s.readPage(g.ID, i)
+			sh = pageShape{width: 21000, height: 29700}
+			if p.page != nil && p.page.Set != nil && p.page.Set.Width > 0 {
+				_, _, w, h := inkdraw.Frame(p.page)
+				sh.width, sh.height = int(w), int(h)
+				sh.col, sh.row = int(p.page.Set.Col), int(p.page.Set.Row)
+				sh.pdfPage, sh.pdfSource = int(p.page.Set.PdfPage), int(p.page.Set.PdfSource)
+			}
+			if f.Version != "" && p.err == nil { // an unreadable page is read again next time
+				s.shapes.put(key, sh)
+			}
+		}
+		p.width, p.height, p.col, p.row, p.pdfPage = sh.width, sh.height, sh.col, sh.row, sh.pdfPage
+		if p.pdfPage > 0 {
+			src := "source.pdf" // source-2.pdf and on for further PDFs of the note
+			if sh.pdfSource > 0 {
+				src = "source-" + strconv.Itoa(sh.pdfSource+1) + ".pdf"
+			}
+			if j, ok := at[src]; ok {
+				p.source = j
 			}
 		}
 		out = append(out, p)
@@ -150,7 +188,7 @@ func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	pages, err := s.pageLogs(g)
+	pages, err := s.pageLogs(g, false)
 	if err != nil {
 		s.failErr(w, err)
 		return
@@ -203,8 +241,13 @@ func (s *server) getPage(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
+	svg, whole := inkdraw.SVGWithin(pg, inkdraw.Options{Dark: dark, Picture: s.pictures(g), PDFBehind: behind})
+	if !whole {
+		h.Set("Cache-Control", "private, no-store") // not the whole page: draw it again next time
+		h.Del("ETag")
+	}
 	h.Set("Content-Type", "image/svg+xml")
-	w.Write(inkdraw.SVGOf(pg, inkdraw.Options{Dark: dark, Picture: s.pictures(g), PDFBehind: behind}))
+	w.Write(svg)
 }
 
 // exportPDF: GET /api/notes/{id}/export.pdf, the notebook as a PDF, a page for each page, each its own size.
@@ -214,7 +257,7 @@ func (s *server) exportPDF(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	pages, err := s.pageLogs(g)
+	pages, err := s.pageLogs(g, true)
 	if err != nil {
 		s.failErr(w, err)
 		return

@@ -62,7 +62,7 @@ func (q *Queue) Overview(ctx context.Context, ids []string) (text, made string, 
 	if !ok {
 		return "", "", ErrNoText
 	}
-	answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model}, promptFor("overview"), b.String())
+	answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, promptFor("overview"), b.String())
 	if err != nil {
 		return "", "", err
 	}

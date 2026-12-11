@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"errors"
 	"mime"
 	"net/http"
@@ -98,6 +99,9 @@ type noteDTO struct {
 	Notebook       bool      `json:"notebook"` // a handwritten note: shown as pictures, see notebook.go
 }
 
+// coverBytes is how much of a note's text GET /api/notes/{id}?cover=1 sends: plenty for the 14 lines a cover shows.
+const coverBytes = 16 << 10
+
 func (s *server) getNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	g, err := s.Vault.Get(id)
@@ -123,6 +127,13 @@ func (s *server) getNote(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.failErr(w, err)
 			return
+		}
+		if r.URL.Query().Get("cover") == "1" && len(text) > coverBytes { // a cover shows the first lines only
+			text = text[:coverBytes]
+			if i := bytes.LastIndexByte(text, '\n'); i > 0 {
+				text = text[:i]
+			}
+			ver = "" // not the whole text, so not a version to save over
 		}
 		n.HasNote, n.Path, n.Version, n.Text = true, g.Note.Path, ver, string(text)
 	}
@@ -379,6 +390,16 @@ func (s *server) listConflicts(w http.ResponseWriter, r *http.Request) {
 	groups, err := s.Vault.List()
 	if err != nil {
 		s.failErr(w, err)
+		return
+	}
+	if r.URL.Query().Get("count") == "1" { // the tab's number, checked every minute: no texts
+		n := 0
+		for _, g := range groups {
+			if g.Conflict {
+				n++
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"count": n})
 		return
 	}
 	out := []conflictDTO{}

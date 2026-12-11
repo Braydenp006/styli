@@ -261,3 +261,25 @@ func TestNoPairingOpen(t *testing.T) {
 		t.Fatalf("typo: %v", err)
 	}
 }
+
+// Over the network: while another machine holds the pairing, a device is turned away without using the words, the
+// atrium lists it, and after a restart it pairs.
+func TestPairingHeldByAnotherAddress(t *testing.T) {
+	a := newAtrium(t)
+	words := a.pair.Open().Words
+	if err := a.pair.Claim("192.0.2.9"); err != nil { // someone else reached it first
+		t.Fatal(err)
+	}
+	shown := make(chan []pairing.Symbol, 1)
+	if _, err := join(t, a.addr, newKey(t), words, shown, true); !errors.Is(err, pairing.ErrBusy) {
+		t.Fatalf("join while held: %v", err)
+	}
+	if st := a.pair.Status(); st.Phase != pairing.Waiting || len(st.TurnedAway) != 1 || st.TurnedAway[0] != "127.0.0.1" {
+		t.Fatalf("%+v", st)
+	}
+	words = a.pair.Open().Words // Restart
+	go a.approveWhenAsked(t, shown, true)
+	if _, err := join(t, a.addr, newKey(t), words, shown, true); err != nil {
+		t.Fatalf("after restart: %v", err)
+	}
+}

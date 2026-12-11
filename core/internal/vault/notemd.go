@@ -177,7 +177,7 @@ func (v *Vault) noteScanned(g *Group, was string) error {
 	if err != nil {
 		return err
 	}
-	b, err := readCapped(p)
+	b, err := v.readCapped(p)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrTooLarge) {
 		return nil
 	}
@@ -195,13 +195,13 @@ func (v *Vault) noteScanned(g *Group, was string) error {
 // keepNote keeps the Markdown's old text in the note's history before the blob
 // next replaces it (see snapshot). Notes of both kinds keep their text there.
 func (v *Vault) keepNote(g Group, old, next string, always bool) error {
-	text, err := readCapped(next)
+	text, err := v.readCapped(next)
 	if err != nil {
 		return err
 	}
 	var seed *historySeed
 	if fi, err := os.Stat(old); err == nil {
-		was, err := readCapped(old)
+		was, err := v.readCapped(old)
 		if err != nil {
 			return err
 		}
@@ -236,7 +236,7 @@ func (v *Vault) notebookNote(g *Group) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	b, err := readCapped(p)
+	b, err := v.readCapped(p)
 	if err != nil {
 		return nil, "", err
 	}

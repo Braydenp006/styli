@@ -59,7 +59,7 @@ func serve(args []string, stdout, stderr io.Writer) int {
 	})
 	fs.BoolVar(&cfg.NewCA, "new-ca", false, "atrium only: replace the atrium's certificate authority (every phone and laptop must install the new one)")
 	fs.BoolVar(&cfg.ClearPassword, "clear-password", false, "atrium only: remove the web password, for when it is forgotten")
-	fs.BoolVar(&cfg.NewBrowserLink, "new-browser-link", false, "atrium only: print a one-time link to sign a browser in, even if one is already trusted (for when every trusted browser is lost)")
+	fs.BoolVar(&cfg.NewBrowserLink, "new-browser-link", false, "atrium only: make a one-time link to sign a browser in, even if one is already trusted (for when every trusted browser is lost); printed on a terminal, otherwise saved to signin-link.txt in the config folder")
 	fs.BoolVar(&cfg.NoAnnounce, "no-announce", false, "atrium only: do not announce this atrium on the local network (devices then need its address)")
 	fs.StringVar(&cfg.SyncAddr, "sync-addr", app.DefaultSyncAddr, "atrium only: where paired devices sync (mutual TLS); empty turns sync off")
 	fs.StringVar(&cfg.DataDir, "data", "", "search index folder (default: user cache folder)")
@@ -72,6 +72,11 @@ func serve(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	logger := log.New(stderr, "", log.LstdFlags)
+	if f, ok := stderr.(*os.File); ok {
+		if st, err := f.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+			cfg.LinkTerminal = stderr // a person is watching: print the sign-in link there, never in a log
+		}
+	}
 	cfg.Logf = logger.Printf
 	cfg.Version = Version
 	cfg.Ready = func(addr string) {

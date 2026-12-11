@@ -9,6 +9,7 @@ import * as vault from "./views/vault.js";
 import * as trash from "./views/trash.js";
 import * as dashboard from "./views/dashboard.js";
 import * as nexus from "./views/nexus.js";
+import { prefs } from "./prefs.js";
 import { attentionItems } from "./attention.js";
 import { defineCommand, handleKeydown, bindingOf, onBindingsChange } from "./keys.js";
 import { defineEditorCommands } from "./editorkeys.js";
@@ -186,7 +187,7 @@ setInterval(() => { if (document.visibilityState === "visible") refreshAttention
 
 async function refreshTrashCount() {
   try {
-    counts.trash = (await api.get("/api/trash")).trash.length;
+    counts.trash = (await api.get("/api/trash?count=1")).count;
     drawTabs();
   } catch {
     // leave the old number; the trash screen shows the real error if there is one
@@ -196,7 +197,7 @@ document.addEventListener("trash-changed", () => { refreshTrashCount(); refreshA
 
 async function refreshConflictCount() {
   try {
-    conflictCount = (await api.get("/api/conflicts")).conflicts.length;
+    conflictCount = (await api.get("/api/conflicts?count=1")).count;
     setAtrium();
   } catch {
     // leave the old number; the Conflicts screen shows the real error
@@ -250,6 +251,7 @@ onRouteChange(async (r) => {
   }
   shownHash = location.hash;
   route = r;
+  if (r.name === "nexus" && !prefs.get().nexusUsed) prefs.set({ nexusUsed: true });
   drawTabs();
   drawMain();
   if (!firstRoute) main.focus({ preventScroll: true });
@@ -260,5 +262,6 @@ refreshTrashCount();
 refreshConflictCount();
 refreshAttention();
 mountToasts(); // the notification stack in the top right, mounted once
-// The Nexus loads and settles its map in the background once the app is idle, so it is ready when opened.
-(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => nexus.view());
+// For someone who uses the Nexus, it loads and settles its map in the background once the app is idle, so it is
+// ready when opened. Building it costs a pass over every note, so a browser that never opened it does not.
+if (prefs.get().nexusUsed) (window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => nexus.view());

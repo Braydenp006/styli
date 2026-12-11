@@ -67,3 +67,14 @@ func TestConcurrentAdds(t *testing.T) {
 		t.Fatalf("got %d events", n)
 	}
 }
+
+// Asked again with nothing new, the feed answers from what it read; an event added in between is in the answer.
+func TestRecentSeesEachNewEvent(t *testing.T) {
+	l := Open(t.TempDir())
+	for i := 0; i < 50; i++ {
+		l.Add(Device, fmt.Sprint("e", i))
+		if got := l.Recent(1); len(got) != 1 || got[0].Text != fmt.Sprint("e", i) {
+			t.Fatalf("after e%d: %+v", i, got)
+		}
+	}
+}

@@ -91,6 +91,8 @@ type List struct {
 
 	password string            // Argon2id hash, "" for none
 	tries    map[string]*tries // wrong passwords per browser ID
+
+	confirmed map[string]time.Time // when each browser last gave the password for an admin step (Confirm); memory only
 }
 
 // Open reads the list from the vault. A missing file is an empty list; a
@@ -240,6 +242,7 @@ func (l *List) Remove(id string) error {
 		return err
 	}
 	delete(l.tries, id)
+	delete(l.confirmed, id)
 	return nil
 }
 

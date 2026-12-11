@@ -72,23 +72,10 @@ func (v *Vault) Changed() <-chan struct{} {
 func (v *Vault) Changes(since uint64, limit int) ([]Group, bool, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	type entry struct {
-		id      string
-		rev     uint64
-		deleted bool
+	es, ok := v.recentChanges(since)
+	if !ok {
+		es = v.changeEntries(since)
 	}
-	var es []entry
-	for id, rev := range v.revs {
-		if rev > since {
-			es = append(es, entry{id, rev, false})
-		}
-	}
-	for id, rev := range v.dels {
-		if _, live := v.revs[id]; rev > since && !live { // live: a Trash cut short, finished later
-			es = append(es, entry{id, rev, true})
-		}
-	}
-	sort.Slice(es, func(i, j int) bool { return es[i].rev < es[j].rev })
 	more := len(es) > limit
 	if more {
 		es = es[:limit]
@@ -114,6 +101,29 @@ func (v *Vault) Changes(since uint64, limit int) ([]Group, bool, error) {
 	return gs, more, nil
 }
 
+type changeEntry struct {
+	id      string
+	rev     uint64
+	deleted bool
+}
+
+// changeEntries looks at every note for the changes above since, oldest first.
+func (v *Vault) changeEntries(since uint64) []changeEntry {
+	var es []changeEntry
+	for id, rev := range v.revs {
+		if rev > since {
+			es = append(es, changeEntry{id, rev, false})
+		}
+	}
+	for id, rev := range v.dels {
+		if _, live := v.revs[id]; rev > since && !live { // live: a Trash cut short, finished later
+			es = append(es, changeEntry{id, rev, true})
+		}
+	}
+	sort.Slice(es, func(i, j int) bool { return es[i].rev < es[j].rev })
+	return es
+}
+
 func (v *Vault) blobPath(hash string) string {
 	return filepath.Join(v.root, idsDir, syncDir, blobsDir, hash)
 }
@@ -129,7 +139,7 @@ func (v *Vault) StageBlob(hash string, r io.Reader, max int64) error {
 	lr := &io.LimitedReader{R: r, N: max + 1}
 	// Checked before it is put in place, so a wrong upload never replaces (or
 	// removes) a good copy already staged.
-	_, err := atomicfile.WriteIf(dst, lr, true, func(got string) error {
+	_, err := v.writeIf(dst, lr, true, func(got string) error {
 		switch {
 		case lr.N == 0:
 			return ErrTooLarge
@@ -185,7 +195,7 @@ func (v *Vault) DropBlobPart(hash string) error {
 	}
 	unlock := v.lockPart(hash)
 	defer unlock()
-	if err := os.Remove(v.partPath(hash)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := v.fsRemove(v.partPath(hash)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -240,7 +250,7 @@ func (v *Vault) StageBlobAt(hash string, offset int64, r io.Reader, max int64) e
 	case errors.Is(err, atomicfile.ErrOffset):
 		return ErrOffset
 	case size > max:
-		os.Remove(part)
+		v.fsRemove(part)
 		return ErrTooLarge
 	case err != nil:
 		return err
@@ -250,10 +260,10 @@ func (v *Vault) StageBlobAt(hash string, offset int64, r io.Reader, max int64) e
 		return err
 	}
 	if got != hash {
-		os.Remove(part)
+		v.fsRemove(part)
 		return ErrHashMismatch
 	}
-	if err := os.Rename(part, v.blobPath(hash)); err != nil {
+	if err := v.fsRename(part, v.blobPath(hash)); err != nil {
 		return err
 	}
 	return fsyncDir(filepath.Dir(part))
@@ -308,6 +318,7 @@ type pendingApply struct {
 // device's earlier attempt went through but the reply was lost). On
 // ErrConflict it returns the current group so the device can merge.
 func (v *Vault) Apply(id string, base uint64, want Group) (Group, error) {
+	v.warmID(id)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	prev, _ := v.load(id) // a missing group reads as no conflict
@@ -342,6 +353,7 @@ func newZombie(prev, g Group) bool {
 // when history is off: a text and a notebook's files in their history, and a
 // note's attached files, which have none, as a recovery candidate.
 func (v *Vault) ApplyKeeping(id string, base uint64, want Group) (Group, error) {
+	v.warmID(id)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.apply(id, base, want, true)
@@ -472,7 +484,7 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 			if fi.Size() > MaxNoteSize {
 				return Group{}, ErrTooLarge
 			}
-			if noteText, err = os.ReadFile(v.blobPath(s.Ver)); err != nil {
+			if noteText, err = v.fsReadFile(v.blobPath(s.Ver)); err != nil {
 				return Group{}, err
 			}
 			if hashBytes(noteText) != s.Ver {
@@ -485,7 +497,7 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 		// Only replace content the record says is there: an edit made outside
 		// the app and not scanned yet must not be overwritten.
 		if isNote {
-			old, err := readCapped(src)
+			old, err := v.readCapped(src)
 			if err != nil {
 				return Group{}, err
 			}
@@ -493,7 +505,7 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 				return cur, ErrConflict
 			}
 			seed = &historySeed{old, fi.ModTime()}
-		} else if h, err := hashFile(src); err != nil {
+		} else if h, err := v.hashes.hash(src); err != nil {
 			return Group{}, err
 		} else if h != s.Was {
 			return cur, ErrConflict
@@ -520,13 +532,25 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 				break
 			}
 		}
+	} else if v.historyFor(cur) {
+		// A PDF or picture has no versions of its own: the group as it was is
+		// kept for recovery, so one bad sync can't lose it.
+		for i, s := range steps {
+			if s.Content && s.Src != "" && !(i == 0 && want.Note != nil) {
+				if err := v.keepCandidate(cur, "", AttachmentReplaced); err != nil {
+					return Group{}, err
+				}
+				v.trimAttachmentCopies(id, v.now())
+				break
+			}
+		}
 	}
 	p := pendingApply{ID: id, Group: want, Steps: steps}
 	b, err := json.Marshal(p)
 	if err != nil {
 		return Group{}, err
 	}
-	if _, err := writeAtomic(v.pendingPath(id), bytes.NewReader(b), true); err != nil {
+	if _, err := v.writeAtomic(v.pendingPath(id), bytes.NewReader(b), true); err != nil {
 		return Group{}, err
 	}
 	if err := v.carryOut(p); err != nil {
@@ -581,7 +605,7 @@ func (v *Vault) Adopt(from, id string, want Group) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	if _, err := writeAtomic(v.pendingPath(id), bytes.NewReader(b), true); err != nil {
+	if _, err := v.writeAtomic(v.pendingPath(id), bytes.NewReader(b), true); err != nil {
 		return Group{}, err
 	}
 	if err := v.runApply(p); err != nil {
@@ -679,7 +703,7 @@ func (v *Vault) runApply(p pendingApply) error {
 			_, serr := os.Lstat(src)
 			_, derr := os.Lstat(dst)
 			if serr == nil && errors.Is(derr, fs.ErrNotExist) {
-				if err := os.Rename(src, dst); err != nil {
+				if err := v.fsRename(src, dst); err != nil {
 					return err
 				}
 			}
@@ -703,13 +727,13 @@ func (v *Vault) runApply(p pendingApply) error {
 				continue
 			}
 		}
-		f, err := os.Open(v.blobPath(s.Ver))
+		f, err := v.fsOpen(v.blobPath(s.Ver))
 		if err != nil {
 			return err
 		}
 		// Checked before it replaces the file, so a damaged stored blob never
 		// overwrites the note or attachment.
-		_, err = atomicfile.WriteIf(dst, f, true, func(h string) error {
+		_, err = v.writeIf(dst, f, true, func(h string) error {
 			if h != s.Ver {
 				return ErrHashMismatch // the stored blob was damaged
 			}
@@ -727,7 +751,7 @@ func (v *Vault) runApply(p pendingApply) error {
 		old, nw := v.historyPath(p.From), v.historyPath(p.ID)
 		if _, err := os.Lstat(old); err == nil {
 			if _, err := os.Lstat(nw); errors.Is(err, fs.ErrNotExist) {
-				if err := os.Rename(old, nw); err != nil {
+				if err := v.fsRename(old, nw); err != nil {
 					return err
 				}
 			}
@@ -739,18 +763,19 @@ func (v *Vault) runApply(p pendingApply) error {
 	if p.From != "" {
 		// The old record goes only after the new one is saved, so the files
 		// always have a record and no scan takes them for a new note.
-		if err := os.Remove(filepath.Join(v.root, idsDir, p.From)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := v.fsRemove(filepath.Join(v.root, idsDir, p.From)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		delete(v.revs, p.From)
+		delete(v.shapes, p.From)
 		if err := fsyncDir(filepath.Join(v.root, idsDir)); err != nil {
 			return err // the journal stays, so the removal is checked again
 		}
 	}
-	os.Remove(v.pendingPath(p.ID))
+	v.fsRemove(v.pendingPath(p.ID))
 	for _, s := range p.Steps {
 		if s.Content {
-			os.Remove(v.blobPath(s.Ver))
+			v.fsRemove(v.blobPath(s.Ver))
 		}
 	}
 	return nil
@@ -827,7 +852,7 @@ func (v *Vault) carryOut(p pendingApply) error {
 			if e := v.mkdirs(filepath.Dir(src)); e != nil {
 				return e
 			}
-			if e := os.Rename(dst, src); e != nil {
+			if e := v.fsRename(dst, src); e != nil {
 				return e
 			}
 		}
@@ -907,7 +932,7 @@ func (v *Vault) pendingPath(id string) string {
 
 // finishPending completes an interrupted commit of group id, if there is one.
 func (v *Vault) finishPending(id string) error {
-	b, err := os.ReadFile(v.pendingPath(id))
+	b, err := v.fsReadFile(v.pendingPath(id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -931,7 +956,7 @@ func (v *Vault) finishPending(id string) error {
 
 // pendingIDs lists the groups with a commit in progress.
 func (v *Vault) pendingIDs() ([]string, error) {
-	ents, err := os.ReadDir(filepath.Join(v.root, idsDir, syncDir, pendingDir))
+	ents, err := v.fsReadDir(filepath.Join(v.root, idsDir, syncDir, pendingDir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -953,7 +978,7 @@ func (v *Vault) pendingPaths() map[string]bool {
 	ids, _ := v.pendingIDs()
 	out := map[string]bool{}
 	for _, id := range ids {
-		b, err := os.ReadFile(v.pendingPath(id))
+		b, err := v.fsReadFile(v.pendingPath(id))
 		if err != nil {
 			continue
 		}
@@ -997,7 +1022,7 @@ func (v *Vault) resumeApplies() error {
 		return err
 	}
 	for _, id := range ids {
-		b, err := os.ReadFile(v.pendingPath(id))
+		b, err := v.fsReadFile(v.pendingPath(id))
 		if err != nil {
 			return err
 		}
@@ -1024,7 +1049,7 @@ func (v *Vault) resumeApplies() error {
 		default:
 			p.Attempts++
 			nb, _ := json.Marshal(p)
-			if _, err := writeAtomic(v.pendingPath(id), bytes.NewReader(nb), true); err != nil {
+			if _, err := v.writeAtomic(v.pendingPath(id), bytes.NewReader(nb), true); err != nil {
 				return err
 			}
 		}
@@ -1046,7 +1071,7 @@ func (v *Vault) CleanBlobs() (int, error) {
 
 func (v *Vault) cleanBlobs(now time.Time) (int, error) {
 	dir := filepath.Join(v.root, idsDir, syncDir, blobsDir)
-	ents, err := os.ReadDir(dir)
+	ents, err := v.fsReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
@@ -1058,7 +1083,7 @@ func (v *Vault) cleanBlobs(now time.Time) (int, error) {
 	ids, _ := v.pendingIDs()
 	for _, id := range ids {
 		var p pendingApply
-		if b, err := os.ReadFile(v.pendingPath(id)); err == nil && json.Unmarshal(b, &p) == nil {
+		if b, err := v.fsReadFile(v.pendingPath(id)); err == nil && json.Unmarshal(b, &p) == nil {
 			for _, s := range p.Steps {
 				needed[s.Ver] = true
 			}
@@ -1072,7 +1097,7 @@ func (v *Vault) cleanBlobs(now time.Time) (int, error) {
 			continue
 		}
 		if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) > StaleBlobAge {
-			if os.Remove(filepath.Join(dir, e.Name())) == nil {
+			if v.fsRemove(filepath.Join(dir, e.Name())) == nil {
 				n++
 			}
 		}
@@ -1142,16 +1167,16 @@ func (v *Vault) setAside(id string, journal []byte, reason string) error {
 	}
 	v.notify("failed", "A change from a device to "+what+" could not be finished: "+reason+".")
 	name := fmt.Sprintf("%s-%013d.json", id, at.UnixMilli())
-	if _, err := writeAtomic(filepath.Join(v.root, idsDir, syncDir, failedDir, name), bytes.NewReader(b), false); err != nil {
+	if _, err := v.writeAtomic(filepath.Join(v.root, idsDir, syncDir, failedDir, name), bytes.NewReader(b), false); err != nil {
 		return err
 	}
-	return os.Remove(v.pendingPath(id))
+	return v.fsRemove(v.pendingPath(id))
 }
 
 // FailedCommits lists the commits that were set aside, oldest first.
 func (v *Vault) FailedCommits() ([]FailedCommit, error) {
 	dir := filepath.Join(v.root, idsDir, syncDir, failedDir)
-	ents, err := os.ReadDir(dir)
+	ents, err := v.fsReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return []FailedCommit{}, nil
 	}
@@ -1163,7 +1188,7 @@ func (v *Vault) FailedCommits() ([]FailedCommit, error) {
 		if !failedRe.MatchString(e.Name()) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		b, err := v.fsReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			return nil, err
 		}
@@ -1183,7 +1208,7 @@ func (v *Vault) DismissFailedCommit(name string) error {
 	if !failedRe.MatchString(name) {
 		return ErrNotFound
 	}
-	err := os.Remove(filepath.Join(v.root, idsDir, syncDir, failedDir, name))
+	err := v.fsRemove(filepath.Join(v.root, idsDir, syncDir, failedDir, name))
 	if errors.Is(err, fs.ErrNotExist) {
 		return ErrNotFound
 	}

@@ -8,6 +8,7 @@ import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { renderMarkdown } from "../render.js";
+import { renderHtml } from "../rendermd.js";
 import { relativeTime, fullDate } from "../time.js";
 import { UserError } from "../dialogs.js";
 import { titleOf } from "../names.js";
@@ -789,21 +790,18 @@ export function createNotePane(host) {
     const parts = parseMarkers(c.draft);
     try {
       if (!clashCount(parts)) {
-        await renderMarkdown(c.els.prose, c.draft);
+        const { html } = await api.post("/api/render", { text: c.draft });
+        if (seq !== c.previewSeq || cur !== c) return; // a newer preview was asked for meanwhile
+        renderHtml(c.els.prose, html);
       } else {
         // A sync merge left clashes: show each as its two copies with buttons,
-        // not as raw markers (which Markdown would turn into headings).
-        const out = [];
+        // not as raw markers (which Markdown would turn into headings). The parts render side by side.
         let n = 0;
-        for (const p of parts) {
-          if (p.type === "same") {
-            const el = h("div");
-            await renderMarkdown(el, p.lines.join("\n"));
-            out.push(el);
-          } else {
-            out.push(await clashBox(c, p, n++));
-          }
-        }
+        const out = await Promise.all(parts.map((p) => {
+          if (p.type !== "same") return clashBox(c, p, n++);
+          const el = h("div");
+          return renderMarkdown(el, p.lines.join("\n")).then(() => el);
+        }));
         if (seq !== c.previewSeq || cur !== c) return;
         setChildren(c.els.prose, ...out);
       }

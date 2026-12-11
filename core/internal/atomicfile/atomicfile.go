@@ -3,10 +3,12 @@
 package atomicfile
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -123,4 +125,69 @@ func WriteIf(dst string, r io.Reader, overwrite bool, ok func(sum string) error)
 		d.Close()
 	}
 	return sum, nil
+}
+
+// WriteRootIf is WriteIf for dst, a path inside root: every step goes through root, so nothing outside it is read,
+// written or replaced, even if a folder on the way is swapped for a symlink while it runs.
+func WriteRootIf(root *os.Root, dst string, r io.Reader, overwrite bool, ok func(sum string) error) (string, error) {
+	if f := beforeWrite.Load(); f != nil {
+		(*f)(filepath.Join(root.Name(), dst))
+	}
+	dir := filepath.Dir(dst)
+	if dir != "." {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+	}
+	if !overwrite {
+		if _, err := root.Lstat(dst); err == nil {
+			return "", ErrExists
+		}
+	}
+	var f *os.File
+	var tmp string
+	for range 100 {
+		tmp = filepath.Join(dir, TmpPrefix+randName())
+		var err error
+		f, err = root.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	if f == nil {
+		return "", &os.PathError{Op: "createtemp", Path: dir, Err: fs.ErrExist}
+	}
+	h := sha256.New()
+	_, err := io.Copy(io.MultiWriter(f, h), r)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if err == nil && ok != nil {
+		err = ok(sum)
+	}
+	if err == nil {
+		err = root.Rename(tmp, dst)
+	}
+	if err != nil {
+		root.Remove(tmp)
+		return "", err
+	}
+	if d, err := root.Open(dir); err == nil { // make the rename durable; fails harmlessly on Windows
+		d.Sync()
+		d.Close()
+	}
+	return sum, nil
+}
+
+func randName() string {
+	var b [8]byte
+	rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
