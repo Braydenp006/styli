@@ -948,7 +948,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private val liveLayer = InProgressStrokesView(context)
     private val predictor = MotionEventPredictor.newInstance(this)
 
-    // shortcut: tracks one pen pointer only, so a second finger is ignored. Palm rejection comes later.
+    // shortcut: tracks one pen pointer only, so a second finger is ignored (palm rejection: see [PalmGuard]).
     private var strokeId: InProgressStrokeId? = null
     private var pointerId = -1
 
@@ -1166,9 +1166,59 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         return Placed(item, stroke, l - pad, t - pad, r + pad, b + pad)
     }
 
-    // shortcut: the pen draws and fingers move the page; a finger resting on the glass while the pen draws is
-    // ignored but not told apart from a real touch by size. Proper palm rejection comes later.
+    // The pen draws and fingers move the page. A finger that lands while the pen is near, or that is as wide as a
+    // palm, is ignored until every finger lifts; see [PalmGuard] for the rules.
     private var gestureActive = false
+    private val palm = PalmGuard(PalmGuard.palmPx(resources.displayMetrics.xdpi))
+    private var palmLifted = false // Android cancelled one of the gesture's fingers as a palm: no tap, no glide
+    // Where the view was when the finger gesture began, so a palm's slide can be put back.
+    private var palmView: PageGeometry? = null
+    private var palmScale = 0.0
+    private var palmTx = 0.0
+    private var palmTy = 0.0
+
+    /** The pen in hover range tells [palm] that a finger landing now is the hand holding it. */
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val tool = event.getToolType(0)
+        if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) { // not a mouse
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> palm.penHover(true, event.eventTime)
+                MotionEvent.ACTION_HOVER_EXIT -> palm.penHover(false, event.eventTime)
+            }
+        }
+        return super.dispatchHoverEvent(event)
+    }
+
+    /** Tells [palm] when the pen touches and lifts, and when every finger is off. True if a palm's slide should be undone. */
+    private fun trackPen(event: MotionEvent): Boolean {
+        val t = event.eventTime
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> isPen(event.getToolType(event.actionIndex)) && palm.penDown(t)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (isPen(event.getToolType(event.actionIndex))) palm.penUp(t)
+                if (event.actionMasked == MotionEvent.ACTION_UP) palm.fingersUp() // nothing is left on the glass
+                false
+            }
+            MotionEvent.ACTION_CANCEL -> { palm.penUp(t); palm.fingersUp(); false }
+            else -> false
+        }
+    }
+
+    /** Puts the view back where it was before a finger that turned out to be the palm moved it. */
+    private fun undoPalm() {
+        if (palmView !== vp) return // the surface was laid out again since: nothing to go back to
+        stopGlide()
+        removeCallbacks(carryCheck)
+        velocity?.recycle(); velocity = null
+        pullX = 0.0; pullY = 0.0; pullDrawX = 0.0; pullDrawY = 0.0; pullReachedAt = 0L
+        vp.viewTo(palmScale, palmTx, palmTy)
+        pageLayer.invalidate()
+    }
+
+    /** Android (13 and later) marks a touch it takes for a palm as cancelled. */
+    private fun cancelledAsPalm(event: MotionEvent): Boolean =
+        android.os.Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0
+
     private var lastX = 0f
     private var lastY = 0f
 
@@ -1188,12 +1238,14 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        val undoPalmSlide = trackPen(event)
         if (dropper != null) return eyedropper(event)
         if (action == MotionEvent.ACTION_DOWN) stopGlide() // a touch catches the page
         if (rulerGrab(event)) return true
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             val i = event.actionIndex
             if (isPen(event.getToolType(i)) && strokeId == null && snapped == null && !erasing && !lassoing && !lining && !lasering && !shaping && !bucketing && !connecting && !dotting && !textTapping && !tabling && !charting) {
+                if (undoPalmSlide && gestureActive && !pinched && carryPage == null) undoPalm() // the finger just before was the palm
                 gestureActive = false // a pen landing after a palm takes over
                 penSeenAt = event.eventTime
                 pullX = 0.0; pullY = 0.0
@@ -1303,8 +1355,14 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 if (autoStraighten && liveTool == StrokeTool.TOOL_PEN) postDelayed(holdCheck, penmanship.holdMs)
                 return true
             }
-            if (!isPen(event.getToolType(i)) && strokeId == null && (action == MotionEvent.ACTION_DOWN || gestureActive)) {
-                if (action == MotionEvent.ACTION_DOWN) { slid = 0.0; moveTotal = 0.0; pinched = false; velocity?.recycle(); velocity = VelocityTracker.obtain(); beginGrid(); armCarry(event.getX(i), event.getY(i)) }
+            if (!isPen(event.getToolType(i)) && strokeId == null && (action == MotionEvent.ACTION_DOWN || gestureActive) &&
+                !(action == MotionEvent.ACTION_DOWN && palm.isPalm(event.getTouchMajor(i), event.eventTime))) { // a palm moves nothing
+                if (action == MotionEvent.ACTION_DOWN) {
+                    slid = 0.0; moveTotal = 0.0; pinched = false; palmLifted = false
+                    velocity?.recycle(); velocity = VelocityTracker.obtain(); beginGrid(); armCarry(event.getX(i), event.getY(i))
+                    palm.fingerDown(event.eventTime)
+                    palmView = vp; palmScale = vp.scale; palmTx = vp.tx; palmTy = vp.ty
+                }
                 gestureActive = true
             }
         }
@@ -3114,6 +3172,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         if (a != MotionEvent.ACTION_DOWN && a != MotionEvent.ACTION_POINTER_DOWN) return false
         val i = event.actionIndex
         if (isPen(event.getToolType(i)) || gestureActive || rulerIds.size >= 2 || !r.contains(event.getX(i), event.getY(i))) return false
+        if (palm.tooBig(event.getTouchMajor(i))) return false // a palm does not take the ruler (a finger may, even while writing)
         val id = event.getPointerId(i)
         rulerIds.add(id)
         rulerLast[id] = event.getX(i) to event.getY(i)
@@ -3275,6 +3334,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         scaleDetector.onTouchEvent(event)
         velocity?.addMovement(event)
         val action = event.actionMasked
+        if (action == MotionEvent.ACTION_POINTER_UP && cancelledAsPalm(event)) palmLifted = true
         val skip = if (action == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
         var cx = 0f
         var cy = 0f
@@ -3318,15 +3378,15 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             val tracker = velocity
             velocity = null
             var glides = false
-            if (!pulled && !pinched && tracker != null) {
+            if (!pulled && !pinched && !palmLifted && tracker != null) {
                 tracker.computeCurrentVelocity(1000)
                 val id = event.getPointerId(0)
                 glides = startGlide(tracker.getXVelocity(id).toDouble(), tracker.getYVelocity(id).toDouble())
             }
             tracker?.recycle()
-            if (!glides && !pulled && !pinched && slid > SLIDE_MIN_PX) settle() // otherwise it settles when the glide ends
+            if (!glides && !pulled && !pinched && !palmLifted && slid > SLIDE_MIN_PX) settle() // otherwise it settles when the glide ends
             // A tap on a page, seen from afar, zooms into it.
-            if (!pinched && moveTotal < TAP_PX * 1.5 && layout != null && !vp.infinite && vp.percent(maxOf(1, work.page.width)) < ZOOMED_OUT_PERCENT) {
+            if (!pinched && !palmLifted && moveTotal < TAP_PX * 1.5 && layout != null && !vp.infinite && vp.percent(maxOf(1, work.page.width)) < ZOOMED_OUT_PERCENT) {
                 val wx = vp.toPageX(lastX.toDouble()); val wy = vp.toPageY(lastY.toDouble())
                 val hit = layout?.pageAt(wx, wy)
                 if (hit != null) zoomIntoPage(hit)
@@ -3336,10 +3396,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             }
         }
         // A clean finger tap on a picture (not seen from afar, not a palm, not just after the pen) selects it.
-        if (action == MotionEvent.ACTION_UP && !pinched && moveTotal < TAP_PX * 1.5 && carryPage == null &&
-            event.eventTime - penSeenAt > PEN_QUIET_MS && event.getTouchMajor(0) < 15 * resources.displayMetrics.xdpi / 25.4f &&
+        if (action == MotionEvent.ACTION_UP && !pinched && !palmLifted && moveTotal < TAP_PX * 1.5 && carryPage == null &&
+            event.eventTime - penSeenAt > PEN_QUIET_MS && !palm.tooBig(event.getTouchMajor(0)) &&
             (layout == null || vp.infinite || vp.percent(maxOf(1, work.page.width)) >= ZOOMED_OUT_PERCENT)) tapPicture(lastX, lastY)
-        if (action == MotionEvent.ACTION_CANCEL) { pullX = 0.0; pullY = 0.0; pullDrawX = 0.0; pullDrawY = 0.0; pullReachedAt = 0L; velocity?.recycle(); velocity = null; pageLayer.invalidate() }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            if (cancelledAsPalm(event) && !pinched) undoPalm() // the whole gesture was a palm: put the view back
+            pullX = 0.0; pullY = 0.0; pullDrawX = 0.0; pullDrawY = 0.0; pullReachedAt = 0L; velocity?.recycle(); velocity = null; pageLayer.invalidate()
+        }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) gestureActive = false
         return true
     }
