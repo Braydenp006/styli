@@ -1,7 +1,7 @@
 # Build and test the Go core. Run from the repo root.
 OUT := $(CURDIR)/out
 
-.PHONY: build desktop test test-full cross ui-assets proto android-core ios-core apple-check
+.PHONY: build desktop test test-full cross ui-assets proto proto-swift android-core ios-core apple-check
 build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
 
@@ -36,6 +36,11 @@ cross:
 # Needs protoc and protoc-gen-go v1.36.10: go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
 proto:
 	cd core && protoc -I ../proto --go_out=. --go_opt=module=styli/core ../proto/ink.proto
+
+# The same for StyliKit (apple/StyliKit/Sources/StyliKit/ink.pb.swift). Needs protoc and protoc-gen-swift from the
+# swift-protobuf version in apple/StyliKit/Package.resolved: swift build -c release --product protoc-gen-swift there.
+proto-swift:
+	protoc -I proto --swift_out=Visibility=Public:apple/StyliKit/Sources/StyliKit proto/ink.proto
 
 # The Go core as an Android library (android/app/libs/stylicore.aar, not committed) for the tablet app, arm64 only.
 # Needs gomobile and the NDK on this machine: go install golang.org/x/mobile/cmd/gomobile@latest (and gobind), then
