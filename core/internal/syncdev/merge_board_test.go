@@ -135,3 +135,36 @@ func TestBoardSameCardMovedTwiceIsFlaggedAndKept(t *testing.T) {
 		}
 	}
 }
+
+// A piece added on one device and an overview on another, while apart: both are kept, with what makes them work (the
+// piece's part and the overview's tag), whether or not the merge was clean.
+func TestPieceAndOverviewAddedOnTwoDevicesAreKept(t *testing.T) {
+	a := newAtrium(t)
+	d1, d2 := a.deviceWith(t, nil), a.deviceWith(t, nil)
+	base := itinerarium.Path{Title: "Path", Entries: []itinerarium.Entry{{Title: "a", Path: "a.md", ID: "a"}}}
+	g := must(d1.v.CreateNote("Path.md", []byte(base.String())))
+	d1.sync(t)
+	d2.sync(t)
+	withPiece, withOverview := base, base
+	withPiece.Board = []itinerarium.Card{{ID: "p1", Kind: itinerarium.Piece, On: "a", Y: 300,
+		Notes: []itinerarium.Entry{{Title: "a", Path: "a.md", ID: "a", Part: "heading:Krebs cycle"}}}}
+	withOverview.Board = []itinerarium.Card{{ID: "o1", Kind: itinerarium.Overview, X: 400, Made: "0123456789abcdef",
+		Text: "A says one thing.", Notes: []itinerarium.Entry{{Title: "a", Path: "a.md", ID: "a"}}}}
+	write(t, d1.v, g.ID, withPiece.String())
+	write(t, d2.v, g.ID, withOverview.String())
+	settle(t, a, d1, d2)
+	for _, v := range []*vault.Vault{a.v, d1.v, d2.v} {
+		p, ok := itinerarium.Parse(text(t, v, g.ID))
+		if !ok {
+			t.Fatalf("%s: marker lost:\n%s", v.Root(), text(t, v, g.ID))
+		}
+		var piece, overview bool
+		for _, c := range p.Board {
+			piece = piece || (c.ID == "p1" && len(c.Notes) == 1 && c.Notes[0].Part == "heading:Krebs cycle")
+			overview = overview || (c.ID == "o1" && c.Made == "0123456789abcdef" && strings.Contains(c.Text, "A says one thing."))
+		}
+		if !piece || !overview {
+			t.Fatalf("%s: piece %v, overview %v:\n%s", v.Root(), piece, overview, text(t, v, g.ID))
+		}
+	}
+}

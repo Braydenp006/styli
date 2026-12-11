@@ -2,11 +2,13 @@
 // and the cards placed around them. A card tied to a stop is drawn with a line
 // to it and keeps its place relative to that stop. Every change edits
 // path.board in place and calls save(), which saves the whole path.
-import { api, ApiError } from "../api.js";
+import { api } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { icon } from "../icons.js";
 import { href } from "../router.js";
 import { showToast } from "../toast.js";
+import { noteFinder, overviewBody, pieceBody } from "./itinparts.js";
+import { here } from "../itinhere.js";
 import {
   cardPlace, entryFor, isNotebookLink, newCardId, placeCard, retieCard, stateText, stopPlace, textReadsAsMarkup,
 } from "../itinlogic.js";
@@ -16,7 +18,9 @@ const STOP_W = 200; // keep in step with .itin-stop in app.css
 const STOP_H = 72; // where a tie line meets a stop: the middle of its title bar
 const CARD_W = 240; // keep in step with .itin-card in app.css
 const NUDGE = 16; // an arrow key moves a card this far; with Shift, four times
-const KINDS = { sticky: "Sticky note", todo: "To-do list", group: "Group of notes" };
+const KINDS = {
+  sticky: "Sticky note", todo: "To-do list", group: "Group of notes", piece: "Piece of a note", overview: "Overview",
+};
 const SVG = "http://www.w3.org/2000/svg";
 
 const darkNow = () => matchMedia("(prefers-color-scheme: dark)").matches;
@@ -54,7 +58,7 @@ export function createBoard({ save }) {
       const y = shift.y + STOP_H / 2;
       lines.append(line(shift.x + STOP_W / 2, y, shift.x + stopPlace(stops.length - 1).x + STOP_W / 2, y, "itin-track"));
     }
-    stops.forEach((entry, i) => canvas.append(stopBox(entry, i, shift)));
+    stops.forEach((entry, i) => canvas.append(stopBox(entry, i, shift, path.id)));
 
     const ties = new Map(); // card ID -> its line, moved while the card is dragged
     cards.forEach((card, i) => {
@@ -79,7 +83,7 @@ export function createBoard({ save }) {
         ...Object.entries(KINDS).map(([kind, label]) => h("button", {
           class: "sty-btn sty-btn--secondary", type: "button",
           onclick: (ev) => addCard(ev.currentTarget, kind, { path, stopIds, scroller, shift }),
-        }, icon("plus", 16), "Add a " + label.charAt(0).toLowerCase() + label.slice(1)))),
+        }, icon("plus", 16), addLabel(label)))),
       stops.length ? null : h("p", { class: "itin-empty" }, "Add notes to the path in Read to put stops on the board."),
       scroller);
 
@@ -101,18 +105,20 @@ export function createBoard({ save }) {
   }
 
   // A stop: its number and title, linked to the note when it is here, and a
-  // handwritten note's cover.
-  function stopBox(entry, i, shift) {
+  // handwritten note's cover. The stop this device last opened says so.
+  function stopBox(entry, i, shift, pathId) {
     const at = stopPlace(i);
-    const here = entry.state === "here";
+    const onDevice = entry.state === "here";
+    const atStop = here().at(pathId) === entry.id;
     const text = stateText(entry.state);
-    const cover = here && isNotebookLink(entry.path) ? h("div", { class: "itin-stop-cover" }) : null;
-    const box = h("div", { class: "itin-stop", "data-stop": entry.id },
+    const cover = onDevice && isNotebookLink(entry.path) ? h("div", { class: "itin-stop-cover" }) : null;
+    const box = h("div", { class: "itin-stop" + (atStop ? " is-here" : ""), "data-stop": entry.id },
       h("div", { class: "itin-stop-head" },
         h("span", { class: "itin-entry-number" }, String(i + 1) + "."),
-        here
-          ? h("a", { class: "itin-entry-title", href: href.note(entry.id) }, entry.title)
+        onDevice
+          ? h("a", { class: "itin-entry-title", href: href.note(entry.id), onclick: () => here().set(pathId, entry.id) }, entry.title)
           : h("span", { class: "itin-entry-title" }, entry.title)),
+      atStop ? h("span", { class: "sty-chip sty-chip--success itin-here" }, "You are here") : null,
       text ? h("span", { class: "sty-chip " + (entry.state === "missing" ? "sty-chip--danger" : "sty-chip--honey") }, text) : null,
       cover);
     box.style.left = `${shift.x + at.x}px`;
@@ -156,6 +162,10 @@ export function createBoard({ save }) {
     if (card.kind === "sticky") bodyEl = stickyBody(card, locked, changed);
     else if (card.kind === "todo") bodyEl = todoBody(card, locked, changed);
     else if (card.kind === "group") bodyEl = groupBody(card, locked, changed, { path, filePath });
+    else if (card.kind === "piece" || card.kind === "overview") {
+      const redraw = (selector) => rerender(null, card.id, selector);
+      bodyEl = (card.kind === "piece" ? pieceBody : overviewBody)(card, { locked, changed, redraw, path, filePath });
+    }
     else bodyEl = h("p", { class: "itin-card-other" }, "A newer version of Styli made this card. It is kept as it is.");
 
     return h("div", { class: "itin-card itin-card--" + (kind ? card.kind : "other"), "data-card": card.id },
@@ -249,10 +259,10 @@ export function createBoard({ save }) {
       },
     });
     const notes = h("ul", { class: "itin-card-notes" }, ...(card.notes || []).map((n, k) => {
-      const here = n.state === "here";
+      const onDevice = n.state === "here";
       const text = stateText(n.state);
       return h("li", {},
-        here
+        onDevice
           ? h("a", { href: href.note(n.id), title: n.path }, icon("link", 14), n.title)
           : h("span", { title: n.path }, n.title),
         text ? h("span", { class: "sty-chip sty-chip--honey" }, text) : null,
@@ -261,39 +271,15 @@ export function createBoard({ save }) {
           onclick: () => { changed({ notes: card.notes.filter((_, j) => j !== k) }); rerender(notes, card.id, ".itin-card-find"); },
         }, icon("close", 14)));
     }));
-    const results = h("div", { class: "itin-card-results" });
-    let timer = null;
-    let seq = 0;
-    const find = h("input", {
-      class: "sty-input itin-card-find", type: "search", placeholder: "Add a note", "aria-label": "Find a note to add", disabled: locked,
-      oninput: () => {
-        clearTimeout(timer);
-        const q = find.value.trim();
-        const mine = ++seq;
-        if (!q) { setChildren(results); return; }
-        timer = setTimeout(async () => {
-          try {
-            const r = await api.get(`/api/notes?q=${encodeURIComponent(q)}&limit=6`);
-            if (mine !== seq) return;
-            const found = (r.notes || []).filter((note) => note.id !== path.id);
-            setChildren(results, found.length ? found.map((note) => {
-              const already = (card.notes || []).some((x) => x.id === note.id);
-              return h("button", {
-                class: "sty-btn sty-btn--ghost", type: "button", disabled: already,
-                onclick: () => {
-                  changed({ notes: (card.notes || []).concat([{ ...entryFor(note, filePath), state: "here" }]) });
-                  rerender(results, card.id, ".itin-card-find");
-                },
-              }, note.title, already ? h("span", { class: "itin-result-note" }, "Already here") : null);
-            }) : h("p", { class: "itin-empty" }, "No notes found."));
-          } catch (err) {
-            if (mine !== seq) return;
-            setChildren(results, h("p", { class: "itin-empty" }, err instanceof ApiError ? err.message : "Something went wrong."));
-          }
-        }, 250);
+    const { find, results } = noteFinder({
+      locked, placeholder: "Add a note", exclude: path.id,
+      taken: (note) => (card.notes || []).some((x) => x.id === note.id),
+      onPick: (note) => {
+        changed({ notes: (card.notes || []).concat([{ ...entryFor(note, filePath), state: "here" }]) });
+        rerender(null, card.id, ".itin-card-find");
       },
     });
-    return h("div", { class: "itin-card-body" }, name, notes, locked ? null : find, results, problem);
+    return h("div", { class: "itin-card-body" }, name, notes, find, results, problem);
   }
 
   // Deleting asks nothing; Undo on the message puts the card back, if this
@@ -386,6 +372,12 @@ export function createBoard({ save }) {
       return draw(args);
     },
   };
+}
+
+// "Add a sticky note", "Add an overview".
+function addLabel(label) {
+  const word = label.charAt(0).toLowerCase() + label.slice(1);
+  return (/^[aeiou]/.test(word) ? "Add an " : "Add a ") + word;
 }
 
 function line(x1, y1, x2, y2, cls) {

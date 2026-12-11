@@ -51,3 +51,8 @@ func writeLink(p string) string {
 	}
 	return b.String()
 }
+
+// writeAttr escapes a setting's value inside a styli comment (a piece's
+// part). writeLink already escapes spaces and ">", so nothing in it can end
+// the comment, and readLink undoes it.
+func writeAttr(v string) string { return writeLink(v) }

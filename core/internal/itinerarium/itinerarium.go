@@ -17,9 +17,14 @@ var entryLine = regexp.MustCompile(`^\s*\d+\.\s+\[(.*?)\]\((.*?)\)(?:\s*<!--\s*s
 // Entry is one step of the path.
 type Entry struct {
 	Title   string // link text
-	Path    string // link target, as written
+	Path    string // the file the link names, with %20 and the like undone (see link.go)
 	ID      string // from <!-- styli:id=ID -->; "" when the comment is absent
 	Comment string // commentary lines joined with "\n", unindented; "" when none
+
+	// Only for a note on a piece card: which part of the note it shows (see
+	// board.go). Part is "heading:Title" or "page:file name"; Area is a box on
+	// that page as "x,y,w,h" fractions of the page, "" for the whole page.
+	Part, Area string
 }
 
 // Path is a whole itinerarium file.

@@ -122,6 +122,7 @@ test("dropIndex says where a dragged entry lands, before or after the one it is 
 // ---- the board (Arrange) ----
 import {
   cardBody, stopPlace, cardPlace, placeCard, retieCard, newCardId, textReadsAsMarkup, isNotebookLink, MAX_PLACE,
+  piecePart, parseArea, areaText, cropStyle, overviewState,
 } from "../ui/static/js/itinlogic.js";
 
 test("saveBody sends the board only when the path has one", () => {
@@ -133,7 +134,7 @@ test("saveBody sends the board only when the path has one", () => {
 
 test("saveBody leaves the screen's note state out of a card", () => {
   const card = {
-    id: "c1", kind: "group", on: "n1", x: 10, y: -20, text: "Energy", extra: "dropped",
+    id: "c1", kind: "group", on: "n1", x: 10, y: -20, text: "Energy", stale: true,
     items: [{ done: 1, text: "a" }],
     notes: [{ title: "One", path: "a.md", id: "n2", state: "here", comment: "" }],
   };
@@ -195,4 +196,60 @@ test("isNotebookLink knows a handwritten notebook by its .ink folder", () => {
   assert.equal(isNotebookLink("Cells.md"), false);
   assert.equal(isNotebookLink("links.inkwell.md"), false);
   assert.equal(isNotebookLink(""), false);
+});
+
+test("saveBody keeps what a piece and an overview need, and settings a newer Styli wrote", () => {
+  const piece = {
+    id: "p", kind: "piece", x: 0, y: 0, extra: "size=wide",
+    notes: [{ title: "Bio", path: "bio.styli", id: "n1", part: "page:0002.ink", area: "0.1,0.2,0.5,0.3", state: "here" }],
+  };
+  assert.deepEqual(cardBody(piece).notes, [{ title: "Bio", path: "bio.styli", id: "n1", part: "page:0002.ink", area: "0.1,0.2,0.5,0.3" }]);
+  assert.equal(cardBody(piece).extra, "size=wide");
+  const overview = { id: "o", kind: "overview", x: 0, y: 0, text: "Short.", made: "0123456789abcdef", stale: true, notes: [] };
+  assert.equal(cardBody(overview).made, "0123456789abcdef");
+  assert.equal("stale" in cardBody(overview), false);
+});
+
+test("piecePart reads what a piece shows", () => {
+  assert.deepEqual(piecePart("heading:Krebs cycle"), { kind: "heading", value: "Krebs cycle" });
+  assert.deepEqual(piecePart("heading:Ratio: 2:1"), { kind: "heading", value: "Ratio: 2:1" });
+  assert.deepEqual(piecePart("page:0002.ink"), { kind: "page", value: "0002.ink" });
+  assert.deepEqual(piecePart(""), { kind: "", value: "" });
+  assert.deepEqual(piecePart("chapter:3"), { kind: "", value: "" });
+});
+
+test("parseArea takes only a box on the page", () => {
+  assert.deepEqual(parseArea("0.1,0.2,0.5,0.3"), { x: 0.1, y: 0.2, w: 0.5, h: 0.3 });
+  assert.equal(parseArea(""), null);
+  assert.equal(parseArea("0.1,0.2,0.5"), null);
+  assert.equal(parseArea("0.6,0,0.5,0.3"), null); // runs off the right
+  assert.equal(parseArea("0.1,0.2,0,0.3"), null); // no width
+  assert.equal(parseArea("a,b,c,d"), null);
+});
+
+test("areaText turns a drag into a box, in any direction, inside the page", () => {
+  assert.equal(areaText({ x: 0.6, y: 0.5 }, { x: 0.1, y: 0.2 }), "0.1,0.2,0.5,0.3");
+  assert.equal(areaText({ x: -0.2, y: 0.5 }, { x: 0.3, y: 1.4 }), "0,0.5,0.3,0.5");
+  assert.equal(areaText({ x: 0.2, y: 0.2 }, { x: 0.21, y: 0.6 }), null); // too thin to read
+  // Rounding never leaves a box that ends past the page.
+  for (let i = 0; i < 2000; i++) {
+    const t = areaText({ x: Math.random(), y: Math.random() }, { x: Math.random(), y: Math.random() });
+    if (!t) continue;
+    assert.ok(parseArea(t), t);
+  }
+});
+
+test("cropStyle shows just the box", () => {
+  const s = cropStyle({ x: 0.25, y: 0.5, w: 0.5, h: 0.25 }, 1000, 1400);
+  assert.equal(s.aspect, "500 / 350");
+  assert.equal(s.left, "-50%");
+  assert.equal(s.top, "-200%");
+  assert.equal(s.width, "200%");
+  assert.equal(s.height, "400%");
+});
+
+test("overviewState says whether an overview is written and still fits its notes", () => {
+  assert.equal(overviewState({ text: "", made: "" }), "empty");
+  assert.equal(overviewState({ text: "A.", made: "0123456789abcdef" }), "ready");
+  assert.equal(overviewState({ text: "A.", made: "0123456789abcdef", stale: true }), "stale");
 });

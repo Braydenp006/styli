@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // Why the atrium could not be asked to convert a note.
@@ -120,4 +121,19 @@ func (e *Engine) MarkSuggested(ctx context.Context, key, state string) error {
 // PDFPresets is the atrium's PDF presets, as JSON: {"presets":[{"id","name","kind","folder","manual"}],"default":"id"}.
 func (e *Engine) PDFPresets(ctx context.Context) ([]byte, error) {
 	return e.askPath(ctx, http.MethodGet, "/sync/v1/pdf-presets", 1<<20)
+}
+
+// Overview has the atrium's chat reader sum up the notes ids, in order, for an overview card, as JSON: {"text","made"}.
+// It fails with ErrNoReader, or the atrium's own answer for a locked note ("locked") or one not read yet ("no_text").
+func (e *Engine) Overview(ctx context.Context, ids []string) ([]byte, error) {
+	return e.askPath(ctx, http.MethodPost, "/sync/v1/itineraria/overview?notes="+url.QueryEscape(strings.Join(ids, ",")), 16<<10)
+}
+
+// OverviewRefusal is the atrium's code when it would not write an overview ("locked" or "no_text"), or "".
+func OverviewRefusal(err error) string {
+	var ae *apiError
+	if errors.As(err, &ae) && (ae.Code == "locked" || ae.Code == "no_text") {
+		return ae.Code
+	}
+	return ""
 }

@@ -41,6 +41,8 @@ type Shown struct {
 	ID      string `json:"id"`
 	Comment string `json:"comment"`
 	State   string `json:"state,omitempty"`
+	Part    string `json:"part,omitempty"` // a piece's part of the note (see Entry)
+	Area    string `json:"area,omitempty"`
 }
 
 // Opened is a path as the screens get it.
@@ -66,6 +68,11 @@ type ShownCard struct {
 	Text  string  `json:"text"`
 	Items []Item  `json:"items"`
 	Notes []Shown `json:"notes"`
+	Made  string  `json:"made,omitempty"`
+	Extra string  `json:"extra,omitempty"` // header settings this version does not know; send them back as they came
+	// Stale: an overview whose notes changed since it was written. Only set
+	// when every one of them can be read on this device. Never saved.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // Where tells Open about notes beyond this device's own records.
@@ -177,13 +184,20 @@ func Open(v *vault.Vault, id string, w Where) (Opened, error) {
 		return Gone
 	}
 	for i, e := range p.Entries {
-		out.Entries = append(out.Entries, Shown{e.Title, e.Path, e.ID, e.Comment, state(e, statuses[i])})
+		out.Entries = append(out.Entries, Shown{Title: e.Title, Path: e.Path, ID: e.ID, Comment: e.Comment, State: state(e, statuses[i])})
 	}
 	for i, c := range p.Board {
 		sc := ShownCard{ID: c.ID, Kind: c.Kind, On: c.On, X: c.X, Y: c.Y, Text: c.Text,
-			Items: append([]Item{}, c.Items...), Notes: make([]Shown, 0, len(c.Notes))}
+			Items: append([]Item{}, c.Items...), Notes: make([]Shown, 0, len(c.Notes)), Made: c.Made, Extra: c.Extra}
+		ids := make([]string, 0, len(c.Notes))
 		for j, n := range c.Notes {
-			sc.Notes = append(sc.Notes, Shown{n.Title, n.Path, n.ID, "", state(n, boardStatuses[i][j])})
+			sc.Notes = append(sc.Notes, Shown{Title: n.Title, Path: n.Path, ID: n.ID, State: state(n, boardStatuses[i][j]), Part: n.Part, Area: n.Area})
+			ids = append(ids, n.ID)
+		}
+		if c.Kind == Overview && c.Made != "" {
+			if tag, ok := SourceTag(v, ids); ok && tag != c.Made {
+				sc.Stale = true
+			}
 		}
 		out.Board = append(out.Board, sc)
 	}
@@ -212,9 +226,9 @@ func Save(v *vault.Vault, id, title, description string, entries []Shown, board 
 	if board != nil {
 		p.Board = nil
 		for _, sc := range *board {
-			c := Card{ID: sc.ID, Kind: sc.Kind, On: sc.On, X: sc.X, Y: sc.Y, Text: sc.Text, Items: sc.Items}
+			c := Card{ID: sc.ID, Kind: sc.Kind, On: sc.On, X: sc.X, Y: sc.Y, Text: sc.Text, Items: sc.Items, Made: sc.Made, Extra: sc.Extra}
 			for _, n := range sc.Notes {
-				c.Notes = append(c.Notes, Entry{Title: n.Title, Path: n.Path, ID: n.ID})
+				c.Notes = append(c.Notes, Entry{Title: n.Title, Path: n.Path, ID: n.ID, Part: n.Part, Area: n.Area})
 			}
 			p.Board = append(p.Board, c)
 		}

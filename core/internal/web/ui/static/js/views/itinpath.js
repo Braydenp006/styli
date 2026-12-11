@@ -8,6 +8,7 @@ import { href } from "../router.js";
 import { showToast } from "../toast.js";
 import { dropIndex, entryFor, moveEntry, removeEntry, saveBody, stateText } from "../itinlogic.js";
 import { createBoard } from "./itinboard.js";
+import { here } from "../itinhere.js";
 
 export function createPathView() {
   const notice = h("div", { class: "itin-notice" });
@@ -131,8 +132,9 @@ export function createPathView() {
         : h("span", { class: "itin-grip", "aria-hidden": "true", title: "Drag to reorder" }, icon("grip", 18)),
       h("span", { class: "itin-entry-number" }, String(i + 1) + "."),
       entry.state === "here"
-        ? h("a", { class: "itin-entry-title", href: href.note(entry.id) }, entry.title)
+        ? h("a", { class: "itin-entry-title", href: href.note(entry.id), onclick: () => here().set(path.id, entry.id) }, entry.title)
         : h("span", { class: "itin-entry-title" }, entry.title),
+      here().at(path.id) === entry.id ? h("span", { class: "sty-chip sty-chip--success itin-here" }, "You are here") : null,
       text
         ? h("span", { class: "sty-chip " + (entry.state === "missing" ? "sty-chip--danger" : "sty-chip--honey") }, text)
         : null,

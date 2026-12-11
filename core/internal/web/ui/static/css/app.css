@@ -808,6 +808,22 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .itin-card-problem { margin: 0; color: var(--danger); font-size: 13px; }
 .itin-card-problem:empty { display: none; }
 .itin-card-other { margin: 0; color: var(--ink-muted); }
+.itin-stop.is-here { border-color: var(--honey); box-shadow: var(--shadow-card); } /* this device is at this stop */
+.itin-card-hint { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.itin-card-label { margin: 0; color: var(--ink-muted); font-size: 12px; font-weight: 600; }
+/* A piece: the part of the note, live. Its text scrolls inside the card so a long section never makes a tall card. */
+.itin-piece-view:empty { display: none; }
+.itin-piece-text { max-height: 280px; overflow-y: auto; padding: var(--space-2) var(--space-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 14px; line-height: 21px; }
+.itin-piece-text h1, .itin-piece-text h2 { font-size: 18px; line-height: 24px; }
+.itin-piece-whole, .itin-piece-crop { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.itin-piece-whole { cursor: crosshair; touch-action: none; }
+.itin-piece-whole img { display: block; width: 100%; height: auto; user-select: none; }
+.itin-piece-crop img { position: absolute; max-width: none; }
+.itin-piece-box { position: absolute; border: 2px solid var(--honey); background: var(--honey-tint); opacity: 0.6; pointer-events: none; }
+/* An overview: the reader's few lines, set apart from the notes they came from. */
+.itin-overview-text { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); background: var(--bg); border-radius: var(--radius-md); font-size: 14px; line-height: 21px; }
+.itin-overview-text p { margin: 0; }
+.itin-overview-write { align-self: flex-start; }
 @media (prefers-reduced-motion: reduce) { .itin-card { transition: none; } }
 
 /* A suggested path: title, what it is for, its steps and the two buttons, one under another. */

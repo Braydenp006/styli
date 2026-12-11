@@ -67,6 +67,8 @@ type Deps struct {
 	Nexus Nexus
 	// Suggester, if set, is the atrium's AI queue too (see suggested.go).
 	Suggester Suggester
+	// Overviews, if set, is the atrium's AI queue too (see overview.go).
+	Overviews Overviewer
 	// Presets, if set, gives the atrium's PDF presets and the ID of the default one (see suggested.go).
 	Presets func() ([]settings.PDFPreset, string)
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
@@ -136,6 +138,7 @@ func newHandler(d Deps) http.Handler {
 	s.historyRoutes(mux)
 	s.nexusRoutes(mux)
 	s.suggestedRoutes(mux)
+	s.overviewRoutes(mux)
 	s.searchRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)

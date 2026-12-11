@@ -22,7 +22,20 @@ import (
 //
 //	- group <!-- styli:card=p2aa on=ID4 at=-10,230 -->
 //	  Where the heat goes
-//	  - [Heat engines](../Physics/Heat engines.md) <!-- styli:id=ID7 -->
+//	  - [Heat engines](../Physics/Heat%20engines.md) <!-- styli:id=ID7 -->
+//
+//	- piece <!-- styli:card=q7 on=ID3 at=0,200 -->
+//	  - [Photosynthesis](Photosynthesis.md) <!-- styli:id=ID2 part=heading:Light%20reactions -->
+//
+//	- overview <!-- styli:card=v1 on=ID3 at=0,-200 made=9f3c0a1b2c3d4e5f -->
+//	  Cells turn sugar into ATP in three stages.
+//	  - [Cell respiration](Cell%20respiration.md) <!-- styli:id=ID3 -->
+//
+// A piece shows part of a note, drawn from the note each time the board opens
+// (the section under a heading, or a page or a box on a page of a handwritten
+// note), so only where it is is saved, never a copy. An overview's text was
+// written by the person's reader from the notes it lists; "made" says which
+// versions of them (SourceTag), so the screens can say when one changed.
 //
 // Each card is its own lines with a blank line between cards, so two devices
 // moving or editing different cards merge cleanly in the ordinary Markdown
@@ -37,9 +50,11 @@ const boardMarker = "<!-- styli:board -->"
 
 // Kinds of card the screens offer. Any other kind is kept as written.
 const (
-	Sticky = "sticky"
-	Todo   = "todo"
-	Group  = "group"
+	Sticky   = "sticky"
+	Todo     = "todo"
+	Group    = "group"
+	Piece    = "piece"
+	Overview = "overview"
 )
 
 // MaxPlace bounds a card's coordinates either way, in board pixels.
@@ -48,10 +63,13 @@ const MaxPlace = 1000000
 var (
 	cardLine = regexp.MustCompile(`^-\s+([a-z][a-z0-9-]*)\s+<!--\s*styli:card=([A-Za-z0-9_-]+)((?:\s+[a-z]+=[^\s>]*)*)\s*-->\s*$`)
 	itemLine = regexp.MustCompile(`^-\s+\[( |x|X)\]\s+(.*\S)\s*$`)
-	noteLine = regexp.MustCompile(`^-\s+\[(.*?)\]\((.*?)\)(?:\s*<!--\s*styli:id=(\S+?)\s*-->)?\s*$`)
+	noteLine = regexp.MustCompile(`^-\s+\[(.*?)\]\((.*?)\)(?:\s*<!--\s*styli:id=([^\s>]+?)((?:\s+[a-z]+=[^\s>]*)*)\s*-->)?\s*$`)
 	cardID   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 	cardKind = regexp.MustCompile(`^[a-z][a-z0-9-]{0,19}$`)
 	tieID    = regexp.MustCompile(`^[A-Za-z0-9_.-]*$`)
+	madeTag  = regexp.MustCompile(`^[A-Za-z0-9]{0,64}$`)
+	areaText = regexp.MustCompile(`^[0-9.]+,[0-9.]+,[0-9.]+,[0-9.]+$`)
+	attrText = regexp.MustCompile(`^[a-z]+=[^\s>]*$`)
 )
 
 // Card is one thing placed on the board.
@@ -63,6 +81,8 @@ type Card struct {
 	Text  string  // plain lines joined with "\n"; a group's first line is its name
 	Items []Item  // to-do items
 	Notes []Entry // notes it links to (Comment unused)
+	Made  string  // an overview's SourceTag when it was written
+	Extra string  // header settings this version does not know, kept as written
 }
 
 // Item is one line of a to-do list.
@@ -90,6 +110,10 @@ func parseCardHead(line string) (c Card, ok bool) {
 			if errx == nil && erry == nil {
 				c.X, c.Y = x, y
 			}
+		case "made":
+			c.Made = v
+		default:
+			c.Extra = strings.TrimSpace(c.Extra + " " + attr)
 		}
 	}
 	return c, true
@@ -102,7 +126,17 @@ func (c *Card) addBodyLine(trimmed string) {
 		return
 	}
 	if m := noteLine.FindStringSubmatch(trimmed); m != nil {
-		c.Notes = append(c.Notes, Entry{Title: m[1], Path: readLink(m[2]), ID: m[3]})
+		n := Entry{Title: m[1], Path: readLink(m[2]), ID: m[3]}
+		for _, attr := range strings.Fields(m[4]) {
+			k, v, _ := strings.Cut(attr, "=")
+			switch k {
+			case "part":
+				n.Part = readLink(v)
+			case "area":
+				n.Area = v
+			}
+		}
+		c.Notes = append(c.Notes, n)
 		return
 	}
 	if c.Text == "" {
@@ -117,7 +151,14 @@ func (c Card) write(b *strings.Builder) {
 	if c.On != "" {
 		fmt.Fprintf(b, " on=%s", c.On)
 	}
-	fmt.Fprintf(b, " at=%d,%d -->\n", c.X, c.Y)
+	fmt.Fprintf(b, " at=%d,%d", c.X, c.Y)
+	if c.Made != "" {
+		fmt.Fprintf(b, " made=%s", c.Made)
+	}
+	if c.Extra != "" {
+		b.WriteString(" " + c.Extra)
+	}
+	b.WriteString(" -->\n")
 	for _, line := range strings.Split(c.Text, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			b.WriteString("  ")
@@ -135,7 +176,14 @@ func (c Card) write(b *strings.Builder) {
 	for _, n := range c.Notes {
 		fmt.Fprintf(b, "  - [%s](%s)", n.Title, writeLink(n.Path))
 		if n.ID != "" {
-			fmt.Fprintf(b, " <!-- styli:id=%s -->", n.ID)
+			fmt.Fprintf(b, " <!-- styli:id=%s", n.ID)
+			if n.Part != "" {
+				b.WriteString(" part=" + writeAttr(n.Part))
+			}
+			if n.Area != "" {
+				b.WriteString(" area=" + n.Area)
+			}
+			b.WriteString(" -->")
 		}
 		b.WriteString("\n")
 	}
@@ -161,6 +209,13 @@ func (c Card) check(seen map[string]bool) error {
 		return fmt.Errorf("%w: card %q: stop", ErrInvalid, c.ID)
 	case c.X < -MaxPlace || c.X > MaxPlace || c.Y < -MaxPlace || c.Y > MaxPlace:
 		return fmt.Errorf("%w: card %q is too far out", ErrInvalid, c.ID)
+	case !madeTag.MatchString(c.Made):
+		return fmt.Errorf("%w: card %q: made", ErrInvalid, c.ID)
+	}
+	for _, attr := range strings.Fields(c.Extra) {
+		if !attrText.MatchString(attr) || strings.HasPrefix(attr, "card=") {
+			return fmt.Errorf("%w: card %q: settings", ErrInvalid, c.ID)
+		}
 	}
 	seen[c.ID] = true
 	for _, line := range strings.Split(c.Text, "\n") {
@@ -180,9 +235,32 @@ func (c Card) check(seen map[string]bool) error {
 			return fmt.Errorf("%w: card %q: link", ErrInvalid, c.ID)
 		case strings.ContainsAny(n.Title, "\r\n]"):
 			return fmt.Errorf("%w: card %q: note title", ErrInvalid, c.ID)
-		case strings.ContainsAny(n.ID, " \t\r\n") || strings.Contains(n.ID, "-->"):
+		case strings.ContainsAny(n.ID, " \t\r\n>") || strings.Contains(n.ID, "-->"):
 			return fmt.Errorf("%w: card %q: note ID", ErrInvalid, c.ID)
+		case (n.Part != "" || n.Area != "") && n.ID == "":
+			return fmt.Errorf("%w: card %q: a part of a note needs the note's ID", ErrInvalid, c.ID)
+		case strings.ContainsAny(n.Part, "\r\n"):
+			return fmt.Errorf("%w: card %q: part", ErrInvalid, c.ID)
+		case n.Area != "" && !goodArea(n.Area):
+			return fmt.Errorf("%w: card %q: area", ErrInvalid, c.ID)
 		}
 	}
 	return nil
+}
+
+// goodArea reports whether a is "x,y,w,h", four fractions of a page with the
+// box inside it and not empty.
+func goodArea(a string) bool {
+	if !areaText.MatchString(a) {
+		return false
+	}
+	var f [4]float64
+	for i, s := range strings.Split(a, ",") {
+		v, err := strconv.ParseFloat(s, 64)
+		if err != nil || v < 0 || v > 1 {
+			return false
+		}
+		f[i] = v
+	}
+	return f[2] > 0 && f[3] > 0 && f[0]+f[2] <= 1.0001 && f[1]+f[3] <= 1.0001
 }

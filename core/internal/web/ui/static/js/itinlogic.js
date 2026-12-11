@@ -67,12 +67,81 @@ export function saveBody(path, base) {
 // One board card as the server takes it: what the screen added (a note's
 // state) is left out.
 export function cardBody(c) {
-  return {
+  const body = {
     id: c.id, kind: c.kind, on: c.on || "", x: c.x, y: c.y, text: c.text || "",
     items: (c.items || []).map((it) => ({ done: Boolean(it.done), text: it.text })),
-    notes: (c.notes || []).map((n) => ({ title: n.title, path: n.path, id: n.id })),
+    notes: (c.notes || []).map((n) => {
+      const note = { title: n.title, path: n.path, id: n.id };
+      if (n.part) note.part = n.part; // which part of the note a piece shows
+      if (n.area) note.area = n.area;
+      return note;
+    }),
+  };
+  // An overview's tag of the text it was written from, and settings a newer
+  // Styli wrote, go back as they came. Neither is sent when empty.
+  if (c.made) body.made = c.made;
+  if (c.extra) body.extra = c.extra;
+  return body;
+}
+
+// ---- pieces and overviews ----
+// A piece card shows one part of one note, live: under a heading of a typed
+// note ("heading:Krebs cycle"), or a page of a notebook ("page:0002.ink"),
+// maybe cut to a box on it. The box is four numbers from 0 to 1: left, top,
+// width and height, as parts of the page's width and height.
+
+// What a piece shows: {kind: "heading" | "page" | "", value}.
+export function piecePart(part) {
+  const at = (part || "").indexOf(":");
+  if (at < 0) return { kind: "", value: "" };
+  const kind = part.slice(0, at);
+  if (kind !== "heading" && kind !== "page") return { kind: "", value: "" };
+  return { kind, value: part.slice(at + 1) };
+}
+
+// "0.1,0.2,0.5,0.3" as {x, y, w, h}, or null when it is not a box on the page.
+export function parseArea(text) {
+  if (!text) return null;
+  const n = text.split(",").map(Number);
+  if (n.length !== 4 || n.some((v) => !Number.isFinite(v))) return null;
+  const [x, y, w, h] = n;
+  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1.0001 || y + h > 1.0001) return null;
+  return { x, y, w, h };
+}
+
+// The box from two corners a drag picked (each {x, y} from 0 to 1, in any
+// order), as the file keeps it: three decimals, inside the page. A box too
+// small to read is null.
+export function areaText(a, b) {
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const round = (v) => Math.round(v * 1000) / 1000;
+  // Edges are rounded first, so the box never ends past the page.
+  const x = round(clamp(Math.min(a.x, b.x))), y = round(clamp(Math.min(a.y, b.y)));
+  const w = round(round(clamp(Math.max(a.x, b.x))) - x), h = round(round(clamp(Math.max(a.y, b.y))) - y);
+  if (w < 0.02 || h < 0.02) return null;
+  return [x, y, w, h].join(",");
+}
+
+// How to draw a page cut to `area`: the frame keeps the box's shape and the
+// page picture is placed so only the box shows. Sizes are percentages of the frame.
+export function cropStyle(area, pageW, pageH) {
+  return {
+    aspect: `${area.w * pageW} / ${area.h * pageH}`,
+    left: `${(-area.x / area.w) * 100}%`,
+    top: `${(-area.y / area.h) * 100}%`,
+    width: `${100 / area.w}%`,
+    height: `${100 / area.h}%`,
   };
 }
+
+// Where an overview card stands: "empty" before it is written, "stale" once
+// one of its notes changed since, else "ready".
+export function overviewState(card) {
+  if (!card.made || !card.text) return "empty";
+  return card.stale ? "stale" : "ready";
+}
+
+export const MAX_OVERVIEW_NOTES = 12; // keep in step with aiqueue.MaxOverviewNotes
 
 // ---- the board (Arrange) ----
 // Places are in board pixels. Stops sit on one track, left to right, in path

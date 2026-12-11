@@ -1,6 +1,7 @@
 package app.styli.ink
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -121,6 +125,9 @@ internal fun addChoices(
     return out
 }
 
+private const val HERE_PREFS = "styli.itinerarium"
+private const val HERE_KEY = "here"
+
 private sealed interface ItinLoad {
     data object Loading : ItinLoad
     data class Failed(val why: String) : ItinLoad
@@ -150,14 +157,28 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
     var conflict by remember { mutableStateOf(false) }
     var titleSaved by remember { mutableStateOf("") }
     var descriptionSaved by remember { mutableStateOf("") }
+    // The board (Arrange). A path that has none stays without one until a card is added, so Read alone never writes one.
+    val board = remember { mutableStateListOf<BoardCard>() }
+    var hasBoard by remember { mutableStateOf(false) }
+    var arrange by remember { mutableStateOf(false) }
+    // Where this tablet is on the path: kept on this tablet only, as the web keeps it in its browser.
+    val prefs = remember { context.getSharedPreferences(HERE_PREFS, android.content.Context.MODE_PRIVATE) }
+    var hereNote by remember(id) { mutableStateOf(ItinHere.at(prefs.getString(HERE_KEY, null), id)) }
+    fun markHere(noteId: String) {
+        if (noteId.isEmpty()) return
+        prefs.edit().putString(HERE_KEY, ItinHere.set(prefs.getString(HERE_KEY, null), id, noteId)).apply()
+        hereNote = noteId
+    }
 
     fun save(then: () -> Unit = {}) {
         if (conflict) return
         val t = title; val d = description; val list = entries.toList()
+        val cards = if (hasBoard || board.isNotEmpty()) board.toList() else null
+        if (cards != null) hasBoard = true
         scope.launch {
             saving.withLock {
                 try {
-                    val next = withContext(Dispatchers.IO) { SyncCore.current?.savePath(id, t, d, list, version) }
+                    val next = withContext(Dispatchers.IO) { SyncCore.current?.savePath(id, t, d, list, version, cards) }
                     if (next != null) { version = next; then() }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                     Toast.makeText(context, e.message ?: "This path could not be saved.", Toast.LENGTH_LONG).show()
@@ -192,6 +213,7 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
             path = doc.path; title = doc.title; description = doc.description; version = doc.version; conflict = doc.conflict
             titleSaved = doc.title; descriptionSaved = doc.description
             entries.clear(); entries.addAll(doc.entries)
+            board.clear(); board.addAll(doc.board.orEmpty()); hasBoard = doc.board != null
             load = ItinLoad.Ready
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -209,6 +231,22 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
         ItinLoad.Ready -> Column(Modifier.fillMaxSize().padding(horizontal = StySize.space4)) {
             Row(Modifier.fillMaxWidth().padding(vertical = StySize.space2), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onBack) { Text("Back") }
+                Spacer(Modifier.weight(1f))
+                // Read is the list of steps; Arrange is the same path as a board.
+                if (arrange) OutlinedButton({ arrange = false }) { Text("Read") } else Button({}) { Text("Read") }
+                Spacer(Modifier.width(StySize.space2))
+                if (arrange) Button({}) { Text("Arrange") } else OutlinedButton({ arrange = true }) { Text("Arrange") }
+            }
+            if (arrange) {
+                if (conflict) Text(
+                    "This path was changed on two devices, so the board is read only until it is settled in the editor.",
+                    Modifier.padding(bottom = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall,
+                )
+                ItinBoardView(
+                    id, path, entries, board, local, conflict, hereNote,
+                    onOpenStop = { e, f -> markHere(e.id); onOpen(f) }, onOpen = onOpen, save = { save() },
+                )
+                return@Column
             }
             OutlinedTextField(
                 title, { title = it },
@@ -241,7 +279,9 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
             if (entries.isEmpty()) {
                 Text("No notes on this path yet.", Modifier.padding(top = StySize.space3), color = sty.inkMuted)
             } else LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = StySize.space2)) {
-                itemsIndexed(entries) { i, e -> ItinRow(i, e, path, local, sty, conflict, entries, onOpen, { download(e) }, { restore(e) }, { save() }) }
+                itemsIndexed(entries) { i, e ->
+                    ItinRow(i, e, path, local, sty, conflict, entries, e.id.isNotEmpty() && e.id == hereNote, { f -> markHere(e.id); onOpen(f) }, { download(e) }, { restore(e) }, { save() })
+                }
             }
         }
     }
@@ -251,7 +291,7 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
 @Composable
 private fun ItinRow(
     index: Int, entry: SyncCore.PathEntry, path: String, local: Map<String, NoteFile>, sty: StyColors, conflict: Boolean,
-    entries: androidx.compose.runtime.snapshots.SnapshotStateList<SyncCore.PathEntry>,
+    entries: androidx.compose.runtime.snapshots.SnapshotStateList<SyncCore.PathEntry>, here: Boolean,
     onOpen: (NoteFile) -> Unit, onDownload: () -> Unit, onRestore: () -> Unit, save: () -> Unit,
 ) {
     fun move(from: Int, to: Int) { val next = moved(entries.toList(), from, to); entries.clear(); entries.addAll(next) } // read before clearing
@@ -285,6 +325,10 @@ private fun ItinRow(
                 Modifier.weight(1f).then(if (file != null) Modifier.clickable { onOpen(file) } else Modifier),
                 color = if (file != null) sty.honeyText else sty.ink,
                 style = MaterialTheme.typography.titleMedium,
+            )
+            if (here) Text(
+                "You are here", Modifier.clip(StyShapes.Badge).background(sty.honeyTint).padding(horizontal = StySize.space2, vertical = 2.dp),
+                color = sty.honeyText, style = MaterialTheme.typography.labelMedium,
             )
         }
         when (entry.state) {
@@ -330,7 +374,7 @@ private fun ItinMessage(blurb: String, onBack: (() -> Unit)? = null) {
 
 /** Searching for a note to add to a path: what is on this tablet first, then what the atrium has. */
 @Composable
-private fun ItinAddDialog(
+internal fun ItinAddDialog(
     local: Map<String, String>, path: String, sty: StyColors,
     onDismiss: () -> Unit, onPick: (SyncCore.PathEntry) -> Unit,
 ) {
