@@ -30,6 +30,7 @@ targets:
       - framework: ../Frameworks/Stylicore.xcframework # the Go core, from `make ios-core`
         embed: true
         codeSign: true
+      - sdk: libresolv.tbd # Go's net package looks up names through the system resolver (res_9_*)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink
