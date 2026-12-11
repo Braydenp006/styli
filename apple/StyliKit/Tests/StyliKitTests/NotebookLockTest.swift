@@ -211,8 +211,9 @@ final class NotebookLockTest: XCTestCase {
             }
         }
         var drawn = 1; var opens = 0
-        let end = Date().addingTimeInterval(1.5)
-        while Date() < end {
+        // At least 1.5 s, and on until each side has had 10 turns: a busy Mac can give the core thread only a few turns in 1.5 s.
+        let start = Date()
+        while Date() < start.addingTimeInterval(1.5) || ((pulls.get() < 10 || opens < 10) && Date() < start.addingTimeInterval(20)) {
             _ = v.afterCore(lib)
             if n.notebook == nil { v.attachPages(n, n.disk!, try v.readPages(n.disk!), n.stamp) }
             if !v.lock.use(n) { Thread.sleep(forTimeInterval: 0.001); continue }
