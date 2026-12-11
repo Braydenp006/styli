@@ -78,4 +78,30 @@ jobs:
           brew install xcodegen
           xcodegen
           xcodebuild build -project Styli.xcodeproj -scheme Styli -destination "generic/platform=iOS Simulator" \
-            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
+
+      # Opens the app on an iPad and an iPhone simulator, checks it is still running after 20 seconds, and prints a small
+      # picture of each screen into the log (between STYLI-SHOT lines, as base64 JPEG), so the app can be seen without a Mac.
+      - name: Open the app in the simulators
+        working-directory: apple/Styli
+        run: |
+          app=$(find build/dd/Build/Products -name Styli.app -maxdepth 2 | head -1)
+          bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+          phone=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds]
+          print([d for d in devs if d["name"].startswith("iPhone")][-1]["udid"])')
+          ok=0
+          for id in ${{ steps.sim.outputs.id }} $phone; do
+            xcrun simctl boot "$id" || true
+            xcrun simctl bootstatus "$id" -b
+            xcrun simctl install "$id" "$app"
+            xcrun simctl launch "$id" "$bundle"
+            sleep 20
+            if xcrun simctl spawn "$id" launchctl list | grep -q "$bundle"; then echo "running on $id"; else echo "::error::the app is not running on $id"; ok=1; fi
+            xcrun simctl io "$id" screenshot "shot-$id.png"
+            sips -s format jpeg -s formatOptions 60 -Z 900 "shot-$id.png" --out "shot-$id.jpg" >/dev/null
+            echo "STYLI-SHOT-BEGIN $id"; base64 -i "shot-$id.jpg" | fold -w 1000; echo "STYLI-SHOT-END $id"
+            xcrun simctl shutdown "$id" || true
+          done
+          exit $ok
