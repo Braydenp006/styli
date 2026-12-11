@@ -296,12 +296,11 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 .dash-state--bad { color: var(--danger); }
 .banner[role="note"] { background: var(--honey-tint); border-color: transparent; }
 .banner code, .facts code { font: 400 13px/20px var(--font-mono); overflow-wrap: anywhere; }
-/* Masonry: cards fill the columns top to bottom, so a tall card leaves no gaps under its neighbours. */
-.dash-grid { column-count: 1; column-gap: var(--space-3); }
-.dash-grid > .dash-card { break-inside: avoid; margin: 0 0 var(--space-3); }
-.dash-grid > .dash-card:last-child { margin-bottom: 0; }
-@media (min-width: 720px) { .dash-grid { column-count: 2; } }
-@media (min-width: 900px) { .dash-grid { column-count: 3; } }
+/* A grid, not masonry: cards in a row share one height and the gaps stay even; buttons sit at the bottom, in line. */
+.dash-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
+@media (min-width: 720px) { .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.dash-grid > .dash-card > .card-actions { margin-top: auto; }
 .dash-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
 .dash-card h2 { font: 400 22px/28px var(--font-display); }
 .dash-card p { margin: 0; }

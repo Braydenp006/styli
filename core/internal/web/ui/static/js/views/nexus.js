@@ -10,7 +10,7 @@ import { href } from "../router.js";
 import { icon } from "../icons.js";
 import { nexusPalette, stopVars } from "../nexuspalette.js";
 import { tweenView, focusView, FOCUS_MS, LABEL_MS } from "../nexuscamera.js";
-import { drawChart, speckField } from "../nexussky.js";
+import { drawChart, speckField, CHART_RINGS } from "../nexussky.js";
 import { leanTarget, stepLean } from "../nexuslean.js";
 import { coverText } from "../folders.js";
 import { mulberry32, initLayout, stepLayout, fitView, findTopics, settleSome, settleSteps } from "../nexuslayout.js";
@@ -241,6 +241,10 @@ function create() {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, hh);
     drawChart(g, w, hh, chartOf(c, w, hh));
+    g.save();
+    g.beginPath();
+    g.rect(13, 13, w - 26, hh - 26); // inside the chart's inner frame (nexussky.js): notes never draw over the border
+    g.clip();
     g.translate(w / 2 + panX, hh / 2 + panY);
     g.scale(zoom, zoom);
     const dx = (i) => (lean[i] ? lean[i].x / zoom : 0); // the lean is in screen pixels
@@ -357,6 +361,7 @@ function create() {
         g.fillText(meta[i].folder, x + g.measureText(title).width + 6 / zoom, y);
       }
     }
+    g.restore();
     place();
   }
 
@@ -375,7 +380,7 @@ function create() {
       rings.push({ x: w / 2 + panX + cx * zoom, y: hh / 2 + panY + cy * zoom, r: (reach + 28) * zoom, color: c.topic[t] });
     });
     // Light: warm parchment. Dark: the same chart reversed, pale lines on deep ink.
-    return { paper: paperOf(c), line: c.ink, dark: c.dark, cx: w / 2 + panX, cy: hh / 2 + panY, scale: zoom, specks, rings, font: c.display };
+    return { paper: paperOf(c), line: c.ink, dark: c.dark, cx: w / 2 + panX, cy: hh / 2 + panY, scale: zoom * plateR() / CHART_RINGS[CHART_RINGS.length - 1], specks, rings, font: c.display };
   }
 
   const paperOf = (c) => (c.dark ? mix(c.bg, [0, 0, 0], 0.25) : mix(c.bg, [214, 196, 160], 0.35));
@@ -976,11 +981,20 @@ function create() {
 
   // ---- where things are on screen ----
 
+  // The plate's outer ring, round the map's centre: just outside the farthest note, so a small map gets a small plate.
+  function plateR() {
+    let far = 40; // one or two notes still get a plate of a sensible size
+    if (state) for (const nd of state.nodes) far = Math.max(far, Math.hypot(nd.x, nd.y));
+    return far * 1.08;
+  }
+
+  // The notes and the plate's outer ring: a fit shows the whole ring, with room left for its rim.
   function boundsOf() {
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
+    const r = plateR();
+    let x0 = -r;
+    let y0 = -r;
+    let x1 = r;
+    let y1 = r;
     if (state) {
       for (const nd of state.nodes) {
         if (nd.x < x0) x0 = nd.x;
