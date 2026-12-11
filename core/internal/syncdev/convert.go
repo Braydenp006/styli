@@ -43,7 +43,7 @@ func (e *Engine) ask(ctx context.Context, method, id, what string, limit int64) 
 
 // askPath sends one call to the atrium and reads at most limit bytes of the answer.
 func (e *Engine) askPath(ctx context.Context, method, p string, limit int64) ([]byte, error) {
-	res, err := e.c.do(ctx, method, p, nil, 0)
+	res, err := e.client().do(ctx, method, p, nil, 0)
 	var ae *apiError
 	switch {
 	case errors.As(err, &ae) && ae.Code == "no_reader":

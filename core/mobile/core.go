@@ -14,6 +14,7 @@ import (
 	"styli/core/internal/discovery"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
+	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/syncdev"
 	"styli/core/internal/syncsrv"
@@ -57,6 +58,9 @@ type Core struct {
 	configDir string
 	key       *devicekey.Key
 	engine    *syncdev.Engine
+	moved     *recovery.Watcher // looks for an atrium that replaced this one; see recovery.go
+	followMu  sync.Mutex        // one follow at a time
+	bg        sync.WaitGroup    // syncs started in the background (GetBack); Close waits for them
 
 	runCtx  context.Context    // the context of the current Start; nil while stopped
 	cancel  context.CancelFunc // non-nil while running
@@ -136,8 +140,9 @@ func (c *Core) buildEngine() {
 		if err != nil {
 			c.logf("discovery: %v", err)
 		}
+		now := c.set.Device().Atrium // it changes when this device follows a new atrium
 		for _, f := range found {
-			if f.ID == link.ID {
+			if now != nil && f.ID == now.ID {
 				return f.Addrs
 			}
 		}
@@ -148,6 +153,7 @@ func (c *Core) buildEngine() {
 			c.logf("sync: could not save the atrium's address: %v", err)
 		}
 	})
+	c.wireRecovery(e)
 	c.engine = e
 }
 
@@ -202,9 +208,10 @@ func (c *Core) startEngineLocked() {
 	if c.engine == nil || c.runCtx == nil {
 		return
 	}
-	e, ctx := c.engine, c.runCtx
-	c.wg.Add(1)
+	e, w, ctx := c.engine, c.moved, c.runCtx
+	c.wg.Add(2)
 	go func() { defer c.wg.Done(); e.Run(ctx) }()
+	go func() { defer c.wg.Done(); w.Run(ctx) }()
 }
 
 // Stop ends scanning and syncing and waits for them. Call it when the app goes to the background. A sync pass cut off
@@ -225,6 +232,7 @@ func (c *Core) Stop() {
 func (c *Core) Close() {
 	c.CancelPair()
 	c.Stop()
+	c.bg.Wait()
 }
 
 // Rescan asks for a look at the folder now (after the app saved or moved something). It returns at once.
@@ -316,6 +324,10 @@ func (c *Core) Status() string {
 		Waiting  []waitingJS `json:"waiting"`
 		// Notebooks says whether notebooks sync.
 		Notebooks bool `json:"notebooks"`
+		// Moved is a new atrium, confirmed by another of this device's
+		// devices, that it can follow after the person says yes (see
+		// FollowMovedAtrium).
+		Moved *recovery.Offer `json:"moved,omitempty"`
 	}{Device: c.DeviceName(), Notebooks: c.v.Notebooks(), Waiting: []waitingJS{}}
 	if e != nil {
 		s := e.Status()
@@ -326,6 +338,7 @@ func (c *Core) Status() string {
 		for _, w := range s.Waiting {
 			out.Waiting = append(out.Waiting, waitingJS{w.Path, w.Reason})
 		}
+		out.Moved = c.movedOffer()
 	}
 	b, _ := json.Marshal(out)
 	return string(b)

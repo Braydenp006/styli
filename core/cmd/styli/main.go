@@ -27,7 +27,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: styli serve --vault DIR | styli join --vault DIR --atrium HOST | styli version")
+		fmt.Fprintln(stderr, "usage: styli serve --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli version")
 		return 2
 	}
 	switch args[0] {
@@ -38,10 +38,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return serve(args[1:], stdout, stderr)
 	case "join":
 		return join(args[1:], stdin, stdout, stderr)
+	case "follow":
+		return follow(args[1:], stdin, stdout, stderr)
 	case "ink":
 		return inkCmd(args[1:], stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "unknown command %q\nusage: styli serve --vault DIR | styli join --vault DIR --atrium HOST | styli version\n", args[0])
+	fmt.Fprintf(stderr, "unknown command %q\nusage: styli serve --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli version\n", args[0])
 	return 2
 }
 
@@ -61,6 +63,7 @@ func serve(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&cfg.ClearPassword, "clear-password", false, "atrium only: remove the web password, for when it is forgotten")
 	fs.BoolVar(&cfg.NewBrowserLink, "new-browser-link", false, "atrium only: print a one-time link to sign a browser in, even if one is already trusted (for when every trusted browser is lost)")
 	fs.BoolVar(&cfg.NoAnnounce, "no-announce", false, "atrium only: do not announce this atrium on the local network (devices then need its address)")
+	fs.BoolVar(&cfg.Recover, "recover", false, "atrium only: start as the atrium that replaces one that is gone, from whatever this folder holds (a backup, a device's folder, or nothing). It gets a new key; confirm it once on one of your devices (styli join --confirm-atrium)")
 	fs.StringVar(&cfg.SyncAddr, "sync-addr", app.DefaultSyncAddr, "atrium only: where paired devices sync (mutual TLS); empty turns sync off")
 	fs.StringVar(&cfg.DataDir, "data", "", "search index folder (default: user cache folder)")
 	fs.StringVar(&cfg.ConfigDir, "config", "", "this device's settings folder (default: user config folder)")

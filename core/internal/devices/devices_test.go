@@ -148,3 +148,49 @@ func TestSeenSaysWhenADeviceComesBack(t *testing.T) {
 		t.Fatal("an unknown device was reported")
 	}
 }
+
+func TestMergeAddsAndRevokesButNeverRestores(t *testing.T) {
+	l, root := open(t)
+	idC := strings.Repeat("c", 64)
+	if err := l.Add(idA, "Tablet"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Add(idC, "Old phone"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Revoke(idC); err != nil {
+		t.Fatal(err)
+	}
+	var cut []string
+	l.OnRevoke = func(id string) { cut = append(cut, id) }
+	now := time.Now()
+	err := l.Merge([]Device{
+		{ID: idA, Name: "Renamed", RevokedAt: &now}, // removed elsewhere
+		{ID: idB, Name: "Laptop", PairedAt: now, LastSeen: now},
+		{ID: idC, Name: "Old phone"}, // not revoked in the list: stays revoked here
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Trusted(idA) || !l.Trusted(idB) || l.Trusted(idC) {
+		t.Fatalf("after merge: %+v", l.List())
+	}
+	if len(cut) != 1 || cut[0] != idA {
+		t.Fatalf("connections cut for %v", cut)
+	}
+	for _, d := range l.List() {
+		if d.ID == idA && d.Name != "Tablet" {
+			t.Fatal("merge renamed a device")
+		}
+		if d.ID == idB && !d.LastSeen.IsZero() {
+			t.Fatal("a merged device came with a last-seen time")
+		}
+	}
+	re, err := Open(root)
+	if err != nil || !re.Trusted(idB) || re.Trusted(idA) {
+		t.Fatalf("not saved: %v", err)
+	}
+	if err := l.Merge([]Device{{ID: "short"}}); !errors.Is(err, ErrBadID) {
+		t.Fatalf("a bad ID: %v", err)
+	}
+}

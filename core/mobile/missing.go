@@ -53,7 +53,9 @@ func (c *Core) GetBack(id string) error {
 		}
 		return plain(err)
 	}
+	c.bg.Add(1)
 	go func() {
+		defer c.bg.Done()
 		if err := c.SyncNow(); err != nil {
 			c.logf("sync: bringing back a missing note: %v", err)
 		}

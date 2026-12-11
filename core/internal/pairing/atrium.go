@@ -9,6 +9,7 @@ import (
 	"filippo.io/cpace"
 
 	"styli/core/internal/devices"
+	"styli/core/internal/recovery"
 )
 
 // Phase is where a pairing is.
@@ -19,6 +20,7 @@ const (
 	Waiting   Phase = "waiting"   // words shown, waiting for a device
 	Checking  Phase = "checking"  // a device tried the words; waiting for its proof
 	Comparing Phase = "comparing" // the words matched; the person compares the emoji
+	Vouching  Phase = "vouching"  // confirming a recovered atrium: both approved, waiting for the device's statement
 	Paired    Phase = "paired"
 	Failed    Phase = "failed"
 	Cancelled Phase = "cancelled"
@@ -36,6 +38,12 @@ type Status struct {
 	AtriumApproved bool      `json:"atrium_approved,omitempty"`
 	DeviceApproved bool      `json:"device_approved,omitempty"`
 	Reason         string    `json:"reason,omitempty"`
+	// Recovery says this pairing confirms a new atrium that replaces a lost
+	// one, rather than pairing a new device (see recovery).
+	Recovery bool `json:"recovery,omitempty"`
+	// Epoch is the atrium's epoch, given to the device while Vouching: its
+	// statement names it.
+	Epoch string `json:"epoch,omitempty"`
 }
 
 // Atrium runs pairings on the atrium. One pairing at a time; opening a new one
@@ -49,6 +57,22 @@ type Atrium struct {
 	s  *session
 
 	observe func(kind, text string) // see SetObserver
+
+	// See SetRecovery. recovering nil: never in recovery mode.
+	recovering func() bool
+	epoch      func() string
+	vouched    func(deviceID, name string, st recovery.Statement, list []recovery.KnownDevice) error
+}
+
+// SetRecovery makes this the atrium that replaces a lost one, while
+// recovering says so: each pairing it opens is then for one of the old
+// atrium's devices to confirm it, and no new device can pair. Once both sides
+// approved, the device sends a statement it signed and its device list;
+// vouched is given them (after the statement was checked to be this device's,
+// about this atrium) and saves them. epoch is the atrium's epoch. Call it
+// once, before pairing starts.
+func (a *Atrium) SetRecovery(recovering func() bool, epoch func() string, vouched func(deviceID, name string, st recovery.Statement, list []recovery.KnownDevice) error) {
+	a.recovering, a.epoch, a.vouched = recovering, epoch, vouched
 }
 
 // SetObserver sets a function told when a device finishes pairing. Call it
@@ -66,6 +90,7 @@ type session struct {
 	atrium   bool // the person approved on the atrium
 	device   bool // the person approved on the device
 	reason   string
+	confirm  bool // this session confirms a recovered atrium (see SetRecovery)
 }
 
 // NewAtrium makes the pairing service for an atrium with key atriumID.
@@ -80,7 +105,7 @@ func (a *Atrium) tick() {
 		return
 	}
 	switch s.phase {
-	case Waiting, Checking, Comparing:
+	case Waiting, Checking, Comparing, Vouching:
 		if !a.now().Before(s.expires) {
 			s.phase, s.reason = Expired, "The pairing timed out. Start again for new words."
 			s.key = nil
@@ -97,7 +122,7 @@ func (s *session) end(p Phase, reason string) {
 func (a *Atrium) Open() Status {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.s = &session{words: newWords(), expires: a.now().Add(Window), phase: Waiting}
+	a.s = &session{words: newWords(), expires: a.now().Add(Window), phase: Waiting, confirm: a.recovering != nil && a.recovering()}
 	return a.status()
 }
 
@@ -114,7 +139,7 @@ func (a *Atrium) status() Status {
 	if s == nil {
 		return Status{Phase: Idle}
 	}
-	st := Status{Phase: s.phase, DeviceName: s.name, AtriumApproved: s.atrium, DeviceApproved: s.device, Reason: s.reason}
+	st := Status{Phase: s.phase, DeviceName: s.name, AtriumApproved: s.atrium, DeviceApproved: s.device, Reason: s.reason, Recovery: s.confirm}
 	switch s.phase {
 	case Waiting:
 		st.Words, st.Expires = s.words, s.expires
@@ -122,6 +147,11 @@ func (a *Atrium) status() Status {
 		st.Expires = s.expires
 	case Comparing:
 		st.Expires, st.Emoji = s.expires, emojiFor(s.exporter, a.id, s.deviceID)
+	case Vouching:
+		st.Expires = s.expires
+		if a.epoch != nil {
+			st.Epoch = a.epoch()
+		}
 	}
 	return st
 }
@@ -140,7 +170,7 @@ func (a *Atrium) Admits(deviceID string) bool {
 	switch s.phase {
 	case Waiting:
 		return true
-	case Checking, Comparing, Paired:
+	case Checking, Comparing, Vouching, Paired:
 		return s.deviceID == deviceID
 	}
 	return false
@@ -150,6 +180,13 @@ func (a *Atrium) Admits(deviceID string) bool {
 // up the words, whatever happens next. exporter is taken from the TLS
 // connection the request came on. It returns the atrium's share and proof.
 func (a *Atrium) Start(deviceID, name string, exporter, msgA []byte) (msgB, atriumProof []byte, err error) {
+	return a.StartAs(deviceID, name, exporter, msgA, false)
+}
+
+// StartAs is Start for a device that pairs (confirm false) or that confirms
+// this atrium after the old one was lost (confirm true). A device that
+// confirms may be one this atrium already knows, but not one that was removed.
+func (a *Atrium) StartAs(deviceID, name string, exporter, msgA []byte, confirm bool) (msgB, atriumProof []byte, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.tick()
@@ -158,12 +195,20 @@ func (a *Atrium) Start(deviceID, name string, exporter, msgA []byte) (msgB, atri
 		return nil, nil, ErrNoPairing
 	}
 	// Checks that do not test the words leave them unused.
+	switch {
+	case s.confirm && !confirm:
+		return nil, nil, ErrRecovering
+	case !s.confirm && confirm:
+		return nil, nil, ErrNotRecovering
+	}
 	for _, d := range a.devs.List() {
 		if d.ID == deviceID {
 			if d.RevokedAt != nil {
 				return nil, nil, ErrRevokedKey
 			}
-			return nil, nil, ErrKnownKey
+			if !confirm {
+				return nil, nil, ErrKnownKey
+			}
 		}
 	}
 	if !ValidName(name) {
@@ -217,6 +262,11 @@ func (a *Atrium) Approve(deviceID string) (Status, error) {
 	} else {
 		s.device = true
 	}
+	if s.atrium && s.device && s.confirm {
+		// Nothing is saved yet: the device now signs its statement (Vouch).
+		s.phase, s.key, s.expires = Vouching, nil, a.now().Add(Window)
+		return a.status(), nil
+	}
 	if s.atrium && s.device {
 		if err := a.devs.Add(s.deviceID, s.name); err != nil {
 			s.end(Failed, "The device could not be saved: "+err.Error())
@@ -226,6 +276,40 @@ func (a *Atrium) Approve(deviceID string) (Status, error) {
 		if a.observe != nil {
 			a.observe("device", "“"+s.name+"” was paired.")
 		}
+	}
+	return a.status(), nil
+}
+
+// Vouch takes the statement the device signed to confirm this atrium, and its
+// device list, once both sides approved the emoji. The statement must be
+// signed by the key the device paired with on this connection, and be about
+// this atrium; it is then saved (see SetRecovery), and recovery is over.
+func (a *Atrium) Vouch(deviceID string, st recovery.Statement, list []recovery.KnownDevice) (Status, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tick()
+	s := a.s
+	if s == nil || s.phase != Vouching || s.deviceID != deviceID || a.vouched == nil {
+		return a.status(), ErrNoPairing
+	}
+	b, err := recovery.Read(st)
+	if err == nil && (b.By != deviceID || b.Atrium != a.id) {
+		err = recovery.ErrBadStatement
+	}
+	if err == nil {
+		err = recovery.CheckKnown(list)
+	}
+	if err != nil {
+		s.end(Failed, "The device sent a statement that was not valid. Start again for new words.")
+		return a.status(), err
+	}
+	if err := a.vouched(deviceID, s.name, st, list); err != nil {
+		s.end(Failed, "The confirmation could not be saved: "+err.Error())
+		return a.status(), err
+	}
+	s.phase = Paired
+	if a.observe != nil {
+		a.observe("device", "“"+s.name+"” confirmed this atrium. Your other devices can follow it now.")
 	}
 	return a.status(), nil
 }
@@ -241,7 +325,7 @@ func (a *Atrium) Cancel(deviceID string) {
 		return
 	}
 	switch s.phase {
-	case Waiting, Checking, Comparing:
+	case Waiting, Checking, Comparing, Vouching:
 		if deviceID == "" {
 			s.end(Cancelled, "Pairing was cancelled on the atrium.")
 		} else {

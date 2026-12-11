@@ -1,6 +1,6 @@
 # Atrium handover and rebuild: plan (agreed 2026-12-10)
 
-No code yet. Once agreed, the decisions move into `DESIGN.md` (Changing or replacing the atrium) and this file goes. All of it is Opus work: it moves the only full copy of the notes and changes which key every device trusts.
+Recovery (steps 1 to 3) is built; handover and the screens are not. Once all of it is built, the decisions move into `DESIGN.md` (Changing or replacing the atrium) and this file goes. All of it is Opus work: it moves the only full copy of the notes and changes which key every device trusts.
 
 ## The two cases
 
@@ -54,6 +54,11 @@ What recovery cannot bring back without a backup: history, trash, itineraria, th
 | 4 | Handover: freeze, copy with check, signed statement, devices follow. Tests: a device offline through the whole handover, a copy cut halfway, a forged statement, a device that only finds the new atrium | Opus |
 | 5 | Screens: Change atrium, My atrium is gone, the follow list | Brief |
 | 6 | Try both with your machines and the tablet, on sample notes | You |
+
+Steps 1 to 3 are built (2026-12-11): `core/internal/recovery` and the commands `styli serve --recover`, `styli join --confirm-atrium` and `styli follow`; the web API (`/api/sync/recovery`, `/api/sync/moved`, `/api/sync/follow`) and the tablet core (`MovedAtrium`, `FollowMovedAtrium`, `ConfirmAtrium`) are ready for the screens. Tests: `syncdev/recovery_test.go`, `pairing/recovery_test.go`. Two things settled while building it:
+
+- A new atrium records the devices' versions as the ones to keep, so devices do not take it for a rollback and nothing waits for a choice.
+- A device paired after the confirming device last synced is not in its list, so the new atrium refuses it and it pairs again.
 
 Recovery first: it is smaller, reuses most of what exists, and is the case that matters if the atrium dies before phase 6 ends.
 

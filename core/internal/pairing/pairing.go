@@ -59,6 +59,12 @@ var (
 	ErrCancelled  = errors.New("pairing: cancelled")
 	ErrBadWords   = errors.New("pairing: not four magic words")
 	ErrBadName    = errors.New("pairing: bad device name")
+	// ErrRecovering: this atrium replaces a lost one and waits to be confirmed
+	// by one of the devices before anything can pair with it.
+	ErrRecovering = errors.New("pairing: this atrium is waiting to be confirmed by one of your devices first")
+	// ErrNotRecovering: a device tried to confirm an atrium that was not
+	// started to replace a lost one.
+	ErrNotRecovering = errors.New("pairing: this atrium was not started to replace a lost one")
 )
 
 // Symbol is one emoji of the check.

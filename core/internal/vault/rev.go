@@ -254,3 +254,17 @@ func writeSeq(path string, n uint64) error {
 	_, err := writeAtomic(path, strings.NewReader(strconv.FormatUint(n, 10)+"\n"), true)
 	return err
 }
+
+// NewEpoch starts a new epoch now, as a restore does: numbers handed out
+// before it cannot be compared with those after, so every device does a full
+// check. An atrium that replaces a lost one starts this way (see recovery).
+func (v *Vault) NewEpoch() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.jumps != nil {
+		if err := v.jump(v.seq); err != nil { // the range so far keeps the old epoch
+			return err
+		}
+	}
+	return v.newEpoch()
+}

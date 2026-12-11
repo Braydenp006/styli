@@ -27,6 +27,7 @@ import (
 	"styli/core/internal/devices"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
+	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/store"
 	"styli/core/internal/syncdev"
@@ -56,6 +57,11 @@ type Deps struct {
 	AI *aiqueue.Queue
 	// Sync, if set, is this device's sync with its atrium (nil on an atrium).
 	Sync *syncdev.Engine
+	// Recovery, on an atrium, is its state as one that replaced a lost atrium
+	// (nil or not started otherwise). Moved, on a device, finds and follows
+	// such an atrium.
+	Recovery *recovery.State
+	Moved    Mover
 	// Browsers, if set, is the atrium's list of trusted browsers: every API
 	// call then needs a signed-in browser (see auth). nil on a device, whose
 	// page is for this machine only.
@@ -202,6 +208,11 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/pairing/approve", s.approvePairing)
 	mux.HandleFunc("POST /api/pairing/cancel", s.cancelPairing)
 	mux.HandleFunc("GET /api/sync", s.syncStatus)
+	mux.HandleFunc("GET /api/sync/recovery", s.recoveryReport)
+	mux.HandleFunc("POST /api/sync/recovery/close", s.closeRecoveryReport)
+	mux.HandleFunc("GET /api/sync/moved", s.movedAtrium)
+	mux.HandleFunc("POST /api/sync/moved", s.movedAtrium)
+	mux.HandleFunc("POST /api/sync/follow", s.followAtrium)
 	mux.HandleFunc("GET /api/devices", s.listDevices)
 	mux.HandleFunc("POST /api/devices/{id}/revoke", s.revokeDevice)
 	mux.HandleFunc("POST /api/devices/{id}/unrevoke", s.unrevokeDevice)

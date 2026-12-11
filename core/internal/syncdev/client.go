@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"styli/core/internal/recovery"
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
 )
@@ -200,6 +201,9 @@ type hello struct {
 	// Ranges are the numbers it has handed out; none from an older atrium.
 	Ranges  []vault.Range  `json:"ranges"`
 	Choices []vault.Choice `json:"choices"`
+	// Devices is the atrium's list of paired devices, which each device keeps
+	// so it can check a recovered atrium (none from an older atrium).
+	Devices []recovery.KnownDevice `json:"devices"`
 }
 
 func (c *client) hello(ctx context.Context) (hello, error) {
@@ -228,6 +232,23 @@ func (c *client) reportRollback(ctx context.Context, d vault.Differs) error {
 		return err
 	}
 	res, err := c.do(ctx, http.MethodPost, "/sync/v1/rollback", bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
+}
+
+// reportMissing tells a recovered atrium which notes this device knows of but
+// does not hold, for its recovery report (see recovery.State.Report).
+func (c *client) reportMissing(ctx context.Context, notes []recovery.KnownNote) error {
+	if notes == nil {
+		notes = []recovery.KnownNote{}
+	}
+	b, err := json.Marshal(map[string]any{"notes": notes})
+	if err != nil {
+		return err
+	}
+	res, err := c.do(ctx, http.MethodPost, recovery.ReportPath, bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		return err
 	}

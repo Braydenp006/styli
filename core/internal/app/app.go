@@ -26,6 +26,7 @@ import (
 	"styli/core/internal/discovery"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
+	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/store"
 	"styli/core/internal/syncdev"
@@ -77,6 +78,10 @@ type Config struct {
 	// Background, with Window, is the desktop app's keep-running and
 	// open-at-sign-in choices and its Quit Styli (see web.Deps.Background).
 	Background *background.Controller
+	// Recover starts this machine as an atrium that replaces one that is gone,
+	// from whatever the vault folder holds (see prepareRecovery). It needs a
+	// sync address.
+	Recover bool
 }
 
 // CheckAddr checks a listen address and says whether it is this machine only
@@ -147,6 +152,14 @@ func Run(parent context.Context, cfg Config) error {
 	}
 	if err := set.ApplyTo(v); err != nil {
 		return err
+	}
+	if cfg.Recover {
+		if cfg.SyncAddr == "" {
+			return errors.New("recovery needs sync: give a sync address, which devices reach this atrium on")
+		}
+		if err := prepareRecovery(cfg, v, set); err != nil {
+			return fmt.Errorf("recovery: %w", err)
+		}
 	}
 	// settings.Open made the config folder; the counter's copy lives there,
 	// outside the vault, so a vault restored from a backup is noticed.
@@ -248,6 +261,7 @@ func Run(parent context.Context, cfg Config) error {
 	// A machine that has paired with an atrium is a device: it syncs with that
 	// atrium and opens no sync port, so nothing can pair with it.
 	var engine *syncdev.Engine
+	var moved *mover
 	if link := set.Device().Atrium; link != nil {
 		if cfg.SyncAddr != "" && cfg.SyncAddr != DefaultSyncAddr {
 			return fmt.Errorf("this machine is a device of the atrium at %s, so it opens no sync port; leave out --sync-addr", link.Addr)
@@ -273,8 +287,9 @@ func Run(parent context.Context, cfg Config) error {
 			if err != nil {
 				cfg.Logf("discovery: %v", err)
 			}
+			now := set.Device().Atrium // it changes when this device follows a new atrium
 			for _, f := range found {
-				if f.ID == link.ID {
+				if now != nil && f.ID == now.ID {
 					return f.Addrs
 				}
 			}
@@ -285,8 +300,10 @@ func Run(parent context.Context, cfg Config) error {
 				cfg.Logf("sync: could not save the atrium's address: %v", err)
 			}
 		})
-		wg.Add(1)
+		moved = deviceRecovery(cfg, set, key, engine)
+		wg.Add(2)
 		go func() { defer wg.Done(); engine.Run(ctx) }()
+		go func() { defer wg.Done(); moved.w.Run(ctx) }()
 		cfg.Logf("this device syncs with the atrium at %s", link.Addr)
 	}
 
@@ -295,6 +312,7 @@ func Run(parent context.Context, cfg Config) error {
 	syncErr := make(chan error, 1)
 	var pair *pairing.Atrium
 	var devList *devices.List
+	var recovering *recovery.State
 	if cfg.SyncAddr != "" {
 		key, err := devicekey.Load(cfg.ConfigDir)
 		if err != nil {
@@ -311,7 +329,10 @@ func Run(parent context.Context, cfg Config) error {
 		devList = devs
 		pair = pairing.NewAtrium(key.ID, devs)
 		pair.SetObserver(feed.Add)
-		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair}
+		if recovering, err = atriumRecovery(cfg, v, pair, devs); err != nil {
+			return err
+		}
+		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair, Recovery: recovering}
 		deps.Presets = func() ([]settings.PDFPreset, string) {
 			ai := set.Hub().AI
 			return ai.Presets(), ai.DefaultPreset().ID
@@ -420,7 +441,11 @@ func Run(parent context.Context, cfg Config) error {
 		}
 	}
 
-	deps := web.Deps{Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, AI: ai, Browsers: brs, CA: webCA}
+	var mv web.Mover
+	if moved != nil { // a nil *mover in the interface would not be nil
+		mv = moved
+	}
+	deps := web.Deps{Moved: mv, Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Recovery: recovering, AI: ai, Browsers: brs, CA: webCA}
 	var srv *http.Server
 	serveErr := make(chan error, 1) // stays empty without a listener
 	addr := ""
