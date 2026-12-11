@@ -276,6 +276,22 @@ private fun Root() {
         val folder = mdFolder
         if (uri != null && folder != null && library.contains(folder)) pdfScope.launch { importMarkdown(context, vault, library, ui, folder, uri) }
     }
+    // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
+    val pickNotes = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) pdfScope.launch { importNotes(context, vault, library, ui, uris) }
+    }
+    fun chooseNotes() = pickNotes.launch(arrayOf("*/*")) // .note and .sdocx have no MIME type of their own; the core says what it can't read
+    // The first start (or the first since importing came in): offer it once, once the notes folder is chosen.
+    var offerImport by remember { mutableStateOf(!Storage.importOffered(context)) }
+    if (offerImport) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { Storage.markImportOffered(context); offerImport = false },
+            title = { Text("Bring notes over from another app?") },
+            text = { Text("Styli can import handwritten notes from Notability (.note) and Samsung Notes (.sdocx), or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
+            confirmButton = { Button({ Storage.markImportOffered(context); offerImport = false; chooseNotes() }) { Text("Choose files") } },
+            dismissButton = { TextButton({ Storage.markImportOffered(context); offerImport = false }) { Text("Not now") } },
+        )
+    }
     // Coming back to the app: look at the folder again, in case another app or a computer changed it (see Vault.rescan).
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // A sync pulled, moved or removed notes while the app is open: follow the Markdown files and folders (not the ink, which the app is writing).
@@ -368,7 +384,7 @@ private fun Root() {
         Box(Modifier.shownOnlyIf(libraryShown).graphicsLayer { scaleX = libraryScale; scaleY = libraryScale }) {
         LibraryScreen(
             library, ui, settings,
-            StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }),
+            StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }, ::chooseNotes),
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
             { folder -> mdFolder = folder; pickMarkdown.launch(arrayOf("text/markdown", "text/plain", "text/x-markdown", "application/octet-stream")) },
             ::requestExport,

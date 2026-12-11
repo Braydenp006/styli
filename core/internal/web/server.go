@@ -137,6 +137,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/notes/{id}/headings", s.noteHeadings)
 	mux.HandleFunc("GET /api/notes/{id}/section", s.noteSection)
 	mux.HandleFunc("POST /api/notes", s.createNote)
+	mux.HandleFunc("POST /api/import", s.importNotes)
 	mux.HandleFunc("GET /api/notes/{id}", s.getNote)
 	mux.HandleFunc("PUT /api/notes/{id}", s.saveNote)
 	mux.HandleFunc("POST /api/notes/{id}/move", s.moveNote)

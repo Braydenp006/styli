@@ -597,6 +597,12 @@ export function createFolderView(host) {
     load();
     host.refreshFolders();
   });
+  // Notes brought in from another app: the same, for the Imported folder.
+  document.addEventListener("styli:notes-imported", () => {
+    if (!element.isConnected) return;
+    load();
+    host.refreshFolders();
+  });
   document.addEventListener("styli:trash-drop", (e) => {
     if (!element.isConnected || element.closest("[hidden]")) return;
     const notes = e.detail.map((id) => all.find((n) => n.id === id)).filter(Boolean);

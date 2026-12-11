@@ -15,6 +15,7 @@ import { defineEditorCommands } from "./editorkeys.js";
 import { createMenuBar, commandItem } from "./views/menubar.js";
 import { openPalette } from "./views/quickopen.js";
 import { openQuickNote } from "./quicknote.js";
+import { importDialog, offerImportOnce } from "./importnotes.js";
 import { mountToasts } from "./toasts.js";
 import { inWindow, quitApp } from "./desktopapp.js";
 
@@ -58,6 +59,7 @@ const def = (id, label, group, keys, run, when) => defineCommand({ id, label, gr
 def("file.newNote", "New note", "File", "Mod+n", () => ws.newNote());
 def("file.quickNote", "Quick note", "File", "Mod+Alt+n", () => openQuickNote());
 def("file.newNoteInNewFolder", "New note in a new folder", "File", "Mod+Shift+n", () => ws.newNote({ newFolder: true }));
+def("file.importNotes", "Import notes…", "File", null, () => importDialog());
 def("file.closeTab", "Close tab", "File", "Mod+w", () => ws.closeTab(), ws.hasActive);
 def("nav.quickOpen", "Go to note…", "Go", "Mod+p", () => openPalette());
 def("nav.commands", "Command palette", "Go", "Mod+Shift+p", () => openPalette({ commands: true }));
@@ -94,7 +96,7 @@ menubar = createMenuBar({
   openPalette: () => openPalette(),
   quickNote: () => openQuickNote(),
   menus: [
-    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen"),
+    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), commandItem("file.importNotes"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen"),
       ...(isAtrium ? [{ separator: true }, commandItem("devices.pair")] : []),
       ...(inWindow ? [{ separator: true }, { label: "Quit Styli", onSelect: quitApp }] : [])] },
     { label: "Edit", items: () => [
@@ -270,5 +272,6 @@ refreshTrashCount();
 refreshConflictCount();
 refreshAttention();
 mountToasts(); // the notification stack in the top right, mounted once
+offerImportOnce(); // the first time this device opens the app: bring notes over from another app?
 // The Nexus loads and settles its map in the background once the app is idle, so it is ready when opened.
 (window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => nexus.view());

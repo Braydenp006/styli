@@ -9,6 +9,7 @@ import java.io.File
 object Storage {
     private const val PREFS = "styli"
     private const val KEY = "root"
+    private const val IMPORT_OFFERED = "importOffered"
 
     /** The folder the person chose (or the default, once they said to use it); null before they have said. */
     fun saved(context: android.content.Context): File? =
@@ -19,6 +20,14 @@ object Storage {
     }
 
     fun default(): File = Vault.rootDir()
+
+    /** True once the offer to import notes from another app has been shown (it shows once, after the folder is chosen). */
+    fun importOffered(context: android.content.Context): Boolean =
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getBoolean(IMPORT_OFFERED, false)
+
+    fun markImportOffered(context: android.content.Context) {
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(IMPORT_OFFERED, true).apply()
+    }
 
     /** A folder picked with the system's folder picker, as an ordinary path (only phone and SD card storage can be one). */
     fun fromTree(uri: android.net.Uri): File? = try {

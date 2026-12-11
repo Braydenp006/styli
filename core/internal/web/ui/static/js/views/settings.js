@@ -11,6 +11,7 @@ import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting,
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { markdownCard, shortcutsCard, nexusCard, storageCard, desktopCard } from "./devicesettings.js";
+import { importCard } from "../importnotes.js";
 
 const AI_POLL_MS = 2000;
 
@@ -302,6 +303,7 @@ function draw() {
     nexusCard(),
     storageCard(api),
     desktopCard(api),
+    importCard(),
 
     card("This Atrium", null,
       field({ key: "hubName", label: "Atrium name", help: "Shown at the top of the Atrium dashboard." })),
@@ -359,7 +361,7 @@ function pairNow() {
 
 // ---- the list of sections: one is shown at a time ----
 let activeGroup = null; // the title of the section on show, kept while the form is redrawn
-const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Storage", "Desktop app", "This device"]);
+const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Storage", "Desktop app", "Import notes", "This device"]);
 const groupTitle = (c) => c.querySelector("h2").textContent;
 
 function showGroup(card) {

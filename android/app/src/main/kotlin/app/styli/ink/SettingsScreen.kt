@@ -31,11 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
 /** What the Storage settings show and do (the folder picker lives with the app's start-up code). */
-class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit)
+class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit, val onImport: () -> Unit = {})
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
-    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), SELECTION("Selection"), TRASH("Trash"), STORAGE("Storage"), SYNC("Sync"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
+    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), SELECTION("Selection"), TRASH("Trash"), IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
 }
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right. */
@@ -87,6 +87,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.SIDEBAR -> SidebarEditor(s)
         SettingsSection.SELECTION -> SelectionSettings(s)
         SettingsSection.TRASH -> TrashSettings(lib, ui)
+        SettingsSection.IMPORT -> ImportSettings(storage)
         SettingsSection.STORAGE -> StorageSettings(storage, sync)
         SettingsSection.SYNC -> SyncSettings(sync, shown)
         SettingsSection.NEXUS -> Chips("Topic colours", NexusPalette.ALL.map { it.name }, s.nexusPalette) { s.nexusPalette = it }
@@ -170,6 +171,14 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     }
     Note("Changing folder asks first, and can move your notes across. The old folder is never deleted.")
     SyncStorageSettings(sync)
+}
+
+/** Bringing notes over from another app (see NoteImport). */
+@Composable
+private fun ImportSettings(storage: StorageControls) {
+    Note("Bring handwritten notes over from Notability (.note files) or Samsung Notes (.sdocx files), or a .zip of them. Each becomes a notebook in the ${NoteImport.FOLDER} folder, with its ink, text and pictures.")
+    Button(storage.onImport) { Text("Choose files") }
+    Note("Audio recordings and anything else Styli can't show yet are left out, and the summary says what. GoodNotes files can't be imported yet.")
 }
 
 /** Pairing this device with an atrium, and what sync is doing once it is. */
