@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes apple/Styli/Sources/CoreThrows.swift from gomobile's Mobile.objc.h.
+"""Writes (public, because CoreAPI is a public protocol) apple/Styli/Sources/CoreThrows.swift from gomobile's Mobile.objc.h.
 
 gomobile declares a Go method that returns (T, error) as `- (T* _Nonnull)name:(...) error:(NSError**)error`. Because the
 result is _Nonnull, Swift can't import it as `throws` and gives `name(_:error:) -> T` instead. This writes, for each such
@@ -39,7 +39,7 @@ def main(path):
             params.append(("_ " if i == 0 else label + " ") + v + ": " + swift_type(typ))
             args.append(v if i == 0 else label + ": " + v)
         call = "%s(%s, error: &e)" % (name, ", ".join(args))
-        out.append("    func %s(%s) throws -> %s {" % (name, ", ".join(params), ret))
+        out.append("    public func %s(%s) throws -> %s {" % (name, ", ".join(params), ret))
         out.append("        var e: NSError?")
         out.append("        let r = %s" % call)
         out.append("        if let e { throw e }")
@@ -47,7 +47,7 @@ def main(path):
         out.append("    }")
     for m in re.finditer(r"^- \((\w+\* _Nonnull)\)(\w+):\(NSError\* _Nullable\* _Nullable\)error;", body, re.M):
         ret, name = swift_type(m.group(1), nullable_ok=False), m.group(2)
-        out += ["    func %s() throws -> %s {" % (name, ret), "        var e: NSError?", "        let r = %s(&e)" % name,
+        out += ["    public func %s() throws -> %s {" % (name, ret), "        var e: NSError?", "        let r = %s(&e)" % name,
                 "        if let e { throw e }", "        return r", "    }"]
     out.append("}")
     print("\n".join(out))
