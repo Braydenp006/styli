@@ -1,0 +1,107 @@
+import SwiftUI
+import UIKit
+
+// The tokens of design/tokens.json, as StyliTheme.kt has them for Android. Mirror the tokens, never invent: a value
+// here that is not in tokens.json is a bug. Colours follow the system light or dark setting by themselves.
+
+/// One colour token: its light and dark values, written as in tokens.json (#RRGGBB or #RRGGBBAA).
+private func token(_ light: UInt32, _ dark: UInt32, alpha: Bool = false) -> Color {
+    func ui(_ v: UInt32) -> UIColor {
+        // tokens.json writes the alpha last (#RRGGBBAA); an opaque token has no alpha byte.
+        let (r, g, b, a) = alpha ? ((v >> 24) & 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF) : ((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF, 0xFF)
+        return UIColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: CGFloat(a) / 255)
+    }
+    let l = ui(light), d = ui(dark)
+    return Color(UIColor { $0.userInterfaceStyle == .dark ? d : l })
+}
+
+/// Colours (the `color` tokens that screens use).
+enum Sty {
+    static let bg = token(0xF6F1E7, 0x1A1713)            // bg
+    static let surface = token(0xFFFDF8, 0x24201B)       // surface
+    static let sidebar = token(0xEDE5D5, 0x201C17)       // sidebar
+    static let border = token(0xE2D9C6, 0x3A332A)        // border
+    static let borderStrong = token(0x857760, 0x7A6E5C)  // border-strong
+    static let ink = token(0x1E1B17, 0xF3ECDF)           // ink
+    static let inkMuted = token(0x5C5346, 0xB8AD99)      // ink-muted
+    static let honey = token(0xC8902E, 0xE0AE57)         // honey (fill only)
+    static let onHoney = token(0x1E1B17, 0x1E1B17)       // on-honey
+    static let honeyText = token(0x8A5A12, 0xE0AE57)     // honey-text
+    static let honeyTint = token(0xC8902E33, 0xE0AE5733, alpha: true) // honey-tint
+    static let danger = token(0xB3261E, 0xF2B8B5)        // danger
+    static let success = token(0x2E6B45, 0x8FD3A8)       // success
+    // The Itinerarium board only.
+    static let boardWax = token(0xE8CF98, 0x3B2F1D)      // board-wax
+    static let boardFrame = token(0x6B4A2B, 0x8A6440)    // board-frame
+    static let boardGroove = token(0x6B4A2B73, 0x0000008C, alpha: true)      // board-groove
+    static let boardGrooveLight = token(0xFFFFFF8C, 0xFFFFFF12, alpha: true) // board-groove-light
+    static let boardLink = token(0x744A0C, 0xE0AE57)     // board-link
+}
+
+/// Spacing (space-1 to space-7), radius (radius-sm, -md, -lg, -pill) and the touch target, in points (CSS px).
+enum StySize {
+    static let space1: CGFloat = 4   // space-1
+    static let space2: CGFloat = 8   // space-2
+    static let space3: CGFloat = 12  // space-3
+    static let space4: CGFloat = 16  // space-4
+    static let space5: CGFloat = 24  // space-5
+    static let space6: CGFloat = 32  // space-6
+    static let space7: CGFloat = 48  // space-7
+    static let radiusSm: CGFloat = 6     // radius-sm
+    static let radiusMd: CGFloat = 10    // radius-md
+    static let radiusLg: CGFloat = 16    // radius-lg
+    static let radiusPill: CGFloat = 999 // radius-pill
+    static let touch: CGFloat = 44   // touch targets (DESIGN-SYSTEM.md, Spacing)
+}
+
+/// Squircles: `.continuous` is iOS's corner that eases into the edge (DESIGN-SYSTEM.md, Shape).
+enum StyShape {
+    static let md = RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous)
+    static let lg = RoundedRectangle(cornerRadius: StySize.radiusLg, style: .continuous)
+}
+
+/// Type styles (the `type` tokens), scaled with the person's text size. The faces are not bundled yet (as on Android), so
+/// each falls back as its token's family says: Marcellus to Georgia, Inter to the system sans (a missing custom font falls
+/// back to it), JetBrains Mono to Menlo. Bundling the fonts later needs no change here beyond the names.
+enum StyType {
+    static let display = Font.custom("Georgia", size: 40, relativeTo: .largeTitle)               // display, 40/44
+    static let title = Font.custom("Georgia", size: 32, relativeTo: .title)                      // title, 32/38
+    static let heading = Font.custom("Georgia", size: 22, relativeTo: .title2)                   // heading, 22/28
+    static let body = Font.custom("Inter", size: 15, relativeTo: .body)                          // body, 15/24
+    static let bodyStrong = Font.custom("Inter", size: 15, relativeTo: .body).weight(.semibold)  // body-strong, 15/24
+    static let ui = Font.custom("Inter", size: 14, relativeTo: .callout).weight(.medium)         // ui, 14/20
+    static let small = Font.custom("Inter", size: 13, relativeTo: .footnote)                     // small, 13/18
+    static let caption = Font.custom("Inter", size: 12, relativeTo: .caption).weight(.medium)    // caption, 12/16
+    static let code = Font.custom("Menlo", size: 13, relativeTo: .footnote)                      // code, 13/20
+}
+
+// MARK: Shared pieces built only from the tokens (the Kotlin app's Buttons.kt and card styling, in small).
+
+/// A button: `primary` is the honey one (at most one per screen), otherwise a bordered one on `surface`.
+struct StyButtonStyle: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(StyType.ui)
+            .foregroundStyle(primary ? Sty.onHoney : Sty.ink)
+            .padding(.horizontal, StySize.space4)
+            .frame(minHeight: StySize.touch)
+            .background(primary ? Sty.honey : Sty.surface, in: StyShape.md)
+            .overlay { if !primary { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) } }
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+            .contentShape(StyShape.md)
+    }
+}
+
+extension View {
+    /// A resting card: `surface`, its `border` hairline and the raised depth (DESIGN-SYSTEM.md, Visual foundations).
+    func styCard(padding: CGFloat = StySize.space5) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Sty.surface, in: StyShape.lg)
+            .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
+            .styDepth(.raised, in: StyShape.lg)
+    }
+}

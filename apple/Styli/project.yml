@@ -1,0 +1,87 @@
+# The Styli app for iPad and iPhone. `xcodegen` here writes Styli.xcodeproj (not committed). See README.md and docs/APPLE.md.
+name: Styli
+options:
+  bundleIdPrefix: app.styli
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  StyliKit:
+    path: ../StyliKit
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Styli:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+      - path: Resources
+    dependencies:
+      - package: StyliKit
+        product: StyliKit
+      - framework: ../Frameworks/Stylicore.xcframework # the Go core, from `make ios-core`
+        embed: true
+        codeSign: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink
+        TARGETED_DEVICE_FAMILY: "1,2" # iPhone and iPad
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        # The editor-copy script reads the repo's web UI files, which a sandboxed script phase may not.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Styli
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Styli looks for your atrium on this network and syncs your notes with it.
+        NSBonjourServices:
+          - _styli._tcp
+        # The notes folder (Documents/Tabularium) shows in the Files app as On My iPad, Styli.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportsDocumentBrowser: false
+        UIApplicationSupportsIndirectInputEvents: true
+    preBuildScripts:
+      # One copy of the editor, as android/app/build.gradle.kts does: the web UI's editor bundle, tokens, fonts and
+      # Document-view styles, laid out like the web UI's /static/ (the stylesheets' absolute URLs work unchanged),
+      # plus the editor host page, into the app's "editor" folder.
+      - name: Copy the Markdown editor
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          REPO="${PROJECT_DIR}/../.."
+          UI="${REPO}/core/internal/web/ui/static"
+          HOST="${REPO}/android/app/src/main/editor-host"
+          OUT="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/editor"
+          rm -rf "${OUT}"
+          mkdir -p "${OUT}/css" "${OUT}/js" "${OUT}/vendor" "${OUT}/host"
+          for f in tokens.css fonts.css components.css editor.css; do cp "${UI}/css/${f}" "${OUT}/css/"; done
+          for f in dom.js icons.js menu.js mdsettings.js formatbar.js rendermd.js mermaid.js; do cp "${UI}/js/${f}" "${OUT}/js/"; done
+          cp -R "${UI}/fonts" "${OUT}/fonts"
+          cp -R "${UI}/vendor/editor" "${OUT}/vendor/editor"
+          cp -R "${UI}/vendor/katex" "${OUT}/vendor/katex"
+          cp -R "${UI}/vendor/mermaid" "${OUT}/vendor/mermaid" # draws ```mermaid diagrams in the Read view
+          cp "${HOST}/"* "${OUT}/host/"
