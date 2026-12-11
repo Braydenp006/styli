@@ -15,6 +15,21 @@
 .cm-doc .cm-quote { border-left: 3px solid var(--honey); padding-left: 12px !important; color: var(--ink-muted); }
 .cm-doc .cm-codeblock { font-family: var(--font-mono); font-size: .92em; background: var(--sidebar); padding: 0 10px !important; }
 .cm-doc .cm-hr { display: block; height: 0; margin: .7em 0; border-top: 1px solid var(--border-strong); }
+/* Tables, pictures and maths in Document view (tools/editor/src/extras.js), drawn as Read view draws them.
+   A click on one puts the cursor in it, which shows its Markdown again. */
+.cm-doc .cm-table-wrap { overflow-x: auto; max-width: 100%; padding: .35em 0; cursor: text; }
+.cm-doc .cm-table { border-collapse: collapse; }
+.cm-doc .cm-table th, .cm-doc .cm-table td { border: 1px solid var(--border-strong); padding: var(--space-1) var(--space-3); text-align: left; vertical-align: top; }
+.cm-doc .cm-table th { background: var(--sidebar); font-weight: 600; }
+.cm-doc .cm-table s { color: var(--ink-muted); }
+.cm-doc .cm-img-wrap { display: inline-block; max-width: 100%; vertical-align: bottom; cursor: text; }
+.cm-doc .cm-img { display: block; max-width: 100%; height: auto; border-radius: var(--radius-md); }
+.cm-doc .cm-table .cm-img { display: inline-block; }
+.cm-doc .cm-img-missing { display: inline-block; padding: 0 6px; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: .92em; }
+.cm-doc .cm-math { cursor: text; }
+.cm-doc .cm-math-display, .cm-doc .cm-math-block { display: block; text-align: center; overflow-x: auto; overflow-y: hidden; }
+.cm-doc .cm-math-block { padding: .35em 0; cursor: text; }
+.cm-doc .cm-math-source { font-family: var(--font-mono); font-size: .92em; color: var(--ink-muted); }
 
 /* The segmented switch and the formatting toolbar, shared with the tablet's editor page. */
 .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; background: var(--surface); }
