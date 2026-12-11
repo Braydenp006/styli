@@ -23,6 +23,10 @@ func (s *server) statement(w http.ResponseWriter, r *http.Request) {
 	if s.Recovery != nil {
 		st = s.Recovery.Statement()
 	}
+	if st == nil && s.Handover != nil {
+		// A device that only finds the new atrium checks the handover here.
+		st = s.Handover.Arrived()
+	}
 	if st == nil {
 		fail(w, http.StatusNotFound, "no_statement", "this atrium was not confirmed as a replacement for another")
 		return

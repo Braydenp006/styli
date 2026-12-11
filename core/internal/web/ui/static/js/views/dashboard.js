@@ -8,6 +8,7 @@ import { relativeTime, fullDate } from "../time.js";
 import { openDialog, UserError } from "../dialogs.js";
 import { showToast } from "../toast.js";
 import { atriumTabs, soonCard } from "../atriumparts.js";
+import { recoveryCard, loadRecovery } from "../atriummove.js";
 import { attentionItems, describeJob, describeTimeCheck, describeOffset, baseName, recoveryWhy } from "../attention.js";
 
 const POLL_MS = 20000;
@@ -41,12 +42,13 @@ export async function show() {
 async function load() {
   const mine = ++seq;
   try {
-    const [status, missing, devices] = await Promise.all([
+    const [status, missing, devices, recovering] = await Promise.all([
       api.get("/api/status"), api.get("/api/missing"),
       api.get("/api/devices").then((r) => r.devices, () => null), // 404 when sync is off
+      loadRecovery(), // null unless this atrium replaced a lost one
     ]);
     if (mine !== seq) return;
-    data = { status, missing: missing.missing, devices };
+    data = { status, missing: missing.missing, devices, recovering };
     draw();
   } catch (err) {
     if (mine !== seq) return;
@@ -75,6 +77,7 @@ function draw() {
         `This Atrium holds the only full copy of your ${hub.notes} ${hub.notes === 1 ? "note" : "notes"}${hub.files ? ` and ${hub.files} attached ${hub.files === 1 ? "file" : "files"}` : ""}. Make sure your backups include the vault folder: `,
         h("code", {}, hub.vault), ".")),
     items.length ? attentionCard(items) : null,
+    recoveryCard(data.recovering, load),
     h("div", { class: "dash-grid" }, maidCard(status), vaultCard(hub), devicesCard(data.devices), ...soonCards()));
 }
 

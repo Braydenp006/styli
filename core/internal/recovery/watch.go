@@ -20,7 +20,10 @@ type Watcher struct {
 	Failing func() bool
 	// Look looks once (see Look).
 	Look func(ctx context.Context) (*Offer, error)
-	Logf func(string, ...any)
+	// Follow, if set, follows an offer that needs no one to say so: one the
+	// atrium this device follows signed over itself (Offer.Handover).
+	Follow func(Offer) error
+	Logf   func(string, ...any)
 
 	mu    sync.Mutex
 	offer *Offer
@@ -66,6 +69,14 @@ func (w *Watcher) LookNow(ctx context.Context) *Offer {
 	changed := w.offer == nil || w.offer.Atrium != o.Atrium
 	w.offer = o
 	w.mu.Unlock()
+	if o.Handover && w.Follow != nil {
+		if err := w.Follow(*o); err != nil {
+			if w.Logf != nil {
+				w.Logf("recovery: following the atrium to the machine it moved to: %v", err)
+			}
+		}
+		return o
+	}
 	if changed && w.Logf != nil {
 		w.Logf("recovery: a new atrium, %s at %s, was confirmed by %q; follow it to sync again", o.Name, o.Addr, o.By)
 	}

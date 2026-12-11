@@ -24,10 +24,15 @@ import (
 	"styli/core/internal/devicekey"
 )
 
-// KindRecovery is the only kind of statement so far: a device confirming a new
-// atrium after the old one was lost. A handover statement, signed by the old
-// atrium, will be another kind.
-const KindRecovery = "recovery"
+// The kinds of statement. KindRecovery: a device confirming a new atrium after
+// the old one was lost; believed if a device in the reader's list signed it
+// (Verify), and followed after a tap. KindHandover: the old atrium saying a new
+// one took over from it; believed if the atrium the reader follows signed it
+// (VerifyHandover), and followed without asking.
+const (
+	KindRecovery = "recovery"
+	KindHandover = "handover"
+)
 
 // signLabel goes in front of every signed body, so a signature made here can
 // never be taken for one made for anything else.
@@ -39,9 +44,12 @@ type Body struct {
 	Atrium string    `json:"atrium"`  // the new atrium's key ID
 	Addrs  []string  `json:"addrs"`   // where the confirming device reached it
 	Epoch  string    `json:"epoch"`   // the new atrium's epoch when it was confirmed
-	By     string    `json:"by"`      // the key ID of the device that confirmed it
+	By     string    `json:"by"`      // the key ID of the device that confirmed it (a handover: the old atrium)
 	ByName string    `json:"by_name"` // that device's name
 	At     time.Time `json:"at"`
+	// Seq is the old atrium's change counter at a handover: the new atrium
+	// carries on from it, so devices that follow need no full check.
+	Seq uint64 `json:"seq,omitempty"`
 }
 
 // Statement is a signed Body. Body holds the exact bytes that were signed, so
@@ -86,7 +94,7 @@ func Read(s Statement) (Body, error) {
 	if err := json.Unmarshal(s.Body, &b); err != nil {
 		return Body{}, fmt.Errorf("%w: %v", ErrBadStatement, err)
 	}
-	if b.Kind != KindRecovery || !validID(b.Atrium) || !validID(b.By) || b.At.IsZero() {
+	if (b.Kind != KindRecovery && b.Kind != KindHandover) || !validID(b.Atrium) || !validID(b.By) || b.Atrium == b.By || b.At.IsZero() {
 		return Body{}, ErrBadStatement
 	}
 	pub, err := x509.ParsePKIXPublicKey(s.Key)
@@ -117,6 +125,9 @@ func Verify(s Statement, atriumID string, known []KnownDevice) (Body, error) {
 	if err != nil {
 		return Body{}, err
 	}
+	if b.Kind != KindRecovery {
+		return Body{}, ErrBadStatement
+	}
 	if b.Atrium != atriumID {
 		return Body{}, ErrOtherAtrium
 	}
@@ -134,3 +145,27 @@ func Verify(s Statement, atriumID string, known []KnownDevice) (Body, error) {
 var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func validID(id string) bool { return idRe.MatchString(id) }
+
+// ErrNotFromMyAtrium means a handover statement was not signed by the atrium
+// the reader follows.
+var ErrNotFromMyAtrium = errors.New("recovery: the handover was not signed by this device's atrium")
+
+// VerifyHandover reads a handover statement and checks that the atrium the
+// reader follows (current) signed it. newAtrium, if not "", must be the atrium
+// it names: the one that showed it.
+func VerifyHandover(s Statement, current, newAtrium string) (Body, error) {
+	b, err := Read(s)
+	if err != nil {
+		return Body{}, err
+	}
+	if b.Kind != KindHandover {
+		return Body{}, ErrBadStatement
+	}
+	if b.By != current {
+		return Body{}, ErrNotFromMyAtrium
+	}
+	if newAtrium != "" && b.Atrium != newAtrium {
+		return Body{}, ErrOtherAtrium
+	}
+	return b, nil
+}

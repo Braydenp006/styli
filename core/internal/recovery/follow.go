@@ -1,6 +1,7 @@
 package recovery
 
 import (
+	"errors"
 	"net"
 	"slices"
 
@@ -34,4 +35,21 @@ func FollowLink(old *settings.AtriumLink, o Offer) *settings.AtriumLink {
 		l.PairedAt = old.PairedAt
 	}
 	return l
+}
+
+// HandoverLink is the link to the machine the atrium this device follows (old)
+// signed itself over to, with the statement st it showed. An error means the
+// statement is not believed: it is not a handover, or not signed by old's key.
+func HandoverLink(old *settings.AtriumLink, st Statement) (*settings.AtriumLink, error) {
+	if old == nil {
+		return nil, ErrNotFromMyAtrium
+	}
+	b, err := VerifyHandover(st, old.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(b.Addrs) == 0 {
+		return nil, errors.New("recovery: the statement gives no address for the new atrium")
+	}
+	return FollowLink(old, Offer{Atrium: b.Atrium, Addr: b.Addrs[0], Addrs: b.Addrs, Handover: true}), nil
 }

@@ -237,6 +237,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         confirmButton = { androidx.compose.material3.Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 4 }) { Text("Go to Settings") } },
         dismissButton = { androidx.compose.material3.TextButton({ fullSyncUnfinished = false }) { Text("Later") } },
     )
+    AtriumMovedPrompt(sync) // a new atrium that replaces a lost one: follow it?
 
     // A note opened from that list is opened once the library has found its files.
     var openWhenHere by remember { mutableStateOf<String?>(null) }

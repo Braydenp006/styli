@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,10 +30,27 @@ func (c *Core) wireRecovery(e *syncdev.Engine) {
 			c.logf("sync: keeping the list of paired devices: %v", err)
 		}
 	}
-	c.moved = &recovery.Watcher{
+	w := &recovery.Watcher{
 		Failing: func() bool { return e.Status().Error != "" },
 		Look:    c.lookForMoved,
 		Logf:    c.logf,
+	}
+	// A handover needs no tap: the atrium this tablet follows signed it.
+	w.Follow = func(o recovery.Offer) error { return c.follow(e, w, o) }
+	c.moved = w
+	e.ID = c.key.ID
+	e.OnHandover = func(st recovery.Statement) (*tls.Config, string, []string, error) {
+		// Inside a sync pass: no lock that follow holds while it waits for one.
+		link, err := recovery.HandoverLink(c.set.Device().Atrium, st)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		if err := c.set.SetAtrium(link); err != nil {
+			return nil, "", nil, err
+		}
+		w.Clear()
+		c.logf("sync: the atrium moved to another machine; now following it at %s", link.Addr)
+		return syncsrv.ClientTLS(c.key, link.ID), link.Addr, link.Addrs, nil
 	}
 }
 

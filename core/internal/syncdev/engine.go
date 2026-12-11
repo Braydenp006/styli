@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"styli/core/internal/handover"
 	"styli/core/internal/recovery"
 	"styli/core/internal/store"
 	"styli/core/internal/syncsrv"
@@ -57,6 +58,12 @@ type Engine struct {
 	// each hello that has one, to keep for checking a recovered atrium.
 	KeepDevices func([]recovery.KnownDevice)
 
+	// ID is this device's key ID, so it knows when the atrium moves to it.
+	ID string
+	// OnHandover, if set, follows the atrium when it signs itself over to
+	// another machine (see handover.go). Without it the device waits.
+	OnHandover HandoverFunc
+
 	// OnlineOnly is the kinds (KindMarkdown, KindInk, KindPDF) of note that
 	// arrive from other devices online-only: on the atrium, not fetched. Set
 	// before Run. Notes already here, and those made here, are not affected.
@@ -89,6 +96,8 @@ type Status struct {
 	LastSync time.Time `json:"last_sync,omitzero"` // the last pass that finished
 	Error    string    `json:"error,omitempty"`    // why the last pass stopped, if it did
 	Waiting  []Waiting `json:"waiting"`            // groups that could not sync yet
+	// Handover is the atrium's move to another machine, while it moves.
+	Handover *handover.Info `json:"handover,omitempty"`
 }
 
 // Waiting is a group that could not sync on the last pass, and why.
@@ -114,15 +123,7 @@ func New(v *vault.Vault, st *store.Store, tc *tls.Config, addr string, logf func
 func (e *Engine) Follow(tc *tls.Config, addr string, addrs []string) {
 	e.passMu.Lock()
 	defer e.passMu.Unlock()
-	c := newClient(tc, addr)
-	c.fallback(addrs...)
-	e.c.mu.Lock()
-	c.protocol, c.find, c.worked = e.c.protocol, e.c.find, e.c.worked
-	e.c.mu.Unlock()
-	e.mu.Lock()
-	e.c = c // under both passMu and mu: see client()
-	e.status.Atrium = addr
-	e.mu.Unlock()
+	e.follow(tc, addr, addrs)
 	e.Poke()
 }
 
@@ -240,6 +241,7 @@ type pass struct {
 	ask map[string]*int
 	dif vault.Differs
 
+	followed   bool // this pass followed the atrium to the machine it moved to
 	keep       bool // carrying out a choice: what is replaced is kept, on either side
 	unfinished bool // the full check could not finish with a group
 }
@@ -301,6 +303,11 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	}
 	if h.Devices != nil && e.KeepDevices != nil {
 		e.KeepDevices(h.Devices)
+	}
+	if followed, err := e.handover(h.Handover, p); err != nil {
+		return err
+	} else if followed {
+		return e.sync(ctx, p)
 	}
 	cur, err := e.rec.cursor()
 	if err != nil {

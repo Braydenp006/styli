@@ -80,6 +80,7 @@ type Maid struct {
 	logf func(string, ...any)
 	// observe, if set, is told a line of plain text after each real run.
 	observe func(kind, text string)
+	paused  func() bool // see SetPaused
 
 	now        func() time.Time
 	checkClock func(ctx context.Context, server string) (time.Duration, error)
@@ -103,6 +104,10 @@ func New(v *vault.Vault, s *settings.Store, logf func(string, ...any)) *Maid {
 	return m
 }
 
+// SetPaused sets a function that says when Run skips its runs: while the
+// atrium moves to another machine, nothing in the vault may change.
+func (m *Maid) SetPaused(f func() bool) { m.paused = f }
+
 // SetObserver sets a function told what each real run did (not previews).
 func (m *Maid) SetObserver(f func(kind, text string)) { m.observe = f }
 
@@ -116,7 +121,9 @@ func (m *Maid) Run(ctx context.Context, startDelay, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			m.RunNow(ctx, false)
+			if m.paused == nil || !m.paused() {
+				m.RunNow(ctx, false)
+			}
 			t.Reset(interval)
 		}
 	}

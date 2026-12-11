@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"styli/core/internal/devices"
+	"styli/core/internal/handover"
 	"styli/core/internal/pairing"
 	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
@@ -77,6 +78,12 @@ type Deps struct {
 	// serves the statement that confirmed it and takes devices' reports (see
 	// recover.go).
 	Recovery *recovery.State
+	// Handover, if set, is the atrium's record of a move to another machine:
+	// while it moves, devices may read but not change anything, and its hello
+	// tells them where it went (see handover.go).
+	Handover *handover.State
+	// HandoverSource, if set, serves the copy to the new machine.
+	HandoverSource *handover.Source
 	// Devices is the paired-device list, sent to devices with every hello so
 	// they can check a recovered atrium's statement. NewServer sets it.
 	Devices *devices.List
@@ -159,14 +166,16 @@ func newHandler(d Deps) http.Handler {
 	s.searchRoutes(mux)
 	s.recoverRoutes(mux)
 	s.windowRoutes(mux)
+	s.handoverRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
 	}
+	h := s.frozen(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every answer says which epoch its numbers belong to.
 		w.Header().Set("Styli-Epoch", s.Vault.Epoch())
 		w.Header().Set("Cache-Control", "no-store")
-		mux.ServeHTTP(w, r)
+		h.ServeHTTP(w, r)
 	})
 }
 
@@ -214,6 +223,15 @@ func (s *server) hello(w http.ResponseWriter, r *http.Request) {
 		// Every device keeps this, so it can tell which device may confirm a
 		// new atrium if this one is lost (see recovery).
 		out["devices"] = recovery.FromDevices(s.Devices.List())
+	}
+	if s.Handover != nil {
+		if i := s.Handover.Info(); i.Phase != "" {
+			out["handover"] = i
+			if i.Statement != nil {
+				// This device now knows where the atrium went.
+				s.Handover.Followed(DeviceID(r.Context()))
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

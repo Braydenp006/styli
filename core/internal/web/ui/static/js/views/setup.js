@@ -15,7 +15,12 @@ const uid = () => `setup-${++nextId}`;
 
 export async function showSetup(root) {
   let suggested = "";
-  try { suggested = (await api.get("/api/setup")).name || ""; } catch { /* the name field starts empty */ }
+  let folder = { vault: "", empty: true }; // the notes folder, for "My atrium is gone"
+  try {
+    const got = await api.get("/api/setup");
+    suggested = got.name || "";
+    folder = { vault: got.vault || "", empty: got.vault_empty !== false };
+  } catch { /* the name field starts empty */ }
   const show = (...children) => { frame(root, ...children); document.title = "Set up · Styli"; };
   const btn = (label, kind, onclick, type = "button") => h("button", { class: `sty-btn sty-btn--${kind}`, type, onclick }, label);
   const field = (label, input, help) => h("label", { class: "sty-field", for: input.id }, h("span", {}, label), input,
@@ -36,7 +41,43 @@ export async function showSetup(root) {
       h("div", { class: "banner-actions" }, btn("Join my atrium", "primary", () => joinForm())),
       h("h2", {}, "Make this computer the atrium"),
       h("p", {}, "This computer holds the full copy of your notes, and your other devices sync with it. Choose a computer that stays on, and include its notes folder in your backups."),
-      h("div", { class: "banner-actions" }, btn("Make this the atrium", "secondary", () => atriumForm())));
+      h("div", { class: "banner-actions" }, btn("Make this the atrium", "secondary", () => atriumForm())),
+      h("h2", {}, "My atrium is gone"),
+      h("p", {}, "Your old atrium can't be started again. This computer takes its place, and your devices send back the notes they hold."),
+      h("div", { class: "banner-actions" }, btn("Replace my atrium", "secondary", () => recoverForm())));
+  }
+
+  // recoverForm makes this computer the atrium that replaces a lost one, from
+  // whatever its notes folder holds (see docs/ATRIUM-HANDOVER.md, Recovery).
+  function recoverForm() {
+    const name = h("input", { class: "sty-input", id: uid(), type: "text", value: form.name, maxlength: "100", autocomplete: "off", required: true });
+    const error = errorLine();
+    const submit = btn("Replace my atrium", "primary", null, "submit");
+    show(
+      h("h1", { class: "signin-title" }, "Replace your atrium"),
+      h("p", {}, folder.empty
+        ? "This computer's notes folder is empty, so the new atrium starts from nothing and your devices send back every note they hold."
+        : "The new atrium starts from the notes in this computer's notes folder. If you restored a backup of your old atrium there, start from it. Your devices then send back anything it lacks."),
+      folder.vault ? h("p", { class: "hint" }, "Notes folder: ", h("code", {}, folder.vault)) : null,
+      h("p", { class: "hint" }, "Stop the old atrium for good first: don't start it again. Then confirm the new one once on one of your devices with the words it shows (on the tablet: Settings, Sync, Confirm a new atrium). Your other devices offer to follow it."),
+      h("form", { class: "signin-form", novalidate: true, onsubmit: async (e) => {
+        e.preventDefault();
+        error.hidden = true;
+        submit.disabled = true;
+        try {
+          form.name = name.value;
+          await api.post("/api/setup/recover", { name: name.value });
+          starting("Starting your new atrium…");
+        } catch (err) {
+          submit.disabled = false;
+          showError(error, err);
+          name.focus();
+        }
+      } },
+      field("Name this computer", name, "Your devices show this name."),
+      error,
+      h("div", { class: "banner-actions" }, btn("Back", "ghost", choose), submit)));
+    name.focus();
   }
 
   function atriumForm() {

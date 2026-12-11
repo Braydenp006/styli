@@ -447,5 +447,23 @@ class SyncCore(private val context: Context, private val root: File, private val
         }.getOrDefault(emptyList())
     }
 
+    // ---- Moving the atrium, and replacing one that is gone (see AtriumMove.kt). Not on the UI thread. ----
+
+    /** Whether the atrium is moving, and a new atrium to follow. */
+    fun atriumMove(): AtriumMove = core?.let { c -> runCatching { AtriumMove.parse(c.status()) }.getOrNull() } ?: AtriumMove.NONE
+    /** Follows the new atrium another device confirmed, after the person's tap. Returns what went wrong, or null. */
+    fun followMovedAtrium(): String? = try { theCore().followMovedAtrium(); refresh(); null } catch (e: Exception) { e.message ?: "could not follow it" }
+    /** Confirms, from this paired tablet, a new atrium that replaces a lost one, with its words; then follows it. Progress shows in [pairing], as when pairing. */
+    fun confirmAtrium(addr: String, words: String, typed: Boolean) {
+        val c = core ?: return
+        pairing = PairState.Working
+        try {
+            c.confirmAtrium(addr, words, typed, object : PairListener {
+                override fun onEmoji(chars: String, names: String) { pairing = PairState.Emoji(chars, names) }
+                override fun onFinished(code: String, message: String) { pairing = if (code.isEmpty()) PairState.Idle else PairState.Failed(code, message); refresh() }
+            })
+        } catch (e: Exception) { pairing = PairState.Failed("error", e.message ?: "could not start") }
+    }
+
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }

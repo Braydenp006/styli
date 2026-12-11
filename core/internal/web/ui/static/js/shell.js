@@ -19,6 +19,7 @@ import { openQuickNote } from "./quicknote.js";
 import { importDialog, offerImportOnce } from "./importnotes.js";
 import { mountToasts } from "./toasts.js";
 import { inWindow, quitApp, lockWindow } from "./desktopapp.js";
+import { moveLineElement } from "./atriummove.js";
 
 const app = document.getElementById("app");
 const brand = h("a", { class: "brand", href: href.home(), "aria-label": "Styli, tabularium" },
@@ -122,7 +123,7 @@ menubar = createMenuBar({
 const syncJump = () => { menubar.refreshJump(bindingOf("nav.quickOpen")); menubar.refreshQuick(bindingOf("file.quickNote")); };
 onBindingsChange(syncJump);
 syncJump();
-setChildren(app, menubar.element, shell);
+setChildren(app, menubar.element, moveLineElement(), shell); // the line says when the atrium moves
 
 // Dropping notes on the Trash tab asks to delete them (the dialog still asks, so a slip loses nothing).
 const trashTab = tabEls.get("trash");

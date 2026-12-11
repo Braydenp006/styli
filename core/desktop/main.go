@@ -10,6 +10,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"html"
@@ -19,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -71,7 +73,9 @@ func main() {
 }
 
 // roleFile, in this computer's settings folder, says the person chose to make
-// it the atrium. A paired device needs none: its saved atrium says so.
+// it the atrium ("atrium"), or the atrium that replaces one that is gone
+// ("recover": it starts in recovery mode, which a second time changes
+// nothing). A paired device needs none: its saved atrium says so.
 const roleFile = "desktop-atrium"
 
 func run(vault string, hidden, clearPassword bool) error {
@@ -89,8 +93,12 @@ func run(vault string, hidden, clearPassword bool) error {
 	if err != nil {
 		return err
 	}
-	_, statErr := os.Stat(filepath.Join(configDir, roleFile))
+	role, statErr := os.ReadFile(filepath.Join(configDir, roleFile))
 	setUp := set.Device().Atrium != nil || statErr == nil
+	recoverHere := strings.TrimSpace(string(role)) == "recover"
+	saveRole := func(r string) error {
+		return os.WriteFile(filepath.Join(configDir, roleFile), []byte(r+"\n"), 0o600)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -152,9 +160,27 @@ func run(vault string, hidden, clearPassword bool) error {
 	startCore := func() {
 		started.Store(true)
 		go func() {
-			err := app.Run(ctx, app.Config{Vault: vault, ConfigDir: configDir, Version: version, SyncAddr: app.DefaultSyncAddr, Logf: log.Printf,
-				Window: func(h http.Handler) { current.Store(&h); appUp.Store(true); ready <- struct{}{} }, WindowOrigin: windowOrigin(), OpenURL: openURL,
-				Background: bg, WindowLock: lock, SystemLockSupported: systemlock.Supported, ClearPassword: clearPassword})
+			cfg := app.Config{Vault: vault, ConfigDir: configDir, Version: version, SyncAddr: app.DefaultSyncAddr, Logf: log.Printf,
+				Window: func(h http.Handler) {
+					current.Store(&h)
+					appUp.Store(true)
+					select { // a start after a handover finds the window up already
+					case ready <- struct{}{}:
+					default:
+					}
+				}, WindowOrigin: windowOrigin(), OpenURL: openURL,
+				Background: bg, WindowLock: lock, SystemLockSupported: systemlock.Supported, ClearPassword: clearPassword,
+				// The atrium moved to this computer: it is the atrium from now on.
+				BecameAtrium: func() error { return saveRole("atrium") },
+				// My atrium is gone: this computer replaces it.
+				RecoverHere: func() error { return saveRole("recover") },
+				Recover:     recoverHere}
+			err := app.Run(ctx, cfg)
+			for errors.Is(err, app.ErrBecameAtrium) || errors.Is(err, app.ErrRecoverHere) {
+				log.Printf("styli: %v", err)
+				cfg.Recover = cfg.Recover || errors.Is(err, app.ErrRecoverHere)
+				err = app.Run(ctx, cfg)
+			}
 			if err != nil {
 				log.Printf("styli: %v", err)
 				if c := wctx.Load(); c != nil { // after setup the window is up: say why, then close
@@ -179,12 +205,13 @@ func run(vault string, hidden, clearPassword bool) error {
 			current.Store(&h)
 		}
 	} else {
-		h := web.NewSetup(web.SetupDeps{Window: windowOrigin(), Settings: set, ConfigDir: configDir, Logf: log.Printf,
+		h := web.NewSetup(web.SetupDeps{Window: windowOrigin(), Settings: set, ConfigDir: configDir, Vault: vault, Logf: log.Printf,
 			Done: func(role string) {
-				if role == "atrium" {
-					if err := os.WriteFile(filepath.Join(configDir, roleFile), []byte("atrium\n"), 0o600); err != nil {
+				if role == "atrium" || role == "recover" {
+					if err := saveRole(role); err != nil {
 						log.Printf("styli: could not save the choice to be the atrium (it will be asked again): %v", err)
 					}
+					recoverHere = role == "recover"
 				}
 				startCore() // the page waits for the app's handler, then reloads into it
 			}})

@@ -12,6 +12,7 @@ import (
 
 	"styli/core/internal/devicekey"
 	"styli/core/internal/discovery"
+	"styli/core/internal/handover"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/recovery"
@@ -328,6 +329,10 @@ func (c *Core) Status() string {
 		// devices, that it can follow after the person says yes (see
 		// FollowMovedAtrium).
 		Moved *recovery.Offer `json:"moved,omitempty"`
+		// Handover: the atrium is moving to another machine (phase moving or
+		// copying: what changes here waits) or has moved (this device
+		// follows it by itself).
+		Handover *handover.Info `json:"handover,omitempty"`
 	}{Device: c.DeviceName(), Notebooks: c.v.Notebooks(), Waiting: []waitingJS{}}
 	if e != nil {
 		s := e.Status()
@@ -339,6 +344,7 @@ func (c *Core) Status() string {
 			out.Waiting = append(out.Waiting, waitingJS{w.Path, w.Reason})
 		}
 		out.Moved = c.movedOffer()
+		out.Handover = s.Handover
 	}
 	b, _ := json.Marshal(out)
 	return string(b)

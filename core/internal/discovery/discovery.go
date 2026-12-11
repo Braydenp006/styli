@@ -204,3 +204,15 @@ func ipOf(a *net.IPAddr) net.IP {
 	}
 	return a.IP
 }
+
+// LocalAddrs are this machine's addresses on its networks, with port: where
+// devices can reach it, written into a handover statement.
+func LocalAddrs(port int) []string {
+	var out []string
+	for _, f := range usableInterfaces() {
+		for _, ip := range f.ips {
+			out = append(out, net.JoinHostPort(ip.String(), strconv.Itoa(port)))
+		}
+	}
+	return out
+}

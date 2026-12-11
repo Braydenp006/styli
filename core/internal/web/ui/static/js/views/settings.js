@@ -10,6 +10,7 @@ import { showToast } from "../toast.js";
 import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting, describeAILinking, describeLinkNow, plainHttpElsewhere, NAME_MAX, PROFILE_LABELS, PRESET_KINDS, presetId } from "../settingsform.js";
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
+import { changeAtriumCard } from "../atriummove.js";
 import { markdownCard, shortcutsCard, nexusCard, storageCard, desktopCard, windowLockCard } from "./devicesettings.js";
 import { importCard } from "../importnotes.js";
 
@@ -400,6 +401,7 @@ function draw() {
 
     browsersCard(),
     pairingCard(),
+    changeAtriumCard(),
 
     card("This device", null,
       field({ key: "deviceName", label: "Device name", help: "How this device is shown in the Atrium." }),

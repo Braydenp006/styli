@@ -212,6 +212,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         if (st.waiting > 0) Note("${st.waiting} ${if (st.waiting == 1) "note is" else "notes are"} waiting; nothing is lost, they sync when the problem clears.")
         st.waitingWhy.take(10).forEach { Text(it, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall) }
         MissingNotes(sync)
+        AtriumMoveSettings(sync, shown)
         Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.syncNow() }?.let { Toast.makeText(context, "Could not sync: $it", Toast.LENGTH_LONG).show() } } }, enabled = !sync.syncing) { Text(if (sync.syncing) "Syncing…" else "Sync now") }
         Note("The tablet syncs while the app is open.")
         return

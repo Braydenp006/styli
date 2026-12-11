@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"styli/core/internal/handover"
 	"styli/core/internal/recovery"
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
@@ -32,6 +33,8 @@ type client struct {
 	mu sync.Mutex
 	// protocol is what this device speaks, sent with every request.
 	protocol func() int
+	// canHost: this device can be an atrium (see Engine.SetCanHost).
+	canHost bool
 
 	last  string   // the address that last worked: tried first
 	given []string // the addresses the person gave, in order; always kept
@@ -157,8 +160,14 @@ func (c *client) send(ctx context.Context, addr, method, path string, body io.Re
 	if err != nil {
 		return nil, true, err // nothing to retry with another address
 	}
-	if c.protocol != nil {
-		req.Header.Set(syncsrv.ProtocolHeader, strconv.Itoa(c.protocol()))
+	c.mu.Lock()
+	protocol, canHost := c.protocol, c.canHost
+	c.mu.Unlock()
+	if protocol != nil {
+		req.Header.Set(syncsrv.ProtocolHeader, strconv.Itoa(protocol()))
+	}
+	if canHost {
+		req.Header.Set(handover.CanHostHeader, "1")
 	}
 	for k, v := range hdr {
 		req.Header[k] = v
@@ -204,6 +213,8 @@ type hello struct {
 	// Devices is the atrium's list of paired devices, which each device keeps
 	// so it can check a recovered atrium (none from an older atrium).
 	Devices []recovery.KnownDevice `json:"devices"`
+	// Handover is the atrium's move to another machine, if it is moving.
+	Handover *handover.Info `json:"handover"`
 }
 
 func (c *client) hello(ctx context.Context) (hello, error) {

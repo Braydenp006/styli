@@ -1,6 +1,6 @@
 # Atrium handover and rebuild: plan (agreed 2026-12-10)
 
-Recovery (steps 1 to 3) is built; handover and the screens are not. Once all of it is built, the decisions move into `DESIGN.md` (Changing or replacing the atrium) and this file goes. All of it is Opus work: it moves the only full copy of the notes and changes which key every device trusts.
+Steps 1 to 5 are built (2026-12-11); step 6, trying it on your own machines, is next. Once that is done is built, the decisions move into `DESIGN.md` (Changing or replacing the atrium) and this file goes. All of it is Opus work: it moves the only full copy of the notes and changes which key every device trusts.
 
 ## The two cases
 
@@ -55,12 +55,21 @@ What recovery cannot bring back without a backup: history, trash, itineraria, th
 | 5 | Screens: Change atrium, My atrium is gone, the follow list | Brief |
 | 6 | Try both with your machines and the tablet, on sample notes | You |
 
+Steps 1 to 5 are built; see below.
+
 Steps 1 to 3 are built (2026-12-11): `core/internal/recovery` and the commands `styli serve --recover`, `styli join --confirm-atrium` and `styli follow`; the web API (`/api/sync/recovery`, `/api/sync/moved`, `/api/sync/follow`) and the tablet core (`MovedAtrium`, `FollowMovedAtrium`, `ConfirmAtrium`) are ready for the screens. Tests: `syncdev/recovery_test.go`, `pairing/recovery_test.go`. Two things settled while building it:
 
 - A new atrium records the devices' versions as the ones to keep, so devices do not take it for a rollback and nothing waits for a choice.
 - A device paired after the confirming device last synced is not in its list, so the new atrium refuses it and it pairs again.
 
 Recovery first: it is smaller, reuses most of what exists, and is the case that matters if the atrium dies before phase 6 ends.
+
+Steps 4 and 5 are built too (2026-12-11):
+
+- **Handover:** `core/internal/handover` (the old atrium's phases, the list of files with their hashes, the copy on the new machine and putting it in place at its next start), served over the sync connection under `/handover/v1/`. While it moves, the old atrium refuses every other device's changes ("moving": the device keeps them and tries again every minute), its web page is read-only, and the AI queue and the maid pause. The new machine copies every file, reusing a file it already holds when the hash matches, and sends the hash of the whole list; the old atrium signs only if its own list has the same hash, so a note edited during the copy is copied again first. The new machine then starts again as the atrium (the desktop app and `styli serve` do this by themselves); its own files that the atrium lacked or had otherwise go to `.ids/handover/` in the vault, never deleted. The atrium's counter and epoch go with the vault, so devices do no full check. Only a computer running the desktop app or `styli serve` offers to take over (the tablet never does: an Android atrium is not in the first version). Tests: `syncdev/handover_test.go` (a whole move, a device offline throughout that finds only the new atrium, a copy cut halfway, a file changed during the copy, a forged statement, a stopped move) and `handover/finish_test.go`.
+- **Screens, web and desktop:** Settings, Atrium, Change atrium (the computers that can take over, the move as it goes, Stop the move, then who has followed); a line at the top of every page while the atrium moves, after it moved, and on a device that has a new atrium to follow (with Follow); on the dashboard of a replacement atrium, how to confirm it and then the recovery report ("Every device is back", then the notes no device sent). "My atrium is gone" is in the desktop app's setup and, on a computer that is already a device, under Change atrium: the app starts again in recovery mode (`POST /api/setup/recover`, `POST /api/sync/recover-here`).
+- **Screens, tablet:** Settings, Sync shows the move and a new atrium to follow, and has Confirm a new atrium (the words, then the emoji); the library asks once a run whether to follow a new atrium. Test: `AtriumMoveTest`.
+- **Not built:** confirming a replacement atrium from a desktop device's window (the tablet does it, and `styli join --confirm-atrium` on a computer).
 
 ## Decided (2026-12-10)
 

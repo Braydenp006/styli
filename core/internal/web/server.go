@@ -25,6 +25,7 @@ import (
 	"styli/core/internal/background"
 	"styli/core/internal/browsers"
 	"styli/core/internal/devices"
+	"styli/core/internal/handover"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/recovery"
@@ -63,6 +64,14 @@ type Deps struct {
 	// such an atrium.
 	Recovery *recovery.State
 	Moved    Mover
+	// Handover, on an atrium, is its move to another machine (see
+	// handover.go): its page is read-only while it moves. HandoverCopy, on a
+	// device that can be an atrium, is the copy when the atrium moves to it.
+	Handover     *handover.State
+	HandoverCopy *handover.Copier
+	// RecoverHere, on a desktop device, makes this computer the atrium that
+	// replaces one that is gone; the app then starts again (see app).
+	RecoverHere func() error
 	// Browsers, if set, is the atrium's list of trusted browsers: every API
 	// call then needs a signed-in browser (see auth). nil on a device, whose
 	// page is for this machine only.
@@ -110,7 +119,7 @@ func New(d Deps) http.Handler {
 	s := newServer(d)
 	mux := http.NewServeMux()
 	s.routes(mux)
-	return s.recoverer(s.logger(s.guard(s.windowGate(s.auth(mux)))))
+	return s.recoverer(s.logger(s.guard(s.windowGate(s.auth(s.readOnly(mux))))))
 }
 
 // newServer checks d and works out the hosts the guard accepts.
@@ -221,6 +230,10 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sync/moved", s.movedAtrium)
 	mux.HandleFunc("POST /api/sync/moved", s.movedAtrium)
 	mux.HandleFunc("POST /api/sync/follow", s.followAtrium)
+	mux.HandleFunc("GET /api/handover", s.handoverState)
+	mux.HandleFunc("POST /api/handover", s.beginHandover)
+	mux.HandleFunc("POST /api/handover/cancel", s.cancelHandover)
+	mux.HandleFunc("POST /api/sync/recover-here", s.recoverHere)
 	mux.HandleFunc("GET /api/devices", s.listDevices)
 	mux.HandleFunc("POST /api/devices/{id}/revoke", s.admin(s.revokeDevice))
 	mux.HandleFunc("POST /api/devices/{id}/unrevoke", s.admin(s.unrevokeDevice))

@@ -2,6 +2,7 @@ package syncdev
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -34,6 +35,11 @@ func (e *Engine) Run(ctx context.Context) {
 			}
 		}
 		switch {
+		case errors.Is(err, ErrMoving):
+			backoff = 0 // not a failure: look again soon, to follow it once it has moved
+			if !sleep(ctx, Retry, nil, e.poke) {
+				return
+			}
 		case err != nil:
 			backoff = min(max(2*backoff, MinBackoff), MaxBackoff)
 			e.logf("sync: %v; trying again in %s", err, backoff)

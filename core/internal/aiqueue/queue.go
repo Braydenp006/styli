@@ -83,6 +83,10 @@ type Queue struct {
 	scanning sync.Mutex
 	scanned  string // what the last full Scan saw (see scanKey); under scanning
 
+	paused   atomic.Bool        // see Pause
+	stepMu   sync.Mutex         // held by the Run loop while it works; see Snapshot
+	stopStep context.CancelFunc // stops the Run loop's round under way (under mu)
+
 	forceUntil  atomic.Int64 // see LinkNow
 	linkTrouble atomic.Value // string: why the last linking pass failed, "" when it went through
 
@@ -466,37 +470,22 @@ func (q *Queue) trouble(err error) {
 // Run reads pages as they fall due, until ctx ends. It scans first, then again whenever the vault changes.
 func (q *Queue) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		q.nightly()
 		changed := q.v.Changed() // before scanning, so a change during it is not missed
-		// A page whose outcome could not be saved is still marked as being read. Only this loop reads, so it is not.
-		_, err := q.db.Exec(`UPDATE pages SET state='pending' WHERE state='running'`)
-		if err == nil {
-			err = q.Scan()
-		}
-		more := false
-		if err == nil {
-			err = q.writeAll(ctx)
-		}
-		if err == nil {
-			more, err = q.step(ctx)
-		}
-		if err == nil && !more { // the filer, once no page is waiting
-			err = q.file(ctx)
-		}
-		if err == nil && !more { // then the linker, in the same lull
-			err = q.link(ctx)
-		}
-		if err == nil && !more { // and the Nexus's topic names last: they are only labels
-			err = q.nameTopics(ctx)
-		}
-		if err == nil && !more && q.now().Sub(q.suggestedAt) >= suggestEvery { // suggested paths, now and then: topics take a while to find
-			q.suggestedAt = q.now()
-			err = q.suggestPaths(ctx)
-		}
-		if more { // looked at anew between pages: a long run must see what was changed, trashed or asked for meanwhile
+		if q.paused.Load() {
+			select {
+			case <-ctx.Done():
+			case <-q.wake:
+			case <-time.After(q.poll):
+			}
 			continue
 		}
-		if err != nil && ctx.Err() == nil {
+		q.stepMu.Lock()
+		more, err := q.round(ctx)
+		q.stepMu.Unlock()
+		if more && !q.paused.Load() { // looked at anew between pages: a long run must see what was changed, trashed or asked for meanwhile
+			continue
+		}
+		if err != nil && ctx.Err() == nil && !q.paused.Load() {
 			q.trouble(err) // and it is tried again after the wait
 		}
 		q.dropPDF() // no page is waiting, so the last PDF need not be kept in memory
@@ -507,6 +496,38 @@ func (q *Queue) Run(ctx context.Context) {
 		case <-time.After(q.poll):
 		}
 	}
+}
+
+// round is one round of the Run loop: it says whether a page is still waiting.
+func (q *Queue) round(parent context.Context) (more bool, err error) {
+	ctx, cancel := q.stepCtx(parent)
+	defer cancel()
+	q.nightly()
+	// A page whose outcome could not be saved is still marked as being read. Only this loop reads, so it is not.
+	_, err = q.db.Exec(`UPDATE pages SET state='pending' WHERE state='running'`)
+	if err == nil {
+		err = q.Scan()
+	}
+	if err == nil {
+		err = q.writeAll(ctx)
+	}
+	if err == nil {
+		more, err = q.step(ctx)
+	}
+	if err == nil && !more { // the filer, once no page is waiting
+		err = q.file(ctx)
+	}
+	if err == nil && !more { // then the linker, in the same lull
+		err = q.link(ctx)
+	}
+	if err == nil && !more { // and the Nexus's topic names last: they are only labels
+		err = q.nameTopics(ctx)
+	}
+	if err == nil && !more && q.now().Sub(q.suggestedAt) >= suggestEvery { // suggested paths, now and then: topics take a while to find
+		q.suggestedAt = q.now()
+		err = q.suggestPaths(ctx)
+	}
+	return more, err
 }
 
 // step reads one due page and says whether there was one. An error is the queue's own, not the page's.

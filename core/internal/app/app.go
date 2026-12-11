@@ -26,6 +26,7 @@ import (
 	"styli/core/internal/devicekey"
 	"styli/core/internal/devices"
 	"styli/core/internal/discovery"
+	"styli/core/internal/handover"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/recovery"
@@ -97,6 +98,15 @@ type Config struct {
 	// from whatever the vault folder holds (see prepareRecovery). It needs a
 	// sync address.
 	Recover bool
+	// BecameAtrium, if set, is called when this machine takes over as the
+	// atrium from another (see handover.go), before Run carries on as one:
+	// the desktop app records that it is the atrium now.
+	BecameAtrium func() error
+	// RecoverHere, if set, lets a device's page make this computer the atrium
+	// that replaces one that is gone ("My atrium is gone"): it records the
+	// choice, and Run returns ErrRecoverHere so the app starts again with
+	// Recover. The desktop app sets it.
+	RecoverHere func() error
 }
 
 // windowPassword is the atrium's password for the window's lock, with the
@@ -165,6 +175,13 @@ func Run(parent context.Context, cfg Config) error {
 		return err
 	}
 	defer lock.Release()
+	took, err := finishHandover(cfg)
+	if err != nil {
+		return fmt.Errorf("handover: %w", err)
+	}
+	if took != nil && cfg.SyncAddr == "" {
+		cfg.SyncAddr = DefaultSyncAddr // devices must reach the new atrium
+	}
 	v, err := vault.Open(cfg.Vault)
 	if err != nil {
 		return err
@@ -176,6 +193,11 @@ func Run(parent context.Context, cfg Config) error {
 	}
 	if err := set.ApplyTo(v); err != nil {
 		return err
+	}
+	if took != nil {
+		if err := arrived(cfg, set, *took); err != nil {
+			return fmt.Errorf("handover: %w", err)
+		}
 	}
 	if cfg.Recover {
 		if cfg.SyncAddr == "" {
@@ -269,6 +291,14 @@ func Run(parent context.Context, cfg Config) error {
 		go func() { defer wg.Done(); defer q.Close(); q.Run(ctx) }()
 	}
 
+	var frozen func() bool // while the atrium moves to another machine (set below)
+	var frozenMu sync.Mutex
+	isFrozen := func() bool {
+		frozenMu.Lock()
+		f := frozen
+		frozenMu.Unlock()
+		return f != nil && f()
+	}
 	// Uploads from devices that never got committed: tidy them every hour, not
 	// only at startup, so an atrium that runs for months does not collect them.
 	wg.Add(1)
@@ -281,6 +311,9 @@ func Run(parent context.Context, cfg Config) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+				if isFrozen() {
+					continue // the vault being copied must not change
+				}
 				if n, err := v.CleanBlobs(); err != nil {
 					cfg.Logf("sync: tidying uploads: %v", err)
 				} else if n > 0 {
@@ -294,6 +327,10 @@ func Run(parent context.Context, cfg Config) error {
 	// atrium and opens no sync port, so nothing can pair with it.
 	var engine *syncdev.Engine
 	var moved *mover
+	var handoverCopy *handover.Copier
+	became := make(chan struct{})      // closed when this device has copied the atrium that moves to it
+	recoverHere := make(chan struct{}) // closed when the person makes this device the new atrium
+	var recoverOnce sync.Once
 	if link := set.Device().Atrium; link != nil {
 		if cfg.SyncAddr != "" && cfg.SyncAddr != DefaultSyncAddr {
 			return fmt.Errorf("this machine is a device of the atrium at %s, so it opens no sync port; leave out --sync-addr", link.Addr)
@@ -333,6 +370,7 @@ func Run(parent context.Context, cfg Config) error {
 			}
 		})
 		moved = deviceRecovery(cfg, set, key, engine)
+		handoverCopy = deviceHandover(ctx, cfg, key, engine, became)
 		wg.Add(2)
 		go func() { defer wg.Done(); engine.Run(ctx) }()
 		go func() { defer wg.Done(); moved.w.Run(ctx) }()
@@ -345,6 +383,8 @@ func Run(parent context.Context, cfg Config) error {
 	var pair *pairing.Atrium
 	var devList *devices.List
 	var recovering *recovery.State
+	var moving *handover.State
+	var src *handover.Source
 	if cfg.SyncAddr != "" {
 		key, err := devicekey.Load(cfg.ConfigDir)
 		if err != nil {
@@ -364,7 +404,16 @@ func Run(parent context.Context, cfg Config) error {
 		if recovering, err = atriumRecovery(cfg, v, pair, devs); err != nil {
 			return err
 		}
-		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair, Recovery: recovering}
+		if moving, src, err = atriumHandover(cfg, v, key, ai, m); err != nil {
+			return err
+		}
+		frozenMu.Lock()
+		frozen = moving.Frozen
+		frozenMu.Unlock()
+		if took != nil {
+			cfg.Logf("handover: this atrium carries on from %s", key.ID)
+		}
+		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair, Recovery: recovering, Handover: moving, HandoverSource: src}
 		if cfg.Window != nil && cfg.WindowLock != nil { // a nil *Lock in the interface would not be nil
 			deps.WindowLock = cfg.WindowLock
 		}
@@ -483,7 +532,16 @@ func Run(parent context.Context, cfg Config) error {
 	if moved != nil { // a nil *mover in the interface would not be nil
 		mv = moved
 	}
-	deps := web.Deps{Moved: mv, Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Recovery: recovering, AI: ai, Browsers: brs, CA: webCA}
+	deps := web.Deps{Moved: mv, Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Recovery: recovering, AI: ai, Browsers: brs, CA: webCA, Handover: moving, HandoverCopy: handoverCopy}
+	if engine != nil && cfg.RecoverHere != nil {
+		deps.RecoverHere = func() error {
+			if err := cfg.RecoverHere(); err != nil {
+				return err
+			}
+			recoverOnce.Do(func() { close(recoverHere) })
+			return nil
+		}
+	}
 	var srv *http.Server
 	serveErr := make(chan error, 1) // stays empty without a listener
 	addr := ""
@@ -578,6 +636,14 @@ func Run(parent context.Context, cfg Config) error {
 			srv.Close()
 		}
 		return fmt.Errorf("sync server: %w", err)
+	case <-became:
+		cfg.Logf("shutting down, to start again as the atrium…")
+		shutdownFor(srv)
+		return ErrBecameAtrium
+	case <-recoverHere:
+		cfg.Logf("shutting down, to start again as the atrium that replaces the lost one…")
+		shutdownFor(srv)
+		return ErrRecoverHere
 	case <-ctx.Done():
 	}
 	cfg.Logf("shutting down…")
@@ -598,4 +664,17 @@ func hostLiteral(ip net.IP) string {
 		return ip.String()
 	}
 	return "[" + ip.String() + "]"
+}
+
+// shutdownFor stops the web server, if any, before Run returns to start again:
+// the request that asked for it gets its answer first.
+func shutdownFor(srv *http.Server) {
+	if srv == nil {
+		return
+	}
+	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	if err := srv.Shutdown(shutdown); err != nil {
+		srv.Close()
+	}
 }

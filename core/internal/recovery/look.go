@@ -33,6 +33,9 @@ type Offer struct {
 	By     string    `json:"by"`     // the name of the device that confirmed it
 	ByID   string    `json:"by_id"`
 	At     time.Time `json:"at"` // when it was confirmed
+	// Handover: the atrium this device follows signed it over to this one, so
+	// it is followed without asking (see VerifyHandover).
+	Handover bool `json:"handover,omitempty"`
 }
 
 // ErrNoneFound means no new atrium with a statement this device believes
@@ -123,6 +126,9 @@ func lookAt(ctx context.Context, key *devicekey.Key, current, addr string, known
 	var st Statement
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&st); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadStatement, err)
+	}
+	if b, err := VerifyHandover(st, current, got); err == nil {
+		return &Offer{Atrium: got, Name: "styli-" + got[:8], Addr: addr, Addrs: b.Addrs, By: b.ByName, ByID: b.By, At: b.At, Handover: true}, nil
 	}
 	b, err := Verify(st, got, known)
 	if err != nil {

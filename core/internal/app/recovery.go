@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io/fs"
 	"os"
@@ -129,8 +130,15 @@ func deviceRecovery(cfg Config, set *settings.Store, key *devicekey.Key, engine 
 	m.w = &recovery.Watcher{
 		Failing: func() bool { return engine.Status().Error != "" },
 		Look:    m.look,
-		Logf:    cfg.Logf,
+		Follow: func(o recovery.Offer) error {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return m.follow(o)
+		},
+		Logf: cfg.Logf,
 	}
+	engine.ID = key.ID
+	engine.OnHandover = m.handover
 	return m
 }
 
@@ -177,12 +185,39 @@ func (m *mover) Follow() (*recovery.Offer, error) {
 	if o == nil {
 		return nil, ErrNothingToFollow
 	}
-	link := recovery.FollowLink(m.set.Device().Atrium, *o)
+	return o, m.follow(*o)
+}
+
+// follow follows o; the caller holds mu.
+func (m *mover) follow(o recovery.Offer) error {
+	link := recovery.FollowLink(m.set.Device().Atrium, o)
 	if err := m.set.SetAtrium(link); err != nil {
-		return nil, err
+		return err
 	}
 	m.engine.Follow(syncsrv.ClientTLS(m.key, link.ID), link.Addr, link.Addrs)
 	m.w.Clear()
-	m.cfg.Logf("sync: now following the atrium %s, confirmed by %s", o.Name, o.By)
-	return o, nil
+	if o.Handover {
+		m.cfg.Logf("sync: the atrium moved to another machine, %s; now following it", o.Name)
+	} else {
+		m.cfg.Logf("sync: now following the atrium %s, confirmed by %s", o.Name, o.By)
+	}
+	return nil
+}
+
+// handover is the engine's HandoverFunc: the atrium this device follows signed
+// itself over to another machine, and said so in its hello. The statement is
+// checked against the atrium this device follows; nobody else's counts.
+//
+// It runs inside a sync pass, so it takes no lock that Follow holds while it
+// waits for the pass to end.
+func (m *mover) handover(st recovery.Statement) (*tls.Config, string, []string, error) {
+	link, err := recovery.HandoverLink(m.set.Device().Atrium, st)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if err := m.set.SetAtrium(link); err != nil {
+		return nil, "", nil, err
+	}
+	m.w.Clear()
+	return syncsrv.ClientTLS(m.key, link.ID), link.Addr, link.Addrs, nil
 }

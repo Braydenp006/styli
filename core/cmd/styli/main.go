@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -92,7 +93,17 @@ func serve(args []string, stdout, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := app.Run(ctx, cfg); err != nil {
+	err := app.Run(ctx, cfg)
+	for errors.Is(err, app.ErrBecameAtrium) {
+		// The atrium moved to this machine: it runs as the atrium now, on the
+		// sync port devices were told (DefaultSyncAddr unless one was given).
+		fmt.Fprintln(stderr, "serve:", err)
+		if cfg.SyncAddr == "" {
+			cfg.SyncAddr = app.DefaultSyncAddr
+		}
+		err = app.Run(ctx, cfg)
+	}
+	if err != nil {
 		fmt.Fprintln(stderr, "serve:", err)
 		return 1
 	}

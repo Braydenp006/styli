@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -270,5 +272,37 @@ func TestSetupReadsTheWordsAsTheyAreTyped(t *testing.T) {
 	}
 	if e.joins != 0 {
 		t.Fatal("reading the words tried to pair")
+	}
+}
+
+// My atrium is gone: setup says what the notes folder holds, and the choice
+// starts this computer as the atrium that replaces the lost one.
+func TestSetupReplacesALostAtrium(t *testing.T) {
+	e := newSetupEnv(t)
+	if _, m := e.call(t, "GET", "/api/setup", nil); m["vault"] != nil {
+		t.Fatalf("no folder given, but setup names one: %v", m)
+	}
+	folder := t.TempDir()
+	os.WriteFile(filepath.Join(folder, ".hidden"), nil, 0o644)
+	e.h = NewSetup(SetupDeps{Window: "wails://wails", Settings: e.set, ConfigDir: e.config, Vault: folder, Logf: t.Logf,
+		Done: func(role string) { e.mu.Lock(); e.done = append(e.done, role); e.mu.Unlock() }})
+	if _, m := e.call(t, "GET", "/api/setup", nil); m["vault"] != folder || m["vault_empty"] != true {
+		t.Fatalf("empty folder: %v", m)
+	}
+	os.WriteFile(filepath.Join(folder, "Note.md"), []byte("kept"), 0o644)
+	if _, m := e.call(t, "GET", "/api/setup", nil); m["vault_empty"] != false {
+		t.Fatalf("folder with a note: %v", m)
+	}
+	if code, _ := e.call(t, "POST", "/api/setup/recover", map[string]any{"name": ""}); code != 400 {
+		t.Fatalf("no name: %d, want 400", code)
+	}
+	if code, _ := e.call(t, "POST", "/api/setup/recover", map[string]any{"name": "Study"}); code != 204 {
+		t.Fatalf("recover: %d", code)
+	}
+	if r := e.roles(); !slices.Equal(r, []string{"recover"}) || e.set.Device().Name != "Study" {
+		t.Fatalf("done %v, device %+v", r, e.set.Device())
+	}
+	if code, _ := e.call(t, "POST", "/api/setup/atrium", map[string]any{"name": "Study"}); code != 409 {
+		t.Fatalf("a second choice: %d, want 409", code)
 	}
 }

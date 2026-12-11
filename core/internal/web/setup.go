@@ -23,10 +23,12 @@ type SetupDeps struct {
 	Window    string // the window's origin, as in Deps.Window
 	Settings  *settings.Store
 	ConfigDir string // where this device's key lives
+	Vault     string // the notes folder, shown when this computer replaces a lost atrium
 	Logf      func(string, ...any)
 	// Done is called once, when setup is finished: "device" once paired (the
-	// atrium is saved in Settings), "atrium" when chosen. The app then starts
-	// the core and the page reloads into it.
+	// atrium is saved in Settings), "atrium" when chosen, "recover" when this
+	// computer replaces an atrium that is gone. The app then starts the core
+	// and the page reloads into it.
 	Done func(role string)
 	// Browse and Join default to discovery.Browse and pairing.Join; tests
 	// replace them.
@@ -80,6 +82,7 @@ func NewSetup(d SetupDeps) http.Handler {
 	mux.HandleFunc("POST /api/setup/join/cancel", st.cancelJoin)
 	mux.HandleFunc("POST /api/setup/new-key", st.newKey)
 	mux.HandleFunc("POST /api/setup/atrium", st.becomeAtrium)
+	mux.HandleFunc("POST /api/setup/recover", st.recoverAtrium)
 	return s.recoverer(s.logger(s.guard(mux)))
 }
 
@@ -96,7 +99,25 @@ func (st *setup) get(w http.ResponseWriter, r *http.Request) {
 	if st.join != nil {
 		out["join"] = *st.join
 	}
+	if st.Vault != "" {
+		out["vault"] = st.Vault
+		out["vault_empty"] = folderEmpty(st.Vault)
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// folderEmpty says whether a folder holds nothing but hidden files.
+func folderEmpty(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return true
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") {
+			return false
+		}
+	}
+	return true
 }
 
 // hostName is the computer's name, as a device name the atrium accepts ("" if not).
@@ -362,7 +383,13 @@ func (st *setup) newKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // becomeAtrium makes this computer the atrium, under the given name.
-func (st *setup) becomeAtrium(w http.ResponseWriter, r *http.Request) {
+func (st *setup) becomeAtrium(w http.ResponseWriter, r *http.Request) { st.finishAs(w, r, "atrium") }
+
+// recoverAtrium makes this computer the atrium that replaces one that is
+// gone, from whatever its notes folder holds (see app/recovery.go).
+func (st *setup) recoverAtrium(w http.ResponseWriter, r *http.Request) { st.finishAs(w, r, "recover") }
+
+func (st *setup) finishAs(w http.ResponseWriter, r *http.Request, role string) {
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -389,8 +416,8 @@ func (st *setup) becomeAtrium(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "internal", "The name could not be saved.")
 		return
 	}
-	st.finished = "atrium"
+	st.finished = role
 	st.mu.Unlock()
-	st.Done("atrium")
+	st.Done(role)
 	w.WriteHeader(http.StatusNoContent)
 }
