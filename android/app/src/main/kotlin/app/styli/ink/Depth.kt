@@ -1,0 +1,97 @@
+package app.styli.ink
+
+import android.graphics.BlurMaskFilter
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * The three levels of depth from the design system (decided 2026-12-10): `Raised` for resting cards (with their border),
+ * `Card` for things that float over the page, `Focal` for the one thing a screen is about. Each is a token in
+ * `design/tokens.json` (shadow-raised, shadow-card, shadow-focal), written as CSS shadows; [StyDepth] holds the same values.
+ */
+enum class Depth { Raised, Card, Focal }
+
+/** One CSS shadow layer: moved down [dy], blurred by [blur] (both CSS px, drawn as dp), in [argb]. */
+internal data class ShadowLayer(val dy: Float, val blur: Float, val argb: Long)
+
+/** A level's shadow layers, and in dark mode the faint light line along the top edge (CSS `inset 0 1px 0`). */
+internal data class DepthSpec(val layers: List<ShadowLayer>, val topLine: Long? = null)
+
+/** The shadow tokens, light and dark. CSS writes a colour #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent. */
+internal object StyDepth {
+    private val light = mapOf(
+        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x121E1B17), ShadowLayer(2f, 8f, 0x0F1E1B17))),
+        Depth.Card to DepthSpec(listOf(ShadowLayer(2f, 4f, 0x121E1B17), ShadowLayer(8f, 24f, 0x1F1E1B17))),
+        Depth.Focal to DepthSpec(listOf(ShadowLayer(4f, 8f, 0x101E1B17), ShadowLayer(24f, 64f, 0x2E1E1B17))),
+    )
+    private val dark = mapOf(
+        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x66000000), ShadowLayer(2f, 8f, 0x40000000)), 0x0DFFFFFF),
+        Depth.Card to DepthSpec(listOf(ShadowLayer(4f, 12f, 0x66000000), ShadowLayer(12f, 32f, 0x59000000)), 0x12FFFFFF),
+        Depth.Focal to DepthSpec(listOf(ShadowLayer(12f, 32f, 0x80000000), ShadowLayer(32f, 80f, 0x66000000)), 0x14FFFFFF),
+    )
+
+    fun spec(depth: Depth, dark: Boolean): DepthSpec = (if (dark) this.dark else light).getValue(depth)
+
+    /**
+     * Android's blur radius for a CSS blur. CSS blurs with a Gaussian of sigma = blur / 2; Android (Skia) turns a blur
+     * radius r into sigma = 0.57735 r + 0.5, so r = (sigma - 0.5) / 0.57735.
+     */
+    fun blurRadius(cssBlur: Float): Float = ((cssBlur / 2f - 0.5f) / 0.57735f).coerceAtLeast(0.1f)
+
+    /**
+     * Android's own shadow for a level, for what Android draws in a window of its own (menus and dialogs): the window is cut
+     * to its content, so a drawn shadow would be clipped there. The heights are picked to look like the tokens' larger layer.
+     */
+    fun elevation(depth: Depth): Dp = when (depth) { Depth.Raised -> 2.dp; Depth.Card -> 8.dp; Depth.Focal -> 24.dp }
+}
+
+/**
+ * Draws a level of depth around this element, which is a [shape] (put it before the element's clip and background, so the
+ * shadow is drawn underneath). The shadow spills outside the element: whatever holds it must not clip it.
+ */
+fun Modifier.styDepth(depth: Depth, shape: Shape): Modifier = composed {
+    val spec = StyDepth.spec(depth, LocalSty.current.dark)
+    drawBehind { spec.layers.forEach { shadow(it, shape) } }
+        .then(spec.topLine?.let { line -> Modifier.drawWithContent { drawContent(); topLine(shape, Color(line)) } } ?: Modifier)
+}
+
+private fun DrawScope.outlinePath(shape: Shape): Path = when (val o = shape.createOutline(size, layoutDirection, this)) {
+    is Outline.Generic -> o.path
+    is Outline.Rounded -> Path().apply { addRoundRect(o.roundRect) }
+    is Outline.Rectangle -> Path().apply { addRect(o.rect) }
+}
+
+/** One layer: the shape moved down and blurred, in the layer's colour (the element's own background then covers its middle). */
+private fun DrawScope.shadow(layer: ShadowLayer, shape: Shape) {
+    val path = outlinePath(shape).apply { translate(Offset(0f, layer.dy.dp.toPx())) }
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(layer.argb).toArgb()
+        maskFilter = BlurMaskFilter(StyDepth.blurRadius(layer.blur.dp.toPx()), BlurMaskFilter.Blur.NORMAL)
+    }
+    drawIntoCanvas { it.nativeCanvas.drawPath(path.asAndroidPath(), paint) }
+}
+
+/** The dark-mode line: the part of the shape not covered by the same shape moved down 1 px, drawn over the element. */
+private fun DrawScope.topLine(shape: Shape, color: Color) {
+    val outline = outlinePath(shape)
+    val lower = outlinePath(shape).apply { translate(Offset(0f, 1.dp.toPx())) }
+    val band = Path().apply { op(outline, lower, PathOperation.Difference) }
+    clipPath(outline) { drawPath(band, color) }
+}
+

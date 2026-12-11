@@ -536,18 +536,25 @@ private fun MissingNote(file: NoteFile, lib: Library, vault: Vault, ui: LibUi, c
     val sty = LocalSty.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val folder = lib.root.allFiles().firstOrNull { it.second === file }?.first
-    Column(Modifier.fillMaxSize().background(sty.surface).padding(StySize.space6), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-        Text("\"${file.name}\" is missing", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
+    // One card alone on the screen: centered, at the focal level, with its heading, text and buttons centered (design system).
+    Box(Modifier.fillMaxSize().background(sty.bg).padding(StySize.space6), contentAlignment = Alignment.Center) {
+    Column(
+        Modifier.widthIn(max = 560.dp).styDepth(Depth.Focal, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface)
+            .border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space6),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("\"${file.name}\" is missing", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text(
             "Its files are no longer in the Tabularium folder: something outside Styli moved or deleted them. Nothing was deleted by the app. " +
                 if (file.notebook != null) "Styli still holds the note, so you can write it back." else "Styli had not read it yet, so it cannot be written back.",
-            Modifier.padding(vertical = StySize.space4), color = sty.inkMuted,
+            Modifier.padding(vertical = StySize.space4), color = sty.inkMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3)) {
             if (file.notebook != null && folder != null) Button({ vault.putBack(lib, folder, file)?.let { Toast.makeText(context, "Could not put it back: $it", Toast.LENGTH_LONG).show() }; ui.changed() }) { Text("Put it back") }
             OutlinedButton({ if (folder != null) lib.forget(folder, file); ui.changed(); close() }) { Text("Forget it on this device") }
             OutlinedButton(close) { Text("Close") }
         }
+    }
     }
 }
 
@@ -1060,8 +1067,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             androidx.compose.ui.layout.Layout(
                 content = {
                     Surface(
-                        Modifier.offset { androidx.compose.ui.unit.IntOffset(popDrag.x.toInt(), popDrag.y.toInt()) }.pointerInput(Unit) { detectTapGestures { } }.then(popWidth(which)).heightIn(max = 760.dp),
-                        shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp,
+                        Modifier.offset { androidx.compose.ui.unit.IntOffset(popDrag.x.toInt(), popDrag.y.toInt()) }.pointerInput(Unit) { detectTapGestures { } }.then(popWidth(which)).heightIn(max = 760.dp).styDepth(Depth.Card, StyShapes.Lg),
+                        shape = StyShapes.Lg, color = sty.surface,
                         border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
                     ) {
                         Box {
@@ -1174,7 +1181,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                         }
                         Column(Modifier.offset { androidx.compose.ui.unit.IntOffset(barDrag.x.toInt(), barDrag.y.toInt()) }, horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Surface(
-                                Modifier.pointerInput(Unit) { detectTapGestures { } }.onSizeChanged { barW = it.width }, shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp,
+                                Modifier.pointerInput(Unit) { detectTapGestures { } }.onSizeChanged { barW = it.width }.styDepth(Depth.Card, StyShapes.Lg), shape = StyShapes.Lg, color = sty.surface,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
                             ) {
                                 Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) { // as wide as its buttons, not the whole screen
@@ -1329,7 +1336,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             ConvertBar(c, !convert.busy, convert::cancel, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 61.dp + StySize.space2, start = StySize.space2, end = StySize.space2))
         }
         placing?.let { c ->
-            Surface(Modifier.align(Alignment.TopCenter).padding(16.dp), shape = StyShapes.Xl, tonalElevation = 6.dp, shadowElevation = 4.dp) {
+            Surface(Modifier.align(Alignment.TopCenter).padding(16.dp).styDepth(Depth.Card, StyShapes.Xl), shape = StyShapes.Xl, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border)) {
                 Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Tap where \"${c.name}\" goes")
                     TextButton(onClick = { canvas?.placeClip(null) }, Modifier.padding(start = 8.dp)) { Text("Cancel") }

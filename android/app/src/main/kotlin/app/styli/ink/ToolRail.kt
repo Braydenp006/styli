@@ -64,6 +64,7 @@ enum class RailSide(val label: String) { LEFT("Left"), RIGHT("Right"), TOP("Top"
 
 /** The 24-grid line icons of the mockup (Lucide style), as SVG path strings. */
 object Icons24 {
+    const val DOWNLOAD = "M12 4v11M7 10l5 5 5-5M5 20h14" // the web UI's download icon
     const val PEN = "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"
     const val HIGHLIGHTER = "M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 01-2.8 0l-5.2-5.2a2 2 0 010-2.8L14 4"
     const val ERASER = "M7 21l-4.3-4.3a1 1 0 010-1.4l10-10a1 1 0 011.4 0l5.6 5.6a1 1 0 010 1.4L11 21M22 21H7M5 11l9 9"
@@ -240,7 +241,7 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
 @Composable
 fun ConvertBar(c: Conversion, canCancel: Boolean, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val sty = LocalSty.current
-    Surface(modifier.widthIn(max = 520.dp), shape = StyShapes.Md, color = sty.surface, shadowElevation = 4.dp, border = BorderStroke(1.dp, sty.border)) {
+    Surface(modifier.widthIn(max = 520.dp).styDepth(Depth.Card, StyShapes.Md), shape = StyShapes.Md, color = sty.surface, border = BorderStroke(1.dp, sty.border)) {
         Row(Modifier.padding(start = StySize.space4, end = StySize.space2, top = StySize.space2, bottom = StySize.space2), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(ConvertState.barTitle(), color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -323,8 +324,8 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
         if (tall) onHeight(SheetHeight.TALL) else if (!open) onHeight(SheetHeight.HALF)
     }
     Surface(
-        modifier.fillMaxWidth().height(shownDp.dp), shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        color = sty.surface, shadowElevation = 6.dp, border = BorderStroke(1.dp, sty.border),
+        modifier.fillMaxWidth().height(shownDp.dp).styDepth(Depth.Card, SheetShape), shape = SheetShape,
+        color = sty.surface, border = BorderStroke(1.dp, sty.border),
     ) {
         Column(Modifier.padding(start = 28.dp, end = 12.dp)) {
             Column(
@@ -398,3 +399,6 @@ fun androidx.compose.foundation.layout.RowScope.CoverHeaderActions(onTemplate: (
         Text("Done", color = sty.onHoney, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
+
+/** The note sheet's shape: rounded at the top only, since it rises from the bottom edge. */
+private val SheetShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)

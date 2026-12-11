@@ -334,7 +334,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     fun LazyGridScope.notHereRows(list: List<SyncCore.NotHere>, group: String, showFolder: Boolean) {
         if (list.isEmpty()) return
         fullWidth("$group-nothere-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Not on this device") } }
-        list.forEach { n -> fullWidth("$group-nothere-${n.id}") { NotHereRow(n, showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) } }
+        items(list, key = { "$group-nothere-${it.id}" }) { n -> NotHereCard(n, noteWidth(ui.noteSize), showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) }
     }
 
     Box(Modifier.fillMaxSize().background(sty.bg)) {
@@ -764,7 +764,7 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
     val sty = LocalSty.current
     Box(Modifier.width(w)) {
     Column(
-        Modifier.fillMaxWidth().clip(StyShapes.Lg).border(if (picked == true) 2.dp else 1.dp, if (picked == true) sty.honey else sty.border, StyShapes.Lg)
+        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).border(if (picked == true) 2.dp else 1.dp, if (picked == true) sty.honey else sty.border, StyShapes.Lg)
             .background(sty.surface).then(modifier).padding(StySize.space3),
     ) {
         color?.let { Box(Modifier.fillMaxWidth().height(4.dp).clip(StyShapes.Stripe).background(Color(it))) }
@@ -845,7 +845,7 @@ private fun DragGhost(drag: DragState, d: Dragged) {
     val width = with(androidx.compose.ui.platform.LocalDensity.current) { drag.size.width.toDp() }
     Box(
         Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }.width(width)
-            .graphicsLayer { scaleX = grow; scaleY = grow; rotationZ = swing; shadowElevation = 36f; shape = StyShapes.Lg; clip = false },
+            .graphicsLayer { scaleX = grow; scaleY = grow; rotationZ = swing; clip = false }.styDepth(Depth.Card, StyShapes.Lg), // a card under the finger floats
     ) {
         val look = d.preview
         if (look != null) look()

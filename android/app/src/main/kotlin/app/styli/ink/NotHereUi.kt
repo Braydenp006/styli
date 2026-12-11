@@ -1,14 +1,22 @@
 package app.styli.ink
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,25 +48,41 @@ internal fun fileAtPath(lib: Library, path: String): NoteFile? {
 
 private fun kindWord(kind: String) = when (kind) { "ink" -> "Ink"; "pdf" -> "PDF"; else -> "Markdown" }
 
-/** One note not on this tablet: tap to open it (it comes here as cached), or keep it here for good. */
+/**
+ * A note on the atrium that is not on this tablet, as the desktop shows it (decided 2026-12-11): the same cover card as a
+ * note here, dimmed, with a dashed page that names its kind, since nothing of it is on this device to draw. A tap opens it
+ * (downloading it for now); the button at the top right keeps it on this device.
+ */
 @Composable
-internal fun NotHereRow(n: SyncCore.NotHere, showFolder: Boolean, onOpen: () -> Unit, onDownload: () -> Unit) {
+internal fun NotHereCard(n: SyncCore.NotHere, w: Dp, showFolder: Boolean, onOpen: () -> Unit, onDownload: () -> Unit) {
     val sty = LocalSty.current
     val folder = notHereFolder(n.path).joinToString(" / ")
-    val sub = buildList {
-        add(kindWord(n.kind))
-        if (showFolder && folder.isNotEmpty()) add(folder)
-        add(if (n.downloading) "Downloading at the next sync" else "Not on this device")
-    }.joinToString(" · ")
-    Row(
-        Modifier.fillMaxWidth().clip(StyShapes.Md).clickable(onClick = onOpen).padding(horizontal = StySize.space2, vertical = StySize.space1),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(StySize.space3),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(notHereName(n.path), color = sty.inkMuted, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val sub = if (n.downloading) "Downloading at the next sync" else listOfNotNull(kindWord(n.kind), folder.takeIf { showFolder && it.isNotEmpty() }).joinToString(" · ")
+    Box(Modifier.width(w)) {
+        Column(
+            Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).border(1.dp, sty.border, StyShapes.Lg)
+                .background(sty.surface).clickable(onClickLabel = "Open ${notHereName(n.path)}", onClick = onOpen).padding(StySize.space3),
+        ) {
+            // The page: dashed and faded, like the desktop's (opacity .55, dashed border).
+            Box(
+                Modifier.padding(top = StySize.space2).width(w - StySize.space3 * 2).height(w * 1.1f - StySize.space2).alpha(0.55f)
+                    .drawBehind {
+                        val inset = 0.5.dp.toPx()
+                        drawRoundRect(
+                            sty.borderStrong, topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                            size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(StySize.radiusMd.toPx()),
+                            style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Text(kindWord(n.kind), color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium) }
+            Text(notHereName(n.path), Modifier.padding(top = StySize.space2), color = sty.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(sub, color = sty.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
         }
-        if (!n.downloading) TextButton(onClick = onDownload) { Text("Download to this device", color = sty.ink) }
+        if (!n.downloading) Box(
+            Modifier.align(Alignment.TopEnd).padding(StySize.space3).clip(StyShapes.Md).background(sty.surface)
+                .border(1.dp, sty.border, StyShapes.Md),
+        ) { IconBtn("Download to this device", Icons24.DOWNLOAD, onClick = onDownload) }
     }
 }

@@ -307,7 +307,7 @@ private fun SidebarEditor(s: AppSettings) {
         val n = seen[entryKey] ?: 0
         seen[entryKey] = n + 1
         key("$entryKey#$n") {
-            Row(Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.padding(start = StySize.space3).weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                     SvgIcon(d.icon, sty.ink, 24.dp)
                     Text(d.label, color = sty.ink)

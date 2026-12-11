@@ -222,7 +222,7 @@ fun ClashScreen(note: NoteFile, root: File, lib: Library, ui: LibUi, sync: SyncC
                         }
                     }
                     Box(
-                        Modifier.fillMaxWidth().clip(StyShapes.Lg).background(sty.surface)
+                        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface)
                             .border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space4),
                     ) {
                         Text(
@@ -263,7 +263,7 @@ private fun Shot(label: String, bmp: Bitmap?, modifier: Modifier, action: (@Comp
     val sty = LocalSty.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
         Column(
-            Modifier.fillMaxWidth().clip(StyShapes.Lg).background(sty.surface)
+            Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface)
                 .border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space4),
             verticalArrangement = Arrangement.spacedBy(StySize.space3),
         ) {

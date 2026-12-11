@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 class StyColors(
     val bg: Color, val surface: Color, val sidebar: Color, val border: Color, val borderStrong: Color,
     val ink: Color, val inkMuted: Color, val honey: Color, val onHoney: Color, val honeyText: Color, val honeyTint: Color,
-    val danger: Color,
+    val danger: Color, val dark: Boolean = false,
 )
 
 private val light = StyColors(
@@ -25,7 +25,7 @@ private val light = StyColors(
 private val dark = StyColors(
     Color(0xFF1A1713), Color(0xFF24201B), Color(0xFF201C17), Color(0xFF3A332A), Color(0xFF7A6E5C),
     Color(0xFFF3ECDF), Color(0xFFB8AD99), Color(0xFFE0AE57), Color(0xFF1E1B17), Color(0xFFE0AE57), Color(0x33E0AE57),
-    Color(0xFFF2B8B5),
+    Color(0xFFF2B8B5), dark = true,
 )
 
 val LocalSty = staticCompositionLocalOf { light }
