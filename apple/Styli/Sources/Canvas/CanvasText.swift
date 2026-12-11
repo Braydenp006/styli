@@ -57,7 +57,7 @@ extension InkCanvasView: UITextViewDelegate {
         startEdit(TextBox("", left, min(textFromY, textToY), right - left, Self.TEXT_SIZE, "", color: textColor, highlight: textHighlight), true)
     }
 
-    func startShapeEdit(_ s: Shape) {
+    func startShapeEdit(_ s: StyliKit.Shape) {
         let (x, y) = s.toPage(Self.SHAPE_PAD, 0)
         editShape = s
         startEdit(TextBox("", x, y, max(1, s.width - 2 * Self.SHAPE_PAD), s.fontSize, s.text, color: s.textColor, highlight: 0, angle: s.angle), false, fixedHeight: s.height)

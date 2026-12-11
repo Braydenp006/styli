@@ -35,6 +35,20 @@ final class FakeCore: CoreAPI {
     func convertLater(_ id: String?) throws -> String { try answer("convertLater", id!) }
     func itinEndingJSON(_ idsJSON: String?) throws -> String { try answer("itinEndingJSON", idsJSON!) }
     func itinQuizJSON(_ idsJSON: String?, focus: String?) throws -> String { try answer("itinQuizJSON", idsJSON!, focus!) }
+    func itinOverviewJSON(_ idsJSON: String?) throws -> String { try answer("itinOverviewJSON", idsJSON!) }
+    func itinerariaJSON() throws -> String { try answer("itinerariaJSON") }
+    func itinerariumJSON(_ id: String?) throws -> String { try answer("itinerariumJSON", id!) }
+    func saveItinerarium(_ id: String?, js: String?) throws -> String { try answer("saveItinerarium", id!, js!) }
+    func newItinerarium(_ title: String?) throws -> String { try answer("newItinerarium", title!) }
+    func suggestedJSON() throws -> String { try answer("suggestedJSON") }
+    func dismissSuggested(_ key: String?) throws { _ = try answer("dismissSuggested", key!) }
+    func acceptSuggested(_ key: String?) throws -> String { try answer("acceptSuggested", key!) }
+    func noteHeadingsJSON(_ id: String?) throws -> String { try answer("noteHeadingsJSON", id!) }
+    func noteSectionJSON(_ id: String?, heading: String?) throws -> String { try answer("noteSectionJSON", id!, heading!) }
+    func nexus() throws -> String { try answer("nexus") }
+    func notHereJSON() throws -> String { try answer("notHereJSON") }
+    func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws { ret0_?.pointee = ObjCBool(try answer("download", id!) == "true") }
+    func searchAtrium(_ q: String?) throws -> String { try answer("searchAtrium", q!) }
 }
 
 final class CoreAPITest: XCTestCase {

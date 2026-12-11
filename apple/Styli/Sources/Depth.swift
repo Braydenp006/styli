@@ -8,7 +8,7 @@ private func argb(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255, opacity: Double((v >> 24) & 0xFF) / 255)
 }
 
-private struct DepthModifier<S: Shape>: ViewModifier {
+private struct DepthModifier<S: SwiftUI.Shape>: ViewModifier {
     let depth: Depth
     let shape: S
     @Environment(\.colorScheme) private var scheme
@@ -37,5 +37,5 @@ private struct DepthModifier<S: Shape>: ViewModifier {
 
 extension View {
     /// Draws a level of depth around this element, which is `shape`. The shadow spills outside: whatever holds it must not clip it.
-    func styDepth<S: Shape>(_ depth: Depth, in shape: S) -> some View { modifier(DepthModifier(depth: depth, shape: shape)) }
+    func styDepth<S: SwiftUI.Shape>(_ depth: Depth, in shape: S) -> some View { modifier(DepthModifier(depth: depth, shape: shape)) }
 }

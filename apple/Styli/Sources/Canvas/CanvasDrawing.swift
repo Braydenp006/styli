@@ -264,7 +264,7 @@ extension InkCanvasView {
     // ---- Shapes ----
 
     /// The outline of [s] in its own frame (the corner at 0, 0).
-    func buildShapePath(_ s: Shape) -> CGPath {
+    func buildShapePath(_ s: StyliKit.Shape) -> CGPath {
         let rect = CGRect(x: 0, y: 0, width: CGFloat(s.width), height: CGFloat(s.height))
         switch s.kind {
         case .rect:
@@ -283,7 +283,7 @@ extension InkCanvasView {
         }
     }
 
-    func shapeLayout(_ s: Shape) -> TextRender.Layout {
+    func shapeLayout(_ s: StyliKit.Shape) -> TextRender.Layout {
         if let c = shapeLayouts[s.id], c.0 === s { return c.1 }
         let l = TextRender.layout(s.text, width: max(1, s.width - 2 * Self.SHAPE_PAD), size: s.fontSize, color: TextRender.ink(s.textColor, inkDark), align: .center)
         shapeLayouts[s.id] = (s, l)
@@ -291,7 +291,7 @@ extension InkCanvasView {
     }
 
     /// Draws a shape (in page units; the context already has the page matrix): fill, outline, then its text.
-    func drawShape(_ ctx: CGContext, _ s0: Shape) {
+    func drawShape(_ ctx: CGContext, _ s0: StyliKit.Shape) {
         let s = shapePreview.flatMap { $0.id == s0.id ? $0 : nil } ?? s0
         ctx.saveGState()
         if selection.contains(s.id), let m = dragMap { concat(ctx, m) }
@@ -334,7 +334,7 @@ extension InkCanvasView {
     }
 
     /// The box round a shape's corners on the page (a turned shape is boxed loosely).
-    func shapeRect(_ s: Shape) -> Box { cornersBox(s.corners()) }
+    func shapeRect(_ s: StyliKit.Shape) -> Box { cornersBox(s.corners()) }
 
     func cornersBox(_ c: [(Float, Float)]) -> Box {
         Box(Double(c.map { $0.0 }.min() ?? 0), Double(c.map { $0.1 }.min() ?? 0), Double(c.map { $0.0 }.max() ?? 0), Double(c.map { $0.1 }.max() ?? 0))
@@ -350,7 +350,7 @@ extension InkCanvasView {
     }
 
     /// A shape as it is drawn now (moved with the selection, or being reshaped), so a connector follows it.
-    func shapeNow(_ id: String) -> Shape? {
+    func shapeNow(_ id: String) -> StyliKit.Shape? {
         guard let s = shapePreview.flatMap({ $0.id == id ? $0 : nil }) ?? model.shapeOf(id) else { return nil }
         if let m = dragMap, selection.contains(id) { return s.moved(m) }
         return s
@@ -403,7 +403,7 @@ extension InkCanvasView {
     // ---- Tables ----
 
     /// Draws a table's grid in page units (the context already has the page matrix), a line never thinner than a pixel.
-    func drawTable(_ ctx: CGContext, _ table: Table, _ vl: Float, _ vt: Float, _ vr: Float, _ vb: Float) {
+    func drawTable(_ ctx: CGContext, _ table: StyliKit.Table, _ vl: Float, _ vt: Float, _ vr: Float, _ vb: Float) {
         let moved = selection.contains(table.id) ? dragMap : nil
         if moved == nil && (table.x > vr || table.x + table.width < vl || table.y > vb || table.y + table.height < vt) { return }
         ctx.saveGState()
@@ -431,12 +431,12 @@ extension InkCanvasView {
         ctx.restoreGState()
     }
 
-    func cellRect(_ t: Table, _ r: Int, _ c: Int) -> CGRect {
+    func cellRect(_ t: StyliKit.Table, _ r: Int, _ c: Int) -> CGRect {
         CGRect(x: CGFloat(t.lineX(c)), y: CGFloat(t.lineY(r)), width: CGFloat(t.lineX(c + 1) - t.lineX(c)), height: CGFloat(t.lineY(r + 1) - t.lineY(r)))
     }
 
     /// The typed text of a table's cells, each wrapped to its cell, centred up and down and as large as fits; a header row is bold on a faint tint.
-    func drawTableText(_ ctx: CGContext, _ table: Table) {
+    func drawTableText(_ ctx: CGContext, _ table: StyliKit.Table) {
         let ink = TextRender.ink(table.textColor >> 24 == 0 ? table.color : table.textColor, inkDark)
         if table.headerRow {
             ctx.setFillColor(cgColor((ink & 0x00FF_FFFF) | 0x1F00_0000))
@@ -479,7 +479,7 @@ extension InkCanvasView {
     func drawTableDragPreview(_ ctx: CGContext) {
         if !tabling { return }
         let l = min(tableFromX, tableToX), r = max(tableFromX, tableToX), t = min(tableFromY, tableToY), b = max(tableFromY, tableToY)
-        let ok = Table.fits(r - l, b - t, tableRows, tableCols)
+        let ok = StyliKit.Table.fits(r - l, b - t, tableRows, tableCols)
         let sl = sx(Double(l)), sr = sx(Double(r)), st = sy(Double(t)), sb = sy(Double(b))
         ctx.saveGState()
         ctx.setStrokeColor(cgColor(ok ? Self.dragColor : Self.tooSmallColor))

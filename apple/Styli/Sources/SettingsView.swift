@@ -78,6 +78,7 @@ struct SettingsView: View {
                     Chips(label: "Outline", options: ["Dashed", "Solid"], chosen: store.settings.solid ? 1 : 0) { i in store.change { $0.solid = i == 1 } }
                 case .trash:
                     Note(text: "Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.")
+                case .import: ImportCard()
                 case .storage: StorageCard()
                 case .sync: SyncCard()
                 case .nexus:
@@ -88,35 +89,6 @@ struct SettingsView: View {
             }
             .frame(maxWidth: 720, alignment: .leading)
             .padding(.bottom, StySize.space6)
-        }
-    }
-}
-
-/// A row of choices under a label (LibraryScreen.kt's Chips). A special (important) setting picks in solid honey.
-struct Chips: View {
-    let label: String
-    let options: [String]
-    let chosen: Int
-    var special = false
-    let onPick: (Int) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: StySize.space1) {
-            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
-            FlowRow { // wraps, so every option is in view
-                ForEach(Array(options.enumerated()), id: \.offset) { i, o in
-                    let on = i == chosen
-                    Button { onPick(i) } label: {
-                        Text(o).font(StyType.ui).foregroundStyle(on && special ? Sty.onHoney : Sty.ink)
-                            .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
-                            .background(on ? (special ? Sty.honey : Sty.honeyTint) : Color.clear, in: StyShape.md)
-                            .overlay { StyShape.md.strokeBorder(on ? Color.clear : Sty.borderStrong, lineWidth: 1) }
-                            .contentShape(StyShape.md)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
         }
     }
 }
@@ -142,11 +114,11 @@ private struct PenmanshipSettings: View {
             SubHeading(text: "Pens")
             Chips(label: "When a note opens, its pens are", options: ["The ones I used last", "Its own (starting from the defaults)", "Always the defaults"], chosen: s.pens) { i in store.change { $0.pens = i } }
             Note(text: "Defaults. Choosing one here also makes it the pen you used last.")
-            Swatches(label: "Pen colour", colours: PEN_COLOURS, chosen: s.defPenColor) { c in store.change { $0.defPenColor = c; $0.penColor = c } }
+            ColourDots(label: "Pen colour", colours: PEN_COLOURS, chosen: s.defPenColor) { c in store.change { $0.defPenColor = c; $0.penColor = c } }
             Chips(label: "Pen width", options: PEN_WIDTHS.map(\.0), chosen: PEN_WIDTHS.firstIndex { $0.1 == s.defPenWidth } ?? -1) { i in
                 store.change { $0.defPenWidth = PEN_WIDTHS[i].1; $0.penWidth = PEN_WIDTHS[i].1 }
             }
-            Swatches(label: "Highlighter colour", colours: HIGHLIGHT_COLOURS, chosen: s.defHighlighterColor) { c in store.change { $0.defHighlighterColor = c; $0.highlighterColor = c } }
+            ColourDots(label: "Highlighter colour", colours: HIGHLIGHT_COLOURS, chosen: s.defHighlighterColor) { c in store.change { $0.defHighlighterColor = c; $0.highlighterColor = c } }
             Chips(label: "Highlighter width", options: HIGHLIGHT_WIDTHS.map(\.0), chosen: HIGHLIGHT_WIDTHS.firstIndex { $0.1 == s.defHighlighterWidth } ?? -1) { i in
                 store.change { $0.defHighlighterWidth = HIGHLIGHT_WIDTHS[i].1; $0.highlighterWidth = HIGHLIGHT_WIDTHS[i].1 }
             }
@@ -224,7 +196,7 @@ private let HIGHLIGHT_COLOURS: [(String, UInt32)] = [("Yellow", 0x99FFEB3B), ("G
 private let HIGHLIGHT_WIDTHS: [(String, Int)] = [("3 mm", 300), ("4 mm", 400), ("6 mm", 600)]
 
 /// A row of colour dots to pick from; the chosen one has a thick ring.
-private struct Swatches: View {
+private struct ColourDots: View {
     let label: String
     let colours: [(String, UInt32)]
     let chosen: UInt32
@@ -277,6 +249,20 @@ private struct AboutCard: View {
             Text("Styli \(appVersion)").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
             Note(text: "The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
             Text("Core \(CoreBridge.version)").font(StyType.body).foregroundStyle(Sty.ink).textSelection(.enabled)
+        }
+        .styCard()
+    }
+}
+
+/// Bringing notes over from another app (SettingsScreen.kt's ImportSettings; see NoteImport). The picker is the shell's.
+private struct ImportCard: View {
+    @EnvironmentObject private var model: LibraryModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Note(text: "Bring handwritten notes over from Notability (.note files) or Samsung Notes (.sdocx files), or a .zip of them. Each becomes a notebook in the \(NoteImport.FOLDER) folder, with its ink, text and pictures.")
+            Button("Choose files") { model.pickingNotes = true }.buttonStyle(StyButtonStyle())
+            Note(text: "Audio recordings and anything else Styli can't show yet are left out, and the summary says what. GoodNotes files can't be imported yet.")
         }
         .styCard()
     }

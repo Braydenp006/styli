@@ -46,7 +46,10 @@ final class CoreBridge: ObservableObject {
     /// Bumped when the core changed notes on its own (a pull), so the Tabularium can look at the folder again.
     @Published private(set) var changes = 0
 
-    private var core: MobileCore?
+    @Published private var core: MobileCore? // published so views that read `api` see the core open
+    /// The open core, as StyliKit's CoreAPI (SyncCore.kt's itinerarium, search and storage calls), or nil while none is
+    /// open. Its calls block: run them off the main thread. Paired or not, ask `paired()` where it matters.
+    var api: CoreAPI? { core }
     private var folder: URL?
     private var inFront = false // the app is in front, so a core that finishes opening starts at once
     /// The core's calls block (scans, network), so they run here, one at a time, never on the main thread.
@@ -57,6 +60,17 @@ final class CoreBridge: ObservableObject {
 
     /// The core's version, for Settings, About.
     nonisolated static var version: String { MobileVersion() }
+
+    /// The core's Mobile.importNotes (ImportNotes.kt): brings in the file copied to `path` (a Notability .note, a Samsung
+    /// Notes .sdocx, or a .zip of them; `name` is its own name) as notebooks in `notesDir`/Imported, and answers JSON. It
+    /// needs no open core, so it works before pairing. Blocks: StyliKit's NoteImport.bringIn calls it off the main thread.
+    /// Throws the core's sentence to show (gomobile puts the Go error's text in the NSError's description).
+    nonisolated static func importNotes(_ path: String, _ name: String, _ notesDir: String) throws -> String {
+        var err: NSError?
+        let json = MobileImportNotes(path, name, notesDir, &err) // a C function: the error comes back through the pointer
+        if let err { throw err }
+        return json
+    }
 
     /// The core's own folder: Application Support/core, never inside the notes folder (it holds this device's key).
     private nonisolated static func configDir() throws -> URL {
@@ -233,6 +247,9 @@ final class CoreBridge: ObservableObject {
             waitingWhy: waiting.map { "\($0["path"] as? String ?? ""): \($0["reason"] as? String ?? "")" })
     }
 }
+
+/// The Go core as StyliKit sees it: every CoreAPI method is one of the core's own (core/mobile), as gomobile names it.
+extension MobileCore: CoreAPI {}
 
 // The core's callbacks. gomobile makes a protocol and a class of the same name for each Go interface; Swift imports the
 // protocol as `<Name>Protocol`. They are called from the core's own threads.
