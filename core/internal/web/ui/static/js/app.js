@@ -36,6 +36,14 @@ window.addEventListener("hashchange", () => {
 // setup handler answers this; everywhere else it is a 404 and the app goes on.
 const inSetup = inWindow && await api.get("/api/setup").then((m) => m.setup === true, () => false);
 
+// Atrium lock: the window on the atrium can be locked behind its password.
+// The lock screen covers the app; locked at start, the app loads only after
+// the unlock, and locked later, every call waits for it (see api.js).
+if (inWindow && !inSetup) {
+  const { watchWindowLock } = await import("./views/windowlock.js");
+  await watchWindowLock(root);
+}
+
 if (inSetup) {
   const { showSetup } = await import("./views/setup.js");
   showSetup(root);

@@ -307,3 +307,32 @@ func TestSignInsAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCheckPasswordForTheWindow(t *testing.T) {
+	l, now := clock(t, t.TempDir())
+	if err := l.CheckPassword(ThisMachine, pw); !errors.Is(err, ErrBadPassword) {
+		t.Fatalf("no password set: %v", err)
+	}
+	b, secret := newBrowser(t, l, "iPhone")
+	l.SetPassword(b.ID, "", pw)
+	if err := l.CheckPassword(ThisMachine, pw); err != nil {
+		t.Fatal(err)
+	}
+	for range MaxTries {
+		if err := l.CheckPassword(ThisMachine, "wrong"); !errors.Is(err, ErrBadPassword) {
+			t.Fatal(err)
+		}
+	}
+	if err := l.CheckPassword(ThisMachine, pw); !errors.Is(err, ErrLocked) {
+		t.Fatalf("the window was not locked out: %v", err)
+	}
+	// The window's lock-out is its own: a browser can still sign in.
+	l.SignOut(b.ID)
+	if _, err := l.SignIn(secret, pw); err != nil {
+		t.Fatalf("a browser was locked out with the window: %v", err)
+	}
+	*now = now.Add(LockFor)
+	if err := l.CheckPassword(ThisMachine, pw); err != nil {
+		t.Fatalf("after the lock-out: %v", err)
+	}
+}

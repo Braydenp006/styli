@@ -32,6 +32,7 @@ import (
 	"styli/core/internal/store"
 	"styli/core/internal/syncdev"
 	"styli/core/internal/vault"
+	"styli/core/internal/windowlock"
 )
 
 // MaxBody is the largest JSON request body accepted (note text, settings).
@@ -89,6 +90,12 @@ type Deps struct {
 	// Background, with Window, is the desktop app's choice to keep running
 	// with its window closed and to open at sign-in, and its Quit Styli.
 	Background *background.Controller
+	// WindowLock, with Window on the atrium, is atrium lock: the window
+	// behind the atrium's password (see windowlock.go). nil on a device.
+	WindowLock *windowlock.Lock
+	// SystemLockSupported, with WindowLock, says the desktop app can tell
+	// when this computer locks (Linux for now).
+	SystemLockSupported bool
 }
 
 type server struct {
@@ -103,7 +110,7 @@ func New(d Deps) http.Handler {
 	s := newServer(d)
 	mux := http.NewServeMux()
 	s.routes(mux)
-	return s.recoverer(s.logger(s.guard(s.auth(mux))))
+	return s.recoverer(s.logger(s.guard(s.windowGate(s.auth(mux)))))
 }
 
 // newServer checks d and works out the hosts the guard accepts.
@@ -238,6 +245,17 @@ func (s *server) routes(mux *http.ServeMux) {
 		mux.HandleFunc("GET /api/window/background", s.getBackground)
 		mux.HandleFunc("PUT /api/window/background", s.putBackground)
 		mux.HandleFunc("POST /api/window/quit", s.quitApp)
+	}
+
+	if s.Window != "" && s.WindowLock != nil {
+		mux.HandleFunc("GET /api/window/lock", s.getWindowLock)
+		mux.HandleFunc("PUT /api/window/lock", s.putWindowLock)
+		mux.HandleFunc("POST /api/window/lock", s.lockWindow)
+		mux.HandleFunc("POST /api/window/unlock", s.unlockWindow)
+	}
+	if s.Sync != nil {
+		mux.HandleFunc("GET /api/atrium-window", s.atriumWindow)
+		mux.HandleFunc("POST /api/atrium-window/lock", s.lockAtriumWindow)
 	}
 
 	mux.HandleFunc("GET /api/settings", s.getSettings)

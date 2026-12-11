@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -32,6 +33,9 @@ import (
 	"styli/core/internal/background"
 	"styli/core/internal/settings"
 	"styli/core/internal/web"
+	"styli/core/internal/windowlock"
+
+	"styli/core/desktop/systemlock"
 )
 
 // icon is the window's icon on Linux (made from design/logos with rsvg-convert).
@@ -55,12 +59,13 @@ func main() {
 	log.SetFlags(0)
 	vault := flag.String("vault", "", "the notes folder (it must exist)")
 	hidden := flag.Bool("hidden", false, "start with the window hidden, if Styli keeps running with its window closed (opening at sign-in uses this)")
+	clearPassword := flag.Bool("clear-password", false, "atrium only: remove the web password, for when it is forgotten (this also unlocks the window and turns atrium lock off)")
 	flag.Parse()
 	if *vault == "" {
-		fmt.Fprintln(os.Stderr, "usage: styli-desktop --vault DIR [--hidden]")
+		fmt.Fprintln(os.Stderr, "usage: styli-desktop --vault DIR [--hidden] [--clear-password]")
 		os.Exit(2)
 	}
-	if err := run(*vault, *hidden); err != nil {
+	if err := run(*vault, *hidden, *clearPassword); err != nil {
 		log.Fatalf("styli: %v", err)
 	}
 }
@@ -69,7 +74,7 @@ func main() {
 // it the atrium. A paired device needs none: its saved atrium says so.
 const roleFile = "desktop-atrium"
 
-func run(vault string, hidden bool) error {
+func run(vault string, hidden, clearPassword bool) error {
 	if fi, err := os.Stat(vault); err != nil || !fi.IsDir() {
 		return fmt.Errorf("vault folder %q does not exist; create it first", vault)
 	}
@@ -119,6 +124,25 @@ func run(vault string, hidden bool) error {
 		os.Exit(1) // no window yet: stop, as the signal did before the app caught it
 	}()
 	bg := background.ForThisSystem(configDir, programPath(), vault, quit)
+	// Atrium lock: the window behind the atrium's password (the core gives the
+	// lock the password; on a device it stays unused). The page hears of a
+	// lock at once, without waiting for its next call.
+	lock := windowlock.Open(configDir)
+	lock.OnChange(func(locked bool) {
+		if c := wctx.Load(); c != nil && locked {
+			wruntime.WindowExecJS(*c, `window.dispatchEvent(new CustomEvent("styli:window-locked"))`)
+		}
+	})
+	if systemlock.Supported {
+		if err := systemlock.Watch(ctx, func() {
+			if err := lock.SystemLocked(); err != nil {
+				log.Printf("styli: locking the window: %v", err)
+			}
+		}); err != nil {
+			log.Printf("styli: %v; the window will not lock with the computer", err)
+		}
+	}
+	go lockOnTimer(ctx, lock)
 	var appUp atomic.Bool // the notes are on screen, not setup or the error page
 	// The window's handler: the setup screen at first if needed, then the app.
 	var current atomic.Pointer[http.Handler]
@@ -130,7 +154,7 @@ func run(vault string, hidden bool) error {
 		go func() {
 			err := app.Run(ctx, app.Config{Vault: vault, ConfigDir: configDir, Version: version, SyncAddr: app.DefaultSyncAddr, Logf: log.Printf,
 				Window: func(h http.Handler) { current.Store(&h); appUp.Store(true); ready <- struct{}{} }, WindowOrigin: windowOrigin(), OpenURL: openURL,
-				Background: bg})
+				Background: bg, WindowLock: lock, SystemLockSupported: systemlock.Supported, ClearPassword: clearPassword})
 			if err != nil {
 				log.Printf("styli: %v", err)
 				if c := wctx.Load(); c != nil { // after setup the window is up: say why, then close
@@ -214,6 +238,23 @@ func run(vault string, hidden bool) error {
 		}
 	}
 	return err
+}
+
+// lockOnTimer locks the window when atrium lock's timer is due, so it locks
+// even if nothing is touched. It looks every minute: the timer counts in days.
+func lockOnTimer(ctx context.Context, lock *windowlock.Lock) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if due := lock.NextTimer(); !due.IsZero() && !time.Now().Before(due) {
+				lock.Locked() // locks it, and tells the page
+			}
+		}
+	}
 }
 
 // programPath is what the autostart entry starts: the AppImage itself when run

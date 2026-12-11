@@ -36,6 +36,14 @@ async function request(method, path, body, retried = false) {
   } catch {
     // not JSON: fall through to the generic message below
   }
+  if (res.status === 423 && data?.code === "window_locked") {
+    // The desktop window is locked (atrium lock): wait for the unlock, then
+    // send the same call again, so a save made as it locked is not lost.
+    // The call is kept in memory only, never on disk.
+    globalThis.dispatchEvent?.(new CustomEvent("styli:window-locked"));
+    await new Promise((resolve) => globalThis.addEventListener("styli:window-unlocked", resolve, { once: true }));
+    return request(method, path, body);
+  }
   if (!res.ok) {
     if (res.status === 401 && data?.code === "login_required") {
       globalThis.dispatchEvent?.(new CustomEvent("styli:signed-out")); // app.js shows how to sign in again

@@ -51,6 +51,16 @@ Things that are built but only unit-tested or never tried on a real device. Tick
 - [ ] The Nexus after adding notes on the real atrium: the map opens settled, new notes fade in beside their links, colours stay.
 - [ ] The Nexus in dark mode, and on a phone (the card as a bottom sheet).
 
+## Atrium lock (desktop app on the atrium, built 2026-12-11)
+
+- [ ] Set a password (Settings, Browsers), then Lock now: the lock screen covers the window, a wrong password says so, the right one brings back the note as it was.
+- [ ] Type in a note and lock mid-sentence: after unlocking, the last words are saved.
+- [ ] "Lock when this computer locks" on, then lock the computer (GNOME and KDE if you can; logind and the screensaver are both watched).
+- [ ] Quit while locked and open Styli again: it opens locked.
+- [ ] "Let my other devices lock it" on, then Settings, Atrium lock, "Lock the atrium's window" from the device's desktop app.
+- [ ] Forgotten password: `styli-desktop --vault DIR --clear-password` opens unlocked with every switch off.
+- [ ] The iPhone's browser still works while the window is locked.
+
 ## Performance
 
 - [ ] Overview of a heavy page: worst frames were about 55 to 60 ms (`adb shell dumpsys gfxinfo app.styli.ink`). Measure before changing anything.

@@ -38,6 +38,7 @@ import (
 	"styli/core/internal/watch"
 	"styli/core/internal/web"
 	"styli/core/internal/webtls"
+	"styli/core/internal/windowlock"
 )
 
 // DefaultAddr is where the atrium listens unless told otherwise.
@@ -87,10 +88,24 @@ type Config struct {
 	// Background, with Window, is the desktop app's keep-running and
 	// open-at-sign-in choices and its Quit Styli (see web.Deps.Background).
 	Background *background.Controller
+	// WindowLock, with Window, is atrium lock (see web.Deps.WindowLock). It
+	// is given the atrium's password here; on a device it stays unused.
+	// SystemLockSupported says the desktop app can tell when the computer locks.
+	WindowLock          *windowlock.Lock
+	SystemLockSupported bool
 	// Recover starts this machine as an atrium that replaces one that is gone,
 	// from whatever the vault folder holds (see prepareRecovery). It needs a
 	// sync address.
 	Recover bool
+}
+
+// windowPassword is the atrium's password for the window's lock, with the
+// window's own lock-out count.
+type windowPassword struct{ l *browsers.List }
+
+func (p windowPassword) HasPassword() bool { return p.l.HasPassword() }
+func (p windowPassword) Check(pw string) error {
+	return p.l.CheckPassword(browsers.ThisMachine, pw)
 }
 
 // CheckAddr checks a listen address and says whether it is this machine only
@@ -350,6 +365,9 @@ func Run(parent context.Context, cfg Config) error {
 			return err
 		}
 		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair, Recovery: recovering}
+		if cfg.Window != nil && cfg.WindowLock != nil { // a nil *Lock in the interface would not be nil
+			deps.WindowLock = cfg.WindowLock
+		}
 		deps.Presets = func() ([]settings.PDFPreset, string) {
 			ai := set.Hub().AI
 			return ai.Presets(), ai.DefaultPreset().ID
@@ -456,6 +474,9 @@ func Run(parent context.Context, cfg Config) error {
 			}
 			cfg.Logf("the web password was removed; set a new one in Settings, Browsers")
 		}
+		if cfg.Window != nil && cfg.WindowLock != nil {
+			cfg.WindowLock.Use(windowPassword{brs})
+		}
 	}
 
 	var mv web.Mover
@@ -499,6 +520,9 @@ func Run(parent context.Context, cfg Config) error {
 	if cfg.Window != nil {
 		d := deps
 		d.Window, d.OpenURL, d.Background = cfg.WindowOrigin, cfg.OpenURL, cfg.Background
+		if brs != nil { // the lock is the atrium's alone: a device has no password
+			d.WindowLock, d.SystemLockSupported = cfg.WindowLock, cfg.SystemLockSupported
+		}
 		cfg.Window(web.New(d)) // never given to a listener: see web.Deps.Window
 	}
 	linkHost := deps.LinkHost

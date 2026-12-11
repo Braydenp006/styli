@@ -82,6 +82,8 @@ type Deps struct {
 	Devices *devices.List
 	// Presets, if set, gives the atrium's PDF presets and the ID of the default one (see suggested.go).
 	Presets func() ([]settings.PDFPreset, string)
+	// WindowLock, if set, is the atrium's desktop window lock (see window.go).
+	WindowLock WindowLock
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
 	// Only tests set it, to stand in for an atrium that is newer or older.
 	Protocol int
@@ -156,6 +158,7 @@ func newHandler(d Deps) http.Handler {
 	s.pathEndRoutes(mux)
 	s.searchRoutes(mux)
 	s.recoverRoutes(mux)
+	s.windowRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
 	}

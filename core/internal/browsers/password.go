@@ -144,6 +144,33 @@ func (l *List) SignIn(secret, password string) (Browser, error) {
 	return *br, nil
 }
 
+// CheckPassword checks the atrium's password for id without signing anything
+// in: the desktop window's lock (id ThisMachine) uses it. A wrong one counts
+// towards id's lock-out, as at sign-in; no password set is ErrBadPassword.
+func (l *List) CheckPassword(id, password string) error {
+	l.mu.Lock()
+	hash := l.password
+	if l.locked(id) {
+		l.mu.Unlock()
+		return ErrLocked
+	}
+	l.mu.Unlock()
+	if hash == "" {
+		return ErrBadPassword
+	}
+	ok := verify(hash, password) // slow, so outside the lock
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !ok || l.password != hash { // wrong, or the password changed meanwhile
+		if !ok {
+			l.failed(id)
+		}
+		return ErrBadPassword
+	}
+	delete(l.tries, id)
+	return nil
+}
+
 // SignOut ends this browser's session. With a password set the browser stays
 // trusted, so it can sign back in with it (kept is true), for KnownLife from
 // now; without one it is removed, or it could never get back in without a

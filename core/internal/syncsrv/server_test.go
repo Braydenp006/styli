@@ -25,7 +25,10 @@ type tlsEnv struct {
 	url    string
 }
 
-func tlsSetup(t *testing.T) *tlsEnv {
+func tlsSetup(t *testing.T) *tlsEnv { return tlsSetupWith(t, nil) }
+
+// tlsSetupWith is tlsSetup with more of the server's Deps set by more.
+func tlsSetupWith(t *testing.T, more func(*Deps)) *tlsEnv {
 	t.Helper()
 	root := t.TempDir()
 	v, err := vault.Open(root)
@@ -44,7 +47,11 @@ func tlsSetup(t *testing.T) *tlsEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewServer(Deps{Vault: v, Logf: t.Logf, Version: "test"}, key, devs)
+	d := Deps{Vault: v, Logf: t.Logf, Version: "test"}
+	if more != nil {
+		more(&d)
+	}
+	s := NewServer(d, key, devs)
 	go s.Serve(ln)
 	t.Cleanup(func() { s.Shutdown(context.Background()) })
 	return &tlsEnv{v, devs, key, "https://" + ln.Addr().String()}

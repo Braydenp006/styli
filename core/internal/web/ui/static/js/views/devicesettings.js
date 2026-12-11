@@ -5,7 +5,7 @@ import { h, setChildren } from "../dom.js";
 import { STORAGE_CHOICES, storageChoiceOf, parseCacheGb } from "../settingsform.js";
 import { loadMdSettings, saveMdSettings, MD_DEFAULTS } from "../mdsettings.js";
 import { NEXUS_PALETTES, nexusPalette, setNexusPalette, stopVars } from "../nexuspalette.js";
-import { inWindow } from "../desktopapp.js";
+import { inWindow, lockWindow } from "../desktopapp.js";
 import { allCommands, bindingOf, comboFromEvent, formatCombo, conflictWith, setBinding, resetBinding, resetAll, isCustom, captureKeys, onBindingsChange } from "../keys.js";
 
 let nextId = 0;
@@ -239,5 +239,73 @@ export function desktopCard(api) {
   // A card that cannot load takes itself away, as the Storage card does.
   const reload = () => api.get("/api/window/background").then(draw, () => el.remove());
   reload();
+  return el;
+}
+
+// ---- atrium lock: the window on the atrium behind its password ----
+// On the atrium's window: the three switches and Lock now. On a device's
+// window: a button that locks the atrium's window, if the atrium allows it.
+// Anywhere else, or if neither answers, the card takes itself away.
+export function windowLockCard(api) {
+  if (!inWindow) return null;
+  const status = h("p", { class: "hint", role: "status", "aria-live": "polite" });
+  const body = h("div", {});
+  const el = card("Atrium lock", "Lock the atrium's window behind its password. Your notes keep syncing while it's locked.", body, status);
+  const toggle = (checked, label, help, onChange, disabled = false) => {
+    const id = uid();
+    const input = h("input", { type: "checkbox", id, checked, disabled });
+    input.addEventListener("change", () => onChange(input.checked));
+    return h("div", { class: "setting" }, h("label", { class: "sty-toggle", for: id }, input, h("span", {}), label), h("p", { class: "sty-help" }, help));
+  };
+
+  // This window is the atrium's.
+  let current = null;
+  const put = async (patch) => {
+    try { drawAtrium(await api.put("/api/window/lock", { ...settingsOf(current), ...patch })); status.textContent = "Saved."; }
+    catch (err) { status.textContent = `Not saved: ${err.message}`; reloadAtrium(); }
+  };
+  const settingsOf = (s) => ({ on_system_lock: s.on_system_lock, every: s.every, remote: s.remote });
+  function drawAtrium(s) {
+    current = s;
+    if (!s.available) {
+      setChildren(body, h("p", {}, "Set a password for your atrium first, under Browsers. The window then unlocks with it."));
+      return;
+    }
+    const everyId = uid();
+    const every = h("select", { class: "sty-input", id: everyId },
+      [["", "Never"], ["day", "Every day"], ["week", "Every week"], ["month", "Every month"]].map(([v, l]) => h("option", { value: v, selected: v === s.every }, l)));
+    every.addEventListener("change", () => put({ every: every.value }));
+    const lockNow = h("button", { class: "sty-btn", type: "button", onclick: lockWindow }, "Lock now");
+    setChildren(body,
+      toggle(s.on_system_lock, "Lock when this computer locks",
+        s.system_lock_supported ? "Styli locks too when you lock this computer or its screensaver starts." : "Not available on this system yet.",
+        (on) => put({ on_system_lock: on }), !s.system_lock_supported && !s.on_system_lock),
+      h("div", { class: "sty-field setting" }, h("label", { for: everyId }, "Lock on a timer"), every,
+        h("span", { class: "sty-help" }, "Counted from the last time you unlocked it.")),
+      toggle(s.remote, "Let my other devices lock it",
+        "A paired device can lock this window from its settings. Only the password here unlocks it.",
+        (on) => put({ remote: on })),
+      h("div", { class: "banner-actions" }, lockNow));
+  }
+  const reloadAtrium = () => api.get("/api/window/lock").then(drawAtrium);
+
+  // This window is a device's.
+  function drawDevice(s) {
+    if (!s.available || !s.remote) {
+      setChildren(body, h("p", {}, s.available
+        ? "Your atrium doesn't let other devices lock its window. Turn that on in Settings on the atrium."
+        : "Your atrium has no password yet, so its window can't be locked."));
+      return;
+    }
+    const btn = h("button", { class: "sty-btn", type: "button", onclick: async () => {
+      btn.disabled = true;
+      try { drawDevice(await api.post("/api/atrium-window/lock")); status.textContent = "The atrium's window is locked."; }
+      catch (err) { status.textContent = err.message; btn.disabled = false; }
+    } }, s.locked ? "Locked" : "Lock the atrium's window");
+    btn.disabled = s.locked;
+    setChildren(body, h("p", {}, "Lock the atrium's window from here, if you left it open. Only its password unlocks it."), h("div", { class: "banner-actions" }, btn));
+  }
+
+  reloadAtrium().catch(() => api.get("/api/atrium-window").then(drawDevice, () => el.remove()));
   return el;
 }
