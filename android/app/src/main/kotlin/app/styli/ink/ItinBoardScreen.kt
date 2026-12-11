@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -201,10 +202,16 @@ internal fun ItinBoardView(
                             Modifier.offset((shift.x + at.x).dp, (shift.y + at.y).dp).zIndex(if (drag?.first == c.id) 1f else 0f),
                             onDrag = { d -> drag = c.id to ((drag?.takeIf { it.first == c.id }?.second ?: Offset.Zero) + d / density.density) },
                             onDragEnd = {
-                                val p = places[i]
+                                // Where it was let go: its saved place plus how far it was dragged, read now (the last
+                                // move may not have been drawn yet).
+                                val moved = drag?.takeIf { it.first == c.id }?.second ?: Offset.Zero
                                 drag = null
                                 val now = board.indexOfFirst { it.id == c.id }
-                                if (now >= 0) { board[now] = ItinBoard.placeCard(board[now], ItinBoard.Place(p.x.roundToInt(), p.y.roundToInt()), ctx.stopIds); save() }
+                                if (now >= 0) {
+                                    val from = ItinBoard.cardPlace(board[now], ctx.stopIds)
+                                    val to = ItinBoard.Place((from.x + moved.x).roundToInt(), (from.y + moved.y).roundToInt())
+                                    board[now] = ItinBoard.placeCard(board[now], to, ctx.stopIds); save()
+                                }
                             },
                             onDelete = {
                                 val now = board.indexOfFirst { it.id == c.id }
@@ -306,6 +313,10 @@ private fun BoardChip(text: String, color: Color, background: Color = LocalSty.c
 private fun CardBox(card: BoardCard, ctx: BoardCtx, modifier: Modifier, onDrag: (Offset) -> Unit, onDragEnd: () -> Unit, onDelete: () -> Unit) {
     val sty = LocalSty.current
     val label = ItinBoard.KINDS[card.kind] ?: "Card"
+    // The drag handler below lives as long as the card, so it reads the newest callbacks through these: the first ones
+    // would save the place the card had before the drag, and it would jump back when let go.
+    val dragNow by rememberUpdatedState(onDrag)
+    val dragEndNow by rememberUpdatedState(onDragEnd)
     Column(
         modifier.width(CARD_W.dp).styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg)
             .background(if (card.kind == "sticky") sty.honeyTint.compositeOver(sty.surface) else sty.surface)
@@ -316,7 +327,7 @@ private fun CardBox(card: BoardCard, ctx: BoardCtx, modifier: Modifier, onDrag: 
             Box(
                 Modifier.size(32.dp).semantics { contentDescription = "Move this ${label.lowercase()}" }
                     .then(if (ctx.locked) Modifier else Modifier.pointerInput(card.id) {
-                        detectDragGestures(onDragEnd = onDragEnd, onDragCancel = onDragEnd) { change, d -> change.consume(); onDrag(d) }
+                        detectDragGestures(onDragEnd = { dragEndNow() }, onDragCancel = { dragEndNow() }) { change, d -> change.consume(); dragNow(d) }
                     }),
                 contentAlignment = Alignment.Center,
             ) { StyIcon(Ic.GRIP, sty.inkMuted, 18.dp) }
