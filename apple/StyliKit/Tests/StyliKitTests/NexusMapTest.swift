@@ -1,0 +1,30 @@
+import XCTest
+@testable import StyliKit
+
+final class NexusMapTest: XCTestCase {
+    // Three sample notes in a row; 0 is linked to 1 (strong) and 2 (weak).
+    private let m = NexusMap(
+        ["a", "b", "c"], ["A", "B", "C"], [".", "Ideas", "Ideas"], [false, false, false],
+        [-100.0, 0.0, 100.0], [0.0, 0.0, 50.0], [0, 0, -1],
+        [0, 2], [1, 0], [0.9, 0.3], ["same idea", "loosely"],
+        ["Sample topic"], [0.0]
+    )
+
+    func testRelatedNotesStrongestFirstFromEitherEnd() {
+        XCTAssertTrue(m.near(0).elementsEqual([(1, "same idea"), (2, "loosely")], by: ==))
+        XCTAssertTrue(m.near(2).elementsEqual([(0, "loosely")], by: ==))
+    }
+
+    func testFitCentresTheMapAndKeepsTheZoomInBounds() {
+        let v = NexusMap.fit(m, 400.0, 300.0, 24.0)
+        XCTAssertEqual(0.85 * min(352.0 / 200, 252.0 / 50), v.scale, accuracy: 1e-9)
+        XCTAssertEqual(0.0, v.x, accuracy: 1e-9) // x runs -100..100: already centred
+        XCTAssertEqual(-25 * v.scale, v.y, accuracy: 1e-9)
+        XCTAssertEqual(6.0, NexusMap.fit(NexusMap(["a"], ["A"], ["."], [false], [0.0], [0.0], [-1],
+            [], [], [], [], [], []), 4000.0, 3000.0, 24.0).scale, accuracy: 0.0)
+    }
+
+    func testDotsGrowWithLinksUpToTwelve() {
+        XCTAssertEqual(6, NexusMap.dot(0)); XCTAssertEqual(12, NexusMap.dot(12)); XCTAssertEqual(12, NexusMap.dot(40))
+    }
+}

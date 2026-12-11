@@ -1,0 +1,38 @@
+import Foundation
+
+// From SettingsScreen.kt (the screen itself lives in the app).
+
+/// "5 min ago" for an RFC 3339 time.
+public func relativeTimeText(_ rfc3339: String) -> String {
+    guard let at = VersionsState.parseOffsetDateTime(rfc3339) else { return rfc3339 }
+    let t = Int(at.timeIntervalSince1970 * 1000)
+    let m = (Int(Date().timeIntervalSince1970 * 1000) - t) / 60000
+    if m < 1 { return "just now" }
+    if m < 60 { return "\(m) min ago" }
+    if m < 1440 { return "\(m / 60) h ago" }
+    return "\(m / 1440) days ago"
+}
+
+/// The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. (From SettingsScreen.kt.)
+public enum SettingsSection: CaseIterable {
+    case penmanship, pages, sidebar, selection, trash, storage, sync, nexus, about, later
+
+    public var label: String {
+        switch self {
+        case .penmanship: return "Penmanship"; case .pages: return "Pages and scrolling"; case .sidebar: return "Toolbar"
+        case .selection: return "Selection"; case .trash: return "Trash"; case .storage: return "Storage"; case .sync: return "Sync"
+        case .nexus: return "Nexus"; case .about: return "About"; case .later: return "Coming later"
+        }
+    }
+}
+
+/// What the Storage settings show and do (the folder picker lives with the app's start-up code). (From SettingsScreen.kt.)
+public final class StorageControls {
+    public let path: String
+    public let isDefault: Bool
+    public let onChoose: () -> Void
+    public let onDefault: () -> Void
+    public init(_ path: String, _ isDefault: Bool, _ onChoose: @escaping () -> Void, _ onDefault: @escaping () -> Void) {
+        self.path = path; self.isDefault = isDefault; self.onChoose = onChoose; self.onDefault = onDefault
+    }
+}
