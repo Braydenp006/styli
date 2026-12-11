@@ -7,6 +7,7 @@ import { icon } from "../icons.js";
 import { href } from "../router.js";
 import { showToast } from "../toast.js";
 import { dropIndex, entryFor, moveEntry, removeEntry, saveBody, stateText } from "../itinlogic.js";
+import { createBoard } from "./itinboard.js";
 
 export function createPathView() {
   const notice = h("div", { class: "itin-notice" });
@@ -28,6 +29,8 @@ export function createPathView() {
   let focusAfterDraw = null;
   let dragFrom = null; // the entry a drag started on, null when none is in flight
   let dropAfter = false; // the pointer was in the lower half of the row it is over
+  let mode = "read"; // "read": the list; "arrange": the board
+  const board = createBoard({ save: () => save() });
 
   // First the pending save of the previous path, then this one.
   async function load(nextId) {
@@ -59,8 +62,37 @@ export function createPathView() {
     }
   }
 
+  // Read or Arrange: two buttons, the one showing pressed.
+  function modeSwitch() {
+    const button = (value, label) => h("button", {
+      type: "button", "data-mode": value, "aria-pressed": String(mode === value),
+      onclick: () => {
+        if (mode === value) return;
+        mode = value;
+        draw();
+        body.querySelector(`.seg [data-mode="${value}"]`)?.focus();
+      },
+    }, label);
+    return h("div", { class: "seg itin-mode", role: "group", "aria-label": "How to show this path" },
+      button("read", "Read"), button("arrange", "Arrange"));
+  }
+
+  function conflictBanner() {
+    return h("div", { class: "banner", role: "note" },
+      h("span", { class: "grow" }, "This path was changed on two devices. Settle it in the note editor first."),
+      h("a", { class: "sty-btn sty-btn--secondary", href: href.note(path.id) }, "Open in the editor"));
+  }
+
   function draw() {
     const locked = Boolean(path.conflict);
+    if (mode === "arrange") {
+      setChildren(body,
+        locked ? conflictBanner() : null,
+        modeSwitch(),
+        h("h2", { class: "itin-board-title" }, path.title || "Untitled path"),
+        board.draw({ path, filePath, locked }));
+      return;
+    }
     const titleInput = h("input", {
       class: "sty-input", id: "itin-title", type: "text", value: path.title || "",
       disabled: locked,
@@ -80,11 +112,8 @@ export function createPathView() {
       });
     }
     setChildren(body,
-      path.conflict
-        ? h("div", { class: "banner", role: "note" },
-          h("span", { class: "grow" }, "This path was changed on two devices. Settle it in the note editor first."),
-          h("a", { class: "sty-btn sty-btn--secondary", href: href.note(path.id) }, "Open in the editor"))
-        : null,
+      locked ? conflictBanner() : null,
+      modeSwitch(),
       h("label", { class: "sty-field", for: "itin-title" }, h("span", {}, "Title"), titleInput),
       h("label", { class: "sty-field", for: "itin-description" }, h("span", {}, "Description"), description),
       path.entries.length

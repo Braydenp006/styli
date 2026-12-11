@@ -118,3 +118,81 @@ test("dropIndex says where a dragged entry lands, before or after the one it is 
   assert.equal(dropIndex(1, 0, false), 0);
   assert.equal(dropIndex(0, 0, true), 0);
 });
+
+// ---- the board (Arrange) ----
+import {
+  cardBody, stopPlace, cardPlace, placeCard, retieCard, newCardId, textReadsAsMarkup, isNotebookLink, MAX_PLACE,
+} from "../ui/static/js/itinlogic.js";
+
+test("saveBody sends the board only when the path has one", () => {
+  const path = { title: "T", description: "", entries: [], board: null };
+  assert.equal("board" in saveBody(path, "v1"), false);
+  path.board = [];
+  assert.deepEqual(saveBody(path, "v1").board, []);
+});
+
+test("saveBody leaves the screen's note state out of a card", () => {
+  const card = {
+    id: "c1", kind: "group", on: "n1", x: 10, y: -20, text: "Energy", extra: "dropped",
+    items: [{ done: 1, text: "a" }],
+    notes: [{ title: "One", path: "a.md", id: "n2", state: "here", comment: "" }],
+  };
+  assert.deepEqual(cardBody(card), {
+    id: "c1", kind: "group", on: "n1", x: 10, y: -20, text: "Energy",
+    items: [{ done: true, text: "a" }],
+    notes: [{ title: "One", path: "a.md", id: "n2" }],
+  });
+  assert.deepEqual(cardBody({ id: "c2", kind: "sticky", x: 0, y: 0 }), {
+    id: "c2", kind: "sticky", on: "", x: 0, y: 0, text: "", items: [], notes: [],
+  });
+});
+
+test("a tied card is placed from its stop and follows it when the path is reordered", () => {
+  const card = { id: "c", on: "b", x: 5, y: 100 };
+  assert.deepEqual(cardPlace(card, ["a", "b"]), { x: stopPlace(1).x + 5, y: 100 });
+  assert.deepEqual(cardPlace(card, ["b", "a"]), { x: 5, y: 100 });
+  assert.deepEqual(cardPlace({ id: "c", on: "", x: -40, y: 7 }, ["a"]), { x: -40, y: 7 });
+});
+
+test("placeCard saves an offset from the stop, rounded and kept in range", () => {
+  const stops = ["a", "b"];
+  const moved = placeCard({ id: "c", on: "b", x: 0, y: 0 }, { x: stopPlace(1).x + 30.6, y: -12.2 }, stops);
+  assert.deepEqual(moved, { id: "c", on: "b", x: 31, y: -12 });
+  const far = placeCard({ id: "c", on: "", x: 0, y: 0 }, { x: 5e9, y: -5e9 }, stops);
+  assert.deepEqual([far.x, far.y], [MAX_PLACE, -MAX_PLACE]);
+});
+
+test("a card whose stop left the path is untied when it moves", () => {
+  assert.deepEqual(placeCard({ id: "c", on: "gone", x: 1, y: 2 }, { x: 50, y: 60 }, ["a"]), { id: "c", on: "", x: 50, y: 60 });
+});
+
+test("retieCard keeps the card where it is on screen", () => {
+  const stops = ["a", "b", "c"];
+  const card = { id: "c1", on: "a", x: 10, y: 150 };
+  const tied = retieCard(card, "c", stops);
+  assert.equal(tied.on, "c");
+  assert.deepEqual(cardPlace(tied, stops), cardPlace(card, stops));
+  const loose = retieCard(card, "", stops);
+  assert.deepEqual([loose.on, loose.x, loose.y], ["", 10, 150]);
+});
+
+test("newCardId makes names the server takes", () => {
+  for (const r of [() => 0, () => 0.999999, Math.random]) assert.match(newCardId(r), /^c[a-z0-9]{8}$/);
+});
+
+test("textReadsAsMarkup catches lines that would read back as something else", () => {
+  for (const t of ["- [ ] buy milk", "x\n- [x] done", "- [Energy](Energy.md)", "2. [Stop](a.md)", "<!-- styli:board -->", "- sticky <!-- styli:card=c1 at=0,0 -->"]) {
+    assert.equal(textReadsAsMarkup(t), true, t);
+  }
+  for (const t of ["", "- buy milk", "Remember [this]", "1. first", "Read chapter 3 (pages 4-9)"]) {
+    assert.equal(textReadsAsMarkup(t), false, t);
+  }
+});
+
+test("isNotebookLink knows a handwritten notebook by its .ink folder", () => {
+  assert.equal(isNotebookLink("../Biology/Cells.ink"), true);
+  assert.equal(isNotebookLink("Lab%20notes.ink/"), true);
+  assert.equal(isNotebookLink("Cells.md"), false);
+  assert.equal(isNotebookLink("links.inkwell.md"), false);
+  assert.equal(isNotebookLink(""), false);
+});

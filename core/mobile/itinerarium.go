@@ -134,14 +134,15 @@ func (c *Core) ItinerariumJSON(id string) (string, error) {
 }
 
 // SaveItinerarium writes the path id from {"title","description","entries":[{"title","path","id","comment"}],
-// "base"}, base being the version ItinerariumJSON gave, and returns the new version. If the file changed since,
+// "board" (optional: left out, the board is kept as the file has it), "base"}, base being the version ItinerariumJSON gave, and returns the new version. If the file changed since,
 // nothing is written and the error says so. It must not be called on the UI thread.
 func (c *Core) SaveItinerarium(id, js string) (string, error) {
 	var in struct {
-		Title       string              `json:"title"`
-		Description string              `json:"description"`
-		Entries     []itinerarium.Shown `json:"entries"`
-		Base        string              `json:"base"`
+		Title       string                   `json:"title"`
+		Description string                   `json:"description"`
+		Entries     []itinerarium.Shown      `json:"entries"`
+		Board       *[]itinerarium.ShownCard `json:"board"` // absent: the board is kept as it is
+		Base        string                   `json:"base"`
 	}
 	if err := json.Unmarshal([]byte(js), &in); err != nil {
 		return "", errors.New("the path could not be read")
@@ -150,7 +151,7 @@ func (c *Core) SaveItinerarium(id, js string) (string, error) {
 	if err := c.settle(); err != nil {
 		return "", err
 	}
-	ver, err := itinerarium.Save(c.v, id, in.Title, in.Description, in.Entries, in.Base)
+	ver, err := itinerarium.Save(c.v, id, in.Title, in.Description, in.Entries, in.Board, in.Base)
 	if err != nil {
 		return "", itinPlain(err)
 	}

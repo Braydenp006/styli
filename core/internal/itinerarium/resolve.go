@@ -22,30 +22,52 @@ const (
 
 // Resolve repairs p.Entries in place and returns one Status per entry.
 // dir is the folder of the itinerarium file, as a slash path from the vault
-// root ("" for the root).
+// root ("" for the root). The notes on the board's cards are repaired too;
+// BoardStatus says what was found for them.
 func (p *Path) Resolve(dir string, l Lookup) []Status {
 	statuses := make([]Status, len(p.Entries))
 	for i := range p.Entries {
-		e := &p.Entries[i]
-		if e.ID != "" {
-			target, ok := l.PathOf(e.ID)
-			if !ok {
-				statuses[i] = Missing
-				continue
-			}
-			e.Path = relTo(dir, target)
-			statuses[i] = Found
-			continue
+		statuses[i] = resolveEntry(&p.Entries[i], dir, l)
+	}
+	for i := range p.Board {
+		for j := range p.Board[i].Notes {
+			resolveEntry(&p.Board[i].Notes[j], dir, l)
 		}
-		id, ok := l.IDOf(path.Join(dir, e.Path))
-		if !ok {
-			statuses[i] = Missing
-			continue
-		}
-		e.ID = id
-		statuses[i] = Found
 	}
 	return statuses
+}
+
+// BoardStatus is Resolve's answer for the board: one Status per note of each
+// card, in order. It changes nothing once Resolve has run.
+func (p *Path) BoardStatus(dir string, l Lookup) [][]Status {
+	out := make([][]Status, len(p.Board))
+	for i, c := range p.Board {
+		out[i] = make([]Status, len(c.Notes))
+		for j := range c.Notes {
+			n := c.Notes[j]
+			out[i][j] = resolveEntry(&n, dir, l)
+		}
+	}
+	return out
+}
+
+// resolveEntry finds e's note by ID, else by its link (adding the ID), and
+// rewrites a stale link. A note it cannot find is left exactly as it was.
+func resolveEntry(e *Entry, dir string, l Lookup) Status {
+	if e.ID != "" {
+		target, ok := l.PathOf(e.ID)
+		if !ok {
+			return Missing
+		}
+		e.Path = relTo(dir, target)
+		return Found
+	}
+	id, ok := l.IDOf(path.Join(dir, e.Path))
+	if !ok {
+		return Missing
+	}
+	e.ID = id
+	return Found
 }
 
 // relTo makes target, a slash path from the vault root, relative to dir.

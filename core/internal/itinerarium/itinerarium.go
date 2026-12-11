@@ -27,6 +27,8 @@ type Path struct {
 	Title       string
 	Description string // text between the title and the first entry, trimmed
 	Entries     []Entry
+	Board       []Card // cards around the stops; see board.go
+	BoardLead   string // lines between the board's marker and its first card, kept as written
 }
 
 // Parse reads the file text. ok is false when the marker line is absent.
@@ -44,11 +46,26 @@ func Parse(src string) (p Path, ok bool) {
 		return Path{}, false
 	}
 
-	var desc []string
-	titled := false
+	var desc, lead []string
+	titled, onBoard := false, false
 	for _, line := range lines[first+1:] {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
+			continue
+		}
+		// Everything after the board's marker belongs to the board.
+		if onBoard {
+			if c, ok := parseCardHead(trimmed); ok {
+				p.Board = append(p.Board, c)
+			} else if len(p.Board) == 0 {
+				lead = append(lead, trimmed)
+			} else {
+				p.Board[len(p.Board)-1].addBodyLine(trimmed)
+			}
+			continue
+		}
+		if trimmed == boardMarker {
+			onBoard = true
 			continue
 		}
 		if !titled && (trimmed == "#" || strings.HasPrefix(trimmed, "# ")) {
@@ -72,6 +89,7 @@ func Parse(src string) (p Path, ok bool) {
 		}
 	}
 	p.Description = strings.TrimSpace(strings.Join(desc, "\n"))
+	p.BoardLead = strings.Join(lead, "\n")
 	return p, true
 }
 
@@ -104,6 +122,22 @@ func (p Path) String() string {
 			b.WriteString("\n")
 		}
 	}
+	if len(p.Board) > 0 || p.BoardLead != "" {
+		b.WriteString("\n")
+		b.WriteString(boardMarker)
+		b.WriteString("\n")
+		for _, line := range strings.Split(p.BoardLead, "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				b.WriteString("\n")
+				b.WriteString(line)
+				b.WriteString("\n")
+			}
+		}
+		for _, c := range p.Board {
+			b.WriteString("\n")
+			c.write(&b)
+		}
+	}
 	return b.String()
 }
 
@@ -120,7 +154,7 @@ func (p Path) Check() error {
 		return fmt.Errorf("%w: title has a line break", ErrInvalid)
 	}
 	for _, line := range strings.Split(p.Description, "\n") {
-		if entryLine.MatchString(line) {
+		if entryLine.MatchString(line) || strings.TrimSpace(line) == boardMarker {
 			return fmt.Errorf("%w: a description line reads as an entry", ErrInvalid)
 		}
 	}
@@ -134,9 +168,20 @@ func (p Path) Check() error {
 			return fmt.Errorf("%w: entry %d: ID", ErrInvalid, i+1)
 		}
 		for _, line := range strings.Split(e.Comment, "\n") {
-			if entryLine.MatchString(line) || strings.TrimSpace(line) == marker {
+			if entryLine.MatchString(line) || strings.TrimSpace(line) == marker || strings.TrimSpace(line) == boardMarker {
 				return fmt.Errorf("%w: entry %d: comment line reads as an entry", ErrInvalid, i+1)
 			}
+		}
+	}
+	for _, line := range strings.Split(p.BoardLead, "\n") {
+		if t := strings.TrimSpace(line); t == marker || t == boardMarker || cardLine.MatchString(t) {
+			return fmt.Errorf("%w: a line above the board's cards reads as a card", ErrInvalid)
+		}
+	}
+	seen := make(map[string]bool, len(p.Board))
+	for _, c := range p.Board {
+		if err := c.check(seen); err != nil {
+			return err
 		}
 	}
 	return nil

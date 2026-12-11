@@ -771,6 +771,45 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .itin-entries > li.is-drop-before { box-shadow: 0 -3px 0 0 var(--honey); }
 .itin-entries > li.is-drop-after { box-shadow: 0 3px 0 0 var(--honey); }
 .itin-add > button { align-self: flex-start; }
+/* The board (Arrange): stops on a track, cards placed around them, lines from
+   each card to its stop. Widths match STOP_W and CARD_W in itinboard.js. */
+.itin-mode { align-self: flex-start; }
+.itin-board-title { margin: 0; font-family: var(--font-display); font-weight: 400; color: var(--ink); }
+.itin-board-wrap { display: flex; flex-direction: column; gap: var(--space-3); }
+.itin-board-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.itin-board { overflow: auto; height: 70vh; min-height: 360px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.itin-board-canvas { position: relative; }
+.itin-board-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.itin-track { stroke: var(--border-strong); stroke-width: 2; }
+.itin-tie { stroke: var(--honey); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.itin-stop, .itin-card { position: absolute; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-raised); }
+.itin-stop { width: 200px; box-sizing: border-box; border-color: var(--border-strong); }
+.itin-stop-head { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
+.itin-stop-head .itin-entry-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itin-stop .sty-chip { align-self: flex-start; }
+.itin-stop-cover img { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.itin-card { width: 240px; box-sizing: border-box; }
+.itin-card.is-moving { box-shadow: var(--shadow-card); z-index: 1; }
+.itin-card--sticky { background: var(--honey-tint); }
+.itin-card-head { display: flex; align-items: center; gap: var(--space-2); }
+.itin-card-kind { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.itin-card-grip { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: grab; touch-action: none; }
+.itin-card-grip:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
+.itin-card.is-moving .itin-card-grip { cursor: grabbing; }
+.itin-card-delete { min-width: 32px; padding: 0; }
+.itin-card-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.itin-card-body textarea, .itin-card-body input[type="text"], .itin-card-body input[type="search"], .itin-card-tie { width: 100%; box-sizing: border-box; }
+.itin-card-items, .itin-card-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.itin-card-items li, .itin-card-notes li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.itin-card-items li input[type="text"] { flex: 1; min-width: 0; }
+.itin-card-notes a, .itin-card-notes span:first-child { flex: 1; display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--honey-text); }
+.itin-card-results { display: flex; flex-direction: column; }
+.itin-card-results > button { justify-content: flex-start; text-align: left; }
+.itin-card-problem { margin: 0; color: var(--danger); font-size: 13px; }
+.itin-card-problem:empty { display: none; }
+.itin-card-other { margin: 0; color: var(--ink-muted); }
+@media (prefers-reduced-motion: reduce) { .itin-card { transition: none; } }
+
 /* A suggested path: title, what it is for, its steps and the two buttons, one under another. */
 .itin-suggested { margin-top: var(--space-6); }
 .fv-row.itin-suggestion { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); padding: var(--space-3); }

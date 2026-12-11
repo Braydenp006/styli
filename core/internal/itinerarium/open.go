@@ -45,13 +45,27 @@ type Shown struct {
 
 // Opened is a path as the screens get it.
 type Opened struct {
-	ID          string  `json:"id"`
-	Path        string  `json:"path"` // the path's own file, from the vault root
-	Version     string  `json:"version"`
-	Conflict    bool    `json:"conflict"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	Entries     []Shown `json:"entries"`
+	ID          string      `json:"id"`
+	Path        string      `json:"path"` // the path's own file, from the vault root
+	Version     string      `json:"version"`
+	Conflict    bool        `json:"conflict"`
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	Entries     []Shown     `json:"entries"`
+	Board       []ShownCard `json:"board"`
+}
+
+// ShownCard is one card of the board as the screens get it and send it back.
+// A tied card's x and y are measured from its stop.
+type ShownCard struct {
+	ID    string  `json:"id"`
+	Kind  string  `json:"kind"`
+	On    string  `json:"on"`
+	X     int     `json:"x"`
+	Y     int     `json:"y"`
+	Text  string  `json:"text"`
+	Items []Item  `json:"items"`
+	Notes []Shown `json:"notes"`
 }
 
 // Where tells Open about notes beyond this device's own records.
@@ -130,6 +144,7 @@ func Open(v *vault.Vault, id string, w Where) (Opened, error) {
 	}
 	before := p.String()
 	statuses := p.Resolve(dir, look)
+	boardStatuses := p.BoardStatus(dir, look)
 	if after := p.String(); after != before && !g.Conflict {
 		// Saved against the version read; if it changed meanwhile, the fix
 		// waits for the next open.
@@ -144,22 +159,33 @@ func Open(v *vault.Vault, id string, w Where) (Opened, error) {
 		}
 	}
 
-	out := Opened{ID: id, Path: g.Note.Path, Version: ver, Conflict: g.Conflict, Title: p.Title, Description: p.Description, Entries: make([]Shown, 0, len(p.Entries))}
-	for i, e := range p.Entries {
-		st := Gone
+	out := Opened{ID: id, Path: g.Note.Path, Version: ver, Conflict: g.Conflict, Title: p.Title, Description: p.Description,
+		Entries: make([]Shown, 0, len(p.Entries)), Board: make([]ShownCard, 0, len(p.Board))}
+	state := func(e Entry, s Status) string {
 		switch {
-		case statuses[i] == Found && w.NotHere[e.ID] != "":
-			st = NotHere
-		case statuses[i] == Found:
-			st = Here
+		case s == Found && w.NotHere[e.ID] != "":
+			return NotHere
+		case s == Found:
+			return Here
 		case e.ID != "":
 			// A copy cleared from this device sits in its trash as LocalOnly:
 			// not deleted, so never shown as "in the trash".
 			if t, err := v.Trashed(e.ID); err == nil && !t.LocalOnly {
-				st = Trash
+				return Trash
 			}
 		}
-		out.Entries = append(out.Entries, Shown{e.Title, e.Path, e.ID, e.Comment, st})
+		return Gone
+	}
+	for i, e := range p.Entries {
+		out.Entries = append(out.Entries, Shown{e.Title, e.Path, e.ID, e.Comment, state(e, statuses[i])})
+	}
+	for i, c := range p.Board {
+		sc := ShownCard{ID: c.ID, Kind: c.Kind, On: c.On, X: c.X, Y: c.Y, Text: c.Text,
+			Items: append([]Item{}, c.Items...), Notes: make([]Shown, 0, len(c.Notes))}
+		for j, n := range c.Notes {
+			sc.Notes = append(sc.Notes, Shown{n.Title, n.Path, n.ID, "", state(n, boardStatuses[i][j])})
+		}
+		out.Board = append(out.Board, sc)
 	}
 	return out, nil
 }
@@ -167,19 +193,31 @@ func Open(v *vault.Vault, id string, w Where) (Opened, error) {
 // Save writes the path id as given, against base, the version the screen
 // read: vault.ErrConflict if the file changed since, and nothing is written.
 // It refuses a path marked as a conflict (ErrContested), a note that is not a
-// path (ErrNotPath), and entries that cannot be written (BadEntry). It
-// returns the new version.
-func Save(v *vault.Vault, id, title, description string, entries []Shown, base string) (string, error) {
-	g, _, _, err := read(v, id)
+// path (ErrNotPath), and entries or cards that cannot be written (BadEntry).
+// board nil keeps the board as the file has it, so a screen that knows nothing
+// of the board (an older page, the tablet's list) never drops it. It returns
+// the new version.
+func Save(v *vault.Vault, id, title, description string, entries []Shown, board *[]ShownCard, base string) (string, error) {
+	g, old, _, err := read(v, id)
 	if err != nil {
 		return "", err
 	}
 	if g.Conflict {
 		return "", ErrContested
 	}
-	p := Path{Title: title, Description: description}
+	p := Path{Title: title, Description: description, Board: old.Board, BoardLead: old.BoardLead}
 	for _, e := range entries {
 		p.Entries = append(p.Entries, Entry{Title: e.Title, Path: e.Path, ID: e.ID, Comment: e.Comment})
+	}
+	if board != nil {
+		p.Board = nil
+		for _, sc := range *board {
+			c := Card{ID: sc.ID, Kind: sc.Kind, On: sc.On, X: sc.X, Y: sc.Y, Text: sc.Text, Items: sc.Items}
+			for _, n := range sc.Notes {
+				c.Notes = append(c.Notes, Entry{Title: n.Title, Path: n.Path, ID: n.ID})
+			}
+			p.Board = append(p.Board, c)
+		}
 	}
 	if err := p.Check(); err != nil {
 		return "", BadEntry{err}
