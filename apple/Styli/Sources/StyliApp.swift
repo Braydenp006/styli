@@ -1,0 +1,35 @@
+import SwiftUI
+
+/// Styli for iPad and iPhone. One notes folder and one Go core for the whole app; the core runs while the app is in
+/// front and stops when it leaves, as on the Android tablet.
+@main
+struct StyliApp: App {
+    @StateObject private var folder = NotesFolder()
+    @StateObject private var core = CoreBridge()
+
+    var body: some Scene {
+        WindowGroup {
+            Root().environmentObject(folder).environmentObject(core)
+        }
+    }
+}
+
+private struct Root: View {
+    @EnvironmentObject private var folder: NotesFolder
+    @EnvironmentObject private var core: CoreBridge
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        AppShell()
+            .onChange(of: folder.url, initial: true) { _, url in
+                if let url { core.open(notes: url) } else { core.close() }
+            }
+            .onChange(of: phase, initial: true) { _, p in
+                switch p {
+                case .active: core.start()
+                case .background: core.stop()
+                default: break
+                }
+            }
+    }
+}

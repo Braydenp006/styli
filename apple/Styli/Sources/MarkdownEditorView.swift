@@ -1,0 +1,348 @@
+import Stylicore
+import SwiftUI
+import UIKit
+import WebKit
+
+// A Markdown file open in the editor, as MarkdownActivity.kt: the web UI's own editor page (format bar, Document and
+// Markdown views, vim keys and its other settings) in a WKWebView that loads only from the app's "editor" folder (copied in
+// at build time, see project.yml) and cannot reach the network (a content rule list blocks every web address). The page
+// can read and write only the one file it was opened on, through `EditorDoc`, which never overwrites text it has not seen.
+//
+// The bridge. host.js calls `Styli.load()`, `title()`, `save(text, force)`, `theirs()`, `useTheirs()` and `render(text)`
+// and uses their answers at once, as Android's JavaScript interface allows. WebKit's message handlers only answer later,
+// so a script injected before the page defines `window.Styli` and asks through `prompt()`, which WebKit hands to the app
+// (WKUIDelegate) and which the page waits on. `Styli.close()` needs no answer and is a plain WKScriptMessageHandler
+// message. The app calls into the page with evaluateJavaScript: `pagehide` (save). The page's own back button saves, then closes.
+
+/// Opens `file` (a `.md` inside `root`) in the editor, or says in a sentence why it cannot.
+struct MarkdownEditorView: View {
+    let onSaved: () -> Void
+    let onClose: () -> Void
+    @State private var opened: Result<EditorDoc, EditorError>
+
+    /// `onSaved` runs after each write (have the core rescan); `onClose` once the text is safely written and the page asks to close.
+    init(file: URL, root: URL, onSaved: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
+        self.onSaved = onSaved
+        self.onClose = onClose
+        guard EditorDoc.openable(file, root: root) else {
+            _opened = State(initialValue: .failure(EditorError("That file cannot be opened here.")))
+            return
+        }
+        let doc = EditorDoc(file: file)
+        do { try doc.load(); _opened = State(initialValue: .success(doc)) } catch {
+            _opened = State(initialValue: .failure(error as? EditorError ?? EditorError("Could not open the file.")))
+        }
+    }
+
+    var body: some View {
+        switch opened {
+        case .success(let doc):
+            EditorWebView(doc: doc, onSaved: onSaved, onClose: onClose).background(Sty.bg.ignoresSafeArea())
+        case .failure(let e):
+            VStack(spacing: StySize.space4) {
+                Text(e.message).font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
+                Button("Go back", action: onClose).font(StyType.ui).foregroundStyle(Sty.honeyText)
+            }
+            .padding(StySize.space6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Sty.bg.ignoresSafeArea())
+        }
+    }
+}
+
+private let scheme = "styli-app" // the editor's files, served from the app (never http, so nothing is fetched)
+private let host = "editor"
+private let pageURL = URL(string: "\(scheme)://\(host)/static/host/index.html")!
+
+private struct EditorWebView: UIViewRepresentable {
+    let doc: EditorDoc
+    let onSaved: () -> Void
+    let onClose: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(doc: doc, onSaved: onSaved, onClose: onClose) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let c = context.coordinator
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(c.files, forURLScheme: scheme)
+        config.userContentController.add(c, name: "styli")
+        config.userContentController.addUserScript(WKUserScript(source: bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.navigationDelegate = c
+        web.uiDelegate = c
+        c.web = web
+        // Anything that is not the app's own page gets nothing, never a trip to the network: the app's own scheme is answered
+        // by `EditorFiles` (an empty 404 for what it does not have), and this list blocks every web address (an image or a
+        // script in a note's Markdown included). The page loads only once the list is in place.
+        Task { @MainActor [weak web] in
+            guard let list = try? await WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: "styli-editor-offline", encodedContentRuleList: offlineRules), let web else { return }
+            web.configuration.userContentController.add(list)
+            web.load(URLRequest(url: pageURL))
+        }
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        // The page saves on pagehide, answered by the coordinator, which is kept until then. The handler is removed after,
+        // so the web view and the coordinator can be let go.
+        web.evaluateJavaScript("window.dispatchEvent(new Event('pagehide'))") { _, _ in
+            withExtendedLifetime(coordinator) { web.configuration.userContentController.removeScriptMessageHandler(forName: "styli") }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+        let doc: EditorDoc
+        let files = EditorFiles()
+        let onSaved: () -> Void
+        let onClose: () -> Void
+        weak var web: WKWebView?
+        private var observers: [NSObjectProtocol] = []
+
+        init(doc: EditorDoc, onSaved: @escaping () -> Void, onClose: @escaping () -> Void) {
+            self.doc = doc; self.onSaved = onSaved; self.onClose = onClose
+            super.init()
+            // The page saves by itself when it is hidden, but a suspended web view may not run that in time: ask now, and
+            // keep the app awake until the page has answered.
+            observers.append(NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let web = self?.web else { return }
+                    var task = UIBackgroundTaskIdentifier.invalid
+                    task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+                    web.evaluateJavaScript("window.dispatchEvent(new Event('pagehide'))") { _, _ in UIApplication.shared.endBackgroundTask(task) }
+                }
+            })
+        }
+
+        deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+
+        // Styli.close()
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == scheme,
+                  (message.body as? [String: Any])?["op"] as? String == "close" else { return }
+            onClose()
+        }
+
+        // The answering calls: prompt("styli:" + JSON {op, args}) answers with JSON.
+        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+            guard frame.isMainFrame, frame.securityOrigin.protocol == scheme, prompt.hasPrefix("styli:"),
+                  let data = prompt.dropFirst(6).data(using: .utf8),
+                  let call = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let op = call["op"] as? String else { completionHandler(nil); return }
+            let args = call["args"] as? [Any] ?? []
+            completionHandler(json(answer(op, args)))
+        }
+
+        private func answer(_ op: String, _ args: [Any]) -> Any? {
+            switch op {
+            case "load": return doc.first
+            case "title": return doc.title
+            case "save":
+                guard let text = args.first as? String else { return "nothing to save" }
+                do {
+                    let r = try doc.save(text, force: args.count > 1 && (args[1] as? Bool ?? false))
+                    if r == EditorDoc.ok { onSaved() }
+                    return r
+                } catch { return (error as? EditorError)?.message ?? "could not write the file" }
+            case "theirs": return try? doc.theirs()
+            case "useTheirs": return try? doc.useTheirs()
+            case "render":
+                // The note's Markdown as safe HTML, from the Go core: the same renderer the atrium's web UI uses.
+                var err: NSError?
+                let html = MobileRenderMarkdown(args.first as? String ?? "", &err)
+                if let err { return "<p>This note could not be shown: \(escapeHTML(err.localizedDescription))</p>" }
+                return html
+            default: return nil
+            }
+        }
+
+        private func json(_ value: Any?) -> String {
+            guard let value, let data = try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed) else { return "null" }
+            return String(decoding: data, as: UTF8.self)
+        }
+
+        // Only the app's own page loads here. A web link tapped in the Read view opens in the browser; anything else does nothing.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            let url = action.request.url
+            if url?.scheme == scheme, url?.host == host { decisionHandler(.allow); return }
+            if action.navigationType == .linkActivated, let url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                UIApplication.shared.open(url)
+            }
+            decisionHandler(.cancel)
+        }
+
+        // A page that stops (the web view's process ended) would show nothing: load it again. Unsaved typing in that
+        // process is gone, which is why the page saves 1.5 s after typing stops.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.load(URLRequest(url: pageURL)) }
+    }
+}
+
+/// Blocks every load from the web (WebKit's content blocker rules have no `|`, so one rule a scheme pair).
+private let offlineRules = """
+[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},
+ {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]
+"""
+
+/// The page's `window.Styli`, injected before host.js runs. Every call goes to the app; the page has no other way out.
+private let bridgeScript = """
+(() => {
+  const ask = (op, args) => { const r = window.prompt("styli:" + JSON.stringify({ op, args })); return r === null ? null : JSON.parse(r); };
+  window.Styli = Object.freeze({
+    load: () => ask("load", []),
+    title: () => ask("title", []),
+    save: (text, force) => ask("save", [String(text), !!force]),
+    theirs: () => ask("theirs", []),
+    useTheirs: () => ask("useTheirs", []),
+    render: (text) => ask("render", [String(text)]),
+    close: () => window.webkit.messageHandlers.styli.postMessage({ op: "close" }),
+  });
+})();
+"""
+
+private func escapeHTML(_ s: String) -> String {
+    s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+        .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+}
+
+/// Serves the app's "editor" folder at styli-app://editor/static/..., laid out like the web UI's /static/, so the page's
+/// absolute URLs work unchanged. Nothing outside that folder can be read.
+@MainActor
+final class EditorFiles: NSObject, WKURLSchemeHandler {
+    private let root = Bundle.main.resourceURL!.appendingPathComponent("editor", isDirectory: true).standardizedFileURL
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url, url.host == host, url.path.hasPrefix("/static/") else { return fail(task) }
+        let rel = String(url.path.dropFirst("/static/".count))
+        let file = root.appendingPathComponent(rel).standardizedFileURL
+        guard !rel.split(separator: "/").contains(".."), file.path.hasPrefix(root.path + "/"),
+              let data = try? Data(contentsOf: file) else { return fail(task) }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": mime(file.pathExtension), "Content-Length": String(data.count)])!
+        task.didReceive(response)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+
+    /// Anything that is not one of the app's own files: an empty 404 (as MarkdownActivity.kt answers it).
+    private func fail(_ task: WKURLSchemeTask) {
+        let url = task.request.url ?? pageURL
+        task.didReceive(HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1",
+                                        headerFields: ["Content-Type": "text/plain; charset=utf-8", "Content-Length": "0"])!)
+        task.didFinish()
+    }
+
+    private func mime(_ ext: String) -> String {
+        switch ext.lowercased() {
+        case "html": return "text/html; charset=utf-8"
+        case "js", "mjs": return "text/javascript; charset=utf-8" // module scripts need a JavaScript type
+        case "css": return "text/css; charset=utf-8"
+        case "woff2": return "font/woff2"
+        case "woff": return "font/woff"
+        case "ttf": return "font/ttf"
+        case "svg": return "image/svg+xml"
+        case "png": return "image/png"
+        case "json": return "application/json"
+        default: return "application/octet-stream"
+        }
+    }
+}
+
+struct EditorError: Error {
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+/// One Markdown file open in the editor (MarkdownDoc.kt). The file is plain text and stays exactly what the person typed.
+/// This class keeps one promise: it never overwrites text it has not seen. It remembers what the file said when it last
+/// read or wrote it; if the file says something else at the next save (another app, a computer, or a sync changed it),
+/// `save` refuses until the editor says to go ahead, and then it first keeps the other version beside the file.
+/// TODO: StyliKit's MarkdownDoc once ported; keep the rules identical until then.
+final class EditorDoc {
+    static let ok = "ok"
+    static let changed = "changed"
+    /// Past this the editor would be too slow to be worth opening (the desktop app's limit too).
+    static let maxBytes = 64 * 1024 * 1024
+
+    let file: URL
+    private(set) var first = ""
+    private var seen: String? // what the file said when we last read or wrote it
+
+    init(file: URL) { self.file = file }
+
+    var title: String {
+        let n = file.lastPathComponent
+        return n.hasSuffix(".md") || n.hasSuffix(".MD") ? String(n.dropLast(3)) : n
+    }
+
+    /// Reads the text, for the editor to show. Throws, in plain words, if the file is too big or is not text.
+    func load() throws { first = try Self.read(file); seen = first }
+
+    /// The file as it is on disk now (nil if it is gone), for showing "their version" next to the editor's.
+    func theirs() throws -> String? {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: file.path, isDirectory: &isDir) && !isDir.boolValue ? try Self.read(file) : nil
+    }
+
+    /// Takes what is on disk now as the text the editor has shown, so the next save goes through. Returns it.
+    func useTheirs() throws -> String? { let t = try theirs(); seen = t; return t }
+
+    /// Writes `text`. Returns `ok`, or `changed` if the file is not what this last saw (changed or gone) and `force` is not
+    /// set. With `force`, the version on disk is kept first as "<name> (other version).md" beside it. Throws if it cannot write.
+    func save(_ text: String, force: Bool = false) throws -> String {
+        let now = try theirs()
+        if !Self.same(now, seen) && !force { return Self.changed }
+        if Self.same(now, text) { seen = text; return Self.ok } // already says this
+        if let now, !Self.same(now, seen) { try keepBeside(now) } // a forced save over someone else's change: that change is kept
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do { try Data(text.utf8).write(to: file, options: .atomic) } // written beside, then renamed over the file
+        catch { throw EditorError("could not replace \(file.lastPathComponent)") }
+        seen = text
+        return Self.ok
+    }
+
+    private func keepBeside(_ text: String) throws {
+        let dir = file.deletingLastPathComponent()
+        var n = 1
+        var copy: URL
+        repeat {
+            copy = dir.appendingPathComponent("\(title) (other version\(n > 1 ? " \(n)" : "")).md")
+            n += 1
+        } while FileManager.default.fileExists(atPath: copy.path)
+        try Data(text.utf8).write(to: copy, options: .withoutOverwriting)
+    }
+
+    /// Exactly the same text. Swift's `==` treats differently written but equivalent Unicode as equal; Kotlin's does not.
+    static func same(_ a: String?, _ b: String?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        return a.utf8.elementsEqual(b.utf8)
+    }
+
+    /// Reads `f` as UTF-8; a file that is not valid text is refused rather than opened, because saving it would damage it.
+    static func read(_ f: URL) throws -> String {
+        let size = (try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        if size > maxBytes { throw EditorError("This file is too big to open here (over 64 MB).") }
+        let data = try Data(contentsOf: f)
+        if data.count > maxBytes { throw EditorError("This file is too big to open here (over 64 MB).") }
+        guard var s = String(data: data, encoding: .utf8) else { throw EditorError("This file is not plain text, so it is not opened here.") }
+        if s.hasPrefix("\u{FEFF}") { s.removeFirst() }
+        return s
+    }
+
+    /// The file to open: only a `.md` inside the notes folder (so nothing else on the device can be read or written through here).
+    static func openable(_ f: URL, root: URL) -> Bool {
+        let name = f.lastPathComponent
+        guard !name.hasPrefix("."), name.lowercased().hasSuffix(".md") else { return false }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: f.path, isDirectory: &isDir), !isDir.boolValue else { return false }
+        let p = f.standardizedFileURL.resolvingSymlinksInPath().path, r = root.standardizedFileURL.resolvingSymlinksInPath().path
+        return p.hasPrefix(r.hasSuffix("/") ? r : r + "/")
+    }
+}
