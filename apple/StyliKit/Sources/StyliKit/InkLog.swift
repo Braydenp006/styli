@@ -255,6 +255,7 @@ public final class InkLogWriter {
         b.gaugeMin = Int64(c.gaugeMin); b.gaugeMax = Int64(c.gaugeMax); b.pyramid = c.pyramid; b.dateAxis = c.dateAxis; b.groups = c.groups
         b.bins = bits(c.bins); b.binWidth = Int64(c.binWidth); b.hideOutliers = c.hideOutliers; b.showMean = c.showMean; b.marker = Int64(c.marker)
         b.heatLow = c.heatLow; b.heatHigh = c.heatHigh; b.xMin = Int64(c.xMin); b.xMax = Int64(c.xMax); b.yMin = Int64(c.yMin); b.yMax = Int64(c.yMax)
+        b.legendPos = PbLegendPos(rawValue: ordinal(c.legendPos))!; b.map = c.map
         return b
     }
 
@@ -459,7 +460,8 @@ public enum InkLogReader {
             filled: c.filled, threeD: c.threeD, totals: Set(c.totals.map(signed)), showValues: c.showValues,
             gaugeMin: Int(c.gaugeMin), gaugeMax: Int(c.gaugeMax), pyramid: c.pyramid, dateAxis: c.dateAxis, groups: c.groups, bins: signed(c.bins),
             binWidth: Int(c.binWidth), hideOutliers: c.hideOutliers, showMean: c.showMean, marker: Int(c.marker),
-            heatLow: c.heatLow, heatHigh: c.heatHigh, xMin: Int(c.xMin), xMax: Int(c.xMax), yMin: Int(c.yMin), yMax: Int(c.yMax)
+            heatLow: c.heatLow, heatHigh: c.heatHigh, xMin: Int(c.xMin), xMax: Int(c.xMax), yMin: Int(c.yMin), yMax: Int(c.yMax),
+            legendPos: entry(c.legendPos.rawValue, LegendPos.bottom), map: c.map
         )
     }
 }

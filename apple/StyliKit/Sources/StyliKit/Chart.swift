@@ -4,8 +4,11 @@ import Foundation
 
 /// The kinds of chart. Raw values are Kotlin's ordinals, which the ink format stores.
 public enum ChartKind: Int, CaseIterable, Hashable {
-    case bar, line, pie, area, donut, radar, polar, funnel, waterfall, combo, gauge, sparkline, candlestick, scatter, bubble, histogram, boxplot, heatmap, treemap, gantt, sankey, sunburst, timeline, calendar, function
+    case bar, line, pie, area, donut, radar, polar, funnel, waterfall, combo, gauge, sparkline, candlestick, scatter, bubble, histogram, boxplot, heatmap, treemap, gantt, sankey, sunburst, timeline, calendar, function, map
 }
+
+/// Where a chart's legend goes. Bottom is the default. Raw values are Kotlin's ordinals, which the ink format stores.
+public enum LegendPos: Int, CaseIterable, Hashable { case bottom, top, left, right }
 
 /// How a line (or the top of an area) joins its points. Raw values are Kotlin's ordinals.
 public enum Curve: Int, CaseIterable, Hashable { case straight, smooth, step }
@@ -124,6 +127,9 @@ public struct Chart: Hashable {
     public var xMax: Int
     public var yMin: Int
     public var yMax: Int
+    public var legendPos: LegendPos
+    /// Map charts: which map ("world", "canada" or "usa"; empty means the world).
+    public var map: String
 
     public init(
         _ id: String,
@@ -168,7 +174,9 @@ public struct Chart: Hashable {
         xMin: Int = 0,
         xMax: Int = 0,
         yMin: Int = 0,
-        yMax: Int = 0
+        yMax: Int = 0,
+        legendPos: LegendPos = .bottom,
+        map: String = ""
     ) {
         self.id = id; self.kind = kind; self.x = x; self.y = y; self.width = width; self.height = height
         self.title = title; self.categories = categories; self.series = series; self.xLabel = xLabel; self.yLabel = yLabel
@@ -179,6 +187,7 @@ public struct Chart: Hashable {
         self.gaugeMax = gaugeMax; self.pyramid = pyramid; self.dateAxis = dateAxis; self.groups = groups; self.bins = bins
         self.binWidth = binWidth; self.hideOutliers = hideOutliers; self.showMean = showMean; self.marker = marker
         self.heatLow = heatLow; self.heatHigh = heatHigh; self.xMin = xMin; self.xMax = xMax; self.yMin = yMin; self.yMax = yMax
+        self.legendPos = legendPos; self.map = map
     }
 
     /// The base text size: [fontSize], or a twenty-fourth of the box's height.
@@ -215,6 +224,23 @@ public struct Chart: Hashable {
         let turn = Float(atan2(map.b, map.a))
         var m = self
         m.x = map.x(x, y); m.y = map.y(x, y); m.width = width * scale; m.height = height * scale; m.angle = angle + turn; m.fontSize = fontSize * scale
+        return m
+    }
+
+    /// The chart stretched by dragging its corner [corner] (0 top left, 1 top right, 2 bottom left, 3 bottom right) to
+    /// the page point [px], [py]; the opposite corner stays put. Unlike [moved] the width and height change on their
+    /// own and the text keeps its size, so a chart can be made wider without its words growing. No smaller than
+    /// [minW] by [minH].
+    public func stretched(_ corner: Int, _ px: Float, _ py: Float, _ minW: Float, _ minH: Float) -> Chart {
+        let left = corner == 0 || corner == 2; let top = corner == 0 || corner == 1
+        let ax: Float = left ? width : 0; let ay: Float = top ? height : 0 // the corner that stays put, in the chart's frame
+        let (lx, ly) = toLocal(px, py)
+        let w = max(minW, left ? ax - lx : lx - ax)
+        let h = max(minH, top ? ay - ly : ly - ay)
+        let nl: Float = left ? ax - w : 0; let nt: Float = top ? ay - h : 0 // the new top left, in the old frame
+        let (nx, ny) = toPage(nl, nt)
+        var m = self
+        m.x = nx; m.y = ny; m.width = w; m.height = h; m.fontSize = fontSize > 0 ? fontSize : textSize
         return m
     }
 

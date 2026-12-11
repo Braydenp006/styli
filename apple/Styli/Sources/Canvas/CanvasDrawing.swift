@@ -119,7 +119,7 @@ extension InkCanvasView {
         }
         if let fill = model.fillOf(id) { drawFill(ctx, fill); return }
         if let shape = model.shapeOf(id) { drawShape(ctx, shape); return }
-        if let chart = model.chartOf(id) { drawChart(ctx, chart, vl, vt, vr, vb); return }
+        if let chart = model.chartOf(id) { drawChart(ctx, chartPreview.flatMap { $0.id == chart.id ? $0 : nil } ?? chart, vl, vt, vr, vb); return }
         if let pic = model.pictureOf(id) { drawPicture(ctx, pic, vl, vt, vr, vb); return }
         if let conn = model.connectorOf(id) { drawConnector(ctx, conn); return }
         guard let box = model.textOf(id) else { return }

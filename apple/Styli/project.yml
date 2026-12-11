@@ -85,3 +85,12 @@ targets:
           cp -R "${UI}/vendor/katex" "${OUT}/vendor/katex"
           cp -R "${UI}/vendor/mermaid" "${OUT}/vendor/mermaid" # draws ```mermaid diagrams in the Read view
           cp "${HOST}/"* "${OUT}/host/"
+      # The outlines map charts draw are the core's own files (core/internal/inkdraw/maps), as build.gradle.kts reads them:
+      # into the app's resources, where StyliKit's ChartMaps reads them (ChartMaps.folder).
+      - name: Copy the chart maps
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          OUT="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          mkdir -p "${OUT}"
+          cp "${PROJECT_DIR}/../../core/internal/inkdraw/maps/"*.map "${OUT}/"

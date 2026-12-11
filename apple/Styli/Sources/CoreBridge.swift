@@ -2,6 +2,8 @@
 // call against the framework's Swift interface the first time it is built on a Mac.
 
 import Foundation
+import Network
+import StyliKit
 import Stylicore
 import UIKit
 
@@ -17,6 +19,14 @@ struct SyncStatus: Equatable {
     var waitingWhy: [String] = []
 }
 
+/// How a pairing is going (SyncCore.kt's PairState).
+enum PairState: Equatable {
+    case idle
+    case working
+    case emoji(chars: String, names: String)
+    case failed(code: String, message: String)
+}
+
 /// This device's sync with its atrium, through the Go core inside the app (core/mobile), as SyncCore.kt. The core scans
 /// the notes folder and syncs it; this starts it when the app is in front and stops it when it is not, and keeps what the
 /// Settings screen shows. Everything that can block runs off the main thread. Pairing, trash, storage and the rest of
@@ -26,6 +36,12 @@ final class CoreBridge: ObservableObject {
     @Published private(set) var status = SyncStatus()
     @Published private(set) var openError: String?
     @Published private(set) var syncing = false
+    @Published private(set) var pairing = PairState.idle
+    /// Names and addresses of atriums found on the network (empty until a search).
+    @Published private(set) var found: [(String, String)] = []
+    /// True while [search] is looking.
+    @Published private(set) var searching = false
+    private var pairListener: CorePairListener? // the core holds it only weakly from Swift's side, so it is kept here
 
     /// Bumped when the core changed notes on its own (a pull), so the Tabularium can look at the folder again.
     @Published private(set) var changes = 0
@@ -144,6 +160,60 @@ final class CoreBridge: ObservableObject {
         }
     }
 
+    // ---- Pairing (SyncCore.kt) ----
+
+    /// Looks for atriums on the network for two seconds. On iOS the core's own look (FindAtriums) needs Apple's multicast
+    /// entitlement, so Apple's Bonjour browser looks instead (docs/APPLE.md); the core still does the pairing.
+    func search() async {
+        searching = true
+        defer { searching = false }
+        found = await AtriumBrowser.find(seconds: 2)
+    }
+
+    /// How the magic words being typed read so far: see StyliKit's WordReading. Quick, so it runs as they are typed.
+    func readWords(_ words: String) -> WordReading { (try? WordReading.parse(MobileReadWords(words))) ?? WordReading.EMPTY }
+
+    /// Starts pairing; `typed` says the address was typed rather than found. Progress shows in `pairing`.
+    func pair(_ addr: String, _ words: String, _ typed: Bool) {
+        guard let c = core else { return }
+        pairing = .working
+        let listener = CorePairListener(
+            emoji: { chars, names in Task { @MainActor [weak self] in self?.pairing = .emoji(chars: chars, names: names) } },
+            finished: { code, message in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.pairing = code.isEmpty ? .idle : .failed(code: code, message: message)
+                    self.refresh()
+                    if code.isEmpty { self.start() }
+                }
+            })
+        pairListener = listener
+        queue.async {
+            do { try c.pair(addr, words: words, typed: typed, l: listener) } catch {
+                let message = error.localizedDescription
+                Task { @MainActor [weak self] in self?.pairing = .failed(code: "error", message: message.isEmpty ? "could not start pairing" : message) }
+            }
+        }
+    }
+
+    func confirmEmoji(_ match: Bool) {
+        guard let c = core else { return }
+        queue.async { c.confirmEmoji(match) }
+        pairing = .working
+    }
+
+    func dismissFailure() { if case .failed = pairing { pairing = .idle } }
+
+    /// After "revoked_key": make this device a new key (the old one is kept aside). Returns what went wrong, or nil.
+    func newKey() async -> String? {
+        guard let c = core else { return nil }
+        return await withCheckedContinuation { (k: CheckedContinuation<String?, Never>) in
+            queue.async {
+                do { try c.newKey(); k.resume(returning: nil) } catch { k.resume(returning: error.localizedDescription) }
+            }
+        }
+    }
+
     func close() {
         folder = nil // a core still opening is closed when it arrives
         guard let c = core else { return }
@@ -188,11 +258,70 @@ final class CoreKeeper: NSObject, MobileNotebookKeeperProtocol {
     func release(_ from: String?, to: String?) {}
 }
 
-/// How a pairing goes: the six emoji to check, then the end (an empty code means paired). The pairing screen comes later.
+/// How a pairing goes: the six emoji to check, then the end (an empty code means paired). Settings, Sync shows it.
 final class CorePairListener: NSObject, MobilePairListenerProtocol {
     private let emoji: (String, String) -> Void
     private let finished: (String, String) -> Void
     init(emoji: @escaping (String, String) -> Void, finished: @escaping (String, String) -> Void) { self.emoji = emoji; self.finished = finished }
     func onEmoji(_ chars: String?, names: String?) { emoji(chars ?? "", names ?? "") }
     func onFinished(_ code: String?, message: String?) { finished(code ?? "", message ?? "") }
+}
+
+/// Finds atriums with Apple's Bonjour browser (the `_styli._tcp` service they advertise), as the core's FindAtriums does
+/// with its own mDNS: name and "host:port" for each. Finding one grants no trust: pairing still needs the words.
+enum AtriumBrowser {
+    static func find(seconds: Double) async -> [(String, String)] {
+        await withCheckedContinuation { (k: CheckedContinuation<[(String, String)], Never>) in
+            let q = DispatchQueue(label: "app.styli.browse") // every handler below runs here, one at a time
+            let browser = NWBrowser(for: .bonjour(type: "_styli._tcp", domain: nil), using: .tcp)
+            var results: [NWBrowser.Result] = []
+            browser.browseResultsChangedHandler = { r, _ in results = Array(r) }
+            browser.start(queue: q)
+            q.asyncAfter(deadline: .now() + seconds) {
+                browser.cancel()
+                var out: [(String, String)] = []
+                let group = DispatchGroup()
+                for r in results {
+                    guard case let .service(name, _, _, _) = r.endpoint else { continue }
+                    group.enter()
+                    resolve(r.endpoint, q) { addr in
+                        if let addr { out.append((name, addr)) }
+                        group.leave()
+                    }
+                }
+                group.notify(queue: q) { k.resume(returning: out) }
+            }
+        }
+    }
+
+    /// The service's IPv4 address and port. Bonjour on iOS has no plain resolve in Network.framework, so a connection is
+    /// opened and closed again as soon as it knows where it went. nil if it does not get there within two seconds.
+    private static func resolve(_ e: NWEndpoint, _ q: DispatchQueue, _ done: @escaping (String?) -> Void) {
+        let params = NWParameters.tcp
+        (params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
+        let c = NWConnection(to: e, using: params)
+        var finished = false
+        func finish(_ addr: String?) {
+            if finished { return }
+            finished = true
+            c.cancel()
+            done(addr)
+        }
+        c.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                guard case let .hostPort(host, port)? = c.currentPath?.remoteEndpoint else { finish(nil); return }
+                switch host {
+                case .ipv4(let a): finish("\(String("\(a)".prefix { $0 != "%" })):\(port.rawValue)")
+                case .ipv6(let a): finish("[\(String("\(a)".prefix { $0 != "%" }))]:\(port.rawValue)")
+                case .name(let n, _): finish("\(n):\(port.rawValue)")
+                @unknown default: finish(nil)
+                }
+            case .failed, .cancelled: finish(nil)
+            default: break
+            }
+        }
+        c.start(queue: q)
+        q.asyncAfter(deadline: .now() + 2) { finish(nil) }
+    }
 }

@@ -178,6 +178,8 @@ final class InkCanvasView: UIView {
     var chartPage: PageModel // the page the box was dragged on
     /// Asks for the data grid: the chart to edit, and whether it is new (not on the page yet, so Cancel leaves nothing behind).
     var onChartEdit: ((Chart, Bool) -> Void)?
+    /// Told after every change to the pages, so an open chart window can follow its chart (see [chartNow]).
+    var onModelChanged: (() -> Void)?
 
     // ---- Text ----
     /// What the next new box gets, and what the picker changes. Zero alpha: ordinary ink, no highlight.
@@ -196,13 +198,17 @@ final class InkCanvasView: UIView {
     var editingText: Bool { editor != nil }
 
     // ---- Lasso: draw a loop round strokes, then drag inside the box to move or a corner to resize. ----
-    enum Drag { case loop, move, resize, rotate, line, shapeVertex, shapeCorner }
+    enum Drag { case loop, move, resize, rotate, line, shapeVertex, shapeCorner, chartSize }
     var selection = Set<String>()
     var drag = Drag.loop
     var loop: [Float] = [] // page units: x0, y0, x1, y1, ...
     var dragStartX = 0.0
     var dragStartY = 0.0
     var dragCorner = 0
+    // Stretching a chart on its own by a corner: its width and height change apart and its text keeps its size (see Chart.stretched).
+    var chartBase: Chart? // as it was when the drag began
+    var chartPreview: Chart? // as it would be now
+    var chartCorner = 0 // the chart's own corner being dragged (0 top left, 1 top right, 2 bottom left, 3 bottom right)
     var dragBox: Quad? // the selection's frame when the drag began
     var dragMap: Affine? // the move or resize so far; the strokes are only changed when the pen lifts
     var lineBase: Table? // the table whose line is being dragged, as it was when the drag began
@@ -462,6 +468,7 @@ final class InkCanvasView: UIView {
         if layoutKey() != shownKey { rebuildLayout(false) } // an undo or redo of a size change
         invalidate()
         onChanged?()
+        onModelChanged?()
     }
 
     // ---- Pictures: the file's bytes are in the notebook's store ----
@@ -502,10 +509,19 @@ final class InkCanvasView: UIView {
     func commitChart(_ chart: Chart, _ isNew: Bool) {
         finishText()
         let made: Chart? = isNew ? chartPage.addChart { id in var c = chart; c.id = id; return c } : nil
-        if made == nil { _ = model.setChart(chart) }
+        if made == nil {
+            // A chart that follows a table takes the table's numbers as they are now, not as they were when its window opened.
+            let page = notebook.pages.first { $0.chartOf(chart.id) != nil } ?? model
+            let src = chart.source
+            let table = src.flatMap { s in page.tables.first { $0.id == s.table } }
+            if let src, let table { _ = page.setChart(TableChart.fill(chart, table, src)) } else { _ = page.setChart(chart) }
+        }
         changed(true)
         if let m = made, chartPage === work { selectOnly(m.id) } // so it can be moved at once
     }
+
+    /// The chart with this ID as it is now, on whichever page it is.
+    func chartNow(_ id: String) -> Chart? { notebook.pages.lazy.compactMap { $0.chartOf(id) }.first }
 
     /// Asks for the data grid for the chart selected on its own. False if there is none.
     func editChart() -> Bool {

@@ -409,6 +409,10 @@ public nonisolated enum Styli_Ink_V1_ChartKind: SwiftProtobuf.Enum, Swift.CaseIt
 
   /// Curves y = f(x): each series' `expr` is a formula in x, drawn over the x range (and the y range, if given).
   case chartFunction // = 24
+
+  /// Regions on a map (`map`): each category is a region's name or code ("Ontario", "ON"),
+  /// the first series its value, shaded from `heat_low` to `heat_high`.
+  case chartMap // = 25
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -442,6 +446,7 @@ public nonisolated enum Styli_Ink_V1_ChartKind: SwiftProtobuf.Enum, Swift.CaseIt
     case 22: self = .chartTimeline
     case 23: self = .chartCalendar
     case 24: self = .chartFunction
+    case 25: self = .chartMap
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -473,6 +478,7 @@ public nonisolated enum Styli_Ink_V1_ChartKind: SwiftProtobuf.Enum, Swift.CaseIt
     case .chartTimeline: return 22
     case .chartCalendar: return 23
     case .chartFunction: return 24
+    case .chartMap: return 25
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -504,6 +510,50 @@ public nonisolated enum Styli_Ink_V1_ChartKind: SwiftProtobuf.Enum, Swift.CaseIt
     .chartTimeline,
     .chartCalendar,
     .chartFunction,
+    .chartMap,
+  ]
+
+}
+
+/// Where a chart's legend goes. Bottom is the default.
+public nonisolated enum Styli_Ink_V1_LegendPos: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case legendBottom // = 0
+  case legendTop // = 1
+  case legendLeft // = 2
+  case legendRight // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .legendBottom
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .legendBottom
+    case 1: self = .legendTop
+    case 2: self = .legendLeft
+    case 3: self = .legendRight
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .legendBottom: return 0
+    case .legendTop: return 1
+    case .legendLeft: return 2
+    case .legendRight: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Styli_Ink_V1_LegendPos] = [
+    .legendBottom,
+    .legendTop,
+    .legendLeft,
+    .legendRight,
   ]
 
 }
@@ -1712,6 +1762,17 @@ public nonisolated struct Styli_Ink_V1_ChartSet: @unchecked Sendable {
     set {_uniqueStorage()._yMax = newValue}
   }
 
+  public var legendPos: Styli_Ink_V1_LegendPos {
+    get {_storage._legendPos}
+    set {_uniqueStorage()._legendPos = newValue}
+  }
+
+  /// Map charts: which map ("world", "canada" or "usa"; empty means the world).
+  public var map: String {
+    get {_storage._map}
+    set {_uniqueStorage()._map = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1758,7 +1819,11 @@ nonisolated extension Styli_Ink_V1_ConnectorRoute: SwiftProtobuf._ProtoNameProvi
 }
 
 nonisolated extension Styli_Ink_V1_ChartKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CHART_BAR\0\u{1}CHART_LINE\0\u{1}CHART_PIE\0\u{1}CHART_AREA\0\u{1}CHART_DONUT\0\u{1}CHART_RADAR\0\u{1}CHART_POLAR\0\u{1}CHART_FUNNEL\0\u{1}CHART_WATERFALL\0\u{1}CHART_COMBO\0\u{1}CHART_GAUGE\0\u{1}CHART_SPARKLINE\0\u{1}CHART_CANDLESTICK\0\u{1}CHART_SCATTER\0\u{1}CHART_BUBBLE\0\u{1}CHART_HISTOGRAM\0\u{1}CHART_BOXPLOT\0\u{1}CHART_HEATMAP\0\u{1}CHART_TREEMAP\0\u{1}CHART_GANTT\0\u{1}CHART_SANKEY\0\u{1}CHART_SUNBURST\0\u{1}CHART_TIMELINE\0\u{1}CHART_CALENDAR\0\u{1}CHART_FUNCTION\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CHART_BAR\0\u{1}CHART_LINE\0\u{1}CHART_PIE\0\u{1}CHART_AREA\0\u{1}CHART_DONUT\0\u{1}CHART_RADAR\0\u{1}CHART_POLAR\0\u{1}CHART_FUNNEL\0\u{1}CHART_WATERFALL\0\u{1}CHART_COMBO\0\u{1}CHART_GAUGE\0\u{1}CHART_SPARKLINE\0\u{1}CHART_CANDLESTICK\0\u{1}CHART_SCATTER\0\u{1}CHART_BUBBLE\0\u{1}CHART_HISTOGRAM\0\u{1}CHART_BOXPLOT\0\u{1}CHART_HEATMAP\0\u{1}CHART_TREEMAP\0\u{1}CHART_GANTT\0\u{1}CHART_SANKEY\0\u{1}CHART_SUNBURST\0\u{1}CHART_TIMELINE\0\u{1}CHART_CALENDAR\0\u{1}CHART_FUNCTION\0\u{1}CHART_MAP\0")
+}
+
+nonisolated extension Styli_Ink_V1_LegendPos: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0LEGEND_BOTTOM\0\u{1}LEGEND_TOP\0\u{1}LEGEND_LEFT\0\u{1}LEGEND_RIGHT\0")
 }
 
 nonisolated extension Styli_Ink_V1_ChartCurve: SwiftProtobuf._ProtoNameProviding {
@@ -3433,7 +3498,7 @@ nonisolated extension Styli_Ink_V1_ChartSeries: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Styli_Ink_V1_ChartSet: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChartSet"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}x\0\u{1}y\0\u{1}width\0\u{1}height\0\u{1}angle\0\u{1}title\0\u{1}categories\0\u{1}series\0\u{3}x_label\0\u{3}y_label\0\u{3}hide_legend\0\u{3}hide_grid\0\u{1}stacked\0\u{3}text_color\0\u{3}font_size\0\u{3}source_table\0\u{3}src_row\0\u{3}src_col\0\u{3}src_rows\0\u{3}src_cols\0\u{3}series_in_rows\0\u{1}horizontal\0\u{1}percent\0\u{1}curve\0\u{3}hide_markers\0\u{1}hole\0\u{1}filled\0\u{3}three_d\0\u{1}totals\0\u{3}show_values\0\u{3}gauge_min\0\u{3}gauge_max\0\u{1}pyramid\0\u{3}date_axis\0\u{1}groups\0\u{1}bins\0\u{3}bin_width\0\u{3}hide_outliers\0\u{3}show_mean\0\u{1}marker\0\u{3}heat_low\0\u{3}heat_high\0\u{3}x_min\0\u{3}x_max\0\u{3}y_min\0\u{3}y_max\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}x\0\u{1}y\0\u{1}width\0\u{1}height\0\u{1}angle\0\u{1}title\0\u{1}categories\0\u{1}series\0\u{3}x_label\0\u{3}y_label\0\u{3}hide_legend\0\u{3}hide_grid\0\u{1}stacked\0\u{3}text_color\0\u{3}font_size\0\u{3}source_table\0\u{3}src_row\0\u{3}src_col\0\u{3}src_rows\0\u{3}src_cols\0\u{3}series_in_rows\0\u{1}horizontal\0\u{1}percent\0\u{1}curve\0\u{3}hide_markers\0\u{1}hole\0\u{1}filled\0\u{3}three_d\0\u{1}totals\0\u{3}show_values\0\u{3}gauge_min\0\u{3}gauge_max\0\u{1}pyramid\0\u{3}date_axis\0\u{1}groups\0\u{1}bins\0\u{3}bin_width\0\u{3}hide_outliers\0\u{3}show_mean\0\u{1}marker\0\u{3}heat_low\0\u{3}heat_high\0\u{3}x_min\0\u{3}x_max\0\u{3}y_min\0\u{3}y_max\0\u{3}legend_pos\0\u{1}map\0")
 
   fileprivate class _StorageClass {
     var _kind: Styli_Ink_V1_ChartKind = .chartBar
@@ -3483,6 +3548,8 @@ nonisolated extension Styli_Ink_V1_ChartSet: SwiftProtobuf.Message, SwiftProtobu
     var _xMax: Int64 = 0
     var _yMin: Int64 = 0
     var _yMax: Int64 = 0
+    var _legendPos: Styli_Ink_V1_LegendPos = .legendBottom
+    var _map: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -3540,6 +3607,8 @@ nonisolated extension Styli_Ink_V1_ChartSet: SwiftProtobuf.Message, SwiftProtobu
       _xMax = source._xMax
       _yMin = source._yMin
       _yMax = source._yMax
+      _legendPos = source._legendPos
+      _map = source._map
     }
   }
 
@@ -3605,6 +3674,8 @@ nonisolated extension Styli_Ink_V1_ChartSet: SwiftProtobuf.Message, SwiftProtobu
         case 45: try { try decoder.decodeSingularSInt64Field(value: &_storage._xMax) }()
         case 46: try { try decoder.decodeSingularSInt64Field(value: &_storage._yMin) }()
         case 47: try { try decoder.decodeSingularSInt64Field(value: &_storage._yMax) }()
+        case 48: try { try decoder.decodeSingularEnumField(value: &_storage._legendPos) }()
+        case 49: try { try decoder.decodeSingularStringField(value: &_storage._map) }()
         default: break
         }
       }
@@ -3754,6 +3825,12 @@ nonisolated extension Styli_Ink_V1_ChartSet: SwiftProtobuf.Message, SwiftProtobu
       if _storage._yMax != 0 {
         try visitor.visitSingularSInt64Field(value: _storage._yMax, fieldNumber: 47)
       }
+      if _storage._legendPos != .legendBottom {
+        try visitor.visitSingularEnumField(value: _storage._legendPos, fieldNumber: 48)
+      }
+      if !_storage._map.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._map, fieldNumber: 49)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -3810,6 +3887,8 @@ nonisolated extension Styli_Ink_V1_ChartSet: SwiftProtobuf.Message, SwiftProtobu
         if _storage._xMax != rhs_storage._xMax {return false}
         if _storage._yMin != rhs_storage._yMin {return false}
         if _storage._yMax != rhs_storage._yMax {return false}
+        if _storage._legendPos != rhs_storage._legendPos {return false}
+        if _storage._map != rhs_storage._map {return false}
         return true
       }
       if !storagesAreEqual {return false}

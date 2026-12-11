@@ -73,7 +73,7 @@ extension InkCanvasView {
         let marks = model.highlights.filter { has($0.id) }.flatMap { h in h.rects.map { Box(Double($0.l), Double($0.t), Double($0.r), Double($0.b)) } }
         let conns = model.connectors.filter { has($0.id) }
         let pics = model.pictures.filter { has($0.id) }
-        let charts = model.charts.filter { has($0.id) }
+        let charts = model.charts.filter { has($0.id) }.map { c in chartPreview.flatMap { $0.id == c.id ? $0 : nil } ?? c }
         let angles = boxes.map { $0.angle } + shapes.map { $0.angle } + pics.map { $0.angle } + charts.map { $0.angle }
         let base: Quad
         if strokes.isEmpty && tables.isEmpty && fills.isEmpty && conns.isEmpty && !angles.isEmpty && angles.allSatisfy({ LassoGeometry.sameTurn($0, angles[0]) }) {
@@ -203,6 +203,8 @@ extension InkCanvasView {
         linePreview = nil
         shapePreview = nil
         shapeBase = nil
+        chartPreview = nil
+        chartBase = nil
         guides = []
         // shortcut: a connector on its own gets the frame, not handles on its ends and bend (not ported yet); no crop handles either.
         if let box = box {
@@ -227,6 +229,13 @@ extension InkCanvasView {
             }
             // Corners first (a fingertip-sized target), then anywhere inside the box.
             for c in 0...3 where dist(box.corner(c), at) < Self.HANDLE_PX {
+                if selection.count == 1, let chart = model.chartOf(selection.first!) { // a chart alone stretches freely: wider, taller or both, its words the same size
+                    let (hx, hy) = box.corner(c)
+                    let (lx, ly) = chart.toLocal(Float(hx), Float(hy))
+                    chartCorner = (lx < chart.width / 2 ? 0 : 1) + (ly < chart.height / 2 ? 0 : 2)
+                    drag = .chartSize; chartBase = chart; chartPreview = chart
+                    return
+                }
                 drag = .resize; dragCorner = c; dragBox = box
                 return
             }
@@ -258,6 +267,8 @@ extension InkCanvasView {
             if let b = shapeBase {
                 shapePreview = ShapeEdit.setCorner(b, Float(px), Float(py), Float(Double(Self.CORNER_INSET_PX) / g.scale), Float(Double(Self.SNAP_PX) / g.scale))
             }
+        case .chartSize:
+            if let b = chartBase { chartPreview = b.stretched(chartCorner, Float(px), Float(py), Self.MIN_CHART_W, Self.MIN_CHART_H) }
         case .rotate:
             if let b = dragBox {
                 let (cx, cy) = b.centre
@@ -305,6 +316,9 @@ extension InkCanvasView {
                 if !cancelled, let p = linePreview, p !== lineBase { _ = model.setTable(p) }
             case .shapeVertex, .shapeCorner:
                 if !cancelled, let p = shapePreview, p !== shapeBase { _ = model.setShape(p) }
+            case .chartSize:
+                if !cancelled, let p = chartPreview, p != chartBase { _ = model.setChart(p) }
+                chartPreview = nil; chartBase = nil
             case .move, .resize, .rotate:
                 let moved = cancelled ? nil : dragMap
                 // A touch that hardly moved is a tap: on a lone table it picks the cell; it never nudges anything.
