@@ -192,14 +192,15 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
     androidx.compose.runtime.LaunchedEffect(sync, shown) { while (shown) { // asks only while on screen: the screen is kept when another tab shows
         kotlinx.coroutines.withContext(io) { sync.refresh() }; kotlinx.coroutines.delay(3000) } }
     sync.openError?.let { Note("The sync core could not start: $it"); return }
-    // The storage choice made on the pairing form, applied once pairing has finished (a newly paired device starts on the default).
+    // The setup step's choices (what this device keeps, the room for opened notes), applied once pairing has finished.
+    // A newly paired device starts on the default with no limit, so nothing is saved when those were chosen.
     var keep by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<StorageChoice?>(null) }
+    var keepMb by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(st.paired, keep) {
         val k = keep ?: return@LaunchedEffect
         if (!st.paired) return@LaunchedEffect
         keep = null
-        if (k == StorageChoice.DEFAULT) return@LaunchedEffect
-        kotlinx.coroutines.withContext(io) { runCatching { sync.setStorage(sync.storage().copy(onlineOnly = k.kinds)) } }
+        kotlinx.coroutines.withContext(io) { runCatching { setupStorage(sync.storage(), k, keepMb)?.let { sync.setStorage(it) } } }
             .onFailure { Toast.makeText(context, "Could not save what this device keeps: ${it.message}. Set it in Settings, Storage.", Toast.LENGTH_LONG).show() }
     }
     if (st.paired) {
@@ -218,35 +219,73 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
     var addr by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     var words by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     var typed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
-    Note("Pair this tablet with your atrium to sync your notes. On the atrium, choose File, Pair new device (or Settings, Devices): it shows four magic words.")
+    // Pairing takes three steps: find the atrium, set up this device, then the magic words and the emoji. The setup
+    // comes before the first sync because changing it later only affects new notes, and the words come last so they
+    // are asked for only once the rest is set.
+    var step by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(1) }
+    var choice by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(StorageChoice.DEFAULT) }
+    var roomText by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    var roomError by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     // Look on the network as soon as the form shows, and fill in the atrium if it is the only one found.
     androidx.compose.runtime.LaunchedEffect(shown) { if (shown) {
         kotlinx.coroutines.withContext(io) { sync.search() }
         loneAtrium(sync.found, addr)?.let { addr = it; typed = false }
     } }
-    androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
-            enabled = !sync.searching) { Text(if (sync.searching) "Looking on this network…" else "Look again") }
-        sync.found.forEach { (name, a) -> androidx.compose.material3.OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
+    Text("Step $step of 3", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+    when (step) {
+        1 -> {
+            Text("Find your atrium", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+            Note("Pair this tablet with your atrium to sync your notes.")
+            androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
+                    enabled = !sync.searching) { Text(if (sync.searching) "Looking on this network…" else "Look again") }
+                sync.found.forEach { (name, a) -> androidx.compose.material3.OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
+            }
+            if (!sync.searching && sync.found.isEmpty()) Text("No atrium found on this network. Type its address above.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+            Button({ step = 2 }, enabled = addr.isNotEmpty()) { Text("Next") }
+        }
+        2 -> {
+            Text("Set up this tablet", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+            Note("Choose these now: a change later only applies to notes that arrive after it. Both are in Settings, Storage too.")
+            Chips("What this device keeps of notes from other devices", StorageChoice.entries.map { it.label }, choice.ordinal) { choice = StorageChoice.entries[it] }
+            Note(choice.help)
+            if (choice != StorageChoice.FULL) { // Full sync keeps every note: nothing to make room for
+                Text("Room for opened notes", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+                Note("Notes you open that are not kept here stay for later. When they take more than this, the ones opened longest ago are removed from this device; the atrium keeps them.")
+                androidx.compose.material3.OutlinedTextField(roomText, { roomText = it; roomError = false }, label = { Text("Limit in GB, empty for no limit") }, singleLine = true, isError = roomError,
+                    supportingText = if (roomError) ({ Text("Enter a number of GB, or leave it empty.") }) else null)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                androidx.compose.material3.OutlinedButton({ step = 1 }) { Text("Back") }
+                Button({ if (choice == StorageChoice.FULL || parseCacheGb(roomText) != null) step = 3 else roomError = true }) { Text("Next") }
+            }
+        }
+        else -> {
+            Text("Magic words", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+            Note("On the atrium, choose File, Pair new device (or Settings, Devices): it shows four magic words.")
+            // The words are a one-time secret: no autocorrect, and a password-type field so the keyboard does not learn them.
+            androidx.compose.material3.OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
+            val reading = if (words.isBlank()) WordReading.EMPTY else sync.readWords(words)
+            // The words the one being typed could become: a tap finishes it.
+            if (reading.suggest.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                reading.suggest.forEach { w -> androidx.compose.material3.OutlinedButton({ words = completeLastWord(words, w) }) { Text(w) } }
+            }
+            if (reading.problem.isNotEmpty()) Text(reading.problem, color = sty.honeyText)
+            else reading.readsAs(words).takeIf { it.isNotEmpty() }?.let { Text(it, color = sty.inkMuted) }
+            Note("The first three letters of a word are enough when they fit only one word. A typo doesn't use the words up.")
+            val ready = addr.isNotEmpty() && reading.ready && sync.pairing is PairState.Idle
+            Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                androidx.compose.material3.OutlinedButton({ step = 2 }, enabled = sync.pairing is PairState.Idle) { Text("Back") }
+                Button({
+                    keep = choice; keepMb = parseCacheGb(roomText) ?: 0
+                    val a = if (':' in addr) addr else "$addr:7879"
+                    scope.launch { kotlinx.coroutines.withContext(io) { sync.pair(a, words, typed) } }
+                }, enabled = ready) { Text("Pair") }
+            }
+        }
     }
-    if (!sync.searching && sync.found.isEmpty()) Text("No atrium found on this network. Type its address above.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
-    // The words are a one-time secret: no autocorrect, and a password-type field so the keyboard does not learn them.
-    androidx.compose.material3.OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
-    val reading = if (words.isBlank()) WordReading.EMPTY else sync.readWords(words)
-    // The words the one being typed could become: a tap finishes it.
-    if (reading.suggest.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        reading.suggest.forEach { w -> androidx.compose.material3.OutlinedButton({ words = completeLastWord(words, w) }) { Text(w) } }
-    }
-    if (reading.problem.isNotEmpty()) Text(reading.problem, color = sty.honeyText)
-    else reading.readsAs(words).takeIf { it.isNotEmpty() }?.let { Text(it, color = sty.inkMuted) }
-    Note("The first three letters of a word are enough when they fit only one word. A typo doesn't use the words up.")
-    var choice by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(StorageChoice.DEFAULT) }
-    Chips("What this device keeps of notes from other devices", StorageChoice.entries.map { it.label }, choice.ordinal) { choice = StorageChoice.entries[it] }
-    Note(choice.help + " You can change it later in Settings, Storage.")
-    val ready = addr.isNotEmpty() && reading.ready && sync.pairing is PairState.Idle
-    Button({ keep = choice;  val a = if (':' in addr) addr else "$addr:7879"; scope.launch { kotlinx.coroutines.withContext(io) { sync.pair(a, words, typed) } } }, enabled = ready) { Text("Pair") }
     when (val p = sync.pairing) {
         is PairState.Working -> Text("Talking to the atrium…", color = sty.inkMuted)
         is PairState.Failed -> {

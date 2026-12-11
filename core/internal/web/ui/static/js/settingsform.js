@@ -346,3 +346,13 @@ export function plainHttpElsewhere(server) {
   const host = u.hostname.replace(/^\[|\]$/g, "");
   return !(host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\./.test(host));
 }
+
+// What the desktop app's join steps send for this computer's storage: the
+// choice and the room for opened notes typed in GB, as cache_limit_mb (MiB).
+// Full sync keeps every note, so its room is 0 whatever was typed. null if the
+// room is not a number of GB.
+export function joinStorage(storage, roomGb) {
+  if (storage === "full") return { storage, cache_limit_mb: 0 };
+  const mb = parseCacheGb(roomGb ?? "");
+  return mb === null ? null : { storage, cache_limit_mb: mb };
+}

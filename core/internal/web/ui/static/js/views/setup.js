@@ -1,11 +1,12 @@
-// The desktop app's first run: join an atrium (the words, then the emoji, as
-// on the tablet) or make this computer the atrium. Only the window's setup
+// The desktop app's first run: join an atrium (find it, set up this computer,
+// then the words and the emoji, as on the tablet) or make this computer the
+// atrium. Only the window's setup
 // handler serves /api/setup; once setup is finished the app starts behind it,
 // and this page reloads into the app.
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { frame } from "./signin.js";
-import { STORAGE_CHOICES } from "../settingsform.js";
+import { STORAGE_CHOICES, joinStorage } from "../settingsform.js";
 import { completeLast, wordsLine } from "../pairingtext.js";
 
 const POLL_MS = 500;
@@ -23,7 +24,7 @@ export async function showSetup(root) {
   const showError = (el, err) => { el.textContent = err instanceof ApiError ? err.message : "Something went wrong."; el.hidden = false; };
 
   // What the person typed survives a failed try.
-  const form = { addr: "", typed: false, words: "", name: suggested, storage: "default" };
+  const form = { addr: "", typed: false, words: "", name: suggested, storage: "default", room: "" };
 
   choose();
 
@@ -64,12 +65,111 @@ export async function showSetup(root) {
     name.focus();
   }
 
+  // Joining takes three steps: find the atrium, set up this computer (what it
+  // keeps and the room for opened notes, chosen before the first sync because
+  // changing them later only affects new notes), then the magic words and the
+  // emoji. The words come last, so they are asked for only once the rest is set.
+  const stepTitle = (n, title) => [h("p", { class: "hint" }, `Step ${n} of 3`), h("h1", { class: "signin-title" }, title)];
+
   function joinForm(message) {
     const addrId = uid();
     const addr = h("input", { class: "sty-input", id: addrId, type: "text", value: form.typed ? form.addr : "", autocomplete: "off",
       placeholder: "leonard.home or 192.168.2.10", "aria-describedby": `${addrId}-help` });
     const found = h("div", { "aria-live": "polite" }, h("p", { class: "hint" }, "Looking for your atrium on this network…"));
     let foundAddr = form.typed ? "" : form.addr;
+    const name = h("input", { class: "sty-input", id: uid(), type: "text", value: form.name, maxlength: "100", autocomplete: "off", required: true });
+    const error = errorLine();
+    show(
+      ...stepTitle(1, "Find your atrium"),
+      h("p", {}, "This computer keeps its own copy of your notes and syncs with your atrium."),
+      message ? h("p", { class: "field-error", role: "alert" }, message) : null,
+      h("form", { class: "signin-form", novalidate: true, onsubmit: (e) => {
+        e.preventDefault();
+        error.hidden = true;
+        const typed = addr.value.trim();
+        Object.assign(form, { addr: typed || foundAddr, typed: typed !== "", name: name.value });
+        if (!form.addr) {
+          showError(error, new ApiError(400, "bad_addr", "Give the atrium's address, or choose one found on this network."));
+          addr.focus();
+          return;
+        }
+        if (!name.value.trim()) {
+          showError(error, new ApiError(400, "bad_name", "Give this computer a name, up to 100 characters."));
+          name.focus();
+          return;
+        }
+        setupForm();
+      } },
+      h("h2", {}, "Your atrium"),
+      found,
+      field("Or type its address", addr, "Its name or address on your network or VPN. The sync port, 7879, is added if you leave it out."),
+      field("Name this computer", name, "The atrium shows this name in its device list."),
+      error,
+      h("div", { class: "banner-actions" }, btn("Back", "ghost", choose), btn("Next", "primary", null, "submit"))));
+    addr.focus();
+    look();
+
+    async function look() {
+      let list = [];
+      try { list = (await api.get("/api/setup/atriums")).atriums; } catch { /* typing the address still works */ }
+      if (!found.isConnected) return;
+      if (!list.length) {
+        setChildren(found, h("p", { class: "hint" }, "No atrium found on this network. Type its address below."));
+        return;
+      }
+      if (!foundAddr || !list.some((a) => a.addrs[0] === foundAddr)) foundAddr = list[0].addrs[0];
+      const g = uid();
+      setChildren(found, h("fieldset", { class: "setting" }, h("legend", {}, list.length === 1 ? "Found on this network" : "Found on this network: choose yours"),
+        list.map((a) => {
+          const rid = uid();
+          const input = h("input", { type: "radio", name: g, id: rid, checked: a.addrs[0] === foundAddr,
+            onchange: () => { foundAddr = a.addrs[0]; addr.value = ""; } });
+          return h("div", { class: "setting" }, h("label", { for: rid }, input, " ", a.name, " ", h("span", { class: "hint" }, a.addrs[0])));
+        })));
+    }
+  }
+
+  function setupForm(message) {
+    const group = uid();
+    const roomId = uid();
+    const room = h("input", { class: "sty-input narrow", id: roomId, type: "text", inputmode: "decimal", value: form.room, autocomplete: "off" });
+    const roomPart = h("div", {},
+      h("h2", {}, "Room for opened notes"),
+      h("p", { class: "sty-help" }, "Notes you open that are not kept here stay for later. When they take more than this, the ones opened longest ago are removed from this computer; the atrium keeps them."),
+      field("Limit in GB", room, "Leave it empty for no limit."));
+    const storage = h("fieldset", { class: "setting" }, h("legend", {}, "What this computer keeps of notes from other devices"),
+      STORAGE_CHOICES.map(([id, label, , help]) => {
+        const rid = uid();
+        const input = h("input", { type: "radio", name: group, id: rid, value: id, checked: form.storage === id,
+          onchange: () => { roomPart.hidden = id === "full"; } });
+        return h("div", { class: "setting" }, h("label", { for: rid }, input, " ", label.replace("this device", "this computer")), h("p", { class: "sty-help" }, help.replaceAll("this device", "this computer")));
+      }));
+    roomPart.hidden = form.storage === "full"; // Full sync keeps every note: nothing to make room for
+    const error = errorLine();
+    const keep = () => Object.assign(form, { storage: storage.querySelector("input:checked")?.value ?? "default", room: room.value });
+    show(
+      ...stepTitle(2, "Set up this computer"),
+      h("p", {}, "Choose these now: a change later only applies to notes that arrive after it. Both are in Settings, Storage too."),
+      message ? h("p", { class: "field-error", role: "alert" }, message) : null,
+      h("form", { class: "signin-form", novalidate: true, onsubmit: (e) => {
+        e.preventDefault();
+        error.hidden = true;
+        keep();
+        if (!joinStorage(form.storage, form.room)) {
+          showError(error, new ApiError(400, "bad_cache_limit", "Enter a number of GB, or leave it empty for no limit."));
+          room.focus();
+          return;
+        }
+        wordsForm();
+      } },
+      storage,
+      roomPart,
+      error,
+      h("div", { class: "banner-actions" }, btn("Back", "ghost", () => { keep(); joinForm(); }), btn("Next", "primary", null, "submit"))));
+    storage.querySelector("input:checked")?.focus();
+  }
+
+  function wordsForm(message) {
     const words = h("input", { class: "sty-input", id: uid(), type: "text", value: form.words, autocomplete: "off", spellcheck: "false", required: true,
       oninput: () => readWords() });
     // Under the words: the words the one being typed could become, and how a
@@ -91,73 +191,38 @@ export async function showSetup(root) {
             onclick: () => { words.value = completeLast(words.value, w); words.focus(); readWords(); } }, w))) : null,
         line.text ? h("p", { class: line.kind === "problem" ? "field-error" : "hint" }, line.text) : null);
     }
-    const name = h("input", { class: "sty-input", id: uid(), type: "text", value: form.name, maxlength: "100", autocomplete: "off", required: true });
-    const group = uid();
-    const storage = h("fieldset", { class: "setting" }, h("legend", {}, "What this computer keeps"),
-      STORAGE_CHOICES.map(([id, label, , help]) => {
-        const rid = uid();
-        const input = h("input", { type: "radio", name: group, id: rid, value: id, checked: form.storage === id });
-        return h("div", { class: "setting" }, h("label", { for: rid }, input, " ", label.replace("this device", "this computer")), h("p", { class: "sty-help" }, help.replaceAll("this device", "this computer")));
-      }));
     const error = errorLine();
     const submit = btn("Pair", "primary", null, "submit");
     show(
-      h("h1", { class: "signin-title" }, "Join your atrium"),
+      ...stepTitle(3, "Magic words"),
       h("p", {}, "On the atrium, choose File, Pair new device (it is also in Settings, Devices). It shows four magic words."),
       message ? h("p", { class: "field-error", role: "alert" }, message) : null,
       h("form", { class: "signin-form", novalidate: true, onsubmit: async (e) => {
         e.preventDefault();
         error.hidden = true;
-        const typed = addr.value.trim();
-        Object.assign(form, { addr: typed || foundAddr, typed: typed !== "", words: words.value, name: name.value,
-          storage: storage.querySelector("input:checked")?.value ?? "default" });
-        if (!form.addr) {
-          showError(error, new ApiError(400, "bad_addr", "Give the atrium's address, or choose one found on this network."));
-          addr.focus();
-          return;
-        }
+        form.words = words.value;
+        const kept = joinStorage(form.storage, form.room);
+        if (!kept) return setupForm("Enter a number of GB, or leave it empty for no limit.");
         submit.disabled = true;
         try {
-          await api.post("/api/setup/join", form);
+          await api.post("/api/setup/join", { addr: form.addr, typed: form.typed, words: form.words, name: form.name, ...kept });
           follow();
         } catch (err) {
           submit.disabled = false;
+          // A problem with an earlier step goes back to that step.
+          if (err.code === "bad_name" || err.code === "bad_addr") return joinForm(err.message);
+          if (err.code === "bad_storage" || err.code === "bad_cache_limit") return setupForm(err.message);
           showError(error, err);
-          (err.code === "bad_words" ? words : err.code === "bad_name" ? name : addr).focus();
+          words.focus();
         }
       } },
-      h("h2", {}, "Your atrium"),
-      found,
-      field("Or type its address", addr, "Its name or address on your network or VPN. The sync port, 7879, is added if you leave it out."),
       // A div, not a label: the word buttons can't sit inside a label.
       h("div", { class: "sty-field" }, h("label", { for: words.id }, "Magic words"), words, wordsHint,
         h("span", { class: "sty-help" }, "The four words on the atrium's screen. The first three letters are enough when they fit only one word. A typo doesn't use them up.")),
-      field("Name this computer", name, "The atrium shows this name in its device list."),
-      storage,
       error,
-      h("div", { class: "banner-actions" }, btn("Back", "ghost", choose), submit)));
-    (form.words ? words : addr).focus();
+      h("div", { class: "banner-actions" }, btn("Back", "ghost", () => { form.words = words.value; setupForm(); }), submit)));
+    words.focus();
     if (form.words) readWords();
-    look();
-
-    async function look() {
-      let list = [];
-      try { list = (await api.get("/api/setup/atriums")).atriums; } catch { /* typing the address still works */ }
-      if (!found.isConnected) return;
-      if (!list.length) {
-        setChildren(found, h("p", { class: "hint" }, "No atrium found on this network. Type its address below."));
-        return;
-      }
-      if (!foundAddr || !list.some((a) => a.addrs[0] === foundAddr)) foundAddr = list[0].addrs[0];
-      const g = uid();
-      setChildren(found, h("fieldset", { class: "setting" }, h("legend", {}, list.length === 1 ? "Found on this network" : "Found on this network: choose yours"),
-        list.map((a) => {
-          const rid = uid();
-          const input = h("input", { type: "radio", name: g, id: rid, checked: a.addrs[0] === foundAddr,
-            onchange: () => { foundAddr = a.addrs[0]; addr.value = ""; } });
-          return h("div", { class: "setting" }, h("label", { for: rid }, input, " ", a.name, " ", h("span", { class: "hint" }, a.addrs[0])));
-        })));
-    }
   }
 
   // follow shows the pairing as it goes: connecting, the emoji, then done or why not.
@@ -215,10 +280,12 @@ export async function showSetup(root) {
 
   function failed(st) {
     if (st.code === "wrong_words") form.words = "";
-    const actions = [btn("Try again", "primary", () => joinForm()), btn("Back", "ghost", choose)];
+    // An atrium that could not be reached sends the person back to finding it; anything else to the words.
+    const again = st.code === "unreachable" ? () => joinForm() : () => wordsForm();
+    const actions = [btn("Try again", "primary", again), btn("Back", "ghost", choose)];
     if (st.code === "revoked_key") {
       actions.unshift(btn("Make a new key and try again", "primary", async () => {
-        try { await api.post("/api/setup/new-key"); joinForm(); } catch (err) { joinForm(err.message); }
+        try { await api.post("/api/setup/new-key"); wordsForm(); } catch (err) { wordsForm(err.message); }
       }));
       actions[1] = btn("Back", "ghost", choose);
       actions.length = 2;

@@ -48,6 +48,17 @@ fun parseCacheGb(text: String): Int? {
     return Math.round(gb * 1024).toInt()
 }
 
+/**
+ * What the pairing form's setup step saves once paired: [current] with [choice] and the room for opened notes ([roomMb],
+ * 0 for no limit), or null when nothing differs from what a newly paired device starts on. Full sync keeps every note,
+ * so its room is 0 whatever was typed.
+ */
+fun setupStorage(current: SyncCore.Storage, choice: StorageChoice, roomMb: Int): SyncCore.Storage? {
+    val mb = if (choice == StorageChoice.FULL) 0 else roomMb
+    if (current.onlineOnly == choice.kinds && current.cacheLimitMb == mb) return null
+    return current.copy(onlineOnly = choice.kinds, cacheLimitMb = mb)
+}
+
 @Composable
 internal fun SyncStorageSettings(sync: SyncCore) {
     if (!sync.status.paired) return

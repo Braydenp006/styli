@@ -134,6 +134,10 @@ var storageKinds = map[string][]string{
 	"full":    nil,
 }
 
+// maxCacheLimitMB is the largest room for opened notes the join form takes:
+// 100000 GB, as Settings, Storage allows.
+const maxCacheLimitMB = 100000 * 1024
+
 // startJoin starts pairing and returns at once; the screen polls get. Words
 // that are not four of the list are refused before anything is sent, so a
 // readWords says how the magic words typed so far read, as the join screen
@@ -157,6 +161,8 @@ func (st *setup) startJoin(w http.ResponseWriter, r *http.Request) {
 		Words   string `json:"words"`
 		Name    string `json:"name"`
 		Storage string `json:"storage"`
+		// CacheLimitMB is the room for opened notes, in MiB; 0 is no limit.
+		CacheLimitMB int `json:"cache_limit_mb"`
 	}
 	if err := readJSON(w, r, &req); err != nil {
 		st.srv.failErr(w, err)
@@ -176,6 +182,14 @@ func (st *setup) startJoin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		fail(w, http.StatusBadRequest, "bad_storage", "Choose what this computer keeps.")
 		return
+	}
+	if req.CacheLimitMB < 0 || req.CacheLimitMB > maxCacheLimitMB {
+		fail(w, http.StatusBadRequest, "bad_cache_limit", "Give the room for opened notes in GB, or leave it empty for no limit.")
+		return
+	}
+	cacheMB := req.CacheLimitMB
+	if kinds == nil {
+		cacheMB = 0 // Full sync keeps every note, so nothing is opened from the atrium to make room for
 	}
 	addr := strings.TrimSpace(req.Addr)
 	if _, _, err := net.SplitHostPort(addr); err != nil {
@@ -206,11 +220,11 @@ func (st *setup) startJoin(w http.ResponseWriter, r *http.Request) {
 	answer := make(chan bool, 1)
 	js := &joinSession{State: "connecting"}
 	st.join, st.answer, st.cancel = js, answer, cancel
-	go st.run(ctx, cancel, js, answer, addr, req.Typed, key, words, name, kinds)
+	go st.run(ctx, cancel, js, answer, addr, req.Typed, key, words, name, kinds, cacheMB)
 	writeJSON(w, http.StatusAccepted, *js)
 }
 
-func (st *setup) run(ctx context.Context, cancel context.CancelFunc, js *joinSession, answer chan bool, addr string, typed bool, key *devicekey.Key, words, name string, kinds []string) {
+func (st *setup) run(ctx context.Context, cancel context.CancelFunc, js *joinSession, answer chan bool, addr string, typed bool, key *devicekey.Key, words, name string, kinds []string, cacheMB int) {
 	defer cancel()
 	compare := func(row []pairing.Symbol) bool {
 		st.mu.Lock()
@@ -225,7 +239,7 @@ func (st *setup) run(ctx context.Context, cancel context.CancelFunc, js *joinSes
 	}
 	atriumID, err := st.Join(ctx, addr, key, words, name, compare)
 	if err == nil {
-		err = st.save(atriumID, addr, typed, name, kinds)
+		err = st.save(atriumID, addr, typed, name, kinds, cacheMB)
 	}
 	st.mu.Lock()
 	if err == nil {
@@ -243,10 +257,11 @@ func (st *setup) run(ctx context.Context, cancel context.CancelFunc, js *joinSes
 	}
 }
 
-// save keeps the atrium, then this computer's name and storage choice. The
-// atrium goes first: a stop in between leaves the default storage (less on
-// this computer, nothing lost), never an unsaved pairing.
-func (st *setup) save(atriumID, addr string, typed bool, name string, kinds []string) error {
+// save keeps the atrium, then this computer's name, storage choice and room
+// for opened notes. The atrium goes first: a stop in between leaves the
+// default storage (less on this computer, nothing lost), never an unsaved
+// pairing.
+func (st *setup) save(atriumID, addr string, typed bool, name string, kinds []string, cacheMB int) error {
 	link := &settings.AtriumLink{ID: atriumID, Addr: addr, PairedAt: time.Now().UTC()}
 	if typed {
 		link.Addrs = []string{addr}
@@ -257,6 +272,7 @@ func (st *setup) save(atriumID, addr string, typed bool, name string, kinds []st
 	d := st.Settings.Device()
 	d.Name = name
 	d.OnlineOnly = append([]string(nil), kinds...)
+	d.CacheLimitMB = cacheMB
 	if err := st.Settings.SetDevice(d); err != nil {
 		return errors.Join(errSaveFailed, err)
 	}
