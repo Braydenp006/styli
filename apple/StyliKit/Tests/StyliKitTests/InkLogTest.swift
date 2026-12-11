@@ -150,7 +150,7 @@ final class InkLogTest: XCTestCase {
             hideLegend: true, hideGrid: true, stacked: true, textColor: 0xFF0000FF, fontSize: 300, source: ChartSource(t.id, 1, 2, 3, 4, true), horizontal: true, percent: true,
             curve: .smooth, hideMarkers: true, hole: 40, filled: true, threeD: true, totals: [1, 2], showValues: true, gaugeMin: -5000, gaugeMax: 9000, pyramid: true, dateAxis: true,
             groups: ["g1", "g2", "g1"], bins: 7, binWidth: 2500, hideOutliers: true, showMean: true, marker: 8000,
-            heatLow: 0xFF111111, heatHigh: 0xFF222222, xMin: -10000, xMax: 10000, yMin: -1, yMax: 1) }
+            heatLow: 0xFF111111, heatHigh: 0xFF222222, xMin: -10000, xMax: 10000, yMin: -1, yMax: 1, legendPos: .right, map: "canada") }
         return m
     }
 

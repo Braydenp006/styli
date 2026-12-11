@@ -1,7 +1,7 @@
 # Build and test the Go core. Run from the repo root.
 OUT := $(CURDIR)/out
 
-.PHONY: build desktop test test-full cross ui-assets proto proto-swift android-core ios-core apple-check
+.PHONY: build desktop test test-full cross ui-assets proto proto-swift apple-names android-core ios-core apple-check
 build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
 
@@ -39,6 +39,10 @@ proto:
 
 # The same for StyliKit (apple/StyliKit/Sources/StyliKit/ink.pb.swift). Needs protoc and protoc-gen-swift from the
 # swift-protobuf version in apple/StyliKit/Package.resolved: swift build -c release --product protoc-gen-swift there.
+# Tests/StyliKitTests/StyliKitNames.swift: every public StyliKit type, named for the tests (see apple/StyliKit/PORTING.md).
+apple-names:
+	cd apple/StyliKit && { printf '%s\n' "// On macOS, Foundation brings in old Carbon names (Picture, among others) that clash with StyliKit's types in the tests." "// Every public StyliKit type is named here, so the test target always means StyliKit's. Regenerate after adding a type:" "// see PORTING.md." "@testable import StyliKit" ""; grep -rhoE "^public (final )?(struct|class|enum|protocol) [A-Za-z_][A-Za-z0-9_]*" Sources/StyliKit | awk '{print $$NF}' | sort -u | grep -v RelatedController | sed 's/.*/typealias & = StyliKit.&/'; } > Tests/StyliKitTests/StyliKitNames.swift
+
 proto-swift:
 	protoc -I proto --swift_out=Visibility=Public:apple/StyliKit/Sources/StyliKit proto/ink.proto
 

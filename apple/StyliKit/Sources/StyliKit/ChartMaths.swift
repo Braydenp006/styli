@@ -134,7 +134,7 @@ public enum ChartMaths {
     }
 
     /// Kinds drawn against a value axis (with numbers down one side and category names along the other).
-    public static func hasAxes(_ k: ChartKind) -> Bool { k != .pie && k != .donut && k != .radar && k != .polar && k != .funnel && k != .gauge && k != .sparkline && k != .treemap && k != .sankey && k != .sunburst && k != .calendar }
+    public static func hasAxes(_ k: ChartKind) -> Bool { k != .pie && k != .donut && k != .radar && k != .polar && k != .funnel && k != .gauge && k != .sparkline && k != .treemap && k != .sankey && k != .sunburst && k != .calendar && k != .map }
 
     /// The chart as its values are drawn: a 100% stack turns each category's values into shares of 100, and a population
     /// pyramid puts the first series to the left of zero. Everything else is as it was.
@@ -213,15 +213,68 @@ public enum ChartMaths {
     }
 
     /// Where things sit inside the chart's box, in its own frame (origin at the box's top left).
+    /// [legendSide] says the legend is a column beside the plot (left or right), not a row; [slant] is the room below
+    /// the plot for category names written on a slant, zero when they fit flat.
     public struct Layout {
         public let plot: Box
         public let title: Box?
         public let legend: Box?
         public let xLabel: Box?
         public let yLabel: Box?
+        public let legendSide: Bool
+        public let slant: Double
 
-        public init(_ plot: Box, _ title: Box?, _ legend: Box?, _ xLabel: Box?, _ yLabel: Box?) {
+        public init(_ plot: Box, _ title: Box?, _ legend: Box?, _ xLabel: Box?, _ yLabel: Box?, _ legendSide: Bool = false, _ slant: Double = 0.0) {
             self.plot = plot; self.title = title; self.legend = legend; self.xLabel = xLabel; self.yLabel = yLabel
+            self.legendSide = legendSide; self.slant = slant
+        }
+    }
+
+    /// The widest a name in a legend row may be so that all of them fit in [room], each also taking [extra] for its
+    /// swatch and gaps: the long names are cut to one length and the short ones stay whole. Never below [least] (with
+    /// too many names for that, the ones that do not fit are left off). Infinite when they all fit whole.
+    public static func legendCap(_ widths: [Double], _ room: Double, _ extra: Double, _ least: Double) -> Double {
+        if widths.isEmpty || widths.reduce(0.0, { $0 + $1 + extra }) <= room { return Double.infinity }
+        let sorted = widths.sorted()
+        var used = 0.0 // the names shorter than the cap, whole
+        for (i, w) in sorted.enumerated() {
+            let cap = (room - used - Double(sorted.count) * extra) / Double(sorted.count - i)
+            if cap <= w { return max(cap, least) }
+            used += w
+        }
+        return max(sorted.last!, least)
+    }
+
+    /// Kotlin's codePointCount: the characters of [s] as Unicode counts them (a surrogate pair is one).
+    private static func runes(_ s: String) -> Int { s.unicodeScalars.count }
+
+    /// Whether [c] shows a legend: names for the kinds that list them, a colour ramp for a map.
+    public static func hasLegend(_ c: Chart) -> Bool { !c.hideLegend && (!legendNames(c).isEmpty || c.kind == .map) }
+
+    /// How wide a legend beside the plot is: enough for the longest name (a guess from its length, the same as the
+    /// core's, so both draw it alike), but no more than three tenths of the chart.
+    public static func legendWidth(_ c: Chart, w w0: Double? = nil) -> Double {
+        let w = w0 ?? Double(c.width)
+        let f = Double(c.textSize)
+        if c.kind == .map { return min(w * 0.3, f * 5.5) }
+        let longest = max(1, legendNames(c).map(runes).max() ?? 1)
+        return min(w * 0.3, Double(longest) * f * 0.5 + f * 2.6)
+    }
+
+    /// How wide the names down the side of sideways bars, a Gantt chart or a heatmap may be.
+    public static func sideRoom(_ c: Chart, w w0: Double? = nil) -> Double {
+        let w = w0 ?? Double(c.width)
+        let f = Double(c.textSize)
+        let longest = max(1, c.categories.map(runes).max() ?? 1)
+        return min(w * 0.3, Double(longest) * f * 0.5 + f * 0.6)
+    }
+
+    /// Whether the category names go along the bottom, one under each slot (the kinds drawn upright against an axis).
+    public static func namesUnder(_ c: Chart) -> Bool {
+        switch c.kind {
+        case .bar: return !c.horizontal && !c.pyramid
+        case .line, .area, .waterfall, .combo, .candlestick: return true
+        default: return false
         }
     }
 
@@ -229,7 +282,7 @@ public enum ChartMaths {
     public static func legendNames(_ c: Chart) -> [String] {
         switch c.kind {
         case .pie, .donut, .polar, .funnel: return c.categories
-        case .gauge, .waterfall, .candlestick, .sparkline, .histogram, .boxplot, .heatmap, .gantt, .sankey, .sunburst, .timeline, .calendar: return []
+        case .gauge, .waterfall, .candlestick, .sparkline, .histogram, .boxplot, .heatmap, .gantt, .sankey, .sunburst, .timeline, .calendar, .map: return []
         case .treemap: return c.groups.filter { !isBlank($0) }.distinctInOrder()
         default: return c.series.map { $0.name }
         }
@@ -238,7 +291,9 @@ public enum ChartMaths {
     /// Kotlin's isBlank(): empty or only whitespace.
     private static func isBlank(_ s: String) -> Bool { s.allSatisfy { $0.isWhitespace } }
 
-    /// Lays the parts out for a box of [w] by [h] with text [font] high: a title on top, the legend and axis labels underneath, numbers down the sides.
+    /// Lays the parts out for a box of [w] by [h]: a title on top, the legend where it was put (underneath unless said
+    /// otherwise), the axis labels, numbers down the side and category names underneath (on a slant when they would
+    /// not fit flat). The core lays charts out the same way, number for number.
     /// (A nil [w] or [h] is the chart's own width or height, Kotlin's default.)
     public static func layout(_ c: Chart, w w0: Double? = nil, h h0: Double? = nil) -> Layout {
         let w = w0 ?? Double(c.width); let h = h0 ?? Double(c.height)
@@ -249,22 +304,43 @@ public enum ChartMaths {
         var top = pad; var bottom = h - pad; var left = pad; var right = w - pad
         var title: Box? = nil
         if !isBlank(c.title) { title = Box(pad, top, right, top + f * 1.8); top += f * 2.0 }
-        let showLegend = !c.hideLegend && !legendNames(c).isEmpty
         var legend: Box? = nil
-        if showLegend { legend = Box(pad, bottom - f * 1.6, right, bottom); bottom -= f * 1.9 }
+        var side = false
+        var legL = 0.0
+        if hasLegend(c) {
+            switch c.legendPos {
+            case .top: legend = Box(pad, top, right, top + f * 1.6); top += f * 1.9
+            case .left: side = true; legL = left; left += legendWidth(c, w: w) + f * 0.6
+            case .right: side = true; right -= legendWidth(c, w: w); legL = right; right -= f * 0.6
+            case .bottom: legend = Box(pad, bottom - f * 1.6, right, bottom); bottom -= f * 1.9
+            }
+        }
         let axes = hasAxes(c.kind)
         var xLabel: Box? = nil
         if axes && !isBlank(c.xLabel) { xLabel = Box(left, bottom - f * 1.4, right, bottom); bottom -= f * 1.6 }
         var yLabel: Box? = nil
-        if axes && !isBlank(c.yLabel) { yLabel = Box(pad, top, pad + f * 1.4, bottom); left += f * 1.6 }
-        if c.threeD && (axes || c.kind == .radar || c.kind == .funnel || c.kind == .treemap || c.kind == .sankey || c.kind == .calendar) { top += d3; right -= d3 }
+        if axes && !isBlank(c.yLabel) { yLabel = Box(left, top, left + f * 1.4, bottom); left += f * 1.6 }
+        if c.threeD && (axes || c.kind == .radar || c.kind == .funnel || c.kind == .treemap || c.kind == .sankey || c.kind == .calendar || c.kind == .map) { top += d3; right -= d3 }
+        var slant = 0.0
         if axes {
             let sideBars = (c.horizontal && c.kind == .bar) || c.kind == .gantt || c.kind == .heatmap
-            left += c.kind == .timeline ? 0.0 : sideBars ? min(w * 0.3, Double(c.categories.map { $0.utf16.count }.max() ?? 1) * f * 0.5 + f * 0.6) : f * 3.6
-            bottom -= f * 1.6 // the category names (or, for sideways bars, the numbers) underneath
+            left += c.kind == .timeline ? 0.0 : sideBars ? sideRoom(c, w: w) : f * 3.6
             if c.kind == .combo && c.series.contains(where: { $0.secondary }) { right -= f * 3.6 }
+            var under = f * 1.6 // the category names (or, for sideways bars, the numbers) underneath
+            let n = c.categories.count
+            if namesUnder(c) && n > 1 {
+                // About how wide the longest name is (a guess from its length, so the tablet and the core agree), against its slot.
+                let wide = Double(c.categories.map(runes).max() ?? 0) * f * 0.8 * 0.55
+                if wide > (right - left) / Double(n) * 0.95 {
+                    let room = min(h * 0.3, wide * 0.71 + f * 0.9)
+                    if room > under { slant = room; under = room }
+                }
+            }
+            bottom -= under
         }
-        return Layout(Box(left, top, max(left + 1.0, right), max(top + 1.0, bottom)), title, legend, xLabel, yLabel)
+        let plot = Box(left, top, max(left + 1.0, right), max(top + 1.0, bottom))
+        if side { legend = Box(legL, plot.t, legL + legendWidth(c, w: w), plot.b) }
+        return Layout(plot, title, legend, xLabel, yLabel, side, slant)
     }
 
     /// y in the box's frame for the value [v] on [scale], with the plot [p] (higher values are further up).

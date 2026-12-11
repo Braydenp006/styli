@@ -7,7 +7,7 @@ How the Kotlin code in `android/app/src/main/kotlin/app/styli/ink/` becomes Swif
 - One Swift file per Kotlin file, with the same base name: `PageModel.kt` becomes `Sources/StyliKit/PageModel.swift`. A Kotlin file that is mostly screen code gives only its logic (state, rules, maths) to StyliKit; the drawing stays for the app.
 - One test file per Kotlin test file, same name: `LassoTest.kt` becomes `Tests/StyliKitTests/LassoTest.swift`, class `final class LassoTest: XCTestCase`, each `@Test fun someName()` becomes `func testSomeName()`. Every Kotlin test is ported; a test that cannot be (it needs a screen) is listed in the file's header comment with the reason.
 - Tests start with `@testable import StyliKit`, so Kotlin `internal` stays `internal` in Swift. Kotlin's default (public) becomes `public`, because the app is another module.
-- The ink format's generated types are in `ink.pb.swift` (regenerate with `make proto-swift`). `ProtoNames.swift` gives them the short names the Kotlin code uses (`PageSet`, `Event`, `Tool`...); the four that clash with Styli's own types are `PbArrowhead`, `PbChartKind`, `PbChartSeries` and `PbShapeKind`. Proto enum cases drop their prefix: Kotlin `Tool.TOOL_PEN` is Swift `.pen`. Proto messages are structs with `var` fields (no builders).
+- The ink format's generated types are in `ink.pb.swift` (regenerate with `make proto-swift`). `ProtoNames.swift` gives them the short names the Kotlin code uses (`PageSet`, `Event`, `Tool`...); the five that clash with Styli's own types are `PbArrowhead`, `PbChartKind`, `PbChartSeries`, `PbLegendPos` and `PbShapeKind`. Proto enum cases drop their prefix: Kotlin `Tool.TOOL_PEN` is Swift `.pen`. Proto messages are structs with `var` fields (no builders).
 
 ## Types
 
@@ -42,3 +42,4 @@ How the Kotlin code in `android/app/src/main/kotlin/app/styli/ink/` becomes Swif
 ## Names
 
 Keep the Kotlin names for types, functions, properties and parameters (Swift labels as Kotlin's named arguments would read), so `m.add(Tool.TOOL_PEN, 0, 40, pts)` becomes `m.add(.pen, 0, 40, pts)`. Do not add global helpers with general names: a helper only one file needs is `private` or `fileprivate`.
+- Tests: Tests/StyliKitTests/StyliKitNames.swift names every public StyliKit type, because on macOS Foundation's old Carbon names (Picture) make a bare name ambiguous in the tests. Regenerate it after adding a public type (the command is in the Makefile's apple-names target).

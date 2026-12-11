@@ -1,10 +1,11 @@
 // Short names for the ink format's generated types (ink.pb.swift, from proto/ink.proto), as the Kotlin code imports them.
-// Four of them clash with the app's own types (Kotlin writes those in full), so they get a Pb prefix here.
+// Five of them clash with the app's own types (Kotlin writes those in full), so they get a Pb prefix here.
 public typealias PbArrowhead = Styli_Ink_V1_Arrowhead
 public typealias ChartCurve = Styli_Ink_V1_ChartCurve
 public typealias PbChartKind = Styli_Ink_V1_ChartKind
 public typealias ChartRemoved = Styli_Ink_V1_ChartRemoved
 public typealias PbChartSeries = Styli_Ink_V1_ChartSeries
+public typealias PbLegendPos = Styli_Ink_V1_LegendPos
 public typealias ChartSet = Styli_Ink_V1_ChartSet
 public typealias ConnectorEnd = Styli_Ink_V1_ConnectorEnd
 public typealias ConnectorRemoved = Styli_Ink_V1_ConnectorRemoved

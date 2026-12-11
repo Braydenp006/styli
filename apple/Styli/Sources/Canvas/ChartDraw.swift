@@ -42,10 +42,10 @@ enum ChartDraw {
     }
 
     /// [s] cut short with an ellipsis so that it is no wider than [max] at text size [size].
-    private static func fitted(_ s: String, _ maxW: Double, _ size: Float) -> String {
-        if textWidth(s, size) <= maxW { return s }
+    private static func fitted(_ s: String, _ maxW: Double, _ size: Float, bold: Bool = false) -> String {
+        if textWidth(s, size, bold) <= maxW { return s }
         var n = s.count
-        while n > 1 && textWidth(String(s.prefix(n)) + "\u{2026}", size) > maxW { n -= 1 }
+        while n > 1 && textWidth(String(s.prefix(n)) + "\u{2026}", size, bold) > maxW { n -= 1 }
         return String(s.prefix(n)).trimmingCharacters(in: .whitespaces) + "\u{2026}"
     }
 
@@ -103,7 +103,7 @@ enum ChartDraw {
         let lay = ChartMaths.layout(c)
         fillRect(0, 0, Double(c.width), Double(c.height), 0xFFFF_FFFF)
         if c.kind != .sparkline { strokeRect(0, 0, Double(c.width), Double(c.height), 0xFFBD_BDBD, px) }
-        if let t = lay.title { label(c.title, (t.l + t.r) / 2, t.b - Double(f) * 0.4, f * 1.2, .center, ink, bold: true) }
+        if let t = lay.title { label(fitted(c.title, t.r - t.l, f * 1.2, bold: true), (t.l + t.r) / 2, t.b - Double(f) * 0.4, f * 1.2, .center, ink, bold: true) }
         let p = lay.plot
         switch c.kind {
         case .pie, .donut: pie(c, p, ink)
@@ -123,15 +123,16 @@ enum ChartDraw {
         case .timeline: timeline(c, p, ink, px)
         case .calendar: calendar(c, p, ink)
         case .function: function(c, p, ink, px)
+        case .map: geoMap(c, p, ink, px)
         default: axesChart(c, lay, ink, px)
         }
-        if let l = lay.legend { legend(c, l, ink) }
-        if let x = lay.xLabel { label(c.xLabel, (x.l + x.r) / 2, x.b - Double(f) * 0.3, f, .center, ink) }
+        if let l = lay.legend { legend(c, l, ink, lay.legendSide, px) }
+        if let x = lay.xLabel { label(fitted(c.xLabel, x.r - x.l, f), (x.l + x.r) / 2, x.b - Double(f) * 0.3, f, .center, ink) }
         if let y = lay.yLabel {
             let cx = (y.l + y.r) / 2, cy = (y.t + y.b) / 2
             ctx.saveGState()
             ctx.translateBy(x: cx, y: cy); ctx.rotate(by: -.pi / 2); ctx.translateBy(x: -cx, y: -cy)
-            label(c.yLabel, cx, cy + Double(f) * 0.35, f, .center, ink)
+            label(fitted(c.yLabel, y.b - y.t, f), cx, cy + Double(f) * 0.35, f, .center, ink)
             ctx.restoreGState()
         }
     }
@@ -168,10 +169,21 @@ enum ChartDraw {
         if has2 { for t in scale2.ticks { label(ChartMaths.format(t), p.r + f * 0.4, ChartMaths.yOf(p, scale2, t) + f * 0.3, fs * 0.8, .left, comboRight ?? ink) } }
         if side {
             let slot = (p.b - p.t) / Double(max(1, n))
-            for (i, name) in c.categories.enumerated() { label(name, p.l - f * 0.4, p.t + slot * (Double(i) + 0.5) + f * 0.3, fs * 0.8, .right, ink) }
+            let room = ChartMaths.sideRoom(c0) - f * 0.5
+            for (i, name) in c.categories.enumerated() { label(fitted(name, room, fs * 0.8), p.l - f * 0.4, p.t + slot * (Double(i) + 0.5) + f * 0.3, fs * 0.8, .right, ink) }
         } else {
             let slot = (p.r - p.l) / Double(max(1, n))
-            for (i, name) in c.categories.enumerated() { label(fitted(name, slot * 0.95, fs * 0.8), p.l + slot * (Double(i) + 0.5), p.b + f * 1.2, fs * 0.8, .center, ink) }
+            for (i, name) in c.categories.enumerated() {
+                let x = p.l + slot * (Double(i) + 0.5)
+                if lay.slant > 0 {
+                    // Too long to sit flat: written on a slant, ending under its slot.
+                    ctx.saveGState()
+                    ctx.translateBy(x: x, y: p.b + f * 0.9)
+                    ctx.rotate(by: -.pi / 4)
+                    label(fitted(name, (lay.slant - f * 0.9) / 0.71, fs * 0.8), f * 0.3, f * 0.3, fs * 0.8, .right, ink)
+                    ctx.restoreGState()
+                } else { label(fitted(name, slot * 0.95, fs * 0.8), x, p.b + f * 1.2, fs * 0.8, .center, ink) }
+            }
         }
         switch c.kind {
         case .waterfall: waterfall(c, p, scale, d, ink)
@@ -490,8 +502,8 @@ enum ChartDraw {
             if c.showValues { label(ChartMaths.format(v), (b.l + b.r) / 2, (b.t + b.b) / 2 + f * 0.3, fs * 0.8, .center, cell.t > 0.55 ? 0xFFFF_FFFF : 0xFF00_0000) }
         }
         let rows = c.categories.count, cols = c.series.count
-        for r in 0..<rows { label(c.categories[r], p.l - f * 0.4, p.t + (p.b - p.t) / Double(rows) * (Double(r) + 0.5) + f * 0.3, fs * 0.8, .right, ink) }
-        for k in 0..<cols { label(c.series[k].name, p.l + (p.r - p.l) / Double(cols) * (Double(k) + 0.5), p.b + f * 1.2, fs * 0.8, .center, ink) }
+        for r in 0..<rows { label(fitted(c.categories[r], ChartMaths.sideRoom(c) - f * 0.5, fs * 0.8), p.l - f * 0.4, p.t + (p.b - p.t) / Double(rows) * (Double(r) + 0.5) + f * 0.3, fs * 0.8, .right, ink) }
+        for k in 0..<cols { label(fitted(c.series[k].name, (p.r - p.l) / Double(cols) * 0.95, fs * 0.8), p.l + (p.r - p.l) / Double(cols) * (Double(k) + 0.5), p.b + f * 1.2, fs * 0.8, .center, ink) }
     }
     // ---- treemap ----
 
@@ -524,7 +536,7 @@ enum ChartDraw {
         xAxis(c, p, scale, ink, px, date: c.dateAxis)
         let n = c.categories.count
         let slot = (p.b - p.t) / Double(max(1, n))
-        for i in 0..<n { label(c.categories[i], p.l - f * 0.4, p.t + slot * (Double(i) + 0.5) + f * 0.3, c.textSize * 0.8, .right, ink) }
+        for i in 0..<n { label(fitted(c.categories[i], ChartMaths.sideRoom(c) - f * 0.5, c.textSize * 0.8), p.l - f * 0.4, p.t + slot * (Double(i) + 0.5) + f * 0.3, c.textSize * 0.8, .right, ink) }
         let colour = c.series.first?.color ?? Chart.colourFor(0)
         let d = c.threeD ? f * 0.9 : 0.0
         for bo in ChartMaths.gantt(c, p, scale) {
@@ -880,24 +892,109 @@ enum ChartDraw {
         }
     }
 
-    private static func legend(_ c: Chart, _ box: Box, _ ink: UInt32) {
+    // ---- map ----
+
+    private static let MAP_NO_VALUE: UInt32 = 0xFFE6_E6E6
+    private static let MAP_SHADOW: UInt32 = 0xFFB0_B0B0
+
+    private static func regionPath(_ r: ChartMaps.Region, _ s: Double, _ ox: Double, _ oy: Double, _ dx: Double, _ dy: Double) -> CGMutablePath {
+        let path = CGMutablePath()
+        for ring in r.rings {
+            var i = 0
+            while i + 1 < ring.count {
+                let pt = CGPoint(x: ox + ring[i] * s + dx, y: oy + ring[i + 1] * s + dy)
+                if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+                i += 2
+            }
+            path.closeSubpath()
+        }
+        return path
+    }
+
+    /// Regions shaded by their value (as the core's chartmap.go draws them): grey with no value, white edges between.
+    private static func geoMap(_ c: Chart, _ p: Box, _ ink: UInt32, _ px: Double) {
         let f = Double(c.textSize), fs = c.textSize
-        let names = ChartMaths.legendNames(c)
+        let d = ChartMaps.data(c)
+        let (s, ox, oy) = ChartMaps.fit(d.map, p)
+        if c.threeD { // the whole map lifted off the panel, with its shadow down and to the right
+            let dd = f * 0.35
+            for r in d.map.regions { fillPath(regionPath(r, s, ox, oy, dd, dd), MAP_SHADOW) }
+        }
+        for (i, r) in d.map.regions.enumerated() {
+            let rp = regionPath(r, s, ox, oy, 0, 0)
+            fillPath(rp, d.value[i].map { ChartMaths.heatColour(c, d.shadeOf($0)) } ?? MAP_NO_VALUE)
+            strokePath(rp, 0xFFFF_FFFF, max(px, f * 0.06))
+        }
+        if c.showValues { for (i, r) in d.map.regions.enumerated() { if let v = d.value[i] { haloLabel(ChartMaths.format(v), ox + r.lx * s, oy + r.ly * s + f * 0.25, fs * 0.7, .center, ink) } } }
+    }
+
+    /// A map's legend: the colour ramp from the lowest value to the highest, numbered at both ends.
+    private static func mapRamp(_ c: Chart, _ box: Box, _ column: Bool, _ ink: UInt32, _ px: Double) {
+        let f = Double(c.textSize)
+        let d = ChartMaps.data(c)
+        if d.value.isEmpty { return }
+        let steps = 24
+        let lo = ChartMaths.format(d.lo), hi = ChartMaths.format(d.hi)
+        let size = c.textSize * 0.8
+        if column { // upright, the highest at the top, the numbers beside it
+            let h = min(box.b - box.t, f * 10.0)
+            let t = (box.t + box.b) / 2 - h / 2
+            for k in 0..<steps {
+                let y0 = t + h * Double(k) / Double(steps)
+                fillRect(box.l, y0, box.l + f * 0.8, y0 + h / Double(steps) + px, ChartMaths.heatColour(c, 1 - Double(k) / Double(steps - 1)))
+            }
+            label(hi, box.l + f * 1.2, t + f * 0.3, size, .left, ink)
+            label(lo, box.l + f * 1.2, t + h, size, .left, ink)
+            return
+        }
+        let w = min((box.r - box.l) * 0.5, f * 12.0)
+        let l = (box.l + box.r) / 2 - w / 2
+        let y = (box.t + box.b) / 2
+        for k in 0..<steps {
+            let x0 = l + w * Double(k) / Double(steps)
+            fillRect(x0, y - f * 0.4, x0 + w / Double(steps) + px, y + f * 0.4, ChartMaths.heatColour(c, Double(k) / Double(steps - 1)))
+        }
+        label(lo, l - f * 0.4, y + f * 0.3, size, .right, ink)
+        label(hi, l + w + f * 0.4, y + f * 0.3, size, .left, ink)
+    }
+
+    /// The legend: a row of names under or over the plot, or a [column] beside it; long names are cut short to fit.
+    private static func legend(_ c: Chart, _ box: Box, _ ink: UInt32, _ column: Bool, _ px: Double) {
+        let f = Double(c.textSize), fs = c.textSize
+        if c.kind == .map { mapRamp(c, box, column, ink, px); return }
+        let all = ChartMaths.legendNames(c)
         let colours: [UInt32]
         switch c.kind {
         case .pie, .donut, .polar, .funnel: colours = c.categories.indices.map { Chart.colourFor($0) }
-        case .treemap: colours = names.indices.map { Chart.colourFor($0) } // one colour for each group, in the order the groups first appear
+        case .treemap: colours = all.indices.map { Chart.colourFor($0) } // one colour for each group, in the order the groups first appear
         default: colours = c.series.map { $0.color }
         }
+        let names = Array(all.prefix(colours.count))
         let sw = f * 0.8
-        let widths = names.map { sw + f * 0.4 + textWidth($0, fs * 0.9) + f * 1.2 }
-        var x = max((box.l + box.r) / 2 - widths.reduce(0, +) / 2, box.l)
+        let size = fs * 0.9
+        if column {
+            // One name under another, the column centred on the plot's height, names cut short to fit its width.
+            let row = f * 1.4
+            let fit = min(max(1, min(names.count, Int((box.b - box.t) / row))), names.count)
+            var y = (box.t + box.b) / 2 - row * Double(fit) / 2 + row / 2
+            for k in 0..<fit {
+                fillRect(box.l, y - sw / 2, box.l + sw, y + sw / 2, colours[k])
+                label(fitted(names[k], box.r - box.l - sw - f * 0.4, size), box.l + sw + f * 0.4, y + f * 0.3, size, .left, ink)
+                y += row
+            }
+            return
+        }
+        let widths = names.map { textWidth($0, size) }
+        let cap = ChartMaths.legendCap(widths, box.r - box.l, sw + f * 1.6, f * 2.0)
+        let total = widths.reduce(0.0) { $0 + sw + f * 0.4 + min($1, cap) + f * 1.2 }
+        var x = max((box.l + box.r) / 2 - total / 2, box.l)
         let y = (box.t + box.b) / 2
         for (k, name) in names.enumerated() {
-            if x + widths[k] > box.r + f || k >= colours.count { break } // no room for the rest
+            let w = sw + f * 0.4 + min(widths[k], cap) + f * 1.2
+            if x + w > box.r + f { break } // no room for the rest, even cut short
             fillRect(x, y - sw / 2, x + sw, y + sw / 2, colours[k])
-            label(name, x + sw + f * 0.4, y + f * 0.3, fs * 0.9, .left, ink)
-            x += widths[k]
+            label(fitted(name, cap, size), x + sw + f * 0.4, y + f * 0.3, size, .left, ink)
+            x += w
         }
     }
 }

@@ -23,7 +23,7 @@ final class AppSettingsStore: ObservableObject {
 
 /// Settings (SettingsScreen.kt): the groups down the side on a wide screen (along the top on a narrow one), the chosen
 /// group's settings beside them. Left out, as they need what iOS does not have yet: the Trash count and "Empty the trash for
-/// good" (no trash list), what this device keeps and the missing notes (Storage, Sync: their core calls), pairing, and the
+/// good" (no trash list), what this device keeps and the missing notes (Storage, Sync: their core calls), and the
 /// rail's icons (SVG paths with no renderer here). Android's storage permission and folder picker have no place on iOS:
 /// the Files picker in Storage stands in for the picker.
 struct SettingsView: View {
@@ -407,7 +407,7 @@ private struct SyncCard: View {
                 .disabled(core.syncing)
                 Note(text: "This device syncs while the app is open.")
             } else {
-                Note(text: "This device is not paired with an atrium yet. Pairing from here is coming soon; until then your notes stay on this device.")
+                PairForm()
             }
         }
         .styCard()
@@ -417,6 +417,95 @@ private struct SyncCard: View {
                 core.refresh()
                 try? await Task.sleep(for: .seconds(3))
             }
+        }
+    }
+}
+
+/// Pairing with an atrium (SettingsScreen.kt's SyncSettings, unpaired): the atrium's address, found on the network or
+/// typed, and its four magic words, read by the core as they are typed. Left out: the choice of what this device keeps
+/// (CoreBridge has no storage calls yet), so a newly paired device starts on the default.
+private struct PairForm: View {
+    @EnvironmentObject private var core: CoreBridge
+    @State private var addr = ""
+    @State private var words = ""
+    @State private var typed = true
+    @State private var keyError: String?
+
+    var body: some View {
+        // The core reads the words as they are typed; nothing is sent until Pair.
+        let reading = words.allSatisfy(\.isWhitespace) ? WordReading.EMPTY : core.readWords(words)
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Note(text: "Pair this tablet with your atrium to sync your notes. On the atrium, choose File, Pair new device (or Settings, Devices): it shows four magic words.")
+            field("Atrium address (for example 192.168.2.178:7879)", Binding(get: { addr }, set: { addr = $0.trimmingCharacters(in: .whitespacesAndNewlines); typed = true }))
+                .keyboardType(.URL)
+            FlowRow(spacing: StySize.space3) {
+                Button(core.searching ? "Looking on this network…" : "Look again") { Task { await look() } }
+                    .buttonStyle(StyButtonStyle()).disabled(core.searching)
+                ForEach(Array(core.found.enumerated()), id: \.offset) { _, f in
+                    Button("\(f.0) at \(f.1)") { addr = f.1; typed = false }.buttonStyle(StyButtonStyle())
+                }
+            }
+            if !core.searching && core.found.isEmpty {
+                Text("No atrium found on this network. Type its address above.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+            }
+            // The words are a one-time secret: no autocorrect, so the keyboard does not learn them.
+            field("The four magic words", $words)
+                .keyboardType(.asciiCapable)
+            // The words the one being typed could become: a tap finishes it.
+            if !reading.suggest.isEmpty {
+                FlowRow(spacing: StySize.space2) {
+                    ForEach(reading.suggest, id: \.self) { w in Button(w) { words = completeLastWord(words, w) }.buttonStyle(StyButtonStyle()) }
+                }
+            }
+            if !reading.problem.isEmpty {
+                Text(reading.problem).font(StyType.body).foregroundStyle(Sty.honeyText)
+            } else if !reading.readsAs(words).isEmpty {
+                Text(reading.readsAs(words)).font(StyType.body).foregroundStyle(Sty.inkMuted)
+            }
+            Note(text: "The first three letters of a word are enough when they fit only one word. A typo doesn't use the words up.")
+            Button("Pair") { core.pair(addr.contains(":") ? addr : "\(addr):7879", words, typed) }
+                .buttonStyle(StyButtonStyle(primary: true))
+                .disabled(addr.isEmpty || !reading.ready || core.pairing != .idle)
+            switch core.pairing {
+            case .working: Text("Talking to the atrium…").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            case .failed(let code, let message):
+                Text(message).font(StyType.body).foregroundStyle(Sty.honeyText)
+                HStack(spacing: StySize.space3) {
+                    if code == "revoked_key" {
+                        Button("Make a new key and try again") { Task { keyError = await core.newKey(); core.dismissFailure() } }.buttonStyle(StyButtonStyle(primary: true))
+                    }
+                    Button("OK") { core.dismissFailure() }.buttonStyle(StyButtonStyle())
+                }
+            default: EmptyView()
+            }
+            if let keyError { Text(keyError).font(StyType.small).foregroundStyle(Sty.danger) }
+        }
+        // Look on the network as soon as the form shows, and fill in the atrium if it is the only one found.
+        .task { await look() }
+        .alert("Do these match the atrium?", isPresented: Binding(get: { if case .emoji = core.pairing { return true } else { return false } }, set: { _ in })) {
+            Button("They match") { core.confirmEmoji(true) }
+            Button("They don't match", role: .cancel) { core.confirmEmoji(false) }
+        } message: {
+            if case let .emoji(chars, names) = core.pairing {
+                Text("\(chars)\n\(names)\n\nCheck that the atrium shows the same six symbols in the same order, then approve there too.")
+            }
+        }
+    }
+
+    private func look() async {
+        await core.search()
+        if let a = loneAtrium(core.found, addr) { addr = a; typed = false }
+    }
+
+    private func field(_ label: String, _ text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            TextField(label, text: text)
+                .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+                .background(Sty.surface, in: StyShape.md)
+                .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
         }
     }
 }
