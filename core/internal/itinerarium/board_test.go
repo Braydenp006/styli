@@ -14,7 +14,7 @@ From sunlight to ATP.
 
 1. [Energy](../Physics/Energy.md) <!-- styli:id=e1 -->
    Start with the rule.
-1. [Cell respiration](../Biology/Cell respiration.ink) <!-- styli:id=e3 -->
+1. [Cell respiration](../Biology/Cell%20respiration.ink) <!-- styli:id=e3 -->
    Cells burn that sugar back into usable energy.
 
 <!-- styli:board -->
@@ -29,8 +29,8 @@ From sunlight to ATP.
 
 - group <!-- styli:card=p2aa at=900,492 -->
   Where the heat goes
-  - [Heat engines](../Physics/Heat engines.md) <!-- styli:id=h1 -->
-  - [Free energy](../Physics/Free energy.md)
+  - [Heat engines](../Physics/Heat%20engines.md) <!-- styli:id=h1 -->
+  - [Free energy](../Physics/Free%20energy.md)
 `
 
 func boardPath() Path {
@@ -148,7 +148,7 @@ func TestCheckRefusesCardsThatWouldNotReadBack(t *testing.T) {
 		"text is the marker":   func(p *Path) { p.Board[0].Text = "<!-- styli:board -->" },
 		"empty item":           func(p *Path) { p.Board[1].Items[0].Text = "  " },
 		"item with a break":    func(p *Path) { p.Board[1].Items[0].Text = "a\nb" },
-		"link with )":          func(p *Path) { p.Board[2].Notes[0].Path = "a).md" },
+		"link with a break":    func(p *Path) { p.Board[2].Notes[0].Path = "a\nb.md" },
 		"title with ]":         func(p *Path) { p.Board[2].Notes[0].Title = "a]" },
 		"comment is the board": func(p *Path) { p.Entries[0].Comment = "<!-- styli:board -->" },
 		"description is board": func(p *Path) { p.Description = "<!-- styli:board -->" },

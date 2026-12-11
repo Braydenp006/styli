@@ -102,7 +102,7 @@ func (c *Card) addBodyLine(trimmed string) {
 		return
 	}
 	if m := noteLine.FindStringSubmatch(trimmed); m != nil {
-		c.Notes = append(c.Notes, Entry{Title: m[1], Path: m[2], ID: m[3]})
+		c.Notes = append(c.Notes, Entry{Title: m[1], Path: readLink(m[2]), ID: m[3]})
 		return
 	}
 	if c.Text == "" {
@@ -133,7 +133,7 @@ func (c Card) write(b *strings.Builder) {
 		fmt.Fprintf(b, "  - [%s] %s\n", mark, strings.TrimSpace(it.Text))
 	}
 	for _, n := range c.Notes {
-		fmt.Fprintf(b, "  - [%s](%s)", n.Title, n.Path)
+		fmt.Fprintf(b, "  - [%s](%s)", n.Title, writeLink(n.Path))
 		if n.ID != "" {
 			fmt.Fprintf(b, " <!-- styli:id=%s -->", n.ID)
 		}
@@ -176,7 +176,7 @@ func (c Card) check(seen map[string]bool) error {
 	}
 	for _, n := range c.Notes {
 		switch {
-		case n.Path == "" || strings.ContainsAny(n.Path, "\r\n)"):
+		case n.Path == "" || strings.ContainsAny(n.Path, "\r\n"):
 			return fmt.Errorf("%w: card %q: link", ErrInvalid, c.ID)
 		case strings.ContainsAny(n.Title, "\r\n]"):
 			return fmt.Errorf("%w: card %q: note title", ErrInvalid, c.ID)

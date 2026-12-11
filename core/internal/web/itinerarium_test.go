@@ -118,7 +118,7 @@ func TestSavingAPath(t *testing.T) {
 	}
 	// An entry that would not read back is refused.
 	body["base"] = v
-	body["entries"] = []map[string]string{{"title": "A", "path": "a).md"}}
+	body["entries"] = []map[string]string{{"title": "A]", "path": "a.md"}}
 	e.call(t, "PUT", "/api/itineraria/"+id, body, 400)
 	// A path in conflict is settled in the editor, not here.
 	if err := e.v.SetConflict(id, true); err != nil {

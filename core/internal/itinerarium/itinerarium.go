@@ -74,7 +74,7 @@ func Parse(src string) (p Path, ok bool) {
 			continue
 		}
 		if m := entryLine.FindStringSubmatch(line); m != nil {
-			p.Entries = append(p.Entries, Entry{Title: m[1], Path: m[2], ID: m[3]})
+			p.Entries = append(p.Entries, Entry{Title: m[1], Path: readLink(m[2]), ID: m[3]})
 			continue
 		}
 		if len(p.Entries) == 0 {
@@ -107,7 +107,7 @@ func (p Path) String() string {
 	for _, e := range p.Entries {
 		// Every entry is "1.": renderers still count 1, 2, 3, and moving an
 		// entry changes only its own lines, so reorders merge cleanly.
-		fmt.Fprintf(&b, "1. [%s](%s)", e.Title, e.Path)
+		fmt.Fprintf(&b, "1. [%s](%s)", e.Title, writeLink(e.Path))
 		if e.ID != "" {
 			fmt.Fprintf(&b, " <!-- styli:id=%s -->", e.ID)
 		}
@@ -146,7 +146,7 @@ func (p Path) String() string {
 var ErrInvalid = errors.New("itinerarium: entry cannot be written")
 
 // Check reports whether p.String() would parse back to p: no line breaks in
-// the title, link or ID, no "]" in a link's text or ")" in its target, an ID
+// the title, link or ID, no "]" in a link's text, an ID
 // with no spaces or "-->", and no description or commentary line that would
 // read as an entry.
 func (p Path) Check() error {
@@ -160,7 +160,7 @@ func (p Path) Check() error {
 	}
 	for i, e := range p.Entries {
 		switch {
-		case e.Path == "" || strings.ContainsAny(e.Path, "\r\n)"):
+		case e.Path == "" || strings.ContainsAny(e.Path, "\r\n"):
 			return fmt.Errorf("%w: entry %d: link", ErrInvalid, i+1)
 		case strings.ContainsAny(e.Title, "\r\n]"):
 			return fmt.Errorf("%w: entry %d: title", ErrInvalid, i+1)

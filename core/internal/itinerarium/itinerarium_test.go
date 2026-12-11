@@ -257,7 +257,7 @@ func TestCheck(t *testing.T) {
 	}
 	bad := map[string]Entry{
 		"empty link":        {Title: "A"},
-		"paren in link":     {Title: "A", Path: "a).md"},
+		"newline in link":   {Title: "A", Path: "a\nb.md"},
 		"bracket in title":  {Title: "A]", Path: "a.md"},
 		"newline in title":  {Title: "A\nB", Path: "a.md"},
 		"space in ID":       {Title: "A", Path: "a.md", ID: "x 1"},
