@@ -21,6 +21,13 @@ apple/
 2. `brew install xcodegen`, then `cd apple/Styli && xcodegen`. It writes `Styli.xcodeproj` from `project.yml` (the project file is not committed, so it never goes out of step).
 3. Open `Styli.xcodeproj`, pick your team under Signing (a free Apple ID can install on your own devices for 7 days), and run on an iPad, an iPhone or a simulator.
 
+## Installing on an iPhone or iPad from Linux
+
+The Apple workflow on GitHub builds an unsigned `Styli.ipa` for devices and keeps it for 14 days as the run's `Styli-ipa` artifact. [xtool](https://github.com/xtool-org/xtool) signs it with your Apple ID as it installs; it needs `usbmuxd`, but not Swift or Xcode, since nothing is built here.
+
+1. Once: put xtool on your PATH, `xtool auth login` (not `xtool setup`, which also wants Xcode for building), turn on Developer Mode on the device, connect it by USB and tap Trust.
+2. Each build: `gh run download -n Styli-ipa`, then `xtool install Styli.ipa` (`--network` once the device is paired, to install over Wi-Fi).
+
 On Linux, `make apple-check` checks that `core/mobile` still compiles for iOS and still binds (it writes the Objective-C headers Swift will see), and `swift test` in `apple/StyliKit` runs the ported tests.
 
 ## How Swift sees the core
