@@ -199,14 +199,17 @@ private fun Root() {
     var mdFolder by remember { mutableStateOf<Folder?>(null) }
     // "Export as PDF": the person picks where it goes, then the pages are made one at a time with a progress box they can cancel (see PdfExport).
     var exportFile by remember { mutableStateOf<NoteFile?>(null) }
+    var exportPages by remember { mutableStateOf<List<PageModel>?>(null) } // only these pages of exportFile, when the person chose some
+    var chooseOnOpen by remember { mutableStateOf<NoteFile?>(null) } // "Export chosen pages as PDF" in the Tabularium: the note opens with its pages to choose from
     var exportProgress by remember { mutableStateOf<ExportStatus?>(null) }
     var exportItems by remember { mutableStateOf<List<Any>?>(null) } // notes and folders chosen in select mode, waiting for a place to put their PDFs
     var exportJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
     val createPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val f = exportFile; exportFile = null
+        val only = exportPages; exportPages = null
         if (uri != null && f != null && exportJob == null) exportJob = pdfScope.launch {
-            try { exportNote(context, f, uri) { exportProgress = it } } finally { exportProgress = null; exportJob = null }
+            try { exportNote(context, f, uri, only) { exportProgress = it } } finally { exportProgress = null; exportJob = null }
         }
     }
     val pickExportDir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -215,10 +218,12 @@ private fun Root() {
             try { exportMany(context, items, tree) { exportProgress = it } } finally { exportProgress = null; exportJob = null }
         }
     }
-    fun requestExport(f: NoteFile) {
+    // [only]: just these pages (chosen in the note's overview); null for every page.
+    fun requestExport(f: NoteFile, only: List<PageModel>? = null) {
         if (exportJob != null) Toast.makeText(context, "Another export is still running", Toast.LENGTH_SHORT).show()
         else if (f.notebook == null) Toast.makeText(context, "That note is still being opened. Try again in a moment", Toast.LENGTH_SHORT).show()
-        else { exportFile = f; createPdf.launch("${f.name}.pdf") }
+        else if (only != null && only.isEmpty()) Toast.makeText(context, "Choose at least one page to export", Toast.LENGTH_SHORT).show()
+        else { exportFile = f; exportPages = only; createPdf.launch("${f.name}.pdf") }
     }
     exportProgress?.let { st ->
         androidx.compose.material3.AlertDialog(
@@ -387,7 +392,8 @@ private fun Root() {
             StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }, ::chooseNotes),
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
             { folder -> mdFolder = folder; pickMarkdown.launch(arrayOf("text/markdown", "text/plain", "text/x-markdown", "application/octet-stream")) },
-            ::requestExport,
+            { f -> requestExport(f) },
+            { f -> if (vault.lock.use(f)) { wanted = f; chooseOnOpen = f; open = f } else syncing(context, f) },
             { items -> exportItems = items; pickExportDir.launch(null) },
             covers,
             sync,
@@ -409,7 +415,8 @@ private fun Root() {
             when {
                 file.missing -> MissingNote(file, library, vault, ui, { open = null })
                 // A new canvas view for each file, so it starts on that file's own pages.
-                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { requestExport(file) }, convertSave = { vault.save(library) },
+                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { only -> requestExport(file, only) }, convertSave = { vault.save(library) },
+                    chooseAtStart = chooseOnOpen === file, onChooseStarted = { chooseOnOpen = null },
                     relatedFiles = { library.root.allFiles().map { it.second } }, libraryVersion = { ui.version },
                     openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
@@ -473,15 +480,16 @@ private suspend fun exportMany(context: android.content.Context, items: List<Any
     say(if (failed.isEmpty()) "Exported $done notes" else "Exported $done of ${jobs.size}. Left out: ${failed.joinToString("; ")}")
 }
 
-/** Writes [file] as a PDF to [uri] (a document the person just made in the picker); a failed or cancelled export removes what it made. */
-private suspend fun exportNote(context: android.content.Context, file: NoteFile, uri: android.net.Uri, progress: (ExportStatus?) -> Unit) {
+/** Writes [file] as a PDF to [uri] (a document the person just made in the picker), only the pages in [only] when given; a failed or cancelled export removes what it made. */
+private suspend fun exportNote(context: android.content.Context, file: NoteFile, uri: android.net.Uri, only: List<PageModel>?, progress: (ExportStatus?) -> Unit) {
     val resolver = context.contentResolver
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     fun remove() { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) } }
     try {
         val out = resolver.openOutputStream(uri) ?: throw java.io.IOException("could not open the file")
-        out.buffered().use { PdfExport.write(context, file, it) { done, total -> progress(ExportStatus("", done, total)) } }
-        say("Exported \"${file.name}\" (${file.notebook?.pages?.size ?: 0} pages)")
+        var count = 0
+        out.buffered().use { PdfExport.write(context, file, it, only) { done, total -> count = total; progress(ExportStatus("", done, total)) } }
+        say("Exported \"${file.name}\" (${if (count == 1) "1 page" else "$count pages"})")
     } catch (e: kotlinx.coroutines.CancellationException) { remove(); say("Export cancelled"); throw e
     } catch (e: Exception) { remove(); say("Could not export: ${e.message}") }
 }
@@ -627,7 +635,7 @@ private fun AccessScreen() {
 
 // Phase 0a prototype only: not styled with the Styli design system on purpose.
 @Composable
-private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: () -> Unit, cover: CoverEdit? = null, convertSave: () -> List<String> = { emptyList() }, relatedFiles: () -> List<NoteFile> = { emptyList() }, libraryVersion: () -> Int = { 0 }, openNote: (NoteFile) -> Unit = {}, onLibrary: () -> Unit) {
+private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: (List<PageModel>?) -> Unit, cover: CoverEdit? = null, chooseAtStart: Boolean = false, onChooseStarted: () -> Unit = {}, convertSave: () -> List<String> = { emptyList() }, relatedFiles: () -> List<NoteFile> = { emptyList() }, libraryVersion: () -> Int = { 0 }, openNote: (NoteFile) -> Unit = {}, onLibrary: () -> Unit) {
     val notebook = file.notebook!!
     val pdfPages = remember(file) { file.disk?.let { PdfSources(it) } } // the PDFs behind this note's pages, opened as they are needed
     androidx.compose.runtime.DisposableEffect(pdfPages) { onDispose { pdfPages?.close() } }
@@ -694,6 +702,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     var textHighlight by remember { mutableStateOf(0) }
     var clips by remember { mutableStateOf(shelf.clips) }
     var placing by remember { mutableStateOf<Clip?>(null) } // the clip waiting for a tap
+    var chosenCount by remember { mutableStateOf<Int?>(null) } // while pages are being chosen for a PDF, how many are ticked; null otherwise
     var naming by remember { mutableStateOf<Clip?>(null) } // the clip being named
     var nameText by remember { mutableStateOf("") }
 
@@ -793,6 +802,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     it.onLatency = { text -> latency = text }
                     it.onZoom = { percent -> zoomState.intValue = percent }
                     it.onPlacing = { c -> placing = c }
+                    it.onChosenChanged = { chosenCount = if (it.choosingPages) it.chosenPages().size else null }
                     it.onToolChanged = { t -> tool = t }
                     it.onChartEdit = { c, isNew -> chartEdit = c to isNew; chartLive = null }
                     it.onModelChanged = { chartEdit?.let { (c, isNew) -> if (!isNew) chartLive = canvas?.chartNow(c.id) } }
@@ -804,6 +814,10 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                         cell = p.col to p.row
                     }
                     canvas = it
+                    if (chooseAtStart) { // opened from the Tabularium to export chosen pages
+                        onChooseStarted()
+                        if (!it.startChoosingPages()) Toast.makeText(context, "Pages can be chosen only in a note of two or more pages, and not on a canvas", Toast.LENGTH_LONG).show()
+                    }
                     // Show the opened file's own first page in the page buttons (the file already has its look).
                     val p = it.page
                     infinite = p.infinite; template = p.template; paper = PageSizes.paperOf(p); pageColor = p.color; landscape = PageSizes.isLandscape(p)
@@ -1315,7 +1329,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                         if (cover != null) Item("Page settings...") { open = null; pageSettings = true } else {
                         pageMenu()
-                        Item("Export as PDF") { open = null; onExport() }
+                        Item("Export as PDF") { open = null; onExport(null) }
+                        if (canvas?.canChoosePages() == true) Item("Export chosen pages as PDF") { open = null; canvas?.startChoosingPages() }
                         CycleRow("Toolbar position", RailSide.entries, RailSide.entries[settings.rail], { it.label }, { null }) { settings.rail = it.ordinal }
                         PopHeading("For testing")
                         Item("Add chart samples to this note") { canvas?.addChartSamples(); open = null }
@@ -1352,6 +1367,20 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         // Over the page, under the header, so the page does not move while someone draws; only its own box takes touches.
         convert.conv?.takeIf { it.converting && !full && cover == null }?.let { c ->
             ConvertBar(c, !convert.busy, convert::cancel, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 61.dp + StySize.space2, start = StySize.space2, end = StySize.space2))
+        }
+        // Choosing pages for a PDF: the pages are seen from afar, a tap ticks or unticks one, and Export makes a PDF of the ticked ones.
+        chosenCount?.let { n ->
+            androidx.activity.compose.BackHandler { canvas?.stopChoosingPages() }
+            Surface(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp).styDepth(Depth.Card, StyShapes.Xl), shape = StyShapes.Xl, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border)) {
+                Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(when (n) { 0 -> "Tap the pages to export"; 1 -> "1 page chosen"; else -> "$n pages chosen" })
+                    TextButton(onClick = { canvas?.stopChoosingPages() }, Modifier.padding(start = 8.dp)) { Text("Cancel") }
+                    androidx.compose.material3.Button(
+                        onClick = { canvas?.let { c -> val pages = c.chosenPages(); c.stopChoosingPages(); onExport(pages) } },
+                        enabled = n > 0, modifier = Modifier.padding(start = 4.dp),
+                    ) { Text("Export") }
+                }
+            }
         }
         placing?.let { c ->
             Surface(Modifier.align(Alignment.TopCenter).padding(16.dp).styDepth(Depth.Card, StyShapes.Xl), shape = StyShapes.Xl, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border)) {

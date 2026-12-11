@@ -15,7 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
- * Exports a note as one PDF. Every page of the note, in reading order (row by row), becomes one PDF page of its own size and
+ * Exports a note as one PDF. Every page of the note (or only the pages chosen), in reading order (row by row), becomes one PDF page of its own size and
  * orientation, drawn the way the screen draws it (the PDF behind it, template, ink, text, tables, shapes, charts, pictures) as a
  * picture of [EXPORT_PX] pixels across. A canvas (an infinite page) is exported as the square it shows by default.
  * Nothing in the note changes. See [PdfWriter] for why it is written a page at a time.
@@ -25,8 +25,9 @@ object PdfExport {
     const val EXPORT_PX = 2048
     private const val CANVAS_WIDTH_PT = 595
 
-    /** The pages of [nb] in the order they are exported. */
-    fun order(nb: Notebook): List<PageModel> = nb.readingOrder()
+    /** The pages of [nb] in the order they are exported: all of them, or only those in [only] (in reading order all the same). */
+    fun order(nb: Notebook, only: Collection<PageModel>? = null): List<PageModel> =
+        if (only == null) nb.readingOrder() else OverviewTaps.inOrder(nb.readingOrder(), only.toSet())
 
     /** A length in the ink format's page units (0.01 mm) as PDF points (1/72 inch). */
     fun points(units: Int): Int = (units * 72.0 / 2540.0).roundToInt().coerceAtLeast(1)
@@ -37,12 +38,14 @@ object PdfExport {
         else points(p.page.width) to points(p.page.height)
 
     /**
-     * Writes [file]'s pages to [out], reporting [onProgress] (pages done, total) as it goes. Call on the main thread (the page views are
-     * made there); the slow parts run elsewhere. Cancelling the coroutine stops it between pages. Throws [IOException] if it cannot write.
+     * Writes [file]'s pages to [out] (only the pages in [only], when given), reporting [onProgress] (pages done, total) as it goes. Call on
+     * the main thread (the page views are made there); the slow parts run elsewhere. Cancelling the coroutine stops it between pages.
+     * Throws [IOException] if it cannot write, or if none of the pages asked for is in the note any more.
      */
-    suspend fun write(context: Context, file: NoteFile, out: OutputStream, onProgress: (Int, Int) -> Unit) {
+    suspend fun write(context: Context, file: NoteFile, out: OutputStream, only: Collection<PageModel>? = null, onProgress: (Int, Int) -> Unit) {
         val nb = file.notebook ?: throw IOException("the note has not been read yet")
-        val pages = order(nb)
+        val pages = order(nb, only)
+        if (pages.isEmpty()) throw IOException("none of the pages chosen is in the note any more")
         val sources = file.disk?.let { PdfSources(it) }
         val writer = PdfWriter(out)
         try {

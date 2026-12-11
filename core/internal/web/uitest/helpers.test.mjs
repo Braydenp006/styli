@@ -995,3 +995,24 @@ test("wordsLine spells out beginnings and shows problems", () => {
   assert.deepEqual(wordsLine({ words: ["amber", "anchor", "anvil", "apple"], ready: true, problem: "" }, "Amber-anchor, anvil apple"),
     { kind: "", text: "" });
 });
+
+// Exporting chosen pages: the link names them, and they go out in the notebook's order whatever order they were clicked in.
+test("exportHref names only the chosen pages", async () => {
+  const { exportHref } = await import("../ui/static/js/views/notebook.js");
+  assert.equal(exportHref("a b"), "/api/notes/a%20b/export.pdf");
+  assert.equal(exportHref("n", [3, 5, 9]), "/api/notes/n/export.pdf?pages=3,5,9");
+});
+
+test("chosen pages keep the notebook's order, and a second click unticks a page", async () => {
+  const { chosenInOrder, toggleChosen, chosenText } = await import("../ui/static/js/views/notebook.js");
+  const order = [4, 2, 7, 9];
+  let chosen = new Set();
+  for (const i of [9, 4, 7]) chosen = toggleChosen(chosen, i);
+  assert.deepEqual(chosenInOrder(order, chosen), [4, 7, 9]);
+  chosen = toggleChosen(chosen, 7);
+  assert.deepEqual(chosenInOrder(order, chosen), [4, 9]);
+  assert.deepEqual(chosenInOrder(order, new Set([5])), []); // a page that is not in the notebook any more
+  assert.equal(chosenText(0), "Click the pages to export");
+  assert.equal(chosenText(1), "1 page chosen");
+  assert.equal(chosenText(3), "3 pages chosen");
+});

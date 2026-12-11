@@ -212,7 +212,8 @@ func (s *server) getPage(w http.ResponseWriter, r *http.Request) {
 	w.Write(inkdraw.SVGOf(pg, inkdraw.Options{Dark: dark, Picture: s.pictures(g), PDFBehind: behind}))
 }
 
-// exportPDF: GET /api/notes/{id}/export.pdf, the notebook as a PDF, a page for each page, each its own size.
+// exportPDF: GET /api/notes/{id}/export.pdf?pages=3,5,9, the notebook as a PDF, a page for each page, each its own size.
+// pages, if given, keeps only those pages (each page's index, as /pages lists them), still in the notebook's order.
 func (s *server) exportPDF(w http.ResponseWriter, r *http.Request) {
 	g, err := s.notebook(r.PathValue("id"))
 	if err != nil {
@@ -223,6 +224,13 @@ func (s *server) exportPDF(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.failErr(w, err)
 		return
+	}
+	if q := r.URL.Query(); q.Has("pages") {
+		var ok bool
+		if pages, ok = onlyPages(pages, q.Get("pages")); !ok {
+			fail(w, http.StatusUnprocessableEntity, "pages", "Some of the pages chosen are not in this notebook any more. Choose the pages again.")
+			return
+		}
 	}
 	for _, p := range pages {
 		if p.err != nil {
@@ -251,6 +259,28 @@ func (s *server) exportPDF(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "private, no-store")
 	h.Set("Content-Length", strconv.Itoa(len(b)))
 	w.Write(b)
+}
+
+// onlyPages keeps the pages whose index is in want, a comma-separated list ("3,5,9"), in their own order. False if the
+// list is empty or names anything that is not one of the pages, so a list made before the notebook changed never
+// quietly exports less than was chosen.
+func onlyPages(pages []nbPage, want string) ([]nbPage, bool) {
+	keep := map[int]bool{}
+	for _, f := range strings.Split(want, ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(f))
+		if err != nil {
+			return nil, false
+		}
+		keep[n] = true
+	}
+	out := make([]nbPage, 0, len(keep))
+	for _, p := range pages {
+		if keep[p.index] {
+			out = append(out, p)
+			delete(keep, p.index)
+		}
+	}
+	return out, len(keep) == 0 && len(out) > 0
 }
 
 // ---- settling a notebook's conflicts (DESIGN.md, Settling a conflict): the same choices as on the tablet ----

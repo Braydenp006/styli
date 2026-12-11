@@ -100,12 +100,68 @@ export async function loadPdfjs() {
   return pdfjs;
 }
 
-export const exportHref = (id) => `/api/notes/${encodeURIComponent(id)}/export.pdf`;
+// The PDF of the notebook `id`: every page, or only `pages` (page indexes, as /pages lists them) when given.
+export const exportHref = (id, pages) => `/api/notes/${encodeURIComponent(id)}/export.pdf${pages ? `?pages=${pages.join(",")}` : ""}`;
+
+// Choosing pages for a PDF of some of them. `chosen` is a Set of page indexes; `order` is every page's index in the
+// notebook's order, which is the order the PDF has them in, whatever order they were clicked in.
+export const chosenInOrder = (order, chosen) => order.filter((i) => chosen.has(i));
+export function toggleChosen(chosen, index) {
+  const out = new Set(chosen);
+  if (out.has(index)) out.delete(index); else out.add(index);
+  return out;
+}
+export const chosenText = (n) => (n === 0 ? "Click the pages to export" : n === 1 ? "1 page chosen" : `${n} pages chosen`);
 
 // notebookView is the pages of the notebook `note`; its element can be put anywhere, and it loads by itself.
+// Its startChoosing() lets the reader click pages and export only those as a PDF.
 export function notebookView(note) {
   const root = h("div", { class: "nb-pages" }, h("p", { class: "view-sub", role: "status" }, "Loading…"));
   const base = `/api/notes/${encodeURIComponent(note.id)}`;
+  let order = []; // the readable pages' indexes, in the notebook's order
+  let chosen = null; // a Set while pages are being chosen; null otherwise
+  const status = h("span", { class: "grow", role: "status", "aria-live": "polite" });
+  const exportBtn = h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: () => {
+    const pages = chosenInOrder(order, chosen || new Set());
+    if (!pages.length) return;
+    stopChoosing();
+    location.assign(exportHref(note.id, pages));
+  } }, "Export");
+  const bar = h("div", { class: "nb-choose-bar", hidden: true },
+    status,
+    h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => stopChoosing() }, "Cancel"),
+    exportBtn);
+  const wrap = h("div", { class: "nb-view" }, bar, root);
+
+  // Shows which pages are ticked, and how many.
+  function drawChosen() {
+    root.classList.toggle("is-choosing", !!chosen);
+    for (const fig of root.querySelectorAll(".nb-figure[data-index]")) {
+      const on = !!chosen && chosen.has(Number(fig.dataset.index));
+      fig.classList.toggle("is-chosen", on);
+      if (chosen) { fig.setAttribute("tabindex", "0"); fig.setAttribute("role", "checkbox"); fig.setAttribute("aria-checked", String(on)); }
+      else { fig.removeAttribute("tabindex"); fig.removeAttribute("role"); fig.removeAttribute("aria-checked"); }
+    }
+    bar.hidden = !chosen;
+    const n = chosen ? chosenInOrder(order, chosen).length : 0;
+    status.textContent = chosenText(n);
+    exportBtn.disabled = n === 0;
+    exportBtn.textContent = n > 1 ? `Export ${n} pages` : "Export";
+  }
+  function stopChoosing() { chosen = null; drawChosen(); }
+  wrap.startChoosing = () => { chosen = new Set(); drawChosen(); bar.scrollIntoView?.({ block: "nearest" }); };
+  wrap.stopChoosing = stopChoosing;
+  const pick = (fig) => { if (chosen && fig) { chosen = toggleChosen(chosen, Number(fig.dataset.index)); drawChosen(); } };
+  root.addEventListener("click", (e) => {
+    const fig = chosen && e.target.closest(".nb-figure[data-index]");
+    if (fig) { e.preventDefault(); pick(fig); }
+  });
+  wrap.addEventListener("keydown", (e) => {
+    if (!chosen) return;
+    if (e.key === "Escape") { stopChoosing(); return; }
+    const fig = (e.key === " " || e.key === "Enter") && e.target.closest?.(".nb-figure[data-index]");
+    if (fig) { e.preventDefault(); pick(fig); }
+  });
 
   async function load() {
     let res;
@@ -133,6 +189,8 @@ export function notebookView(note) {
         h("a", { href: "#/conflicts" }, "Choose which version of each page to keep")));
     }
     if (!res.pages.length) out.push(h("p", { class: "view-sub" }, "This notebook has no pages yet."));
+    order = res.pages.filter((p) => !p.error).map((p) => p.index);
+    if (chosen) chosen = new Set(chosenInOrder(order, chosen)); // a page that went away since is not chosen any more
     res.pages.forEach((p, i) => {
       const caption = [`Page ${i + 1} of ${res.pages.length}`];
       const behind = p.pdf_page > 0 && p.source >= 0 && !p.error;
@@ -143,26 +201,29 @@ export function notebookView(note) {
           width: Math.round(p.width / 10), height: Math.round(p.height / 10),
           src: `${base}/pages/${p.index}?v=${p.version.slice(0, 16)}${darkNow() ? "&dark=1" : ""}${behind ? "&behind=1" : ""}`,
         });
-      if (behind) return out.push(pdfFigure(p, body, i, res.pages.length, widest, open, seen));
-      out.push(h("figure", { class: "nb-figure", style: `width: ${(100 * p.width / widest).toFixed(1)}%` }, body, h("figcaption", {}, caption.join(" "))));
+      // A page that cannot be read cannot be exported, so it cannot be chosen (it has no data-index).
+      const idx = p.error ? null : p.index;
+      if (behind) return out.push(pdfFigure(p, body, i, res.pages.length, widest, open, seen, idx));
+      out.push(h("figure", { class: "nb-figure", "data-index": idx, style: `width: ${(100 * p.width / widest).toFixed(1)}%` }, body, h("figcaption", {}, caption.join(" "))));
     });
     if (res.pdf >= 0) {
       out.push(h("p", { class: "view-sub" }, "This note was made from a PDF. ",
         h("a", { href: `${base}/files/${res.pdf}`, target: "_blank", rel: "noopener noreferrer" }, "Open the original PDF"), "."));
     }
     setChildren(root, ...out);
+    drawChosen();
   }
 
   load();
-  return root;
+  return wrap;
 }
 
 // A page of an imported PDF: the original page on a canvas, with the ink (a picture with a clear background) over it.
 // If the original cannot be drawn, the page is asked for again with its own paper, which says the original is missing.
-function pdfFigure(p, img, i, count, widest, open, seen) {
+function pdfFigure(p, img, i, count, widest, open, seen, idx) {
   const canvas = h("canvas", { class: "nb-under", "aria-hidden": "true" });
   const stack = h("div", { class: "nb-stack", style: `aspect-ratio: ${p.width} / ${p.height}` }, canvas, img);
-  const fig = h("figure", { class: "nb-figure", style: `width: ${(100 * p.width / widest).toFixed(1)}%` }, stack, h("figcaption", {}, `Page ${i + 1} of ${count}`));
+  const fig = h("figure", { class: "nb-figure", "data-index": idx, style: `width: ${(100 * p.width / widest).toFixed(1)}%` }, stack, h("figcaption", {}, `Page ${i + 1} of ${count}`));
   stack.draw = async () => {
     try {
       const page = await (await open(p.source)).getPage(p.pdf_page);

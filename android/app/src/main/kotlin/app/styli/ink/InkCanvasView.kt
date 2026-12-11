@@ -355,6 +355,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 drawPullHint(canvas)
                 drawCarry(canvas)
                 drawPlusCells(canvas)
+                drawChosen(canvas)
                 drawBendHint(canvas)
                 drawRuler(canvas)
                 drawLaser(canvas)
@@ -887,6 +888,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         if (w > 0 && h > 0) {
             startView?.let { applyView(it); startView = null } // the first real size: go where the note was left
             showWorkPageIfLost()
+            if (chooseWhenSized) { chooseWhenSized = false; if (choosing != null) overview() } // choosing pages started before the view had a size
         }
     }
 
@@ -3417,10 +3419,11 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             if (!pinched && !palmLifted && moveTotal < TAP_PX * 1.5 && layout != null && !vp.infinite && vp.percent(maxOf(1, work.page.width)) < ZOOMED_OUT_PERCENT) {
                 val wx = vp.toPageX(lastX.toDouble()); val wy = vp.toPageY(lastY.toDouble())
                 val hit = layout?.pageAt(wx, wy)
-                if (hit != null) zoomIntoPage(hit)
-                else layout?.slotAt(wx, wy)?.takeIf { (c, r) -> notebook.at(c, r) == null }?.let { (c, r) ->
-                    pagesChanged { notebook.addAt(work, c, r, emptyLook) != null } // the cell is shown in the chosen size
-                }
+                val empty = layout?.slotAt(wx, wy)?.takeIf { (c, r) -> notebook.at(c, r) == null }
+                if (choosing != null) { if (hit != null) toggleChosen(hit) } // choosing pages for a PDF: a tap ticks or unticks a page, and adds nothing
+                else if (hit != null) { plusCell = null; zoomIntoPage(hit) }
+                else if (empty == null) { if (plusCell != null) { plusCell = null; pageLayer.invalidate() } }
+                else tapEmptyCell(empty, lastX, lastY)
             }
         }
         // A clean finger tap on a picture (not seen from afar, not a palm, not just after the pen) selects it.
@@ -3483,12 +3486,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     private fun startCarry() {
         val l = layout ?: return
-        if (!gestureActive || pinched || carryPage != null || moveTotal >= TAP_PX * 1.5) return
+        if (!gestureActive || pinched || carryPage != null || choosing != null || moveTotal >= TAP_PX * 1.5) return
         if (vp.infinite || vp.percent(maxOf(1, work.page.width)) >= ZOOMED_OUT_PERCENT) return
         val p = l.pageAt(vp.toPageX(carryDownX.toDouble()), vp.toPageY(carryDownY.toDouble())) ?: return
         finishText()
         stopGlide()
         gridCell = null
+        plusCell = null
         velocity?.recycle(); velocity = null
         carryPage = p
         carryX = lastX; carryY = lastY
@@ -3538,6 +3542,8 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         val (tx, ty) = vp.tx to vp.ty
         val mx = vp.toPageX(width / 2.0); val my = vp.toPageY(height / 2.0)
         if (!change()) return
+        plusCell = null
+        choosing?.let { c -> if (c.retainAll(notebook.pages.toSet())) onChosenChanged?.invoke() }
         // Looked up in the old layout, which is the one that still matches the cells recorded above.
         val keep = old?.nearestOf(notebook.pages.filter { cells[it] == it.page.col to it.page.row }, mx, my)
         val before = keep?.let { old.origin(it) }
@@ -3572,27 +3578,127 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private val plusSolid = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = 0xFFB0B0B0.toInt() }
     private val plusPaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 6f; strokeCap = Paint.Cap.ROUND; isAntiAlias = true; color = 0xFF8A8A8A.toInt() }
 
-    /** Seen from afar, every empty cell (and the ring round the grid) shows a plus: tap it to add a page there. */
+    /**
+     * Seen from afar, every empty cell (and the ring round the grid) shows as an outline. Adding a page there takes two
+     * taps (see [OverviewTaps]): the first shows a plus in the cell ([plusCell]), a tap on the plus adds the page.
+     */
     private fun drawPlusCells(canvas: Canvas) {
         val l = layout ?: return
-        if (carryPage != null || vp.infinite || vp.percent(maxOf(1, work.page.width)) >= ZOOMED_OUT_PERCENT) return
-        // Far out there can be hundreds of cells: they go in one path each, and ones too small to tap are left out.
-        val boxes = android.graphics.Path(); val pluses = android.graphics.Path()
+        if (carryPage != null || choosing != null || vp.infinite || vp.percent(maxOf(1, work.page.width)) >= ZOOMED_OUT_PERCENT) return
+        // Far out there can be hundreds of cells: they go in one path, and ones too small to tap are left out.
+        val boxes = android.graphics.Path()
         var biggest = 0f
         for ((c, r) in l.slots(vp.visible())) {
             val q = l.slotRect(c, r, emptyLook.width, emptyLook.height)
             val x0 = vp.toScreenX(q[0]).toFloat(); val y0 = vp.toScreenY(q[1]).toFloat()
             val x1 = vp.toScreenX(q[0] + q[2]).toFloat(); val y1 = vp.toScreenY(q[1] + q[3]).toFloat()
-            if (x1 - x0 < PLUS_MIN_PX) return // every cell is this size or smaller: nothing to tap, nothing to draw
+            if (x1 - x0 < PLUS_MIN_PX) break // every cell is this size or smaller: nothing to tap, nothing to draw
             if (x1 < 0 || y1 < 0 || x0 > width || y0 > height || notebook.at(c, r) != null) continue
             biggest = maxOf(biggest, x1 - x0)
             boxes.addRect(x0, y0, x1, y1, android.graphics.Path.Direction.CW)
-            val cx = (x0 + x1) / 2; val cy = (y0 + y1) / 2
-            val arm = minOf(x1 - x0, y1 - y0) * 0.15f
-            pluses.moveTo(cx - arm, cy); pluses.lineTo(cx + arm, cy); pluses.moveTo(cx, cy - arm); pluses.lineTo(cx, cy + arm)
         }
         canvas.drawPath(boxes, if (biggest >= PLUS_DASH_PX) plusDash else plusSolid) // dashes only where they can be seen: they cost a lot
-        canvas.drawPath(pluses, plusPaint)
+        val (c, r) = plusCell?.takeIf { (pc, pr) -> notebook.at(pc, pr) == null } ?: return
+        val box = cellOnScreen(l, c, r)
+        val cx = box.centerX(); val cy = box.centerY()
+        val radius = OverviewTaps.plusRadius(box.left, box.top, box.right, box.bottom, plusMinRadius())
+        canvas.drawCircle(cx, cy, radius, plusFill)
+        val arm = radius * 0.5f
+        canvas.drawLine(cx - arm, cy, cx + arm, cy, plusPaint); canvas.drawLine(cx, cy - arm, cx, cy + arm, plusPaint)
+    }
+
+    /** The empty cell whose plus is showing: a tap on that plus adds a page there. Null when no cell shows one. */
+    private var plusCell: Pair<Int, Int>? = null
+    private val plusFill = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true; color = 0x331A73E8 }
+
+    /** The smallest the plus button gets: about a fingertip (24 dp across each way from the middle). */
+    private fun plusMinRadius(): Float = 24 * resources.displayMetrics.density
+
+    private fun cellOnScreen(l: NotebookLayout, c: Int, r: Int): RectF {
+        val q = l.slotRect(c, r, emptyLook.width, emptyLook.height)
+        return RectF(vp.toScreenX(q[0]).toFloat(), vp.toScreenY(q[1]).toFloat(), vp.toScreenX(q[0] + q[2]).toFloat(), vp.toScreenY(q[1] + q[3]).toFloat())
+    }
+
+    /** A finger tap at ([x], [y]) on the empty cell [cell]: the first shows a plus there, a tap on that plus adds a page. */
+    private fun tapEmptyCell(cell: Pair<Int, Int>, x: Float, y: Float) {
+        val l = layout ?: return
+        val box = cellOnScreen(l, cell.first, cell.second)
+        when (OverviewTaps.emptyCell(plusCell, cell, box.left, box.top, box.right, box.bottom, x, y, plusMinRadius())) {
+            OverviewTaps.EmptyTap.ADD_PAGE -> pagesChanged { notebook.addAt(work, cell.first, cell.second, emptyLook) != null } // the cell is shown in the chosen size
+            OverviewTaps.EmptyTap.SHOW_PLUS -> { plusCell = cell; pageLayer.invalidate() }
+        }
+    }
+
+    // ---- Choosing pages for a PDF of some of them: the pages are seen from afar, and a tap on one ticks or unticks it. ----
+
+    /** The pages ticked, while pages are being chosen; null otherwise. */
+    private var choosing: LinkedHashSet<PageModel>? = null
+    private var chooseWhenSized = false
+
+    /** Called whenever a page is ticked or unticked, so the screen can show how many are chosen. */
+    var onChosenChanged: (() -> Unit)? = null
+
+    /** Whether pages can be chosen here: there must be more than one, all separate pages (an infinite canvas is not laid out in pages). */
+    fun canChoosePages(): Boolean = layout != null && notebook.pages.size > 1
+
+    /** Whether pages are being chosen. */
+    val choosingPages: Boolean get() = choosing != null
+
+    /** Starts choosing pages: zooms out to show them all, none ticked. False if pages cannot be chosen in this note. */
+    fun startChoosingPages(): Boolean {
+        if (!canChoosePages()) return false
+        finishText()
+        plusCell = null
+        choosing = LinkedHashSet()
+        if (width > 0 && height > 0) overview() else chooseWhenSized = true
+        onChosenChanged?.invoke()
+        pageLayer.invalidate()
+        return true
+    }
+
+    /** Stops choosing pages; the ticks go. */
+    fun stopChoosingPages() {
+        choosing = null; chooseWhenSized = false
+        onChosenChanged?.invoke()
+        pageLayer.invalidate()
+    }
+
+    /** The pages ticked, in reading order (the order they are exported in). */
+    fun chosenPages(): List<PageModel> = choosing?.let { OverviewTaps.inOrder(readingOrder(), it) } ?: emptyList()
+
+    private fun toggleChosen(p: PageModel) {
+        val c = choosing ?: return
+        if (!c.remove(p)) c.add(p)
+        onChosenChanged?.invoke()
+        pageLayer.invalidate()
+    }
+
+    private val chosenEdge = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 8f; color = 0xFF1A73E8.toInt(); isAntiAlias = true }
+    private val chosenTint = Paint().apply { style = Paint.Style.FILL; color = 0x221A73E8 }
+    private val chosenDot = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true; color = 0xFF1A73E8.toInt() }
+    private val unchosenDot = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true; color = 0xCCFFFFFF.toInt() }
+    private val unchosenRing = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 3f; isAntiAlias = true; color = 0xFF8A8A8A.toInt() }
+    private val tick = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; isAntiAlias = true; color = Color.WHITE }
+
+    /** While choosing, every page has a round box in its top right corner: ticked pages are tinted and outlined, with a tick in it. */
+    private fun drawChosen(canvas: Canvas) {
+        val c = choosing ?: return
+        val l = layout ?: return
+        val d = resources.displayMetrics.density
+        for (p in notebook.pages) {
+            val (ox, oy) = l.origin(p)
+            val rect = RectF(vp.toScreenX(ox).toFloat(), vp.toScreenY(oy).toFloat(), vp.toScreenX(ox + p.page.width).toFloat(), vp.toScreenY(oy + p.page.height).toFloat())
+            if (rect.right < 0 || rect.bottom < 0 || rect.left > width || rect.top > height) continue
+            val on = p in c
+            if (on) { canvas.drawRect(rect, chosenTint); canvas.drawRect(rect, chosenEdge) }
+            val r = minOf(14 * d, rect.width() / 6)
+            val cx = rect.right - r - 6 * d; val cy = rect.top + r + 6 * d
+            if (on) {
+                canvas.drawCircle(cx, cy, r, chosenDot)
+                val path = android.graphics.Path().apply { moveTo(cx - r * 0.45f, cy); lineTo(cx - r * 0.1f, cy + r * 0.35f); lineTo(cx + r * 0.5f, cy - r * 0.35f) }
+                canvas.drawPath(path, tick)
+            } else { canvas.drawCircle(cx, cy, r, unchosenDot); canvas.drawCircle(cx, cy, r, unchosenRing) }
+        }
     }
 
     private fun drawCarry(canvas: Canvas) {

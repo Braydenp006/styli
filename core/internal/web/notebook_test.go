@@ -124,6 +124,32 @@ func TestNotebookExportAsPDF(t *testing.T) {
 	}
 }
 
+// Only the pages chosen go into the PDF, in the notebook's order whatever order they were listed in.
+func TestNotebookExportOfChosenPages(t *testing.T) {
+	e, id := notebookEnv(t)
+	var list struct{ Pages []nbPageDTO }
+	_, b := e.req(t, "GET", "/api/notes/"+id+"/pages", nil)
+	json.Unmarshal(b, &list)
+	if len(list.Pages) != 2 {
+		t.Fatalf("%d pages", len(list.Pages))
+	}
+	first, second := itoa(list.Pages[0].Index), itoa(list.Pages[1].Index)
+	resp, b := e.req(t, "GET", "/api/notes/"+id+"/export.pdf?pages="+second, nil)
+	if resp.StatusCode != 200 || bytes.Count(b, []byte("/Type /Page ")) != 1 || !bytes.Contains(b, []byte("/MediaBox [0 0 841.89 595.28]")) || bytes.Contains(b, []byte("/MediaBox [0 0 595.28 841.89]")) {
+		t.Fatalf("%d: not just the second (landscape) page", resp.StatusCode)
+	}
+	_, b = e.req(t, "GET", "/api/notes/"+id+"/export.pdf?pages="+second+","+first, nil)
+	if bytes.Count(b, []byte("/Type /Page ")) != 2 || bytes.Index(b, []byte("595.28 841.89]")) > bytes.Index(b, []byte("841.89 595.28]")) {
+		t.Fatal("both pages, in the notebook's order")
+	}
+	// A page that is not in the notebook, an empty list or a list that is not numbers exports nothing.
+	for _, q := range []string{"99", first + ",99", "", "a", first + ",,"} {
+		if r, b := e.req(t, "GET", "/api/notes/"+id+"/export.pdf?pages="+q, nil); r.StatusCode != 422 || !strings.Contains(string(b), "Choose the pages again") {
+			t.Errorf("pages=%q: %d %s", q, r.StatusCode, b)
+		}
+	}
+}
+
 func TestNotebookRoutesRefuseWhatIsNotANotebookPage(t *testing.T) {
 	e, id := notebookEnv(t)
 	var list struct{ Pages []nbPageDTO }

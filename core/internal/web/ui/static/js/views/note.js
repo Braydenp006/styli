@@ -117,7 +117,8 @@ export function createNotePane(host) {
     c.els.status = h("span", { class: "save-status", role: "status", "aria-live": "polite", hidden: true });
     c.els.modified = h("time", { datetime: note.modified, title: fullDate(note.modified) }, relativeTime(note.modified));
     c.els.convertSlot = h("div", { class: "nb-convert-slot" });
-    c.els.inkWrap = h("div", { class: "nb-sheet" }, notebookView(note));
+    c.els.pages = notebookView(note);
+    c.els.inkWrap = h("div", { class: "nb-sheet" }, c.els.pages);
 
     c.els.disputed = h("div", { class: "conflict-slot" });
     c.els.newVersionSlot = h("div", { class: "conflict-slot" });
@@ -572,7 +573,8 @@ export function createNotePane(host) {
       onclick: () => togglePin(c),
     }, "Keep in this folder");
     return h("div", { class: "nb-actions" },
-      h("div", { class: "nb-group" }, convertBtn, h("a", exportAttrs, "Export as PDF")),
+      h("div", { class: "nb-group" }, convertBtn, h("a", exportAttrs, "Export as PDF"),
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", disabled: converting, onclick: () => choosePagesToExport(c) }, "Export chosen pages")),
       h("span", { class: "nb-sep", "aria-hidden": "true" }),
       h("div", { class: "nb-group" },
         lockBtn,
@@ -1158,8 +1160,18 @@ export function createNotePane(host) {
     return items;
   }
 
+  // Shows the pages (not the Markdown) and lets the reader click the ones to put in a PDF.
+  function choosePagesToExport(c) {
+    if (cur !== c) return;
+    if (c.nbView !== "ink") switchNbView(c, "ink");
+    c.els.pages?.startChoosing?.();
+  }
+
   function notebookMenu(c) {
-    const items = [{ label: "Export as PDF", icon: "move", onSelect: () => { location.assign(exportHref(c.id)); } }];
+    const items = [
+      { label: "Export as PDF", icon: "move", onSelect: () => { location.assign(exportHref(c.id)); } },
+      { label: "Export chosen pages…", icon: "move", onSelect: () => choosePagesToExport(c) },
+    ];
     if (c.ed) items.push({ separator: true }, { label: "Editor settings", items: mdMenuItems((patch) => { saveMdSettings(patch); c.ed.setSettings(patch); applyPage(); }) });
     return items;
   }
