@@ -1,0 +1,56 @@
+# Hands-on tests still to do
+
+Things that are built but only unit-tested or never tried on a real device. Tick each when you have tried it, with the date and anything you found. Use the test atrium (`~/styli-test-atrium`) and copies of notebooks, not notes you can't lose. Started 2026-12-01.
+
+## Sync (tablet and atrium)
+
+- [ ] Two tablets on one atrium: draw on the same page of one notebook on both while offline, then sync both.
+- [ ] A PDF changed on both sides.
+- [ ] A cover changed on both sides.
+- [ ] A big notebook (many pages, many strokes): first sync, then a change.
+- [ ] Delete a notebook for good on the tablet ("everywhere"), then check the atrium and the other devices.
+- [ ] Settle a real conflict with the pen: draw the same page on both sides, then press each choice (keep the atrium's, keep the device's, keep both, merge) on separate copies.
+- [ ] The new conflict screen in light mode, and with a delete-versus-edit conflict (the delete confirm dialog, "Keep the page").
+- [ ] A conflict on a cover, and on a picture or a PDF ("Mark as settled").
+- [ ] "Put it back" and "Forget" on a missing note.
+- [ ] The copy kept on a conflict (`Vault.saveCopy`).
+
+## Notebook and page settings
+
+- [ ] A saved cover design used on another note.
+- [ ] Rename a notebook.
+- [ ] "Apply to all pages" with a colour.
+- [ ] Cornell, music and to-do pages.
+- [ ] A dark custom page colour.
+- [ ] "Use for new notes".
+- [ ] Covers on PDF notes.
+- [ ] Charts and shapes on a dark page.
+
+## Drawing and tools
+
+- [ ] The eyedropper (every colour picker, plus pen and highlighter colour).
+- [ ] The pen's side button.
+- [ ] The camera (insert a picture).
+- [ ] Edge auto-scroll while moving a lasso selection.
+- [ ] Real strokes in the conflict cards (my test used fake ones, so they showed as dots).
+
+## PDFs and export
+
+- [ ] Group export (several notes at once).
+- [ ] A second PDF into a note that already has one.
+- [ ] A PDF with a password (refused: check the message is clear).
+- [ ] Zoom a PDF page past 2048 px (known to be soft).
+- [ ] "All pages" size on a PDF page (known to stretch it).
+
+## Web UI
+
+- [ ] Notebooks in the web list and folders after a restart (fixed 2026-12-01: check every notebook, not just 387A3).
+- [ ] A PDF notebook, the charts notebook and a conflict, in the browser on the real atrium.
+- [ ] Phone: home-screen shortcut with "Open as Web App" off (a home-screen web app can't sign in yet).
+- [ ] The Nexus with real links (needs the embedding model): islands, AI topic names, the preview card and "Go to this note".
+- [ ] The Nexus after adding notes on the real atrium: the map opens settled, new notes fade in beside their links, colours stay.
+- [ ] The Nexus in dark mode, and on a phone (the card as a bottom sheet).
+
+## Performance
+
+- [ ] Overview of a heavy page: worst frames were about 55 to 60 ms (`adb shell dumpsys gfxinfo app.styli.ink`). Measure before changing anything.
