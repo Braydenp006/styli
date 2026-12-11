@@ -84,8 +84,8 @@ func (s *server) getItinerarium(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// saveItinerarium writes the path from {"title","description","entries","board","base"}
-// ("board" left out keeps the board as the file has it)
+// saveItinerarium writes the path from {"title","description","entries","ending","board","base"}
+// ("board" or "ending" left out keeps it as the file has it; an ending with no text removes it)
 // and answers {"version"}. A path marked as a conflict is refused: its text
 // holds both sides of a clash, which the plain editor settles.
 func (s *server) saveItinerarium(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,8 @@ func (s *server) saveItinerarium(w http.ResponseWriter, r *http.Request) {
 		Title       string                   `json:"title"`
 		Description string                   `json:"description"`
 		Entries     []itinerarium.Shown      `json:"entries"`
-		Board       *[]itinerarium.ShownCard `json:"board"` // absent: the board is kept as it is
+		Ending      *itinerarium.ShownEnding `json:"ending"` // absent or null: the ending is kept as it is
+		Board       *[]itinerarium.ShownCard `json:"board"`  // absent: the board is kept as it is
 		Base        string                   `json:"base"`
 	}
 	if err := readJSON(w, r, &req); err != nil {
@@ -101,7 +102,7 @@ func (s *server) saveItinerarium(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	ver, err := itinerarium.Save(s.Vault, id, req.Title, req.Description, req.Entries, req.Board, req.Base)
+	ver, err := itinerarium.Save(s.Vault, id, req.Title, req.Description, req.Entries, req.Ending, req.Board, req.Base)
 	if err != nil {
 		s.itinFail(w, err)
 		return

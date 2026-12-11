@@ -127,6 +127,7 @@ internal fun addChoices(
 
 private const val HERE_PREFS = "styli.itinerarium"
 private const val HERE_KEY = "here"
+private const val QUIZ_KEY = "quiz" // the last quiz scores (ItinScores), in the same settings as HERE_KEY
 
 private sealed interface ItinLoad {
     data object Loading : ItinLoad
@@ -160,6 +161,12 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
     // The board (Arrange). A path that has none stays without one until a card is added, so Read alone never writes one.
     val board = remember { mutableStateListOf<BoardCard>() }
     var hasBoard by remember { mutableStateOf(false) }
+    // The ending, kept in the path's file. Null: none, and saves leave the file's as it is.
+    var ending by remember { mutableStateOf<PathEnding?>(null) }
+    // A quiz open: at stop index, or on the whole path when the index is null.
+    var quizAt by remember { mutableStateOf<Int?>(null) }
+    var quizOpen by remember { mutableStateOf(false) }
+    var scoresJson by remember { mutableStateOf<String?>(null) }
     var arrange by remember { mutableStateOf(false) }
     // Where this tablet is on the path: kept on this tablet only, as the web keeps it in its browser.
     val prefs = remember { context.getSharedPreferences(HERE_PREFS, android.content.Context.MODE_PRIVATE) }
@@ -169,16 +176,19 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
         prefs.edit().putString(HERE_KEY, ItinHere.set(prefs.getString(HERE_KEY, null), id, noteId)).apply()
         hereNote = noteId
     }
+    LaunchedEffect(Unit) { scoresJson = prefs.getString(QUIZ_KEY, null) }
+    fun lastScore(stop: String) = ItinScores.last(scoresJson, id, stop)
+    fun quiz(at: Int?) { quizAt = at; quizOpen = true }
 
     fun save(then: () -> Unit = {}) {
         if (conflict) return
-        val t = title; val d = description; val list = entries.toList()
+        val t = title; val d = description; val list = entries.toList(); val end = ending
         val cards = if (hasBoard || board.isNotEmpty()) board.toList() else null
         if (cards != null) hasBoard = true
         scope.launch {
             saving.withLock {
                 try {
-                    val next = withContext(Dispatchers.IO) { SyncCore.current?.savePath(id, t, d, list, version, cards) }
+                    val next = withContext(Dispatchers.IO) { SyncCore.current?.savePath(id, t, d, list, version, cards, end) }
                     if (next != null) { version = next; then() }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                     Toast.makeText(context, e.message ?: "This path could not be saved.", Toast.LENGTH_LONG).show()
@@ -214,6 +224,7 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
             titleSaved = doc.title; descriptionSaved = doc.description
             entries.clear(); entries.addAll(doc.entries)
             board.clear(); board.addAll(doc.board.orEmpty()); hasBoard = doc.board != null
+            ending = doc.ending
             load = ItinLoad.Ready
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -229,6 +240,25 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
         ItinLoad.Loading -> ItinMessage("Opening the path…")
         is ItinLoad.Failed -> ItinMessage(l.why, onBack)
         ItinLoad.Ready -> Column(Modifier.fillMaxSize().padding(horizontal = StySize.space4)) {
+            if (quizOpen) {
+                val at = quizAt
+                val (notes, focus) = ItinQuiz.quizNotes(entries, at)
+                val stop = if (at == null) ItinQuiz.END else entries.getOrNull(at)?.id.orEmpty()
+                fun titleOf(noteId: String) = entries.firstOrNull { it.id == noteId }?.title.orEmpty()
+                ItinQuizDialog(
+                    if (at == null) "Quiz on the whole path" else "Quiz up to ${titleOf(stop)}", notes, focus, ::titleOf,
+                    onOpenStop = { noteId ->
+                        entries.firstOrNull { it.id == noteId && it.state == "here" }?.let { e -> itinTarget(path, e.path)?.let { local[it] } }
+                            ?.let { f -> quizOpen = false; markHere(noteId); onOpen(f) }
+                    },
+                    onScore = { right, of ->
+                        val next = ItinScores.set(prefs.getString(QUIZ_KEY, null), id, stop, right, of)
+                        prefs.edit().putString(QUIZ_KEY, next).apply()
+                        scoresJson = next
+                    },
+                    onClose = { quizOpen = false },
+                )
+            }
             Row(Modifier.fillMaxWidth().padding(vertical = StySize.space2), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onBack) { Text("Back") }
                 Spacer(Modifier.weight(1f))
@@ -245,6 +275,8 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
                 ItinBoardView(
                     id, path, entries, board, local, conflict, hereNote,
                     onOpenStop = { e, f -> markHere(e.id); onOpen(f) }, onOpen = onOpen, save = { save() },
+                    ending = ending, onQuiz = { at -> quiz(at) }, lastScore = { lastScore(it) },
+                    onShowEnding = { arrange = false },
                 )
                 return@Column
             }
@@ -280,7 +312,15 @@ fun ItinPathView(id: String, lib: Library, root: File?, ui: LibUi, onOpen: (Note
                 Text("No notes on this path yet.", Modifier.padding(top = StySize.space3), color = sty.inkMuted)
             } else LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = StySize.space2)) {
                 itemsIndexed(entries) { i, e ->
-                    ItinRow(i, e, path, local, sty, conflict, entries, e.id.isNotEmpty() && e.id == hereNote, { f -> markHere(e.id); onOpen(f) }, { download(e) }, { restore(e) }, { save() })
+                    val canQuiz = ItinQuiz.quizNotes(entries, i).second.isNotEmpty()
+                    ItinRow(
+                        i, e, path, local, sty, conflict, entries, e.id.isNotEmpty() && e.id == hereNote, { f -> markHere(e.id); onOpen(f) },
+                        { download(e) }, { restore(e) }, { save() },
+                        onQuiz = if (canQuiz) ({ quiz(i) }) else null, last = if (canQuiz) lastScore(e.id) else null,
+                    )
+                }
+                item {
+                    ItinEndingSection(ending, entries, conflict, lastScore(ItinQuiz.END), { e -> ending = e; save() }, { quiz(null) })
                 }
             }
         }
@@ -293,6 +333,7 @@ private fun ItinRow(
     index: Int, entry: SyncCore.PathEntry, path: String, local: Map<String, NoteFile>, sty: StyColors, conflict: Boolean,
     entries: androidx.compose.runtime.snapshots.SnapshotStateList<SyncCore.PathEntry>, here: Boolean,
     onOpen: (NoteFile) -> Unit, onDownload: () -> Unit, onRestore: () -> Unit, save: () -> Unit,
+    onQuiz: (() -> Unit)? = null, last: QuizScore? = null,
 ) {
     fun move(from: Int, to: Int) { val next = moved(entries.toList(), from, to); entries.clear(); entries.addAll(next) } // read before clearing
     var offset by remember(index) { mutableFloatStateOf(0f) }
@@ -354,6 +395,11 @@ private fun ItinRow(
             readOnly = conflict, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
             placeholder = { Text("A note about this step", color = sty.inkMuted) },
         )
+        // A quiz saves nothing in the path, so it is there while the path is in conflict too.
+        if (onQuiz != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onQuiz) { Text("Quiz me") }
+            last?.let { Text(ItinQuiz.scoreText(it), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall) }
+        }
         if (!conflict) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
             TextButton({ move(index, index - 1); save() }, enabled = index > 0) { Text("Move up") }
             TextButton({ move(index, index + 1); save() }, enabled = index < entries.size - 1) { Text("Move down") }

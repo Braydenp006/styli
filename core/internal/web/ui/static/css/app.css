@@ -854,3 +854,30 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .sty-select:disabled { cursor: not-allowed; opacity: .55; }
 .sty-select-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sty-select svg { flex: none; transform: rotate(90deg); color: var(--ink-muted); }
+
+/* A path's ending and its quizzes */
+.itin-ending { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.itin-ending-title { margin: 0; font: 400 22px/28px var(--font-display); }
+.itin-ending-text { display: flex; flex-direction: column; gap: var(--space-2); }
+.itin-ending-text p { margin: 0; }
+.itin-ending-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.itin-ending .sty-chip { align-self: flex-start; }
+.itin-score { color: var(--ink-muted); }
+.itin-stop-quiz { color: var(--board-link); }
+.itin-finis .itin-entry-number { font-size: 20px; }
+.itin-finis-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; color: var(--ink-muted); }
+.itin-quiz { width: min(92vw, 560px); }
+.itin-quiz-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.itin-quiz-count { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.itin-quiz-question { margin: 0; font-weight: 600; }
+.itin-quiz-choices { display: flex; flex-direction: column; gap: var(--space-2); }
+.itin-quiz-choice { justify-content: flex-start; gap: var(--space-2); text-align: left; white-space: normal; }
+.itin-quiz-letter { font-family: var(--font-display); color: var(--honey-text); }
+.itin-quiz-choice.is-right { border-color: var(--success); color: var(--success); }
+.itin-quiz-choice.is-wrong { border-color: var(--danger); color: var(--danger); }
+.itin-quiz-choice:disabled { opacity: 1; }
+.itin-quiz-why { display: flex; flex-direction: column; gap: var(--space-1); }
+.itin-quiz-why p { margin: 0; }
+.itin-quiz-mark.is-right { color: var(--success); font-weight: 600; }
+.itin-quiz-mark.is-wrong { color: var(--danger); font-weight: 600; }
+.itin-quiz-score { margin: 0; font: 400 22px/28px var(--font-display); }

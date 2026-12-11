@@ -99,6 +99,8 @@ internal fun ItinBoardView(
     pathId: String, pathFile: String, stops: List<SyncCore.PathEntry>, board: SnapshotStateList<BoardCard>,
     local: Map<String, NoteFile>, locked: Boolean, hereNote: String,
     onOpenStop: (SyncCore.PathEntry, NoteFile) -> Unit, onOpen: (NoteFile) -> Unit, save: () -> Unit,
+    // The ending and the quizzes: onQuiz(i) quizzes at stop i, or on the whole path with null; onShowEnding goes to Read.
+    ending: PathEnding? = null, onQuiz: (Int?) -> Unit = {}, lastScore: (String) -> QuizScore? = { null }, onShowEnding: () -> Unit = {},
 ) {
     val sty = LocalSty.current
     val density = LocalDensity.current
@@ -122,7 +124,7 @@ internal fun ItinBoardView(
     val minX = minOf(0f, places.minOfOrNull { it.x } ?: 0f)
     val minY = minOf(0f, places.minOfOrNull { it.y } ?: 0f)
     val shift = Offset(PAD - minX, PAD - minY)
-    val lastStop = ItinBoard.stopPlace(maxOf(0, stops.size - 1)).x + STOP_W
+    val lastStop = ItinBoard.stopPlace(stops.size).x + STOP_W // Finis sits after the last stop
     val w = shift.x + maxOf(lastStop.toFloat(), places.maxOfOrNull { it.x + CARD_W } ?: 0f) + 600
     val ht = shift.y + maxOf(STOP_H * 3f, places.maxOfOrNull { it.y + 320 } ?: 0f) + 400
 
@@ -161,10 +163,10 @@ internal fun ItinBoardView(
                 // groove from each tied card to its stop.
                 Canvas(Modifier.fillMaxSize()) {
                     val k = density.density
-                    if (stops.size > 1) {
+                    if (stops.isNotEmpty()) { // on to Finis
                         val y = (shift.y + STOP_H / 2f) * k
                         val x0 = (shift.x + STOP_W / 2f) * k
-                        val x1 = (shift.x + ItinBoard.stopPlace(stops.size - 1).x + STOP_W / 2f) * k
+                        val x1 = (shift.x + ItinBoard.stopPlace(stops.size).x + STOP_W / 2f) * k
                         drawLine(sty.boardGrooveLight, Offset(x0, y + 1.5f * k), Offset(x1, y + 1.5f * k), 2f * k, StrokeCap.Round)
                         drawLine(sty.boardGroove, Offset(x0, y), Offset(x1, y), 3f * k, StrokeCap.Round)
                     }
@@ -178,7 +180,18 @@ internal fun ItinBoardView(
                 }
                 stops.forEachIndexed { i, e ->
                     val at = ItinBoard.stopPlace(i)
-                    StopBox(e, i, ctx, e.id == hereNote, Modifier.offset((shift.x + at.x).dp, (shift.y + at.y).dp)) { f -> onOpenStop(e, f) }
+                    val canQuiz = ItinQuiz.quizNotes(stops, i).second.isNotEmpty()
+                    StopBox(
+                        e, i, ctx, e.id == hereNote, Modifier.offset((shift.x + at.x).dp, (shift.y + at.y).dp),
+                        onQuiz = if (canQuiz) ({ onQuiz(i) }) else null, last = if (canQuiz) lastScore(e.id) else null,
+                    ) { f -> onOpenStop(e, f) }
+                }
+                if (stops.isNotEmpty()) {
+                    val at = ItinBoard.stopPlace(stops.size)
+                    FinisBox(
+                        ending, ItinQuiz.endingNotes(stops).isNotEmpty(), lastScore(ItinQuiz.END),
+                        Modifier.offset((shift.x + at.x).dp, (shift.y + at.y).dp), { onQuiz(null) }, onShowEnding,
+                    )
                 }
                 board.forEachIndexed { i, c ->
                     val at = places[i]
@@ -214,7 +227,10 @@ internal fun addLabel(label: String): String {
 /** A stop pressed into the wax: its number in Roman numerals and its title, which opens the note when it is here, a
  *  handwritten note's cover, and where this tablet is. */
 @Composable
-private fun StopBox(e: SyncCore.PathEntry, i: Int, ctx: BoardCtx, here: Boolean, modifier: Modifier, open: (NoteFile) -> Unit) {
+private fun StopBox(
+    e: SyncCore.PathEntry, i: Int, ctx: BoardCtx, here: Boolean, modifier: Modifier,
+    onQuiz: (() -> Unit)? = null, last: QuizScore? = null, open: (NoteFile) -> Unit,
+) {
     val sty = LocalSty.current
     val file = if (e.state == "here") itinTarget(ctx.pathFile, e.path)?.let { ctx.local[it] } else null
     Column(
@@ -236,6 +252,29 @@ private fun StopBox(e: SyncCore.PathEntry, i: Int, ctx: BoardCtx, here: Boolean,
         if (here) BoardChip("You are here", sty.boardLink, sty.surface)
         stateText(e.state)?.let { BoardChip(it, if (e.state == "missing") sty.danger else sty.inkMuted, sty.surface) }
         if (file != null && file.kind != FileKind.MARKDOWN) Cover(file, (STOP_W - 24).dp, 120.dp, Modifier)
+        if (onQuiz != null) TextButton(onQuiz) { Text("Quiz me", color = sty.boardLink) }
+        last?.let { Text(ItinQuiz.scoreText(it), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** Finis, the path's end, after the last stop: the start of the ending, if there is one, and a quiz on the whole path. */
+@Composable
+private fun FinisBox(ending: PathEnding?, canQuiz: Boolean, last: QuizScore?, modifier: Modifier, onQuiz: () -> Unit, onShowEnding: () -> Unit) {
+    val sty = LocalSty.current
+    val first = ending?.text?.lines()?.firstOrNull { it.isNotBlank() }.orEmpty()
+    Column(
+        modifier.width(STOP_W.dp).clip(StyShapes.Lg).waxGroove(sty, 4.dp).padding(StySize.space3),
+        verticalArrangement = Arrangement.spacedBy(StySize.space2),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Finis", color = sty.ink, fontFamily = DisplayFont, fontSize = 20.sp, lineHeight = 28.sp)
+        Text(
+            first.ifEmpty { "No ending yet" }, color = sty.inkMuted, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+        )
+        TextButton(onShowEnding) { Text(if (first.isEmpty()) "Write the ending" else "Read the ending", color = sty.boardLink) }
+        if (canQuiz) TextButton(onQuiz) { Text("Quiz me", color = sty.boardLink) }
+        last?.let { Text(ItinQuiz.scoreText(it), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall) }
     }
 }
 

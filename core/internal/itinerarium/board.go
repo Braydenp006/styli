@@ -193,7 +193,7 @@ func (c Card) write(b *strings.Builder) {
 // else: a card, an item, a note link, an entry or a marker.
 func readsAsMarkup(line string) bool {
 	t := strings.TrimSpace(line)
-	return t == marker || t == boardMarker || cardLine.MatchString(t) || itemLine.MatchString(t) ||
+	return t == marker || t == boardMarker || endingLine.MatchString(t) || cardLine.MatchString(t) || itemLine.MatchString(t) ||
 		noteLine.MatchString(t) || entryLine.MatchString(line)
 }
 

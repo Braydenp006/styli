@@ -70,19 +70,19 @@ func (s *server) writeOverview(w http.ResponseWriter, r *http.Request) {
 	case s.AI != nil:
 		text, made, err := s.AI.Overview(ctx, req.Notes)
 		if err != nil {
-			s.overviewFailed(w, err, "")
+			s.overviewFailed(w, err, "", "overviews")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"text": text, "made": made})
 	case s.Sync != nil:
 		b, err := s.Sync.Overview(ctx, req.Notes)
 		if err != nil {
-			s.overviewFailed(w, err, syncdev.OverviewRefusal(err))
+			s.overviewFailed(w, err, syncdev.OverviewRefusal(err), "overviews")
 			return
 		}
 		var ans struct{ Text, Made string }
 		if json.Unmarshal(b, &ans) != nil {
-			s.overviewFailed(w, errors.New("the atrium's answer could not be read"), "")
+			s.overviewFailed(w, errors.New("the atrium's answer could not be read"), "", "overviews")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"text": ans.Text, "made": ans.Made})
@@ -91,19 +91,24 @@ func (s *server) writeOverview(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// overviewFailed answers why no overview came, in words for the card. refusal is the atrium's code, on a device.
-func (s *server) overviewFailed(w http.ResponseWriter, err error, refusal string) {
+// overviewFailed answers why no overview (or ending, or quiz) came, in words for the card. refusal is the atrium's
+// code, on a device; what names the thing in the plural ("overviews").
+func (s *server) overviewFailed(w http.ResponseWriter, err error, refusal, what string) {
 	switch {
 	case errors.Is(err, aiqueue.ErrNoReader), errors.Is(err, syncdev.ErrNoReader):
-		fail(w, http.StatusConflict, "no_reader", "Set up a reader in Settings, AI to write overviews.")
+		fail(w, http.StatusConflict, "no_reader", "Set up a reader in Settings, AI to write "+what+".")
 	case errors.Is(err, aiqueue.ErrLockedNote), refusal == "locked":
 		fail(w, http.StatusConflict, "locked", "One of these notes is locked from the AI, so it isn't sent to the reader.")
 	case errors.Is(err, aiqueue.ErrNoText), refusal == "no_text":
 		fail(w, http.StatusConflict, "no_text", "One of these notebooks hasn't been read yet. Convert it first.")
 	case errors.Is(err, syncdev.ErrOldAtrium):
-		fail(w, http.StatusConflict, "old_atrium", "Update Styli on the atrium to write overviews from here.")
+		fail(w, http.StatusConflict, "old_atrium", "Update Styli on the atrium to write "+what+" from here.")
+	case errors.Is(err, aiqueue.ErrNothingToRead), refusal == "nothing_to_read":
+		fail(w, http.StatusConflict, "nothing_to_read", "None of these notes can go to the reader: they're locked from the AI, or notebooks not read yet.")
+	case errors.Is(err, aiqueue.ErrBadQuiz), refusal == "bad_quiz":
+		fail(w, http.StatusBadGateway, "bad_quiz", "The reader's answer couldn't be made into a quiz. Try again.")
 	case errors.Is(err, syncdev.ErrUnreachable):
-		fail(w, http.StatusServiceUnavailable, "atrium_unreachable", "Can't reach the atrium to write the overview. Try again when it's on.")
+		fail(w, http.StatusServiceUnavailable, "atrium_unreachable", "Can't reach the atrium. Try again when it's on.")
 	case errors.Is(err, context.DeadlineExceeded):
 		fail(w, http.StatusGatewayTimeout, "slow_reader", "The reader took too long. Try again, or with fewer notes.")
 	default:

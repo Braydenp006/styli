@@ -9,6 +9,7 @@ import { href } from "../router.js";
 import { showToast } from "../toast.js";
 import { noteFinder, overviewBody, pieceBody } from "./itinparts.js";
 import { here } from "../itinhere.js";
+import { END, quizNotes, scores, scoreText } from "../itinquiz.js";
 import {
   cardPlace, entryFor, isNotebookLink, newCardId, placeCard, retieCard, roman, stateText, stopPlace, textReadsAsMarkup,
 } from "../itinlogic.js";
@@ -26,7 +27,9 @@ const SVG = "http://www.w3.org/2000/svg";
 const darkNow = () => matchMedia("(prefers-color-scheme: dark)").matches;
 
 // Made once per path view: the covers it has fetched stay cached across draws.
-export function createBoard({ save }) {
+// `quiz(i)` starts a quiz at stop index i, or on the whole path with END;
+// `showEnding()` goes to the ending in Read.
+export function createBoard({ save, quiz, showEnding }) {
   const covers = new Map(); // note ID -> picture address, "" when it has none
   let current = null; // what the board was last asked to draw
 
@@ -43,7 +46,8 @@ export function createBoard({ save }) {
     const minX = Math.min(0, ...places.map((p) => p.x));
     const minY = Math.min(0, ...places.map((p) => p.y));
     const shift = { x: PAD - minX, y: PAD - minY };
-    const maxX = Math.max(stopPlace(Math.max(0, stops.length - 1)).x + STOP_W, ...places.map((p) => p.x + CARD_W));
+    // Finis, the ending, sits on the track after the last stop.
+    const maxX = Math.max(stopPlace(stops.length).x + STOP_W, ...places.map((p) => p.x + CARD_W));
     const maxY = Math.max(STOP_H * 3, ...places.map((p) => p.y + 200));
 
     const lines = document.createElementNS(SVG, "svg");
@@ -54,14 +58,15 @@ export function createBoard({ save }) {
     canvas.style.height = `${shift.y + maxY + 400}px`;
 
     // The track behind the stops.
-    if (stops.length > 1) {
+    if (stops.length) {
       const y = shift.y + STOP_H / 2;
-      const x1 = shift.x + STOP_W / 2, x2 = shift.x + stopPlace(stops.length - 1).x + STOP_W / 2;
+      const x1 = shift.x + STOP_W / 2, x2 = shift.x + stopPlace(stops.length).x + STOP_W / 2;
       // A line scored into the wax: the light lower edge first, then the groove over it.
       lines.append(line(x1, y + 1.5, x2, y + 1.5, "itin-track-edge"));
       lines.append(line(x1, y, x2, y, "itin-track"));
     }
-    stops.forEach((entry, i) => canvas.append(stopBox(entry, i, shift, path.id)));
+    stops.forEach((entry, i) => canvas.append(stopBox(entry, i, shift, path)));
+    if (stops.length) canvas.append(finisBox(path, shift));
 
     const ties = new Map(); // card ID -> its line, moved while the card is dragged
     cards.forEach((card, i) => {
@@ -109,8 +114,11 @@ export function createBoard({ save }) {
 
   // A stop: its number and title, linked to the note when it is here, and a
   // handwritten note's cover. The stop this device last opened says so.
-  function stopBox(entry, i, shift, pathId) {
+  function stopBox(entry, i, shift, path) {
+    const pathId = path.id;
     const at = stopPlace(i);
+    const canQuiz = Boolean(quizNotes(path.entries, i).focus);
+    const last = canQuiz ? scores().last(pathId, entry.id) : null;
     const onDevice = entry.state === "here";
     const atStop = here().at(pathId) === entry.id;
     const text = stateText(entry.state);
@@ -125,10 +133,38 @@ export function createBoard({ save }) {
           : h("span", { class: "itin-entry-title" }, entry.title)),
       atStop ? h("span", { class: "sty-chip itin-here" }, "You are here") : null,
       text ? h("span", { class: "sty-chip" + (entry.state === "missing" ? " sty-chip--danger" : "") }, text) : null,
-      cover);
+      cover,
+      canQuiz ? h("button", {
+        class: "sty-btn sty-btn--ghost itin-stop-quiz", type: "button", "aria-label": `Quiz me up to ${entry.title}`,
+        title: last ? scoreText(last) : null, onclick: () => quiz(i),
+      }, "Quiz me") : null);
     box.style.left = `${shift.x + at.x}px`;
     box.style.top = `${shift.y + at.y}px`;
     if (cover) fillCover(cover, entry.id);
+    return box;
+  }
+
+  // Finis: the path's end, after the last stop. It shows the start of the
+  // ending, if there is one, and offers a quiz on the whole path.
+  function finisBox(path, shift) {
+    const at = stopPlace(path.entries.length);
+    const text = path.ending?.text || "";
+    const first = text.split("\n").find((l) => l.trim()) || "";
+    const last = scores().last(path.id, END);
+    const canQuiz = quizNotes(path.entries, END).notes.length > 0;
+    const box = h("div", { class: "itin-stop itin-finis", "data-stop": "finis" },
+      h("div", { class: "itin-stop-head" },
+        h("span", { class: "itin-entry-number" }, "Finis"),
+        h("span", { class: "itin-finis-text" }, first || "No ending yet")),
+      h("button", { class: "sty-btn sty-btn--ghost itin-stop-quiz", type: "button", onclick: () => showEnding() },
+        first ? "Read the ending" : "Write the ending"),
+      canQuiz ? h("button", {
+        class: "sty-btn sty-btn--ghost itin-stop-quiz", type: "button", "aria-label": "Quiz me on the whole path",
+        onclick: () => quiz(END),
+      }, "Quiz me") : null,
+      last ? h("span", { class: "sty-chip itin-score" }, scoreText(last)) : null);
+    box.style.left = `${shift.x + at.x}px`;
+    box.style.top = `${shift.y + at.y}px`;
     return box;
   }
 
@@ -376,6 +412,8 @@ export function createBoard({ save }) {
       current = args;
       return draw(args);
     },
+    // Draws the board again where it is, for a new score.
+    refresh() { rerender(null); },
   };
 }
 

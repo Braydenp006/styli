@@ -3,6 +3,7 @@
 // wording and the Markdown of a new path. No DOM here, so it can be tested
 // with `node --test`.
 import { noteFileName } from "./names.js";
+import { endingBody } from "./itinquiz.js";
 
 // A new array with entry `from` moved to index `to`. Out-of-range indexes and
 // the no-op case return a copy; the input is never touched.
@@ -51,8 +52,9 @@ export function entryFor(note, pathFile) {
 }
 
 // The body the editor saves for `path`, given what GET answered in `base`.
-// The board goes in only when the path has one as a list; without it the
-// server keeps the board the file already has.
+// The board goes in only when the path has one as a list, and the ending only
+// when it is an object ({text: ""} removes it); without them the server keeps
+// what the file already has.
 export function saveBody(path, base) {
   const body = {
     title: path.title,
@@ -61,6 +63,7 @@ export function saveBody(path, base) {
     base,
   };
   if (Array.isArray(path.board)) body.board = path.board.map(cardBody);
+  if (path.ending && typeof path.ending === "object") body.ending = endingBody(path.ending);
   return body;
 }
 
