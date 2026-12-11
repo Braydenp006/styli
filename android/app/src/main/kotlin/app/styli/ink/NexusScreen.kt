@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -247,6 +248,8 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     var view by remember { mutableStateOf<NexusView?>(null) }
     var picked by remember { mutableIntStateOf(-1) }
     var flight by remember { mutableStateOf<Job?>(null) }
+    val phone = isPhone()
+    val dock = if (phone) 0.0 else CARD_DOCK // a phone's card is along the bottom, so the picked note stays in the middle
     fun fly(to: NexusView) {
         val from = view ?: return
         flight?.cancel()
@@ -258,7 +261,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     fun focus(i: Int) {
         picked = i
         val v = view ?: return
-        fly(NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), CARD_DOCK))
+        fly(NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), dock))
     }
     androidx.activity.compose.BackHandler(picked >= 0 && back) { picked = -1 }
 
@@ -347,7 +350,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
 
         // The picked note's topic, named at the top.
         val name = if (picked >= 0 && m.topic[picked] >= 0) m.topicName[m.topic[picked]] else ""
-        AnimatedVisibility(name.isNotEmpty(), Modifier.align(Alignment.TopCenter).padding(top = StySize.space5, end = if (picked >= 0) (CARD_DOCK * 2).dp else 0.dp),
+        AnimatedVisibility(name.isNotEmpty(), Modifier.align(Alignment.TopCenter).padding(top = StySize.space5, end = if (picked >= 0) (dock * 2).dp else 0.dp),
             enter = fadeIn(tween(NexusCamera.LABEL_MS)), exit = fadeOut(tween(NexusCamera.LABEL_MS))) {
             var last by remember { mutableStateOf(name) }
             if (name.isNotEmpty()) last = name
@@ -355,7 +358,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 .padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink, style = MaterialTheme.typography.labelLarge)
         }
 
-        if (picked >= 0) NexusCard(m, picked, local?.get(m.ids[picked]), local != null, root, Modifier.align(Alignment.TopEnd).padding(StySize.space4), ::focus, onOpen, onStartPath) { picked = -1 }
+        if (picked >= 0) NexusCard(m, picked, local?.get(m.ids[picked]), local != null, root, Modifier.align(if (phone) Alignment.BottomCenter else Alignment.TopEnd).padding(StySize.space4), ::focus, onOpen, onStartPath) { picked = -1 }
     }
 }
 
@@ -379,7 +382,8 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
     var startName by remember { mutableStateOf("") }
     var startBusy by remember { mutableStateOf(false) } // making a path takes seconds on a large vault: one tap, one path
     Column(
-        modifier.width(320.dp).heightIn(max = 640.dp).background(sty.surface, RoundedCornerShape(StySize.radiusLg))
+        // On a phone: the screen's width, and no more than about half its height, so the map shows above it.
+        modifier.then(if (isPhone()) Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.45f).dp) else Modifier.width(320.dp).heightIn(max = 640.dp)).background(sty.surface, RoundedCornerShape(StySize.radiusLg))
             .border(1.dp, sty.borderStrong, RoundedCornerShape(StySize.radiusLg)).verticalScroll(rememberScrollState()).padding(StySize.space4),
         verticalArrangement = Arrangement.spacedBy(StySize.space2),
     ) {

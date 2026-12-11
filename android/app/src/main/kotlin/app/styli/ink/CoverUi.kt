@@ -78,7 +78,7 @@ internal fun CoverPicker(file: NoteFile, c: CoverControls, onDismiss: () -> Unit
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Cover of ${file.name}", color = sty.ink, style = MaterialTheme.typography.titleLarge)
                 Text(if (file.cover == null) "Now showing: the first page." else "Now showing: its own cover.", color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (file.cover != null) {
                         TextButton({ onDismiss(); c.edit(file) }) { Text("Edit this cover") }
                         TextButton({ attempt("take the cover off") { c.vault.removeCover(file) }; onDismiss() }) { Text("Use the first page") }

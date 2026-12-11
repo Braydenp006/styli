@@ -32,7 +32,7 @@ flowchart LR
 - **Android tablet:** Kotlin app for handwriting, with the Go core embedded through gomobile.
 - **Laptop and desktop:** Wails app (the web UI in a native window), with its own Go core and synced copy, so it works offline.
 - **iPad and iPhone (started 2026-12-11):** one Swift app for both, with the Go core embedded through gomobile as an Apple framework, the same way the Android tablet embeds it. The iPad is a handwriting tablet like the Android one; the iPhone gets a phone layout of the same app. Until it is finished, the iPhone keeps using the atrium's web UI in Safari, added to the Home Screen. Plan and status: `docs/APPLE.md`.
-- **Android phone (started 2026-12-11):** the Android tablet app with a phone layout, chosen by screen width; not a second app.
+- **Android phone (started 2026-12-11):** the Android tablet app with a phone layout, chosen by screen width; not a second app. Under 600 dp wide (`Phone.kt`) the tool rail is a bottom bar with pop-outs above it, covers are smaller, and screens are one column.
 - **Atrium:** the Go core running as a background service, with no screen needed.
 
 ## Notes and file format

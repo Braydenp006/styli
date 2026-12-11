@@ -1,7 +1,10 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.styli.ink
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -91,7 +94,7 @@ internal fun SyncStorageSettings(sync: SyncCore) {
 
     Text("Room for opened notes", color = sty.ink, style = MaterialTheme.typography.titleMedium)
     Note("Notes you open that are not kept here stay for later. When they take more than this, the ones opened longest ago are removed from this device; the atrium keeps them. Now: ${cacheLimitText(s.cacheLimitMb)}.")
-    Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(limitText, { limitText = it; limitError = false }, label = { Text("Limit in GB, empty for no limit") }, singleLine = true, isError = limitError,
             supportingText = if (limitError) ({ Text("Enter a number of GB, or leave it empty.") }) else null)
         OutlinedButton({ parseCacheGb(limitText)?.let { save(s.copy(cacheLimitMb = it)) } ?: run { limitError = true } }) { Text("Save limit") }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,7 +22,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -59,13 +57,15 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
     }
     androidx.activity.compose.BackHandler(selecting) { stop() }
 
-    if (selecting) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+    if (selecting) TitleBar({
         Button({ stop() }) { Text("Done") }
         Text("${picked.size} selected", Modifier.weight(1f).padding(start = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
+    }) {
         Button({ restore(picked.toList()) }, enabled = picked.isNotEmpty()) { Text("Restore") }
         OutlinedButton({ ask = picked.toList() }, enabled = picked.isNotEmpty()) { Text("Delete for good") }
-    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+    } else TitleBar({
         Text("Trash", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
+    }) {
         TextButton(onSettings) { Text("Trash settings") }
         OutlinedButton({ selecting = true }, enabled = items.isNotEmpty()) { Text("Select") }
         OutlinedButton({ ask = items }, enabled = items.isNotEmpty()) { Text("Empty trash") }
@@ -83,7 +83,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
             val from = "From " + (t.from.lastOrNull() ?: "Tabularium")
             Box {
                 CardFace(
-                    null, t.file, noteWidth(ui.noteSize), from + "\n" + agoText(now, t.at).replaceFirst("Edited", "Deleted") + (if (t.stillOnAtrium) "\nStill on the atrium" else ""),
+                    null, t.file, noteWidth(ui.noteSize, isPhone()), from + "\n" + agoText(now, t.at).replaceFirst("Edited", "Deleted") + (if (t.stillOnAtrium) "\nStill on the atrium" else ""),
                     Modifier.combinedClickable(onClick = { if (selecting && !picked.remove(t)) picked.add(t) }, onLongClick = { if (!selecting) menu = true }),
                     picked = if (selecting) t in picked else null,
                 )

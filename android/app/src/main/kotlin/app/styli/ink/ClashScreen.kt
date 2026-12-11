@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,6 +80,7 @@ private suspend fun picture(context: android.content.Context, dir: File, read: (
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClashScreen(note: NoteFile, root: File, lib: Library, ui: LibUi, sync: SyncCore, onClose: () -> Unit) {
+    val phone = isPhone()
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -191,7 +193,8 @@ fun ClashScreen(note: NoteFile, root: File, lib: Library, ui: LibUi, sync: SyncC
                     fun pick(choice: String) {
                         if (choice == "delete") sure = c else choose(c, choice)
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space4)) {
+                    // Side by side; on a phone one above the other, so each is big enough to read.
+                    val shots: @Composable RowScope.() -> Unit = {
                         if (c.hasPage) Shot(
                             if (c.deleted) "As it is now" else "The atrium's", theirs, Modifier.weight(1f),
                             action = if (pairCards) { {
@@ -205,7 +208,9 @@ fun ClashScreen(note: NoteFile, root: File, lib: Library, ui: LibUi, sync: SyncC
                             } } else null,
                         )
                     }
-                    if (merged != null) Shot("Merged together", merged, Modifier.fillMaxWidth(0.5f))
+                    if (phone) FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(StySize.space4), maxItemsInEachRow = 1) { shots() }
+                    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space4)) { shots() }
+                    if (merged != null) Shot("Merged together", merged, Modifier.fillMaxWidth(if (phone) 1f else 0.5f))
                     val rowChoices = if (pairCards) choices.filter { it.first != "atrium" && it.first != "device" } else choices
                     if (rowChoices.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {

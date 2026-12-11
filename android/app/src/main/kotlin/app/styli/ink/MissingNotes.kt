@@ -1,8 +1,10 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.styli.ink
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +58,7 @@ internal fun MissingNotes(sync: SyncCore) {
     for (m in missing) {
         val name = m.paths.firstOrNull() ?: m.id
         Text(name, color = sty.ink)
-        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
             OutlinedButton({ act(m, "\"$name\" is coming back from the atrium.", sync::getBack) }, enabled = busy == null) { Text("Get it back from the atrium") }
             TextButton({ deleting = m }, enabled = busy == null) { Text("Delete everywhere") }
         }

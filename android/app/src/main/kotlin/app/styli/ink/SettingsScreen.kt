@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.styli.ink
 
 import androidx.compose.foundation.background
@@ -5,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,10 +41,17 @@ enum class SettingsSection(val label: String) {
     PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), SELECTION("Selection"), TRASH("Trash"), IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
 }
 
-/** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right. */
+/** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right (on a phone: the groups in a row above). */
 @Composable
 fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore, shown: Boolean = true) {
     SettingsHeading()
+    if (isPhone()) {
+        SettingsSidebar(s, across = true)
+        Column(Modifier.fillMaxWidth().fillMaxHeight().padding(top = StySize.space3).verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+            SettingsContent(s, lib, ui, storage, sync, shown)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(top = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space5)) {
         SettingsSidebar(s)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
@@ -57,23 +67,28 @@ private fun SettingsHeading() {
     Text("Changes apply at once and are kept for next time.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
 }
 
-/** Only the sidebar reads the chosen section, so changing a setting does not rebuild the heading or the sidebar. */
+/**
+ * Only the sidebar reads the chosen section, so changing a setting does not rebuild the heading or the sidebar. [across] lays the
+ * groups out in a row that scrolls sideways, for a phone.
+ */
 @Composable
-private fun SettingsSidebar(s: AppSettings) {
+private fun SettingsSidebar(s: AppSettings, across: Boolean = false) {
     val sty = LocalSty.current
-    Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+    val items: @Composable (Modifier) -> Unit = { width ->
         for (g in SettingsSection.entries) {
             val on = g == s.section
             key(g) {
                 Text(
-                    g.label, Modifier.fillMaxWidth().heightIn(min = StySize.touch).clip(StyShapes.Md)
+                    g.label, width.heightIn(min = StySize.touch).clip(StyShapes.Md)
                         .background(if (on) sty.honeyTint else androidx.compose.ui.graphics.Color.Transparent)
                         .clickable { s.section = g }.padding(horizontal = StySize.space3, vertical = StySize.space3),
-                    color = if (on) sty.honeyText else sty.ink, style = MaterialTheme.typography.titleMedium,
+                    color = if (on) sty.honeyText else sty.ink, style = MaterialTheme.typography.titleMedium, maxLines = if (across) 1 else Int.MAX_VALUE,
                 )
             }
         }
     }
+    if (across) Row(Modifier.padding(top = StySize.space4).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(StySize.space1)) { items(Modifier) }
+    else Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(StySize.space1)) { items(Modifier.fillMaxWidth()) }
 }
 
 /** Each group is its own composable: a change in one group cannot invalidate the others. */
@@ -165,7 +180,7 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     Note("Your notes are ordinary files in this folder, so any app or computer can open and copy them.")
     Text(storage.path, color = sty.ink, style = MaterialTheme.typography.titleMedium)
     Text(if (storage.isDefault) "This is the default folder." else "This is not the default folder.", color = sty.inkMuted)
-    Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
         Button(storage.onChoose) { Text("Choose another folder") }
         OutlinedButton(storage.onDefault, enabled = !storage.isDefault) { Text("Use the default folder") }
     }
@@ -225,7 +240,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         loneAtrium(sync.found, addr)?.let { addr = it; typed = false }
     } }
     androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
             enabled = !sync.searching) { Text(if (sync.searching) "Looking on this network…" else "Look again") }
         sync.found.forEach { (name, a) -> androidx.compose.material3.OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
@@ -236,7 +251,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
     val reading = if (words.isBlank()) WordReading.EMPTY else sync.readWords(words)
     // The words the one being typed could become: a tap finishes it.
-    if (reading.suggest.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+    if (reading.suggest.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         reading.suggest.forEach { w -> androidx.compose.material3.OutlinedButton({ words = completeLastWord(words, w) }) { Text(w) } }
     }
     if (reading.problem.isNotEmpty()) Text(reading.problem, color = sty.honeyText)
@@ -251,7 +266,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         is PairState.Working -> Text("Talking to the atrium…", color = sty.inkMuted)
         is PairState.Failed -> {
             Text(p.message, color = sty.honeyText)
-            Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                 if (p.code == "revoked_key") Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.newKey() }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }; sync.dismissFailure() } }) { Text("Make a new key and try again") }
                 androidx.compose.material3.OutlinedButton({ sync.dismissFailure() }) { Text("OK") }
             }
@@ -322,7 +337,7 @@ private fun Swatches(label: String, colours: List<Pair<String, Int>>, chosen: In
 private fun SidebarEditor(s: AppSettings) {
     val sty = LocalSty.current
     Note("The toolbar beside the page: which side it sits on, and what is on it. Use the arrows to reorder; add dividers and spaces to group things.")
-    Chips("Position", RailSide.entries.map { it.label }, s.rail) { s.rail = it }
+    if (!isPhone()) Chips("Position", RailSide.entries.map { it.label }, s.rail) { s.rail = it } // a phone's toolbar is always at the bottom
     Text("On the rail", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
     // Dividers and spaces can appear more than once, so count each occurrence to give every row its own key.
     val seen = HashMap<String, Int>()
@@ -344,8 +359,8 @@ private fun SidebarEditor(s: AppSettings) {
     }
     Text("Add", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
     val free = SidebarItems.all.filter { it.key !in s.sidebar } + listOf(SidebarItems.sep, SidebarItems.gap)
-    for (row in free.chunked(6)) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space1)) {
-        for (d in row) key("add-${d.key}") { OptionChip(d.label, d.icon, false) { s.sidebar.add(d.key) } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space1), verticalArrangement = Arrangement.spacedBy(StySize.space3), maxItemsInEachRow = 6) { // six to a row, fewer where they don't fit
+        for (d in free) key("add-${d.key}") { OptionChip(d.label, d.icon, false) { s.sidebar.add(d.key) } }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         TextButton(onClick = { s.sidebar.clear(); s.sidebar.addAll(SidebarItems.DEFAULT) }) { Text("Reset to the standard layout") }

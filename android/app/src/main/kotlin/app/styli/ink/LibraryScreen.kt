@@ -121,8 +121,14 @@ private val folderColours: List<Pair<String, Int?>> = listOf(
     "Green" to 0xFF4F9A6B.toInt(), "Teal" to 0xFF3A9AA0.toInt(), "Blue" to 0xFF4A78C2.toInt(), "Purple" to 0xFF8A64B8.toInt(),
 )
 
-internal fun noteWidth(s: Size3): Dp = when (s) { Size3.SMALL -> 96.dp; Size3.MEDIUM -> 132.dp; Size3.LARGE -> 180.dp }
-private fun folderWidth(s: Size3): Dp = when (s) { Size3.SMALL -> 88.dp; Size3.MEDIUM -> 120.dp; Size3.LARGE -> 168.dp }
+// On a phone the covers are smaller, so a 360 dp screen still fits three small or medium ones to a row (four small on most
+// phones), or two large (PhoneTest checks it).
+internal fun noteWidth(s: Size3, phone: Boolean = false): Dp =
+    if (phone) when (s) { Size3.SMALL -> 80.dp; Size3.MEDIUM -> 96.dp; Size3.LARGE -> 140.dp }
+    else when (s) { Size3.SMALL -> 96.dp; Size3.MEDIUM -> 132.dp; Size3.LARGE -> 180.dp }
+internal fun folderWidth(s: Size3, phone: Boolean = false): Dp =
+    if (phone) when (s) { Size3.SMALL -> 72.dp; Size3.MEDIUM -> 96.dp; Size3.LARGE -> 140.dp }
+    else when (s) { Size3.SMALL -> 88.dp; Size3.MEDIUM -> 120.dp; Size3.LARGE -> 168.dp }
 internal fun kindLabel(k: FileKind) = when (k) { FileKind.INK -> "Ink"; FileKind.MARKDOWN -> "Markdown"; FileKind.PDF -> "PDF" }
 
 /** A stable key for a lazy-grid item. The same file can appear in Pinned, Recent and the folder list. */
@@ -146,6 +152,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
 fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onAddMarkdown: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, onOpen: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
+    val phone = isPhone()
     val drag = remember { DragState() }
     val hover by remember { derivedStateOf { drag.over() } }
     @Suppress("UNUSED_EXPRESSION") ui.version
@@ -273,7 +280,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     @Composable
     fun Card(folder: Folder, file: NoteFile) {
         var menu by remember { mutableStateOf(false) }
-        val w = noteWidth(ui.noteSize)
+        val w = noteWidth(ui.noteSize, phone)
         val item = Dragged(null, file, folder, file.name, { CardFace(folder.color, file, w, cardSub(file, now), Modifier) })
         Box {
             CardFace(
@@ -300,7 +307,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     @Composable
     fun FolderTile(folder: Folder) {
         var menu by remember(folder) { mutableStateOf(false) }
-        val w = folderWidth(ui.folderSize)
+        val w = folderWidth(ui.folderSize, phone)
         val total = folder.allFiles().size
         val item = Dragged(folder, null, null, folder.name, { FolderFace(folder, w, total, false, Modifier) })
         val grow by androidx.compose.animation.core.animateFloatAsState(if (hover === folder) 1.1f else 1f, label = "folder grows under a drag")
@@ -336,7 +343,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     fun LazyGridScope.notHereRows(list: List<SyncCore.NotHere>, group: String, showFolder: Boolean) {
         if (list.isEmpty()) return
         fullWidth("$group-nothere-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Not on this device") } }
-        items(list, key = { "$group-nothere-${it.id}" }) { n -> NotHereCard(n, noteWidth(ui.noteSize), showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) }
+        items(list, key = { "$group-nothere-${it.id}" }) { n -> NotHereCard(n, noteWidth(ui.noteSize, phone), showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) }
     }
 
     Box(Modifier.fillMaxSize().background(sty.bg)) {
@@ -351,14 +358,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             val panelSettled by remember { derivedStateOf { slide.value == 1f } }
             Box(Modifier.fillMaxSize().clipToBounds()) {
             Box(
-                Modifier.fillMaxSize().then(if (panelSettled) Modifier.padding(start = PANEL_W) else Modifier)
-                    .graphicsLayer { translationX = if (panelSettled) 0f else slide.value * PANEL_W.toPx() },
+                // On a phone the panel would leave the page a sliver, so it lies over the page instead of pushing it aside.
+                Modifier.fillMaxSize().then(if (panelSettled && !phone) Modifier.padding(start = PANEL_W) else Modifier)
+                    .graphicsLayer { translationX = if (panelSettled || phone) 0f else slide.value * PANEL_W.toPx() },
             ) {
                 // The Tabularium stays built while another tab shows (only hidden), and Settings once it has been opened: switching
                 // back then shows them at once, scrolled where they were. The other tabs are built when shown and let go when left.
                 // The Nexus runs to the screen's edges (its chart has its own frame); the other tabs keep a margin.
                 if (tab == 1) Box(Modifier.fillMaxSize().statusBarsPadding()) { NexusScreen(lib, root, settings, onOpen, onStartPath = { id -> itinStart = id; tab = 2 }) }
-                Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = StySize.space6, vertical = StySize.space5)) {
+                Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = if (phone) StySize.space4 else StySize.space6, vertical = StySize.space5)) {
                     var settingsKept by remember { mutableStateOf(false) }
                     if (tab == 4 && !settingsKept) settingsKept = true
                     if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
@@ -369,9 +377,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         }
                     }
                     Column(Modifier.fillMaxSize().shownOnlyIf(tab == 0)) {
-                        if (ui.selecting) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                        if (ui.selecting) TitleBar({
                             Button({ ui.stopSelect() }) { Text("Done") }
                             Text("${ui.selected.size} selected", Modifier.weight(1f).padding(start = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
+                        }) {
                             val any = ui.selected.isNotEmpty()
                             val allPinned = ui.selected.all { (it as? NoteFile)?.pinned ?: (it as Folder).pinned }
                             OutlinedButton({ ui.selected.forEach { if (it is NoteFile) lib.setPinned(it, !allPinned) else lib.setPinned(it as Folder, !allPinned) }; ui.changed() }, enabled = any) { Text(if (allPinned && any) "Unpin" else "Pin") }
@@ -389,11 +398,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 val trail = generateSequence(inFolder) { it.parent }.takeWhile { it !== lib.root }.toList().reversed()
                                 if (inFolder == null) Text("Tabularium", color = sty.ink, fontFamily = DisplayFont, maxLines = 1, softWrap = false, style = MaterialTheme.typography.headlineLarge)
                                 else {
-                                    // With the folder panel open the path is already on show there, so only the folder's own name is kept.
-                                    if (!ui.panelOpen) Crumb("Tabularium", hover === lib.root, Modifier.dropTarget(drag, lib.root)) { ui.openFolder = null }
+                                    // With the folder panel open the path is already on show there, so only the folder's own name is kept;
+                                    // a phone has no room for the path, and the back arrow beside it goes up a level.
+                                    val short = ui.panelOpen || phone
+                                    if (!short) Crumb("Tabularium", hover === lib.root, Modifier.dropTarget(drag, lib.root)) { ui.openFolder = null }
                                     trail.forEachIndexed { i, f ->
-                                        if (ui.panelOpen && i != trail.lastIndex) return@forEachIndexed
-                                        if (!ui.panelOpen) Text("/", Modifier.padding(horizontal = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.titleMedium)
+                                        if (short && i != trail.lastIndex) return@forEachIndexed
+                                        if (!short) Text("/", Modifier.padding(horizontal = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.titleMedium)
                                         if (i == trail.lastIndex) {
                                             f.color?.let { Box(Modifier.padding(end = StySize.space2).size(14.dp).clip(CircleShape).background(Color(it))) }
                                             Text(f.name, color = sty.ink, fontFamily = DisplayFont, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium)
@@ -401,7 +412,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     }
                                 }
                             }
-                            OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
+                            // On a phone the search box has a line of its own, under the title (below).
+                            if (!phone) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
                             Box(Modifier.padding(start = StySize.space3)) {
                                 Box(
                                     Modifier.size(StySize.touch).clip(StyShapes.Md).border(1.dp, sty.borderStrong, StyShapes.Md)
@@ -414,6 +426,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 }
                             }
                         }
+                        if (phone && !ui.selecting) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = StySize.space3), singleLine = true, placeholder = { Text("Search by name") })
                         Row(Modifier.padding(top = StySize.space3).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
                             FilterChip(ui.filter == null, { ui.filter = null }, { Text("All") }, Modifier.heightIn(min = StySize.touch))
                             for (k in FileKind.entries) FilterChip(ui.filter == k, { ui.filter = k }, { Text(kindLabel(k)) }, Modifier.heightIn(min = StySize.touch))
@@ -421,7 +434,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         // A lazy grid: only the cards and covers on screen are composed. The two accordion bodies
                         // stay as one cell each so their fold animation is unchanged; the big lists below are lazy.
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize), folderWidth(ui.folderSize))),
+                            columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize, phone), folderWidth(ui.folderSize, phone))),
                             // A screen's height of cards is kept built above and below the view (and built ahead while idle), so a hard
                             // fling shows cards that already exist instead of building a whole section in one frame. It is a share of the
                             // screen, so it holds the same number of cards however big the vault grows.
@@ -439,7 +452,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     onDragEnd = { if (dx > SWIPE_UP.toPx()) ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
                                 ) { change, d -> dx += d; change.consume() }
                             }),
-                            contentPadding = PaddingValues(top = StySize.space4, bottom = 96.dp),
+                            contentPadding = PaddingValues(top = StySize.space4, bottom = if (phone) 240.dp else 96.dp), // past the floating buttons (a column of three on a phone)
                             horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                             verticalArrangement = Arrangement.spacedBy(StySize.space3),
                         ) {
@@ -515,8 +528,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         }
                     }
                 }
-                if (tab == 0) {
-                    Row(Modifier.align(Alignment.BottomEnd).padding(end = StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                if (tab == 0 && !(phone && ui.panelOpen)) { // a phone's folder panel lies over them
+                    // On a phone the buttons stand in a column in the bottom right corner, under the thumb, with New note lowest.
+                    val fabs: @Composable () -> Unit = {
                         Box {
                             Box(
                                 Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honey, StyShapes.Fab).clickable { plusOpen = true },
@@ -542,6 +556,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             contentAlignment = Alignment.Center,
                         ) { StyIcon(Ic.NEWNOTE, sty.onHoney, 28.dp) }
                     }
+                    if (phone) Column(Modifier.align(Alignment.BottomEnd).padding(end = StySize.space4, bottom = StySize.space4), verticalArrangement = Arrangement.spacedBy(StySize.space3)) { fabs() }
+                    else Row(Modifier.align(Alignment.BottomEnd).padding(end = StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabs() }
                 }
             }
             // The panel stays composed (only unplaced while shut), so opening it the first time does not build the whole tree mid-slide.
@@ -551,7 +567,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             }
             // The arrow stays in the bottom left corner of the screen, over the panel when it is open (not pushed by it).
             if (tab == 0) {
-                Row(Modifier.align(Alignment.BottomStart).padding(start = StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                Row(Modifier.align(Alignment.BottomStart).padding(start = if (phone) StySize.space4 else StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                     // The arrow opens and closes the folder panel (same look as the plus; it points back while the panel is open).
                     Box(
                         Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
@@ -626,7 +642,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             }
                         }
                         Column(
-                            Modifier.weight(1f).fillMaxHeight().padding(horizontal = 6.dp, vertical = 4.dp)
+                            Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (phone) 0.dp else 6.dp, vertical = 4.dp)
                                 .clip(StyShapes.Lg)
                                 .onSizeChanged { rippleSize = it }
                                 .drawWithContent {
@@ -641,9 +657,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 Modifier.onGloballyPositioned {
                                     spots[i] = (it.positionInRoot() - barAt).let { p -> androidx.compose.ui.unit.IntOffset(p.x.roundToInt(), p.y.roundToInt()) }
                                     spotSize = it.size
-                                }.padding(horizontal = StySize.space4, vertical = StySize.space1),
+                                }.padding(horizontal = if (phone) StySize.space3 else StySize.space4, vertical = StySize.space1),
                             ) { StyIcon(ic, sty.ink) }
-                            Text(label, color = labelColour, style = MaterialTheme.typography.labelSmall)
+                            Text(label, color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                         }
                     }
                 }

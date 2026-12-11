@@ -547,6 +547,7 @@ private fun syncing(context: android.content.Context, f: NoteFile) =
     Toast.makeText(context, "\"${f.name}\" is being synced. Try again in a moment.", Toast.LENGTH_SHORT).show()
 
 /** A note whose folder was taken away outside the app: it can be written back from what the app still holds, or forgotten. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun MissingNote(file: NoteFile, lib: Library, vault: Vault, ui: LibUi, close: () -> Unit) {
     val sty = LocalSty.current
@@ -565,7 +566,8 @@ private fun MissingNote(file: NoteFile, lib: Library, vault: Vault, ui: LibUi, c
                 if (file.notebook != null) "Styli still holds the note, so you can write it back." else "Styli had not read it yet, so it cannot be written back.",
             Modifier.padding(vertical = StySize.space4), color = sty.inkMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3)) {
+        // The buttons wrap, centred, where they do not fit on one line (a phone).
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3, Alignment.CenterHorizontally), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space2)) {
             if (file.notebook != null && folder != null) Button({ vault.putBack(lib, folder, file)?.let { Toast.makeText(context, "Could not put it back: $it", Toast.LENGTH_LONG).show() }; ui.changed() }) { Text("Put it back") }
             OutlinedButton({ if (folder != null) lib.forget(folder, file); ui.changed(); close() }) { Text("Forget it on this device") }
             OutlinedButton(close) { Text("Close") }
@@ -590,6 +592,7 @@ private fun switchFolder(context: android.content.Context, vault: Vault, library
 }
 
 /** The first start: where should the notes go? */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun StartScreen(onDefault: () -> Unit, onChoose: () -> Unit) {
     val sty = LocalSty.current
@@ -600,7 +603,7 @@ private fun StartScreen(onDefault: () -> Unit, onChoose: () -> Unit) {
                 "You can pick another folder later, in Settings.",
             Modifier.padding(vertical = StySize.space4), color = sty.inkMuted,
         )
-        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space2)) {
             Button(onDefault) { Text("Use Documents/Tabularium") }
             OutlinedButton(onChoose) { Text("Choose another folder") }
         }
@@ -1000,7 +1003,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
         }
         val sty = LocalSty.current
-        val side = RailSide.entries[settings.rail]
+        val phone = isPhone()
+        val side = if (phone) RailSide.BOTTOM else RailSide.entries[settings.rail] // a phone's tool bar is along the bottom, under the thumb
         val btnRects = remember { HashMap<String, androidx.compose.ui.geometry.Rect>() } // where each rail button is on screen, so a popout can come out of its own button
         var boxRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
         val groups = mapOf(
@@ -1160,8 +1164,9 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 },
                 modifier = Modifier.fillMaxSize(),
             ) { ms, c ->
-                val p = ms[0].measure(c.copy(minWidth = 0, minHeight = 0))
                 val pad = 8.dp.roundToPx()
+                val inset = if (phone) 2 * pad else 0 // on a phone a popout is kept inside the screen, above the tool bar
+                val p = ms[0].measure(c.copy(minWidth = 0, minHeight = 0, maxWidth = maxOf(0, c.maxWidth - inset), maxHeight = maxOf(0, c.maxHeight - inset)))
                 val br = btnRects[which] ?: androidx.compose.ui.geometry.Rect.Zero
                 layout(c.maxWidth, c.maxHeight) {
                     val x = when (side) {
@@ -1313,10 +1318,11 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalClose provides { open = null }) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                        if (phone) Item("Full screen") { open = null; full = true } // the header has no room for its button on a phone
                         if (cover != null) Item("Page settings...") { open = null; pageSettings = true } else {
                         pageMenu()
                         Item("Export as PDF") { open = null; onExport() }
-                        CycleRow("Toolbar position", RailSide.entries, RailSide.entries[settings.rail], { it.label }, { null }) { settings.rail = it.ordinal }
+                        if (!phone) CycleRow("Toolbar position", RailSide.entries, RailSide.entries[settings.rail], { it.label }, { null }) { settings.rail = it.ordinal }
                         PopHeading("For testing")
                         Item("Add chart samples to this note") { canvas?.addChartSamples(); open = null }
                         }
@@ -1344,7 +1350,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
         }
         androidx.compose.runtime.DisposableEffect(canvas) { onDispose { canvas?.let(::keep) } }
-        ZoomPill(zoomState, full, SheetState.dp(sheet, androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat()), { canvas?.fitToScreen() }, { canvas?.overview() })
+        ZoomPill(zoomState, full, SheetState.dp(sheet, androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat()) + (if (phone && !full) PHONE_BAR_DP else 0f), { canvas?.fitToScreen() }, { canvas?.overview() })
         if (full) Surface(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp), shape = StyShapes.Md,
             color = LocalSty.current.surface, shadowElevation = 4.dp, border = androidx.compose.foundation.BorderStroke(1.dp, LocalSty.current.border),
@@ -1636,6 +1642,9 @@ private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntStat
         }
     }
 }
+
+/** How tall a phone's tool bar is (a 44 dp button, 8 dp above and below, and its line), so the zoom pill sits above it. */
+private const val PHONE_BAR_DP = 61f
 
 /** The page bar. It reads the pages and the page in view itself, so those changing redoes only this. */
 @Composable
