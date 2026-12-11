@@ -378,9 +378,8 @@ extension InkCanvasView {
 
 extension InkCanvasView: UIPencilInteractionDelegate {
     func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+        if UIPencilInteraction.preferredTapAction == .ignore || onPencilTap?() == true { return }
         switch UIPencilInteraction.preferredTapAction {
-        case .ignore:
-            return
         case .switchEraser:
             // The S Pen's eraser end erases whole strokes, so the Pencil's eraser does too.
             tool = (tool == .eraserStroke || tool == .eraserPart) ? previousTool : .eraserStroke

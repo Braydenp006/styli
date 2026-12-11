@@ -1,0 +1,212 @@
+// Untested: written on Linux from MainActivity.kt (the open note, MissingNote, NoteMessage) and ToolRail.kt (NoteHeader); not compiled until it is built on a Mac.
+import StyliKit
+import SwiftUI
+
+/// The open ink note: the page with its tool rail, or why it cannot show yet (its pages being read, unreadable, or gone).
+struct NoteScreen: View {
+    let file: NoteFile
+    @EnvironmentObject private var model: LibraryModel
+
+    var body: some View {
+        _ = model.version
+        return Group {
+            if file.missing {
+                MissingNote(file: file) { model.closeNote() }
+            } else if let nb = file.notebook {
+                // A new canvas for each file, so it starts on that file's own pages.
+                InkScreen(file: file, notebook: nb, settings: model.settings) { model.closeNote() }.id(ObjectIdentifier(file))
+            } else if let why = file.loadError {
+                NoteMessage(text: "This note could not be read, so it is left exactly as it is: \(why)") { model.closeNote() }
+            } else {
+                NoteMessage(text: "Opening…") { model.closeNote() }
+            }
+        }
+    }
+}
+
+/// Shown in place of a note while its pages are read, or if they cannot be.
+private struct NoteMessage: View {
+    let text: String
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            IconBtn("Back to the Tabularium", MoreIcons.back, action: onBack).padding(StySize.space3)
+            Text(text).font(StyType.body).foregroundStyle(Sty.inkMuted).multilineTextAlignment(.center)
+                .padding(StySize.space6).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Sty.surface.ignoresSafeArea())
+    }
+}
+
+/// A note whose folder was taken away outside the app: it can be written back from what the app still holds, or forgotten.
+private struct MissingNote: View {
+    let file: NoteFile
+    let close: () -> Void
+    @EnvironmentObject private var model: LibraryModel
+
+    var body: some View {
+        let folder = model.folder(of: file)
+        // One card alone on the screen: centred, at the focal level, with its heading, text and buttons centred (design system).
+        VStack(spacing: 0) {
+            Text("\"\(file.name)\" is missing").font(StyType.heading).foregroundStyle(Sty.ink)
+            Text("Its files are no longer in the Tabularium folder: something outside Styli moved or deleted them. Nothing was deleted by the app. "
+                + (file.notebook != nil ? "Styli still holds the note, so you can write it back." : "Styli had not read it yet, so it cannot be written back."))
+                .font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.vertical, StySize.space4)
+            FlowLayout(spacing: StySize.space3, lineSpacing: StySize.space3) {
+                if file.notebook != nil, let folder {
+                    Button("Put it back") {
+                        guard let lib = model.lib, let vault = model.vault else { return }
+                        if let why = vault.putBack(lib, folder, file) { model.notice = "Could not put it back: \(why)" }
+                        model.changed()
+                    }.buttonStyle(StyButtonStyle(primary: true))
+                }
+                Button("Forget it on this device") {
+                    if let folder, let lib = model.lib { model.attempt("forget it") { try lib.forget(folder, file) } }
+                    model.changed(); close()
+                }.buttonStyle(StyButtonStyle())
+                Button("Close", action: close).buttonStyle(StyButtonStyle())
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(StySize.space6)
+        .frame(maxWidth: 560)
+        .background(Sty.surface, in: StyShape.lg)
+        .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
+        .styDepth(.focal, in: StyShape.lg)
+        .padding(StySize.space6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Sty.bg.ignoresSafeArea())
+    }
+}
+
+/// The page and its tool rail. The rail docks on the side the Settings say; on a compact width it is a bottom bar.
+private struct InkScreen: View {
+    let file: NoteFile
+    let notebook: Notebook
+    let onBack: () -> Void
+    @StateObject private var rail: RailState
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var popSize = CGSize.zero
+
+    init(file: NoteFile, notebook: Notebook, settings: AppSettings, onBack: @escaping () -> Void) {
+        self.file = file
+        self.notebook = notebook
+        self.onBack = onBack
+        _rail = StateObject(wrappedValue: RailState(settings: settings, file: file))
+    }
+
+    private var side: RailSide {
+        width == .compact ? .bottom : RailSide(rawValue: rail.settings.rail) ?? .left
+    }
+
+    var body: some View {
+        let canvas = NoteCanvas(notebook: notebook, controller: rail.controller)
+            .anchorPreference(key: RailAnchors.self, value: .bounds) { ["canvas": $0] }
+        let bar = ToolRail(rail: rail, controller: rail.controller, side: side)
+        VStack(spacing: 0) {
+            header
+            Group {
+                switch side {
+                case .left: HStack(spacing: 0) { bar; canvas }
+                case .right: HStack(spacing: 0) { canvas; bar }
+                case .top: VStack(spacing: 0) { bar; canvas }
+                case .bottom: VStack(spacing: 0) { canvas; bar }
+                }
+            }
+            .overlayPreferenceValue(RailAnchors.self) { anchors in
+                GeometryReader { g in popout(anchors, g) }
+            }
+        }
+        .background(Sty.bg.ignoresSafeArea())
+        .onChange(of: rail.open) { popSize = .zero }
+        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); rail.keep(file) } } // the pens are changed from the menus: keep them
+        .sheet(isPresented: $rail.tableDialog) {
+            TableSizeSheet(rows: rowsBinding, cols: colsBinding) { rail.tableDialog = false }.presentationDetents([.medium])
+        }
+        .sheet(isPresented: Binding(get: { rail.picking != 0 }, set: { if !$0 { rail.picking = 0 } })) {
+            let code = rail.picking
+            PaletteSheet(title: code == 1 ? "Text colour" : "Highlight", palette: code == 1 ? TEXT_COLOURS : HIGHLIGHTS,
+                         chosen: code == 1 ? rail.textColor : rail.textHighlight, text: code == 1, onPick: { c in
+                if code == 1 { rail.textColor = c } else { rail.textHighlight = c }
+                let (t, h) = (rail.textColor, rail.textHighlight)
+                rail.controller.with { $0.setTextStyle(t, h) }
+                rail.picking = 0
+            }, onClose: { rail.picking = 0 })
+            .presentationDetents([.medium])
+        }
+    }
+
+    private var rowsBinding: Binding<Int> {
+        Binding(get: { rail.tRows }, set: { n in rail.tRows = n; rail.controller.with { $0.tableRows = n } })
+    }
+
+    private var colsBinding: Binding<Int> {
+        Binding(get: { rail.tCols }, set: { n in rail.tCols = n; rail.controller.with { $0.tableCols = n } })
+    }
+
+    /// The bar over the page: back to the library and the note's name.
+    /// shortcut: NoteHeader's other buttons (full screen, add an image, Convert now, the page menu) and the page bar under the
+    /// page come with their own screens.
+    private var header: some View {
+        HStack(spacing: StySize.space2) {
+            IconBtn("Back to the Tabularium", MoreIcons.back) { rail.keep(file); onBack() }
+            Text(file.name).font(.custom("Georgia", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).frame(height: 60)
+        .background(Sty.surface)
+        .overlay(alignment: .bottom) { Rectangle().fill(Sty.border).frame(height: 1) }
+    }
+
+    /// The open popout, coming out of the button that opened it, over the page; a tap on the page closes it.
+    @ViewBuilder private func popout(_ anchors: [String: Anchor<CGRect>], _ g: GeometryProxy) -> some View {
+        if let which = rail.open, let pageAnchor = anchors["canvas"] {
+            let page = g[pageAnchor]
+            let btn = anchors[which].map { g[$0] } ?? page
+            let pad: CGFloat = 8
+            let w = popSize.width, h = popSize.height
+            let x: CGFloat = {
+                switch side {
+                case .left: return page.minX + pad
+                case .right: return page.maxX - w - pad
+                default: return min(max(btn.minX, page.minX + pad), max(page.minX + pad, page.maxX - w - pad))
+                }
+            }()
+            let y: CGFloat = {
+                switch side {
+                case .top: return page.minY + pad
+                case .bottom: return page.maxY - h - pad
+                default: return min(max(btn.minY, page.minY + pad), max(page.minY + pad, page.maxY - h - pad))
+                }
+            }()
+            ZStack(alignment: .topLeading) {
+                Color.clear.contentShape(Rectangle()).frame(width: page.width, height: page.height)
+                    .offset(x: page.minX, y: page.minY)
+                    .onTapGesture { rail.open = nil }
+                    .accessibilityHidden(true)
+                card(which, maxHeight: min(760, page.height - 2 * pad), maxWidth: page.width - 2 * pad)
+                    .background { GeometryReader { p in Color.clear.onAppear { popSize = p.size }.onChange(of: p.size) { _, s in popSize = s } } }
+                    .offset(x: x, y: y)
+                    .opacity(popSize == .zero ? 0 : 1) // placed once its size is known
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+        }
+    }
+
+    private func card(_ which: String, maxHeight: CGFloat, maxWidth: CGFloat) -> some View {
+        let body = RailPopout(which: which, rail: rail, controller: rail.controller)
+            .padding(.top, 12).padding(.bottom, 8)
+            .frame(width: popoutWidth(which).map { min($0, maxWidth) })
+        return ViewThatFits(in: .vertical) {
+            body
+            ScrollView { body }
+        }
+        .frame(maxHeight: maxHeight)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(Sty.surface, in: StyShape.lg)
+        .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
+        .styDepth(.card, in: StyShape.lg)
+        .id(which) // a new popout starts at its top
+    }
+}

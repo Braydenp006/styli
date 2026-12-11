@@ -293,7 +293,7 @@ public enum ShapePreset: CaseIterable, Hashable {
 
     /// A regular polygon with [n] corners, starting at [start] radians, stretched to fill the box (0 to 1 each way).
     private static func regular(_ n: Int, _ start: Double) -> [(Float, Float)] {
-        fit((0..<n).map { k in (cos(start + 2 * Double.pi * Double(k) / Double(n)), sin(start + 2 * Double.pi * Double(k) / Double(n))) })
+        fit((0..<n).map { (k: Int) -> (Double, Double) in let a: Double = start + 2 * Double.pi * Double(k) / Double(n); return (cos(a), sin(a)) })
     }
 
     /// A five-pointed star, point up.

@@ -107,6 +107,16 @@ final class CoreBridge: ObservableObject {
         }
     }
 
+    /// Runs `body` with the core on its queue (the conflict screen's calls, SyncCore.kt's `asked`), off the main thread.
+    /// Throws, in words for the person, when the core is not open yet or refused.
+    func call<T>(_ body: @escaping (MobileCore) throws -> T) async throws -> T {
+        guard let c = core else { throw NSError(domain: "styli", code: 2, userInfo: [NSLocalizedDescriptionKey: openError ?? "sync is still starting; try again in a moment"]) }
+        return try await withCheckedThrowingContinuation { k in queue.async { k.resume(with: Result { try body(c) }) } }
+    }
+
+    /// The app changed notes through the core (a conflict settled): the Tabularium looks at the folder again.
+    func coreDidChange() { changes += 1 }
+
     /// Something in the folder changed (the app saved or moved a file): have the core look.
     func rescan() {
         guard let c = core else { return }

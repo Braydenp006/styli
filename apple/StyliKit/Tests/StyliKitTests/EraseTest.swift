@@ -154,7 +154,7 @@ final class EraseTest: XCTestCase {
     }
 
     func testAnAutoStraightenedLineCountsAsALine() {
-        let rough = (0...20).map { Pt(Float($0) * 50, $0 % 2 == 0 ? 8 : -8, $0 * 10, 1) }
+        let rough = (0...20).map { (i: Int) -> Pt in let y: Float = i % 2 == 0 ? 8 : -8; return Pt(Float(i) * 50, y, i * 10, 1) }
         let clean = ShapeGeometry.snap(rough)!
         XCTAssertTrue(EraseOnly.lines.matches(Item("a", .pen, 0, 40, clean)))
     }

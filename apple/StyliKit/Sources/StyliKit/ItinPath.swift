@@ -12,7 +12,7 @@ private func itinSegments(_ path: String) -> [String] {
 }
 
 /// The note [link], written in [pathFile], points at: a path from the notes folder. Null if it climbs above it.
-func itinTarget(_ pathFile: String, _ link: String) -> String? {
+public func itinTarget(_ pathFile: String, _ link: String) -> String? {
     var out = itinFolder(pathFile)
     for seg in link.split(separator: "/", omittingEmptySubsequences: false) {
         switch seg {
@@ -25,7 +25,7 @@ func itinTarget(_ pathFile: String, _ link: String) -> String? {
 }
 
 /// The link to write in [pathFile] for [target], relative to the path's own folder.
-func itinLink(_ pathFile: String, _ target: String) -> String {
+public func itinLink(_ pathFile: String, _ target: String) -> String {
     let from = itinFolder(pathFile)
     let to = itinSegments(target)
     var same = 0
@@ -36,7 +36,7 @@ func itinLink(_ pathFile: String, _ target: String) -> String {
 
 /// Where the step at [from] lands after being dragged by [offset] pixels, with rows [rowHeight] tall among [size] steps:
 /// rounded to the nearest row and kept within the list. Without a known height the step stays where it was.
-func dragTarget(_ from: Int, _ offset: Float, _ rowHeight: Float, _ size: Int) -> Int {
+public func dragTarget(_ from: Int, _ offset: Float, _ rowHeight: Float, _ size: Int) -> Int {
     if rowHeight <= 0 || size <= 0 { return from }
     return (from + (offset / rowHeight).roundToInt()).coerceIn(0, size - 1)
 }
@@ -52,7 +52,7 @@ func moved<T>(_ list: [T], _ from: Int, _ to: Int) -> [T] {
 /// What can be added to the path whose own file is [pathFile], for the query [q]: first the notes on this tablet whose name
 /// matches, then the atrium's hits that are not here. [local] maps a rel path to the name shown on its card. A blank query
 /// offers nothing. Entries found here carry no id: the core finds them by their link when the path is opened again.
-func addChoices(_ q: String, _ local: [String: String], _ atrium: [SyncCore.AtriumHit]?, _ pathFile: String) -> [SyncCore.PathEntry] {
+public func addChoices(_ q: String, _ local: [String: String], _ atrium: [SyncCore.AtriumHit]?, _ pathFile: String) -> [SyncCore.PathEntry] {
     let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
     if query.isEmpty { return [] }
     var out: [SyncCore.PathEntry] = []
