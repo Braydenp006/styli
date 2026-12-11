@@ -1,0 +1,49 @@
+# Styli on iPad and iPhone
+
+Started 2026-12-11. One Swift app for iPad and iPhone, ported from the Android tablet app. The design doc's Architecture and Decision log say why; this file says how it is built and where it stands.
+
+## Layout
+
+```
+apple/
+  Frameworks/Stylicore.xcframework   the Go core (make ios-core, on a Mac; not committed)
+  StyliKit/                          Swift package: the tablet's logic, ported from Kotlin, with its tests
+  Styli/                             the app (SwiftUI), iPad and iPhone; project.yml makes the Xcode project
+```
+
+- **The Go core** is the same `core/mobile` package the Android tablet uses, bound with gomobile for iOS. Sync, pairing, deletes and clearing stay in Go: nothing of that is written again in Swift.
+- **StyliKit** holds everything from the Kotlin app that is not a screen: the ink log, the page model, geometry (erasing, lasso, shapes, connectors, lines, ruler), tables, formulas, charts, notebooks and the notes folder, the Itinerarium board. It is plain Swift with no UIKit, so it builds and runs its tests on Linux as well as on a Mac (`cd apple/StyliKit && swift test`).
+- **The app** draws the screens with SwiftUI and the canvas with its own Apple Pencil view, on top of StyliKit and the core.
+
+## Building on a Mac
+
+1. `make ios-core` (needs Xcode, then `go install golang.org/x/mobile/cmd/gomobile@latest`, `go install golang.org/x/mobile/cmd/gobind@latest` and `gomobile init`). It writes `apple/Frameworks/Stylicore.xcframework`, for devices and the simulator, iOS 17 and up.
+2. `brew install xcodegen`, then `cd apple/Styli && xcodegen`. It writes `Styli.xcodeproj` from `project.yml` (the project file is not committed, so it never goes out of step).
+3. Open `Styli.xcodeproj`, pick your team under Signing (a free Apple ID can install on your own devices for 7 days), and run on an iPad, an iPhone or a simulator.
+
+On Linux, `make apple-check` checks that `core/mobile` still compiles for iOS and still binds (it writes the Objective-C headers Swift will see), and `swift test` in `apple/StyliKit` runs the ported tests.
+
+## How Swift sees the core
+
+gomobile turns `core/mobile` into an Objective-C framework, and Swift calls it directly:
+
+| Go | Swift |
+| --- | --- |
+| `mobile.Open(vaultDir, configDir, deviceName, log, keeper)` | `MobileOpen(vaultDir, configDir, deviceName, log, keeper, &error)` returns `MobileCore?` (a plain C function, so the error comes back through `&error`, not `throws`) |
+| `(*Core).SyncNow() error` | `try core.syncNow()` |
+| `(*Core).Status() string` | `core.status()` |
+| `mobile.Logger`, `NotebookKeeper`, `PairListener`, `ChangeListener` | protocols `MobileLogger` and so on, which a Swift class adopts |
+| `mobile.Version()`, `RenderMarkdown`, `FindAtriums`, `CheckWords` | `MobileVersion()`, `MobileRenderMarkdown(text, &error)` and so on |
+
+## iOS differences to know about
+
+- **Finding the atrium.** iOS asks the user before an app talks to the local network (the app sets `NSLocalNetworkUsageDescription` and lists `_styli._tcp` under `NSBonjourServices`). The Go core's own mDNS sends multicast from a plain socket, which iOS allows only with Apple's multicast entitlement (`com.apple.developer.networking.multicast`, granted on request from an Apple Developer account). Until that is granted, the app finds atriums with Apple's own Bonjour browser (`NWBrowser`) and hands the address to the core's `Pair`; typing an address by hand works too. **Untested:** whether the core's sync, when the atrium's address changes, finds it again on iOS without the entitlement.
+- **Where the notes live (planned).** The app's own Documents folder, shown in the Files app as On My iPad, Styli (and On My iPhone, Styli), with the same layout as the Android tablet's Tabularium. Unlike Android, iOS deletes that folder when the app is removed, so the atrium's copy is the safe one. Settings, Storage will let the person choose another folder instead (kept as a security-scoped bookmark), with cloud drives refused, as on Android.
+- **The typed-note editor** is the same CodeMirror editor as the web UI and the Android tablet, in a `WKWebView` loading from the app's own files, with no network.
+
+## Where it stands
+
+- [x] Go core binds for iOS (`make ios-core`, `make apple-check`). Checked on Linux: `core/mobile` compiles for `ios/arm64` and gobind writes the headers. **Not yet run on a Mac:** the gomobile bind itself and the framework in Xcode.
+- [ ] StyliKit: the tablet's logic and tests in Swift.
+- [ ] The app for iPad and iPhone.
+- [ ] Android phone layout.

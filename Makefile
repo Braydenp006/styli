@@ -1,7 +1,7 @@
 # Build and test the Go core. Run from the repo root.
 OUT := $(CURDIR)/out
 
-.PHONY: build desktop test test-full cross ui-assets proto android-core
+.PHONY: build desktop test test-full cross ui-assets proto android-core ios-core apple-check
 build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
 
@@ -46,3 +46,20 @@ android-core:
 	mkdir -p android/app/libs
 	cd core && PATH="$$PATH:$$HOME/go/bin" ANDROID_HOME=$(ANDROID_HOME) ANDROID_NDK_HOME=$(ANDROID_HOME)/ndk/$(NDK_VERSION) \
 		gomobile bind -target=android/arm64 -androidapi 30 -javapkg app.styli.core -ldflags="-extldflags=-Wl,-z,max-page-size=16384" -o ../android/app/libs/stylicore.aar ./mobile
+
+# The Go core as an Apple framework (apple/Frameworks/Stylicore.xcframework, not committed) for the iPad and iPhone app.
+# Only on a Mac with Xcode: go install golang.org/x/mobile/cmd/gomobile@latest (and gobind), then gomobile init.
+# Swift sees the same API as the tablet's Kotlin: MobileOpen, MobileCore, MobileVersion and so on (see docs/APPLE.md).
+# Run it again after changing core/mobile.
+IOS_VERSION ?= 17.0
+ios-core:
+	mkdir -p apple/Frameworks
+	cd core && PATH="$$PATH:$$HOME/go/bin" gomobile bind -target=ios,iossimulator -iosversion $(IOS_VERSION) -o ../apple/Frameworks/Stylicore.xcframework ./mobile
+
+# What can be checked for Apple without a Mac: core/mobile compiles for iOS (pure Go), and gobind can still generate
+# the Objective-C headers Swift will import, so a change that breaks the Apple binding shows up on Linux too.
+apple-check:
+	cd core && GOOS=ios GOARCH=arm64 CGO_ENABLED=0 go build ./mobile
+	rm -rf $(OUT)/gobind-objc && mkdir -p $(OUT)/gobind-objc
+	cd core && PATH="$$PATH:$$HOME/go/bin" gobind -lang=objc -outdir=$(OUT)/gobind-objc ./mobile
+	@echo "ok: core/mobile builds for iOS; headers in $(OUT)/gobind-objc/src/gobind/Mobile.objc.h"
