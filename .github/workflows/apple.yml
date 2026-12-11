@@ -1,0 +1,81 @@
+name: Apple
+
+# The iPad and iPhone app on GitHub's macOS runners, which have Xcode and the iOS simulators: the Go core as an
+# xcframework, StyliKit's tests on macOS and in an iPad simulator, and the app built for the simulator.
+# Only when something the Apple app uses changes. See docs/APPLE.md.
+on:
+  push:
+    paths:
+      - "apple/**"
+      - "core/**"
+      - "proto/**"
+      - "design/tokens.json"
+      - "core/internal/web/ui/static/**"
+      - "android/app/src/main/editor-host/**"
+      - "Makefile"
+      - ".github/workflows/apple.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Xcode 26 or newer (StyliKit's generated protobuf code needs Swift 6.2)
+        run: |
+          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$xcode" ]; then echo "No Xcode 26 or newer on this runner"; ls /Applications; exit 1; fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
+      - name: Install gomobile at the version in go.mod
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      - name: The Go core for iOS (apple/Frameworks/Stylicore.xcframework)
+        run: make ios-core
+
+      - name: StyliKit tests on macOS
+        working-directory: apple/StyliKit
+        run: swift test
+
+      - name: Pick an iPad simulator
+        id: sim
+        run: |
+          id=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds]
+          ipads = [d for d in devs if d["name"].startswith("iPad")]
+          print((ipads or devs)[-1]["udid"])')
+          xcrun simctl list devices available | grep "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: StyliKit tests in the iPad simulator
+        working-directory: apple/StyliKit
+        run: |
+          scheme=$(xcodebuild -list -json | python3 -c '
+          import json, sys
+          s = json.load(sys.stdin)["workspace"]["schemes"]
+          print("StyliKit-Package" if "StyliKit-Package" in s else "StyliKit")')
+          xcodebuild test -scheme "$scheme" -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
+            -skipPackagePluginValidation -skipMacroValidation
+
+      - name: Build the app for the simulator
+        working-directory: apple/Styli
+        run: |
+          brew install xcodegen
+          xcodegen
+          xcodebuild build -project Styli.xcodeproj -scheme Styli -destination "generic/platform=iOS Simulator" \
+            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
