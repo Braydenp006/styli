@@ -263,6 +263,8 @@ function draw() {
     h("h3", {}, "Filing"),
     toggle({ key: "aiFilerOn", label: "Let the AI file notes" }),
     h("p", { class: "hint" }, "When this is on, the AI files notes you put in the Inbox folder and handwritten notebooks you leave at the top level, using the reader. It never moves a note you moved yourself, a note you keep in its folder, or a locked note. Everything it moves is listed under Activity, with Undo."),
+    toggle({ key: "aiFileQuickNotes", label: "File quick notes",
+      help: "On by default, even when the AI doesn't file other notes: quick notes wait in the Quick notes folder until the reader files them, once you've left them alone for the wait above. Off, they stay in Quick notes." }),
     field({ key: "aiFilingServer", label: "Filing reader address",
       help: "Leave empty to use the reader above." }),
     field({ key: "aiFilingModel", label: "Filing model",

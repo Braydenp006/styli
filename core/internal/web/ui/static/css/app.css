@@ -881,3 +881,10 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .itin-quiz-mark.is-right { color: var(--success); font-weight: 600; }
 .itin-quiz-mark.is-wrong { color: var(--danger); font-weight: 600; }
 .itin-quiz-score { margin: 0; font: 400 22px/28px var(--font-display); }
+
+/* Quick notes: the box, and the button in the menu bar beside the jump box. */
+.quicknote { width: min(92vw, 520px); }
+.quicknote-text { min-height: 140px; padding: var(--space-3); resize: vertical; font: 400 15px/24px var(--font-sans); }
+.menubar-quick { display: inline-flex; align-items: center; gap: var(--space-2); margin-right: var(--space-2); color: var(--ink-muted); }
+.menubar-quick:hover { color: var(--ink); }
+@media (max-width: 599px) { .fv-quick span { display: none; } }

@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Line icons on a 24 grid, 1.5 stroke, rounded caps and joins (the design system's style; Lucide is not bundled yet). */
-enum class Ic { LIBRARY, NEXUS, ITINERARIUM, NEWNOTE, TRASH, SETTINGS, PLUS, PIN, CHEVRON, GRIP }
+enum class Ic { LIBRARY, NEXUS, ITINERARIUM, NEWNOTE, TRASH, SETTINGS, PLUS, PIN, CHEVRON, GRIP, PEN }
 
 @Composable
 fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
@@ -57,6 +57,11 @@ fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
                 line(p(4f, 7f), p(20f, 7f)); line(p(9f, 7f), p(9f, 4f)); line(p(9f, 4f), p(15f, 4f)); line(p(15f, 4f), p(15f, 7f))
                 val body = Path().apply { moveTo(6f * k, 7f * k); lineTo(7f * k, 20f * k); lineTo(17f * k, 20f * k); lineTo(18f * k, 7f * k) }
                 drawPath(body, color, style = st)
+            }
+            Ic.PEN -> { // a pen, as the web UI's edit icon: a quick note
+                val pen = Path().apply { moveTo(4f * k, 20f * k); lineTo(8f * k, 20f * k); lineTo(19f * k, 9f * k); lineTo(15f * k, 5f * k); lineTo(4f * k, 16f * k); close() }
+                drawPath(pen, color, style = st)
+                line(p(13.5f, 6.5f), p(17.5f, 10.5f))
             }
             Ic.GRIP -> { line(p(5f, 8f), p(19f, 8f)); line(p(5f, 12f), p(19f, 12f)); line(p(5f, 16f), p(19f, 16f)) }
             Ic.SETTINGS -> { // three sliders

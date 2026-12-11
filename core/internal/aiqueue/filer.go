@@ -22,6 +22,13 @@ import (
 // the reader for a folder for a few notes at a time, checks the answer, and moves the note with Put, which refuses what
 // the person took charge of and logs the move. A note is filed out of the Inbox, or a new notebook away from the top
 // level, and never anything else. It runs only while AI.FilerOn is set and a reader is, and never fails the loop then.
+//
+// Quick notes (design: "Quick notes", phase 7) are the exception: a note in the top-level Quick notes folder is filed
+// whenever a reader is set, with the filer on or off, unless the person turned "File quick notes" off (AI.QuickNotesStay).
+// They follow the Inbox's rules: the idle wait, asked once per text, never pinned or locked notes, every move logged.
+
+// QuickNotesFolder is the top-level folder quick notes are made in, on every device.
+const QuickNotesFolder = "Quick notes"
 
 // maxFilerAsk is how many notes the filer asks the reader about per pass of the loop, so a vault of many Inbox notes
 // does not hog the reader.
@@ -39,7 +46,7 @@ type filerNote struct {
 // file is one pass of the filer. It does nothing, and is never an error, while the filer is off or no reader is set.
 func (q *Queue) file(ctx context.Context) error {
 	ai := q.set.Hub().AI
-	if !ai.FilerOn || ctx.Err() != nil {
+	if !ai.FilerOn && ai.QuickNotesStay || ctx.Err() != nil {
 		return nil
 	}
 	cfg := ai.Filing
@@ -53,8 +60,10 @@ func (q *Queue) file(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := q.filerBaseline(groups); err != nil {
-		return err
+	if ai.FilerOn {
+		if err := q.filerBaseline(groups); err != nil {
+			return err
+		}
 	}
 	folders := filingFolders(groups)
 	now, idle := q.now().Unix(), int64(ai.Idle()/time.Second)
@@ -63,7 +72,7 @@ func (q *Queue) file(ctx context.Context) error {
 		if asked == maxFilerAsk {
 			return nil
 		}
-		fn, ok, err := q.filerNote(g)
+		fn, ok, err := q.filerNote(g, ai.FilerOn, !ai.QuickNotesStay)
 		if err != nil {
 			return err
 		}
@@ -87,11 +96,16 @@ func (q *Queue) file(ctx context.Context) error {
 	return nil
 }
 
-// filerNote is the note to file, or ok false when the group is not a candidate: only a note in the Inbox, or a new
-// notebook at the top level whose Markdown is written, is ever filed; a note in another folder was put there by the
-// person, and never a note that is pinned or locked.
-func (q *Queue) filerNote(g vault.Group) (filerNote, bool, error) {
+// filerNote is the note to file, or ok false when the group is not a candidate: with the filer on, a note in the Inbox,
+// or a new notebook at the top level whose Markdown is written; with quick filing on, a note or notebook in Quick notes.
+// A note in another folder was put there by the person, and a note that is pinned or locked is never filed.
+func (q *Queue) filerNote(g vault.Group, filerOn, quickOn bool) (filerNote, bool, error) {
 	if g.Dir == "" && g.Note == nil {
+		return filerNote{}, false, nil
+	}
+	folder := folderOf(g)
+	quick := quickOn && folder == QuickNotesFolder
+	if !quick && (!filerOn || folder != "Inbox" && (g.Dir == "" || folder != ".")) {
 		return filerNote{}, false, nil
 	}
 	pinned, err := q.Pinned(g.ID)
@@ -105,10 +119,7 @@ func (q *Queue) filerNote(g vault.Group) (filerNote, bool, error) {
 	if pinned || locked {
 		return filerNote{}, false, nil
 	}
-	fn := filerNote{id: g.ID, once: g.Dir != "" && folderOf(g) == "."}
-	if g.Dir == "" && folderOf(g) != "Inbox" { // a note in another folder was put there by the person
-		return filerNote{}, false, nil
-	}
+	fn := filerNote{id: g.ID, once: g.Dir != "" && folder == "."}
 	title, text, ok := q.noteText(g)
 	if !ok {
 		return filerNote{}, false, nil
@@ -198,14 +209,14 @@ func (q *Queue) fileNote(ctx context.Context, cfg settings.Reader, fn filerNote,
 	return nil
 }
 
-// filingFolders is what the filer offers the reader: every folder a note lives in, except the Inbox (notes are filed
-// out of it, never into it) and the app's own, which start with a dot.
+// filingFolders is what the filer offers the reader: every folder a note lives in, except the Inbox and Quick notes
+// (notes are filed out of them, never into them) and the app's own, which start with a dot.
 func filingFolders(groups []vault.Group) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, g := range groups {
 		f := folderOf(g)
-		if f == "Inbox" || strings.HasPrefix(f, ".") || seen[f] {
+		if f == "Inbox" || f == QuickNotesFolder || strings.HasPrefix(f, ".") || seen[f] {
 			continue
 		}
 		seen[f] = true
@@ -234,7 +245,7 @@ func filingFolder(answer string, folders []string) string {
 	}
 	name = strings.TrimSpace(name)
 	switch {
-	case name == "" || name == "Inbox" || len(name) > 60,
+	case name == "" || name == "Inbox" || name == QuickNotesFolder || len(name) > 60,
 		strings.ContainsAny(name, `/\`) || strings.Contains(name, ".."),
 		strings.HasPrefix(name, "."):
 		return ""

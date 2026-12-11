@@ -64,6 +64,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -528,6 +530,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 DropdownMenuItem({ Text("Import notes from other services: later") }, { plusOpen = false }, enabled = false)
                             }
                         }
+                        // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
+                        Box(
+                            Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honey, StyShapes.Fab)
+                                .semantics { contentDescription = "Quick note" }
+                                .clickable { ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) } },
+                            contentAlignment = Alignment.Center,
+                        ) { StyIcon(Ic.PEN, sty.ink, 26.dp) }
                         Box(
                             Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey).clickable { creating = true },
                             contentAlignment = Alignment.Center,
@@ -969,7 +978,7 @@ private fun NewFileDialog(lib: Library, start: Folder, settings: AppSettings, on
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf(start) }
     var picking by remember { mutableStateOf(false) }
-    var look by remember { mutableStateOf(NewFileLook(PageSizes.Paper.entries[settings.newPaper], settings.newLandscape, false, Template.forNumber(settings.newTemplate) ?: Paper.NEW_NOTE, settings.newColor)) }
+    var look by remember { mutableStateOf(defaultLook(settings)) }
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("New file") },
         text = {
@@ -1027,3 +1036,7 @@ internal fun markdownCoverText(file: NoteFile): String = try {
 
 private val PANEL_W = 300.dp // the folder panel's width
 private val SWIPE_UP = 96.dp // how far a left-to-right swipe in a folder must go to take it up a level
+
+/** The look a new note starts with: the paper, template and colour chosen last in the new note dialog. */
+internal fun defaultLook(settings: AppSettings) =
+    NewFileLook(PageSizes.Paper.entries[settings.newPaper], settings.newLandscape, false, Template.forNumber(settings.newTemplate) ?: Paper.NEW_NOTE, settings.newColor)

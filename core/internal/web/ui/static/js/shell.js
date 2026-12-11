@@ -14,6 +14,7 @@ import { defineCommand, handleKeydown, bindingOf, onBindingsChange } from "./key
 import { defineEditorCommands } from "./editorkeys.js";
 import { createMenuBar, commandItem } from "./views/menubar.js";
 import { openPalette } from "./views/quickopen.js";
+import { openQuickNote } from "./quicknote.js";
 import { mountToasts } from "./toasts.js";
 
 const app = document.getElementById("app");
@@ -54,6 +55,7 @@ const ws = vault.workspace;
 const go = (to) => () => { location.hash = to; };
 const def = (id, label, group, keys, run, when) => defineCommand({ id, label, group, keys, run, when });
 def("file.newNote", "New note", "File", "Mod+n", () => ws.newNote());
+def("file.quickNote", "Quick note", "File", "Mod+Alt+n", () => openQuickNote());
 def("file.newNoteInNewFolder", "New note in a new folder", "File", "Mod+Shift+n", () => ws.newNote({ newFolder: true }));
 def("file.closeTab", "Close tab", "File", "Mod+w", () => ws.closeTab(), ws.hasActive);
 def("nav.quickOpen", "Go to note…", "Go", "Mod+p", () => openPalette());
@@ -85,8 +87,9 @@ document.addEventListener("keydown", handleKeydown, true);
 const modeItem = (id, mode) => commandItem(id, { checked: ws.mode() === mode });
 menubar = createMenuBar({
   openPalette: () => openPalette(),
+  quickNote: () => openQuickNote(),
   menus: [
-    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.newNoteInNewFolder"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen")] },
+    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen")] },
     { label: "Edit", items: () => [
       commandItem("editor.undo"), commandItem("editor.redo"), { separator: true },
       commandItem("editor.bold"), commandItem("editor.italic"), commandItem("editor.strike"), commandItem("editor.code"), commandItem("editor.link"), { separator: true },
@@ -106,7 +109,7 @@ menubar = createMenuBar({
     { label: "Help", items: () => [commandItem("help.shortcuts")] },
   ],
 });
-const syncJump = () => menubar.refreshJump(bindingOf("nav.quickOpen"));
+const syncJump = () => { menubar.refreshJump(bindingOf("nav.quickOpen")); menubar.refreshQuick(bindingOf("file.quickNote")); };
 onBindingsChange(syncJump);
 syncJump();
 setChildren(app, menubar.element, shell);

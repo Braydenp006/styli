@@ -960,3 +960,17 @@ test("hostile text is read quickly: unmatched markers and unclosed comments", ()
   assert.equal(coverText("a<!-- hid\nden -->b\nc<!--x-->d"), "ab\ncd");
   assert.ok(Date.now() - t0 < 2000, "took " + (Date.now() - t0) + "ms");
 });
+
+test("File quick notes is on unless the atrium stores it off, and only off is stored", async () => {
+  const { toForm, toSettings } = await import("../ui/static/js/settingsform.js");
+  const stored = (ai = {}) => ({
+    hub: { name: "a", history: { on: true, window_minutes: 1, max_versions: 1, max_age_days: 1, per_period: 0, period: "" }, trash_retention_days: 30, time_check: { on: false, server: "" }, ai },
+    device: { name: "d", trash_retention_days: null },
+  });
+  assert.equal(toForm(stored()).aiFileQuickNotes, true);
+  assert.equal(toForm(stored({ quick_notes_stay: true })).aiFileQuickNotes, false);
+  const f = toForm(stored({ quick_notes_stay: true }));
+  assert.equal("quick_notes_stay" in f.aiRest, false, "kept by its own field, not passed through");
+  assert.equal(toSettings({ ...f, aiFileQuickNotes: false }).hub.ai.quick_notes_stay, true);
+  assert.equal("quick_notes_stay" in toSettings({ ...f, aiFileQuickNotes: true }).hub.ai, false);
+});

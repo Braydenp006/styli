@@ -219,3 +219,122 @@ func TestFilerLeavesExistingNotebooks(t *testing.T) {
 		t.Fatal(ms)
 	}
 }
+
+// ---- quick notes ----
+
+// quickStay sets "File quick notes" off (stay true) or back on.
+func (w *wrig) quickStay(stay bool) {
+	w.t.Helper()
+	h := w.set.Hub()
+	h.AI.QuickNotesStay = stay
+	if err := w.set.SetHub(h); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// A quick note is filed with the filer off: it is the one kind of note the AI files by default.
+func TestQuickNoteIsFiledWithTheFilerOff(t *testing.T) {
+	w := newWrig(t, "Maths")
+	w.put("Maths/Other.md", "an old note\n")
+	w.put("Quick notes/Dec 11 14.32.md", "derivative of x squared is 2x\n")
+	w.put("Inbox/Note.md", "left alone: the filer is off\n")
+	w.file() // the first look starts the clock
+	w.advance(21 * time.Minute)
+	w.file()
+	w.at("Maths/Dec 11 14.32.md")
+	w.at("Inbox/Note.md")
+	if w.hits.Load() != 1 || w.fed("Moved “Dec 11 14.32.md” from Quick notes to Maths") != 1 {
+		t.Fatalf("%d calls, feed %q", w.hits.Load(), w.feed)
+	}
+	ms, _ := w.q.Moves(5)
+	if len(ms) != 1 || ms[0].From != QuickNotesFolder {
+		t.Fatal("the move is not logged for undo:", ms)
+	}
+}
+
+// A quick note is not filed while it is still being written: the idle wait holds, as for the Inbox.
+func TestQuickNoteWaitsUntilLeftAlone(t *testing.T) {
+	w := newWrig(t, "NEW: Bread")
+	w.put("Quick notes/Q.md", "flour\n")
+	w.file()
+	w.advance(5 * time.Minute)
+	w.file()
+	w.at("Quick notes/Q.md")
+	if w.hits.Load() != 0 {
+		t.Fatal("asked before the idle time")
+	}
+	w.advance(16 * time.Minute)
+	w.file()
+	w.at("Bread/Q.md")
+}
+
+// With "File quick notes" off, quick notes stay where they are, and with the filer on as well, only the Inbox is filed.
+func TestQuickNotesStayWhenTurnedOff(t *testing.T) {
+	w := newWrig(t, "NEW: Recipes")
+	w.quickStay(true)
+	w.put("Quick notes/Q.md", "how to make bread\n")
+	w.file()
+	w.advance(21 * time.Minute)
+	w.file()
+	w.at("Quick notes/Q.md")
+	if w.hits.Load() != 0 {
+		t.Fatal("the reader was asked with quick filing off")
+	}
+	w.filer(true)
+	w.put("Inbox/Note.md", "how to make cake\n")
+	w.file()
+	w.advance(21 * time.Minute)
+	w.file()
+	w.at("Quick notes/Q.md")
+	w.at("Recipes/Note.md")
+}
+
+// A handwritten quick note is filed once the AI has written its Markdown and it has been left alone.
+func TestQuickNoteNotebookIsFiledAfterItsReading(t *testing.T) {
+	w := newWrig(t, "NEW: Ideas")
+	w.put("Quick notes/"+page, pageLog(t, false, 1))
+	w.file()
+	if w.hits.Load() != 0 {
+		t.Fatal("asked before there was any Markdown")
+	}
+	w.put("Quick notes/"+mdFile, "the reading\n")
+	w.file()
+	w.advance(21 * time.Minute)
+	w.file()
+	w.at("Ideas/N.ink/N.md")
+}
+
+// The reader is never offered Quick notes as a folder, and an answer that names it leaves the note where it is.
+func TestQuickNotesIsNeverAFolderToFileInto(t *testing.T) {
+	if f := filingFolder("NEW: "+QuickNotesFolder, nil); f != "" {
+		t.Fatal("accepted", f)
+	}
+	w := newWrig(t, QuickNotesFolder)
+	w.put("Quick notes/A.md", "a\n")
+	w.put("Maths/B.md", "b\n")
+	gs, _ := w.v.List()
+	if got := filingFolders(gs); len(got) != 1 || got[0] != "Maths" {
+		t.Fatal(got)
+	}
+	w.file()
+	w.advance(21 * time.Minute)
+	w.file()
+	w.at("Quick notes/A.md")
+}
+
+// With the filer on, a notebook the person put in a folder of their own is never filed (design: candidates are the
+// Inbox and new notebooks at the top level).
+func TestFilerLeavesANotebookInAFolder(t *testing.T) {
+	w := newWrig(t, "NEW: Ideas")
+	w.filer(true)
+	w.file()
+	w.put("Maths/"+page, pageLog(t, false, 1))
+	w.put("Maths/"+mdFile, "the reading\n")
+	w.file()
+	w.advance(21 * time.Minute)
+	w.file()
+	w.at("Maths/" + mdFile)
+	if w.hits.Load() != 0 {
+		t.Fatal("the reader was asked about a notebook in a folder")
+	}
+}
