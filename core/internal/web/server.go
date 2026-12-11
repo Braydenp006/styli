@@ -22,6 +22,7 @@ import (
 
 	"styli/core/internal/activity"
 	"styli/core/internal/aiqueue"
+	"styli/core/internal/background"
 	"styli/core/internal/browsers"
 	"styli/core/internal/devices"
 	"styli/core/internal/maid"
@@ -79,6 +80,9 @@ type Deps struct {
 	Window string
 	// OpenURL, with Window, opens a link from a note in the system browser.
 	OpenURL func(string)
+	// Background, with Window, is the desktop app's choice to keep running
+	// with its window closed and to open at sign-in, and its Quit Styli.
+	Background *background.Controller
 }
 
 type server struct {
@@ -215,6 +219,11 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	if s.Window != "" && s.OpenURL != nil {
 		mux.HandleFunc("POST /api/open-link", s.openLink)
+	}
+	if s.Window != "" && s.Background != nil {
+		mux.HandleFunc("GET /api/window/background", s.getBackground)
+		mux.HandleFunc("PUT /api/window/background", s.putBackground)
+		mux.HandleFunc("POST /api/window/quit", s.quitApp)
 	}
 
 	mux.HandleFunc("GET /api/settings", s.getSettings)

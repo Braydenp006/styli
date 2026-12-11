@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"styli/core/internal/activity"
+	"styli/core/internal/background"
 	"sync"
 	"time"
 
@@ -73,6 +74,9 @@ type Config struct {
 	Window       func(http.Handler)
 	WindowOrigin string
 	OpenURL      func(string) // opens a link from a note in the system browser (the window only)
+	// Background, with Window, is the desktop app's keep-running and
+	// open-at-sign-in choices and its Quit Styli (see web.Deps.Background).
+	Background *background.Controller
 }
 
 // CheckAddr checks a listen address and says whether it is this machine only
@@ -452,7 +456,7 @@ func Run(parent context.Context, cfg Config) error {
 	}
 	if cfg.Window != nil {
 		d := deps
-		d.Window, d.OpenURL = cfg.WindowOrigin, cfg.OpenURL
+		d.Window, d.OpenURL, d.Background = cfg.WindowOrigin, cfg.OpenURL, cfg.Background
 		cfg.Window(web.New(d)) // never given to a listener: see web.Deps.Window
 	}
 	linkHost := deps.LinkHost

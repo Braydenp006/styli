@@ -16,6 +16,7 @@ import { createMenuBar, commandItem } from "./views/menubar.js";
 import { openPalette } from "./views/quickopen.js";
 import { openQuickNote } from "./quicknote.js";
 import { mountToasts } from "./toasts.js";
+import { inWindow, quitApp } from "./desktopapp.js";
 
 const app = document.getElementById("app");
 const brand = h("a", { class: "brand", href: href.home(), "aria-label": "Styli, tabularium" },
@@ -89,7 +90,8 @@ menubar = createMenuBar({
   openPalette: () => openPalette(),
   quickNote: () => openQuickNote(),
   menus: [
-    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen")] },
+    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen"),
+      ...(inWindow ? [{ separator: true }, { label: "Quit Styli", onSelect: quitApp }] : [])] },
     { label: "Edit", items: () => [
       commandItem("editor.undo"), commandItem("editor.redo"), { separator: true },
       commandItem("editor.bold"), commandItem("editor.italic"), commandItem("editor.strike"), commandItem("editor.code"), commandItem("editor.link"), { separator: true },

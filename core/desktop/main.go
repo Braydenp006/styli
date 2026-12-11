@@ -16,9 +16,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -27,6 +29,7 @@ import (
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"styli/core/internal/app"
+	"styli/core/internal/background"
 	"styli/core/internal/settings"
 	"styli/core/internal/web"
 )
@@ -51,12 +54,13 @@ func windowOrigin() string {
 func main() {
 	log.SetFlags(0)
 	vault := flag.String("vault", "", "the notes folder (it must exist)")
+	hidden := flag.Bool("hidden", false, "start with the window hidden, if Styli keeps running with its window closed (opening at sign-in uses this)")
 	flag.Parse()
 	if *vault == "" {
-		fmt.Fprintln(os.Stderr, "usage: styli-desktop --vault DIR")
+		fmt.Fprintln(os.Stderr, "usage: styli-desktop --vault DIR [--hidden]")
 		os.Exit(2)
 	}
-	if err := run(*vault); err != nil {
+	if err := run(*vault, *hidden); err != nil {
 		log.Fatalf("styli: %v", err)
 	}
 }
@@ -65,9 +69,12 @@ func main() {
 // it the atrium. A paired device needs none: its saved atrium says so.
 const roleFile = "desktop-atrium"
 
-func run(vault string) error {
+func run(vault string, hidden bool) error {
 	if fi, err := os.Stat(vault); err != nil || !fi.IsDir() {
 		return fmt.Errorf("vault folder %q does not exist; create it first", vault)
+	}
+	if abs, err := filepath.Abs(vault); err == nil {
+		vault = abs // the autostart entry and the one-copy check need the full path
 	}
 	configDir, err := settings.DeviceDir(vault)
 	if err != nil {
@@ -88,6 +95,31 @@ func run(vault string) error {
 			wruntime.BrowserOpenURL(*c, u)
 		}
 	}
+	// quitting is set before the app closes on purpose (Quit Styli, or the
+	// core failing), so closing the window then really quits, never hides.
+	var quitting atomic.Bool
+	quit := func() {
+		quitting.Store(true)
+		if c := wctx.Load(); c != nil {
+			wruntime.Quit(*c)
+		}
+	}
+	// Wails sends a request to stop from outside (Ctrl+C, or the SIGTERM a
+	// shutdown or sign-out sends) through OnBeforeClose, like the close
+	// button, which would only hide the window: such a request always quits.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigs
+		quitting.Store(true)
+		if c := wctx.Load(); c != nil {
+			wruntime.Quit(*c)
+			return
+		}
+		os.Exit(1) // no window yet: stop, as the signal did before the app caught it
+	}()
+	bg := background.ForThisSystem(configDir, programPath(), vault, quit)
+	var appUp atomic.Bool // the notes are on screen, not setup or the error page
 	// The window's handler: the setup screen at first if needed, then the app.
 	var current atomic.Pointer[http.Handler]
 	ready := make(chan struct{}, 1)
@@ -97,12 +129,15 @@ func run(vault string) error {
 		started.Store(true)
 		go func() {
 			err := app.Run(ctx, app.Config{Vault: vault, ConfigDir: configDir, Version: version, SyncAddr: app.DefaultSyncAddr, Logf: log.Printf,
-				Window: func(h http.Handler) { current.Store(&h); ready <- struct{}{} }, WindowOrigin: windowOrigin(), OpenURL: openURL})
+				Window: func(h http.Handler) { current.Store(&h); appUp.Store(true); ready <- struct{}{} }, WindowOrigin: windowOrigin(), OpenURL: openURL,
+				Background: bg})
 			if err != nil {
 				log.Printf("styli: %v", err)
 				if c := wctx.Load(); c != nil { // after setup the window is up: say why, then close
+					appUp.Store(false)
+					wruntime.WindowShow(*c) // it may be hidden: the person has to see why it stops
 					wruntime.MessageDialog(*c, wruntime.MessageDialogOptions{Type: wruntime.ErrorDialog, Title: "Styli could not start", Message: err.Error()})
-					wruntime.Quit(*c)
+					quit()
 				}
 			}
 			done <- err
@@ -138,12 +173,33 @@ func run(vault string) error {
 		Height:    size.H,
 		MinWidth:  480,
 		MinHeight: 400,
+		// Opened at sign-in, the window stays hidden if Styli keeps running
+		// with it closed; never during setup or on the error page.
+		StartHidden: hidden && appUp.Load() && bg.KeepRunning(),
 		OnBeforeClose: func(c context.Context) bool {
 			if wruntime.WindowIsNormal(c) { // not maximised: that size would come back as a window that fills the screen
 				w, h := wruntime.WindowGetSize(c)
 				saveSize(configDir, windowSize{w, h})
 			}
+			// Keep running: closing only hides the window, and the core
+			// goes on syncing (or, on an atrium, serving its devices).
+			if !quitting.Load() && appUp.Load() && bg.KeepRunning() {
+				wruntime.WindowHide(c)
+				return true
+			}
 			return false
+		},
+		// One copy per vault: opening Styli again shows the running copy's
+		// window, hidden or not, and the second copy leaves before its window
+		// opens (its core has already been refused by the vault lock).
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "app.styli.desktop." + background.InstanceID(vault),
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
+				if c := wctx.Load(); c != nil {
+					wruntime.WindowShow(*c)
+					wruntime.WindowUnminimise(*c)
+				}
+			},
 		},
 		AssetServer: &assetserver.Options{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*current.Load()).ServeHTTP(w, r) })},
 		OnStartup:   func(c context.Context) { wctx.Store(&c) },
@@ -158,6 +214,22 @@ func run(vault string) error {
 		}
 	}
 	return err
+}
+
+// programPath is what the autostart entry starts: the AppImage itself when run
+// from one (the program inside sits in a folder that changes every run), or
+// this program.
+func programPath() string {
+	if p := os.Getenv("APPIMAGE"); filepath.IsAbs(p) {
+		return p
+	}
+	if p, err := os.Executable(); err == nil {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return p
+	}
+	return ""
 }
 
 // windowSize is the window's last size, kept in the settings folder.

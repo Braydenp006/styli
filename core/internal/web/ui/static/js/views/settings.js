@@ -10,7 +10,7 @@ import { showToast } from "../toast.js";
 import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting, describeAILinking, describeLinkNow, NAME_MAX, PROFILE_LABELS, PRESET_KINDS, presetId } from "../settingsform.js";
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
-import { markdownCard, shortcutsCard, nexusCard, storageCard } from "./devicesettings.js";
+import { markdownCard, shortcutsCard, nexusCard, storageCard, desktopCard } from "./devicesettings.js";
 
 const AI_POLL_MS = 2000;
 
@@ -300,6 +300,7 @@ function draw() {
     shortcutsCard(),
     nexusCard(),
     storageCard(api),
+    desktopCard(api),
 
     card("This Atrium", null,
       field({ key: "hubName", label: "Atrium name", help: "Shown at the top of the Atrium dashboard." })),
@@ -344,7 +345,7 @@ function draw() {
 
 // ---- the list of sections: one is shown at a time ----
 let activeGroup = null; // the title of the section on show, kept while the form is redrawn
-const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Storage", "This device"]);
+const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Storage", "Desktop app", "This device"]);
 const groupTitle = (c) => c.querySelector("h2").textContent;
 
 function showGroup(card) {

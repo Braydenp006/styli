@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { parseRoute } from "./router.js";
 import { showJoin, showSignedOut } from "./views/signin.js";
 import { themeSelects } from "./selectmenu.js";
+import { inWindow } from "./desktopapp.js";
 
 const root = document.getElementById("app");
 themeSelects(document.body);
@@ -12,7 +13,6 @@ const route = parseRoute(location.hash);
 
 // In the desktop app's window, a link to anywhere else opens in the system
 // browser: followed here, it would replace the app with no way back.
-const inWindow = location.protocol === "wails:" || location.host === "wails.localhost";
 if (inWindow) {
   document.addEventListener("click", (e) => {
     const a = e.target.closest?.("a[href]");

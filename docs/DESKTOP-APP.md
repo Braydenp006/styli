@@ -21,13 +21,21 @@ A window on Linux, Windows and macOS that is the Styli app on that machine: the 
 | Joining an atrium | A first-run screen in the web UI: find the atrium (or type its address), type the words, compare the emoji. It calls the existing `pairing.Join` through new API routes that exist only on the window's handler |
 | Storage choice | Asked on the join screen, as the tablet does |
 | One copy at a time | A lock on the vault, held by whatever opens it (the app or `styli serve`). Today the only guard is the web port, which the app no longer has, so two copies could write the same vault |
-| Quitting | Closing the window stops sync. A pass cut short is safe today (it is crash-safe), so nothing special is needed |
+| Quitting | Closing the window stops sync, unless "Keep syncing when the window is closed" is on (see below). A pass cut short is safe today (it is crash-safe), so nothing special is needed |
 | GPU on Linux | Always on (`WebviewGpuPolicyAlways`); Wails' default is off, which made the editor crawl |
 | Packaging | `wails build` per OS: an AppImage on Linux, a zip with the `.exe` on Windows, an `.app` on macOS. No auto-update, no installer services |
 
+## Syncing with the window closed (built 2026-12-11)
+
+Two choices in Settings, Desktop app, both off by default and kept on this computer (`desktop-background.json` in the vault's config folder):
+
+- **Keep syncing when the window is closed.** Closing the window hides it and sync carries on. Opening Styli again (or a second copy) brings the window back. File, Quit Styli stops it, and so do signing out and shutting down. Off: closing quits, as before.
+- **Open Styli when I sign in.** Linux only for now: writes `~/.config/autostart/styli-<id>.desktop`, which starts the app with `--hidden`, one entry per vault. On Windows and macOS the switch shows "Not available on this system yet" (phase 7).
+
+There is no tray icon (Wails v2 has none). One copy runs per vault (`SingleInstanceLock`, keyed on the vault path). The routes (`GET`/`PUT /api/window/background`, `POST /api/window/quit`) are only on the window's handler. Code: `core/internal/background`, `core/internal/web/background.go`, `core/desktop/main.go`.
+
 ## Not in the first version
 
-- Syncing while the window is closed (tray icon, start at login).
 - Drawing on notebooks from the desktop (already "possible later, not planned").
 - Code signing on Windows and macOS. Unsigned builds warn on first run; fine for your own machines.
 - Removing the iPhone's browser access. That is its own plan, later.
