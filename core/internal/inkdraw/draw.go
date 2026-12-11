@@ -225,35 +225,41 @@ func stroke(c Canvas, m *inkpb.StrokeAdded, moves []*inkpb.Transformed, dark boo
 	c.Path(p, Style{Stroke: col, Width: w, Round: round})
 }
 
+// maxTableSide caps the rows and columns of a table that are drawn. The sizes come from the page, which may come from
+// another device: a few bytes can ask for 300000 by 300000 cells.
+const maxTableSide = 1000
+
 func table(c Canvas, m *inkpb.TableSet, dark bool) {
 	x, y := float64(m.X), float64(m.Y)
-	cols, rows := len(m.ColWidths), len(m.RowHeights)
-	lineX := func(i int) float64 {
-		v := x
-		for _, w := range m.ColWidths[:i] {
-			v += float64(w)
-		}
-		return v
+	cols, rows := min(len(m.ColWidths), maxTableSide), min(len(m.RowHeights), maxTableSide)
+	// Where each line is, worked out once rather than summed again for every cell.
+	xs, ys := make([]float64, cols+1), make([]float64, rows+1)
+	xs[0], ys[0] = x, y
+	for i := range cols {
+		xs[i+1] = xs[i] + float64(m.ColWidths[i])
 	}
-	lineY := func(i int) float64 {
-		v := y
-		for _, h := range m.RowHeights[:i] {
-			v += float64(h)
-		}
-		return v
+	for i := range rows {
+		ys[i+1] = ys[i] + float64(m.RowHeights[i])
 	}
+	lineX := func(i int) float64 { return xs[i] }
+	lineY := func(i int) float64 { return ys[i] }
 	tw, th := lineX(cols)-x, lineY(rows)-y
 	if m.Fill>>24 != 0 {
 		var p Path
 		p.Rect(x, y, tw, th)
 		c.Path(p, Style{Fill: ARGB(m.Fill)})
 	}
-	for r := range rows {
-		for k := range cols {
-			if i := r*cols + k; i < len(m.CellFills) && m.CellFills[i]>>24 != 0 {
+	if cols > 0 {
+		// Only the cells the page gives a fill, not every cell of the grid.
+		for i, f := range m.CellFills {
+			r, k := i/len(m.ColWidths), i%len(m.ColWidths)
+			if r >= rows {
+				break
+			}
+			if k < cols && f>>24 != 0 {
 				var p Path
 				p.Rect(lineX(k), lineY(r), lineX(k+1)-lineX(k), lineY(r+1)-lineY(r))
-				c.Path(p, Style{Fill: ARGB(m.CellFills[i])})
+				c.Path(p, Style{Fill: ARGB(f)})
 			}
 		}
 	}
@@ -287,37 +293,41 @@ func table(c Canvas, m *inkpb.TableSet, dark bool) {
 		hp.Rect(x, y, tw, lineY(1)-y)
 		c.Path(hp, Style{Fill: Color{ink.R, ink.G, ink.B, 0x1F}})
 	}
-	for r := range rows {
-		for k := range cols {
-			i := r*cols + k
-			if i >= len(m.CellText) || m.CellText[i] == "" {
-				continue
-			}
-			cw, ch := float64(m.ColWidths[k]), float64(m.RowHeights[r])
-			pad := math.Min(cw, ch) * 0.08
-			size := float64(m.FontSize)
-			if size <= 0 {
-				size = math.Min(ch*0.5, 900)
-			}
-			bold := m.HeaderRow && r == 0
-			s, lines := size, []string(nil)
-			for {
-				lines = Wrap(m.CellText[i], cw-2*pad, s, bold)
-				if Height(len(lines), s) <= ch-2*pad || s <= size*0.1 {
-					break
-				}
-				s *= 0.9
-			}
-			align := 0
-			if k < len(m.ColAlign) {
-				align = int(m.ColAlign[k])
-			}
-			c.Save()
-			c.Clip(lineX(k), lineY(r), cw, ch)
-			c.Transform(Translate(lineX(k)+pad, lineY(r)+pad+math.Max(0, ch-2*pad-Height(len(lines), s))/2))
-			Block(c, lines, cw-2*pad, s, ink, bold, align)
-			c.Restore()
+	for i, text := range m.CellText {
+		if cols == 0 {
+			break
 		}
+		r, k := i/len(m.ColWidths), i%len(m.ColWidths)
+		if r >= rows {
+			break
+		}
+		if k >= cols || text == "" {
+			continue
+		}
+		cw, ch := float64(m.ColWidths[k]), float64(m.RowHeights[r])
+		pad := math.Min(cw, ch) * 0.08
+		size := float64(m.FontSize)
+		if size <= 0 {
+			size = math.Min(ch*0.5, 900)
+		}
+		bold := m.HeaderRow && r == 0
+		s, lines := size, []string(nil)
+		for {
+			lines = Wrap(text, cw-2*pad, s, bold)
+			if Height(len(lines), s) <= ch-2*pad || s <= size*0.1 {
+				break
+			}
+			s *= 0.9
+		}
+		align := 0
+		if k < len(m.ColAlign) {
+			align = int(m.ColAlign[k])
+		}
+		c.Save()
+		c.Clip(lineX(k), lineY(r), cw, ch)
+		c.Transform(Translate(lineX(k)+pad, lineY(r)+pad+math.Max(0, ch-2*pad-Height(len(lines), s))/2))
+		Block(c, lines, cw-2*pad, s, ink, bold, align)
+		c.Restore()
 	}
 }
 

@@ -44,7 +44,7 @@ class MarkdownActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val file = openable(intent.getStringExtra(PATH))
+        val file = openable(intent.getStringExtra(PATH), Storage.saved(this) ?: Vault.rootDir())
         if (file == null) { Toast.makeText(this, "That file cannot be opened here.", Toast.LENGTH_LONG).show(); finish(); return }
         val doc = MarkdownDoc(file)
         val first = try { doc.load() } catch (e: Exception) { Toast.makeText(this, e.message ?: "Could not open the file.", Toast.LENGTH_LONG).show(); finish(); return }
@@ -58,7 +58,10 @@ class MarkdownActivity : ComponentActivity() {
             settings.allowContentAccess = false
             addJavascriptInterface(Bridge(doc, first), "Styli")
             webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
+                // Anything that is not the app's own page gets an empty 404, never a trip to the network.
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                    loader.shouldInterceptRequest(request.url)
+                        ?: WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                 // Only the app's own page loads here. A web link tapped in the Read view opens in the browser; anything else does nothing.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (request.url.host == WebViewAssetLoader.DEFAULT_DOMAIN) return false
@@ -102,7 +105,7 @@ class MarkdownActivity : ComponentActivity() {
 
         fun intent(context: Context, file: File) = Intent(context, MarkdownActivity::class.java).putExtra(PATH, file.path)
 
-        /** The file to open: only a `.md` inside the notes folder (so nothing else on the device can be read or written through here). */
+        /** The file to open: only a `.md` inside the notes folder (the one chosen in Settings), so nothing else on the device can be read or written through here. */
         internal fun openable(path: String?, root: File = Vault.rootDir()): File? {
             val f = path?.let(::File)?.takeIf { Vault.isMd(it) } ?: return null
             val inside = try { f.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()) } catch (_: Exception) { false }

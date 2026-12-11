@@ -1,10 +1,15 @@
 package web
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"mime"
 	"net/http"
+	"runtime"
+	"strings"
+	"sync"
 
 	"styli/core/internal/mdrender"
 )
@@ -45,8 +50,30 @@ func (s *server) staticRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, root, "index.html")
 	})
-	mux.Handle("GET /static/", http.FileServerFS(root))
+	mux.Handle("GET /static/", revalidated(root, http.FileServerFS(root)))
 	mux.HandleFunc("GET /ca.crt", s.caCert)
+}
+
+// revalidated lets the browser keep the UI's files, asking each time whether
+// they changed: each file's ETag is its content's hash, so an unchanged file
+// comes back as a 304 with no body, and a new version of Styli is seen at once.
+func revalidated(root fs.FS, next http.Handler) http.Handler {
+	var tags sync.Map // file name -> ETag
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		tag, ok := tags.Load(name)
+		if !ok {
+			if b, err := fs.ReadFile(root, name); err == nil {
+				sum := sha256.Sum256(b)
+				tag, _ = tags.LoadOrStore(name, `"`+hex.EncodeToString(sum[:16])+`"`)
+			}
+		}
+		if t, ok := tag.(string); ok {
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("ETag", t)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // CA is the atrium's own certificate authority, for phones to install.
@@ -68,6 +95,8 @@ func (s *server) caCert(w http.ResponseWriter, r *http.Request) {
 	w.Write(s.CA.DER)
 }
 
+var renderSlots = make(chan struct{}, max(1, runtime.NumCPU()/2))
+
 // render turns a note's Markdown into safe HTML (see mdrender).
 func (s *server) render(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -75,6 +104,15 @@ func (s *server) render(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := readJSON(w, r, &req); err != nil {
 		s.failErr(w, err)
+		return
+	}
+	// Some Markdown takes goldmark minutes to render, and a render cannot be
+	// stopped once started: at most half the cores render at once, and a
+	// request whose browser gave up while it waited never starts.
+	select {
+	case renderSlots <- struct{}{}:
+		defer func() { <-renderSlots }()
+	case <-r.Context().Done():
 		return
 	}
 	out, err := mdrender.Render([]byte(req.Text))

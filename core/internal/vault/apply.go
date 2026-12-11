@@ -127,19 +127,18 @@ func (v *Vault) StageBlob(hash string, r io.Reader, max int64) error {
 	}
 	dst := v.blobPath(hash)
 	lr := &io.LimitedReader{R: r, N: max + 1}
-	got, err := writeAtomic(dst, lr, true)
-	if err != nil {
-		return err
-	}
-	switch {
-	case lr.N == 0:
-		os.Remove(dst)
-		return ErrTooLarge
-	case got != hash:
-		os.Remove(dst)
-		return ErrHashMismatch
-	}
-	return nil
+	// Checked before it is put in place, so a wrong upload never replaces (or
+	// removes) a good copy already staged.
+	_, err := atomicfile.WriteIf(dst, lr, true, func(got string) error {
+		switch {
+		case lr.N == 0:
+			return ErrTooLarge
+		case got != hash:
+			return ErrHashMismatch
+		}
+		return nil
+	})
+	return err
 }
 
 // ErrOffset means a staged part is not the length the caller expected.
@@ -622,7 +621,7 @@ func (v *Vault) checkShape(cur, want Group) error {
 		if !hashRe.MatchString(f.Version) {
 			return ErrBadGroup
 		}
-		if _, err := v.abs(f.Path); err != nil || f.Path == "." || v.strays(f.Path) {
+		if _, err := v.abs(f.Path); err != nil || f.Path == "." || v.strays(f.Path) || hiddenPart(f.Path) {
 			return ErrBadPath
 		}
 		if path.Dir(f.Path) != dir || names[path.Base(f.Path)] {
@@ -708,13 +707,17 @@ func (v *Vault) runApply(p pendingApply) error {
 		if err != nil {
 			return err
 		}
-		h, err = writeAtomic(dst, f, true)
+		// Checked before it replaces the file, so a damaged stored blob never
+		// overwrites the note or attachment.
+		_, err = atomicfile.WriteIf(dst, f, true, func(h string) error {
+			if h != s.Ver {
+				return ErrHashMismatch // the stored blob was damaged
+			}
+			return nil
+		})
 		f.Close()
 		if err != nil {
 			return err
-		}
-		if h != s.Ver {
-			return ErrHashMismatch // the stored blob was damaged
 		}
 	}
 	g := p.Group
@@ -839,6 +842,65 @@ func (v *Vault) carryOut(p pendingApply) error {
 	return err
 }
 
+// readPending decodes the journal b of group id and checks every ID, name and
+// version in it with the rules used when it was written: anything read back
+// from .ids is only trusted that far, so a planted journal cannot steer a
+// rename or delete outside the vault.
+func (v *Vault) readPending(b []byte, id string) (pendingApply, error) {
+	var p pendingApply
+	if err := json.Unmarshal(b, &p); err != nil {
+		return p, errors.Join(ErrBadGroup, err)
+	}
+	if p.ID != id || !idRe.MatchString(p.ID) || (p.From != "" && !idRe.MatchString(p.From)) || !v.safeGroup(p.Group) {
+		return p, ErrBadGroup
+	}
+	if p.NoteFrom != "" && (!fs.ValidPath(p.NoteFrom) || strings.ContainsAny(p.NoteFrom, `/\:`) || ignored(p.NoteFrom)) {
+		return p, ErrBadPath
+	}
+	if p.DirFrom != "" {
+		if _, err := v.abs(p.DirFrom); err != nil {
+			return p, ErrBadPath
+		}
+	}
+	for _, s := range p.Steps {
+		if !hashRe.MatchString(s.Ver) || (s.Was != "" && !hashRe.MatchString(s.Was)) {
+			return p, ErrBadGroup
+		}
+		if _, err := v.abs(s.Dst); err != nil || s.Dst == "." {
+			return p, ErrBadPath
+		}
+		if s.Src != "" {
+			if _, err := v.abs(s.Src); err != nil || s.Src == "." {
+				return p, ErrBadPath
+			}
+		}
+	}
+	return p, nil
+}
+
+// safeGroup checks the paths and versions of a group record read back from
+// disk: versions are hashes (or empty), and every path stays in the vault.
+func (v *Vault) safeGroup(g Group) bool {
+	files := g.all()
+	for i := range g.Gone {
+		files = append(files, &g.Gone[i])
+	}
+	for _, f := range files {
+		if f.Version != "" && !hashRe.MatchString(f.Version) {
+			return false
+		}
+		if _, err := v.abs(f.Path); err != nil || f.Path == "." {
+			return false
+		}
+	}
+	if g.Dir != "" {
+		if _, err := v.abs(g.Dir); err != nil || g.Dir == "." {
+			return false
+		}
+	}
+	return true
+}
+
 func (v *Vault) pendingPath(id string) string {
 	return filepath.Join(v.root, idsDir, syncDir, pendingDir, id)
 }
@@ -852,9 +914,9 @@ func (v *Vault) finishPending(id string) error {
 	if err != nil {
 		return err
 	}
-	var p pendingApply
-	if err := json.Unmarshal(b, &p); err != nil || p.ID != id {
-		return errors.Join(ErrBadGroup, err)
+	p, err := v.readPending(b, id)
+	if err != nil {
+		return err
 	}
 	release, err := v.takeFor(p)
 	if err != nil {
@@ -895,8 +957,7 @@ func (v *Vault) pendingPaths() map[string]bool {
 		if err != nil {
 			continue
 		}
-		var p pendingApply
-		if json.Unmarshal(b, &p) == nil {
+		if p, err := v.readPending(b, id); err == nil {
 			for _, s := range p.Steps {
 				out[s.Dst] = true
 			}
@@ -940,8 +1001,8 @@ func (v *Vault) resumeApplies() error {
 		if err != nil {
 			return err
 		}
-		var p pendingApply
-		if err := json.Unmarshal(b, &p); err != nil || p.ID != id {
+		p, err := v.readPending(b, id)
+		if err != nil {
 			if err := v.setAside(id, b, "its record of what to do could not be read"); err != nil {
 				return err
 			}

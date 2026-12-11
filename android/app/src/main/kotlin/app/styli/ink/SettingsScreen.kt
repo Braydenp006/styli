@@ -215,7 +215,9 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         androidx.compose.material3.OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() } } }) { Text("Look on this network") }
         sync.found.forEach { (name, a) -> androidx.compose.material3.OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
     }
-    androidx.compose.material3.OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    // The words are a one-time secret: no autocorrect, and a password-type field so the keyboard does not learn them.
+    androidx.compose.material3.OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
     val problem = if (words.isBlank()) "" else sync.checkWords(words)
     if (problem.isNotEmpty()) Text(problem, color = sty.honeyText)
     var choice by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(StorageChoice.DEFAULT) }

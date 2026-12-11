@@ -278,6 +278,28 @@ func TestPageBeingReadWhenStoppedStartsAgain(t *testing.T) {
 	if r.count("pending") != 1 || r.count("running") != 0 {
 		t.Fatal("the page was not put back")
 	}
+	// A page that may have crashed the program waits, and a second stop sets it aside rather than crash every start.
+	if r.step() {
+		t.Fatal("a page that was being read at a stop was tried again at once")
+	}
+	r.advance(31 * time.Minute)
+	if _, ok, _ := r.q.claim(20 * time.Minute); !ok {
+		t.Fatal("claim after the wait")
+	}
+	r.q.Close()
+	q, err = Open(filepath.Dir(path), r.v, r.set, nil, Options{Now: r.clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q.Close() })
+	r.q = q
+	if r.count("failed") != 1 || r.count("running") != 0 {
+		t.Fatal("a page that stopped the program twice was not set aside")
+	}
+	r.advance(24 * time.Hour)
+	if r.step() {
+		t.Fatal("a failed page retried by itself")
+	}
 }
 
 func TestNothingRunsWithoutAReader(t *testing.T) {

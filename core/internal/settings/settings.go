@@ -567,7 +567,10 @@ func validReader(r Reader) bool {
 		return true
 	}
 	u, err := url.Parse(r.Server)
+	// The app adds the endpoint's path to the address, so a query or fragment
+	// would swallow it and point the reader at whatever the rest names.
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" &&
+		!strings.ContainsAny(r.Server, "?#") &&
 		len(r.Server) <= 300 && r.Model != "" && len(r.Model) <= 200 && !strings.ContainsFunc(r.Model+r.Server, unicode.IsControl)
 }
 

@@ -64,7 +64,7 @@ private suspend fun picture(context: android.content.Context, dir: File, read: (
         val book = withContext(Dispatchers.IO) {
             val page = InkLogReader.read(read()).page
             val nb = Notebook(page)
-            for (p in page.pictures) File(dir, p.file).takeIf { it.isFile }?.let { nb.pictureFiles.put(it.readBytes()) }
+            for (p in page.pictures) File(File(dir, PICTURES.trimEnd('/')), p.file).takeIf { it.isFile }?.let { nb.pictureFiles.put(it.readBytes()) }
             if (page.page.pdfPage > 0) sources.get(page.page.pdfSource)?.now(page.page.pdfPage, PICTURE_PX)
             nb
         }

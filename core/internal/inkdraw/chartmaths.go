@@ -1204,7 +1204,7 @@ type heatCell struct {
 
 func heatCells(c *cht, p bx) []heatCell {
 	rows, cols := len(c.categories), len(c.series)
-	if rows == 0 || cols == 0 {
+	if rows == 0 || cols == 0 || rows*cols > maxChartCells { // sizes from the page: a few bytes could ask for billions
 		return nil
 	}
 	var all []float64
@@ -1528,9 +1528,15 @@ func errorBarsOf(c0 *cht, p bx, sc, sc2 scale) [][]*errSpan {
 	return out
 }
 
+// Caps on what a chart from a page can ask to draw.
+const (
+	maxChartCells   = 100000   // heatmap cells
+	maxCalendarDays = 10 * 366 // a calendar's span
+)
+
 // axisTicks are round tick values inside [lo, hi] (multiples of a 1, 2 or 5 step), about maxTicks of them.
 func axisTicks(lo, hi float64, maxTicks int) []float64 {
-	if hi <= lo {
+	if !(hi > lo) || math.IsInf(lo, 0) || math.IsInf(hi, 0) { // also NaN
 		return []float64{lo}
 	}
 	e0 := int(math.Floor(math.Log10((hi-lo)/float64(maxTicks)))) - 1
@@ -1548,8 +1554,15 @@ search:
 	if step == 0 {
 		return []float64{lo, hi}
 	}
+	// Counted with a whole number and capped: with huge values, adding 1 to a float no longer changes it, and the loop
+	// would never end.
 	var out []float64
-	for k := math.Ceil(lo/step - 1e-9); k*step <= hi+step*1e-9; k++ {
+	k0 := math.Ceil(lo/step - 1e-9)
+	for i := 0; i <= maxTicks+2; i++ {
+		k := k0 + float64(i)
+		if k*step > hi+step*1e-9 {
+			break
+		}
 		v := k * step
 		if math.Abs(v) < step*1e-9 {
 			v = 0
@@ -2033,6 +2046,9 @@ func calendarOf(c *cht, p bx) *calendar {
 	for d, v := range by {
 		first, last = min(first, d), max(last, d)
 		lo, hi = math.Min(lo, v), math.Max(hi, v)
+	}
+	if last-first > maxCalendarDays { // a calendar from year 1 to 9999 is a few bytes on the page and millions of days
+		return nil
 	}
 	start := mondayOn(first)
 	weeks := int((mondayOn(last)-start)/7 + 1)

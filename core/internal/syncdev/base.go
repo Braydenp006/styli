@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -180,7 +181,9 @@ func (r records) base(id string) (*Base, error) {
 		return nil, fmt.Errorf("sync: base of %s is damaged: %w", id, err)
 	}
 	var b Base
-	if err := json.NewDecoder(zr).Decode(&b); err != nil {
+	// Capped, so a damaged or planted record cannot unzip into more memory
+	// than two notes' text (base64 in JSON) and the rest of the record need.
+	if err := json.NewDecoder(io.LimitReader(zr, 3*vault.MaxNoteSize+1<<20)).Decode(&b); err != nil {
 		return nil, fmt.Errorf("sync: base of %s is damaged: %w", id, err)
 	}
 	return &b, nil

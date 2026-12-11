@@ -952,3 +952,11 @@ test("a history address can name one version", () => {
   assert.deepEqual(parseRoute(href.history("a b", 7)), { name: "history", id: "a b", version: "7" });
   assert.deepEqual(parseRoute(href.history("a b")), { name: "history", id: "a b" });
 });
+
+test("hostile text is read quickly: unmatched markers and unclosed comments", () => {
+  const t0 = Date.now();
+  assert.equal(clashCount(parseMarkers("<<<<<<< x\n".repeat(50000))), 0);
+  assert.equal(coverText("<!--".repeat(100000) + "\nhello").startsWith("<!--"), true);
+  assert.equal(coverText("a<!-- hid\nden -->b\nc<!--x-->d"), "ab\ncd");
+  assert.ok(Date.now() - t0 < 2000, "took " + (Date.now() - t0) + "ms");
+});

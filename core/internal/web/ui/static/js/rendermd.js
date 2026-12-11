@@ -6,7 +6,11 @@ export function renderHtml(el, html) {
   for (const a of el.querySelectorAll("a[href]")) {
     // The core empties links it will not allow (javascript: and the like).
     // An empty href would reload this page when clicked, so show the text only.
-    if (a.getAttribute("href") === "") {
+    // Links that cannot be read, or that would hand off to another app (intent:,
+    // blob:, custom handlers), are shown the same way: only web, mail and this
+    // page's own links stay links.
+    const url = linkTarget(a.getAttribute("href"));
+    if (!url) {
       const span = document.createElement("span");
       span.className = "dead-link";
       span.title = "This link was removed because it isn't safe";
@@ -14,13 +18,25 @@ export function renderHtml(el, html) {
       a.replaceWith(span);
       continue;
     }
-    const url = new URL(a.getAttribute("href"), location.href);
     if (url.origin !== location.origin) {
       a.target = "_blank";
       a.rel = "noopener noreferrer";
     }
   }
   renderMath(el);
+}
+
+// linkTarget is where a link goes, or null when it should not be a link.
+function linkTarget(href) {
+  if (href === "") return null;
+  let url;
+  try {
+    url = new URL(href, location.href);
+  } catch {
+    return null;
+  }
+  if (url.origin === location.origin && url.protocol === location.protocol) return url;
+  return ["http:", "https:", "mailto:"].includes(url.protocol) ? url : null;
 }
 
 // The server marks math as <span class="math ..."> holding the TeX as text;
@@ -36,6 +52,7 @@ export function renderMath(root) {
         trust: false,
         strict: "ignore",
         maxExpand: 1000,
+        maxSize: 10, // em: no glyph or box bigger than this, so maths cannot cover the page
       });
     } catch {
       // leave the source text as it is

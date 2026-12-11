@@ -113,9 +113,15 @@ func (r *responder) serve(c packetConn, group *net.UDPAddr) {
 		if !ok {
 			continue
 		}
+		local := r.onLink(from.IP)
 		for _, out := range r.answer(buf[:n], from.Port != mdnsPort) {
 			dst := group
 			if out.unicast {
+				// A unicast answer goes only to an asker on this network (RFC 6762
+				// section 11): a forged sender elsewhere would make this a reflector.
+				if !local {
+					continue
+				}
 				dst = from
 			}
 			if b, err := out.msg.Pack(); err == nil {
@@ -124,6 +130,28 @@ func (r *responder) serve(c packetConn, group *net.UDPAddr) {
 		}
 	}
 }
+
+// onLink reports whether ip is on this interface's network: a loopback or
+// link-local address, or one inside a subnet of the interface.
+func (r *responder) onLink(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		return true
+	}
+	addrs, err := r.ifi.Addrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// maxQuestions is the most questions answered from one packet; a real asker
+// sends a handful.
+const maxQuestions = 16
 
 type reply struct {
 	msg     *dns.Msg
@@ -140,7 +168,7 @@ type reply struct {
 // the asker.
 func (r *responder) answer(packet []byte, legacy bool) []reply {
 	var q dns.Msg
-	if q.Unpack(packet) != nil || q.Response || q.Opcode != dns.OpcodeQuery || q.Rcode != 0 {
+	if q.Unpack(packet) != nil || q.Response || q.Opcode != dns.OpcodeQuery || q.Rcode != 0 || len(q.Question) > maxQuestions {
 		return nil
 	}
 	var multi, uni []dns.RR

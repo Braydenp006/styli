@@ -47,12 +47,13 @@ func ServerTLS(key *devicekey.Key, trusted func(id string) bool) *tls.Config {
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{key.Cert},
 		ClientAuth:   tls.RequireAnyClientCert, // any certificate: trust is decided below, by fingerprint
-		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-			id, err := leafID(raw)
-			if err != nil {
-				return err
+		// VerifyConnection, not VerifyPeerCertificate: it also runs when a device
+		// resumes an earlier TLS session, so a revoked device is turned away then too.
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errUnknown
 			}
-			if !trusted(id) {
+			if !trusted(devicekey.Fingerprint(cs.PeerCertificates[0])) {
 				return errUnknown
 			}
 			return nil

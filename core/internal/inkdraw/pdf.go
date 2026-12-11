@@ -290,7 +290,7 @@ func prepare(data []byte) (pdfImage, bool) {
 		}
 		return pdfImage{}, false // CMYK
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, err := decodeImage(data)
 	if err != nil {
 		return pdfImage{}, false
 	}

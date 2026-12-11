@@ -2,6 +2,7 @@ package web
 
 import (
 	"io/fs"
+	"net/http"
 	"net/url"
 	"path"
 	"regexp"
@@ -156,5 +157,23 @@ func TestStaticFilesCarryTheSecurityHeaders(t *testing.T) {
 	}
 	if _, err := fs.Stat(uiFiles, "ui/static/vendor/VENDOR.md"); err != nil {
 		t.Error("VENDOR.md should ship with the vendored files")
+	}
+}
+
+// The UI's files are kept by the browser and checked each time: a second load
+// of an unchanged file comes back as a 304 with no body.
+func TestStaticFilesAreRevalidated(t *testing.T) {
+	e := newEnv(t)
+	resp, b := e.req(t, "GET", "/static/js/app.js", nil)
+	tag := resp.Header.Get("ETag")
+	if resp.StatusCode != 200 || len(b) == 0 || tag == "" || resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("first load: %d %v", resp.StatusCode, resp.Header)
+	}
+	resp, b = e.req(t, "GET", "/static/js/app.js", nil, "If-None-Match", tag)
+	if resp.StatusCode != http.StatusNotModified || len(b) != 0 {
+		t.Fatalf("second load: %d, %d bytes", resp.StatusCode, len(b))
+	}
+	if resp, _ := e.req(t, "GET", "/api/settings", nil); resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("API answers must not be kept: %q", resp.Header.Get("Cache-Control"))
 	}
 }

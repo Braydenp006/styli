@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // The kinds, used by the screen to filter.
@@ -58,8 +59,12 @@ func (l *Log) Add(kind, text string) {
 	if l == nil {
 		return
 	}
-	if len(text) > maxText {
-		text = text[:maxText]
+	if len(text) > maxText { // cut on a character boundary, never inside one
+		n := maxText
+		for n > 0 && !utf8.RuneStart(text[n]) {
+			n--
+		}
+		text = text[:n]
 	}
 	b, err := json.Marshal(Event{Time: l.now().UTC(), Kind: kind, Text: text})
 	if err != nil {

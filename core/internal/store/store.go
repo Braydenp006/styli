@@ -47,6 +47,13 @@ func Open(dir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// Finding a note's files (each listing does it for every note) needs this
+	// index. It is made here rather than in a migration so the database version
+	// stays the same and an older Styli still opens the file.
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS files_by_group ON files (group_n, path)`); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db}, nil
 }
 

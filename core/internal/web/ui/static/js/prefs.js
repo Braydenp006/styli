@@ -46,8 +46,8 @@ export const prefs = {
       if (titles[n.id] !== t) { titles[n.id] = t; changed = true; }
     }
     if (!changed) return;
-    const keep = new Set([...state.pinNotes, ...state.recent]);
-    for (const id of Object.keys(titles)) if (!keep.has(id) && !notes.some((n) => n.id === id)) delete titles[id];
+    const keep = new Set([...state.pinNotes, ...state.recent, ...notes.map((n) => n.id)]);
+    for (const id of Object.keys(titles)) if (!keep.has(id)) delete titles[id];
     state = { ...state, titles };
     write();
   },

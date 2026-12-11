@@ -85,6 +85,17 @@ func TestTrashKeeping(t *testing.T) {
 		t.Fatal("a delete of the current version kept a candidate")
 	}
 
+	// The device saw the current record, but the file was edited here since
+	// and not scanned yet: refused too, or the edit would go to the trash unseen.
+	k := must(v.CreateNote("c.md", []byte("one")))
+	os.WriteFile(filepath.Join(root, "c.md"), []byte("typed in another editor"), 0o600)
+	if err := v.TrashKeeping(k.ID, k.Rev, dev); !errors.Is(err, ErrConflict) {
+		t.Fatalf("unscanned edit at the same rev: %v", err)
+	}
+	if read(t, root, "c.md") != "typed in another editor" {
+		t.Fatal("the edit was trashed")
+	}
+
 	h := must(v.CreateNote("b.md", []byte("one")))
 	_, ver, _ := v.ReadNote(h.ID)
 	must(v.WriteNote(h.ID, []byte("newer"), ver))

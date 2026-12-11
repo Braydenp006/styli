@@ -280,3 +280,17 @@ func TestEmojiDependOnConnectionAndKeys(t *testing.T) {
 		}
 	}
 }
+
+// A device name cannot hide characters that make it look like another name.
+func TestValidNameRefusesInvisibleCharacters(t *testing.T) {
+	for _, n := range []string{"Tablet", "Brayden’s tablet", "Tablette d’école"} {
+		if !ValidName(n) {
+			t.Errorf("%q refused", n)
+		}
+	}
+	for _, n := range []string{"", "Tab\u202elet", "Tab\u200blet", "Tab\u2066let", "Tab\ufefflet", "Tab\nlet"} {
+		if ValidName(n) {
+			t.Errorf("%q allowed", n)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -158,4 +159,32 @@ func TestPageTextCap(t *testing.T) {
 	if !strings.HasPrefix(got, "word word") {
 		t.Errorf("capped text starts with %q", got[:20])
 	}
+}
+
+// One changed number in a valid PDF made the library ask for 128 GB, which Go
+// cannot recover from. Such a file is now refused before the library sees it.
+func TestHugeSizeIsRefused(t *testing.T) {
+	good := makePDF([]string{"hello"})
+	if !bytes.Contains(good, []byte("/Size ")) {
+		t.Fatalf("test PDF has no /Size: %q", good)
+	}
+	for name, bad := range map[string][]byte{
+		"trailer size": regexpReplace(good, `/Size \d+`, "/Size 16000000000"),
+		"xref part":    regexpReplace(good, `(?m)^xref\r?\n0 (\d+)`, "xref\n0 99999999"),
+		"index":        append(append([]byte(nil), good...), []byte("\n<< /Type /XRef /Index [0 4000000000] >>\n")...),
+	} {
+		if _, err := Pages(bad); !errors.Is(err, ErrTooBig) {
+			t.Errorf("%s: Pages gave %v, want ErrTooBig", name, err)
+		}
+		if _, err := Page(bad, 1); !errors.Is(err, ErrTooBig) {
+			t.Errorf("%s: Page gave %v, want ErrTooBig", name, err)
+		}
+	}
+	if n, err := Pages(good); err != nil || n != 1 {
+		t.Fatalf("a good PDF: %d, %v", n, err)
+	}
+}
+
+func regexpReplace(b []byte, re, with string) []byte {
+	return regexp.MustCompile(re).ReplaceAll(b, []byte(with))
 }

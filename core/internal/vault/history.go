@@ -125,7 +125,7 @@ func (v *Vault) readVersion(id, versionID string) ([]byte, error) {
 	if !versionRe.MatchString(versionID) {
 		return nil, ErrNotFound
 	}
-	b, err := readGz(filepath.Join(v.historyPath(id), versionID+".gz"))
+	b, err := readGzNote(filepath.Join(v.historyPath(id), versionID+".gz"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNotFound
 	}
@@ -184,7 +184,7 @@ func (v *Vault) saveVersion(g Group, content []byte, seed *historySeed, force bo
 	now := v.now()
 	var prev []byte // text of the newest version
 	if n := len(vs); n > 0 {
-		if prev, err = readGz(filepath.Join(dir, vs[n-1].ID+".gz")); err != nil {
+		if prev, err = readGzNote(filepath.Join(dir, vs[n-1].ID+".gz")); err != nil {
 			return err
 		}
 	}
@@ -288,6 +288,25 @@ func readGz(p string) ([]byte, error) {
 		return nil, err
 	}
 	return io.ReadAll(zr)
+}
+
+// readGzNote is readGz for a note's history, which is never bigger than
+// MaxNoteSize: a damaged or planted file cannot unzip into more memory.
+func readGzNote(p string) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	b, err := io.ReadAll(io.LimitReader(zr, MaxNoteSize+1))
+	if err == nil && int64(len(b)) > MaxNoteSize {
+		return nil, ErrTooLarge
+	}
+	return b, err
 }
 
 // Period is the calendar unit the "per period" pruning rule counts in.
