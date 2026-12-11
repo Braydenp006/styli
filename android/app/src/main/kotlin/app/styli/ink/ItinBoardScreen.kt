@@ -41,11 +41,15 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,10 +62,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -145,21 +151,29 @@ internal fun ItinBoardView(
             }
         }
         if (stops.isEmpty()) Text("Add notes to the path in Read to put stops on the board.", Modifier.padding(vertical = StySize.space2), color = sty.inkMuted)
-        Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewW = it.width }.horizontalScroll(h).verticalScroll(v)) {
+        // The board is honey wax in a wooden frame, like the logo's tablet (decided 2026-12-11), as the web's .itin-board.
+        Box(
+            Modifier.fillMaxWidth().weight(1f).clip(StyShapes.Lg).background(sty.boardFrame).padding(10.dp).waxGroove(sty, 10.dp)
+                .onSizeChanged { viewW = it.width }.horizontalScroll(h).verticalScroll(v),
+        ) {
             Box(Modifier.size(w.dp, ht.dp)) {
-                // The track behind the stops, and a line from each tied card to its stop.
+                // The track scored into the wax behind the stops (a shaded groove with a light lower edge), and a dashed
+                // groove from each tied card to its stop.
                 Canvas(Modifier.fillMaxSize()) {
                     val k = density.density
                     if (stops.size > 1) {
                         val y = (shift.y + STOP_H / 2f) * k
-                        drawLine(sty.borderStrong, Offset((shift.x + STOP_W / 2f) * k, y), Offset((shift.x + ItinBoard.stopPlace(stops.size - 1).x + STOP_W / 2f) * k, y), 2f * k)
+                        val x0 = (shift.x + STOP_W / 2f) * k
+                        val x1 = (shift.x + ItinBoard.stopPlace(stops.size - 1).x + STOP_W / 2f) * k
+                        drawLine(sty.boardGrooveLight, Offset(x0, y + 1.5f * k), Offset(x1, y + 1.5f * k), 2f * k, StrokeCap.Round)
+                        drawLine(sty.boardGroove, Offset(x0, y), Offset(x1, y), 3f * k, StrokeCap.Round)
                     }
                     board.forEachIndexed { i, c ->
                         val s = if (c.on.isEmpty()) -1 else ctx.stopIds.indexOf(c.on)
                         if (s < 0) return@forEachIndexed
                         val from = Offset((shift.x + ItinBoard.stopPlace(s).x + STOP_W / 2f) * k, (shift.y + STOP_H / 2f) * k)
                         val to = Offset((shift.x + places[i].x + CARD_W / 2f) * k, (shift.y + places[i].y) * k)
-                        drawLine(sty.border, from, to, 1.5f * k)
+                        drawLine(sty.boardGroove, from, to, 1.5f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * k, 4f * k)))
                     }
                 }
                 stops.forEachIndexed { i, e ->
@@ -197,26 +211,30 @@ internal fun addLabel(label: String): String {
     return (if (word.first() in "aeiou") "Add an " else "Add a ") + word
 }
 
-/** A stop: its number and title, which opens the note when it is here, a handwritten note's cover, and where this tablet is. */
+/** A stop pressed into the wax: its number in Roman numerals and its title, which opens the note when it is here, a
+ *  handwritten note's cover, and where this tablet is. */
 @Composable
 private fun StopBox(e: SyncCore.PathEntry, i: Int, ctx: BoardCtx, here: Boolean, modifier: Modifier, open: (NoteFile) -> Unit) {
     val sty = LocalSty.current
     val file = if (e.state == "here") itinTarget(ctx.pathFile, e.path)?.let { ctx.local[it] } else null
     Column(
-        modifier.width(STOP_W.dp).styDepth(if (here) Depth.Card else Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface)
-            .border(1.dp, if (here) sty.honey else sty.border, StyShapes.Lg).padding(StySize.space3),
+        modifier.width(STOP_W.dp).clip(StyShapes.Lg).waxGroove(sty, 4.dp)
+            .then(if (here) Modifier.border(2.dp, sty.boardLink, StyShapes.Lg) else Modifier).padding(StySize.space3),
         verticalArrangement = Arrangement.spacedBy(StySize.space2),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${i + 1}.", Modifier.padding(end = StySize.space2), color = sty.inkMuted)
-            Text(
-                e.title, Modifier.weight(1f).then(if (file != null) Modifier.clickable { open(file) } else Modifier),
-                color = if (file != null) sty.honeyText else sty.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall,
-            )
-        }
-        if (here) BoardChip("You are here", sty.honeyText)
-        stateText(e.state)?.let { BoardChip(it, if (e.state == "missing") sty.danger else sty.inkMuted) }
+        // A screen reader hears "Stop 3", not "I I I".
+        Text(
+            ItinBoard.roman(i + 1), Modifier.semantics { contentDescription = "Stop ${i + 1}" },
+            color = sty.ink, fontFamily = DisplayFont, fontSize = 24.sp, lineHeight = 28.sp,
+        )
+        Text(
+            e.title, if (file != null) Modifier.clickable { open(file) } else Modifier,
+            color = if (file != null) sty.boardLink else sty.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall,
+        )
+        if (here) BoardChip("You are here", sty.boardLink, sty.surface)
+        stateText(e.state)?.let { BoardChip(it, if (e.state == "missing") sty.danger else sty.inkMuted, sty.surface) }
         if (file != null && file.kind != FileKind.MARKDOWN) Cover(file, (STOP_W - 24).dp, 120.dp, Modifier)
     }
 }
@@ -229,11 +247,17 @@ private fun stateText(state: String): String? = when (state) {
     else -> null
 }
 
+/** Wax with a groove's shade along its top, fading over [depth], and a light line along its bottom: pressed in. */
+private fun Modifier.waxGroove(sty: StyColors, depth: androidx.compose.ui.unit.Dp): Modifier = drawBehind {
+    drawRect(sty.boardWax)
+    drawRect(Brush.verticalGradient(listOf(sty.boardGroove, Color.Transparent), endY = depth.toPx()), size = Size(size.width, depth.toPx()))
+    drawRect(sty.boardGrooveLight, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
+}
+
 @Composable
-private fun BoardChip(text: String, color: Color) {
-    val sty = LocalSty.current
+private fun BoardChip(text: String, color: Color, background: Color = LocalSty.current.honeyTint) {
     Text(
-        text, Modifier.clip(StyShapes.Badge).background(sty.honeyTint).padding(horizontal = StySize.space2, vertical = 2.dp),
+        text, Modifier.clip(StyShapes.Badge).background(background).padding(horizontal = StySize.space2, vertical = 2.dp),
         color = color, style = MaterialTheme.typography.labelMedium,
     )
 }

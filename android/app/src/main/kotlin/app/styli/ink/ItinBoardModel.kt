@@ -40,6 +40,18 @@ object ItinBoard {
 
     fun stopPlace(i: Int) = Place(i * STOP_STEP, 0)
 
+    private val romanMarks = listOf(
+        1000 to "M", 900 to "CM", 500 to "D", 400 to "CD", 100 to "C", 90 to "XC",
+        50 to "L", 40 to "XL", 10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I",
+    )
+
+    /** A stop's number on the wax board, in Roman numerals as the web's roman(); digits outside 1 to 3999. */
+    fun roman(n: Int): String {
+        if (n !in 1..3999) return n.toString()
+        var left = n
+        return buildString { for ((value, mark) in romanMarks) while (left >= value) { append(mark); left -= value } }
+    }
+
     /** Where [card] is on the board. A card tied to a stop that has left the path is shown at its offset. */
     fun cardPlace(card: BoardCard, stopIds: List<String>): Place {
         val i = if (card.on.isEmpty()) -1 else stopIds.indexOf(card.on)

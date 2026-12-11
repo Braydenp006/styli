@@ -16,6 +16,11 @@
   --bone: #EFE7D4;
   --danger: #B3261E;
   --success: #2E6B45;
+  --board-wax: #E8CF98;
+  --board-frame: #6B4A2B;
+  --board-groove: #6B4A2B73;
+  --board-groove-light: #FFFFFF8C;
+  --board-link: #744A0C;
   --nexus-chart-1: #C2A25A;
   --nexus-chart-2: #B9744A;
   --nexus-chart-3: #B0605A;
@@ -77,6 +82,11 @@
     --bone: #EFE7D4;
     --danger: #F2B8B5;
     --success: #8FD3A8;
+    --board-wax: #3B2F1D;
+    --board-frame: #8A6440;
+    --board-groove: #0000008C;
+    --board-groove-light: #FFFFFF12;
+    --board-link: #E0AE57;
     --nexus-chart-1: #E2CB8A;
     --nexus-chart-2: #D99A72;
     --nexus-chart-3: #D68F86;

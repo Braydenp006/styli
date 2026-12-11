@@ -253,3 +253,21 @@ test("overviewState says whether an overview is written and still fits its notes
   assert.equal(overviewState({ text: "A.", made: "0123456789abcdef" }), "ready");
   assert.equal(overviewState({ text: "A.", made: "0123456789abcdef", stale: true }), "stale");
 });
+
+import { roman } from "../ui/static/js/itinlogic.js";
+
+test("roman writes the board's stop numbers", () => {
+  assert.equal(roman(1), "I");
+  assert.equal(roman(4), "IV");
+  assert.equal(roman(9), "IX");
+  assert.equal(roman(14), "XIV");
+  assert.equal(roman(40), "XL");
+  assert.equal(roman(1994), "MCMXCIV");
+  assert.equal(roman(3999), "MMMCMXCIX");
+});
+
+test("roman falls back to digits outside 1 to 3999", () => {
+  assert.equal(roman(0), "0");
+  assert.equal(roman(4000), "4000");
+  assert.equal(roman(2.5), "2.5");
+});

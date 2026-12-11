@@ -10,7 +10,7 @@ import { showToast } from "../toast.js";
 import { noteFinder, overviewBody, pieceBody } from "./itinparts.js";
 import { here } from "../itinhere.js";
 import {
-  cardPlace, entryFor, isNotebookLink, newCardId, placeCard, retieCard, stateText, stopPlace, textReadsAsMarkup,
+  cardPlace, entryFor, isNotebookLink, newCardId, placeCard, retieCard, roman, stateText, stopPlace, textReadsAsMarkup,
 } from "../itinlogic.js";
 
 const PAD = 48; // room around everything on the board
@@ -56,7 +56,10 @@ export function createBoard({ save }) {
     // The track behind the stops.
     if (stops.length > 1) {
       const y = shift.y + STOP_H / 2;
-      lines.append(line(shift.x + STOP_W / 2, y, shift.x + stopPlace(stops.length - 1).x + STOP_W / 2, y, "itin-track"));
+      const x1 = shift.x + STOP_W / 2, x2 = shift.x + stopPlace(stops.length - 1).x + STOP_W / 2;
+      // A line scored into the wax: the light lower edge first, then the groove over it.
+      lines.append(line(x1, y + 1.5, x2, y + 1.5, "itin-track-edge"));
+      lines.append(line(x1, y, x2, y, "itin-track"));
     }
     stops.forEach((entry, i) => canvas.append(stopBox(entry, i, shift, path.id)));
 
@@ -114,12 +117,14 @@ export function createBoard({ save }) {
     const cover = onDevice && isNotebookLink(entry.path) ? h("div", { class: "itin-stop-cover" }) : null;
     const box = h("div", { class: "itin-stop" + (atStop ? " is-here" : ""), "data-stop": entry.id },
       h("div", { class: "itin-stop-head" },
-        h("span", { class: "itin-entry-number" }, String(i + 1) + "."),
+        // The numeral is for the eye; a screen reader hears "Stop 2" instead of "I I".
+        h("span", { class: "itin-entry-number", "aria-hidden": "true" }, roman(i + 1)),
+        h("span", { class: "sr-only" }, `Stop ${i + 1}`),
         onDevice
           ? h("a", { class: "itin-entry-title", href: href.note(entry.id), onclick: () => here().set(pathId, entry.id) }, entry.title)
           : h("span", { class: "itin-entry-title" }, entry.title)),
-      atStop ? h("span", { class: "sty-chip sty-chip--success itin-here" }, "You are here") : null,
-      text ? h("span", { class: "sty-chip " + (entry.state === "missing" ? "sty-chip--danger" : "sty-chip--honey") }, text) : null,
+      atStop ? h("span", { class: "sty-chip itin-here" }, "You are here") : null,
+      text ? h("span", { class: "sty-chip" + (entry.state === "missing" ? " sty-chip--danger" : "") }, text) : null,
       cover);
     box.style.left = `${shift.x + at.x}px`;
     box.style.top = `${shift.y + at.y}px`;

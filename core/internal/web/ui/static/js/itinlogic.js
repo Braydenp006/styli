@@ -147,6 +147,20 @@ export const MAX_OVERVIEW_NOTES = 12; // keep in step with aiqueue.MaxOverviewNo
 // Places are in board pixels. Stops sit on one track, left to right, in path
 // order. A card tied to a stop keeps its place as an offset from that stop, so
 // it follows the stop when the path is reordered.
+// A stop's number on the board, in Roman numerals as on a wax tablet: 4 is IV,
+// 1999 is MCMXCIX. Numbers past 3999, which Roman numerals can't write, stay
+// as digits.
+export function roman(n) {
+  if (!Number.isInteger(n) || n < 1 || n > 3999) return String(n);
+  const marks = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
+    [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+  let out = "";
+  for (const [value, mark] of marks) {
+    while (n >= value) { out += mark; n -= value; }
+  }
+  return out;
+}
+
 export const STOP_STEP = 280; // from one stop to the next
 export const MAX_PLACE = 1000000; // the server refuses anything further out
 

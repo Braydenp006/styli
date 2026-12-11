@@ -133,4 +133,16 @@ class ItinBoardTest {
             ItinBoard.pieceLines(md),
         )
     }
+
+    @Test fun stopsAreNumberedInRomanNumeralsAsOnTheWeb() {
+        assertEquals("I", ItinBoard.roman(1))
+        assertEquals("IV", ItinBoard.roman(4))
+        assertEquals("IX", ItinBoard.roman(9))
+        assertEquals("XIV", ItinBoard.roman(14))
+        assertEquals("XL", ItinBoard.roman(40))
+        assertEquals("MCMXCIV", ItinBoard.roman(1994))
+        assertEquals("MMMCMXCIX", ItinBoard.roman(3999))
+        assertEquals("0", ItinBoard.roman(0))
+        assertEquals("4000", ItinBoard.roman(4000))
+    }
 }
