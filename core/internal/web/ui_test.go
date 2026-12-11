@@ -177,3 +177,24 @@ func TestStaticFilesAreRevalidated(t *testing.T) {
 		t.Fatalf("API answers must not be kept: %q", resp.Header.Get("Cache-Control"))
 	}
 }
+
+// Mermaid is not linked from the page: mermaid.js adds it the first time a note has a diagram. So check the file it
+// names is really there, served as a script, with its licence beside it.
+func TestMermaidLibraryIsServed(t *testing.T) {
+	e := newEnv(t)
+	src, err := fs.ReadFile(uiFiles, "ui/static/js/mermaid.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`MERMAID_SRC = "(/static/vendor/[^"]+\.js)"`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("mermaid.js names no library under /static/vendor/")
+	}
+	resp, body := e.req(t, "GET", string(m[1]), nil)
+	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/javascript") || len(body) < 1_000_000 {
+		t.Errorf("%s: %d %q, %d bytes", m[1], resp.StatusCode, resp.Header.Get("Content-Type"), len(body))
+	}
+	if _, err := fs.Stat(uiFiles, "ui/static/vendor/licenses/mermaid-MIT.txt"); err != nil {
+		t.Error("Mermaid's licence should ship with it")
+	}
+}

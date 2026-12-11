@@ -1,6 +1,9 @@
 // Puts the HTML the Go core made from a note's Markdown (internal/mdrender) on the page. Raw HTML in a note is dropped
 // there, and the page's Content-Security-Policy would stop any script anyway, which is why setting innerHTML here is
-// acceptable: it is the only place in the UI that does. Shared by the web UI and the tablet's editor page.
+// acceptable: it is the only place in the UI that does, apart from Mermaid's diagram pictures (see mermaid.js).
+// Shared by the web UI and the tablet's editor page.
+import { renderDiagrams } from "./mermaid.js";
+
 export function renderHtml(el, html) {
   el.innerHTML = html;
   for (const a of el.querySelectorAll("a[href]")) {
@@ -24,6 +27,8 @@ export function renderHtml(el, html) {
     }
   }
   renderMath(el);
+  // Diagrams draw a moment later, once Mermaid has loaded; the rest of the note is already on the page.
+  renderDiagrams(el).catch(() => {});
 }
 
 // linkTarget is where a link goes, or null when it should not be a link.

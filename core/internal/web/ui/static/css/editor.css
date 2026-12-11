@@ -53,6 +53,9 @@
 .prose pre code { background: none; padding: 0; }
 .prose hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-5) 0; }
 .prose img { max-width: 100%; height: auto; border-radius: var(--radius-md); }
+.prose .mermaid-diagram { margin: 0 0 var(--space-3); overflow-x: auto; text-align: center; }
+.prose .mermaid-diagram svg { max-width: 100%; height: auto; }
+.prose .diagram-error { margin: calc(-1 * var(--space-2)) 0 var(--space-3); font-size: 13px; line-height: 20px; color: var(--danger); }
 .prose table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; }
 .prose th, .prose td { border: 1px solid var(--border-strong); padding: var(--space-1) var(--space-3); text-align: left; }
 .prose th { background: var(--sidebar); font-weight: 600; }
