@@ -112,7 +112,7 @@ class InkLogTest {
         val sh2 = m.addShape { Shape(it, ShapeKind.RECT, 4000f, 600f, 1000f, 1000f, corner = 120f) }
         m.addConnector { Connector(it, End(sh.id, End.SPOT, 10f, 20f, 0.25f, 0.75f), End(sh2.id, 2, 4000f, 1100f), Arrowhead.OPEN, Arrowhead.DOT, 0xFF990000.toInt(), 50f, true, Route.ELBOW, 77f, listOf(2500f to 100f, 3000f to 900f)) }
         m.addFill(0x80FF0000.toInt(), listOf(listOf(0f to 0f, 100f to 0f, 100f to 100f, 0f to 100f), listOf(25f to 25f, 75f to 25f, 50f to 75f)))
-        m.addPicture { Picture(it, 100f, 100f, 800f, 600f, "ab.jpg", "ab".repeat(32), 1600, 1200, angle = 0.25f, cropX = 0.1f, cropY = 0.2f, cropW = 0.5f, cropH = 0.6f) }
+        m.addPicture { Picture(it, 100f, 100f, 800f, 600f, "ab".repeat(32) + ".jpg", "ab".repeat(32), 1600, 1200, angle = 0.25f, cropX = 0.1f, cropY = 0.2f, cropW = 0.5f, cropH = 0.6f) }
         val series = listOf(
             ChartSeries("A", 0xFF112233.toInt(), listOf(1000, -2500, 3000), setOf(1), ChartKind.LINE, true, true, listOf(1L, 2L, 3L), listOf(5L, 6L, 7L), listOf(100L, 0L, 0L), "sin(x)"),
             ChartSeries("B", 0xFF445566.toInt(), listOf(4, 5, 6)),
