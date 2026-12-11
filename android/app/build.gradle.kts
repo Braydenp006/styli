@@ -36,6 +36,8 @@ android {
         // The ink format's schema and sample file are shared with the Go core.
         (getByName("main") as ExtensionAware).extensions.getByName<SourceDirectorySet>("proto").srcDir("../../proto")
         getByName("test").resources.srcDir("../../proto/testdata")
+        // The outlines map charts draw are the core's own files (see core/internal/inkdraw/maps.go), read as resources.
+        getByName("main").resources.srcDir("../../core/internal/inkdraw/maps")
         // The Markdown editor page (see src/main/editor-host) is the web UI's own editor, copied in at build time.
         getByName("main").assets.srcDir(editorAssets)
     }

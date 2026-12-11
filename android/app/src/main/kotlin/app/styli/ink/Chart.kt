@@ -12,7 +12,10 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-enum class ChartKind { BAR, LINE, PIE, AREA, DONUT, RADAR, POLAR, FUNNEL, WATERFALL, COMBO, GAUGE, SPARKLINE, CANDLESTICK, SCATTER, BUBBLE, HISTOGRAM, BOXPLOT, HEATMAP, TREEMAP, GANTT, SANKEY, SUNBURST, TIMELINE, CALENDAR, FUNCTION }
+enum class ChartKind { BAR, LINE, PIE, AREA, DONUT, RADAR, POLAR, FUNNEL, WATERFALL, COMBO, GAUGE, SPARKLINE, CANDLESTICK, SCATTER, BUBBLE, HISTOGRAM, BOXPLOT, HEATMAP, TREEMAP, GANTT, SANKEY, SUNBURST, TIMELINE, CALENDAR, FUNCTION, MAP }
+
+/** Where a chart's legend goes. Bottom is the default. */
+enum class LegendPos { BOTTOM, TOP, LEFT, RIGHT }
 
 /** How a line (or the top of an area) joins its points. */
 enum class Curve { STRAIGHT, SMOOTH, STEP }
@@ -95,6 +98,9 @@ data class Chart(
     val xMax: Long = 0,
     val yMin: Long = 0,
     val yMax: Long = 0,
+    val legendPos: LegendPos = LegendPos.BOTTOM,
+    /** Map charts: which map ("world", "canada" or "usa"; empty means the world). */
+    val map: String = "",
 ) {
     /** The base text size: [fontSize], or a twenty-fourth of the box's height. */
     val textSize: Float get() = if (fontSize > 0f) fontSize else height / 24f
@@ -125,6 +131,23 @@ data class Chart(
         val scale = sqrt(abs(map.a * map.d - map.b * map.c)).toFloat()
         val turn = kotlin.math.atan2(map.b, map.a).toFloat()
         return copy(x = map.x(x, y), y = map.y(x, y), width = width * scale, height = height * scale, angle = angle + turn, fontSize = fontSize * scale)
+    }
+
+    /**
+     * The chart stretched by dragging its corner [corner] (0 top left, 1 top right, 2 bottom left, 3 bottom right) to
+     * the page point [px], [py]; the opposite corner stays put. Unlike [moved] the width and height change on their
+     * own and the text keeps its size, so a chart can be made wider without its words growing. No smaller than
+     * [minW] by [minH].
+     */
+    fun stretched(corner: Int, px: Float, py: Float, minW: Float, minH: Float): Chart {
+        val left = corner == 0 || corner == 2; val top = corner == 0 || corner == 1
+        val ax = if (left) width else 0f; val ay = if (top) height else 0f // the corner that stays put, in the chart's frame
+        val (lx, ly) = toLocal(px, py)
+        val w = max(minW, if (left) ax - lx else lx - ax)
+        val h = max(minH, if (top) ay - ly else ly - ay)
+        val nl = if (left) ax - w else 0f; val nt = if (top) ay - h else 0f // the new top left, in the old frame
+        val (nx, ny) = toPage(nl, nt)
+        return copy(x = nx, y = ny, width = w, height = h, fontSize = if (fontSize > 0f) fontSize else textSize)
     }
 
     /** How series [s] is drawn: its own kind in a combo, otherwise what the chart is. */
@@ -169,7 +192,7 @@ object ChartMaths {
     }
 
     /** Kinds drawn against a value axis (with numbers down one side and category names along the other). */
-    fun hasAxes(k: ChartKind) = k != ChartKind.PIE && k != ChartKind.DONUT && k != ChartKind.RADAR && k != ChartKind.POLAR && k != ChartKind.FUNNEL && k != ChartKind.GAUGE && k != ChartKind.SPARKLINE && k != ChartKind.TREEMAP && k != ChartKind.SANKEY && k != ChartKind.SUNBURST && k != ChartKind.CALENDAR
+    fun hasAxes(k: ChartKind) = k != ChartKind.PIE && k != ChartKind.DONUT && k != ChartKind.RADAR && k != ChartKind.POLAR && k != ChartKind.FUNNEL && k != ChartKind.GAUGE && k != ChartKind.SPARKLINE && k != ChartKind.TREEMAP && k != ChartKind.SANKEY && k != ChartKind.SUNBURST && k != ChartKind.CALENDAR && k != ChartKind.MAP
 
     /**
      * The chart as its values are drawn: a 100% stack turns each category's values into shares of 100, and a population
@@ -238,17 +261,72 @@ object ChartMaths {
     }
 
     /** Where things sit inside the chart's box, in its own frame (origin at the box's top left). */
-    class Layout(val plot: Box, val title: Box?, val legend: Box?, val xLabel: Box?, val yLabel: Box?)
+    /**
+     * [legendSide] says the legend is a column beside the plot (left or right), not a row; [slant] is the room below
+     * the plot for category names written on a slant, zero when they fit flat.
+     */
+    class Layout(val plot: Box, val title: Box?, val legend: Box?, val xLabel: Box?, val yLabel: Box?, val legendSide: Boolean = false, val slant: Double = 0.0)
+
+    /**
+     * The widest a name in a legend row may be so that all of them fit in [room], each also taking [extra] for its
+     * swatch and gaps: the long names are cut to one length and the short ones stay whole. Never below [least] (with
+     * too many names for that, the ones that do not fit are left off). Infinite when they all fit whole.
+     */
+    fun legendCap(widths: List<Double>, room: Double, extra: Double, least: Double): Double {
+        if (widths.isEmpty() || widths.sumOf { it + extra } <= room) return Double.POSITIVE_INFINITY
+        val sorted = widths.sorted()
+        var used = 0.0 // the names shorter than the cap, whole
+        for ((i, w) in sorted.withIndex()) {
+            val cap = (room - used - sorted.size * extra) / (sorted.size - i)
+            if (cap <= w) return max(cap, least)
+            used += w
+        }
+        return max(sorted.last(), least)
+    }
+
+    private fun runes(s: String) = s.codePointCount(0, s.length)
+
+    /** Whether [c] shows a legend: names for the kinds that list them, a colour ramp for a map. */
+    fun hasLegend(c: Chart) = !c.hideLegend && (legendNames(c).isNotEmpty() || c.kind == ChartKind.MAP)
+
+    /**
+     * How wide a legend beside the plot is: enough for the longest name (a guess from its length, the same as the
+     * core's, so both draw it alike), but no more than three tenths of the chart.
+     */
+    fun legendWidth(c: Chart, w: Double = c.width.toDouble()): Double {
+        val f = c.textSize.toDouble()
+        if (c.kind == ChartKind.MAP) return min(w * 0.3, f * 5.5)
+        val longest = max(1, legendNames(c).maxOfOrNull { runes(it) } ?: 1)
+        return min(w * 0.3, longest * f * 0.5 + f * 2.6)
+    }
+
+    /** How wide the names down the side of sideways bars, a Gantt chart or a heatmap may be. */
+    fun sideRoom(c: Chart, w: Double = c.width.toDouble()): Double {
+        val f = c.textSize.toDouble()
+        val longest = max(1, c.categories.maxOfOrNull { runes(it) } ?: 1)
+        return min(w * 0.3, longest * f * 0.5 + f * 0.6)
+    }
+
+    /** Whether the category names go along the bottom, one under each slot (the kinds drawn upright against an axis). */
+    fun namesUnder(c: Chart) = when (c.kind) {
+        ChartKind.BAR -> !c.horizontal && !c.pyramid
+        ChartKind.LINE, ChartKind.AREA, ChartKind.WATERFALL, ChartKind.COMBO, ChartKind.CANDLESTICK -> true
+        else -> false
+    }
 
     /** The names the legend lists (empty for the kinds that have none). */
     fun legendNames(c: Chart): List<String> = when (c.kind) {
         ChartKind.PIE, ChartKind.DONUT, ChartKind.POLAR, ChartKind.FUNNEL -> c.categories
-        ChartKind.GAUGE, ChartKind.WATERFALL, ChartKind.CANDLESTICK, ChartKind.SPARKLINE, ChartKind.HISTOGRAM, ChartKind.BOXPLOT, ChartKind.HEATMAP, ChartKind.GANTT, ChartKind.SANKEY, ChartKind.SUNBURST, ChartKind.TIMELINE, ChartKind.CALENDAR -> emptyList()
+        ChartKind.GAUGE, ChartKind.WATERFALL, ChartKind.CANDLESTICK, ChartKind.SPARKLINE, ChartKind.HISTOGRAM, ChartKind.BOXPLOT, ChartKind.HEATMAP, ChartKind.GANTT, ChartKind.SANKEY, ChartKind.SUNBURST, ChartKind.TIMELINE, ChartKind.CALENDAR, ChartKind.MAP -> emptyList()
         ChartKind.TREEMAP -> c.groups.filter { it.isNotBlank() }.distinct()
         else -> c.series.map { it.name }
     }
 
-    /** Lays the parts out for a box of [w] by [h] with text [font] high: a title on top, the legend and axis labels underneath, numbers down the sides. */
+    /**
+     * Lays the parts out for a box of [w] by [h]: a title on top, the legend where it was put (underneath unless said
+     * otherwise), the axis labels, numbers down the side and category names underneath (on a slant when they would
+     * not fit flat). The core lays charts out the same way, number for number.
+     */
     fun layout(c: Chart, w: Double = c.width.toDouble(), h: Double = c.height.toDouble()): Layout {
         val f = c.textSize.toDouble()
         val pad = f * 0.6
@@ -256,19 +334,39 @@ object ChartMaths {
         if (c.kind == ChartKind.SPARKLINE) return Layout(Box(pad, pad + d3, max(pad + 1, w - pad - d3), max(pad + 1, h - pad)), null, null, null, null)
         var top = pad; var bottom = h - pad; var left = pad; var right = w - pad
         val title = if (c.title.isNotBlank()) Box(pad, top, right, top + f * 1.8).also { top += f * 2.0 } else null
-        val showLegend = !c.hideLegend && legendNames(c).isNotEmpty()
-        val legend = if (showLegend) Box(pad, bottom - f * 1.6, right, bottom).also { bottom -= f * 1.9 } else null
+        var legend: Box? = null
+        var side = false
+        var legL = 0.0
+        if (hasLegend(c)) when (c.legendPos) {
+            LegendPos.TOP -> { legend = Box(pad, top, right, top + f * 1.6); top += f * 1.9 }
+            LegendPos.LEFT -> { side = true; legL = left; left += legendWidth(c, w) + f * 0.6 }
+            LegendPos.RIGHT -> { side = true; right -= legendWidth(c, w); legL = right; right -= f * 0.6 }
+            LegendPos.BOTTOM -> { legend = Box(pad, bottom - f * 1.6, right, bottom); bottom -= f * 1.9 }
+        }
         val axes = hasAxes(c.kind)
         val xLabel = if (axes && c.xLabel.isNotBlank()) Box(left, bottom - f * 1.4, right, bottom).also { bottom -= f * 1.6 } else null
-        val yLabel = if (axes && c.yLabel.isNotBlank()) Box(pad, top, pad + f * 1.4, bottom).also { left += f * 1.6 } else null
-        if (c.threeD && (axes || c.kind == ChartKind.RADAR || c.kind == ChartKind.FUNNEL || c.kind == ChartKind.TREEMAP || c.kind == ChartKind.SANKEY || c.kind == ChartKind.CALENDAR)) { top += d3; right -= d3 }
+        val yLabel = if (axes && c.yLabel.isNotBlank()) Box(left, top, left + f * 1.4, bottom).also { left += f * 1.6 } else null
+        if (c.threeD && (axes || c.kind == ChartKind.RADAR || c.kind == ChartKind.FUNNEL || c.kind == ChartKind.TREEMAP || c.kind == ChartKind.SANKEY || c.kind == ChartKind.CALENDAR || c.kind == ChartKind.MAP)) { top += d3; right -= d3 }
+        var slant = 0.0
         if (axes) {
             val sideBars = (c.horizontal && c.kind == ChartKind.BAR) || c.kind == ChartKind.GANTT || c.kind == ChartKind.HEATMAP
-            left += if (c.kind == ChartKind.TIMELINE) 0.0 else if (sideBars) min(w * 0.3, (c.categories.maxOfOrNull { it.length } ?: 1) * f * 0.5 + f * 0.6) else f * 3.6
-            bottom -= f * 1.6 // the category names (or, for sideways bars, the numbers) underneath
+            left += if (c.kind == ChartKind.TIMELINE) 0.0 else if (sideBars) sideRoom(c, w) else f * 3.6
             if (c.kind == ChartKind.COMBO && c.series.any { it.secondary }) right -= f * 3.6
+            var under = f * 1.6 // the category names (or, for sideways bars, the numbers) underneath
+            val n = c.categories.size
+            if (namesUnder(c) && n > 1) {
+                // About how wide the longest name is (a guess from its length, so the tablet and the core agree), against its slot.
+                val wide = (c.categories.maxOfOrNull { runes(it) } ?: 0) * f * 0.8 * 0.55
+                if (wide > (right - left) / n * 0.95) {
+                    val room = min(h * 0.3, wide * 0.71 + f * 0.9)
+                    if (room > under) { slant = room; under = room }
+                }
+            }
+            bottom -= under
         }
-        return Layout(Box(left, top, max(left + 1.0, right), max(top + 1.0, bottom)), title, legend, xLabel, yLabel)
+        val plot = Box(left, top, max(left + 1.0, right), max(top + 1.0, bottom))
+        if (side) legend = Box(legL, plot.t, legL + legendWidth(c, w), plot.b)
+        return Layout(plot, title, legend, xLabel, yLabel, side, slant)
     }
 
     /** y in the box's frame for the value [v] on [scale], with the plot [p] (higher values are further up). */

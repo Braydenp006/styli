@@ -27,8 +27,8 @@ object ChartDraw {
     }
 
     /** [s] cut short with an ellipsis so that it is no wider than [max] at text size [size]. */
-    private fun fitted(s: String, max: Double, size: Float): String {
-        text.textSize = size; text.isFakeBoldText = false
+    private fun fitted(s: String, max: Double, size: Float, bold: Boolean = false): String {
+        text.textSize = size; text.isFakeBoldText = bold
         if (text.measureText(s) <= max) return s
         var n = s.length
         while (n > 1 && text.measureText(s.substring(0, n) + "\u2026") > max) n--
@@ -56,7 +56,7 @@ object ChartDraw {
             line.strokeWidth = px; line.color = 0xFFBDBDBD.toInt()
             canvas.drawRect(0f, 0f, c.width, c.height, line)
         }
-        lay.title?.let { label(canvas, c.title, (it.l + it.r) / 2, it.b - f * 0.4, f * 1.2f, Paint.Align.CENTER, ink, true) }
+        lay.title?.let { label(canvas, fitted(c.title, it.r - it.l, f * 1.2f, true), (it.l + it.r) / 2, it.b - f * 0.4, f * 1.2f, Paint.Align.CENTER, ink, true) }
         val p = lay.plot
         when (c.kind) {
             ChartKind.PIE, ChartKind.DONUT -> pie(canvas, c, p, ink)
@@ -76,14 +76,15 @@ object ChartDraw {
             ChartKind.TIMELINE -> timeline(canvas, c, p, ink, px)
             ChartKind.CALENDAR -> calendar(canvas, c, p, ink)
             ChartKind.FUNCTION -> function(canvas, c, p, ink, px)
+            ChartKind.MAP -> geoMap(canvas, c, p, ink, px)
             else -> axesChart(canvas, c, lay, ink, px)
         }
-        lay.legend?.let { legend(canvas, c, it, ink) }
-        lay.xLabel?.let { label(canvas, c.xLabel, (it.l + it.r) / 2, it.b - f * 0.3, f, Paint.Align.CENTER, ink) }
+        lay.legend?.let { legend(canvas, c, it, ink, lay.legendSide, px) }
+        lay.xLabel?.let { label(canvas, fitted(c.xLabel, it.r - it.l, f),  (it.l + it.r) / 2, it.b - f * 0.3, f, Paint.Align.CENTER, ink) }
         lay.yLabel?.let {
             canvas.save()
             canvas.rotate(-90f, ((it.l + it.r) / 2).toFloat(), ((it.t + it.b) / 2).toFloat())
-            label(canvas, c.yLabel, (it.l + it.r) / 2, (it.t + it.b) / 2 + f * 0.35, f, Paint.Align.CENTER, ink)
+            label(canvas, fitted(c.yLabel, it.b - it.t, f), (it.l + it.r) / 2, (it.t + it.b) / 2 + f * 0.35, f, Paint.Align.CENTER, ink)
             canvas.restore()
         }
     }
@@ -118,10 +119,21 @@ object ChartDraw {
         if (has2) for (t in scale2.ticks) label(canvas, ChartMaths.format(t), p.r + f * 0.4, ChartMaths.yOf(p, scale2, t) + f * 0.3, f * 0.8f, Paint.Align.LEFT, comboRight ?: ink)
         if (side) {
             val slot = (p.b - p.t) / maxOf(1, n)
-            for ((i, name) in c.categories.withIndex()) label(canvas, name, p.l - f * 0.4, p.t + slot * (i + 0.5) + f * 0.3, f * 0.8f, Paint.Align.RIGHT, ink)
+            val room = ChartMaths.sideRoom(c0) - f * 0.5
+            for ((i, name) in c.categories.withIndex()) label(canvas, fitted(name, room, f * 0.8f), p.l - f * 0.4, p.t + slot * (i + 0.5) + f * 0.3, f * 0.8f, Paint.Align.RIGHT, ink)
         } else {
             val slot = (p.r - p.l) / maxOf(1, n)
-            for ((i, name) in c.categories.withIndex()) label(canvas, fitted(name, slot * 0.95, f * 0.8f), p.l + slot * (i + 0.5), p.b + f * 1.2, f * 0.8f, Paint.Align.CENTER, ink)
+            for ((i, name) in c.categories.withIndex()) {
+                val x = p.l + slot * (i + 0.5)
+                if (lay.slant > 0) {
+                    // Too long to sit flat: written on a slant, ending under its slot.
+                    canvas.save()
+                    canvas.translate(x.toFloat(), (p.b + f * 0.9).toFloat())
+                    canvas.rotate(-45f)
+                    label(canvas, fitted(name, (lay.slant - f * 0.9) / 0.71, f * 0.8f), f * 0.3, f * 0.3, f * 0.8f, Paint.Align.RIGHT, ink)
+                    canvas.restore()
+                } else label(canvas, fitted(name, slot * 0.95, f * 0.8f), x, p.b + f * 1.2, f * 0.8f, Paint.Align.CENTER, ink)
+            }
         }
         when (c.kind) {
             ChartKind.WATERFALL -> waterfall(canvas, c, p, scale, d, ink)
@@ -457,8 +469,8 @@ object ChartDraw {
             if (c.showValues) label(canvas, ChartMaths.format(cell.value), (b.l + b.r) / 2, (b.t + b.b) / 2 + f * 0.3, f * 0.8f, Paint.Align.CENTER, if (cell.t > 0.55) Color.WHITE else Color.BLACK)
         }
         val rows = c.categories.size; val cols = c.series.size
-        for (r in 0 until rows) label(canvas, c.categories[r], p.l - f * 0.4, p.t + (p.b - p.t) / rows * (r + 0.5) + f * 0.3, f * 0.8f, Paint.Align.RIGHT, ink)
-        for (k in 0 until cols) label(canvas, c.series[k].name, p.l + (p.r - p.l) / cols * (k + 0.5), p.b + f * 1.2, f * 0.8f, Paint.Align.CENTER, ink)
+        for (r in 0 until rows) label(canvas, fitted(c.categories[r], ChartMaths.sideRoom(c) - f * 0.5, f * 0.8f), p.l - f * 0.4, p.t + (p.b - p.t) / rows * (r + 0.5) + f * 0.3, f * 0.8f, Paint.Align.RIGHT, ink)
+        for (k in 0 until cols) label(canvas, fitted(c.series[k].name, (p.r - p.l) / cols * 0.95, f * 0.8f), p.l + (p.r - p.l) / cols * (k + 0.5), p.b + f * 1.2, f * 0.8f, Paint.Align.CENTER, ink)
     }
 
     // ---- treemap ----
@@ -486,7 +498,7 @@ object ChartDraw {
         xAxis(canvas, c, p, scale, ink, px, c.dateAxis)
         val n = c.categories.size
         val slot = (p.b - p.t) / maxOf(1, n)
-        for (i in 0 until n) label(canvas, c.categories[i], p.l - f * 0.4, p.t + slot * (i + 0.5) + f * 0.3, f * 0.8f, Paint.Align.RIGHT, ink)
+        for (i in 0 until n) label(canvas, fitted(c.categories[i], ChartMaths.sideRoom(c) - f * 0.5, f * 0.8f), p.l - f * 0.4, p.t + slot * (i + 0.5) + f * 0.3, f * 0.8f, Paint.Align.RIGHT, ink)
         val colour = c.series.firstOrNull()?.color ?: Chart.colourFor(0)
         val d = if (c.threeD) f * 0.9 else 0.0
         for (b in ChartMaths.gantt(c, p, scale)) {
@@ -868,26 +880,114 @@ object ChartDraw {
         }
     }
 
-    private fun legend(canvas: Canvas, c: Chart, box: Box, ink: Int) {
+    // ---- map ----
+
+    private const val MAP_NO_VALUE = 0xFFE6E6E6.toInt()
+    private const val MAP_SHADOW = 0xFFB0B0B0.toInt()
+
+    private fun regionPath(r: ChartMaps.Region, s: Double, ox: Double, oy: Double, dx: Double, dy: Double): Path {
+        path.reset()
+        for (ring in r.rings) {
+            var i = 0
+            while (i + 1 < ring.size) {
+                val x = (ox + ring[i] * s + dx).toFloat(); val y = (oy + ring[i + 1] * s + dy).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                i += 2
+            }
+            path.close()
+        }
+        return path
+    }
+
+    /** Regions shaded by their value (as the core's chartmap.go draws them): grey with no value, white edges between. */
+    private fun geoMap(canvas: Canvas, c: Chart, p: Box, ink: Int, px: Float) {
         val f = c.textSize
-        val names = ChartMaths.legendNames(c)
+        val d = ChartMaps.data(c)
+        val (s, ox, oy) = ChartMaps.fit(d.map, p)
+        if (c.threeD) { // the whole map lifted off the panel, with its shadow down and to the right
+            val dd = f * 0.35; solid.color = MAP_SHADOW
+            for (r in d.map.regions) canvas.drawPath(regionPath(r, s, ox, oy, dd, dd), solid)
+        }
+        line.strokeWidth = maxOf(px, f * 0.06f); line.color = Color.WHITE
+        for ((i, r) in d.map.regions.withIndex()) {
+            solid.color = d.value[i]?.let { ChartMaths.heatColour(c, d.shadeOf(it)) } ?: MAP_NO_VALUE
+            val rp = regionPath(r, s, ox, oy, 0.0, 0.0)
+            canvas.drawPath(rp, solid); canvas.drawPath(rp, line)
+        }
+        if (c.showValues) for ((i, r) in d.map.regions.withIndex()) d.value[i]?.let { haloLabel(canvas, ChartMaths.format(it), ox + r.lx * s, oy + r.ly * s + f * 0.25, f * 0.7f, Paint.Align.CENTER, ink) }
+    }
+
+    /** A map's legend: the colour ramp from the lowest value to the highest, numbered at both ends. */
+    private fun mapRamp(canvas: Canvas, c: Chart, box: Box, column: Boolean, ink: Int, px: Float) {
+        val f = c.textSize
+        val d = ChartMaps.data(c)
+        if (d.value.isEmpty()) return
+        val steps = 24
+        val lo = ChartMaths.format(d.lo); val hi = ChartMaths.format(d.hi)
+        val size = f * 0.8f
+        if (column) { // upright, the highest at the top, the numbers beside it
+            val h = minOf(box.b - box.t, f * 10.0)
+            val t = (box.t + box.b) / 2 - h / 2
+            for (k in 0 until steps) {
+                val y0 = t + h * k / steps
+                solid.color = ChartMaths.heatColour(c, 1 - k.toDouble() / (steps - 1))
+                canvas.drawRect(box.l.toFloat(), y0.toFloat(), (box.l + f * 0.8f).toFloat(), (y0 + h / steps + px).toFloat(), solid)
+            }
+            label(canvas, hi, box.l + f * 1.2f, t + f * 0.3f, size, Paint.Align.LEFT, ink)
+            label(canvas, lo, box.l + f * 1.2f, t + h, size, Paint.Align.LEFT, ink)
+            return
+        }
+        val w = minOf((box.r - box.l) * 0.5, f * 12.0)
+        val l = (box.l + box.r) / 2 - w / 2
+        val y = (box.t + box.b) / 2
+        for (k in 0 until steps) {
+            val x0 = l + w * k / steps
+            solid.color = ChartMaths.heatColour(c, k.toDouble() / (steps - 1))
+            canvas.drawRect(x0.toFloat(), (y - f * 0.4f).toFloat(), (x0 + w / steps + px).toFloat(), (y + f * 0.4f).toFloat(), solid)
+        }
+        label(canvas, lo, l - f * 0.4f, y + f * 0.3f, size, Paint.Align.RIGHT, ink)
+        label(canvas, hi, l + w + f * 0.4f, y + f * 0.3f, size, Paint.Align.LEFT, ink)
+    }
+
+    /** The legend: a row of names under or over the plot, or a [column] beside it; long names are cut short to fit. */
+    private fun legend(canvas: Canvas, c: Chart, box: Box, ink: Int, column: Boolean, px: Float) {
+        val f = c.textSize
+        if (c.kind == ChartKind.MAP) { mapRamp(canvas, c, box, column, ink, px); return }
+        val all = ChartMaths.legendNames(c)
         val colours = when (c.kind) {
             ChartKind.PIE, ChartKind.DONUT, ChartKind.POLAR, ChartKind.FUNNEL -> c.categories.indices.map { Chart.colourFor(it) }
-            ChartKind.TREEMAP -> names.indices.map { Chart.colourFor(it) } // one colour for each group, in the order the groups first appear
+            ChartKind.TREEMAP -> all.indices.map { Chart.colourFor(it) } // one colour for each group, in the order the groups first appear
             else -> c.series.map { it.color }
         }
-        text.textSize = f * 0.9f; text.textAlign = Paint.Align.LEFT; text.isFakeBoldText = false
+        val names = all.take(colours.size)
         val sw = f * 0.8f
-        val widths = names.map { sw + f * 0.4f + text.measureText(it) + f * 1.2f }
-        var x = (((box.l + box.r) / 2) - widths.sum() / 2).coerceAtLeast(box.l).toFloat()
-        val y = ((box.t + box.b) / 2).toFloat()
+        val size = f * 0.9f
+        if (column) {
+            // One name under another, the column centred on the plot's height, names cut short to fit its width.
+            val row = f * 1.4
+            val fit = maxOf(1, minOf(names.size, ((box.b - box.t) / row).toInt())).coerceAtMost(names.size)
+            var y = (box.t + box.b) / 2 - row * fit / 2 + row / 2
+            for (k in 0 until fit) {
+                solid.color = colours[k]
+                canvas.drawRect(box.l.toFloat(), (y - sw / 2).toFloat(), (box.l + sw).toFloat(), (y + sw / 2).toFloat(), solid)
+                label(canvas, fitted(names[k], box.r - box.l - sw - f * 0.4, size), box.l + sw + f * 0.4, y + f * 0.3, size, Paint.Align.LEFT, ink)
+                y += row
+            }
+            return
+        }
+        text.textSize = size; text.isFakeBoldText = false
+        val widths = names.map { text.measureText(it).toDouble() }
+        val cap = ChartMaths.legendCap(widths, box.r - box.l, (sw + f * 1.6f).toDouble(), f * 2.0)
+        val total = widths.sumOf { sw + f * 0.4 + minOf(it, cap) + f * 1.2 }
+        var x = maxOf((box.l + box.r) / 2 - total / 2, box.l)
+        val y = (box.t + box.b) / 2
         for ((k, name) in names.withIndex()) {
-            if (x + widths[k] > box.r + f) break // no room for the rest
+            val w = sw + f * 0.4 + minOf(widths[k], cap) + f * 1.2
+            if (x + w > box.r + f) break // no room for the rest, even cut short
             solid.color = colours[k]
-            canvas.drawRect(x, y - sw / 2, x + sw, y + sw / 2, solid)
-            text.color = ink
-            canvas.drawText(name, x + sw + f * 0.4f, y + f * 0.3f, text)
-            x += widths[k]
+            canvas.drawRect(x.toFloat(), (y - sw / 2).toFloat(), (x + sw).toFloat(), (y + sw / 2).toFloat(), solid)
+            label(canvas, fitted(name, cap, size), x + sw + f * 0.4, y + f * 0.3, size, Paint.Align.LEFT, ink)
+            x += w
         }
     }
 }

@@ -684,6 +684,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     val context = LocalContext.current
     var tableEdit by remember { mutableStateOf<Table?>(null) } // the table whose cells are being typed
     var chartEdit by remember { mutableStateOf<Pair<Chart, Boolean>?>(null) } // the chart whose data is being typed, and whether it is new
+    var chartLive by remember { mutableStateOf<Chart?>(null) } // that chart as it is on the page now (it can change while its window is open)
     // The system photo picker: no storage permission is needed.
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -777,7 +778,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     it.onZoom = { percent -> zoomState.intValue = percent }
                     it.onPlacing = { c -> placing = c }
                     it.onToolChanged = { t -> tool = t }
-                    it.onChartEdit = { c, isNew -> chartEdit = c to isNew }
+                    it.onChartEdit = { c, isNew -> chartEdit = c to isNew; chartLive = null }
+                    it.onModelChanged = { chartEdit?.let { (c, isNew) -> if (!isNew) chartLive = canvas?.chartNow(c.id) } }
                     it.onTableEdit = { t -> tableEdit = t }
                     it.onPageChanged = {
                         // The page buttons show the page that is now current.
@@ -1381,7 +1383,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             )
         }
         chartEdit?.let { (c, isNew) ->
-            ChartDialog(c, onDone = { done -> canvas?.commitChart(done, isNew); chartEdit = null }, onCancel = { chartEdit = null })
+            ChartDialog(c, onDone = { done -> canvas?.commitChart(done, isNew); chartEdit = null; chartLive = null }, onCancel = { chartEdit = null; chartLive = null }, live = chartLive)
         }
         if (picking != 0) {
             val text = picking == 1 || picking == 3 || picking == 5 // the palette that starts with the default ink colour, not "none"

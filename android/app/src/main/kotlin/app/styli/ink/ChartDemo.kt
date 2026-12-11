@@ -108,6 +108,16 @@ object ChartDemo {
         fn("tan(x) breaks at its asymptotes", "tan(x)").copy(yMin = -5000, yMax = 5000),
         c(ChartKind.BAR, "Bar with error bars", err).copy(xLabel = "Quarter"), c(ChartKind.LINE, "Line with error bars", err).copy(curve = Curve.SMOOTH),
         c(ChartKind.BAR, "Bar with error bars 3D", err).copy(threeD = true),
-        Chart("", ChartKind.SCATTER, 0f, 0f, 1f, 1f, "Scatter with error bars", emptyList(), listOf(ChartSeries("Trend", Chart.colourFor(0), th(2.1, 3.9, 6.2, 7.8, 10.1, 12.2), xs = th(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), errors = th(1.0, 0.5, 1.5, 0.8, 1.2, 1.0))))
+        Chart("", ChartKind.SCATTER, 0f, 0f, 1f, 1f, "Scatter with error bars", emptyList(), listOf(ChartSeries("Trend", Chart.colourFor(0), th(2.1, 3.9, 6.2, 7.8, 10.1, 12.2), xs = th(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), errors = th(1.0, 0.5, 1.5, 0.8, 1.2, 1.0)))),
+        // maps, legend places and long names
+        Chart("", ChartKind.MAP, 0f, 0f, 1f, 1f, "Population (millions)", listOf("Canada", "United States", "Mexico", "Brazil", "France", "India", "China", "Australia"),
+            listOf(ChartSeries("People", Chart.colourFor(0), th(41.0, 340.0, 130.0, 212.0, 68.0, 1440.0, 1410.0, 27.0)))),
+        Chart("", ChartKind.MAP, 0f, 0f, 1f, 1f, "Canada 3D, legend right", listOf("ON", "QC", "BC", "AB", "MB", "SK", "NS", "NB", "NL", "PE", "YT", "NT", "NU"),
+            listOf(ChartSeries("People", Chart.colourFor(0), th(16.1, 9.0, 5.7, 4.9, 1.5, 1.2, 1.1, 0.8, 0.5, 0.2, 0.05, 0.05, 0.04))), map = "canada", threeD = true, showValues = true, legendPos = LegendPos.RIGHT),
+        Chart("", ChartKind.MAP, 0f, 0f, 1f, 1f, "United States", listOf("California", "Texas", "Florida", "New York", "Ohio"),
+            listOf(ChartSeries("People", Chart.colourFor(0), th(39.0, 30.0, 22.0, 19.6, 11.8))), map = "usa", heatLow = 0xFFFFF3E0.toInt(), heatHigh = 0xFFBF360C.toInt()),
+        c(ChartKind.BAR, "Long names slant when they do not fit flat", a).copy(categories = listOf("Northern region", "Southern region", "Eastern region", "Western region", "Central region")),
+        c(ChartKind.LINE, "Legend on the left", a, b).copy(legendPos = LegendPos.LEFT),
+        c(ChartKind.PIE, "Legend on top", a).copy(legendPos = LegendPos.TOP),
     )
 }

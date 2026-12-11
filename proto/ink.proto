@@ -431,6 +431,17 @@ enum ChartKind {
   CHART_CALENDAR = 23;
   // Curves y = f(x): each series' `expr` is a formula in x, drawn over the x range (and the y range, if given).
   CHART_FUNCTION = 24;
+  // Regions on a map (`map`): each category is a region's name or code ("Ontario", "ON"),
+  // the first series its value, shaded from `heat_low` to `heat_high`.
+  CHART_MAP = 25;
+}
+
+// Where a chart's legend goes. Bottom is the default.
+enum LegendPos {
+  LEGEND_BOTTOM = 0;
+  LEGEND_TOP = 1;
+  LEGEND_LEFT = 2;
+  LEGEND_RIGHT = 3;
 }
 
 // How a line (or the top of an area) joins its points.
@@ -545,6 +556,9 @@ message ChartSet {
   sint64 x_max = 45;
   sint64 y_min = 46;
   sint64 y_max = 47;
+  LegendPos legend_pos = 48;
+  // Map charts: which map ("world", "canada" or "usa"; empty means the world).
+  string map = 49;
 }
 
 message ChartRemoved {}

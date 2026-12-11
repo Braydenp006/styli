@@ -412,6 +412,9 @@ const (
 	ChartKind_CHART_CALENDAR ChartKind = 23
 	// Curves y = f(x): each series' `expr` is a formula in x, drawn over the x range (and the y range, if given).
 	ChartKind_CHART_FUNCTION ChartKind = 24
+	// Regions on a map (`map`): each category is a region's name or code ("Ontario", "ON"),
+	// the first series its value, shaded from `heat_low` to `heat_high`.
+	ChartKind_CHART_MAP ChartKind = 25
 )
 
 // Enum value maps for ChartKind.
@@ -442,6 +445,7 @@ var (
 		22: "CHART_TIMELINE",
 		23: "CHART_CALENDAR",
 		24: "CHART_FUNCTION",
+		25: "CHART_MAP",
 	}
 	ChartKind_value = map[string]int32{
 		"CHART_BAR":         0,
@@ -469,6 +473,7 @@ var (
 		"CHART_TIMELINE":    22,
 		"CHART_CALENDAR":    23,
 		"CHART_FUNCTION":    24,
+		"CHART_MAP":         25,
 	}
 )
 
@@ -497,6 +502,59 @@ func (x ChartKind) Number() protoreflect.EnumNumber {
 // Deprecated: Use ChartKind.Descriptor instead.
 func (ChartKind) EnumDescriptor() ([]byte, []int) {
 	return file_ink_proto_rawDescGZIP(), []int{6}
+}
+
+// Where a chart's legend goes. Bottom is the default.
+type LegendPos int32
+
+const (
+	LegendPos_LEGEND_BOTTOM LegendPos = 0
+	LegendPos_LEGEND_TOP    LegendPos = 1
+	LegendPos_LEGEND_LEFT   LegendPos = 2
+	LegendPos_LEGEND_RIGHT  LegendPos = 3
+)
+
+// Enum value maps for LegendPos.
+var (
+	LegendPos_name = map[int32]string{
+		0: "LEGEND_BOTTOM",
+		1: "LEGEND_TOP",
+		2: "LEGEND_LEFT",
+		3: "LEGEND_RIGHT",
+	}
+	LegendPos_value = map[string]int32{
+		"LEGEND_BOTTOM": 0,
+		"LEGEND_TOP":    1,
+		"LEGEND_LEFT":   2,
+		"LEGEND_RIGHT":  3,
+	}
+)
+
+func (x LegendPos) Enum() *LegendPos {
+	p := new(LegendPos)
+	*p = x
+	return p
+}
+
+func (x LegendPos) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LegendPos) Descriptor() protoreflect.EnumDescriptor {
+	return file_ink_proto_enumTypes[7].Descriptor()
+}
+
+func (LegendPos) Type() protoreflect.EnumType {
+	return &file_ink_proto_enumTypes[7]
+}
+
+func (x LegendPos) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LegendPos.Descriptor instead.
+func (LegendPos) EnumDescriptor() ([]byte, []int) {
+	return file_ink_proto_rawDescGZIP(), []int{7}
 }
 
 // How a line (or the top of an area) joins its points.
@@ -533,11 +591,11 @@ func (x ChartCurve) String() string {
 }
 
 func (ChartCurve) Descriptor() protoreflect.EnumDescriptor {
-	return file_ink_proto_enumTypes[7].Descriptor()
+	return file_ink_proto_enumTypes[8].Descriptor()
 }
 
 func (ChartCurve) Type() protoreflect.EnumType {
-	return &file_ink_proto_enumTypes[7]
+	return &file_ink_proto_enumTypes[8]
 }
 
 func (x ChartCurve) Number() protoreflect.EnumNumber {
@@ -546,7 +604,7 @@ func (x ChartCurve) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ChartCurve.Descriptor instead.
 func (ChartCurve) EnumDescriptor() ([]byte, []int) {
-	return file_ink_proto_rawDescGZIP(), []int{7}
+	return file_ink_proto_rawDescGZIP(), []int{8}
 }
 
 type Record struct {
@@ -2979,10 +3037,13 @@ type ChartSet struct {
 	HeatLow  uint32 `protobuf:"varint,42,opt,name=heat_low,json=heatLow,proto3" json:"heat_low,omitempty"`
 	HeatHigh uint32 `protobuf:"varint,43,opt,name=heat_high,json=heatHigh,proto3" json:"heat_high,omitempty"`
 	// Function charts: the range drawn, in thousandths. A range whose max is not above its min means -10 to 10 for x and, for y, fitting the curves.
-	XMin          int64 `protobuf:"zigzag64,44,opt,name=x_min,json=xMin,proto3" json:"x_min,omitempty"`
-	XMax          int64 `protobuf:"zigzag64,45,opt,name=x_max,json=xMax,proto3" json:"x_max,omitempty"`
-	YMin          int64 `protobuf:"zigzag64,46,opt,name=y_min,json=yMin,proto3" json:"y_min,omitempty"`
-	YMax          int64 `protobuf:"zigzag64,47,opt,name=y_max,json=yMax,proto3" json:"y_max,omitempty"`
+	XMin      int64     `protobuf:"zigzag64,44,opt,name=x_min,json=xMin,proto3" json:"x_min,omitempty"`
+	XMax      int64     `protobuf:"zigzag64,45,opt,name=x_max,json=xMax,proto3" json:"x_max,omitempty"`
+	YMin      int64     `protobuf:"zigzag64,46,opt,name=y_min,json=yMin,proto3" json:"y_min,omitempty"`
+	YMax      int64     `protobuf:"zigzag64,47,opt,name=y_max,json=yMax,proto3" json:"y_max,omitempty"`
+	LegendPos LegendPos `protobuf:"varint,48,opt,name=legend_pos,json=legendPos,proto3,enum=styli.ink.v1.LegendPos" json:"legend_pos,omitempty"`
+	// Map charts: which map ("world", "canada" or "usa"; empty means the world).
+	Map           string `protobuf:"bytes,49,opt,name=map,proto3" json:"map,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3346,6 +3407,20 @@ func (x *ChartSet) GetYMax() int64 {
 	return 0
 }
 
+func (x *ChartSet) GetLegendPos() LegendPos {
+	if x != nil {
+		return x.LegendPos
+	}
+	return LegendPos_LEGEND_BOTTOM
+}
+
+func (x *ChartSet) GetMap() string {
+	if x != nil {
+		return x.Map
+	}
+	return ""
+}
+
 type ChartRemoved struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -3573,7 +3648,7 @@ const file_ink_proto_rawDesc = "" +
 	"\x05sizes\x18\t \x03(\x12B\x02\x10\x01R\x05sizes\x12\x1a\n" +
 	"\x06errors\x18\n" +
 	" \x03(\x12B\x02\x10\x01R\x06errors\x12\x12\n" +
-	"\x04expr\x18\v \x01(\tR\x04expr\"\xa6\n" +
+	"\x04expr\x18\v \x01(\tR\x04expr\"\xf0\n" +
 	"\n" +
 	"\bChartSet\x12+\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x17.styli.ink.v1.ChartKindR\x04kind\x12\f\n" +
@@ -3630,7 +3705,10 @@ const file_ink_proto_rawDesc = "" +
 	"\x05x_min\x18, \x01(\x12R\x04xMin\x12\x13\n" +
 	"\x05x_max\x18- \x01(\x12R\x04xMax\x12\x13\n" +
 	"\x05y_min\x18. \x01(\x12R\x04yMin\x12\x13\n" +
-	"\x05y_max\x18/ \x01(\x12R\x04yMax\"\x0e\n" +
+	"\x05y_max\x18/ \x01(\x12R\x04yMax\x126\n" +
+	"\n" +
+	"legend_pos\x180 \x01(\x0e2\x17.styli.ink.v1.LegendPosR\tlegendPos\x12\x10\n" +
+	"\x03map\x181 \x01(\tR\x03map\"\x0e\n" +
 	"\fChartRemoved*;\n" +
 	"\x04Tool\x12\f\n" +
 	"\bTOOL_PEN\x10\x00\x12\x14\n" +
@@ -3670,7 +3748,7 @@ const file_ink_proto_rawDesc = "" +
 	"\x0eConnectorRoute\x12\x12\n" +
 	"\x0eROUTE_STRAIGHT\x10\x00\x12\x0f\n" +
 	"\vROUTE_ELBOW\x10\x01\x12\x0f\n" +
-	"\vROUTE_CURVE\x10\x02*\xd7\x03\n" +
+	"\vROUTE_CURVE\x10\x02*\xe6\x03\n" +
 	"\tChartKind\x12\r\n" +
 	"\tCHART_BAR\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -3699,7 +3777,14 @@ const file_ink_proto_rawDesc = "" +
 	"\x0eCHART_SUNBURST\x10\x15\x12\x12\n" +
 	"\x0eCHART_TIMELINE\x10\x16\x12\x12\n" +
 	"\x0eCHART_CALENDAR\x10\x17\x12\x12\n" +
-	"\x0eCHART_FUNCTION\x10\x18*B\n" +
+	"\x0eCHART_FUNCTION\x10\x18\x12\r\n" +
+	"\tCHART_MAP\x10\x19*Q\n" +
+	"\tLegendPos\x12\x11\n" +
+	"\rLEGEND_BOTTOM\x10\x00\x12\x0e\n" +
+	"\n" +
+	"LEGEND_TOP\x10\x01\x12\x0f\n" +
+	"\vLEGEND_LEFT\x10\x02\x12\x10\n" +
+	"\fLEGEND_RIGHT\x10\x03*B\n" +
 	"\n" +
 	"ChartCurve\x12\x12\n" +
 	"\x0eCURVE_STRAIGHT\x10\x00\x12\x10\n" +
@@ -3720,7 +3805,7 @@ func file_ink_proto_rawDescGZIP() []byte {
 	return file_ink_proto_rawDescData
 }
 
-var file_ink_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_ink_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
 var file_ink_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_ink_proto_goTypes = []any{
 	(Tool)(0),                    // 0: styli.ink.v1.Tool
@@ -3730,79 +3815,81 @@ var file_ink_proto_goTypes = []any{
 	(Arrowhead)(0),               // 4: styli.ink.v1.Arrowhead
 	(ConnectorRoute)(0),          // 5: styli.ink.v1.ConnectorRoute
 	(ChartKind)(0),               // 6: styli.ink.v1.ChartKind
-	(ChartCurve)(0),              // 7: styli.ink.v1.ChartCurve
-	(*Record)(nil),               // 8: styli.ink.v1.Record
-	(*Header)(nil),               // 9: styli.ink.v1.Header
-	(*Event)(nil),                // 10: styli.ink.v1.Event
-	(*StrokeAdded)(nil),          // 11: styli.ink.v1.StrokeAdded
-	(*StrokeErased)(nil),         // 12: styli.ink.v1.StrokeErased
-	(*Transformed)(nil),          // 13: styli.ink.v1.Transformed
-	(*TextBoxSet)(nil),           // 14: styli.ink.v1.TextBoxSet
-	(*TextBoxRemoved)(nil),       // 15: styli.ink.v1.TextBoxRemoved
-	(*TableSet)(nil),             // 16: styli.ink.v1.TableSet
-	(*TableRemoved)(nil),         // 17: styli.ink.v1.TableRemoved
-	(*ZMoved)(nil),               // 18: styli.ink.v1.ZMoved
-	(*PageSet)(nil),              // 19: styli.ink.v1.PageSet
-	(*ShapeSet)(nil),             // 20: styli.ink.v1.ShapeSet
-	(*ShapeRemoved)(nil),         // 21: styli.ink.v1.ShapeRemoved
-	(*ConnectorEnd)(nil),         // 22: styli.ink.v1.ConnectorEnd
-	(*ConnectorSet)(nil),         // 23: styli.ink.v1.ConnectorSet
-	(*ConnectorRemoved)(nil),     // 24: styli.ink.v1.ConnectorRemoved
-	(*Ring)(nil),                 // 25: styli.ink.v1.Ring
-	(*FillSet)(nil),              // 26: styli.ink.v1.FillSet
-	(*FillRemoved)(nil),          // 27: styli.ink.v1.FillRemoved
-	(*TextHighlightSet)(nil),     // 28: styli.ink.v1.TextHighlightSet
-	(*TextHighlightRemoved)(nil), // 29: styli.ink.v1.TextHighlightRemoved
-	(*ImageSet)(nil),             // 30: styli.ink.v1.ImageSet
-	(*ImageRemoved)(nil),         // 31: styli.ink.v1.ImageRemoved
-	(*ChartSeries)(nil),          // 32: styli.ink.v1.ChartSeries
-	(*ChartSet)(nil),             // 33: styli.ink.v1.ChartSet
-	(*ChartRemoved)(nil),         // 34: styli.ink.v1.ChartRemoved
+	(LegendPos)(0),               // 7: styli.ink.v1.LegendPos
+	(ChartCurve)(0),              // 8: styli.ink.v1.ChartCurve
+	(*Record)(nil),               // 9: styli.ink.v1.Record
+	(*Header)(nil),               // 10: styli.ink.v1.Header
+	(*Event)(nil),                // 11: styli.ink.v1.Event
+	(*StrokeAdded)(nil),          // 12: styli.ink.v1.StrokeAdded
+	(*StrokeErased)(nil),         // 13: styli.ink.v1.StrokeErased
+	(*Transformed)(nil),          // 14: styli.ink.v1.Transformed
+	(*TextBoxSet)(nil),           // 15: styli.ink.v1.TextBoxSet
+	(*TextBoxRemoved)(nil),       // 16: styli.ink.v1.TextBoxRemoved
+	(*TableSet)(nil),             // 17: styli.ink.v1.TableSet
+	(*TableRemoved)(nil),         // 18: styli.ink.v1.TableRemoved
+	(*ZMoved)(nil),               // 19: styli.ink.v1.ZMoved
+	(*PageSet)(nil),              // 20: styli.ink.v1.PageSet
+	(*ShapeSet)(nil),             // 21: styli.ink.v1.ShapeSet
+	(*ShapeRemoved)(nil),         // 22: styli.ink.v1.ShapeRemoved
+	(*ConnectorEnd)(nil),         // 23: styli.ink.v1.ConnectorEnd
+	(*ConnectorSet)(nil),         // 24: styli.ink.v1.ConnectorSet
+	(*ConnectorRemoved)(nil),     // 25: styli.ink.v1.ConnectorRemoved
+	(*Ring)(nil),                 // 26: styli.ink.v1.Ring
+	(*FillSet)(nil),              // 27: styli.ink.v1.FillSet
+	(*FillRemoved)(nil),          // 28: styli.ink.v1.FillRemoved
+	(*TextHighlightSet)(nil),     // 29: styli.ink.v1.TextHighlightSet
+	(*TextHighlightRemoved)(nil), // 30: styli.ink.v1.TextHighlightRemoved
+	(*ImageSet)(nil),             // 31: styli.ink.v1.ImageSet
+	(*ImageRemoved)(nil),         // 32: styli.ink.v1.ImageRemoved
+	(*ChartSeries)(nil),          // 33: styli.ink.v1.ChartSeries
+	(*ChartSet)(nil),             // 34: styli.ink.v1.ChartSet
+	(*ChartRemoved)(nil),         // 35: styli.ink.v1.ChartRemoved
 }
 var file_ink_proto_depIdxs = []int32{
-	9,  // 0: styli.ink.v1.Record.header:type_name -> styli.ink.v1.Header
-	10, // 1: styli.ink.v1.Record.event:type_name -> styli.ink.v1.Event
-	11, // 2: styli.ink.v1.Event.stroke_added:type_name -> styli.ink.v1.StrokeAdded
-	12, // 3: styli.ink.v1.Event.stroke_erased:type_name -> styli.ink.v1.StrokeErased
-	13, // 4: styli.ink.v1.Event.transformed:type_name -> styli.ink.v1.Transformed
-	14, // 5: styli.ink.v1.Event.text_box_set:type_name -> styli.ink.v1.TextBoxSet
-	15, // 6: styli.ink.v1.Event.text_box_removed:type_name -> styli.ink.v1.TextBoxRemoved
-	19, // 7: styli.ink.v1.Event.page_set:type_name -> styli.ink.v1.PageSet
-	16, // 8: styli.ink.v1.Event.table_set:type_name -> styli.ink.v1.TableSet
-	17, // 9: styli.ink.v1.Event.table_removed:type_name -> styli.ink.v1.TableRemoved
-	18, // 10: styli.ink.v1.Event.z_moved:type_name -> styli.ink.v1.ZMoved
-	20, // 11: styli.ink.v1.Event.shape_set:type_name -> styli.ink.v1.ShapeSet
-	21, // 12: styli.ink.v1.Event.shape_removed:type_name -> styli.ink.v1.ShapeRemoved
-	23, // 13: styli.ink.v1.Event.connector_set:type_name -> styli.ink.v1.ConnectorSet
-	24, // 14: styli.ink.v1.Event.connector_removed:type_name -> styli.ink.v1.ConnectorRemoved
-	26, // 15: styli.ink.v1.Event.fill_set:type_name -> styli.ink.v1.FillSet
-	27, // 16: styli.ink.v1.Event.fill_removed:type_name -> styli.ink.v1.FillRemoved
-	30, // 17: styli.ink.v1.Event.image_set:type_name -> styli.ink.v1.ImageSet
-	31, // 18: styli.ink.v1.Event.image_removed:type_name -> styli.ink.v1.ImageRemoved
-	33, // 19: styli.ink.v1.Event.chart_set:type_name -> styli.ink.v1.ChartSet
-	34, // 20: styli.ink.v1.Event.chart_removed:type_name -> styli.ink.v1.ChartRemoved
-	28, // 21: styli.ink.v1.Event.text_highlight_set:type_name -> styli.ink.v1.TextHighlightSet
-	29, // 22: styli.ink.v1.Event.text_highlight_removed:type_name -> styli.ink.v1.TextHighlightRemoved
+	10, // 0: styli.ink.v1.Record.header:type_name -> styli.ink.v1.Header
+	11, // 1: styli.ink.v1.Record.event:type_name -> styli.ink.v1.Event
+	12, // 2: styli.ink.v1.Event.stroke_added:type_name -> styli.ink.v1.StrokeAdded
+	13, // 3: styli.ink.v1.Event.stroke_erased:type_name -> styli.ink.v1.StrokeErased
+	14, // 4: styli.ink.v1.Event.transformed:type_name -> styli.ink.v1.Transformed
+	15, // 5: styli.ink.v1.Event.text_box_set:type_name -> styli.ink.v1.TextBoxSet
+	16, // 6: styli.ink.v1.Event.text_box_removed:type_name -> styli.ink.v1.TextBoxRemoved
+	20, // 7: styli.ink.v1.Event.page_set:type_name -> styli.ink.v1.PageSet
+	17, // 8: styli.ink.v1.Event.table_set:type_name -> styli.ink.v1.TableSet
+	18, // 9: styli.ink.v1.Event.table_removed:type_name -> styli.ink.v1.TableRemoved
+	19, // 10: styli.ink.v1.Event.z_moved:type_name -> styli.ink.v1.ZMoved
+	21, // 11: styli.ink.v1.Event.shape_set:type_name -> styli.ink.v1.ShapeSet
+	22, // 12: styli.ink.v1.Event.shape_removed:type_name -> styli.ink.v1.ShapeRemoved
+	24, // 13: styli.ink.v1.Event.connector_set:type_name -> styli.ink.v1.ConnectorSet
+	25, // 14: styli.ink.v1.Event.connector_removed:type_name -> styli.ink.v1.ConnectorRemoved
+	27, // 15: styli.ink.v1.Event.fill_set:type_name -> styli.ink.v1.FillSet
+	28, // 16: styli.ink.v1.Event.fill_removed:type_name -> styli.ink.v1.FillRemoved
+	31, // 17: styli.ink.v1.Event.image_set:type_name -> styli.ink.v1.ImageSet
+	32, // 18: styli.ink.v1.Event.image_removed:type_name -> styli.ink.v1.ImageRemoved
+	34, // 19: styli.ink.v1.Event.chart_set:type_name -> styli.ink.v1.ChartSet
+	35, // 20: styli.ink.v1.Event.chart_removed:type_name -> styli.ink.v1.ChartRemoved
+	29, // 21: styli.ink.v1.Event.text_highlight_set:type_name -> styli.ink.v1.TextHighlightSet
+	30, // 22: styli.ink.v1.Event.text_highlight_removed:type_name -> styli.ink.v1.TextHighlightRemoved
 	0,  // 23: styli.ink.v1.StrokeAdded.tool:type_name -> styli.ink.v1.Tool
 	1,  // 24: styli.ink.v1.PageSet.template:type_name -> styli.ink.v1.Template
 	3,  // 25: styli.ink.v1.ShapeSet.kind:type_name -> styli.ink.v1.ShapeKind
 	2,  // 26: styli.ink.v1.ShapeSet.line_style:type_name -> styli.ink.v1.LineStyle
-	22, // 27: styli.ink.v1.ConnectorSet.from:type_name -> styli.ink.v1.ConnectorEnd
-	22, // 28: styli.ink.v1.ConnectorSet.to:type_name -> styli.ink.v1.ConnectorEnd
+	23, // 27: styli.ink.v1.ConnectorSet.from:type_name -> styli.ink.v1.ConnectorEnd
+	23, // 28: styli.ink.v1.ConnectorSet.to:type_name -> styli.ink.v1.ConnectorEnd
 	4,  // 29: styli.ink.v1.ConnectorSet.from_head:type_name -> styli.ink.v1.Arrowhead
 	4,  // 30: styli.ink.v1.ConnectorSet.to_head:type_name -> styli.ink.v1.Arrowhead
 	2,  // 31: styli.ink.v1.ConnectorSet.line_style:type_name -> styli.ink.v1.LineStyle
 	5,  // 32: styli.ink.v1.ConnectorSet.route:type_name -> styli.ink.v1.ConnectorRoute
-	25, // 33: styli.ink.v1.FillSet.rings:type_name -> styli.ink.v1.Ring
+	26, // 33: styli.ink.v1.FillSet.rings:type_name -> styli.ink.v1.Ring
 	6,  // 34: styli.ink.v1.ChartSeries.kind:type_name -> styli.ink.v1.ChartKind
 	6,  // 35: styli.ink.v1.ChartSet.kind:type_name -> styli.ink.v1.ChartKind
-	32, // 36: styli.ink.v1.ChartSet.series:type_name -> styli.ink.v1.ChartSeries
-	7,  // 37: styli.ink.v1.ChartSet.curve:type_name -> styli.ink.v1.ChartCurve
-	38, // [38:38] is the sub-list for method output_type
-	38, // [38:38] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	33, // 36: styli.ink.v1.ChartSet.series:type_name -> styli.ink.v1.ChartSeries
+	8,  // 37: styli.ink.v1.ChartSet.curve:type_name -> styli.ink.v1.ChartCurve
+	7,  // 38: styli.ink.v1.ChartSet.legend_pos:type_name -> styli.ink.v1.LegendPos
+	39, // [39:39] is the sub-list for method output_type
+	39, // [39:39] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_ink_proto_init() }
@@ -3842,7 +3929,7 @@ func file_ink_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ink_proto_rawDesc), len(file_ink_proto_rawDesc)),
-			NumEnums:      8,
+			NumEnums:      9,
 			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,

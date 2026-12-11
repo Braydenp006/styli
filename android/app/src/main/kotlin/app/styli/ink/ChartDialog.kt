@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,8 @@ private class ChartDraft(c: Chart) {
     var xLabel by mutableStateOf(c.xLabel)
     var yLabel by mutableStateOf(c.yLabel)
     var legend by mutableStateOf(!c.hideLegend)
+    var legendPos by mutableStateOf(c.legendPos)
+    var mapName by mutableStateOf(c.map.ifEmpty { "world" })
     var grid by mutableStateOf(!c.hideGrid)
     var stack by mutableStateOf(if (c.percent) Stack.PERCENT else if (c.stacked) Stack.STACKED else Stack.GROUPED)
     var horizontal by mutableStateOf(c.horizontal)
@@ -104,6 +107,20 @@ private class ChartDraft(c: Chart) {
         while (cats.size < rows) { cats.add(""); totals.add(false) }
     }
 
+    /**
+     * Takes a linked chart's data again from [c], the chart as it is now (its table changed while the window was
+     * open). The look chosen here stays: each series keeps its colour, kind, axis and trendline by its number.
+     */
+    fun refresh(c: Chart) {
+        val col = colours.toList(); val kin = kinds.toList(); val sec = second.toList(); val tr = trend.toList(); val tot = totals.toList()
+        load(c)
+        for (i in colours.indices) col.getOrNull(i)?.let { colours[i] = it }
+        for (i in kinds.indices) kin.getOrNull(i)?.let { kinds[i] = it }
+        for (i in second.indices) sec.getOrNull(i)?.let { second[i] = it }
+        for (i in trend.indices) tr.getOrNull(i)?.let { trend[i] = it }
+        for (i in totals.indices) tot.getOrNull(i)?.let { totals[i] = it }
+    }
+
     /** A typed number, or null if blank or not a number. */
     fun parse(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()
 
@@ -132,7 +149,7 @@ private class ChartDraft(c: Chart) {
     fun toChart(base: Chart): Chart = base.copy(
         source = if (linked) base.source else null,
         kind = kind, title = title.trim(), xLabel = xLabel.trim(), yLabel = yLabel.trim(),
-        hideLegend = !legend, hideGrid = !grid, stacked = stack != Stack.GROUPED, percent = stack == Stack.PERCENT,
+        hideLegend = !legend, legendPos = legendPos, map = if (kind == ChartKind.MAP && mapName != "world") mapName else "", hideGrid = !grid, stacked = stack != Stack.GROUPED, percent = stack == Stack.PERCENT,
         horizontal = horizontal || pyramid, pyramid = pyramid, curve = curve, hideMarkers = !markers,
         hole = hole.trim().toIntOrNull()?.coerceIn(10, 90) ?: 0, filled = filled, threeD = threeD, showValues = showValues,
         gaugeMin = Math.round((parse(gaugeMin) ?: 0.0) * 1000), gaugeMax = Math.round((parse(gaugeMax) ?: 100.0) * 1000),
@@ -166,8 +183,10 @@ private val KIND_NAMES = mapOf(
     ChartKind.HEATMAP to "heatmap", ChartKind.TREEMAP to "treemap", ChartKind.GANTT to "gantt",
     ChartKind.BAR to "bar", ChartKind.LINE to "line", ChartKind.AREA to "area", ChartKind.PIE to "pie", ChartKind.DONUT to "donut", ChartKind.RADAR to "radar",
     ChartKind.POLAR to "polar area", ChartKind.FUNNEL to "funnel", ChartKind.WATERFALL to "waterfall", ChartKind.COMBO to "combo", ChartKind.GAUGE to "gauge",
-    ChartKind.SPARKLINE to "sparkline", ChartKind.CANDLESTICK to "candlestick",
+    ChartKind.SPARKLINE to "sparkline", ChartKind.CANDLESTICK to "candlestick", ChartKind.MAP to "map",
 )
+
+private val LEGEND_PLACES = listOf(LegendPos.BOTTOM to "below", LegendPos.TOP to "above", LegendPos.LEFT to "left", LegendPos.RIGHT to "right")
 
 /** What the grid's rows and columns mean for each kind, shown under the kind choice. */
 private fun hint(k: ChartKind) = when (k) {
@@ -188,6 +207,7 @@ private fun hint(k: ChartKind) = when (k) {
     ChartKind.SUNBURST -> "Name each row with its path, such as Food/Fruit/Apple, and give its size. A parent's size is what is inside it."
     ChartKind.TIMELINE -> "One row per event: its name, when (and, optional, when it ends). Tick Dates to type them as 2026-12-01."
     ChartKind.CALENDAR -> "One row per day: the date as 2026-12-01 and its value. Days you leave out stay empty."
+    ChartKind.MAP -> "One row per region: its name or code (Ontario or ON, France or FRA) and its value. Names not on the map are red and left out."
     ChartKind.FUNCTION -> "Type formulas in x, such as sin(x)/x or 2x^2 - 3 (also sqrt, abs, ln, log, exp, pi, e). Leave the Y range empty to fit the curves."
     else -> ""
 }
@@ -204,11 +224,14 @@ private fun Tick(label: String, on: Boolean, change: (Boolean) -> Unit) {
 /**
  * The window where a chart's data is typed: the kind and its options, the title and labels, and a grid with a column per
  * series and a row per category. A blank cell is a blank value. Throwaway looks (the real ones come with the UI
- * design). [onDone] gets the chart as typed; [onCancel] leaves everything as it was.
+ * design). [onDone] gets the chart as typed; [onCancel] leaves everything as it was. [live] is the chart as it is on the
+ * page now, when that may have changed since the window opened: a chart that follows a table shows its table's numbers
+ * again, and Done keeps where the chart has been moved to.
  */
 @Composable
-fun ChartDialog(chart: Chart, onDone: (Chart) -> Unit, onCancel: () -> Unit) {
+fun ChartDialog(chart: Chart, onDone: (Chart) -> Unit, onCancel: () -> Unit, live: Chart? = null) {
     val d = remember(chart) { ChartDraft(chart) }
+    LaunchedEffect(live) { if (live != null && live != chart && d.linked && live.source != null) d.refresh(live) }
     val k = d.kind
     val locked = d.linked // a chart that follows a table cannot be typed over
     val axes = ChartMaths.hasAxes(k)
@@ -232,7 +255,9 @@ fun ChartDialog(chart: Chart, onDone: (Chart) -> Unit, onCancel: () -> Unit) {
                         OutlinedTextField(d.yLabel, { d.yLabel = it }, Modifier.weight(1f), label = { Text("Side axis label") }, singleLine = true)
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                        if (ChartMaths.legendNames(chart.copy(kind = k, series = listOf(ChartSeries("a", 0, emptyList())), categories = listOf("a"))).isNotEmpty()) Tick("Legend", d.legend) { d.legend = it }
+                        val legendable = ChartMaths.hasLegend(chart.copy(kind = k, hideLegend = false, series = listOf(ChartSeries("a", 0, emptyList())), categories = listOf("a"), groups = listOf("a")))
+                        if (legendable) Tick("Legend", d.legend) { d.legend = it }
+                        if (legendable && d.legend) { Text("Legend:"); for ((pos, name) in LEGEND_PLACES) Pick(name, d.legendPos == pos) { d.legendPos = pos } }
                         if (axes) Tick("Gridlines", d.grid) { d.grid = it }
                         if (k != ChartKind.GAUGE && k != ChartKind.SPARKLINE && k != ChartKind.GANTT && k != ChartKind.FUNCTION) Tick("Values", d.showValues) { d.showValues = it }
                         Tick("3D", d.threeD) { d.threeD = it }
@@ -259,6 +284,10 @@ fun ChartDialog(chart: Chart, onDone: (Chart) -> Unit, onCancel: () -> Unit) {
                         Pick("smooth", d.curve == Curve.SMOOTH) { d.curve = Curve.SMOOTH }
                         Pick("stepped", d.curve == Curve.STEP) { d.curve = Curve.STEP }
                     }
+                    if (k == ChartKind.MAP) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Map:")
+                        for (m in ChartMaps.NAMES) Pick(ChartMaps.label(m), d.mapName == m) { d.mapName = m }
+                    }
                     if (k == ChartKind.DONUT) OutlinedTextField(d.hole, { d.hole = it }, Modifier.width(180.dp), label = { Text("Hole size (10 to 90%)") }, singleLine = true)
                     if (k == ChartKind.GAUGE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(d.gaugeMin, { d.gaugeMin = it }, Modifier.width(140.dp), label = { Text("Dial starts at") }, singleLine = true)
@@ -273,15 +302,16 @@ fun ChartDialog(chart: Chart, onDone: (Chart) -> Unit, onCancel: () -> Unit) {
                     val per = base + if (hasErr) 1 else 0
                     val rowNames = k != ChartKind.HISTOGRAM && k != ChartKind.BOXPLOT
                     val shown = when (k) {
-                        ChartKind.HISTOGRAM, ChartKind.SANKEY, ChartKind.SUNBURST, ChartKind.CALENDAR -> 1
+                        ChartKind.HISTOGRAM, ChartKind.SANKEY, ChartKind.SUNBURST, ChartKind.CALENDAR, ChartKind.MAP -> 1
                         ChartKind.GANTT -> minOf(3, d.names.size)
                         ChartKind.TIMELINE -> minOf(2, d.names.size)
                         else -> d.names.size
                     }
                     val groupCol = k == ChartKind.TREEMAP || k == ChartKind.SANKEY
-                    val fixedCols = setOf(ChartKind.HISTOGRAM, ChartKind.GANTT, ChartKind.SANKEY, ChartKind.SUNBURST, ChartKind.CALENDAR, ChartKind.TIMELINE)
+                    val geo = if (k == ChartKind.MAP) ChartMaps.named(d.mapName) else null
+                    val fixedCols = setOf(ChartKind.MAP, ChartKind.HISTOGRAM, ChartKind.GANTT, ChartKind.SANKEY, ChartKind.SUNBURST, ChartKind.CALENDAR, ChartKind.TIMELINE)
                     val noTrend = setOf(ChartKind.PIE, ChartKind.DONUT, ChartKind.GAUGE, ChartKind.CANDLESTICK, ChartKind.FUNNEL, ChartKind.POLAR, ChartKind.WATERFALL, ChartKind.SPARKLINE, ChartKind.RADAR,
-                        ChartKind.HISTOGRAM, ChartKind.BOXPLOT, ChartKind.HEATMAP, ChartKind.TREEMAP, ChartKind.GANTT, ChartKind.SANKEY, ChartKind.SUNBURST, ChartKind.TIMELINE, ChartKind.CALENDAR, ChartKind.FUNCTION)
+                        ChartKind.HISTOGRAM, ChartKind.BOXPLOT, ChartKind.HEATMAP, ChartKind.TREEMAP, ChartKind.GANTT, ChartKind.SANKEY, ChartKind.SUNBURST, ChartKind.TIMELINE, ChartKind.CALENDAR, ChartKind.FUNCTION, ChartKind.MAP)
                     if (k == ChartKind.FUNCTION) FunctionForm(d) else Column(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp)) {
                         Row(verticalAlignment = Alignment.Top) {
                             if (rowNames) Box(Modifier.width(150.dp))
@@ -303,7 +333,10 @@ fun ChartDialog(chart: Chart, onDone: (Chart) -> Unit, onCancel: () -> Unit) {
                             if (groupCol) Text(if (k == ChartKind.SANKEY) "To" else "Group", Modifier.width(150.dp).padding(top = 40.dp, start = 16.dp))
                         }
                         for (i in d.cats.indices) Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (rowNames) OutlinedTextField(d.cats[i], { d.cats[i] = it }, Modifier.width(150.dp).padding(end = 6.dp, bottom = 4.dp), singleLine = true, enabled = !locked)
+                            if (rowNames) OutlinedTextField(
+                                d.cats[i], { d.cats[i] = it }, Modifier.width(150.dp).padding(end = 6.dp, bottom = 4.dp), singleLine = true, enabled = !locked,
+                                isError = geo != null && d.cats[i].isNotBlank() && geo.find(d.cats[i]) < 0, // a name that is not on the map
+                            )
                             for (s in 0 until shown) {
                                 if (xy) OutlinedTextField(
                                     d.xcells[s][i], { d.xcells[s][i] = it }, Modifier.width(150.dp).padding(end = 6.dp, bottom = 4.dp), singleLine = true,
@@ -345,7 +378,7 @@ fun ChartDialog(chart: Chart, onDone: (Chart) -> Unit, onCancel: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onCancel) { Text("Cancel") }
-                    Button(onClick = { onDone(d.toChart(chart)) }, enabled = d.valid) { Text("Done") }
+                    Button(onClick = { onDone(d.toChart(live ?: chart)) }, enabled = d.valid) { Text("Done") }
                 }
             }
         }
