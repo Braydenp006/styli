@@ -36,7 +36,7 @@ enum NexusSkyDraw {
 
         // The chart stays inside its frame, as on a printed plate.
         var g = c
-        g.clip(to: Path(CGRect(x: 12, y: 12, width: w - 24, height: h - 24)))
+        g.clip(to: Path(CGRect(x: 6, y: 6, width: w - 12, height: h - 12)))
         let grid = line.opacity(dark ? 0.14 : 0.2)
         for (i, r) in CHART_RINGS.enumerated() {
             let style = i == DOTTED_RING ? StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 5]) : StrokeStyle(lineWidth: 1)
@@ -69,8 +69,8 @@ enum NexusSkyDraw {
             g.stroke(circle(ring.x, ring.y, ring.r), with: .color((ring.color ?? line).opacity(dark ? 0.45 : 0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
         }
 
-        c.stroke(Path(CGRect(x: 8, y: 8, width: w - 16, height: h - 16)), with: .color(line.opacity(0.5)), lineWidth: 1.5)
-        c.stroke(Path(CGRect(x: 12, y: 12, width: w - 24, height: h - 24)), with: .color(line.opacity(0.5)), lineWidth: 0.75)
+        c.stroke(Path(CGRect(x: 3, y: 3, width: w - 6, height: h - 6)), with: .color(line.opacity(0.5)), lineWidth: 1.5)
+        c.stroke(Path(CGRect(x: 6, y: 6, width: w - 12, height: h - 12)), with: .color(line.opacity(0.5)), lineWidth: 0.75)
     }
 
     // Fine meridians every 15 degrees between the first circle and the rim, the degree scale and the rim's circles.

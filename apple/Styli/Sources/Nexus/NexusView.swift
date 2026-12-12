@@ -317,7 +317,7 @@ private struct NexusChart: View {
         NexusSkyDraw.drawChart(g, w: w, h: h, paper: paper, line: ink, dark: dark, cx: ox, cy: oy, scale: s, specks: Self.specks, rings: rings)
 
         var c = g
-        c.clip(to: Path(CGRect(x: 12, y: 12, width: w - 24, height: h - 24))) // the map stays inside the chart's frame
+        c.clip(to: Path(CGRect(x: 6, y: 6, width: w - 12, height: h - 12))) // the map stays inside the chart's frame
         let toScreen = CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: mx, ty: my)
         let hair = 1 / displayScale // a hairline: thousands a frame cost little
         for (alpha, path) in prep.links { c.stroke(path.applying(toScreen), with: .color(ink.opacity(alpha)), lineWidth: hair) }
@@ -379,6 +379,7 @@ private struct NexusCard: View {
     let onStartPath: (String) -> Void
     let onClose: () -> Void
     @State private var starting = false
+    @EnvironmentObject private var model: LibraryModel
 
     var body: some View {
         // As tall as it needs, and scrolling once it would be taller than the room it is given.
@@ -394,6 +395,31 @@ private struct NexusCard: View {
         }
     }
 
+    /// The note's cover, as the Tabularium shows it (a notebook's first page, a typed note's first lines), when this
+    /// device has it (DESIGN.md, Nexus: the preview card).
+    @ViewBuilder private var preview: some View {
+        if let file, let lib = model.lib,
+           let nf = lib.root.allFiles().first(where: { (lib.path($0.0) + [$0.1.name + "." + file.url.pathExtension]).joined(separator: "/") == file.rel })?.1 {
+            CardFace(color: nil, file: nf, width: 120, sub: "", refresh: model.version).padding(.vertical, StySize.space1)
+        } else if let file, file.canOpen, let text = Self.firstLines(file.url) {
+            Text(text).font(StyType.small).foregroundStyle(Sty.ink).lineLimit(6)
+                .padding(StySize.space3).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Sty.bg, in: StyShape.md).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+        }
+    }
+
+    /// The first few hundred characters of a Markdown file, without its front matter or heading marks.
+    private static func firstLines(_ url: URL) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        guard let data = try? h.read(upToCount: 1200), var s = String(data: data, encoding: .utf8) ?? String(data: data.dropLast(3), encoding: .utf8) else { return nil }
+        if s.hasPrefix("---\n"), let end = s.range(of: "\n---", range: s.index(s.startIndex, offsetBy: 4)..<s.endIndex) { s = String(s[end.upperBound...]) }
+        let lines = s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .map { $0.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces) }
+        let text = lines.prefix(8).joined(separator: "\n")
+        return text.isEmpty ? nil : text
+    }
+
     private var content: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
             HStack(alignment: .top) {
@@ -401,6 +427,7 @@ private struct NexusCard: View {
                 Button("Close", action: onClose).buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
             }
             if !m.folders[i].isEmpty && m.folders[i] != "." { Text(m.folders[i]).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+            preview
             let near = m.near(i)
             if !near.isEmpty {
                 Text("Related").font(StyType.caption).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space1)
