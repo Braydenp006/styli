@@ -89,14 +89,19 @@ def main():
         if status < 300:
             print(f"added to {'internal' if internal else 'external'} group {name}")
             external = external or not internal
+        elif internal and status == 422:
+            print(f"internal group {name} gets every build by itself (automatic distribution)")
         else:
             # An internal group set to get every build by itself refuses a build added by hand: that is fine.
             print(f"::warning::group {name} did not take the build ({status}): {json.dumps(out)[:300]}")
     if external:
         status, out = call("POST", "/betaAppReviewSubmissions",
                            {"data": {"type": "betaAppReviewSubmissions", "relationships": {"build": {"data": {"type": "builds", "id": bid}}}}})
+        codes = [e.get("code", "") for e in (out or {}).get("errors", [])] if status >= 300 else []
         if status < 300:
             print("submitted to Beta App Review for the external testers")
+        elif any("ANOTHER_BUILD_IN_REVIEW" in c for c in codes):
+            print("Beta App Review is busy with an earlier build; the next build after it is reviewed gets submitted")
         else:
             print(f"::warning::Beta App Review submission answered {status}: {json.dumps(out)[:300]}")
 
