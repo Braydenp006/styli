@@ -33,7 +33,7 @@ func TestTheWindowGetsItsHandlerAndNoPortOpens(t *testing.T) {
 	case h = <-got:
 	case err := <-done:
 		t.Fatalf("Run: %v", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(startWait):
 		t.Fatal("no handler")
 	}
 	if a := <-readyAddr; a != "" {

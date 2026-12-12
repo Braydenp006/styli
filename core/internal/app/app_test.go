@@ -156,7 +156,7 @@ func TestWholeHubEndToEnd(t *testing.T) {
 	case addr = <-addrCh:
 	case err := <-done:
 		t.Fatalf("hub stopped: %v", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(startWait):
 		t.Fatal("hub did not start")
 	}
 	base := "http://" + addr
@@ -214,7 +214,7 @@ func TestWholeHubEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Run: %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(startWait):
 		t.Fatal("hub did not stop")
 	}
 	if _, err := http.Get(base + "/api/status"); err == nil {
@@ -239,7 +239,7 @@ func TestSecondRunOnTheSameVaultKeepsEverything(t *testing.T) {
 			then("http://" + a)
 		case err := <-done:
 			t.Fatal(err)
-		case <-time.After(10 * time.Second):
+		case <-time.After(startWait):
 			t.Fatal("no start")
 		}
 		cancel()
@@ -346,7 +346,7 @@ func TestDeviceMode(t *testing.T) {
 		}
 	case err := <-done:
 		t.Fatalf("device stopped: %v", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(startWait):
 		t.Fatal("device did not start")
 	}
 	h := <-win
@@ -439,7 +439,7 @@ func TestNoAnnounceKeepsTheAtriumQuiet(t *testing.T) {
 	case <-ready:
 	case err := <-done:
 		t.Fatalf("stopped: %v", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(startWait):
 		t.Fatal("did not start")
 	}
 	found, _ := discovery.Browse(ctx, time.Second)
@@ -494,7 +494,7 @@ func start(t *testing.T, c Config) (addr, link string) {
 	case addr = <-addrCh:
 	case err := <-done:
 		t.Fatalf("stopped: %v", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(startWait):
 		t.Fatal("did not start")
 	}
 	t.Cleanup(func() {
@@ -577,3 +577,7 @@ func TestYourOwnCertificate(t *testing.T) {
 		t.Fatalf("an atrium with your own certificate offered a CA: %d", resp.StatusCode)
 	}
 }
+
+// How long a test waits for the atrium to start (or stop). Only a failing run waits this long; a busy CI runner
+// has taken over 10 seconds to start one.
+const startWait = 60 * time.Second
