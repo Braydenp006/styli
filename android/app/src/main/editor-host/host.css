@@ -35,7 +35,13 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
     background: color-mix(in srgb, var(--surface) 78%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
     box-shadow: var(--shadow-card); transition: opacity 0.15s ease; }
   .fmt-bar.is-floating:not(.is-up) { opacity: 0; pointer-events: none; }
+  .folders-btn { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 9; width: 40px; height: 40px;
+    display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border); color: var(--ink);
+    background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); box-shadow: var(--shadow-card); }
+  .folders-btn.is-hidden { display: none; }
   #editor { padding: 0 16px 72px; }
   #editor .cm-editor, #editor .cm-scroller, #editor .cm-content { min-height: calc(100dvh - 140px); }
   #read { padding: 8px 16px 32px; }
 }
+/* Only phones show the folders arrow (a tablet shows the page beside its own panel). */
+@media (min-width: 601px) { .folders-btn { display: none; } }

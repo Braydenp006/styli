@@ -21,10 +21,10 @@ const fmt = createFormatBar(() => ed);
 
 const modeBtns = [["document", "edit", "Document"], ["markdown", "newnote", "Markdown"], ["preview", "eye", "Read"]].map(([m, ic, label]) =>
   h("button", { type: "button", "data-mode": m, onclick: () => setMode(m) }, icon(ic, 16), label));
-// On a phone (DESIGN.md, iPhone layout) the views move into the menu, the menu button is "more" (the hamburger opens the
-// app's folders, where the app offers them), and the format bar floats above the keyboard while typing.
+// On a phone (DESIGN.md, iPhone layout) the views move into the menu, a small arrow at the bottom right opens the app's
+// folders (where the app offers them), and the format bar floats above the keyboard while typing.
 const phone = window.matchMedia("(max-width: 600px)");
-const menuIcon = () => (phone.matches ? "more" : "menu");
+const menuIcon = () => "menu";
 const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Editor settings", "aria-haspopup": "menu", "aria-expanded": "false" }, icon(menuIcon(), 24));
 const viewItems = () => {
   const shown = reading ? "preview" : settings().mode === "markdown" ? "markdown" : "document";
@@ -41,15 +41,15 @@ menuBtn.addEventListener("click", () => {
     menuBtn.replaceChildren(icon(menuIcon(), 24));
   } });
 });
-phone.addEventListener("change", () => { if (menuBtn.getAttribute("aria-expanded") !== "true") menuBtn.replaceChildren(icon(menuIcon(), 24)); });
 // The app's folder panel, to move about quickly (the iPhone app offers it; the tablet's page has no Styli.folders).
 const foldersBtn = typeof Styli.folders === "function"
-  ? h("button", { class: "sty-icon-btn folders-btn", type: "button", "aria-label": "Folders", onclick: () => Styli.folders() }, icon("menu", 24))
+  ? h("button", { class: "folders-btn", type: "button", "aria-label": "Folders", onclick: () => Styli.folders() }, icon("chevron", 20))
   : null;
 document.getElementById("bar").append(
   h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Close and go back", onclick: () => leave() }, icon("back", 22)),
   h("div", { class: "titles" }, h("h1", {}, Styli.title())),
-  h("div", { class: "seg", role: "group", "aria-label": "View" }, modeBtns), status, menuBtn, foldersBtn);
+  h("div", { class: "seg", role: "group", "aria-label": "View" }, modeBtns), status, menuBtn);
+if (foldersBtn) document.body.append(foldersBtn);
 document.getElementById("bar").after(fmt.element);
 
 // The floating format bar: shown while the text has the focus, and kept just above the keyboard, which shrinks the
@@ -59,6 +59,7 @@ const typing = () => phone.matches && (editorEl.contains(document.activeElement)
 function placeFmt() {
   fmt.element.classList.toggle("is-floating", phone.matches);
   fmt.element.classList.toggle("is-up", typing() && !reading);
+  foldersBtn?.classList.toggle("is-hidden", typing()); // the format bar sits there while typing
   const vv = window.visualViewport;
   const under = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
   fmt.element.style.transform = phone.matches ? `translateY(${-under}px)` : "";
