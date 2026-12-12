@@ -10,6 +10,11 @@ private let PAD: CGFloat = 48 // room around everything, in points
 private let STOP_W: CGFloat = 200 // keep in step with the web's STOP_W
 private let STOP_H: CGFloat = 72 // where a tie meets a stop: the middle of its title bar
 private let CARD_W: CGFloat = 240 // keep in step with the web's CARD_W
+// A phone draws the board as a Roman road running down the screen (DESIGN.md, the board on a phone): the same board turned
+// a quarter, so what is below a stop elsewhere is beside its milestone here, and the path file never changes for it.
+private let ROAD_K: CGFloat = 84 // how far right a card moves on the road, so one tied just below a stop clears its milestone
+private let ROAD_HALF: CGFloat = 36 // half the road's width
+private let MILESTONE = UnevenRoundedRectangle(topLeadingRadius: 48, bottomLeadingRadius: 6, bottomTrailingRadius: 6, topTrailingRadius: 48, style: .continuous)
 
 /// Everything a card needs from the path it is on.
 @MainActor private struct BoardCtx {
@@ -33,10 +38,10 @@ private let CARD_W: CGFloat = 240 // keep in step with the web's CARD_W
 private struct Dragging: Equatable { let id: String; var by: CGSize }
 private struct Deleted { let at: Int; let card: BoardCard }
 
-/// Lets the board know how far it is scrolled sideways, so a new card goes under the stop in the middle of the screen.
+/// Lets the board know how far it is scrolled, so a new card goes by the stop in the middle of the screen.
 private struct ScrollXKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    static var defaultValue: CGPoint = .zero
+    static func reduce(value: inout CGPoint, nextValue: () -> CGPoint) { value = nextValue() }
 }
 
 struct ItinBoardView: View {
@@ -48,25 +53,35 @@ struct ItinBoardView: View {
     let onShowEnding: () -> Void
     @State private var drag: Dragging?
     @State private var deleted: Deleted?
-    @State private var scrollX: CGFloat = 0
-    @State private var viewW: CGFloat = 0
+    @State private var scrolled = CGPoint.zero
+    @State private var viewSize = CGSize.zero
+    @Environment(\.horizontalSizeClass) private var width
 
     private var ctx: BoardCtx { BoardCtx(m: m, onOpen: onOpen) }
+    private var road: Bool { width == .compact }
 
+    /// A board place on screen, and back: turned a quarter on the road.
+    private func show(_ x: CGFloat, _ y: CGFloat) -> CGPoint { road ? CGPoint(x: y + ROAD_K, y: x) : CGPoint(x: x, y: y) }
+    private func unshow(_ p: CGPoint) -> CGPoint { road ? CGPoint(x: p.y, y: p.x - ROAD_K) : p }
+    /// Where stop i is drawn: along the top, or down the road.
+    private func stopAt(_ i: Int) -> CGPoint { let s = ItinBoard.stopPlace(i); return road ? CGPoint(x: 0, y: CGFloat(s.x)) : CGPoint(x: CGFloat(s.x), y: CGFloat(s.y)) }
+
+    /// Each card's place on screen, with the drag in progress.
     private func places() -> [CGPoint] {
         let ids = ctx.stopIds
         return m.board.map { c in
             let p = ItinBoard.cardPlace(c, ids)
             let d = drag?.id == c.id ? drag!.by : .zero
-            return CGPoint(x: CGFloat(p.x) + d.width, y: CGFloat(p.y) + d.height)
+            let s = show(CGFloat(p.x), CGFloat(p.y))
+            return CGPoint(x: s.x + d.width, y: s.y + d.height)
         }
     }
 
     private func add(_ kind: String, shiftX: CGFloat) {
         // Tied to the stop nearest the middle of what is on screen, under it, as on the web.
         let stops = m.entries
-        let mid = scrollX + viewW / 2 - shiftX
-        let s = stops.isEmpty ? -1 : (Float(mid - STOP_W / 2) / Float(ItinBoard.STOP_STEP)).roundToInt().coerceIn(0, stops.count - 1)
+        let mid = road ? scrolled.y + viewSize.height / 2 - shiftX - STOP_H / 2 : scrolled.x + viewSize.width / 2 - shiftX - STOP_W / 2
+        let s = stops.isEmpty ? -1 : (Float(mid) / Float(ItinBoard.STOP_STEP)).roundToInt().coerceIn(0, stops.count - 1)
         let on = s >= 0 ? stops[s].id : ""
         let below = m.board.filter { $0.on == on }.count
         let card = !on.isEmpty
@@ -80,15 +95,15 @@ struct ItinBoardView: View {
         let pl = places()
         // Board places can be negative (a card left of or above the first stop), so everything is shifted onto the canvas.
         let shift = CGPoint(x: PAD - min(0, pl.map(\.x).min() ?? 0), y: PAD - min(0, pl.map(\.y).min() ?? 0))
-        let lastStop = CGFloat(ItinBoard.stopPlace(stops.count).x) + STOP_W // Finis sits after the last stop
-        let w = shift.x + max(lastStop, pl.map { $0.x + CARD_W }.max() ?? 0) + 600
-        let ht = shift.y + max(STOP_H * 3, pl.map { $0.y + 320 }.max() ?? 0) + 400
+        let finis = stopAt(stops.count) // Finis sits after the last stop
+        let w = shift.x + max(finis.x + STOP_W, pl.map { $0.x + CARD_W }.max() ?? 0) + (road ? 120 : 600)
+        let ht = shift.y + max(finis.y + STOP_H * 3, pl.map { $0.y + 320 }.max() ?? 0) + (road ? 200 : 400)
         return VStack(alignment: .leading, spacing: 0) {
             if !m.conflict {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: StySize.space2) {
                         ForEach(ItinBoard.KINDS, id: \.0) { k in
-                            Button(addLabel(k.1)) { add(k.0, shiftX: shift.x) }.buttonStyle(StyButtonStyle())
+                            Button(addLabel(k.1)) { add(k.0, shiftX: road ? shift.y : shift.x) }.buttonStyle(StyButtonStyle())
                         }
                         if let d = deleted {
                             Text("Card deleted.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.leading, StySize.space3)
@@ -101,20 +116,21 @@ struct ItinBoardView: View {
             if stops.isEmpty {
                 Text("Add notes to the path in Read to put stops on the board.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.vertical, StySize.space2)
             }
-            // The board is honey wax in a wooden frame, like the logo's tablet (decided 2026-12-11), as the web's .itin-board.
+            // The board is honey wax in a wooden frame, like the logo's tablet (decided 2026-12-11), as the web's .itin-board;
+            // on a phone it is a Roman road with the cards off to its sides (decided 2026-12-12).
             ScrollView([.horizontal, .vertical]) {
                 ZStack(alignment: .topLeading) {
-                    grooves(stops, pl, shift).frame(width: w, height: ht)
+                    Group { if road { roadway(stops, pl, shift) } else { grooves(stops, pl, shift) } }.frame(width: w, height: ht)
                     ForEach(Array(stops.enumerated()), id: \.offset) { i, e in
-                        let at = ItinBoard.stopPlace(i)
+                        let at = stopAt(i)
                         let canQuiz = !ItinQuiz.quizNotes(stops, i).1.isEmpty
-                        StopBox(entry: e, index: i, file: m.openable(e), here: e.id == m.hereNote,
+                        StopBox(entry: e, index: i, road: road, file: m.openable(e), here: e.id == m.hereNote,
                                 onQuiz: canQuiz ? { onQuiz(i) } : nil, last: canQuiz ? m.lastScore(e.id) : nil) { f in onOpenStop(e, f) }
                             .offset(x: shift.x + CGFloat(at.x), y: shift.y + CGFloat(at.y))
                     }
                     if !stops.isEmpty {
-                        let at = ItinBoard.stopPlace(stops.count)
-                        FinisBox(ending: m.ending, canQuiz: !ItinQuiz.endingNotes(stops).isEmpty, last: m.lastScore(ItinQuiz.END),
+                        let at = finis
+                        FinisBox(road: road, ending: m.ending, canQuiz: !ItinQuiz.endingNotes(stops).isEmpty, last: m.lastScore(ItinQuiz.END),
                                  onQuiz: { onQuiz(nil) }, onShowEnding: onShowEnding)
                             .offset(x: shift.x + CGFloat(at.x), y: shift.y + CGFloat(at.y))
                     }
@@ -127,15 +143,15 @@ struct ItinBoardView: View {
                     }
                 }
                 .frame(width: w, height: ht, alignment: .topLeading)
-                .background(GeometryReader { g in Color.clear.preference(key: ScrollXKey.self, value: -g.frame(in: .named("board")).minX) })
+                .background(GeometryReader { g in
+                    let f = g.frame(in: .named("board"))
+                    Color.clear.preference(key: ScrollXKey.self, value: CGPoint(x: -f.minX, y: -f.minY))
+                })
             }
             .coordinateSpace(name: "board")
-            .onPreferenceChange(ScrollXKey.self) { scrollX = $0 }
-            .background(GeometryReader { g in Color.clear.onAppear { viewW = g.size.width }.onChange(of: g.size.width) { _, v in viewW = v } })
-            .waxGroove(10)
-            .padding(10)
-            .background(Sty.boardFrame, in: StyShape.lg)
-            .clipShape(StyShape.lg)
+            .onPreferenceChange(ScrollXKey.self) { scrolled = $0 }
+            .background(GeometryReader { g in Color.clear.onAppear { viewSize = g.size }.onChange(of: g.size) { _, v in viewSize = v } })
+            .boardFrame(road)
         }
         .task(id: deleted?.card.id) {
             guard deleted != nil else { return }
@@ -144,9 +160,10 @@ struct ItinBoardView: View {
         }
     }
 
-    private func endDrag(_ id: String, _ p: CGPoint) {
+    private func endDrag(_ id: String, _ screen: CGPoint) {
         drag = nil
         guard let now = m.board.firstIndex(where: { $0.id == id }) else { return }
+        let p = unshow(screen)
         m.board[now] = ItinBoard.placeCard(m.board[now], ItinBoard.Place(Float(p.x).roundToInt(), Float(p.y).roundToInt()), ctx.stopIds)
         m.save()
     }
@@ -169,9 +186,52 @@ struct ItinBoardView: View {
             for (i, c) in cards.enumerated() where pl.indices.contains(i) {
                 guard !c.on.isEmpty, let s = ids.firstIndex(of: c.on) else { continue }
                 var tie = Path()
-                tie.move(to: CGPoint(x: shift.x + CGFloat(ItinBoard.stopPlace(s).x) + STOP_W / 2, y: shift.y + STOP_H / 2))
+                tie.move(to: CGPoint(x: shift.x + stopAt(s).x + STOP_W / 2, y: shift.y + STOP_H / 2))
                 tie.addLine(to: CGPoint(x: shift.x + pl[i].x + CARD_W / 2, y: shift.y + pl[i].y))
                 g.stroke(tie, with: .color(Sty.boardGroove), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+            }
+        }
+    }
+}
+
+extension ItinBoardView {
+    /// The Roman road (a phone): dusty ground, a paved road from the first milestone on to Finis with kerbs along it and its
+    /// stones laid in staggered rows, and a narrower paved path from each tied card to its milestone.
+    fileprivate func roadway(_ stops: [SyncCore.PathEntry], _ pl: [CGPoint], _ shift: CGPoint) -> some View {
+        let ids = stops.map(\.id)
+        let cards = m.board
+        let ends = stops.isEmpty ? nil : (shift.y - PAD / 2, shift.y + stopAt(stops.count).y + STOP_H * 2)
+        return Canvas { g, size in
+            g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Sty.roadGround))
+            let cx = shift.x + STOP_W / 2
+            // The side paths first, so the road and the milestones lie over their ends.
+            for (i, c) in cards.enumerated() where pl.indices.contains(i) {
+                guard !c.on.isEmpty, let s = ids.firstIndex(of: c.on) else { continue }
+                let from = CGPoint(x: cx, y: shift.y + stopAt(s).y + STOP_H / 2)
+                let right = pl[i].x + CARD_W / 2 >= STOP_W / 2
+                let to = CGPoint(x: shift.x + pl[i].x + (right ? 0 : CARD_W), y: shift.y + pl[i].y + 24)
+                var p = Path(); p.move(to: from); p.addLine(to: CGPoint(x: (from.x + to.x) / 2, y: from.y))
+                p.addLine(to: CGPoint(x: (from.x + to.x) / 2, y: to.y)); p.addLine(to: to)
+                g.stroke(p, with: .color(Sty.roadKerb), style: StrokeStyle(lineWidth: 14, lineCap: .round, lineJoin: .round))
+                g.stroke(p, with: .color(Sty.roadStone), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+            }
+            guard let ends else { return }
+            let (y0, y1) = ends
+            let band = CGRect(x: cx - ROAD_HALF, y: y0, width: ROAD_HALF * 2, height: y1 - y0)
+            g.fill(Path(band), with: .color(Sty.roadStone))
+            var joints = Path()
+            let row: CGFloat = 18, stone: CGFloat = 24
+            var y = y0, odd = false
+            while y < y1 {
+                joints.move(to: CGPoint(x: band.minX, y: y)); joints.addLine(to: CGPoint(x: band.maxX, y: y))
+                var x = band.minX + (odd ? stone / 2 : stone)
+                while x < band.maxX { joints.move(to: CGPoint(x: x, y: y)); joints.addLine(to: CGPoint(x: x, y: min(y + row, y1))); x += stone }
+                y += row; odd.toggle()
+            }
+            g.stroke(joints, with: .color(Sty.roadJoint), lineWidth: 1)
+            for x in [band.minX, band.maxX] {
+                var kerb = Path(); kerb.move(to: CGPoint(x: x, y: y0)); kerb.addLine(to: CGPoint(x: x, y: y1))
+                g.stroke(kerb, with: .color(Sty.roadKerb), lineWidth: 4)
             }
         }
     }
@@ -194,6 +254,21 @@ private func stateText(_ state: String) -> String? {
 }
 
 private extension View {
+    /// Around the whole board: the wax in its wooden frame, or (the road) just the ground, rounded.
+    @ViewBuilder func boardFrame(_ road: Bool) -> some View {
+        if road { clipShape(StyShape.lg) } else { waxGroove(10).padding(10).background(Sty.boardFrame, in: StyShape.lg).clipShape(StyShape.lg) }
+    }
+
+    /// Behind a stop: pressed into the wax, or (the road) a milestone, a stone with a rounded top.
+    @ViewBuilder func stopGround(_ road: Bool) -> some View {
+        if road { background(Sty.roadStone, in: MILESTONE).overlay { MILESTONE.strokeBorder(Sty.roadKerb, lineWidth: 2) } } else { waxGroove(4).clipShape(StyShape.lg) }
+    }
+
+    /// On a milestone, a stop's words sit on a paper plaque, as board-link and ink-muted need paper behind them.
+    @ViewBuilder func plaque(_ road: Bool) -> some View {
+        if road { padding(StySize.space2).frame(maxWidth: .infinity).background(Sty.surface, in: StyShape.md) } else { self }
+    }
+
     /// Wax with a groove's shade along its top, fading over `depth`, and a light line along its bottom: pressed in.
     func waxGroove(_ depth: CGFloat) -> some View {
         background {
@@ -209,6 +284,7 @@ private extension View {
 private struct StopBox: View {
     let entry: SyncCore.PathEntry
     let index: Int
+    let road: Bool
     let file: LocalNote?
     let here: Bool
     var onQuiz: (() -> Void)?
@@ -220,29 +296,35 @@ private struct StopBox: View {
             // A screen reader hears "Stop 3", not "I I I".
             Text(ItinBoard.roman(index + 1)).font(.custom("Georgia", size: 24, relativeTo: .title2)).foregroundStyle(Sty.ink)
                 .accessibilityLabel("Stop \(index + 1)")
-            Group {
-                if let file {
-                    Button(entry.title) { open(file) }.buttonStyle(.plain).foregroundStyle(Sty.boardLink)
-                } else {
-                    Text(entry.title).foregroundStyle(Sty.ink)
+                .padding(.top, road ? StySize.space2 : 0)
+            VStack(spacing: StySize.space2) {
+                Group {
+                    if let file {
+                        Button(entry.title) { open(file) }.buttonStyle(.plain).foregroundStyle(Sty.boardLink)
+                    } else {
+                        Text(entry.title).foregroundStyle(Sty.ink)
+                    }
                 }
+                .font(StyType.bodyStrong).lineLimit(2).multilineTextAlignment(.center)
+                if here { Chip(text: "You are here", color: Sty.boardLink, background: Sty.surface) }
+                if let s = stateText(entry.state) { Chip(text: s, color: entry.state == "missing" ? Sty.danger : Sty.inkMuted, background: Sty.surface) }
+                if let onQuiz { Button("Quiz me", action: onQuiz).buttonStyle(StyTextButtonStyle(color: Sty.boardLink)) }
+                if let last { Text(ItinQuiz.scoreText(last)).font(StyType.small).foregroundStyle(Sty.inkMuted) }
             }
-            .font(StyType.bodyStrong).lineLimit(2).multilineTextAlignment(.center)
-            if here { Chip(text: "You are here", color: Sty.boardLink, background: Sty.surface) }
-            if let s = stateText(entry.state) { Chip(text: s, color: entry.state == "missing" ? Sty.danger : Sty.inkMuted, background: Sty.surface) }
-            if let onQuiz { Button("Quiz me", action: onQuiz).buttonStyle(StyTextButtonStyle(color: Sty.boardLink)) }
-            if let last { Text(ItinQuiz.scoreText(last)).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+            .plaque(road)
         }
         .padding(StySize.space3)
         .frame(width: STOP_W)
-        .waxGroove(4)
-        .clipShape(StyShape.lg)
-        .overlay { if here { StyShape.lg.strokeBorder(Sty.boardLink, lineWidth: 2) } }
+        .stopGround(road)
+        .overlay {
+            if here { if road { MILESTONE.strokeBorder(Sty.boardLink, lineWidth: 2) } else { StyShape.lg.strokeBorder(Sty.boardLink, lineWidth: 2) } }
+        }
     }
 }
 
 /// Finis, the path's end, after the last stop: the start of the ending, if there is one, and a quiz on the whole path.
 private struct FinisBox: View {
+    let road: Bool
     let ending: PathEnding?
     let canQuiz: Bool
     let last: QuizScore?
@@ -253,15 +335,18 @@ private struct FinisBox: View {
         let first = ending?.text.components(separatedBy: .newlines).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
         VStack(spacing: StySize.space2) {
             Text("Finis").font(.custom("Georgia", size: 20, relativeTo: .title3)).foregroundStyle(Sty.ink)
-            Text(first.isEmpty ? "No ending yet" : first).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(3).multilineTextAlignment(.center)
-            Button(first.isEmpty ? "Write the ending" : "Read the ending", action: onShowEnding).buttonStyle(StyTextButtonStyle(color: Sty.boardLink))
-            if canQuiz { Button("Quiz me", action: onQuiz).buttonStyle(StyTextButtonStyle(color: Sty.boardLink)) }
-            if let last { Text(ItinQuiz.scoreText(last)).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+                .padding(.top, road ? StySize.space2 : 0)
+            VStack(spacing: StySize.space2) {
+                Text(first.isEmpty ? "No ending yet" : first).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(3).multilineTextAlignment(.center)
+                Button(first.isEmpty ? "Write the ending" : "Read the ending", action: onShowEnding).buttonStyle(StyTextButtonStyle(color: Sty.boardLink))
+                if canQuiz { Button("Quiz me", action: onQuiz).buttonStyle(StyTextButtonStyle(color: Sty.boardLink)) }
+                if let last { Text(ItinQuiz.scoreText(last)).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+            }
+            .plaque(road)
         }
         .padding(StySize.space3)
         .frame(width: STOP_W)
-        .waxGroove(4)
-        .clipShape(StyShape.lg)
+        .stopGround(road)
     }
 }
 
