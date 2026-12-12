@@ -56,6 +56,15 @@ export function icon(name, size = 20) {
   return svg;
 }
 
+// An icon from SVG path data on the 24 grid, drawn like the others: a Nexus topic's, which the atrium sends.
+export function pathIcon(d, size = 20) {
+  const svg = icon("", size);
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", d);
+  svg.append(p);
+  return svg;
+}
+
 // A filled folder: a darker back with a tab and a front in the colour itself,
 // like the tablet's folder tiles. The colour is any CSS colour.
 export function folderIcon(color, w = 64, h = 48) {

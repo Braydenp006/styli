@@ -18,16 +18,17 @@ import (
 //
 //	GET /sync/v1/nexus
 //	{"nodes":[{"id","title","folder","kind","x","y","topic"}],"edges":[{"a","b","score","reason"}],
-//	 "topics":[{"name","tone"}]}
+//	 "topics":[{"name","tone","icon"}]}
 //
-// a and b are indices into nodes; topic is an index into topics, or -1 for a note with no link.
+// a and b are indices into nodes; topic is an index into topics, or -1 for a note with no link. icon is the topic's
+// icon as SVG path data on the 24 grid (aiqueue.TopicIconPath), drawn as a line.
 
 // Nexus is the atrium's AI queue, as far as the Nexus map goes.
 type Nexus interface {
 	Edges() ([]aiqueue.Edge, error)
 	Layout() (map[string][3]float64, error)
 	SaveLayout(map[string][3]float64) error
-	TopicNames(topics [][]string) ([]string, error)
+	TopicNames(topics [][]string) ([]string, []string, error)
 }
 
 // nexusMu keeps two devices from arranging and saving the map at the same time.
@@ -62,6 +63,7 @@ func (s *server) nexusRoutes(mux *http.ServeMux) {
 		type topic struct {
 			Name string  `json:"name"`
 			Tone float64 `json:"tone"`
+			Icon string  `json:"icon"`
 		}
 		nodes := []node{}
 		index := map[string]int{}
@@ -135,14 +137,14 @@ func (s *server) nexusRoutes(mux *http.ServeMux) {
 				members[t] = append(members[t], nodes[i].ID)
 			}
 		}
-		names, err := s.Nexus.TopicNames(members) // a topic not named yet is "" and waits for the queue to name it
+		names, icons, err := s.Nexus.TopicNames(members) // a topic not named yet is "" and waits for the queue to name it
 		if err != nil {
 			s.failErr(w, err)
 			return
 		}
 		topics := make([]topic, len(m.Tones))
 		for t := range topics {
-			topics[t] = topic{names[t], m.Tones[t]}
+			topics[t] = topic{names[t], m.Tones[t], icons[t]}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes, "edges": edges, "topics": topics})
 	})

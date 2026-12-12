@@ -482,7 +482,8 @@ func (s *server) linkNow(w http.ResponseWriter, r *http.Request) {
 }
 
 // nexusTopics: POST /api/nexus/topics with {"topics": [[note ids], ...]} gives {"names": [...]}, the AI's name of each
-// topic in the same order, "" for one not named yet (it is named in the background; ask again later).
+// topic in the same order, "" for one not named yet (it is named in the background; ask again later), and "icons":
+// each topic's icon as SVG path data on the 24 grid (aiqueue.TopicIconPath), drawn as a line.
 func (s *server) nexusTopics(w http.ResponseWriter, r *http.Request) {
 	q := s.queue(w)
 	if q == nil {
@@ -498,10 +499,10 @@ func (s *server) nexusTopics(w http.ResponseWriter, r *http.Request) {
 	if len(req.Topics) > 500 {
 		req.Topics = req.Topics[:500] // shortcut: a map with more topics names only the first 500
 	}
-	names, err := q.TopicNames(req.Topics)
+	names, icons, err := q.TopicNames(req.Topics)
 	if err != nil {
 		s.failErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string][]string{"names": names})
+	writeJSON(w, http.StatusOK, map[string][]string{"names": names, "icons": icons})
 }

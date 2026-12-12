@@ -183,6 +183,16 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		db.Close()
 		return nil, err
 	}
+	// A topic's icon came after its name (shortcut: guarded ALTER, as above); old rows get NULL, so they are named again.
+	var hasIcon int
+	err = db.QueryRow(`SELECT count(*) FROM pragma_table_info('topic_names') WHERE name='icon'`).Scan(&hasIcon)
+	if err == nil && hasIcon == 0 {
+		_, err = db.Exec(`ALTER TABLE topic_names ADD COLUMN icon TEXT`)
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	// The filer keeps in filed when it first saw a note's text (seen_at, hash) and the text it last asked the reader
 	// about (tried), so an unchanged note is not asked again (shortcut: guarded ALTERs, as for notes above).
 	for col, def := range map[string]string{

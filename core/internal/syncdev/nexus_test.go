@@ -22,14 +22,15 @@ type fakeNexus struct {
 func (f *fakeNexus) Edges() ([]aiqueue.Edge, error)           { return f.edges, nil }
 func (f *fakeNexus) Layout() (map[string][3]float64, error)   { return f.layout, nil }
 func (f *fakeNexus) SaveLayout(p map[string][3]float64) error { f.layout = p; f.saves++; return nil }
-func (f *fakeNexus) TopicNames(ts [][]string) ([]string, error) {
-	out := make([]string, len(ts))
+func (f *fakeNexus) TopicNames(ts [][]string) ([]string, []string, error) {
+	out, icons := make([]string, len(ts)), make([]string, len(ts))
 	for i, ids := range ts {
+		icons[i] = aiqueue.TopicIconPath("flask")
 		if len(ids) >= 2 {
 			out[i] = "Sample topic"
 		}
 	}
-	return out, nil
+	return out, icons, nil
 }
 
 type nexusJSON struct {

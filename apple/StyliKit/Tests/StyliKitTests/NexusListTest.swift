@@ -16,4 +16,18 @@ final class NexusListTest: XCTestCase {
         eq(([1], 1), relatedShown(m, 0, max: 1))
         eq(([0], 0), relatedShown(m, 1))
     }
+
+    func testGroupsPutTheBiggestTopicFirstAndTheLooseNotesLast() {
+        let g = NexusMap(["a", "b", "c", "d", "e"], ["A", "B", "C", "D", "E"], Array(repeating: ".", count: 5), Array(repeating: false, count: 5),
+                         Array(repeating: 0.0, count: 5), Array(repeating: 0.0, count: 5), [0, 1, -1, 1, 0],
+                         [], [], [], [], ["One", "Two", "Three"], [0.0, 0.5, 1.0]).groups()
+        XCTAssertEqual([0, 1, -1], g.map(\.topic)) // a tie keeps topic order; topic 2 has no notes and is left out
+        XCTAssertEqual([[0, 4], [1, 3], [2]], g.map(\.notes))
+    }
+
+    func testTheTopicIconIsReadAndAnOlderAtriumHasNone() throws {
+        XCTAssertEqual([""], m.topicIcon)
+        let json = #"{"nodes":[{"id":"a","x":0,"y":0,"topic":0}],"edges":[],"topics":[{"name":"Cells","tone":0,"icon":"M9 3h6"}]}"#
+        XCTAssertEqual(["M9 3h6"], try NexusMap.parse(json).topicIcon)
+    }
 }

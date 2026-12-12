@@ -29,6 +29,8 @@ struct NexusView: View {
     @State private var opening: LocalNote?
     @State private var started: StartedPath?
     @State private var loads = 0 // each map read is a new chart, so nothing of an older map is kept
+    @State private var openGroups: Set<Int> = []
+    @State private var showing: Int? // a note picked in the list, for the map to show with its card
 
 
     private struct StartedPath: Identifiable { let id: String }
@@ -41,9 +43,11 @@ struct NexusView: View {
             case .ready(let m):
                 if m.size == 0 { message("Nexus", "No notes on the map yet.") } else {
                     ZStack(alignment: .topLeading) {
-                        NexusChart(m: m, local: local, shown: !asList, onOpen: { opening = $0 }, onStartPath: { started = StartedPath(id: $0) })
+                        NexusChart(m: m, local: local, shown: !asList, showing: $showing, onOpen: { opening = $0 }, onStartPath: { started = StartedPath(id: $0) })
                             .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
-                        if asList { NexusListView(m: m, local: local, onOpen: { opening = $0 }).background(Sty.bg) }
+                        if asList {
+                            NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups).background(Sty.bg)
+                        }
                         Button(asList ? "Map" : "List") { asList.toggle() }
                             .font(StyType.ui).foregroundStyle(Sty.ink)
                             .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
@@ -67,7 +71,7 @@ struct NexusView: View {
         guard let api = core.api, (try? await offMain { api.paired() }) == true else { load = .off(pair); return }
         do {
             load = .ready(try await offMain { try NexusMap.parse(try api.nexus()) })
-            loads += 1
+            loads += 1; openGroups = []
         } catch {
             load = .off(whyText(error, "The atrium could not be reached."))
         }
@@ -180,6 +184,7 @@ private struct NexusChart: View {
     let m: NexusMap
     let local: [String: LocalNote]?
     let shown: Bool
+    @Binding var showing: Int?
     let onOpen: (LocalNote) -> Void
     let onStartPath: (String) -> Void
     @Environment(\.colorScheme) private var scheme
@@ -292,6 +297,7 @@ private struct NexusChart: View {
         .clipped()
         .onAppear { prep = NexusPrep(m) }
         .onChange(of: shown, initial: true) { _, on in if on { tilt.start() } else { tilt.stop() } }
+        .onChange(of: showing) { _, i in if let i, i >= 0, i < m.size { focus(i); showing = nil } }
         .onDisappear { tilt.stop() }
     }
 

@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS links (
 	PRIMARY KEY (a, b));
 CREATE TABLE IF NOT EXISTS topic_names (
 	key  TEXT PRIMARY KEY, -- topicKey of the topic's notes
-	name TEXT NOT NULL DEFAULT '');
+	name TEXT NOT NULL DEFAULT '',
+	icon TEXT); -- the reader's icon name (topicicons.go); NULL for a topic named before icons, '' for none
 CREATE TABLE IF NOT EXISTS nexus_layout (
 	id TEXT PRIMARY KEY, -- a note's id
 	x  REAL NOT NULL, -- where the Nexus map last settled it

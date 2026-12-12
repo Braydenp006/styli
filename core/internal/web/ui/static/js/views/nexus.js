@@ -7,7 +7,7 @@
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
-import { icon } from "../icons.js";
+import { icon, pathIcon } from "../icons.js";
 import { nexusPalette, stopVars } from "../nexuspalette.js";
 import { tweenView, focusView, FOCUS_MS, LABEL_MS } from "../nexuscamera.js";
 import { drawChart, speckField, CHART_RINGS } from "../nexussky.js";
@@ -145,7 +145,7 @@ function create() {
   const card = h("aside", { class: "nexus-card", hidden: true, "aria-label": "Note preview" });
   const arranging = h("p", { class: "nexus-arranging", hidden: true, role: "status" });
   const stage = h("div", { class: "nexus-stage" }, canvas, arranging, label, tip, legend, card);
-  const list = h("ul", { class: "related-list nexus-list", hidden: true });
+  const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
   const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, "Show as list");
   const resetBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Reset view");
@@ -184,6 +184,8 @@ function create() {
   let cam = null; // { from, to, start } while the camera eases to a view
   let members = []; // the nodes of each topic
   let names = []; // the AI's name of each topic, "" while it has none
+  let icons = []; // each topic's icon from the atrium, as SVG path data
+  const openGroups = new Set(); // the topics open in the list, by index
   let nameTries = 0;
   let labelTopic = -1;
   let cardSeq = 0;
@@ -727,7 +729,9 @@ function create() {
     }
     if (mine !== seq) return;
     names = Array.isArray(res?.names) ? res.names.map((n) => (typeof n === "string" ? n : "")) : [];
+    icons = Array.isArray(res?.icons) ? res.icons.map((d) => (typeof d === "string" ? d : "")) : [];
     drawLegend();
+    drawList();
     if (focus >= 0) {
       labelTopic = -2; // the name may have changed: show it again
       showLabel(topics[focus]);
@@ -899,6 +903,8 @@ function create() {
       topics.forEach((t, i) => { if (t >= 0) (members[t] || (members[t] = [])).push(i); });
       tones = keepTones(topics, meta.map((m) => m.tone), orderTopics(topics, seeds));
       names = [];
+      icons = [];
+      openGroups.clear();
       nameTries = 0;
       colors = null; // new topics: work their colours out again
       state = initLayout(meta.length, seeds, 1, topics);
@@ -970,13 +976,27 @@ function create() {
       topicLabel(k))));
   }
 
+  // The list: one folding group per topic, biggest first, each with its icon, name and count, then the notes with no
+  // link. A note's row shows it on the map, with its card, as picking it there does.
   function drawList() {
-    setChildren(list, meta.map((nd, i) => h("li", { class: "related-row" },
-      h("a", { class: "related-title", href: href.note(nd.id) }, nd.title),
-      nd.folder ? h("span", { class: "related-folder" }, nd.folder) : null,
-      adj[i].length ? h("span", { class: "related-reason" },
-        "Related: ",
-        adj[i].flatMap((j, k) => [k ? ", " : "", h("a", { class: "nexus-list-link", href: href.note(meta[j].id) }, meta[j].title)])) : null)));
+    const row = (i) => h("li", {},
+      h("button", { class: "nexus-row", type: "button", onclick: () => showOnMap(i) }, meta[i].title,
+        meta[i].folder ? h("span", { class: "nexus-row-folder" }, meta[i].folder) : null));
+    const group = (key, label, glyph, ids) => h("details", {
+      class: "nexus-group", open: openGroups.has(key),
+      ontoggle: (e) => { if (e.target.open) openGroups.add(key); else openGroups.delete(key); },
+    }, h("summary", {}, glyph, h("span", { class: "nexus-group-name" }, label), h("span", { class: "nexus-group-count" }, String(ids.length))),
+    h("ul", {}, ids.map(row)));
+    const groups = members.map((m, t) => [t, m || []]).filter(([, m]) => m.length).sort((a, b) => b[1].length - a[1].length || a[0] - b[0]);
+    const loose = meta.map((_, i) => i).filter((i) => topics[i] < 0);
+    setChildren(list,
+      groups.map(([t, m]) => group(t, topicLabel(t), icons[t] ? pathIcon(icons[t]) : icon("nexus"), m)),
+      loose.length ? group(-1, "Not linked yet", icon("more"), loose) : null);
+  }
+
+  function showOnMap(i) {
+    if (!list.hidden) listBtn.click();
+    requestAnimationFrame(() => focusNode(i)); // after the map is shown, so it fits the note into the stage's real size
   }
 
   // ---- where things are on screen ----

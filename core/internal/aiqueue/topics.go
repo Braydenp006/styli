@@ -33,24 +33,26 @@ func topicKey(ids []string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// TopicNames is the name of each topic, in the order asked, "" for one not named yet. Each of those waits to be named
-// in a later pass (a topic of fewer than two notes is never named).
-func (q *Queue) TopicNames(topics [][]string) ([]string, error) {
-	out := make([]string, len(topics))
+// TopicNames is the name of each topic, in the order asked, "" for one not named yet, and the drawing of its icon
+// (TopicIconPath; the default icon until it has one). Each topic not named yet waits to be named in a later pass, and
+// so does one named before topics had icons (a topic of fewer than two notes is never named).
+func (q *Queue) TopicNames(topics [][]string) ([]string, []string, error) {
+	out, icons := make([]string, len(topics)), make([]string, len(topics))
 	var want [][]string
 	for i, ids := range topics {
+		icons[i] = TopicIconPath(TopicIconDefault)
 		if len(ids) < 2 {
 			continue
 		}
 		k := topicKey(ids)
-		err := q.db.QueryRow(`SELECT name FROM topic_names WHERE key=?`, k).Scan(&out[i])
-		if errors.Is(err, sql.ErrNoRows) {
+		var icon sql.NullString
+		err := q.db.QueryRow(`SELECT name, icon FROM topic_names WHERE key=?`, k).Scan(&out[i], &icon)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !icon.Valid {
 			want = append(want, ids)
-			continue
+		} else if err != nil {
+			return nil, nil, err
 		}
-		if err != nil {
-			return nil, err
-		}
+		icons[i] = TopicIconPath(icon.String)
 	}
 	if len(want) > 0 {
 		q.mu.Lock()
@@ -66,7 +68,7 @@ func (q *Queue) TopicNames(topics [][]string) ([]string, error) {
 		q.mu.Unlock()
 		q.poke()
 	}
-	return out, nil
+	return out, icons, nil
 }
 
 // nameTopics names a few of the topics waiting, with the same reader that checks links. Without one they keep waiting.
@@ -94,9 +96,10 @@ func (q *Queue) nameTopics(ctx context.Context) error {
 		ids := q.topicWant[k]
 		q.mu.Unlock()
 		text := q.topicText(ids)
-		name := ""
+		name, icon := "", ""
 		if text != "" {
-			answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, promptFor("topic"), text)
+			prompt := strings.Replace(promptFor("topic"), "{{ICONS}}", strings.Join(TopicIconNames(), ", "), 1)
+			answer, err := q.client.Ask(ctx, reader.Config{Server: cfg.Server, Model: cfg.Model, APIKey: cfg.APIKey}, prompt, text)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil
@@ -104,8 +107,12 @@ func (q *Queue) nameTopics(ctx context.Context) error {
 				return err // it stays waiting and is asked again after the wait
 			}
 			name, _ = cleanTopicName(answer)
+			if _, second, ok := strings.Cut(strings.TrimSpace(answer), "\n"); ok {
+				icon = cleanTopicIcon(second)
+			}
 		}
-		if _, err := q.db.Exec(`INSERT INTO topic_names (key, name) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET name=excluded.name`, k, name); err != nil {
+		// icon is "" (not NULL) when the reader gave none, so the topic is not asked about again.
+		if _, err := q.db.Exec(`INSERT INTO topic_names (key, name, icon) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET name=excluded.name, icon=excluded.icon`, k, name, icon); err != nil {
 			return err
 		}
 		q.mu.Lock()

@@ -17,15 +17,17 @@ public struct NexusMap {
     public let reason: [String]
     public let topicName: [String]
     public let tone: [Double]
+    public let topicIcon: [String] // each topic's icon as SVG path data on the 24 grid, "" for none (an older atrium)
     public let links: [[Int]] // edge indices per note
 
     public init(_ ids: [String], _ titles: [String], _ folders: [String], _ notebook: [Bool],
                 _ x: [Double], _ y: [Double], _ topic: [Int],
                 _ ea: [Int], _ eb: [Int], _ score: [Double], _ reason: [String],
-                _ topicName: [String], _ tone: [Double]) {
+                _ topicName: [String], _ tone: [Double], _ topicIcon: [String] = []) {
         self.ids = ids; self.titles = titles; self.folders = folders; self.notebook = notebook
         self.x = x; self.y = y; self.topic = topic; self.ea = ea; self.eb = eb; self.score = score; self.reason = reason
         self.topicName = topicName; self.tone = tone
+        self.topicIcon = topicIcon.count == topicName.count ? topicIcon : Array(repeating: "", count: topicName.count)
         var links = Array(repeating: [Int](), count: ids.count)
         for e in ea.indices { links[ea[e]].append(e); links[eb[e]].append(e) }
         self.links = links
@@ -59,7 +61,7 @@ public struct NexusMap {
             try n.map { try CoreJson.requireDouble($0, "x") }, try n.map { try CoreJson.requireDouble($0, "y") },
             n.map { let k = CoreJson.int($0["topic"], -1); return k < t.count ? k : -1 },
             ea, eb, e.map { CoreJson.double($0["score"], 0.0) }, e.map { CoreJson.string($0["reason"]) },
-            t.map { CoreJson.string($0["name"]) }, t.map { CoreJson.double($0["tone"], 0.0) }
+            t.map { CoreJson.string($0["name"]) }, t.map { CoreJson.double($0["tone"], 0.0) }, t.map { CoreJson.string($0["icon"]) }
         )
     }
 
@@ -69,6 +71,18 @@ public struct NexusMap {
         let x0 = m.x.min()!, x1 = m.x.max()!, y0 = m.y.min()!, y1 = m.y.max()!
         let s = (0.85 * Swift.min(Swift.max(w - 2 * pad, 1.0) / Swift.max(x1 - x0, 1.0), Swift.max(h - 2 * pad, 1.0) / Swift.max(y1 - y0, 1.0))).coerceIn(0.15, 6.0)
         return NexusView(s, -(x0 + x1) / 2 * s, -(y0 + y1) / 2 * s)
+    }
+
+    /// The list's groups: each topic with its notes, biggest first (ties by topic order), then the notes with no topic
+    /// as topic -1, each group's notes in map order (DESIGN.md, Nexus list).
+    public func groups() -> [(topic: Int, notes: [Int])] {
+        var by = Array(repeating: [Int](), count: topicName.count)
+        var loose: [Int] = []
+        for i in 0..<size { if topic[i] >= 0 { by[topic[i]].append(i) } else { loose.append(i) } }
+        var out = by.enumerated().filter { !$0.element.isEmpty }.map { (topic: $0.offset, notes: $0.element) }
+            .sorted { $0.notes.count != $1.notes.count ? $0.notes.count > $1.notes.count : $0.topic < $1.topic }
+        if !loose.isEmpty { out.append((topic: -1, notes: loose)) }
+        return out
     }
 
     public static func dot(_ links: Int) -> Float { 6 + Float(Swift.min(links, 12)) * 0.5 } // 6 to 12 dp by how connected a note is (nexus.js DOT)
