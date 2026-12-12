@@ -143,3 +143,22 @@ struct FolderPanelButton: View {
             .buttonStyle(.plain).accessibilityLabel("Folders")
     }
 }
+
+/// The folder panel's arrow inside a note on a phone: the Android tablet's arrow (a honey-edged square of honey tint with a
+/// chevron, LibraryScreen.kt), smaller, in the bottom right corner.
+struct FolderArrowButton: View {
+    @EnvironmentObject private var model: LibraryModel
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Button { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = true } } label: {
+            StyIcon(ic: .chevron, size: 22)
+                .frame(width: 44, height: 44)
+                .background(Sty.honeyTint, in: shape)
+                .background(Sty.bg.opacity(0.7), in: shape)
+                .overlay { shape.strokeBorder(Sty.honey, lineWidth: 2) }
+                .styDepth(.card, in: shape)
+        }
+        .buttonStyle(.plain).accessibilityLabel("Folders")
+    }
+}
