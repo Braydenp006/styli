@@ -30,7 +30,7 @@ The Apple workflow on GitHub builds an unsigned `Styli.ipa` for devices and keep
 
 ### TestFlight (no cable)
 
-The Apple workflow, run by hand with "Also send it to TestFlight" ticked (`gh workflow run apple.yml --ref BRANCH -f testflight=true`), signs the app with Xcode's cloud signing and uploads it; the TestFlight app on the phone then offers it, usually 10 to 30 minutes later. The build number is the workflow's run number. Once:
+Every push to `main` that changes the app, and any run by hand with "Also send it to TestFlight" ticked (`gh workflow run apple.yml --ref BRANCH -f testflight=true`), signs the app with Xcode's cloud signing and uploads it. `apple/tools/testflight_distribute.py` then waits for App Store Connect to process it, gives it the export compliance answer of the build before (it never answers by itself: the first build is answered by hand), adds it to every tester group and submits it to Beta App Review for the external ones (Apple usually passes later builds at once). The build number is the workflow's run number. Once:
 
 1. The Apple Developer Program ($99 a year): TestFlight needs it.
 2. App Store Connect, Apps, +, New App: iOS, bundle ID `app.styli.ink` (register it under Certificates, Identifiers and Profiles first if it isn't offered), any free name, SKU `styli`. Then TestFlight, Internal testing: add a group with yourself in it.
