@@ -21,21 +21,53 @@ const fmt = createFormatBar(() => ed);
 
 const modeBtns = [["document", "edit", "Document"], ["markdown", "newnote", "Markdown"], ["preview", "eye", "Read"]].map(([m, ic, label]) =>
   h("button", { type: "button", "data-mode": m, onclick: () => setMode(m) }, icon(ic, 16), label));
-const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Editor settings", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
+// On a phone (DESIGN.md, iPhone layout) the views move into the menu, the menu button is "more" (the hamburger opens the
+// app's folders, where the app offers them), and the format bar floats above the keyboard while typing.
+const phone = window.matchMedia("(max-width: 600px)");
+const menuIcon = () => (phone.matches ? "more" : "menu");
+const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Editor settings", "aria-haspopup": "menu", "aria-expanded": "false" }, icon(menuIcon(), 24));
+const viewItems = () => {
+  const shown = reading ? "preview" : settings().mode === "markdown" ? "markdown" : "document";
+  return [{ heading: "View" }, ...modeBtns.map((b) => ({ label: b.textContent, icon: b.dataset.mode === "preview" ? "eye" : b.dataset.mode === "markdown" ? "newnote" : "edit",
+    checked: b.dataset.mode === shown, onSelect: () => setMode(b.dataset.mode) })), { separator: true }];
+};
 menuBtn.addEventListener("click", () => {
   if (menuBtn.getAttribute("aria-expanded") === "true") { closeMenu(); return; }
   menuBtn.setAttribute("aria-expanded", "true");
   menuBtn.replaceChildren(icon("close", 24));
-  showMenu(mdMenuItems((patch) => { saveMdSettings(patch); ed.setSettings(patch); paint(); }), { anchor: menuBtn, onClose: () => {
+  const items = mdMenuItems((patch) => { saveMdSettings(patch); ed.setSettings(patch); paint(); });
+  showMenu(phone.matches ? [...viewItems(), ...items] : items, { anchor: menuBtn, onClose: () => {
     menuBtn.setAttribute("aria-expanded", "false");
-    menuBtn.replaceChildren(icon("menu", 24));
+    menuBtn.replaceChildren(icon(menuIcon(), 24));
   } });
 });
+phone.addEventListener("change", () => { if (menuBtn.getAttribute("aria-expanded") !== "true") menuBtn.replaceChildren(icon(menuIcon(), 24)); });
+// The app's folder panel, to move about quickly (the iPhone app offers it; the tablet's page has no Styli.folders).
+const foldersBtn = typeof Styli.folders === "function"
+  ? h("button", { class: "sty-icon-btn folders-btn", type: "button", "aria-label": "Folders", onclick: () => Styli.folders() }, icon("menu", 24))
+  : null;
 document.getElementById("bar").append(
   h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Close and go back", onclick: () => leave() }, icon("back", 22)),
   h("div", { class: "titles" }, h("h1", {}, Styli.title())),
-  h("div", { class: "seg", role: "group", "aria-label": "View" }, modeBtns), status, menuBtn);
+  h("div", { class: "seg", role: "group", "aria-label": "View" }, modeBtns), status, menuBtn, foldersBtn);
 document.getElementById("bar").after(fmt.element);
+
+// The floating format bar: shown while the text has the focus, and kept just above the keyboard, which shrinks the
+// visual viewport and not the page.
+const editorEl = document.getElementById("editor");
+const typing = () => phone.matches && (editorEl.contains(document.activeElement) || fmt.element.contains(document.activeElement));
+function placeFmt() {
+  fmt.element.classList.toggle("is-floating", phone.matches);
+  fmt.element.classList.toggle("is-up", typing() && !reading);
+  const vv = window.visualViewport;
+  const under = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+  fmt.element.style.transform = phone.matches ? `translateY(${-under}px)` : "";
+}
+document.addEventListener("focusin", placeFmt);
+document.addEventListener("focusout", () => setTimeout(placeFmt, 0)); // a tap on the bar moves the focus back at once
+window.visualViewport?.addEventListener("resize", placeFmt);
+window.visualViewport?.addEventListener("scroll", placeFmt);
+phone.addEventListener("change", placeFmt);
 
 ed = createEditor(document.getElementById("editor"), {
   doc: Styli.load(),
@@ -93,6 +125,7 @@ function paint() {
   document.getElementById("editor").hidden = reading;
   document.getElementById("read").hidden = !reading;
   fmt.element.hidden = reading;
+  placeFmt();
   for (const id of ["editor", "read"]) document.getElementById(id).style.maxWidth = PAGE_WIDTHS[s.pageWidth] || "none";
 }
 

@@ -57,10 +57,11 @@ struct AppShell: View {
 
     var body: some View {
         shell
+            .overlay { panel(inNote: false) }
             .environmentObject(model)
             .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
             .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil }, set: { if !$0 { closeAll() } })) {
-                cover.environmentObject(model).environmentObject(core)
+                cover.overlay { panel(inNote: true) }.environmentObject(model).environmentObject(core)
                     .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
             }
             .onChange(of: folder.url, initial: true) { _, url in model.use(url) }
@@ -124,11 +125,32 @@ struct AppShell: View {
         if let f = model.settling {
             ClashView(note: f) { model.settling = nil }
         } else if let f = model.markdown, let url = Self.markdownFile(f), let root = model.root {
-            MarkdownEditorView(file: url, root: root, onSaved: { core.rescan() }, onClose: { model.markdown = nil; model.changed() })
+            // .id: a file opened from the folder panel replaces this one, so the editor starts again on it.
+            MarkdownEditorView(file: url, root: root, onSaved: { core.rescan() }, onFolders: { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = true } },
+                               onClose: { model.markdown = nil; model.changed() })
+                .id(url)
         } else if let f = model.open {
-            NoteScreen(file: f)
+            NoteScreen(file: f).id(ObjectIdentifier(f))
         } else {
             Color.clear.onAppear { closeAll() } // a Markdown file with nothing on disk yet
+        }
+    }
+
+    /// The folder panel, sliding in from the left over the Tabularium or the open note. Going to a folder leaves the
+    /// note for the Tabularium; opening a file leaves the note that was open first.
+    @ViewBuilder private func panel(inNote: Bool) -> some View {
+        if model.panelShown && inNote == (model.open != nil || model.markdown != nil || model.settling != nil) {
+            FolderPanel(inNote: inNote, onFolder: { f in
+                closeAll()
+                section = .tabularium
+                model.ui.openFolder = f
+                model.changed()
+            }, onFile: { f in
+                guard f !== model.open && f !== model.markdown else { return }
+                closeAll()
+                model.show(f)
+            })
+            .transition(.move(edge: .leading))
         }
     }
 

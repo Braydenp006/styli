@@ -1,0 +1,79 @@
+// Untested: written on Linux; not compiled until it is built on a Mac.
+import SwiftUI
+
+// What floats over content (DESIGN.md, iPhone layout): liquid glass on iOS 26, frosted glass with a shadow before it; and
+// pop-ups as centred cards with a shadow, no bigger than what they hold.
+
+extension View {
+    /// Liquid glass in `shape` on iOS 26; before it, frosted glass with a hairline and the card's shadow.
+    @ViewBuilder func styGlass<S: InsettableShape>(in shape: S) -> some View {
+        if #available(iOS 26, *) {
+            self.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .overlay { shape.strokeBorder(Sty.border, lineWidth: 1) }
+                .styDepth(.card, in: shape)
+        }
+    }
+
+    /// A round floating glass button's look, for an icon: the touch size, in a circle of glass.
+    func styGlassButton() -> some View {
+        frame(width: StySize.touch, height: StySize.touch).contentShape(Circle()).styGlass(in: Circle())
+    }
+
+    /// Shows `content` as a floating dialog (usually a DialogCard) while `item` is set, centred over a dimmed screen.
+    func styDialog<Item: Identifiable, C: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> C) -> some View {
+        modifier(DialogHost(item: item, content: content))
+    }
+
+    /// The same for a yes-or-no state.
+    func styDialog<C: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> C) -> some View {
+        styDialog(item: Binding(get: { isPresented.wrappedValue ? ShownDialog() : nil }, set: { if $0 == nil { isPresented.wrappedValue = false } })) { _ in content() }
+    }
+}
+
+private struct ShownDialog: Identifiable { var id: Int { 0 } }
+
+/// Presents over everything (a full-screen cover, so the tab bar is covered too) with no slide: the cover's own animation
+/// is turned off and the dim and the card fade and scale in instead.
+private struct DialogHost<Item: Identifiable, C: View>: ViewModifier {
+    @Binding var item: Item?
+    let content: (Item) -> C
+    @State private var shown: Item?
+
+    func body(content base: Content) -> some View {
+        base
+            .onAppear { if item != nil { show(item) } }
+            .onChange(of: item?.id) { show(item) }
+            .fullScreenCover(item: Binding(get: { shown }, set: { if $0 == nil { show(nil); item = nil } })) { it in
+                FloatingDialog(onCancel: { show(nil); item = nil }) { content(it) }
+                    .presentationBackground(.clear)
+            }
+    }
+
+    private func show(_ to: Item?) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { shown = to }
+    }
+}
+
+/// The dim behind a dialog and the dialog in the middle; a tap on the dim is Cancel.
+private struct FloatingDialog<C: View>: View {
+    let onCancel: () -> Void
+    @ViewBuilder let content: () -> C
+    @State private var on = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(on ? 0.3 : 0).ignoresSafeArea()
+                .onTapGesture(perform: onCancel)
+                .accessibilityAddTraits(.isButton).accessibilityLabel("Cancel")
+            content()
+                .padding(StySize.space4)
+                .scaleEffect(on || still ? 1 : 0.94).opacity(on ? 1 : 0)
+        }
+        .onAppear { withAnimation(.easeOut(duration: still ? 0.1 : 0.2)) { on = true } }
+    }
+}

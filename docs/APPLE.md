@@ -28,6 +28,15 @@ The Apple workflow on GitHub builds an unsigned `Styli.ipa` for devices and keep
 1. Once: put xtool on your PATH, `xtool auth login` (not `xtool setup`, which also wants Xcode for building), turn on Developer Mode on the device, connect it by USB and tap Trust.
 2. Each build: `gh run download -n Styli-ipa`, then `xtool install Styli.ipa` (`--network` once the device is paired, to install over Wi-Fi).
 
+### TestFlight (no cable)
+
+The Apple workflow, run by hand with "Also send it to TestFlight" ticked (`gh workflow run apple.yml --ref BRANCH -f testflight=true`), signs the app with Xcode's cloud signing and uploads it; the TestFlight app on the phone then offers it, usually 10 to 30 minutes later. The build number is the workflow's run number. Once:
+
+1. The Apple Developer Program ($99 a year): TestFlight needs it.
+2. App Store Connect, Apps, +, New App: iOS, bundle ID `app.styli.ink` (register it under Certificates, Identifiers and Profiles first if it isn't offered), any free name, SKU `styli`. Then TestFlight, Internal testing: add a group with yourself in it.
+3. An API key with the **Admin** role (Users and Access, Integrations; cloud signing needs Admin), and four repository secrets: `gh secret set ASC_KEY_ID`, `gh secret set ASC_ISSUER_ID`, `gh secret set ASC_KEY_P8 < AuthKey_XXXX.p8`, `gh secret set APPLE_TEAM_ID` (Membership details).
+4. Each build asks about export compliance in App Store Connect until the app's Info.plist answers it.
+
 On Linux, `make apple-check` checks that `core/mobile` still compiles for iOS and still binds (it writes the Objective-C headers Swift will see), and `swift test` in `apple/StyliKit` runs the ported tests.
 
 ## How Swift sees the core

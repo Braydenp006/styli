@@ -62,14 +62,13 @@ struct ClashView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .task(id: round) { await look() }
-        .sheet(item: Binding(get: { sure.map(SureClash.init) }, set: { if $0 == nil { sure = nil } })) { s in
+        .styDialog(item: Binding(get: { sure.map(SureClash.init) }, set: { if $0 == nil { sure = nil } })) { s in
             DialogCard(title: "Delete this page everywhere?", onDismiss: { sure = nil }) {
                 Text("It is removed from the note on this device, the atrium and your other devices. Its file is put aside in the note's folder.").foregroundStyle(Sty.ink)
             } buttons: {
                 Button("Cancel") { sure = nil }.buttonStyle(StyButtonStyle())
                 Button("Delete everywhere") { sure = nil; choose(s.clash, "delete") }.buttonStyle(DangerButtonStyle())
             }
-            .presentationDetents([.medium])
         }
     }
 

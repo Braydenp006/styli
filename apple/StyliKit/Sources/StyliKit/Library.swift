@@ -248,6 +248,12 @@ public final class Library {
         try newFile(try folderAtPath(QUICK_NOTES_FOLDER), quickNoteName(clock()), look)
     }
 
+    /// A quick note on a phone, where typing is what it is for: a Markdown file in Quick notes, named the same way.
+    @discardableResult
+    public func quickMarkdown() throws -> NoteFile {
+        try addFile(try folderAtPath(QUICK_NOTES_FOLDER), quickNoteName(clock()), .markdown)
+    }
+
     /// New ink file in [folder].
     @discardableResult
     public func newFile(_ folder: Folder, _ name: String, _ look: NewFileLook = NewFileLook()) throws -> NoteFile {

@@ -49,32 +49,40 @@ struct LibraryView: View {
         let inFolder = ui.openFolder.flatMap { lib.contains($0) ? $0 : nil }
         let here = inFolder ?? lib.root
         let compact = width == .compact
-        return VStack(alignment: .leading, spacing: 0) {
-            header(lib, inFolder, compact)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: StySize.space2) {
-                    FilterChip(text: "All", on: ui.filter == nil) { set { ui.filter = nil } }
-                    ForEach(FileKind.allCases, id: \.self) { k in FilterChip(text: kindLabel(k), on: ui.filter == k) { set { ui.filter = k } } }
+        let side = compact ? StySize.space3 : StySize.space6
+        // The bar floats over the list, which scrolls under it edge to edge; search and the kind filter scroll with the list.
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if compact { search }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: StySize.space2) {
+                        FilterChip(text: "All", on: ui.filter == nil) { set { ui.filter = nil } }
+                        ForEach(FileKind.allCases, id: \.self) { k in FilterChip(text: kindLabel(k), on: ui.filter == k) { set { ui.filter = k } } }
+                    }
                 }
-            }
-            .padding(.top, StySize.space3)
-            ScrollView {
+                .padding(.top, compact ? StySize.space3 : 0)
                 content(lib, inFolder, now: nowMs())
                     .padding(.top, StySize.space4).padding(.bottom, 96)
             }
-            .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { g in
-                // In a folder, a swipe from left to right goes up one level. Only a move that is mostly sideways counts.
-                guard let f = inFolder, !ui.selecting, g.translation.width > 96, abs(g.translation.height) < g.translation.width / 2 else { return }
-                set { ui.openFolder = f.parent.flatMap { $0 === lib.root ? nil : $0 } }
-            })
+            .padding(.horizontal, side)
         }
-        .padding(.horizontal, compact ? StySize.space4 : StySize.space6)
-        .padding(.top, StySize.space5)
+        .scrollDismissesKeyboard(.immediately)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            header(lib, inFolder, compact)
+                .padding(.horizontal, side).padding(.top, StySize.space2).padding(.bottom, StySize.space3)
+                .background { LinearGradient(colors: [Sty.bg, Sty.bg, Sty.bg.opacity(0)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top) }
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { g in
+            // In a folder, a swipe from left to right goes up one level. Only a move that is mostly sideways counts.
+            guard let f = inFolder, !ui.selecting, g.translation.width > 96, abs(g.translation.height) < g.translation.width / 2 else { return }
+            set { ui.openFolder = f.parent.flatMap { $0 === lib.root ? nil : $0 } }
+        })
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .overlay(alignment: .bottomTrailing) { if !ui.selecting { buttons(lib, here) } }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute += 1 } }
-        .sheet(item: $action) { a in dialog(lib, a).presentationDetents([.medium, .large]) }
+        .styDialog(item: $action) { a in dialog(lib, a) }
+        .onChange(of: model.request?.id) { if let r = model.request { model.request = nil; action = r } }
     }
 
     // MARK: The bar at the top
@@ -95,30 +103,28 @@ struct LibraryView: View {
                 }
             }
         } else {
-            let row = HStack(spacing: StySize.space3) {
+            HStack(spacing: StySize.space2) {
                 if let f = inFolder {
                     Button { set { ui.openFolder = f.parent.flatMap { $0 === lib.root ? nil : $0 } } } label: {
-                        StyIcon(ic: .chevron).rotationEffect(.degrees(180))
-                            .frame(width: StySize.touch, height: StySize.touch)
-                            .background(Sty.honeyTint, in: StyShape.md)
-                            .overlay { StyShape.md.strokeBorder(Sty.honey, lineWidth: 2) }
+                        StyIcon(ic: .chevron).rotationEffect(.degrees(180)).styGlassButton()
                     }
                     .buttonStyle(.plain).accessibilityLabel("Back")
                 }
                 trail(lib, inFolder).frame(maxWidth: .infinity, alignment: .leading)
                 if !compact { search.frame(width: 260) }
                 Menu {
-                    Button("Select") { set { ui.startSelect() } }
-                    Button("View options") { action = .viewOptions }
-                } label: {
-                    MenuIcon(open: false).frame(width: StySize.touch, height: StySize.touch)
-                        .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
-                }
-                .accessibilityLabel("Menu")
+                    Button("New folder") { action = .newFolder(here(lib, inFolder)) }
+                    Button("New Markdown file") { action = .newMarkdown(here(lib, inFolder)) }
+                    Button("Import notes from other services: later") {}.disabled(true)
+                } label: { StyIcon(ic: .plus).styGlassButton() }
+                .accessibilityLabel("Add")
+                // The folder panel, with Select and View options at its top.
+                FolderPanelButton()
             }
-            if compact { VStack(alignment: .leading, spacing: StySize.space3) { row; search } } else { row }
         }
     }
+
+    private func here(_ lib: Library, _ inFolder: Folder?) -> Folder { inFolder ?? lib.root }
 
     private var search: some View {
         TextField("Search by name", text: $query)
@@ -303,42 +309,50 @@ struct LibraryView: View {
             .accessibilityAddTraits(.isButton)
     }
 
-    // MARK: The buttons at the bottom right: plus, quick note, new note
+    // MARK: The buttons at the bottom right: a new note and the quick note
 
+    /// On a phone the honey button is the quick note, in Markdown (typing is what a phone is for), and the new ink note
+    /// beside it is the plain one; on a tablet the quick note is ink and the new note is honey (DESIGN.md, iPhone layout).
     private func buttons(_ lib: Library, _ here: Folder) -> some View {
-        HStack(spacing: StySize.space3) {
-            Menu {
-                Button("New folder") { action = .newFolder(here) }
-                Button("New Markdown file") { action = .newMarkdown(here) }
-                Button("Import notes from other services: later") {}.disabled(true)
-            } label: { fab { StyIcon(ic: .plus, size: 28) } }
-            .accessibilityLabel("Add")
-            // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
-            Button {
-                var made: NoteFile?
-                model.attempt("make the quick note") { made = try lib.quickNote(defaultLook(model.settings)) }
-                if let f = made { model.show(f) }
-            } label: { fab { StyIcon(ic: .pen, size: 26) } }
-            .buttonStyle(.plain).accessibilityLabel("Quick note")
-            Button { action = .newFile(here) } label: {
-                StyIcon(ic: .newNote, color: Sty.onHoney, size: 28)
-                    .frame(width: 60, height: 60)
-                    .background(Sty.honey, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        let phone = width == .compact
+        return HStack(spacing: StySize.space3) {
+            if phone {
+                Button { action = .newFile(here) } label: { fab { StyIcon(ic: .newNote, size: 28) } }
+                    .buttonStyle(.plain).accessibilityLabel("New handwritten note")
+                Button {
+                    var made: NoteFile?
+                    model.attempt("make the quick note") { made = try lib.quickMarkdown() }
+                    if let f = made { model.show(f) }
+                } label: { honey { StyIcon(ic: .pen, color: Sty.onHoney, size: 26) } }
+                .buttonStyle(.plain).accessibilityLabel("Quick note")
+            } else {
+                // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
+                Button {
+                    var made: NoteFile?
+                    model.attempt("make the quick note") { made = try lib.quickNote(defaultLook(model.settings)) }
+                    if let f = made { model.show(f) }
+                } label: { fab { StyIcon(ic: .pen, size: 26) } }
+                .buttonStyle(.plain).accessibilityLabel("Quick note")
+                Button { action = .newFile(here) } label: { honey { StyIcon(ic: .newNote, color: Sty.onHoney, size: 28) } }
+                    .buttonStyle(.plain).accessibilityLabel("New note")
             }
-            .buttonStyle(.plain).accessibilityLabel("New note")
         }
-        .padding(.trailing, width == .compact ? StySize.space4 : StySize.space6)
+        .padding(.trailing, phone ? StySize.space4 : StySize.space6)
         .padding(.bottom, StySize.space4)
     }
 
+    private func honey<C: View>(@ViewBuilder _ icon: () -> C) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return icon().frame(width: 60, height: 60).background(Sty.honey, in: shape).styDepth(.card, in: shape)
+    }
+
+    /// A floating button of glass with the honey edge.
     private func fab<C: View>(@ViewBuilder _ icon: () -> C) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return icon()
             .frame(width: 60, height: 60)
-            .background(Sty.honeyTint, in: shape)
-            .background(Sty.bg.opacity(0.7), in: shape)
+            .styGlass(in: shape)
             .overlay { shape.strokeBorder(Sty.honey, lineWidth: 2) }
-            .styDepth(.card, in: shape)
     }
 
     // MARK: Dialogs

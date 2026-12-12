@@ -18,12 +18,15 @@ import WebKit
 struct MarkdownEditorView: View {
     let onSaved: () -> Void
     let onClose: () -> Void
+    let onFolders: () -> Void
     @State private var opened: Result<EditorDoc, EditorError>
 
-    /// `onSaved` runs after each write (have the core rescan); `onClose` once the text is safely written and the page asks to close.
-    init(file: URL, root: URL, onSaved: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
+    /// `onSaved` runs after each write (have the core rescan); `onClose` once the text is safely written and the page asks to
+    /// close; `onFolders` when the page's menu button asks for the folder panel.
+    init(file: URL, root: URL, onSaved: @escaping () -> Void = {}, onFolders: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
         self.onSaved = onSaved
         self.onClose = onClose
+        self.onFolders = onFolders
         guard EditorDoc.openable(file, root: root) else {
             _opened = State(initialValue: .failure(EditorError("That file cannot be opened here.")))
             return
@@ -37,7 +40,7 @@ struct MarkdownEditorView: View {
     var body: some View {
         switch opened {
         case .success(let doc):
-            EditorWebView(doc: doc, onSaved: onSaved, onClose: onClose).background(Sty.bg.ignoresSafeArea())
+            EditorWebView(doc: doc, onSaved: onSaved, onClose: onClose, onFolders: onFolders).background(Sty.bg.ignoresSafeArea())
         case .failure(let e):
             VStack(spacing: StySize.space4) {
                 Text(e.message).font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
@@ -58,8 +61,9 @@ private struct EditorWebView: UIViewRepresentable {
     let doc: EditorDoc
     let onSaved: () -> Void
     let onClose: () -> Void
+    let onFolders: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(doc: doc, onSaved: onSaved, onClose: onClose) }
+    func makeCoordinator() -> Coordinator { Coordinator(doc: doc, onSaved: onSaved, onClose: onClose, onFolders: onFolders) }
 
     func makeUIView(context: Context) -> WKWebView {
         let c = context.coordinator
@@ -101,11 +105,12 @@ private struct EditorWebView: UIViewRepresentable {
         let files = EditorFiles()
         let onSaved: () -> Void
         let onClose: () -> Void
+        let onFolders: () -> Void
         weak var web: WKWebView?
         private var observers: [NSObjectProtocol] = []
 
-        init(doc: EditorDoc, onSaved: @escaping () -> Void, onClose: @escaping () -> Void) {
-            self.doc = doc; self.onSaved = onSaved; self.onClose = onClose
+        init(doc: EditorDoc, onSaved: @escaping () -> Void, onClose: @escaping () -> Void, onFolders: @escaping () -> Void) {
+            self.doc = doc; self.onSaved = onSaved; self.onClose = onClose; self.onFolders = onFolders
             super.init()
             // The page saves by itself when it is hidden, but a suspended web view may not run that in time: ask now, and
             // keep the app awake until the page has answered.
@@ -121,11 +126,14 @@ private struct EditorWebView: UIViewRepresentable {
 
         deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
-        // Styli.close()
+        // Styli.close() and Styli.folders()
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == scheme,
-                  (message.body as? [String: Any])?["op"] as? String == "close" else { return }
-            onClose()
+            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == scheme else { return }
+            switch (message.body as? [String: Any])?["op"] as? String {
+            case "close": onClose()
+            case "folders": onFolders()
+            default: break
+            }
         }
 
         // The answering calls: prompt("styli:" + JSON {op, args}) answers with JSON.
@@ -201,6 +209,7 @@ private let bridgeScript = """
     useTheirs: () => ask("useTheirs", []),
     render: (text) => ask("render", [String(text)]),
     close: () => window.webkit.messageHandlers.styli.postMessage({ op: "close" }),
+    folders: () => window.webkit.messageHandlers.styli.postMessage({ op: "folders" }),
   });
 })();
 """

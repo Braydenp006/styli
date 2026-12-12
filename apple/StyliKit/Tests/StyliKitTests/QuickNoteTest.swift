@@ -31,4 +31,16 @@ final class QuickNoteTest: XCTestCase {
         XCTAssertEqual(quickNoteName(at) + " 2", b.name) // two in one minute: the second gets the next free name
         XCTAssertTrue(folder === (try lib.folderAtPath(QUICK_NOTES_FOLDER)))
     }
+
+    func testPhoneQuickNoteIsMarkdownBesideTheInkOnes() throws {
+        let t = at
+        let lib = Library { t }
+        let ink = try lib.quickNote()
+        let md = try lib.quickMarkdown()
+        let folder = try lib.folderAtPath(QUICK_NOTES_FOLDER)
+        XCTAssertEqual(FileKind.markdown, md.kind)
+        XCTAssertTrue(folder.files.contains { $0 === md } && folder.files.contains { $0 === ink })
+        XCTAssertEqual(quickNoteName(at), ink.name)
+        XCTAssertEqual(quickNoteName(at) + " 2", md.name) // one name per minute, whatever the kind
+    }
 }

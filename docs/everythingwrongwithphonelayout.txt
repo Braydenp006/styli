@@ -1,0 +1,13 @@
+1. lets make the plus icon on the top next to the hamburger menu in the tabularium page, 
+2. lets make the quick note for phones markdown instead of writing, and have that be the yellow button, the writing can be the same, but the menu for it has to actually show the templates instead of just listing the paper styles, the orientation and pages should shwo one optoin with arrows to cyle, anmd the paper sizes are fine, maybe lets center it too
+3. the markdown editor with the scrolling top bar and all of that is weird, I think apple notes does notetaking on a iphone very well, lets have it be similar to that, with all the options being in a dropdown menu instead, or in the same thing but floating above the keybaord while you are editing
+4. the markdown editor also has excess space making you able to scroll on it for no reason
+5. the markdown button does't show the whole word
+have the back arrow, hamburger menu, and top optoins be liquid glass and floating
+7. the nexus is mostly good, the notes get way too big making everything look smudged together when you are zoomed out, and the list sucks, it should be more like the web
+8. the delete popup should be floating in the center, and it's text / buttons should be too, follow this design philosophy for everything, having shadows behind it to make it feel substantial, but don't make it take up more space then it has too (that goes for everythign)
+9. for the trash, have the select and empty trash buttons be in line with the trash header, and put trash settings in the text below highlighted yellow with a underline
+10. add the fold out menu that that tabularium does on the tablet, have it fold out to the whole screen here though
+11. for the tablulairum have it take more of the screen, it feels small, maybe get rid of the border around it and just have it as a canvas
+12. when you are in a markdown note I should be able to hit a button to get the same fold out menu to navigate quickly, like how obsidian does it on mobile, this can be added to ink files too
+13. instead of settings being navigated with the wheel, it should be a bunch of sub menus that you click in to get inside, with a back arrow, and instead of listing out all options, have them be dropdown menus so the page looks cleaner, obsidian does this very well

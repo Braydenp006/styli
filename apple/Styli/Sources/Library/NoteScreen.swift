@@ -105,7 +105,7 @@ private struct InkScreen: View {
             .anchorPreference(key: RailAnchors.self, value: .bounds) { ["canvas": $0] }
         let bar = ToolRail(rail: rail, controller: rail.controller, side: side)
         VStack(spacing: 0) {
-            header
+            if width != .compact { header }
             Group {
                 switch side {
                 case .left: HStack(spacing: 0) { bar; canvas }
@@ -118,13 +118,14 @@ private struct InkScreen: View {
                 GeometryReader { g in popout(anchors, g) }
             }
         }
+        .overlay(alignment: .top) { if width == .compact { floatingHeader } } // a phone: glass buttons over the page
         .background(Sty.bg.ignoresSafeArea())
         .onChange(of: rail.open) { popSize = .zero }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); rail.keep(file) } } // the pens are changed from the menus: keep them
-        .sheet(isPresented: $rail.tableDialog) {
-            TableSizeSheet(rows: rowsBinding, cols: colsBinding) { rail.tableDialog = false }.presentationDetents([.medium])
+        .styDialog(isPresented: $rail.tableDialog) {
+            TableSizeSheet(rows: rowsBinding, cols: colsBinding) { rail.tableDialog = false }
         }
-        .sheet(isPresented: Binding(get: { rail.picking != 0 }, set: { if !$0 { rail.picking = 0 } })) {
+        .styDialog(isPresented: Binding(get: { rail.picking != 0 }, set: { if !$0 { rail.picking = 0 } })) {
             let code = rail.picking
             PaletteSheet(title: code == 1 ? "Text colour" : "Highlight", palette: code == 1 ? TEXT_COLOURS : HIGHLIGHTS,
                          chosen: code == 1 ? rail.textColor : rail.textHighlight, text: code == 1, onPick: { c in
@@ -133,7 +134,6 @@ private struct InkScreen: View {
                 rail.controller.with { $0.setTextStyle(t, h) }
                 rail.picking = 0
             }, onClose: { rail.picking = 0 })
-            .presentationDetents([.medium])
         }
     }
 
@@ -143,6 +143,18 @@ private struct InkScreen: View {
 
     private var colsBinding: Binding<Int> {
         Binding(get: { rail.tCols }, set: { n in rail.tCols = n; rail.controller.with { $0.tableCols = n } })
+    }
+
+    /// A phone's header (DESIGN.md, iPhone layout): back, the name and the folder panel, floating in glass over the page.
+    private var floatingHeader: some View {
+        HStack(spacing: StySize.space2) {
+            IconBtn("Back to the Tabularium", MoreIcons.back) { rail.keep(file); onBack() }.styGlass(in: Circle())
+            Text(file.name).font(.custom("Georgia", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
+                .padding(.horizontal, StySize.space3).frame(height: StySize.touch).styGlass(in: Capsule())
+            Spacer(minLength: 0)
+            FolderPanelButton()
+        }
+        .padding(.horizontal, StySize.space3).padding(.top, StySize.space2)
     }
 
     /// The bar over the page: back to the library and the note's name.

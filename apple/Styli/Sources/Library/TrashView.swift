@@ -33,8 +33,8 @@ struct TrashView: View {
         .padding(.top, StySize.space5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
-        .sheet(isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
-            if let list = ask { purgeDialog(list).presentationDetents([.medium]) }
+        .styDialog(isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
+            if let list = ask { purgeDialog(list) }
         }
     }
 

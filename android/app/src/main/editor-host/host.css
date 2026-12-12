@@ -21,3 +21,21 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 [hidden] { display: none !important; }
 #read { margin: 0 auto; padding: 16px 20px 40vh; box-sizing: border-box; }
 .prose a { color: var(--honey-text); }
+
+/* A phone (DESIGN.md, iPhone layout): a plain bar of floating glass buttons, the views in the menu, and the format bar
+   floating above the keyboard only while typing. No empty space to scroll past the text. */
+@media (max-width: 600px) {
+  .bar { gap: 6px; padding: 8px 12px; border-bottom: 0; background: transparent; }
+  .bar h1 { font: 600 17px/22px var(--font-sans); }
+  .bar .seg { display: none; }
+  .bar .status { min-width: 0; }
+  .bar .sty-icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); box-shadow: var(--shadow-card); }
+  .fmt-bar.is-floating { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 10; border: 1px solid var(--border); border-radius: 16px;
+    background: color-mix(in srgb, var(--surface) 78%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+    box-shadow: var(--shadow-card); transition: opacity 0.15s ease; }
+  .fmt-bar.is-floating:not(.is-up) { opacity: 0; pointer-events: none; }
+  #editor { padding: 0 16px 72px; }
+  #editor .cm-editor, #editor .cm-scroller, #editor .cm-content { min-height: calc(100dvh - 140px); }
+  #read { padding: 8px 16px 32px; }
+}

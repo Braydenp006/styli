@@ -2,7 +2,8 @@
 import StyliKit
 import SwiftUI
 
-/// One dialog as a sheet: a title, what it asks, and its buttons at the bottom right (Android's AlertDialog).
+/// One dialog as a floating card (shown with styDialog): a title, what it asks and its buttons, all centred, the card no
+/// bigger than they need; it scrolls only when it would not fit on the screen.
 struct DialogCard<Content: View, Buttons: View>: View {
     let title: String
     let onDismiss: () -> Void
@@ -10,16 +11,23 @@ struct DialogCard<Content: View, Buttons: View>: View {
     @ViewBuilder let buttons: () -> Buttons
 
     var body: some View {
-        VStack(alignment: .leading, spacing: StySize.space4) {
-            Text(title).font(StyType.heading).foregroundStyle(Sty.ink).fixedSize(horizontal: false, vertical: true)
-            ScrollView { VStack(alignment: .leading, spacing: StySize.space2) { content() }.frame(maxWidth: .infinity, alignment: .leading) }
-            HStack { Spacer(minLength: 0); FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space2) { buttons() } }
+        let inner = VStack(spacing: StySize.space4) {
+            Text(title).font(StyType.heading).foregroundStyle(Sty.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: StySize.space2) { content() }.multilineTextAlignment(.center)
+            FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space2) { buttons() }
         }
         .padding(StySize.space5)
-        .frame(maxWidth: 560, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity)
-        .background(Sty.bg.ignoresSafeArea())
-        .onDisappear(perform: onDismiss) // a swipe down is Cancel
+        ViewThatFits(in: .vertical) {
+            inner
+            ScrollView { inner }
+        }
+        .frame(maxWidth: 420)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Sty.surface, in: StyShape.lg)
+        .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
+        .styDepth(.focal, in: StyShape.lg)
+        .onDisappear(perform: onDismiss) // the dim tapped is Cancel
     }
 }
 
