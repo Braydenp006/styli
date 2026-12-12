@@ -252,8 +252,35 @@ struct Chips: View {
     let chosen: Int
     var special = false
     let onPick: (Int) -> Void
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
+        if width == .compact { dropdown } else { chips }
+    }
+
+    /// A phone (DESIGN.md, iPhone layout): one row, the label and the choice, which opens a dropdown of the others.
+    private var dropdown: some View {
+        HStack(spacing: StySize.space3) {
+            Text(label).font(StyType.body).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                ForEach(options.indices, id: \.self) { i in
+                    Button { onPick(i) } label: {
+                        if i == chosen { Label(options[i], systemImage: "checkmark") } else { Text(options[i]) }
+                    }
+                }
+            } label: {
+                HStack(spacing: StySize.space1) {
+                    Text(options.indices.contains(chosen) ? options[chosen] : "Choose").font(StyType.ui)
+                        .foregroundStyle(special ? Sty.honeyText : Sty.inkMuted).multilineTextAlignment(.trailing)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Sty.inkMuted)
+                }
+                .frame(minHeight: StySize.touch)
+            }
+            .accessibilityLabel(label)
+        }
+    }
+
+    private var chips: some View {
         VStack(alignment: .leading, spacing: StySize.space1) {
             Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
             FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space1) {

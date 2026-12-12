@@ -111,6 +111,10 @@ private struct NexusPrep {
     let links: [(alpha: Double, path: Path)]
     let dotScale: CGFloat
 
+    /// Dots shrink with the map when zoomed out (to a third of their size at most), so notes do not run together into a
+    /// smudge; zoomed in they stay their size (DESIGN.md, iPhone layout).
+    func dots(_ scale: Double) -> CGFloat { dotScale * CGFloat(scale.squareRoot().coerceIn(0.33, 1)) }
+
     init(_ m: NexusMap) {
         var members = Array(repeating: [Int](), count: m.tone.count)
         for i in 0..<m.size where m.topic[i] >= 0 { members[m.topic[i]].append(i) }
@@ -248,7 +252,7 @@ private struct NexusChart: View {
         for i in 0..<m.size {
             let d = hypot(stage.width / 2 + v.x + tx + m.x[i] * v.scale - p.x, stage.height / 2 + v.y + ty + m.y[i] * v.scale - p.y)
             // A finger is wider than a pointer.
-            if d < bestD && d <= Double(NexusMap.dot(m.links[i].count)) * Double(prep.dotScale) + 12 { best = i; bestD = d }
+            if d < bestD && d <= Double(NexusMap.dot(m.links[i].count)) * Double(prep.dots(v.scale)) + 12 { best = i; bestD = d }
         }
         if best >= 0 { focus(best) } else { picked = -1 }
     }
@@ -326,11 +330,12 @@ private struct NexusChart: View {
         }
 
         // Dots, one path per topic colour.
-        let pickedScale = max(1.8 * prep.dotScale, 1.5)
+        let dotScale = prep.dots(s)
+        let pickedScale = max(1.8 * dotScale, 1.5)
         var dots: [Int: Path] = [:]
         for i in 0..<m.size {
             let x = mx + m.x[i] * s, y = my + m.y[i] * s
-            let r = CGFloat(NexusMap.dot(m.links[i].count)) * (i == picked ? pickedScale : prep.dotScale)
+            let r = CGFloat(NexusMap.dot(m.links[i].count)) * (i == picked ? pickedScale : dotScale)
             if x < -r || y < -r || x > w + r || y > h + r { continue }
             dots[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i]))
         }
@@ -346,7 +351,7 @@ private struct NexusChart: View {
             let x = mx + m.x[i] * s, y = my + m.y[i] * s
             if x < -40 || y < -20 || x > w + 20 || y > h + 20 { continue }
             let title = m.titles[i].count > 22 ? String(m.titles[i].prefix(21)) + "…" : m.titles[i]
-            let tx = x + Double(NexusMap.dot(m.links[i].count)) * Double(prep.dotScale) + 4
+            let tx = x + Double(NexusMap.dot(m.links[i].count)) * Double(dotScale) + 4
             let text = c.resolve(Text(title).font(.system(size: 12)).foregroundColor(ink))
             c.draw(text, at: CGPoint(x: tx, y: y), anchor: .leading)
             if i == picked && !m.folders[i].isEmpty && m.folders[i] != "." {

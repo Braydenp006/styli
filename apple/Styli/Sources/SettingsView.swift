@@ -31,26 +31,64 @@ struct SettingsView: View {
     @ObservedObject private var store = AppSettingsStore.shared
 
     var body: some View {
+        if width == .regular { wide } else { phone }
+    }
+
+    private var wide: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
             Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
-            if width == .regular {
-                HStack(alignment: .top, spacing: StySize.space5) {
-                    VStack(spacing: StySize.space1) { ForEach(SettingsSection.allCases, id: \.self) { sectionButton($0) } }.frame(width: 220)
-                    content
-                }
-                .padding(.top, StySize.space4)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: StySize.space1) { ForEach(SettingsSection.allCases, id: \.self) { sectionButton($0) } }
-                }
-                .padding(.top, StySize.space4)
-                content.padding(.top, StySize.space3)
+            HStack(alignment: .top, spacing: StySize.space5) {
+                VStack(spacing: StySize.space1) { ForEach(SettingsSection.allCases, id: \.self) { sectionButton($0) } }.frame(width: 220)
+                content
             }
+            .padding(.top, StySize.space4)
         }
         .padding(StySize.space5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
+    }
+
+    /// A phone (DESIGN.md, iPhone layout): the sections as a list, each opened on its own page with a back arrow.
+    private var phone: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
+                    Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
+                    VStack(spacing: 0) {
+                        ForEach(Array(SettingsSection.allCases.enumerated()), id: \.element) { i, g in
+                            if i > 0 { Rectangle().fill(Sty.border).frame(height: 1).padding(.leading, StySize.space4) }
+                            NavigationLink(value: g) {
+                                HStack {
+                                    Text(g.label).font(StyType.body).foregroundStyle(Sty.ink)
+                                    Spacer(minLength: 0)
+                                    StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18)
+                                }
+                                .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch + 4).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .background(Sty.surface, in: StyShape.lg)
+                    .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
+                    .padding(.top, StySize.space4)
+                }
+                .padding(StySize.space4)
+            }
+            .background(Sty.bg.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: SettingsSection.self) { g in
+                page(g)
+                    .padding(.horizontal, StySize.space4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(Sty.bg.ignoresSafeArea())
+                    .navigationTitle(g.label)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .onAppear { store.change { $0.section = g } }
+            }
+        }
+        .tint(Sty.honeyText)
     }
 
     private func sectionButton(_ g: SettingsSection) -> some View {
@@ -65,11 +103,12 @@ struct SettingsView: View {
     }
 
     /// Each group is its own view: a change in one group does not rebuild the others.
-    private var content: some View {
-        let section = store.settings.section
-        return ScrollView {
+    private var content: some View { page(store.settings.section, heading: true) }
+
+    private func page(_ section: SettingsSection, heading: Bool = false) -> some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: StySize.space3) {
-                Text(section.label).font(StyType.heading).foregroundStyle(Sty.ink)
+                if heading { Text(section.label).font(StyType.heading).foregroundStyle(Sty.ink) }
                 switch section {
                 case .penmanship: PenmanshipSettings()
                 case .pages: PageSettings()

@@ -49,16 +49,15 @@ struct TrashView: View {
                 }
             }
         } else {
-            let buttons = HStack(spacing: StySize.space2) {
-                Button("Trash settings", action: onSettings).buttonStyle(.plain).font(StyType.ui).foregroundStyle(Sty.honeyText).frame(minHeight: StySize.touch)
-                Button("Select") { selecting = true }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
-                Button("Empty trash") { ask = items }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
-            }
-            let title = Text("Trash").font(StyType.title).foregroundStyle(Sty.ink)
-            if compact {
-                VStack(alignment: .leading, spacing: StySize.space2) { title; buttons }
-            } else {
-                HStack(spacing: StySize.space2) { title.frame(maxWidth: .infinity, alignment: .leading); buttons }
+            // Select and Empty trash on the header's line; Trash settings below as an underlined honey link (DESIGN.md, iPhone layout).
+            VStack(alignment: .leading, spacing: StySize.space1) {
+                HStack(spacing: StySize.space2) {
+                    Text("Trash").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Select") { selecting = true }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
+                    Button("Empty trash") { ask = items }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
+                }
+                Button(action: onSettings) { Text("Trash settings").underline().font(StyType.ui).foregroundStyle(Sty.honeyText) }
+                    .buttonStyle(.plain).frame(minHeight: StySize.touch)
             }
         }
     }

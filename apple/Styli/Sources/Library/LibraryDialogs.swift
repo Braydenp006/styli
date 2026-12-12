@@ -180,9 +180,9 @@ struct NewFileDialog: View {
                     .font(StyType.ui).foregroundStyle(Sty.honeyText).frame(minHeight: StySize.touch)
             }
             Chips(label: "Paper", options: papers.map(\.label), chosen: papers.firstIndex(of: l.paper) ?? 0) { i in edit { $0.paper = papers[i] } }
-            Chips(label: "Orientation", options: ["Portrait", "Landscape"], chosen: l.landscape ? 1 : 0) { i in edit { $0.landscape = i == 1 } }
-            Chips(label: "Pages", options: ["Fixed", "Infinite canvas"], chosen: l.infinite ? 1 : 0) { i in edit { $0.infinite = i == 1 } }
-            Chips(label: "Paper style", options: Paper.STYLES.map(Paper.label), chosen: Paper.STYLES.firstIndex(of: l.template) ?? -1) { i in edit { $0.template = Paper.STYLES[i] } }
+            CyclePicker(label: "Orientation", options: ["Portrait", "Landscape"], chosen: l.landscape ? 1 : 0) { i in edit { $0.landscape = i == 1 } }
+            CyclePicker(label: "Pages", options: ["Fixed", "Infinite canvas"], chosen: l.infinite ? 1 : 0) { i in edit { $0.infinite = i == 1 } }
+            TemplatePicker(look: l) { t in edit { $0.template = t } }
         } buttons: {
             Button("Cancel", action: onDismiss).buttonStyle(StyButtonStyle())
             Button("Create") { onCreate(name, here, l) }.buttonStyle(StyButtonStyle(primary: true)).disabled(blank(name))
@@ -190,4 +190,75 @@ struct NewFileDialog: View {
     }
 
     private func edit(_ change: (inout NewFileLook) -> Void) { var l = chosen ?? look; change(&l); chosen = l }
+}
+
+/// One choice at a time with an arrow each side that steps through the options and wraps around (DESIGN.md, iPhone layout).
+struct CyclePicker: View {
+    let label: String
+    let options: [String]
+    let chosen: Int
+    let onPick: (Int) -> Void
+
+    var body: some View {
+        let n = options.count
+        VStack(spacing: StySize.space1) {
+            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            HStack(spacing: StySize.space2) {
+                arrow("Previous \(label.lowercased())", flip: true) { onPick((chosen - 1 + n) % n) }
+                Text(options.indices.contains(chosen) ? options[chosen] : "").font(StyType.ui).foregroundStyle(Sty.ink).frame(minWidth: 140)
+                arrow("Next \(label.lowercased())", flip: false) { onPick((chosen + 1) % n) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func arrow(_ name: String, flip: Bool, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            StyIcon(ic: .chevron, size: 20).rotationEffect(.degrees(flip ? 180 : 0))
+                .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(name)
+    }
+}
+
+/// The paper styles as small pages, drawn as they will look, in a row to swipe through; the chosen one has the honey edge.
+struct TemplatePicker: View {
+    let look: NewFileLook
+    let onPick: (Template) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: StySize.space1) {
+            Text("Template").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: StySize.space3) {
+                    ForEach(Paper.STYLES, id: \.self) { t in tile(t) }
+                }
+                .padding(.vertical, StySize.space2).padding(.horizontal, StySize.space1)
+            }
+        }
+    }
+
+    private func tile(_ t: Template) -> some View {
+        let page = look.pageSet()
+        let pw = Int(page.width), ph = Int(page.height)
+        let w: CGFloat = 64, h = w * CGFloat(ph) / CGFloat(max(pw, 1))
+        let on = t == look.template
+        let dark = scheme == .dark
+        return Button { onPick(t) } label: {
+            VStack(spacing: StySize.space1) {
+                Canvas { ctx, size in
+                    ctx.withCGContext { cg in
+                        PaperDraw.draw(cg, t, pw, ph, false, 0, 0, Double(pw), Double(ph), 0, 0, Double(size.width) / Double(pw), dark, px: 0.5)
+                    }
+                }
+                .frame(width: w, height: h)
+                .background(Sty.surface, in: RoundedRectangle(cornerRadius: 4))
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(on ? Sty.honey : Sty.border, lineWidth: on ? 3 : 1) }
+                Text(Paper.label(t)).font(StyType.caption).foregroundStyle(on ? Sty.honeyText : Sty.inkMuted).lineLimit(2).multilineTextAlignment(.center).frame(width: w + 12)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Paper.label(t)).accessibilityAddTraits(on ? .isSelected : [])
+    }
 }
