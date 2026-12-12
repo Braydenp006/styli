@@ -63,7 +63,7 @@ struct NexusView: View {
     }
 
     private func read() async {
-        let pair = "Pair this tablet with an atrium in Settings, and the Nexus shows how your notes link."
+        let pair = "Pair this device with an atrium in Settings, and the Nexus shows how your notes link."
         guard let api = core.api, (try? await offMain { api.paired() }) == true else { load = .off(pair); return }
         do {
             load = .ready(try await offMain { try NexusMap.parse(try api.nexus()) })
@@ -414,7 +414,7 @@ private struct NexusCard: View {
             if let file, file.canOpen {
                 Button("Go to this note") { onOpen(file) }.buttonStyle(StyButtonStyle(primary: true)).padding(.top, StySize.space1)
             } else if file == nil {
-                Text(!looked ? "Finding it on this tablet…" : "This note is not on this tablet.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                Text(!looked ? "Finding it on this device…" : "This note is not on this device.").font(StyType.small).foregroundStyle(Sty.inkMuted)
             }
             Button("Start a path from here") { starting = true }.buttonStyle(StyButtonStyle()).padding(.top, StySize.space1)
         }

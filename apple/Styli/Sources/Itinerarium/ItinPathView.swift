@@ -322,7 +322,7 @@ private struct ItinRow: View {
             switch entry.state {
             case "not_here":
                 HStack {
-                    Text("Not on this tablet").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    Text("Not on this device").font(StyType.small).foregroundStyle(Sty.inkMuted)
                     if !m.conflict { Button("Download") { m.download(entry) }.buttonStyle(StyTextButtonStyle()) }
                 }
             case "trash":
@@ -402,7 +402,7 @@ struct ItinAddDialog: View {
                     Button { onPick(c) } label: {
                         VStack(alignment: .leading) {
                             Text(c.title).font(StyType.body).foregroundStyle(Sty.ink)
-                            if !c.id.isEmpty { Text("Not on this tablet").font(StyType.small).foregroundStyle(Sty.inkMuted) }
+                            if !c.id.isEmpty { Text("Not on this device").font(StyType.small).foregroundStyle(Sty.inkMuted) }
                         }
                     }
                 }

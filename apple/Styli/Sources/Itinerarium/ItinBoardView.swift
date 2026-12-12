@@ -186,7 +186,7 @@ func addLabel(_ label: String) -> String {
 /// What a note's state says, as the web's stateText; nil for a note that is here.
 private func stateText(_ state: String) -> String? {
     switch state {
-    case "not_here": return "Not on this tablet"
+    case "not_here": return "Not on this device"
     case "trash": return "In the trash"
     case "missing": return "Not found"
     default: return nil
@@ -507,7 +507,7 @@ private struct PieceBody: View {
                     }
                     // shortcut: a notebook's page (PagePiece) needs the notebook's pages drawn off screen, which iOS cannot do yet; the part chosen is kept.
                 } else {
-                    Text("This part shows once the note is on this tablet.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    Text("This part shows once the note is on this device.").font(StyType.small).foregroundStyle(Sty.inkMuted)
                 }
             } else {
                 Text("Pick a note, then the part of it to show here.").font(StyType.small).foregroundStyle(Sty.inkMuted)
