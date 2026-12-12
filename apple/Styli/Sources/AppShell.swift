@@ -51,9 +51,11 @@ struct AppShell: View {
     @EnvironmentObject private var folder: NotesFolder
     @EnvironmentObject private var core: CoreBridge
     @StateObject private var model = LibraryModel()
-    @State private var section: AppSection = .tabularium
+    // CI's screenshots start the app with -styliShots YES -styliSection <section> [-styliPanel YES]: no first-start
+    // question, and the screen to photograph (see .github/workflows/apple.yml).
+    @State private var section: AppSection = AppSection(rawValue: UserDefaults.standard.string(forKey: "styliSection") ?? "") ?? .tabularium
     /// The first start (or the first since importing came in): offer it once (MainActivity.kt's offerImport).
-    @State private var offerImport = !Storage.importOffered()
+    @State private var offerImport = !Storage.importOffered() && !UserDefaults.standard.bool(forKey: "styliShots")
 
     var body: some View {
         shell
@@ -80,7 +82,10 @@ struct AppShell: View {
             } message: {
                 Text("Styli can import handwritten notes from Notability (.note) and Samsung Notes (.sdocx), or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
             }
-            .onAppear { let c = core; model.onWritten = { [weak c] in c?.rescan() } }
+            .onAppear {
+                let c = core; model.onWritten = { [weak c] in c?.rescan() }
+                if UserDefaults.standard.bool(forKey: "styliPanel") { model.panelShown = true }
+            }
             .onChange(of: core.changes) { model.coreChanged() } // the core changed notes (a pull): look at the folder again
             .onChange(of: phase) { _, p in
                 switch p {
@@ -113,7 +118,7 @@ struct AppShell: View {
     @ViewBuilder private func page(_ s: AppSection) -> some View {
         switch s {
         case .tabularium: LibraryView()
-        case .trash: TrashView { model.settings.section = .trash; section = .settings }
+        case .trash: TrashView { AppSettingsStore.shared.open(.trash); section = .settings }
         case .settings: SettingsView()
         case .nexus: NexusView()
         case .itinerarium: ItinerariumView()

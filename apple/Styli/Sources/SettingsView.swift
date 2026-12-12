@@ -13,6 +13,15 @@ final class AppSettingsStore: ObservableObject {
         if let json = UserDefaults.standard.string(forKey: Self.key), let m = try? MiniJson.parse(json) { settings.restore(m) }
     }
 
+    /// A section another screen asks Settings to show (Trash's "Trash settings"); a phone opens its page, then clears it.
+    @Published var opening: SettingsSection?
+
+    /// Shows `g` in Settings: chosen on a wide screen, its page opened on a phone.
+    func open(_ g: SettingsSection) {
+        change { $0.section = g }
+        opening = g
+    }
+
     /// Changes the settings, tells the screens, and keeps them.
     func change(_ edit: (AppSettings) -> Void) {
         objectWillChange.send()
@@ -29,6 +38,7 @@ final class AppSettingsStore: ObservableObject {
 struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var width
     @ObservedObject private var store = AppSettingsStore.shared
+    @State private var path: [SettingsSection] = []
 
     var body: some View {
         if width == .regular { wide } else { phone }
@@ -51,7 +61,7 @@ struct SettingsView: View {
 
     /// A phone (DESIGN.md, iPhone layout): the sections as a list, each opened on its own page with a back arrow.
     private var phone: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
@@ -89,6 +99,11 @@ struct SettingsView: View {
             }
         }
         .tint(Sty.honeyText)
+        .onChange(of: store.opening, initial: true) { _, g in
+            guard let g else { return }
+            path = [g]
+            store.opening = nil
+        }
     }
 
     private func sectionButton(_ g: SettingsSection) -> some View {
