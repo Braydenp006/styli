@@ -110,3 +110,12 @@ func (c *Core) Restore(id, vid string) (string, error) {
 func (c *Core) PDFPresetsJSON() (string, error) {
 	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.PDFPresets(ctx) })
 }
+
+// PairOther runs the atrium's side of pairing a new device from this one, which needs "Can pair new devices" on for
+// it: step is "" for how the pairing stands, or "open", "approve" or "cancel". It answers the atrium's pairing status:
+// {"phase","words","expires","device_name","emoji":[{"char","name"}],"atrium_approved","device_approved","reason",
+// "addr","turned_away"}. A device without the switch gets an error whose text starts "this device can't pair new
+// devices"; the app then hides Pair new device. It must not be called on the UI thread.
+func (c *Core) PairOther(step string) (string, error) {
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.PairOther(ctx, step) })
+}

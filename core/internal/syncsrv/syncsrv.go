@@ -169,6 +169,7 @@ func newHandler(d Deps) http.Handler {
 	s.handoverRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
+		s.adminPairRoutes(mux)
 	}
 	h := s.frozen(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -194,3 +194,36 @@ func TestMergeAddsAndRevokesButNeverRestores(t *testing.T) {
 		t.Fatalf("a bad ID: %v", err)
 	}
 }
+
+// "Can pair new devices": saved, refused for a revoked device, off after revoking, never brought in by Merge.
+func TestAdminSwitch(t *testing.T) {
+	root := t.TempDir()
+	l, _ := Open(root)
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if !l.Empty() {
+		t.Fatal("a new list isn't empty")
+	}
+	if err := l.AddAs(a, "Tablet", true); err != nil {
+		t.Fatal(err)
+	}
+	if l.Empty() || !l.Admin(a) {
+		t.Fatal("added with the switch on")
+	}
+	if again, _ := Open(root); !again.Admin(a) {
+		t.Fatal("the switch wasn't saved")
+	}
+	l.Revoke(a)
+	if l.Admin(a) || l.SetAdmin(a, true) != ErrRevoked {
+		t.Fatal("a revoked device kept or got the switch")
+	}
+	l.Merge([]Device{{ID: b, Name: "Phone", Admin: true}})
+	if l.Admin(b) {
+		t.Fatal("Merge brought the switch in")
+	}
+	if err := l.SetAdmin(b, true); err != nil || !l.Admin(b) {
+		t.Fatalf("SetAdmin: %v", err)
+	}
+	if l.SetAdmin(strings.Repeat("c", 64), true) != ErrNotFound {
+		t.Fatal("unknown device")
+	}
+}

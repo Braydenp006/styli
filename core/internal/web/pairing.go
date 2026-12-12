@@ -1,9 +1,13 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
+
 	"styli/core/internal/activity"
+	"styli/core/internal/syncdev"
 
 	"styli/core/internal/devices"
 )
@@ -12,7 +16,13 @@ import (
 // talks to the sync port (see the pairing and syncsrv packages); these let the
 // person start a pairing, see the words and then the emoji, and approve.
 
-func (s *server) pairingOff(w http.ResponseWriter) bool {
+// pairingOff answers for the pairing calls when this isn't an atrium. On a device (the desktop app paired with an
+// atrium) they go on to the atrium instead (pairOther), which allows them only if this device can pair new devices.
+func (s *server) pairingOff(w http.ResponseWriter, r *http.Request, step string) bool {
+	if s.Pairing == nil && s.Sync != nil {
+		s.pairOther(w, r, step)
+		return true
+	}
 	if s.Pairing == nil {
 		fail(w, http.StatusNotFound, "sync_off", "Sync is off on this atrium, so devices can't pair. Start it with a sync address.")
 		return true
@@ -21,24 +31,31 @@ func (s *server) pairingOff(w http.ResponseWriter) bool {
 }
 
 func (s *server) getPairing(w http.ResponseWriter, r *http.Request) {
-	if s.pairingOff(w) {
+	if s.pairingOff(w, r, "") {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Pairing.Status())
 }
 
 func (s *server) openPairing(w http.ResponseWriter, r *http.Request) {
-	if s.pairingOff(w) {
+	if s.pairingOff(w, r, "open") {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Pairing.Open())
 }
 
 func (s *server) approvePairing(w http.ResponseWriter, r *http.Request) {
-	if s.pairingOff(w) {
+	var req struct {
+		Admin bool `json:"admin"` // "Can pair new devices" for the new device
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
 		return
 	}
-	st, err := s.Pairing.Approve("")
+	if s.pairingOff(w, r, "approve") { // from a device, the switch is the atrium's alone to give: req.Admin is not sent on
+		return
+	}
+	st, err := s.Pairing.ApproveAtrium(req.Admin, "")
 	if err != nil {
 		s.Logf("web: pairing approve: %v", err)
 	}
@@ -46,11 +63,31 @@ func (s *server) approvePairing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) cancelPairing(w http.ResponseWriter, r *http.Request) {
-	if s.pairingOff(w) {
+	if s.pairingOff(w, r, "cancel") {
 		return
 	}
 	s.Pairing.Cancel("")
 	writeJSON(w, http.StatusOK, s.Pairing.Status())
+}
+
+// pairOther runs a pairing step on the atrium from this device (syncdev.Engine.PairOther) and passes its answer on.
+func (s *server) pairOther(w http.ResponseWriter, r *http.Request, step string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	b, err := s.Sync.PairOther(ctx, step)
+	switch {
+	case errors.Is(err, syncdev.ErrNotAdmin):
+		fail(w, http.StatusForbidden, "not_admin", "This device can't pair new devices. Turn on Can pair new devices for it in the atrium's device list.")
+	case errors.Is(err, syncdev.ErrOldAtrium):
+		fail(w, http.StatusNotFound, "old_atrium", "Your atrium is too old to pair from here. Update Styli on it.")
+	case errors.Is(err, syncdev.ErrUnreachable):
+		fail(w, http.StatusBadGateway, "unreachable", "Your atrium can't be reached right now.")
+	case err != nil:
+		fail(w, http.StatusBadGateway, "atrium", err.Error())
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(b)
+	}
 }
 
 // The device list on Settings: who is paired, and revoking or restoring one.
@@ -89,6 +126,35 @@ func (s *server) changeDevice(w http.ResponseWriter, r *http.Request, do func(st
 
 func (s *server) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	s.changeDevice(w, r, func(id string) error { return s.noteDevice(id, "was revoked", s.Devices.Revoke) })
+}
+
+// setDeviceAdmin turns a device's "Can pair new devices" switch on or off.
+func (s *server) setDeviceAdmin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		On bool `json:"on"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	if s.devicesOff(w) {
+		return
+	}
+	verb := "can no longer pair new devices"
+	if req.On {
+		verb = "can now pair new devices"
+	}
+	switch err := s.noteDevice(r.PathValue("id"), verb, func(id string) error { return s.Devices.SetAdmin(id, req.On) }); {
+	case errors.Is(err, devices.ErrNotFound):
+		fail(w, http.StatusNotFound, "not_found", "That device isn't paired with this atrium.")
+	case errors.Is(err, devices.ErrRevoked):
+		fail(w, http.StatusConflict, "revoked", "Restore the device's access first.")
+	case err != nil:
+		s.Logf("web: device change: %v", err)
+		fail(w, http.StatusInternalServerError, "internal", "Couldn't save the device list. Nothing was changed.")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"devices": s.Devices.List()})
+	}
 }
 
 func (s *server) unrevokeDevice(w http.ResponseWriter, r *http.Request) {

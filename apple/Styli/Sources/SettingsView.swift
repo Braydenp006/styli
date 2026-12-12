@@ -365,10 +365,14 @@ private struct StorageCard: View {
     }
 }
 
-/// What sync is doing. Pairing this device with an atrium is built later; until then this only shows the core's status.
+/// What sync is doing once paired, or the pairing form.
 private struct SyncCard: View {
     @EnvironmentObject private var core: CoreBridge
     @State private var syncError: String?
+    // The setup step's choices, saved once pairing has finished (the form is gone by then), as SettingsScreen.kt does.
+    @State private var keep: StorageChoice?
+    @State private var keepMb = 0
+    @State private var setupError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
@@ -385,6 +389,7 @@ private struct SyncCard: View {
                     Note(text: "\(st.waiting) \(st.waiting == 1 ? "note is" : "notes are") waiting; nothing is lost, they sync when the problem clears.")
                     ForEach(Array(st.waitingWhy.prefix(10).enumerated()), id: \.offset) { Text($0.element).font(StyType.caption).foregroundStyle(Sty.inkMuted) }
                 }
+                if let setupError { Text("Could not save what this device keeps: \(setupError)").font(StyType.small).foregroundStyle(Sty.danger) }
                 if let syncError { Text("Could not sync: \(syncError)").font(StyType.small).foregroundStyle(Sty.danger) }
                 Button(core.syncing ? "Syncing…" : "Sync now") {
                     Task { syncError = await core.syncNow() }
@@ -392,11 +397,17 @@ private struct SyncCard: View {
                 .buttonStyle(StyButtonStyle(primary: true))
                 .disabled(core.syncing)
                 Note(text: "This device syncs while the app is open.")
+                PairOtherSection()
             } else {
-                PairForm()
+                PairForm(keep: $keep, keepMb: $keepMb)
             }
         }
         .styCard()
+        .onChange(of: core.status.paired) { _, paired in
+            guard paired, let k = keep else { return }
+            keep = nil
+            Task { setupError = await core.applySetup(k, keepMb) }
+        }
         .task {
             // Asks only while on screen.
             while !Task.isCancelled {
@@ -407,51 +418,103 @@ private struct SyncCard: View {
     }
 }
 
-/// Pairing with an atrium (SettingsScreen.kt's SyncSettings, unpaired): the atrium's address, found on the network or
-/// typed, and its four magic words, read by the core as they are typed. Left out: the choice of what this device keeps
-/// (CoreBridge has no storage calls yet), so a newly paired device starts on the default.
+/// Pair new device, on a paired device the atrium lets pair others (PairOther.kt's PairOtherSettings): the words, then
+/// the emoji to compare, and the approval for the atrium. Hidden when the atrium says this device may not.
+private struct PairOtherSection: View {
+    @EnvironmentObject private var core: CoreBridge
+    @State private var allowed: Bool? // nil: not asked yet, or the atrium couldn't be reached
+    @State private var st = OtherPairing.IDLE
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            if allowed == true { section }
+        }
+        // Asks once when shown; then every second while the words or emoji are up (a tap that opens one restarts this).
+        .task(id: st.underway) {
+            if allowed == nil || !st.underway { await ask("") }
+            while st.underway && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                await ask("")
+            }
+        }
+    }
+
+    private func ask(_ step: String) async {
+        do {
+            st = try await core.pairOther(step)
+            allowed = true
+            error = nil
+        } catch {
+            let message = error.localizedDescription
+            if message.hasPrefix(OtherPairing.NOT_ALLOWED) { allowed = false } else { self.error = message }
+        }
+    }
+
+    private func act(_ step: String) { Task { await ask(step) } }
+
+    @ViewBuilder private var section: some View {
+        Text("Pair new device").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+        ForEach(st.turnedAway, id: \.self) { addr in
+            Text("Something at \(addr) also tried to pair and was turned away. If that wasn't you, cancel and start again.").font(StyType.body).foregroundStyle(Sty.honeyText)
+        }
+        switch st.phase {
+        case "waiting":
+            Note(text: "On the new device, choose Join my atrium and type these magic words:")
+            Text(st.words).font(StyType.heading).foregroundStyle(Sty.ink).textSelection(.enabled)
+            Note(text: "They work once, for five minutes. You need the new device next to you.")
+            Button("Cancel") { act("cancel") }.buttonStyle(StyButtonStyle())
+        case "checking":
+            Note(text: "A device typed the words. Checking…")
+            Button("Cancel") { act("cancel") }.buttonStyle(StyButtonStyle())
+        case "comparing":
+            Note(text: "The words matched. Check that \u{201C}\(st.deviceName)\u{201D} shows these six symbols, in this order:")
+            Text(st.emoji.map(\.char).joined(separator: "  ")).font(StyType.display)
+            Text(st.emoji.map(\.name).joined(separator: ", ")).font(StyType.body).foregroundStyle(Sty.inkMuted)
+            if st.atriumApproved {
+                Note(text: "Approved here. Waiting for \u{201C}\(st.deviceName)\u{201D} to approve too…")
+            } else {
+                HStack(spacing: StySize.space3) {
+                    Button("They match") { act("approve") }.buttonStyle(StyButtonStyle(primary: true))
+                    Button("They don't match") { act("cancel") }.buttonStyle(StyButtonStyle())
+                }
+            }
+        default:
+            switch st.phase {
+            case "paired": Note(text: "\u{201C}\(st.deviceName)\u{201D} is paired and can sync with your atrium.")
+            case "idle": Note(text: "Let another device sync with your atrium. You need it next to you.")
+            default: Text(st.reason.isEmpty ? "Pairing stopped. Nothing was saved." : st.reason).font(StyType.body).foregroundStyle(Sty.honeyText)
+            }
+            Button(st.phase == "paired" ? "Pair another device" : "Pair new device") { act("open") }.buttonStyle(StyButtonStyle())
+        }
+        if let error { Text("Couldn't reach the atrium: \(error)").font(StyType.small).foregroundStyle(Sty.honeyText) }
+    }
+}
+
+/// Pairing with an atrium in three steps (SettingsScreen.kt's SyncSettings, unpaired): find the atrium, set up this device,
+/// then the magic words and the emoji. The setup comes before the first sync because changing it later only affects new
+/// notes, and the words come last so they are asked for only once the rest is set.
 private struct PairForm: View {
     @EnvironmentObject private var core: CoreBridge
+    @Binding var keep: StorageChoice?
+    @Binding var keepMb: Int
+    @State private var step = 1
     @State private var addr = ""
     @State private var words = ""
     @State private var typed = true
+    @State private var choice = StorageChoice.default
+    @State private var roomText = ""
+    @State private var roomError = false
     @State private var keyError: String?
 
     var body: some View {
-        // The core reads the words as they are typed; nothing is sent until Pair.
-        let reading = words.allSatisfy(\.isWhitespace) ? WordReading.EMPTY : core.readWords(words)
         VStack(alignment: .leading, spacing: StySize.space3) {
-            Note(text: "Pair this tablet with your atrium to sync your notes. On the atrium, choose File, Pair new device (or Settings, Devices): it shows four magic words.")
-            field("Atrium address (for example 192.168.2.178:7879)", Binding(get: { addr }, set: { addr = $0.trimmingCharacters(in: .whitespacesAndNewlines); typed = true }))
-                .keyboardType(.URL)
-            FlowRow(spacing: StySize.space3) {
-                Button(core.searching ? "Looking on this network…" : "Look again") { Task { await look() } }
-                    .buttonStyle(StyButtonStyle()).disabled(core.searching)
-                ForEach(Array(core.found.enumerated()), id: \.offset) { _, f in
-                    Button("\(f.0) at \(f.1)") { addr = f.1; typed = false }.buttonStyle(StyButtonStyle())
-                }
+            Text("Step \(step) of 3").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            switch step {
+            case 1: findStep
+            case 2: setupStep
+            default: wordsStep
             }
-            if !core.searching && core.found.isEmpty {
-                Text("No atrium found on this network. Type its address above.").font(StyType.small).foregroundStyle(Sty.inkMuted)
-            }
-            // The words are a one-time secret: no autocorrect, so the keyboard does not learn them.
-            field("The four magic words", $words)
-                .keyboardType(.asciiCapable)
-            // The words the one being typed could become: a tap finishes it.
-            if !reading.suggest.isEmpty {
-                FlowRow(spacing: StySize.space2) {
-                    ForEach(reading.suggest, id: \.self) { w in Button(w) { words = completeLastWord(words, w) }.buttonStyle(StyButtonStyle()) }
-                }
-            }
-            if !reading.problem.isEmpty {
-                Text(reading.problem).font(StyType.body).foregroundStyle(Sty.honeyText)
-            } else if !reading.readsAs(words).isEmpty {
-                Text(reading.readsAs(words)).font(StyType.body).foregroundStyle(Sty.inkMuted)
-            }
-            Note(text: "The first three letters of a word are enough when they fit only one word. A typo doesn't use the words up.")
-            Button("Pair") { core.pair(addr.contains(":") ? addr : "\(addr):7879", words, typed) }
-                .buttonStyle(StyButtonStyle(primary: true))
-                .disabled(addr.isEmpty || !reading.ready || core.pairing != .idle)
             switch core.pairing {
             case .working: Text("Talking to the atrium…").font(StyType.body).foregroundStyle(Sty.inkMuted)
             case .failed(let code, let message):
@@ -474,6 +537,82 @@ private struct PairForm: View {
         } message: {
             if case let .emoji(chars, names) = core.pairing {
                 Text("\(chars)\n\(names)\n\nCheck that the atrium shows the same six symbols in the same order, then approve there too.")
+            }
+        }
+    }
+
+    private var findStep: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Text("Find your atrium").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+            Note(text: "Pair this device with your atrium to sync your notes.")
+            field("Atrium address (for example 192.168.2.178:7879)", Binding(get: { addr }, set: { addr = $0.trimmingCharacters(in: .whitespacesAndNewlines); typed = true }))
+                .keyboardType(.URL)
+            FlowRow(spacing: StySize.space3) {
+                Button(core.searching ? "Looking on this network…" : "Look again") { Task { await look() } }
+                    .buttonStyle(StyButtonStyle()).disabled(core.searching)
+                ForEach(Array(core.found.enumerated()), id: \.offset) { _, f in
+                    Button("\(f.0) at \(f.1)") { addr = f.1; typed = false }.buttonStyle(StyButtonStyle())
+                }
+            }
+            if !core.searching && core.found.isEmpty {
+                Text("No atrium found on this network. Type its address above.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+            }
+            Button("Next") { step = 2 }.buttonStyle(StyButtonStyle(primary: true)).disabled(addr.isEmpty)
+        }
+    }
+
+    private var setupStep: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Text("Set up this device").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+            Note(text: "Choose these now: a change later only applies to notes that arrive after it.")
+            Chips(label: "What this device keeps of notes from other devices", options: StorageChoice.allCases.map(\.label),
+                  chosen: StorageChoice.allCases.firstIndex(of: choice) ?? 0) { choice = StorageChoice.allCases[$0] }
+            Note(text: choice.help)
+            if choice != .full { // Full sync keeps every note: nothing to make room for
+                Text("Room for opened notes").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+                Note(text: "Notes you open that are not kept here stay for later. When they take more than this, the ones opened longest ago are removed from this device; the atrium keeps them.")
+                field("Limit in GB, empty for no limit", Binding(get: { roomText }, set: { roomText = $0; roomError = false }))
+                    .keyboardType(.decimalPad)
+                if roomError { Text("Enter a number of GB, or leave it empty.").font(StyType.small).foregroundStyle(Sty.honeyText) }
+            }
+            HStack(spacing: StySize.space3) {
+                Button("Back") { step = 1 }.buttonStyle(StyButtonStyle())
+                Button("Next") { if choice == .full || parseCacheGb(roomText) != nil { step = 3 } else { roomError = true } }
+                    .buttonStyle(StyButtonStyle(primary: true))
+            }
+        }
+    }
+
+    private var wordsStep: some View {
+        // The core reads the words as they are typed; nothing is sent until Pair.
+        let reading = words.allSatisfy(\.isWhitespace) ? WordReading.EMPTY : core.readWords(words)
+        return VStack(alignment: .leading, spacing: StySize.space3) {
+            Text("Magic words").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+            Note(text: "On the atrium, choose File, Pair new device (or Settings, Devices). On an atrium with no screen, run styli pair there. It shows four magic words.")
+            // The words are a one-time secret: no autocorrect, so the keyboard does not learn them.
+            field("The four magic words", $words)
+                .keyboardType(.asciiCapable)
+            // The words the one being typed could become: a tap finishes it.
+            if !reading.suggest.isEmpty {
+                FlowRow(spacing: StySize.space2) {
+                    ForEach(reading.suggest, id: \.self) { w in Button(w) { words = completeLastWord(words, w) }.buttonStyle(StyButtonStyle()) }
+                }
+            }
+            if !reading.problem.isEmpty {
+                Text(reading.problem).font(StyType.body).foregroundStyle(Sty.honeyText)
+            } else if !reading.readsAs(words).isEmpty {
+                Text(reading.readsAs(words)).font(StyType.body).foregroundStyle(Sty.inkMuted)
+            }
+            Note(text: "The first three letters of a word are enough when they fit only one word. A typo doesn't use the words up.")
+            HStack(spacing: StySize.space3) {
+                Button("Back") { step = 2 }.buttonStyle(StyButtonStyle()).disabled(core.pairing != .idle)
+                Button("Pair") {
+                    keep = choice
+                    keepMb = parseCacheGb(roomText) ?? 0
+                    core.pair(addr.contains(":") ? addr : "\(addr):7879", words, typed)
+                }
+                .buttonStyle(StyButtonStyle(primary: true))
+                .disabled(addr.isEmpty || !reading.ready || core.pairing != .idle)
             }
         }
     }

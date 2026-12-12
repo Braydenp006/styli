@@ -135,7 +135,14 @@ func NewServer(d Deps, key *devicekey.Key, devs *devices.List) *Server {
 		ConnState:         s.connState,
 		ErrorLog:          log.New(logWriter(d.Logf), "sync: ", 0),
 	}
-	devs.OnRevoke = s.closeDevice
+	devs.OnRevoke = func(id string) {
+		s.closeDevice(id)
+		if d.Pairing != nil {
+			// A pairing it opened (see adminPairRoutes). Not in this call: a recovered atrium revokes devices while
+			// the pairing holds its lock (Vouch). The device is refused at once anyway, by its switch check.
+			go d.Pairing.CancelOpenedBy(id)
+		}
+	}
 	return s
 }
 

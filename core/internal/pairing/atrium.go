@@ -50,6 +50,9 @@ type Status struct {
 	// Epoch is the atrium's epoch, given to the device while Vouching: its
 	// statement names it.
 	Epoch string `json:"epoch,omitempty"`
+	// FirstDevice says, while Comparing, that no device was ever paired: this one gets "Can pair new devices" by itself,
+	// so the atrium's screen says so instead of asking.
+	FirstDevice bool `json:"first_device,omitempty"`
 }
 
 // Atrium runs pairings on the atrium. One pairing at a time; opening a new one
@@ -100,6 +103,9 @@ type session struct {
 	others   []string  // addresses turned away, at most maxOthers
 	startBy  time.Time // in Checking: when the device must have proved the words (StartedFor)
 	confirm  bool      // this session confirms a recovered atrium (see SetRecovery)
+	opener   string    // the paired device that opened it over sync (OpenBy), or "" for the atrium itself
+	grant    bool      // the atrium chose "Can pair new devices" for the new device (ApproveAtrium)
+	by       string    // the name of the paired device that approved for the atrium, or ""
 }
 
 const maxOthers = 5
@@ -161,11 +167,24 @@ func (s *session) end(p Phase, reason string) {
 }
 
 // Open starts a new pairing with new words, ending any other.
-func (a *Atrium) Open() Status {
+func (a *Atrium) Open() Status { return a.OpenBy("") }
+
+// OpenBy is Open by a paired device with "Can pair new devices" (deviceID), over sync; "" is the atrium itself.
+// Revoking that device cancels the pairing (CancelOpenedBy).
+func (a *Atrium) OpenBy(deviceID string) Status {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.s = &session{words: newWords(), expires: a.now().Add(Window), phase: Waiting, confirm: a.recovering != nil && a.recovering()}
+	a.s = &session{words: newWords(), expires: a.now().Add(Window), phase: Waiting, confirm: a.recovering != nil && a.recovering(), opener: deviceID}
 	return a.status()
+}
+
+// Underway reports whether a pairing is open and not finished (its words or emoji still up).
+func (a *Atrium) Underway() bool {
+	switch a.Status().Phase {
+	case Waiting, Checking, Comparing, Vouching:
+		return true
+	}
+	return false
 }
 
 // Status is the pairing as the atrium's screen shows it.
@@ -190,6 +209,7 @@ func (a *Atrium) status() Status {
 		st.Expires = s.expires
 	case Comparing:
 		st.Expires, st.Emoji = s.expires, emojiFor(s.exporter, a.id, s.deviceID)
+		st.FirstDevice = !s.confirm && a.devs.Empty()
 	case Vouching:
 		st.Expires = s.expires
 		if a.epoch != nil {
@@ -293,6 +313,20 @@ func (a *Atrium) Confirm(deviceID string, deviceProof []byte) ([]Symbol, error) 
 // Approve records that the person confirmed the emoji match, on the atrium
 // (deviceID "") or on the device. Once both have, the device is paired.
 func (a *Atrium) Approve(deviceID string) (Status, error) {
+	if deviceID == "" {
+		return a.ApproveAtrium(false, "")
+	}
+	return a.approve(deviceID, false, "")
+}
+
+// ApproveAtrium is the atrium's side approving: grant gives the new device "Can pair new devices" (only the atrium's
+// own screens may ask for it; the first device ever paired gets it anyway), and by names the paired device that
+// approved for the atrium over sync, or is "".
+func (a *Atrium) ApproveAtrium(grant bool, by string) (Status, error) {
+	return a.approve("", grant, by)
+}
+
+func (a *Atrium) approve(deviceID string, grant bool, by string) (Status, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.tick()
@@ -301,7 +335,7 @@ func (a *Atrium) Approve(deviceID string) (Status, error) {
 		return a.status(), ErrNoPairing
 	}
 	if deviceID == "" {
-		s.atrium = true
+		s.atrium, s.grant, s.by = true, grant, by
 	} else {
 		s.device = true
 	}
@@ -311,13 +345,26 @@ func (a *Atrium) Approve(deviceID string) (Status, error) {
 		return a.status(), nil
 	}
 	if s.atrium && s.device {
-		if err := a.devs.Add(s.deviceID, s.name); err != nil {
+		first := a.devs.Empty()
+		if err := a.devs.AddAs(s.deviceID, s.name, s.grant || first); err != nil {
 			s.end(Failed, "The device could not be saved: "+err.Error())
 			return a.status(), err
 		}
 		s.phase, s.key = Paired, nil
 		if a.observe != nil {
-			a.observe("device", "“"+s.name+"” was paired.")
+			text := "“" + s.name + "” was paired"
+			if s.by != "" {
+				text += ", approved on “" + s.by + "”"
+			}
+			switch {
+			case first:
+				text += ". It is the first device, so it can pair new devices."
+			case s.grant:
+				text += ". It can pair new devices."
+			default:
+				text += "."
+			}
+			a.observe("device", text)
 		}
 	}
 	return a.status(), nil
@@ -374,6 +421,21 @@ func (a *Atrium) Cancel(deviceID string) {
 		} else {
 			s.end(Cancelled, "Pairing was cancelled on the device.")
 		}
+	}
+}
+
+// CancelOpenedBy cancels a pairing under way that deviceID opened over sync; revoking a device calls it.
+func (a *Atrium) CancelOpenedBy(deviceID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tick()
+	s := a.s
+	if s == nil || deviceID == "" || s.opener != deviceID {
+		return
+	}
+	switch s.phase {
+	case Waiting, Checking, Comparing, Vouching:
+		s.end(Cancelled, "The device that started this pairing was removed.")
 	}
 }
 

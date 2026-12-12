@@ -694,6 +694,10 @@ func TestPairingFromSettings(t *testing.T) {
 	if m := e.call(t, "POST", "/api/pairing/approve", nil, 200); m["phase"] != "waiting" {
 		t.Fatalf("early approve: %v", m)
 	}
+	if m := e.call(t, "POST", "/api/pairing/approve", map[string]any{"admin": true}, 200); m["phase"] != "waiting" {
+		t.Fatalf("early approve with the switch: %v", m)
+	}
+	e.call(t, "POST", "/api/pairing/approve", map[string]any{"other": true}, 400)
 	if m := e.call(t, "POST", "/api/pairing/cancel", nil, 200); m["phase"] != "cancelled" || m["words"] != nil {
 		t.Fatalf("cancel: %v", m)
 	}
@@ -726,6 +730,24 @@ func TestDeviceListRevokeAndRestore(t *testing.T) {
 	}
 	if d := list(e.call(t, "POST", "/api/devices/"+id+"/unrevoke", nil, 200)); d["revoked_at"] != nil || !devs.Trusted(id) {
 		t.Fatalf("not restored: %v", d)
+	}
+	// "Can pair new devices": on, off, refused for a revoked device, and off after revoking.
+	if d := list(e.call(t, "POST", "/api/devices/"+id+"/admin", map[string]any{"on": true}, 200)); d["admin"] != true || !devs.Admin(id) {
+		t.Fatalf("switch on: %v", d)
+	}
+	if d := list(e.call(t, "POST", "/api/devices/"+id+"/admin", map[string]any{"on": false}, 200)); d["admin"] != nil || devs.Admin(id) {
+		t.Fatalf("switch off: %v", d)
+	}
+	e.call(t, "POST", "/api/devices/"+id+"/admin", map[string]any{"on": true}, 200)
+	e.call(t, "POST", "/api/devices/"+id+"/revoke", nil, 200)
+	if devs.Admin(id) {
+		t.Fatal("revoking left the switch on")
+	}
+	e.call(t, "POST", "/api/devices/"+id+"/admin", map[string]any{"on": true}, 409)
+	e.call(t, "POST", "/api/devices/"+id+"/unrevoke", nil, 200)
+	e.call(t, "POST", "/api/devices/"+strings.Repeat("c", 64)+"/admin", map[string]any{"on": true}, 404)
+	if resp, _ := e.req(t, "POST", "/api/devices/"+id+"/admin", map[string]any{"on": true}, "Sec-Fetch-Site", "cross-site"); resp.StatusCode != 403 || devs.Admin(id) {
+		t.Fatalf("cross-site switch: %d", resp.StatusCode)
 	}
 	e.call(t, "POST", "/api/devices/"+strings.Repeat("c", 64)+"/revoke", nil, 404)
 	e.call(t, "POST", "/api/devices/nope/unrevoke", nil, 404)

@@ -13,7 +13,7 @@ const POLL_MS = 1000;
 // pairingCard; the card starts a pairing on its own when it is sent a
 // "pair-now" event (File, Pair new device), unless one is already open.
 export function pairingCard() {
-  const body = h("div", { class: "pair-body", "aria-live": "polite" });
+  let body = h("div", { class: "pair-body", "aria-live": "polite" }); // on a device, a second one for pairing (begin)
   const card = h("section", { class: "dash-card settings-card", "aria-labelledby": "pair-title" },
     h("h2", { id: "pair-title" }, "Devices"),
     h("p", { class: "hint", id: "pair-intro" }, "Pair a new device so it can sync with this atrium. You need the device next to you."),
@@ -24,13 +24,14 @@ export function pairingCard() {
   let busy = false;
   let wantStart = false; // asked from the menu: start once the atrium's pairing state is known
   let atrium = false;
+  let grant = false; // "Can pair new devices" for the device being paired; kept across redraws while the emoji are up
   card.addEventListener("pair-now", () => { wantStart = true; if (atrium) call("GET", "/api/pairing"); });
 
-  async function call(method, path) {
+  async function call(method, path, body) {
     if (busy) return;
     busy = true;
     try {
-      draw(method === "GET" ? await api.get(path) : await api.post(path));
+      draw(method === "GET" ? await api.get(path) : await api.post(path, body));
     } catch (err) {
       draw(null, err.message);
     } finally {
@@ -58,7 +59,9 @@ export function pairingCard() {
           h("strong", {}, name), " ", h("code", { title: d.id }, d.id.slice(0, 8)),
           h("div", { class: "hint" }, revoked
             ? `Revoked ${relativeTime(d.revoked_at)}. It can't sync.`
-            : `Paired ${relativeTime(d.paired_at)}. ${d.last_seen ? `Last seen ${relativeTime(d.last_seen)}.` : "Not seen yet."}`)),
+            : `Paired ${relativeTime(d.paired_at)}. ${d.last_seen ? `Last seen ${relativeTime(d.last_seen)}.` : "Not seen yet."}`),
+          revoked ? null : toggle(!!d.admin, "Can pair new devices", (on) => change(d, "admin",
+            on ? `“${name}” can now pair new devices.` : `“${name}” can no longer pair new devices.`, { on }))),
         revoked
           ? button("Restore access", "secondary", () => restore(d, name))
           : button("Revoke", "danger", () => revoke(d, name)));
@@ -73,10 +76,23 @@ export function pairingCard() {
     }
   }
 
-  async function change(d, verb, done) {
-    const out = await api.post(`/api/devices/${d.id}/${verb}`);
-    drawDevices(out.devices);
-    showToast(done);
+  async function change(d, verb, done, body) {
+    try {
+      const out = await api.post(`/api/devices/${d.id}/${verb}`, body);
+      drawDevices(out.devices);
+      showToast(done);
+    } catch (err) {
+      showToast(err.message);
+      loadDevices(); // put the switch back as it is
+    }
+  }
+
+  let toggles = 0;
+  function toggle(checked, label, onChange) {
+    const id = `pair-toggle-${++toggles}`;
+    const input = h("input", { type: "checkbox", id, checked });
+    input.addEventListener("change", () => onChange(input.checked));
+    return h("label", { class: "sty-toggle", for: id }, input, h("span", {}), label);
   }
 
   const revoke = (d, name) => openDialog({
@@ -110,6 +126,7 @@ export function pairingCard() {
     const start = () => call("POST", "/api/pairing");
     const restart = button("Restart", "secondary", start);
     const cancel = () => call("POST", "/api/pairing/cancel");
+    if (st.phase !== "comparing") grant = false;
     if (["waiting", "checking", "comparing"].includes(st.phase)) wantStart = false; // one is open: show it
     else if (wantStart) {
       wantStart = false;
@@ -138,8 +155,13 @@ export function pairingCard() {
             st.emoji.map((e) => h("li", {}, h("span", { class: "pair-emoji-char", "aria-hidden": "true" }, e.char), h("span", { class: "pair-emoji-name" }, e.name)))),
           h("p", { class: "hint" }, text.detail),
           whereLine,
+          st.atrium_approved || !atrium ? null : st.first_device
+            ? h("p", { class: "hint" }, "This is the first device paired with this atrium, so it can pair new devices too.")
+            : h("div", { class: "setting" },
+              toggle(grant, "This device can pair new devices too", (on) => { grant = on; }),
+              h("p", { class: "sty-help" }, "It could then let any device in. You can change this later in the device list.")),
           h("div", { class: "banner-actions" },
-            st.atrium_approved ? null : button("They match", "secondary", () => call("POST", "/api/pairing/approve")),
+            st.atrium_approved ? null : button("They match", "secondary", () => call("POST", "/api/pairing/approve", { admin: grant })),
             button("They don't match", "danger", cancel)));
         return;
       default: // idle, or a pairing that has ended
@@ -156,10 +178,21 @@ export function pairingCard() {
   return card;
 
   // On a device (it has paired with an atrium) the card shows how its sync is
-  // going instead; only the atrium pairs and lists devices.
+  // going; only the atrium lists devices. It pairs new devices too when the
+  // atrium lets it (Can pair new devices): the calls go on to the atrium.
   async function begin() {
     try {
-      showSync(await api.get("/api/sync"));
+      const st = await api.get("/api/sync");
+      const syncBody = body;
+      body = h("div", { class: "pair-body", "aria-live": "polite" });
+      card.append(body);
+      showSync(st, syncBody);
+      try {
+        draw(await api.get("/api/pairing"));
+      } catch (err) {
+        if (!(err instanceof ApiError) || err.code !== "not_admin") draw(null, err.message);
+        // without the switch, nothing to show
+      }
     } catch (err) {
       if (!(err instanceof ApiError) || err.code !== "not_device") return draw(null, err.message);
       atrium = true;
@@ -168,10 +201,10 @@ export function pairingCard() {
     }
   }
 
-  function showSync(st) {
+  function showSync(st, out) {
     card.querySelector("#pair-intro").textContent = `This device syncs with the atrium at ${st.atrium}.`;
     const waiting = st.waiting || [];
-    setChildren(body,
+    setChildren(out,
       h("p", {}, st.last_sync ? `Last synced ${relativeTime(st.last_sync)}.` : "Not synced yet."),
       st.error ? h("p", { class: "field-error", role: "alert" }, `Can't sync right now: ${st.error}`) : null,
       waiting.length
@@ -182,7 +215,7 @@ export function pairingCard() {
         : null);
     setTimeout(async () => {
       if (!card.isConnected) return; // the person left the screen
-      try { showSync(await api.get("/api/sync")); } catch { /* the next look at Settings tries again */ }
+      try { showSync(await api.get("/api/sync"), out); } catch { /* the next look at Settings tries again */ }
     }, 5000);
   }
 }

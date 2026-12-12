@@ -362,8 +362,9 @@ func TestDeviceMode(t *testing.T) {
 	if code, m := ask("/api/sync"); code != 200 || m["atrium"] != unreachable {
 		t.Fatalf("sync status: %d %v", code, m)
 	}
-	if code, _ := ask("/api/pairing"); code != 404 {
-		t.Fatalf("a device offers pairing: %d", code)
+	// A device sends pairing on to its atrium (Can pair new devices), which is out of reach here.
+	if code, m := ask("/api/pairing"); code != 502 || m["code"] != "unreachable" {
+		t.Fatalf("pairing from a device: %d %v", code, m)
 	}
 	if c, err := net.DialTimeout("tcp", "127.0.0.1"+DefaultSyncAddr, 200*time.Millisecond); err == nil {
 		c.Close()

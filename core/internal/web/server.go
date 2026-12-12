@@ -237,6 +237,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/devices", s.listDevices)
 	mux.HandleFunc("POST /api/devices/{id}/revoke", s.admin(s.revokeDevice))
 	mux.HandleFunc("POST /api/devices/{id}/unrevoke", s.admin(s.unrevokeDevice))
+	mux.HandleFunc("POST /api/devices/{id}/admin", s.admin(s.setDeviceAdmin))
 	mux.HandleFunc("GET /api/maid/preview", s.maidPreview)
 	mux.HandleFunc("POST /api/maid/run", s.maidRun)
 

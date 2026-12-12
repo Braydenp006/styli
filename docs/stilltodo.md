@@ -24,7 +24,7 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 18. **Backups.** Styli-made backups and restore of the vault, ink, attached files, history and `.ids/`, with a tested restore. The Atrium page has a disabled "Backups" card. (Your to-do, 2026-12-11; List for the future)
 19. **Meeting notes in the style of Granola.** An idea from chat; not in `DESIGN.md` yet, so it needs a plan. (Your to-do, 2026-12-11)
 20. **Your own PDF view.** Whether to keep the browser's PDF viewer or draw PDFs ourselves. (Open question in `DESIGN.md`)
-21. **The Swift app's missing parts.** Not ported from the Android tablet yet: the chart dialog, saving path endings into the path, and some canvas tools (laser, connector, bucket, ruler and others). Main's work after the port also waits: the three-step pairing with the storage choice, the atrium handover and move screens, PDF export of chosen pages and the overview taps. (`APPLE.md`)
+21. **The Swift app's missing parts.** Not ported from the Android tablet yet: the chart dialog, saving path endings into the path, and some canvas tools (laser, connector, bucket, ruler and others). Main's work after the port also waits: the atrium handover and move screens, PDF export of chosen pages and the overview taps. (`APPLE.md`)
 22. **The phone layouts on real devices.** The iPhone app and the Android phone layout have only been checked by builds and simulators. (`HANDS-ON-TESTS.md`)
 
 ## For the future (List for the future in `DESIGN.md`)

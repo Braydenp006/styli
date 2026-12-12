@@ -235,6 +235,8 @@ class SyncCore(private val context: Context, private val root: File, private val
     }
     /** The atrium's Nexus map as its JSON (see core/mobile/convert.go Nexus). Read only; not on the UI thread. */
     fun nexus(): String = asked { theCore().nexus() }
+    /** The atrium's side of pairing a new device from this one (PairOther.kt): step "" for how it stands, or "open", "approve" or "cancel". Not on the UI thread. */
+    fun pairOther(step: String): OtherPairing = asked { OtherPairing.parse(theCore().pairOther(step)) }
     // ---- The AI's switches on a notebook, and "not related" (see core/mobile/convert.go). Not on the UI thread. ----
 
     /** Whether the AI is kept out of the notebook, and whether it is kept in its folder. */

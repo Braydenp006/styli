@@ -25,6 +25,7 @@ var (
 	ErrExists   = errors.New("devices: already paired")
 	ErrNotFound = errors.New("devices: no such device")
 	ErrBadID    = errors.New("devices: bad device ID")
+	ErrRevoked  = errors.New("devices: the device is revoked")
 )
 
 var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -40,6 +41,9 @@ type Device struct {
 	PairedAt  time.Time  `json:"paired_at"`
 	LastSeen  time.Time  `json:"last_seen,omitzero"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	// Admin is "Can pair new devices": the device may run the atrium's side of a pairing over sync. Only the atrium
+	// sets it; revoking turns it off.
+	Admin bool `json:"admin,omitempty"`
 }
 
 type file struct {
@@ -92,7 +96,10 @@ func Open(vaultRoot string) (*List, error) {
 // Add pairs a new device. A key that was ever paired, even if revoked, is
 // refused: to come back, a revoked device is restored (Unrevoke) or makes a
 // new key.
-func (l *List) Add(id, name string) error {
+func (l *List) Add(id, name string) error { return l.AddAs(id, name, false) }
+
+// AddAs is Add with the device's "Can pair new devices" switch.
+func (l *List) AddAs(id, name string, admin bool) error {
 	if !idRe.MatchString(id) {
 		return ErrBadID
 	}
@@ -101,7 +108,7 @@ func (l *List) Add(id, name string) error {
 	if _, ok := l.devs[id]; ok {
 		return ErrExists
 	}
-	l.devs[id] = &Device{ID: id, Name: name, PairedAt: time.Now().UTC()}
+	l.devs[id] = &Device{ID: id, Name: name, PairedAt: time.Now().UTC(), Admin: admin}
 	if err := l.save(); err != nil {
 		delete(l.devs, id)
 		return err
@@ -128,6 +135,7 @@ func (l *List) Merge(list []Device) error {
 		if !ok {
 			n := in
 			n.LastSeen = time.Time{}
+			n.Admin = false // a recovered atrium turns the switches back on itself
 			if in.RevokedAt != nil {
 				t := *in.RevokedAt
 				n.RevokedAt = &t
@@ -178,11 +186,15 @@ func (l *List) Revoke(id string) error {
 		l.mu.Unlock()
 		return ErrNotFound
 	}
-	if d.RevokedAt == nil {
-		now := time.Now().UTC()
-		d.RevokedAt = &now
+	if d.RevokedAt == nil || d.Admin {
+		was, wasAdmin := d.RevokedAt, d.Admin
+		if d.RevokedAt == nil {
+			now := time.Now().UTC()
+			d.RevokedAt = &now
+		}
+		d.Admin = false // restoring the device doesn't give it back
 		if err := l.save(); err != nil {
-			d.RevokedAt = nil
+			d.RevokedAt, d.Admin = was, wasAdmin
 			l.mu.Unlock()
 			return err
 		}
@@ -215,6 +227,43 @@ func (l *List) Unrevoke(id string) error {
 		return err
 	}
 	return nil
+}
+
+// SetAdmin turns a device's "Can pair new devices" switch on or off. A revoked device can't have it on.
+func (l *List) SetAdmin(id string, on bool) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	d, ok := l.devs[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if on && d.RevokedAt != nil {
+		return ErrRevoked
+	}
+	if d.Admin == on {
+		return nil
+	}
+	d.Admin = on
+	if err := l.save(); err != nil {
+		d.Admin = !on
+		return err
+	}
+	return nil
+}
+
+// Admin reports whether a device may pair new devices: trusted, with its switch on.
+func (l *List) Admin(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	d, ok := l.devs[id]
+	return ok && d.RevokedAt == nil && d.Admin
+}
+
+// Empty reports whether no device was ever paired (revoked ones count as paired).
+func (l *List) Empty() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.devs) == 0
 }
 
 // Trusted reports whether a device may sync: paired and not revoked.

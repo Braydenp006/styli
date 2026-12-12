@@ -401,6 +401,13 @@ func Run(parent context.Context, cfg Config) error {
 		devList = devs
 		pair = pairing.NewAtrium(key.ID, devs)
 		pair.SetObserver(feed.Add)
+		// `styli pair` on this machine runs the atrium's side of a pairing, so no browser is needed (pairing.ServeLocal).
+		if stopLocal, err := pairing.ServeLocal(cfg.ConfigDir, pair); err != nil {
+			cfg.Logf("pairing: styli pair won't work on this machine: %v", err)
+		} else {
+			defer stopLocal()
+			cfg.Logf("to pair a new device, run styli pair on this machine")
+		}
 		if recovering, err = atriumRecovery(cfg, v, pair, devs); err != nil {
 			return err
 		}

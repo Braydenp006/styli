@@ -95,6 +95,12 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func pairOther(_ v0: String?) throws -> String {
+        var e: NSError?
+        let r = pairOther(v0, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func related(_ v0: String?) throws -> String {
         var e: NSError?
         let r = related(v0, error: &e)

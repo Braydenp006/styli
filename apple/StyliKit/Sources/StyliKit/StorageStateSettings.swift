@@ -52,3 +52,19 @@ public func parseCacheGb(_ text: String) -> Int? {
     if gb < 0 || gb > 100_000 || gb.isNaN { return nil }
     return Int(Int32(truncatingIfNeeded: (gb * 1024).roundToLong())) // Math.round(...).toInt()
 }
+
+/// The pairing setup step's choices applied to the core's storage settings (its StorageJSON), as StorageStateSettings.kt's
+/// setupStorage: the JSON to give SetStorage, or nil when nothing differs from what a newly paired device starts on. Full
+/// sync keeps every note, so its room is 0 whatever was typed. Every other field is kept as it is, since SetStorage
+/// replaces them all. Throws if `json` is not an object.
+public func setupStorage(_ json: String, _ choice: StorageChoice, _ roomMb: Int) throws -> String? {
+    guard var o = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+        throw NSError(domain: "StyliKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "the storage settings could not be read"])
+    }
+    let mb = choice == .full ? 0 : roomMb
+    let kinds = Set((o["online_only"] as? [String]) ?? [])
+    if kinds == choice.kinds && (o["cache_limit_mb"] as? Int ?? 0) == mb { return nil }
+    o["online_only"] = choice.kinds.sorted()
+    o["cache_limit_mb"] = mb
+    return String(decoding: try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]), as: UTF8.self)
+}

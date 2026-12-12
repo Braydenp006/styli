@@ -228,6 +228,32 @@ final class CoreBridge: ObservableObject {
         }
     }
 
+    /// Saves the pairing setup step's choices (what this device keeps, the room for opened notes) once paired, keeping the
+    /// rest of the storage settings (StyliKit's setupStorage). Returns what went wrong, or nil.
+    func applySetup(_ choice: StorageChoice, _ roomMb: Int) async -> String? {
+        guard let c = core else { return "the sync core is not open" }
+        return await withCheckedContinuation { (k: CheckedContinuation<String?, Never>) in
+            queue.async {
+                do {
+                    if let js = try setupStorage(try c.storageJSON(), choice, roomMb) { try c.setStorage(js) }
+                    k.resume(returning: nil)
+                } catch { k.resume(returning: error.localizedDescription) }
+            }
+        }
+    }
+
+    /// The atrium's side of pairing a new device from this one (StyliKit's OtherPairing): step "" for how it stands, or
+    /// "open", "approve" or "cancel". Throws the core's sentence; one starting with OtherPairing.NOT_ALLOWED means this
+    /// device may not, and the section stays hidden.
+    func pairOther(_ step: String) async throws -> OtherPairing {
+        guard let c = core else { throw NSError(domain: "Styli", code: 1, userInfo: [NSLocalizedDescriptionKey: "the sync core is not open"]) }
+        return try await withCheckedThrowingContinuation { (k: CheckedContinuation<OtherPairing, Error>) in
+            queue.async {
+                do { k.resume(returning: OtherPairing.parse(try c.pairOther(step))) } catch { k.resume(throwing: error) }
+            }
+        }
+    }
+
     func close() {
         folder = nil // a core still opening is closed when it arrives
         guard let c = core else { return }

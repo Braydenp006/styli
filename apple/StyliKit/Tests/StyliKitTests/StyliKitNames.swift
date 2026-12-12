@@ -95,6 +95,7 @@ typealias NoteView = StyliKit.NoteView
 typealias Notebook = StyliKit.Notebook
 typealias NotebookLayout = StyliKit.NotebookLayout
 typealias NotebookLock = StyliKit.NotebookLock
+typealias OtherPairing = StyliKit.OtherPairing
 typealias PageGeometry = StyliKit.PageGeometry
 typealias PageModel = StyliKit.PageModel
 typealias PageSizes = StyliKit.PageSizes
