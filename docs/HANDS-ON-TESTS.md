@@ -64,7 +64,7 @@ Things that are built but only unit-tested or never tried on a real device. Tick
 - [ ] Mermaid diagrams in the tablet's Read view.
 - [ ] Notability and Samsung Notes import with real files (and a zip of them), at first start and from Settings.
 - [ ] PDF export of chosen pages, and adding a page now takes two taps.
-- [ ] The Itinerarium: heading pieces and "Write an overview" on the tablet, path endings and quizzes, and a tied card next to a tall stop on the board.
+- [ ] Paths in the Nexus on the tablet and the iPhone: make a path by tapping notes, reorder stops, "Write an overview", a stop's card with Previous and Next, and sticky notes and to-dos on a note showing on the web too.
 - [ ] Pinch to zoom on the tablet Nexus.
 - [ ] Windows names on a Windows machine (a VM is enough).
 
@@ -72,7 +72,7 @@ Things that are built but only unit-tested or never tried on a real device. Tick
 
 The Swift app builds on GitHub's Mac and opens on iPad and iPhone simulators, and the Android phone layout builds and passes its tests in CI. None of it has been on a real device yet; there is no Android phone to try it on for now.
 
-- [ ] The Swift app on a real iPad with the pen: pairing, writing, the Tabularium, the Nexus and the Itinerarium (needs an Apple ID to install; see `APPLE.md`).
+- [ ] The Swift app on a real iPad with the pen: pairing, writing, the Tabularium, and the Nexus with its paths (needs an Apple ID to install; see `APPLE.md`).
 - [ ] The Swift app on a real iPhone: the bottom bar, the Tabularium and opening a note.
 - [ ] The Android phone layout on a real phone (or an emulator under 600 dp wide): the bottom tool bar, pop-outs above it, the smaller covers, Settings in one column, and turning the phone sideways.
 - [ ] The Android tablet still looks as before after the phone layout (a split-screen window under 600 dp gets the phone layout).

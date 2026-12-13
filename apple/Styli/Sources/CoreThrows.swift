@@ -17,6 +17,12 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func cardsJSON(_ v0: String?) throws -> String {
+        var e: NSError?
+        let r = cardsJSON(v0, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func clashesJSON(_ v0: String?) throws -> String {
         var e: NSError?
         let r = clashesJSON(v0, error: &e)
@@ -53,45 +59,9 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
-    public func itinEndingJSON(_ v0: String?) throws -> String {
+    public func newPath(_ v0: String?) throws -> String {
         var e: NSError?
-        let r = itinEndingJSON(v0, error: &e)
-        if let e { throw e }
-        return r
-    }
-    public func itinOverviewJSON(_ v0: String?) throws -> String {
-        var e: NSError?
-        let r = itinOverviewJSON(v0, error: &e)
-        if let e { throw e }
-        return r
-    }
-    public func itinQuizJSON(_ v0: String?, focus v1: String?) throws -> String {
-        var e: NSError?
-        let r = itinQuizJSON(v0, focus: v1, error: &e)
-        if let e { throw e }
-        return r
-    }
-    public func itinerariumJSON(_ v0: String?) throws -> String {
-        var e: NSError?
-        let r = itinerariumJSON(v0, error: &e)
-        if let e { throw e }
-        return r
-    }
-    public func newItinerarium(_ v0: String?) throws -> String {
-        var e: NSError?
-        let r = newItinerarium(v0, error: &e)
-        if let e { throw e }
-        return r
-    }
-    public func noteHeadingsJSON(_ v0: String?) throws -> String {
-        var e: NSError?
-        let r = noteHeadingsJSON(v0, error: &e)
-        if let e { throw e }
-        return r
-    }
-    public func noteSectionJSON(_ v0: String?, heading v1: String?) throws -> String {
-        var e: NSError?
-        let r = noteSectionJSON(v0, heading: v1, error: &e)
+        let r = newPath(v0, error: &e)
         if let e { throw e }
         return r
     }
@@ -101,9 +71,33 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func pathJSON(_ v0: String?) throws -> String {
+        var e: NSError?
+        let r = pathJSON(v0, error: &e)
+        if let e { throw e }
+        return r
+    }
+    public func pathOverviewJSON(_ v0: String?) throws -> String {
+        var e: NSError?
+        let r = pathOverviewJSON(v0, error: &e)
+        if let e { throw e }
+        return r
+    }
+    public func putCard(_ v0: String?, cardJSON v1: String?, at v2: Int) throws -> String {
+        var e: NSError?
+        let r = putCard(v0, cardJSON: v1, at: v2, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func related(_ v0: String?) throws -> String {
         var e: NSError?
         let r = related(v0, error: &e)
+        if let e { throw e }
+        return r
+    }
+    public func removeCard(_ v0: String?, cardID v1: String?) throws -> String {
+        var e: NSError?
+        let r = removeCard(v0, cardID: v1, error: &e)
         if let e { throw e }
         return r
     }
@@ -119,9 +113,9 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
-    public func saveItinerarium(_ v0: String?, js v1: String?) throws -> String {
+    public func savePath(_ v0: String?, js v1: String?) throws -> String {
         var e: NSError?
-        let r = saveItinerarium(v0, js: v1, error: &e)
+        let r = savePath(v0, js: v1, error: &e)
         if let e { throw e }
         return r
     }
@@ -146,12 +140,6 @@ extension MobileCore {
     public func version(_ v0: String?, vid v1: String?) throws -> String {
         var e: NSError?
         let r = version(v0, vid: v1, error: &e)
-        if let e { throw e }
-        return r
-    }
-    public func itinerariaJSON() throws -> String {
-        var e: NSError?
-        let r = itinerariaJSON(&e)
         if let e { throw e }
         return r
     }
@@ -182,6 +170,12 @@ extension MobileCore {
     public func pdfPresetsJSON() throws -> String {
         var e: NSError?
         let r = pdfPresetsJSON(&e)
+        if let e { throw e }
+        return r
+    }
+    public func pathsJSON() throws -> String {
+        var e: NSError?
+        let r = pathsJSON(&e)
         if let e { throw e }
         return r
     }

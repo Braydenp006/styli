@@ -54,7 +54,7 @@ func portablePath(rel string) bool {
 	return true
 }
 
-// PortablePath is portablePath for other packages: the itinerarium and the AI's filer check a name they make with it.
+// PortablePath is portablePath for other packages: paths and the AI's filer check a name they make with it.
 func PortablePath(rel string) bool { return portablePath(rel) }
 
 // ErrNotPortable is a name Windows can't use. It is an ErrBadPath, so callers that handle that need no change.

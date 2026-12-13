@@ -68,4 +68,39 @@ class MarkdownDocTest {
         val d = MarkdownDoc(f); assertEquals("café ✓", d.load())
         d.save("café ✓!"); assertEquals("café ✓!", f.readText())
     }
+
+    // A note's sticky notes and to-dos are a block at its end that the editor never shows; saves keep the file's block.
+    @Test fun theCardsBlockIsKeptOutOfTheEditorAndPutBackOnSave() {
+        f.writeText("one\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        val d = MarkdownDoc(f); assertEquals("one\n", d.load())
+        assertEquals("one\n", d.theirs())
+        assertEquals(MarkdownDoc.OK, d.save("one two"))
+        assertEquals("one two\n\n<!-- styli:cards -->\n- [ ] eggs\n", f.readText())
+    }
+
+    @Test fun aChangeToTheCardsAloneElsewhereIsTakenInQuietly() {
+        f.writeText("one\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        val d = MarkdownDoc(f); d.load()
+        f.writeText("one\n\n<!-- styli:cards -->\n- [x] eggs\n") // ticked in the Nexus
+        assertEquals(MarkdownDoc.OK, d.save("one two"))
+        assertEquals("one two\n\n<!-- styli:cards -->\n- [x] eggs\n", f.readText())
+        assertEquals(listOf("N.md"), dir.listFiles()!!.map { it.name }) // nothing kept beside it: nothing of theirs was lost
+    }
+
+    @Test fun cardsAddedElsewhereToANoteWithNoneAreKept() {
+        val d = MarkdownDoc(f); d.load()
+        f.writeText("one\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        assertEquals(MarkdownDoc.OK, d.save("one two"))
+        assertEquals("one two\n\n<!-- styli:cards -->\n- [ ] eggs\n", f.readText())
+    }
+
+    @Test fun aChangeToTheTextElsewhereIsStillRefusedWhenItHasCards() {
+        f.writeText("one\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        val d = MarkdownDoc(f); d.load()
+        f.writeText("theirs\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        assertEquals(MarkdownDoc.CHANGED, d.save("mine"))
+        assertEquals("theirs\n", d.useTheirs())
+        assertEquals(MarkdownDoc.OK, d.save("mine"))
+        assertEquals("mine\n\n<!-- styli:cards -->\n- [ ] eggs\n", f.readText())
+    }
 }

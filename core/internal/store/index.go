@@ -34,7 +34,7 @@ func (s *Store) Upsert(g vault.Group, content []byte, modified time.Time) error 
 	}
 	title := titleOf(g, content)
 	itin := 0
-	if isItinerarium(content) {
+	if isPath(content) {
 		itin = 1
 	}
 
@@ -245,15 +245,16 @@ func titleOf(g vault.Group, content []byte) string {
 	return strings.TrimSuffix(base, path.Ext(base))
 }
 
-// itinerariumMarker is the note's first line when the note is an itinerary.
-const itinerariumMarker = "<!-- styli:itinerarium -->"
+// pathMarker is the note's first line when the note is a path (paths.Marker;
+// the groups column keeps its old name, itinerarium).
+const pathMarker = "<!-- styli:path -->"
 
-// isItinerarium reports whether the note's first non-blank line, trimmed, is
-// exactly the itinerarium marker.
-func isItinerarium(content []byte) bool {
+// isPath reports whether the note's first non-blank line, trimmed, is exactly
+// the path marker.
+func isPath(content []byte) bool {
 	for _, line := range strings.Split(string(content), "\n") {
 		if line = strings.TrimSpace(line); line != "" {
-			return line == itinerariumMarker
+			return line == pathMarker
 		}
 	}
 	return false

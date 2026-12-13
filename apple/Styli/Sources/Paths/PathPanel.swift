@@ -1,0 +1,501 @@
+// Untested: written on Linux from PathPanel.kt; not compiled until it is built on a Mac.
+import SwiftUI
+import StyliKit
+
+/// The Paths section of the Nexus: the list of paths and the suggested ones, or the picked path with its overview and its
+/// stops. `route` says which stops have a spot on the map; tapping one of those flies the map to it (`onFocusStop`).
+struct PathsPanel: View {
+    @ObservedObject var ctl: PathController
+    let route: PathRules.Route?
+    let onFocusStop: (Int) -> Void
+    let onOpen: (LocalNote) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        if ctl.id == nil { PathList(ctl: ctl, onClose: onClose) } else { PathDetail(ctl: ctl, route: route, onFocusStop: onFocusStop, onOpen: onOpen, onClose: onClose) }
+    }
+}
+
+private struct PathList: View {
+    @ObservedObject var ctl: PathController
+    let onClose: () -> Void
+    @EnvironmentObject private var core: CoreBridge
+    @State private var paths: [SyncCore.PathListed]?
+    @State private var why = ""
+    @State private var suggested: [SyncCore.SuggestedPath] = []
+    @State private var busy = false
+    @State private var naming = false
+    @State private var notice: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            HStack(spacing: StySize.space2) {
+                Text("Paths").font(StyType.heading).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
+                Button("New path") { naming = true }.buttonStyle(StyButtonStyle(primary: true))
+                Button("Close", action: onClose).buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
+            }
+            if !why.isEmpty { Text(why).font(StyType.body).foregroundStyle(Sty.inkMuted) }
+            if paths == nil && why.isEmpty {
+                Text("Loading…").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            } else if paths?.isEmpty == true {
+                Text("No paths yet. A path is a way through your notes, in the order you choose.").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(paths ?? [], id: \.id) { p in
+                        Button { ctl.open(p.id) } label: {
+                            VStack(alignment: .leading, spacing: StySize.space1) {
+                                Text(p.title.isEmpty ? "An untitled path" : p.title).font(StyType.bodyStrong).foregroundStyle(Sty.honeyText)
+                                Text(PathRules.stopCount(p.stops) + (p.about.isEmpty ? "" : " · " + p.about))
+                                    .font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(2)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.vertical, StySize.space2)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider().overlay(Sty.border)
+                    }
+                    if !suggested.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Suggested").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+                            Text("Paths put together from notes that belong together. Nothing is saved until you accept one.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                        }
+                        .padding(.top, StySize.space5)
+                        ForEach(suggested, id: \.key) { p in suggestion(p) }
+                    }
+                }
+            }
+        }
+        .task(id: ctl.listed) {
+            let api = core.api
+            do {
+                paths = try await offMain { try api?.paths() } ?? []
+                why = ""
+            } catch {
+                if !Task.isCancelled { why = whyText(error, "The paths could not be read.") }
+            }
+        }
+        // Asked of the atrium once each time the list shows, not on every change (it is a network call).
+        .task { let api = core.api; suggested = (try? await offMain { api?.suggestedPaths() }) ?? [] }
+        .sheet(isPresented: $naming) { NewPathDialog(ctl: ctl) { naming = false }.presentationDetents([.medium]) }
+        .notice($notice)
+    }
+
+    private func suggestion(_ p: SyncCore.SuggestedPath) -> some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text(p.title).font(StyType.bodyStrong).foregroundStyle(Sty.honeyText)
+            if !p.about.isEmpty { Text(p.about).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+            ForEach(Array(p.steps.enumerated()), id: \.offset) { i, step in
+                Text(PathRules.roman(i + 1) + ". " + suggestedStepText(step)).font(StyType.body).foregroundStyle(Sty.ink)
+            }
+            HStack(spacing: StySize.space2) {
+                Button("Accept") { act(p) { try $0.acceptSuggested(p.key) } }.buttonStyle(StyButtonStyle(primary: true)).disabled(busy)
+                Button("Not now") { act(p) { try $0.dismissSuggested(p.key); return nil } }.buttonStyle(StyButtonStyle()).disabled(busy)
+            }
+            .padding(.top, StySize.space1)
+            Divider().overlay(Sty.border).padding(.top, StySize.space2)
+        }
+        .padding(.vertical, StySize.space2)
+    }
+
+    private func act(_ p: SyncCore.SuggestedPath, _ work: @escaping (CoreAPI) throws -> String?) {
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                guard let api = core.api else { throw IOException("The sync core is still starting.") }
+                let opened = try await offMain { try work(api) }
+                suggested.removeAll { $0.key == p.key }
+                if let opened { ctl.open(opened) }
+            } catch {
+                notice = whyText(error, "Something went wrong.")
+            }
+        }
+    }
+}
+
+/// "New path": a title, then taps on the map add notes in the order tapped.
+private struct NewPathDialog: View {
+    let ctl: PathController
+    let onDone: () -> Void
+    @EnvironmentObject private var core: CoreBridge
+    @State private var name = ""
+    @State private var making = false // making a path takes seconds on a large vault: one tap, one path
+    @State private var notice: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: StySize.space3) {
+                Text("Next, tap notes on the map to add them in the order you tap.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                TextField("Title", text: $name).textFieldStyle(.roundedBorder).font(StyType.body).focused($focused)
+                Button(making ? "Creating…" : "Create path") { create() }
+                    .buttonStyle(StyButtonStyle(primary: true))
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || making)
+                Spacer()
+            }
+            .padding(StySize.space4)
+            .navigationTitle("New path").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone).disabled(making) } }
+        }
+        .interactiveDismissDisabled(making)
+        .onAppear { focused = true }
+        .notice($notice)
+    }
+
+    private func create() {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        making = true
+        Task { @MainActor in
+            defer { making = false }
+            do {
+                guard let api = core.api else { throw IOException("The sync core is still starting.") }
+                let made = try await offMain { try api.newPath(t) }
+                onDone()
+                ctl.open(made)
+                ctl.adding = true
+            } catch {
+                notice = whyText(error, "This path could not be made.")
+            }
+        }
+    }
+}
+
+private struct PathDetail: View {
+    @ObservedObject var ctl: PathController
+    let route: PathRules.Route?
+    let onFocusStop: (Int) -> Void
+    let onOpen: (LocalNote) -> Void
+    let onClose: () -> Void
+    @State private var title = ""
+    @State private var description = ""
+    @State private var finding = false
+    @FocusState private var field: Field?
+
+    private enum Field { case title, description }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            HStack {
+                Button("All paths") { ctl.open(nil) }.buttonStyle(StyTextButtonStyle())
+                Spacer()
+                Button("Close") { ctl.open(nil); onClose() }.buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
+            }
+            if !ctl.failed.isEmpty {
+                Text(ctl.failed).font(StyType.body).foregroundStyle(Sty.inkMuted)
+                Button("Try again") { ctl.reload() }.buttonStyle(StyButtonStyle())
+            } else if !ctl.ready {
+                Text("Loading…").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            } else {
+                ScrollView { content } // scrolls on its own, so the stops can be long
+            }
+        }
+        .onAppear { title = ctl.title; description = ctl.description }
+        .onChange(of: ctl.title) { _, t in if field != .title { title = t } }
+        .onChange(of: ctl.description) { _, d in if field != .description { description = d } }
+        .onChange(of: ctl.id) { _, _ in title = ctl.title; description = ctl.description }
+        .onChange(of: field) { old, _ in
+            if old == .title { ctl.commitTitle(title) }
+            if old == .description { ctl.commitDescription(description) }
+        }
+        .sheet(isPresented: $finding) { PathFindDialog(ctl: ctl) { finding = false } }
+    }
+
+    private var content: some View {
+        let lock = ctl.conflict
+        return VStack(alignment: .leading, spacing: StySize.space2) {
+            TextField("Title", text: $title)
+                .font(StyType.heading).foregroundStyle(Sty.ink)
+                .focused($field, equals: .title).disabled(lock).submitLabel(.done)
+                .onSubmit { field = nil }
+                .accessibilityLabel("Title")
+            TextField("What this path is for", text: $description, axis: .vertical)
+                .lineLimit(2...)
+                .font(StyType.body).foregroundStyle(Sty.ink)
+                .focused($field, equals: .description).disabled(lock)
+                .onChange(of: description) { _, d in if d.count > 400 { description = String(d.prefix(400)) } }
+                .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+            if lock {
+                Text("This path was changed on two devices. Settle it in the editor first.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                if let f = ctl.local[ctl.path], f.canOpen { Button("Open in the editor") { onOpen(f) }.buttonStyle(StyButtonStyle()) }
+            }
+
+            PathOverviewSection(ctl: ctl)
+
+            Text(ctl.entries.isEmpty ? "Stops" : PathRules.stopCount(ctl.entries.count)).font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+                .padding(.top, StySize.space4)
+            if !lock {
+                FlowRow {
+                    if ctl.adding {
+                        Button("Done") { ctl.adding = false }.buttonStyle(StyButtonStyle(primary: true))
+                    } else {
+                        Button("Tap notes to add them") { ctl.adding = true }.buttonStyle(StyButtonStyle())
+                    }
+                    Button("Find a note") { finding = true }.buttonStyle(StyTextButtonStyle())
+                }
+            }
+            if ctl.adding { Text("Tap notes on the map to add them, in order.").font(StyType.small).foregroundStyle(Sty.honeyText) }
+            if ctl.entries.isEmpty { Text("No stops yet. Tap notes on the map, or find one by name.").font(StyType.body).foregroundStyle(Sty.inkMuted) }
+            ForEach(Array(ctl.entries.enumerated()), id: \.offset) { i, e in
+                StopRow(ctl: ctl, index: i, entry: e, onMap: (route?.at.indices.contains(i) == true) && route!.at[i] >= 0, lock: lock, onFocusStop: onFocusStop, onOpen: onOpen)
+                    .id("\(i)-\(e.path)")
+            }
+        }
+    }
+}
+
+/// One stop: its numeral, its note (tap: show it on the map), where this device is, the note's state, a note about the stop.
+private struct StopRow: View {
+    @ObservedObject var ctl: PathController
+    let index: Int
+    let entry: SyncCore.PathEntry
+    let onMap: Bool
+    let lock: Bool
+    let onFocusStop: (Int) -> Void
+    let onOpen: (LocalNote) -> Void
+    @State private var comment = ""
+    @State private var offset: CGFloat = 0
+    @State private var height: CGFloat = 0
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let file = ctl.fileOf(entry)
+        let i = index
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            HStack(spacing: 0) {
+                if !lock {
+                    Image(systemName: "line.3.horizontal").foregroundStyle(Sty.inkMuted)
+                        .frame(width: 40, height: 40).contentShape(Rectangle())
+                        .gesture(DragGesture()
+                            .onChanged { offset = $0.translation.height }
+                            .onEnded { _ in
+                                let to = dragTarget(i, Float(offset), Float(height), ctl.entries.count)
+                                offset = 0; ctl.move(i, to)
+                            })
+                        .accessibilityLabel("Drag to reorder")
+                }
+                Text(PathRules.roman(i + 1)).font(StyType.heading.weight(.regular)).foregroundStyle(Sty.honeyText)
+                    .frame(width: 36, alignment: .leading).accessibilityLabel("Stop \(i + 1)")
+                Button {
+                    if onMap { onFocusStop(i) } else if let file, file.canOpen { ctl.visited(entry.id); onOpen(file) }
+                } label: {
+                    Text(entry.title.isEmpty ? "An untitled note" : entry.title).font(StyType.bodyStrong)
+                        .foregroundStyle(onMap || file?.canOpen == true ? Sty.honeyText : Sty.ink)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                }
+                .buttonStyle(.plain).disabled(!(onMap || file?.canOpen == true))
+                if !entry.id.isEmpty && entry.id == ctl.here { Chip(text: "You are here") }
+            }
+            if let s = PathRules.stateText(entry.state) {
+                HStack {
+                    Text(s).font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    if !lock && entry.state == "not_here" { Button("Download") { ctl.download(entry) }.buttonStyle(StyTextButtonStyle()) }
+                    if !lock && entry.state == "trash" { Button("Restore") { ctl.restore(entry) }.buttonStyle(StyTextButtonStyle()) }
+                }
+            }
+            if !onMap && entry.state == "here" { Text(PathRules.offMapText(entry.state)).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+            TextField("About this stop", text: $comment, axis: .vertical)
+                .font(StyType.body).foregroundStyle(Sty.ink)
+                .focused($focused).disabled(lock)
+                .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                .accessibilityLabel("About \(entry.title) on this path")
+            if !lock {
+                FlowRow(spacing: StySize.space1) {
+                    Button("Move up") { ctl.move(i, i - 1) }.buttonStyle(StyTextButtonStyle()).disabled(i == 0)
+                    Button("Move down") { ctl.move(i, i + 1) }.buttonStyle(StyTextButtonStyle()).disabled(i >= ctl.entries.count - 1)
+                    Button("Remove") { ctl.remove(i) }.buttonStyle(StyTextButtonStyle())
+                }
+            }
+            Divider().overlay(Sty.border).padding(.top, StySize.space1)
+        }
+        .padding(.vertical, StySize.space2)
+        .background(GeometryReader { g in Color.clear.onAppear { height = g.size.height }.onChange(of: g.size.height) { _, h in height = h } })
+        .offset(y: offset)
+        .zIndex(offset != 0 ? 1 : 0)
+        .onAppear { comment = entry.comment }
+        .onChange(of: entry.comment) { _, c in if !focused { comment = c } }
+        .onChange(of: focused) { _, on in if !on { ctl.setComment(i, comment) } }
+    }
+}
+
+/// The path's overview: a few lines that sum up the whole path, written by the reader when asked, with a notice when the stops
+/// changed since and the stops it left out. Writing and editing are off while the path is in conflict.
+private struct PathOverviewSection: View {
+    @ObservedObject var ctl: PathController
+    @EnvironmentObject private var core: CoreBridge
+    @State private var writing = false
+    @State private var problem = ""
+    @State private var editing = false
+    @State private var text = ""
+
+    var body: some View {
+        let shown = ctl.overview
+        let ids = PathRules.overviewNotes(ctl.entries)
+        let tooMany = ids.count > PathRules.MAX_PATH_NOTES
+        let lock = ctl.conflict
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            Text("Overview").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+            if editing {
+                TextField("", text: $text, axis: .vertical).lineLimit(4...)
+                    .font(StyType.body).foregroundStyle(Sty.ink)
+                    .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                    .accessibilityLabel("The overview")
+                HStack(spacing: StySize.space2) {
+                    Button("Save") {
+                        editing = false
+                        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        var next = shown ?? PathOverview("")
+                        next.text = t
+                        ctl.save(t.isEmpty ? PathOverview("") : next)
+                    }.buttonStyle(StyButtonStyle(primary: true))
+                    Button("Cancel") { editing = false }.buttonStyle(StyTextButtonStyle())
+                }
+            } else {
+                if let shown {
+                    ForEach(Array(shown.text.split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.enumerated()), id: \.offset) { _, l in
+                        Text(l).font(StyType.body).foregroundStyle(Sty.ink)
+                    }
+                    if shown.stale { Chip(text: "Stops changed since this was written") }
+                    let left = PathRules.skippedTitles(ctl.entries, shown.skip)
+                    if !left.isEmpty {
+                        Text("Left out because they are locked or empty: \(left.joined(separator: ", ")).").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    }
+                } else {
+                    Text("A few lines that sum up the whole path, written by your reader when you ask.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                }
+                if tooMany { Text("An overview takes up to \(PathRules.MAX_PATH_NOTES) stops.").font(StyType.small).foregroundStyle(Sty.inkMuted) }
+                if !problem.isEmpty { Text(problem).font(StyType.small).foregroundStyle(Sty.danger) }
+                FlowRow {
+                    Button(writing ? "Writing…" : shown != nil ? "Write it again" : "Write an overview") { write(ids, shown) }
+                        .buttonStyle(StyButtonStyle())
+                        .disabled(lock || tooMany || ids.isEmpty || writing)
+                    if shown != nil && !lock {
+                        Button("Edit") { text = shown?.text ?? ""; editing = true }.buttonStyle(StyTextButtonStyle())
+                        Button("Remove") { ctl.save(PathOverview("")) }.buttonStyle(StyTextButtonStyle())
+                    }
+                }
+            }
+        }
+        .padding(.top, StySize.space4)
+        .onChange(of: ctl.id) { _, _ in writing = false; problem = ""; editing = false }
+    }
+
+    private func write(_ ids: [String], _ shown: PathOverview?) {
+        writing = true; problem = ""
+        let pid = ctl.id
+        Task { @MainActor in
+            defer { writing = false }
+            do {
+                guard let api = core.api else { throw IOException("Pair with the atrium to write an overview.") }
+                var o = try await offMain { try api.pathOverview(ids) }
+                o.extra = shown?.extra ?? ""
+                if ctl.id == pid { ctl.save(o) }
+            } catch {
+                problem = whyText(error, "Something went wrong.")
+            }
+        }
+    }
+}
+
+/// Finding a note by name to add to the path: what is on this device first, then what the atrium has.
+private struct PathFindDialog: View {
+    @ObservedObject var ctl: PathController
+    let onDismiss: () -> Void
+    @EnvironmentObject private var core: CoreBridge
+    @State private var q = ""
+    @State private var choices: [SyncCore.PathEntry] = []
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                TextField("Find a note", text: $q).focused($focus).textFieldStyle(.roundedBorder).font(StyType.body)
+                if choices.isEmpty && !q.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text("No notes found.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                }
+                List(Array(choices.enumerated()), id: \.offset) { _, c in
+                    let already = ctl.entries.contains { (!c.id.isEmpty && $0.id == c.id) || $0.path == c.path }
+                    Button { ctl.add(c) } label: {
+                        VStack(alignment: .leading) {
+                            Text(c.title).font(StyType.body).foregroundStyle(already ? Sty.inkMuted : Sty.ink)
+                            Text(already ? "Already on this path" : !c.id.isEmpty ? "Not on this device" : (pathTarget(ctl.path, c.path) ?? ""))
+                                .font(StyType.small).foregroundStyle(Sty.inkMuted)
+                        }
+                    }
+                    .disabled(already)
+                }
+                .listStyle(.plain)
+            }
+            .padding(StySize.space4)
+            .navigationTitle("Find a note").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDismiss) } }
+        }
+        .onAppear { focus = true }
+        .task(id: q) {
+            if q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { choices = []; return }
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return }
+            let api = core.api, query = q
+            let hits = try? await offMain { api?.searchAtrium(query) }
+            if Task.isCancelled { return }
+            choices = addChoices(query, ctl.local.mapValues(\.name), hits, ctl.path)
+        }
+    }
+}
+
+/// The card of a note that is a stop on the picked path: its page preview, its sticky notes and to-dos (they belong to the note,
+/// so they show everywhere it does), what the path says about this stop, and the way to the stops either side.
+struct PathStopCard: View {
+    @ObservedObject var ctl: PathController
+    let stop: Int
+    let noteId: String
+    let folder: String
+    let file: LocalNote?
+    let looked: Bool
+    let onStop: (Int) -> Void
+    let onOpen: (LocalNote) -> Void
+    let onClose: () -> Void
+    @EnvironmentObject private var core: CoreBridge
+    @State private var comment = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if ctl.entries.indices.contains(stop) {
+            let e = ctl.entries[stop]
+            ScrollView {
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    HStack {
+                        Text("Stop \(PathRules.roman(stop + 1)) of \(ctl.entries.count)").font(StyType.ui).foregroundStyle(Sty.honeyText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Close", action: onClose).buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
+                    }
+                    Text(e.title).font(StyType.heading).foregroundStyle(Sty.ink)
+                    if !folder.isEmpty && folder != "." { Text(folder).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+                    if let file { NotePreview(file: file) }
+                    if !e.id.isEmpty && e.id == ctl.here { Chip(text: "You are here") }
+                    TextField("About this stop", text: $comment, axis: .vertical)
+                        .font(StyType.body).foregroundStyle(Sty.ink)
+                        .focused($focused).disabled(ctl.conflict)
+                        .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                    NoteCardsSection(store: coreCards(noteId, core.api), key: noteId)
+                    HStack(spacing: StySize.space2) {
+                        Button("Previous") { onStop(stop - 1) }.buttonStyle(StyButtonStyle()).disabled(stop <= 0)
+                        Button("Next") { onStop(stop + 1) }.buttonStyle(StyButtonStyle()).disabled(stop >= ctl.entries.count - 1)
+                    }
+                    if let file, file.canOpen {
+                        Button("Go to this note") { ctl.visited(e.id); onOpen(file) }.buttonStyle(StyButtonStyle(primary: true))
+                    } else if file == nil {
+                        Text(!looked ? "Finding it on this device…" : "This note is not on this device.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    }
+                }
+                .padding(StySize.space4)
+            }
+            .background(Sty.surface, in: StyShape.lg)
+            .overlay { StyShape.lg.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+            .onAppear { comment = e.comment }
+            .onChange(of: stop) { _, s in if ctl.entries.indices.contains(s) { comment = ctl.entries[s].comment } }
+            .onChange(of: e.comment) { _, c in if !focused { comment = c } }
+            .onChange(of: focused) { _, on in if !on { ctl.setComment(stop, comment) } }
+        }
+    }
+}

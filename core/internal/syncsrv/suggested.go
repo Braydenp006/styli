@@ -9,7 +9,7 @@ import (
 	"styli/core/internal/aiqueue"
 )
 
-// Suggested paths (DESIGN.md, Itinerarium): a device reads what the atrium proposes, and says Not now or that it made
+// Suggested paths (DESIGN.md, Nexus paths): a device reads what the atrium proposes, and says Not now or that it made
 // the path. It carries no note text: titles, paths and the reader's short notes. The device makes the path file itself.
 //
 //	GET  /sync/v1/itineraria/suggested                {"suggested":[{"key","title","about","steps":[{"id","title","path","note"}]}]}

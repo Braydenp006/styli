@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Line icons on a 24 grid, 1.5 stroke, rounded caps and joins (the design system's style; Lucide is not bundled yet). */
-enum class Ic { LIBRARY, NEXUS, ITINERARIUM, NEWNOTE, TRASH, SETTINGS, PLUS, PIN, CHEVRON, GRIP, PEN }
+enum class Ic { LIBRARY, NEXUS, ROUTE, NEWNOTE, TRASH, SETTINGS, PLUS, PIN, CHEVRON, GRIP, PEN }
 
 @Composable
 fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
@@ -42,7 +42,7 @@ fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
                 line(p(7f, 16f), p(12f, 7f)); line(p(12f, 7f), p(17f, 16f)); line(p(7f, 16f), p(17f, 16f))
                 for (c in listOf(p(12f, 6f), p(6f, 17f), p(18f, 17f))) drawCircle(color, 2.5f * k, c, style = st)
             }
-            Ic.ITINERARIUM -> { // a winding path between two stops
+            Ic.ROUTE -> { // a winding path between two stops (paths in the Nexus)
                 val route = Path().apply { moveTo(7f * k, 18f * k); cubicTo(18f * k, 18f * k, 6f * k, 11f * k, 17f * k, 6f * k) }
                 drawPath(route, color, style = st)
                 drawCircle(color, 2f * k, p(6f, 18f), style = st); drawCircle(color, 2f * k, p(18f, 6f), style = st)

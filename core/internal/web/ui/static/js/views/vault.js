@@ -23,7 +23,6 @@ import * as conflictsPage from "./conflicts.js";
 import * as activityPage from "./activity.js";
 import * as dashboardPage from "./dashboard.js";
 import * as settingsPage from "./settings.js";
-import * as itinerariumPage from "./itinerarium.js";
 import * as nexus from "./nexus.js";
 import { onBindingsChange } from "../keys.js";
 import { editorKeyMap } from "../editorkeys.js";
@@ -58,12 +57,11 @@ const PAGES = {
   "@settings": { title: "Settings", mod: settingsPage, to: () => href.settings() },
   "@trash": { title: "Trash", mod: trashPage, to: () => href.trash() },
   [ATRIUM]: { title: "Atrium", mod: atrium, to: () => href[atriumPage]() },
-  "@nexus": { title: "Nexus", el: () => nexus.view(), to: () => href.nexus() },
-  "@itinerarium": { title: "Itinerarium", mod: itinerariumPage, to: () => href.itinerarium() },
+  "@nexus": { title: "Nexus", mod: nexus.page, to: () => href.nexus() },
 };
 const isPage = (key) => key.startsWith("@");
 const hrefFor = (key) => (isPage(key) ? PAGES[key].to() : href.note(key));
-export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: ATRIUM, conflicts: ATRIUM, activity: ATRIUM, nexus: "@nexus", itinerarium: "@itinerarium" })[route.name] || null;
+export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: ATRIUM, conflicts: ATRIUM, activity: ATRIUM, nexus: "@nexus" })[route.name] || null;
 let tabs = prefs.get().tabs.filter((k) => !isPage(k) || PAGES[k]);
 
 const wide = () => window.matchMedia("(min-width: 900px)").matches;

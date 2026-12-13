@@ -740,6 +740,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     val related = remember(file) { RelatedController(pdfScope, vault.root, { file.disk }, relatedFiles, openNote) }
     val aiFlags = remember(file) { AiFlagsController(pdfScope, vault.root, { file.disk }) }
     val versions = remember(file) { VersionsController(pdfScope, vault.root, { file.disk }) }
+    val noteCards = remember(file) { FolderCards { file.disk } } // the note's sticky notes and to-dos, in its own folder (the core leaves a notebook open here alone)
     if (cover == null) LaunchedEffect(related, lifeOwner) {
         lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             related.load()
@@ -1289,7 +1290,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 PageBarHost(pagesState, hereState, infinite, canvas)
                 ConvertedSheet(sheet, { sheet = it }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) },
                     onDismissRelated = { related.dismiss(it) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } }, ai = aiFlags,
-                    versions = versions, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }) { canvas?.showPage(it.page) }
+                    versions = versions, cards = noteCards, cardsKey = file, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }) { canvas?.showPage(it.page) }
             }
         }
         // Adding things (a picture, a photo), from the plus button in the header.

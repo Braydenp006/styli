@@ -1,0 +1,621 @@
+package app.styli.ink
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * The path picked in the Nexus (DESIGN.md, Nexus paths): what the Paths panel shows and edits and what the map draws.
+ * Every change saves the whole path against the version it was opened at; a path changed on two devices is only read here
+ * until it is settled in the editor. Where this device is on a path ("You are here") is kept in its settings, never in the file.
+ */
+class PathController(private val context: Context, private val scope: CoroutineScope, private val lib: Library, private val root: File?, private val ui: LibUi?) {
+    /** The picked path, or null while the panel lists them all. */
+    var id by mutableStateOf<String?>(null); private set
+    var ready by mutableStateOf(false); private set
+    var failed by mutableStateOf(""); private set
+    var path by mutableStateOf(""); private set // the path's own file, which its links are relative to
+    var title by mutableStateOf("")
+    var description by mutableStateOf("")
+    var conflict by mutableStateOf(false); private set
+    var overview by mutableStateOf<PathOverview?>(null); private set
+    /** Taps on the map add notes to the path, in the order tapped. */
+    var adding by mutableStateOf(false)
+    /** The note this device is at on the picked path, or "". */
+    var here by mutableStateOf(""); private set
+    /** Counts each time a path is opened afresh, so the map fits itself to it once and not on every save. */
+    var opened by mutableIntStateOf(0); private set
+    /** Counts each time the list of paths may have changed. */
+    var listed by mutableIntStateOf(0); private set
+    val entries = mutableStateListOf<SyncCore.PathEntry>()
+    /** The notes on this device, by their path from the notes folder. */
+    var local by mutableStateOf<Map<String, NoteFile>>(emptyMap()); private set
+
+    private var version = ""
+    private val saving = Mutex()
+    private var loading: Job? = null
+    private val prefs = context.getSharedPreferences(PathHere.PREFS, Context.MODE_PRIVATE)
+
+    private fun core() = SyncCore.current ?: throw IOException("The sync core is still starting.")
+    private fun toast(e: Exception, fallback: String) = Toast.makeText(context, e.message ?: fallback, Toast.LENGTH_LONG).show()
+
+    /** Picks path [next] (null goes back to the list). [fit]: the map fits itself to it once it is open. */
+    fun open(next: String?, fit: Boolean = true) {
+        loading?.cancel()
+        adding = false
+        id = next; ready = false; failed = ""
+        if (next == null) { entries.clear(); overview = null; listed++; return }
+        here = PathHere.at(prefs.getString(PathHere.KEY, null), next)
+        loading = scope.launch {
+            try {
+                val doc = withContext(Dispatchers.IO) { core().openPath(next) }
+                if (id != next) return@launch
+                take(doc)
+                if (local.isEmpty() && root != null) local = withContext(Dispatchers.IO) {
+                    lib.root.allFiles().mapNotNull { (_, f) -> f.disk?.let { ConvertState.relPath(root, it) }?.let { rel -> rel to f } }.toMap()
+                }
+                ready = true
+                if (fit) opened++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (id == next) failed = e.message ?: "This path could not be opened."
+            }
+        }
+    }
+
+    private fun take(doc: SyncCore.PathDoc) {
+        path = doc.path; title = doc.title; description = doc.description; version = doc.version; conflict = doc.conflict
+        overview = doc.overview?.takeIf { it.text.isNotBlank() }
+        entries.clear(); entries.addAll(doc.entries)
+    }
+
+    /** Opens the picked path again where it is, without moving the map: after a save failed, or another device changed it. */
+    fun reload() { id?.let { open(it, fit = false) } }
+
+    /**
+     * Saves the whole path. [newOverview] replaces the overview (one with no text removes it); null leaves it. [reopen]: read
+     * it back afterwards, so a new stop gets its note's ID and state and the overview knows whether the stops changed.
+     */
+    fun save(newOverview: PathOverview? = null, reopen: Boolean = false) {
+        val pid = id ?: return
+        if (conflict || !ready) return
+        val t = title; val d = description; val list = entries.toList()
+        if (newOverview != null) overview = newOverview.takeIf { it.text.isNotBlank() }
+        scope.launch {
+            saving.withLock {
+                try {
+                    val base = version
+                    val next = withContext(Dispatchers.IO) { core().savePath(pid, t, d, list, base, newOverview) }
+                    if (id != pid) return@withLock
+                    version = next
+                    listed++
+                    if (reopen) {
+                        val doc = withContext(Dispatchers.IO) { core().openPath(pid) }
+                        if (id == pid) take(doc)
+                    }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    toast(e, "This path could not be saved.")
+                    reload() // opened again, so nothing is overwritten
+                }
+            }
+        }
+    }
+
+    fun commitTitle(t: String) { if (t != title) { title = t; save() } }
+    fun commitDescription(d: String) { if (d != description) { description = d; save() } }
+    fun move(from: Int, to: Int) {
+        if (from !in entries.indices || to !in entries.indices || from == to) return
+        val next = moved(entries.toList(), from, to); entries.clear(); entries.addAll(next) // read before clearing
+        save(reopen = overview != null)
+    }
+    fun remove(i: Int) { if (i in entries.indices) { entries.removeAt(i); save(reopen = overview != null) } }
+    fun setComment(i: Int, c: String) { if (i in entries.indices && entries[i].comment != c) { entries[i] = entries[i].copy(comment = c); save() } }
+
+    /** Adds [e] at the end of the path, unless its note is on it already. */
+    fun add(e: SyncCore.PathEntry) {
+        if (conflict || !ready) return
+        if (e.id.isNotEmpty() && entries.any { it.id == e.id } || entries.any { it.path == e.path }) {
+            Toast.makeText(context, "Already on this path", Toast.LENGTH_SHORT).show(); return
+        }
+        entries.add(e)
+        save(reopen = true)
+    }
+
+    /** Adds the map's note [noteId] (titled [title], [file] when it is on this device) to the end of the path. */
+    fun addNote(noteId: String, title: String, file: NoteFile?) {
+        if (entries.any { it.id == noteId }) { Toast.makeText(context, "Already on this path", Toast.LENGTH_SHORT).show(); return }
+        val p = path
+        scope.launch {
+            try {
+                val rel = withContext(Dispatchers.IO) { noteRel(noteId, title, file) }
+                if (path == p) add(SyncCore.PathEntry(title, pathLink(p, rel), noteId, ""))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(e, "Couldn't add that note.") }
+        }
+    }
+
+    /** The note's path from the notes folder: its file here, else the atrium's own path for it, else its title. Not on the UI thread. */
+    fun noteRel(noteId: String, title: String, file: NoteFile?): String =
+        file?.disk?.let { d -> root?.let { ConvertState.relPath(it, d) } }
+            ?: core().notHere().firstOrNull { it.id == noteId }?.path
+            ?: "$title.md"
+
+    /** The file of stop [e] on this device, or null. */
+    fun fileOf(e: SyncCore.PathEntry): NoteFile? = if (e.state == "here") pathTarget(path, e.path)?.let { local[it] } else null
+
+    /** This device is now at the stop whose note is [noteId] on the picked path. */
+    fun visited(noteId: String) {
+        val pid = id ?: return
+        if (noteId.isEmpty() || entries.none { it.id == noteId }) return
+        prefs.edit().putString(PathHere.KEY, PathHere.set(prefs.getString(PathHere.KEY, null), pid, noteId)).apply()
+        here = noteId
+    }
+
+    fun download(e: SyncCore.PathEntry) {
+        scope.launch {
+            val got = withContext(Dispatchers.IO) { runCatching { core().download(e.id) }.getOrDefault(false) }
+            if (!got) Toast.makeText(context, "It will arrive at the next sync.", Toast.LENGTH_LONG).show()
+            ui?.changed(); local = emptyMap(); reload()
+        }
+    }
+
+    fun restore(e: SyncCore.PathEntry) {
+        val u = ui
+        val t = lib.trash.firstOrNull { it.coreId == e.id }
+        if (u == null || t == null) { Toast.makeText(context, "Restore it from the Trash tab.", Toast.LENGTH_LONG).show(); return }
+        scope.launch {
+            u.working = true
+            try { restoreItems(lib, listOf(t), u.disk) } finally { u.working = false }
+            u.changed(); local = emptyMap(); reload()
+        }
+    }
+}
+
+/**
+ * The Paths section of the Nexus: the list of paths and the suggested ones, or the picked path with its overview and its
+ * stops. [route] says which stops have a spot on the map; tapping one of those flies the map to it ([onFocusStop]).
+ */
+@Composable
+fun PathsPanel(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        if (ctl.id == null) PathList(ctl, onClose) else PathView(ctl, route, onFocusStop, onOpen, onClose)
+    }
+}
+
+@Composable
+private fun PathList(ctl: PathController, onClose: () -> Unit) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var paths by remember { mutableStateOf<List<SyncCore.PathListed>?>(null) }
+    var why by remember { mutableStateOf("") }
+    var suggested by remember { mutableStateOf<List<SyncCore.SuggestedPath>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+
+    LaunchedEffect(ctl.listed) {
+        try {
+            paths = withContext(Dispatchers.IO) { SyncCore.current?.paths() } ?: emptyList()
+            why = ""
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            why = e.message ?: "The paths could not be read."
+        }
+    }
+    // Asked of the atrium once each time the list shows, not on every change (it is a network call).
+    LaunchedEffect(Unit) { suggested = withContext(Dispatchers.IO) { runCatching { SyncCore.current?.suggestedPaths() }.getOrNull().orEmpty() } }
+
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        Text("Paths", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
+        Button({ naming = true }) { Text("New path") }
+        TextButton(onClose) { Text("Close", color = sty.inkMuted) }
+    }
+    if (why.isNotEmpty()) Text(why, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
+    val list = paths
+    when {
+        list == null && why.isEmpty() -> Text("Loading…", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
+        list != null && list.isEmpty() -> Text(
+            "No paths yet. A path is a way through your notes, in the order you choose.",
+            Modifier.padding(top = StySize.space2), color = sty.inkMuted,
+        )
+    }
+    LazyColumn(Modifier.fillMaxWidth().padding(top = StySize.space2)) {
+        items(list.orEmpty(), key = { it.id }) { p ->
+            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { ctl.open(p.id) }.padding(vertical = StySize.space2)) {
+                Text(p.title.ifBlank { "An untitled path" }, color = sty.honeyText, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    PathRules.stopCount(p.stops) + if (p.about.isBlank()) "" else " · " + p.about,
+                    Modifier.padding(top = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                )
+            }
+            HorizontalDivider(color = sty.border)
+        }
+        if (suggested.isNotEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = StySize.space5)) {
+                    Text("Suggested", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+                    Text("Paths put together from notes that belong together. Nothing is saved until you accept one.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            items(suggested, key = { "s-" + it.key }) { p ->
+                Column(Modifier.fillMaxWidth().padding(vertical = StySize.space2)) {
+                    Text(p.title, color = sty.honeyText, style = MaterialTheme.typography.titleMedium)
+                    if (p.about.isNotBlank()) Text(p.about, Modifier.padding(top = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    p.steps.forEachIndexed { i, step ->
+                        Text(PathRules.roman(i + 1) + ". " + suggestedStepText(step), color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(Modifier.padding(top = StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                        fun act(work: (SyncCore) -> String?) {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val opened = withContext(Dispatchers.IO) { work(SyncCore.current ?: throw IOException("The sync core is still starting.")) }
+                                    suggested = suggested.filter { it.key != p.key }
+                                    if (opened != null) ctl.open(opened)
+                                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                    Toast.makeText(context, e.message ?: "Something went wrong.", Toast.LENGTH_LONG).show()
+                                } finally { busy = false }
+                            }
+                        }
+                        Button({ act { it.acceptSuggested(p.key) } }, enabled = !busy) { Text("Accept") }
+                        OutlinedButton({ act { it.dismissSuggested(p.key); null } }, enabled = !busy) { Text("Not now") }
+                    }
+                }
+                HorizontalDivider(color = sty.border)
+            }
+        }
+    }
+
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        var making by remember { mutableStateOf(false) }
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        AlertDialog(
+            onDismissRequest = { if (!making) naming = false },
+            title = { Text("New path") },
+            text = {
+                Column {
+                    Text("Next, tap notes on the map to add them in the order you tap.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = StySize.space2).focusRequester(focus), singleLine = true, label = { Text("Title") })
+                }
+            },
+            confirmButton = {
+                Button({
+                    val t = name.trim()
+                    making = true
+                    scope.launch {
+                        try {
+                            val made = withContext(Dispatchers.IO) { (SyncCore.current ?: throw IOException("The sync core is still starting.")).newPath(t) }
+                            naming = false
+                            ctl.open(made)
+                            ctl.adding = true
+                        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                            Toast.makeText(context, e.message ?: "This path could not be made.", Toast.LENGTH_LONG).show()
+                        } finally { making = false }
+                    }
+                }, enabled = name.isNotBlank() && !making) { Text(if (making) "Creating…" else "Create path") }
+            },
+            dismissButton = { TextButton({ naming = false }, enabled = !making) { Text("Cancel") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit) {
+    val sty = LocalSty.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton({ ctl.open(null) }) { Text("All paths") }
+        Spacer(Modifier.weight(1f))
+        TextButton({ ctl.open(null); onClose() }) { Text("Close", color = sty.inkMuted) }
+    }
+    if (ctl.failed.isNotEmpty()) {
+        Text(ctl.failed, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
+        OutlinedButton({ ctl.reload() }, Modifier.padding(top = StySize.space2)) { Text("Try again") }
+        return
+    }
+    if (!ctl.ready) { Text("Loading…", Modifier.padding(top = StySize.space2), color = sty.inkMuted); return }
+    val lock = ctl.conflict
+
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { // scrolls on its own, so the stops can be long
+        var title by remember(ctl.id, ctl.title) { mutableStateOf(ctl.title) }
+        OutlinedTextField(
+            title, { title = it },
+            Modifier.fillMaxWidth().semantics { contentDescription = "Title" }.onFocusChanged { if (!it.isFocused) ctl.commitTitle(title) },
+            readOnly = lock, singleLine = true,
+            textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = DisplayFont, color = sty.ink),
+        )
+        var description by remember(ctl.id, ctl.description) { mutableStateOf(ctl.description) }
+        OutlinedTextField(
+            description, { if (it.length <= 400) description = it },
+            Modifier.fillMaxWidth().padding(top = StySize.space2).onFocusChanged { if (!it.isFocused) ctl.commitDescription(description) },
+            readOnly = lock, minLines = 2, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+            placeholder = { Text("What this path is for", color = sty.inkMuted) },
+        )
+        if (lock) {
+            Text("This path was changed on two devices. Settle it in the editor first.", Modifier.padding(top = StySize.space3), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+            ctl.local[ctl.path]?.let { f -> OutlinedButton({ onOpen(f) }, Modifier.padding(top = StySize.space2)) { Text("Open in the editor") } }
+        }
+
+        PathOverviewSection(ctl)
+
+        Text(if (ctl.entries.isEmpty()) "Stops" else PathRules.stopCount(ctl.entries.size), Modifier.padding(top = StySize.space4), color = sty.ink, style = MaterialTheme.typography.titleMedium)
+        var finding by remember(ctl.id) { mutableStateOf(false) }
+        if (!lock) FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            if (ctl.adding) Button({ ctl.adding = false }) { Text("Done") } else OutlinedButton({ ctl.adding = true }) { Text("Tap notes to add them") }
+            TextButton({ finding = true }) { Text("Find a note") }
+        }
+        if (ctl.adding) Text("Tap notes on the map to add them, in order.", Modifier.padding(top = StySize.space1), color = sty.honeyText, style = MaterialTheme.typography.bodySmall)
+        if (finding) PathFindDialog(ctl) { finding = false }
+        if (ctl.entries.isEmpty()) Text("No stops yet. Tap notes on the map, or find one by name.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
+        ctl.entries.forEachIndexed { i, e ->
+            androidx.compose.runtime.key(i, e.path) {
+                StopRow(ctl, i, e, route?.at?.getOrNull(i)?.let { it >= 0 } == true, lock, onFocusStop, onOpen)
+            }
+        }
+    }
+}
+
+/** One stop: its numeral, its note (tap: show it on the map), where this device is, the note's state, a note about the stop. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StopRow(ctl: PathController, i: Int, e: SyncCore.PathEntry, onMap: Boolean, lock: Boolean, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit) {
+    val sty = LocalSty.current
+    var offset by remember { mutableFloatStateOf(0f) }
+    var height by remember { mutableFloatStateOf(0f) }
+    val file = ctl.fileOf(e)
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = StySize.space2)
+            .onSizeChanged { height = it.height.toFloat() }
+            .zIndex(if (offset != 0f) 1f else 0f)
+            .graphicsLayer { translationY = offset },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!lock) Box(
+                Modifier.size(40.dp).semantics { contentDescription = "Drag to reorder" }
+                    .pointerInput(i, ctl.entries.size) {
+                        detectDragGestures(
+                            onDragEnd = { val to = dragTarget(i, offset, height, ctl.entries.size); offset = 0f; ctl.move(i, to) },
+                            onDragCancel = { offset = 0f },
+                        ) { change, d -> change.consume(); offset += d.y }
+                    },
+                contentAlignment = Alignment.Center,
+            ) { StyIcon(Ic.GRIP, sty.inkMuted, 20.dp) }
+            Text(PathRules.roman(i + 1), Modifier.width(36.dp).semantics { contentDescription = "Stop ${i + 1}" }, color = sty.honeyText, fontFamily = DisplayFont, style = MaterialTheme.typography.titleSmall)
+            Text(
+                e.title.ifBlank { "An untitled note" },
+                Modifier.weight(1f).heightIn(min = 40.dp).clickable(enabled = onMap || file != null) {
+                    if (onMap) onFocusStop(i) else if (file != null) { ctl.visited(e.id); onOpen(file) }
+                }.padding(vertical = StySize.space2),
+                color = if (onMap || file != null) sty.honeyText else sty.ink, style = MaterialTheme.typography.titleSmall,
+            )
+            if (e.id.isNotEmpty() && e.id == ctl.here) Text(
+                "You are here", Modifier.clip(StyShapes.Badge).background(sty.honeyTint).padding(horizontal = StySize.space2, vertical = 2.dp),
+                color = sty.honeyText, style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        PathRules.stateText(e.state)?.let { s ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s, Modifier.weight(1f, fill = false), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                if (!lock && e.state == "not_here") TextButton({ ctl.download(e) }) { Text("Download") }
+                if (!lock && e.state == "trash") TextButton({ ctl.restore(e) }) { Text("Restore") }
+            }
+        }
+        if (!onMap && e.state == "here") Text(PathRules.offMapText(e.state), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        var comment by remember(e.path, e.id, e.comment) { mutableStateOf(e.comment) }
+        OutlinedTextField(
+            comment, { comment = it },
+            Modifier.fillMaxWidth().padding(top = StySize.space1).semantics { contentDescription = "About ${e.title} on this path" }
+                .onFocusChanged { if (!it.isFocused) ctl.setComment(i, comment) },
+            readOnly = lock, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+            placeholder = { Text("About this stop", color = sty.inkMuted) },
+        )
+        if (!lock) FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space1)) {
+            TextButton({ ctl.move(i, i - 1) }, enabled = i > 0) { Text("Move up") }
+            TextButton({ ctl.move(i, i + 1) }, enabled = i < ctl.entries.size - 1) { Text("Move down") }
+            TextButton({ ctl.remove(i) }) { Text("Remove") }
+        }
+        HorizontalDivider(Modifier.padding(top = StySize.space1), color = sty.border)
+    }
+}
+
+/**
+ * The path's overview: a few lines that sum up the whole path, written by the reader when asked, with a notice when the stops
+ * changed since and the stops it left out. Writing and editing are off while the path is in conflict.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PathOverviewSection(ctl: PathController) {
+    val sty = LocalSty.current
+    val scope = rememberCoroutineScope()
+    val shown = ctl.overview
+    val ids = PathRules.overviewNotes(ctl.entries)
+    val tooMany = ids.size > PathRules.MAX_PATH_NOTES
+    val lock = ctl.conflict
+    var writing by remember(ctl.id) { mutableStateOf(false) }
+    var problem by remember(ctl.id) { mutableStateOf("") }
+    var editing by remember(ctl.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = StySize.space4)) {
+        Text("Overview", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+        if (editing) {
+            var text by remember { mutableStateOf(shown?.text.orEmpty()) }
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = StySize.space2).semantics { contentDescription = "The overview" }, minLines = 4,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink))
+            Row(Modifier.padding(top = StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                Button({ editing = false; ctl.save(if (text.isBlank()) PathOverview("") else (shown ?: PathOverview("")).copy(text = text.trim())) }) { Text("Save") }
+                TextButton({ editing = false }) { Text("Cancel") }
+            }
+            return@Column
+        }
+        if (shown != null) {
+            shown.text.lines().filter { it.isNotBlank() }.forEach { Text(it, Modifier.padding(top = StySize.space2), color = sty.ink, style = MaterialTheme.typography.bodyMedium) }
+            if (shown.stale) Text(
+                "Stops changed since this was written", Modifier.padding(top = StySize.space2).clip(StyShapes.Badge).background(sty.honeyTint)
+                    .padding(horizontal = StySize.space2, vertical = 2.dp), color = sty.honeyText, style = MaterialTheme.typography.labelMedium,
+            )
+            val left = PathRules.skippedTitles(ctl.entries, shown.skip)
+            if (left.isNotEmpty()) Text("Left out because they are locked or empty: ${left.joinToString(", ")}.", Modifier.padding(top = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        } else Text("A few lines that sum up the whole path, written by your reader when you ask.", Modifier.padding(top = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        if (tooMany) Text("An overview takes up to ${PathRules.MAX_PATH_NOTES} stops.", Modifier.padding(top = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        if (problem.isNotEmpty()) Text(problem, Modifier.padding(top = StySize.space1), color = sty.danger, style = MaterialTheme.typography.bodySmall)
+        FlowRow(Modifier.padding(top = StySize.space1), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            OutlinedButton({
+                writing = true; problem = ""
+                val pid = ctl.id
+                scope.launch {
+                    try {
+                        val o = withContext(Dispatchers.IO) { (SyncCore.current ?: throw IOException("Pair with the atrium to write an overview.")).pathOverview(ids) }
+                        if (ctl.id == pid) ctl.save(o.copy(extra = shown?.extra.orEmpty()))
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        problem = e.message ?: "Something went wrong."
+                    } finally { writing = false }
+                }
+            }, enabled = !lock && !tooMany && ids.isNotEmpty() && !writing) { Text(if (writing) "Writing…" else if (shown != null) "Write it again" else "Write an overview") }
+            if (shown != null && !lock) {
+                TextButton({ editing = true }) { Text("Edit") }
+                TextButton({ ctl.save(PathOverview("")) }) { Text("Remove") }
+            }
+        }
+    }
+}
+
+/** Finding a note by name to add to the path: what is on this device first, then what the atrium has. */
+@Composable
+private fun PathFindDialog(ctl: PathController, onDismiss: () -> Unit) {
+    val sty = LocalSty.current
+    var q by remember { mutableStateOf("") }
+    var choices by remember { mutableStateOf<List<SyncCore.PathEntry>>(emptyList()) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(q) {
+        if (q.isBlank()) { choices = emptyList(); return@LaunchedEffect }
+        delay(250)
+        val hits = withContext(Dispatchers.IO) { SyncCore.current?.searchAtrium(q) }
+        choices = addChoices(q, ctl.local.mapValues { it.value.name }, hits, ctl.path)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Find a note") },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, label = { Text("Find a note") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink))
+                if (choices.isEmpty() && q.isNotBlank()) Text("No notes found.", Modifier.padding(top = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.fillMaxWidth().padding(top = StySize.space2)) {
+                    items(choices) { c ->
+                        val already = ctl.entries.any { (c.id.isNotEmpty() && it.id == c.id) || it.path == c.path }
+                        Column(Modifier.fillMaxWidth().clickable(enabled = !already) { ctl.add(c) }.padding(vertical = StySize.space2)) {
+                            Text(c.title, color = if (already) sty.inkMuted else sty.ink, style = MaterialTheme.typography.bodyLarge)
+                            Text(if (already) "Already on this path" else if (c.id.isNotEmpty()) "Not on this device" else (pathTarget(ctl.path, c.path) ?: ""),
+                                color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onDismiss) { Text("Done") } },
+    )
+}
+
+/**
+ * The card of a note that is a stop on the picked path: its page preview, its sticky notes and to-dos (they belong to the note,
+ * so they show everywhere it does), what the path says about this stop, and the way to the stops either side.
+ */
+@Composable
+fun PathStopCard(
+    ctl: PathController, stop: Int, noteId: String, folder: String, file: NoteFile?, looked: Boolean, modifier: Modifier,
+    onStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit,
+) {
+    val sty = LocalSty.current
+    val e = ctl.entries.getOrNull(stop) ?: return
+    Column(
+        modifier.background(sty.surface, RoundedCornerShape(StySize.radiusLg))
+            .border(1.dp, sty.borderStrong, RoundedCornerShape(StySize.radiusLg)).verticalScroll(rememberScrollState()).padding(StySize.space4),
+        verticalArrangement = Arrangement.spacedBy(StySize.space2),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Stop ${PathRules.roman(stop + 1)} of ${ctl.entries.size}", Modifier.weight(1f), color = sty.honeyText, style = MaterialTheme.typography.labelLarge)
+            TextButton(onClose) { Text("Close", color = sty.inkMuted) }
+        }
+        Text(e.title, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
+        if (folder.isNotEmpty() && folder != ".") Text(folder, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        if (file != null) Cover(file, 288.dp, 170.dp, Modifier)
+        if (e.id.isNotEmpty() && e.id == ctl.here) Text(
+            "You are here", Modifier.clip(StyShapes.Badge).background(sty.honeyTint).padding(horizontal = StySize.space2, vertical = 2.dp),
+            color = sty.honeyText, style = MaterialTheme.typography.labelMedium,
+        )
+        var comment by remember(e.path, e.id, e.comment) { mutableStateOf(e.comment) }
+        OutlinedTextField(
+            comment, { comment = it },
+            Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) ctl.setComment(stop, comment) },
+            readOnly = ctl.conflict, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+            label = { Text("About this stop") },
+        )
+        NoteCardsSection(CoreCards(noteId), noteId)
+        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            OutlinedButton({ onStop(stop - 1) }, enabled = stop > 0) { Text("Previous") }
+            OutlinedButton({ onStop(stop + 1) }, enabled = stop < ctl.entries.size - 1) { Text("Next") }
+        }
+        if (file != null) Button({ ctl.visited(e.id); onOpen(file) }) { Text("Go to this note") }
+        else Text(if (!looked) "Finding it on this device…" else "This note is not on this device.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+    }
+}

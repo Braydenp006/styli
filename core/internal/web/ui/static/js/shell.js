@@ -41,7 +41,6 @@ let counts = { trash: 0, atrium: 0 };
 const TABS = [
   ["tabularium", "Tabularium", "library", href.home(), ["home", "folder", "note", "history"]],
   ["nexus", "Nexus", "nexus", href.nexus(), ["nexus"]],
-  ["itinerarium", "Itinerarium", "itinerarium", href.itinerarium(), ["itinerarium"]],
   ["trash", "Trash", "trash", href.trash(), ["trash"]],
   ["atrium", "Atrium", "atrium", href.dashboard(), ["dashboard", "conflicts", "activity"]],
   ["settings", "Settings", "settings", href.settings(), ["settings"]],
@@ -72,7 +71,6 @@ def("nav.moveTabLeft", "Move the tab left", "Go", "Mod+Shift+PageUp", () => ws.m
 def("nav.moveTabRight", "Move the tab right", "Go", "Mod+Shift+PageDown", () => ws.moveTab(1), ws.hasActive);
 def("nav.tabularium", "Go to the Tabularium", "Go", "Alt+1", go(href.home()));
 def("nav.nexus", "Go to the Nexus", "Go", "Alt+2", go(href.nexus()));
-def("nav.itinerarium", "Go to the Itinerarium", "Go", "Alt+3", go(href.itinerarium()));
 def("nav.trash", "Go to the trash", "Go", "Alt+4", go(href.trash()));
 def("nav.atrium", "Go to the Atrium", "Go", "Alt+5", go(href.dashboard()));
 def("nav.settings", "Go to Settings", "Go", "Alt+6", go(href.settings()));
@@ -114,7 +112,7 @@ menubar = createMenuBar({
       { separator: true }, ...(ws.hasNote() ? [{ label: "This note", items: ws.noteMenu() }] : []),
     ] },
     { label: "Go", items: () => [
-      commandItem("nav.tabularium"), commandItem("nav.nexus"), commandItem("nav.itinerarium"), commandItem("nav.trash"), commandItem("nav.atrium"), commandItem("nav.settings"), { separator: true },
+      commandItem("nav.tabularium"), commandItem("nav.nexus"), commandItem("nav.trash"), commandItem("nav.atrium"), commandItem("nav.settings"), { separator: true },
       commandItem("nav.nextTab"), commandItem("nav.prevTab"), commandItem("nav.moveTabLeft"), commandItem("nav.moveTabRight"), { separator: true }, commandItem("nav.quickOpen"), commandItem("nav.commands"), commandItem("nav.focusTree"), commandItem("nav.focusList"),
     ] },
     { label: "Help", items: () => [commandItem("help.shortcuts")] },

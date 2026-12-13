@@ -83,7 +83,7 @@ extension IconBtn where Content == SvgIcon {
 }
 
 /// Line icons on a 24 grid, 1.5 stroke, rounded caps and joins (StyIcons.kt's Ic).
-enum Ic { case library, nexus, itinerarium, newNote, trash, settings, plus, pin, chevron, grip, pen }
+enum Ic { case library, nexus, route, newNote, trash, settings, plus, pin, chevron, grip, pen }
 
 struct StyIcon: View {
     let ic: Ic
@@ -108,7 +108,7 @@ struct StyIcon: View {
             case .nexus:
                 line(p(7, 16), p(12, 7)); line(p(12, 7), p(17, 16)); line(p(7, 16), p(17, 16))
                 for c in [p(12, 6), p(6, 17), p(18, 17)] { circle(c, 2.5) }
-            case .itinerarium:
+            case .route: // a path through notes
                 path.move(to: p(7, 18)); path.addCurve(to: p(17, 6), control1: p(18, 18), control2: p(6, 11))
                 circle(p(6, 18), 2); circle(p(18, 6), 2)
             case .newNote:

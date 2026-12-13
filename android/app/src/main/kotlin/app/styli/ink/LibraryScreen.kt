@@ -60,7 +60,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -144,7 +143,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
 }
 
 /**
- * The Tabularium: a bottom bar (Tabularium, Nexus, Itinerarium, Trash, Settings), folders as coloured icons, files as covers,
+ * The Tabularium: a bottom bar (Tabularium, Nexus, Trash, Settings), folders as coloured icons, files as covers,
  * pinned and recent files, a kind filter, search, and drag and drop to move things.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -160,8 +159,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var creating by remember { mutableStateOf(false) }
     var coverFor by remember { mutableStateOf<NoteFile?>(null) } // the note whose cover menu is open
     var action by remember { mutableStateOf<Action?>(null) }
-    var tab by remember { mutableIntStateOf(0) } // 0 Tabularium, 1 Nexus, 2 Itinerarium, 3 Trash, 4 Settings
-    var itinStart by rememberSaveable { mutableStateOf<String?>(null) } // a path the Nexus started, for the Itinerarium to open
+    var tab by remember { mutableIntStateOf(0) } // 0 Tabularium, 1 Nexus (paths are in it), 2 Trash, 3 Settings
     var menuOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
     var newMarkdown by remember { mutableStateOf<Folder?>(null) } // the folder a new Markdown file is being named for
@@ -241,7 +239,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         onDismissRequest = { fullSyncUnfinished = false },
         title = { Text("Full sync incomplete") },
         text = { Text("Some notes are not on this device yet. Return to Settings to continue.") },
-        confirmButton = { androidx.compose.material3.Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 4 }) { Text("Go to Settings") } },
+        confirmButton = { androidx.compose.material3.Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 3 }) { Text("Go to Settings") } },
         dismissButton = { androidx.compose.material3.TextButton({ fullSyncUnfinished = false }) { Text("Later") } },
     )
     AtriumMovedPrompt(sync) // a new atrium that replaces a lost one: follow it?
@@ -367,16 +365,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // The Tabularium stays built while another tab shows (only hidden), and Settings once it has been opened: switching
                 // back then shows them at once, scrolled where they were. The other tabs are built when shown and let go when left.
                 // The Nexus runs to the screen's edges (its chart has its own frame); the other tabs keep a margin.
-                if (tab == 1) Box(Modifier.fillMaxSize().statusBarsPadding()) { NexusScreen(lib, root, settings, onOpen, onStartPath = { id -> itinStart = id; tab = 2 }) }
+                if (tab == 1) Box(Modifier.fillMaxSize().statusBarsPadding()) { NexusScreen(lib, root, settings, onOpen, ui) }
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = if (phone) StySize.space4 else StySize.space6, vertical = StySize.space5)) {
                     var settingsKept by remember { mutableStateOf(false) }
-                    if (tab == 4 && !settingsKept) settingsKept = true
-                    if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
-                    if (tab == 2 || tab == 3) Column(Modifier.fillMaxSize()) {
-                        when (tab) {
-                            3 -> TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
-                            else -> ItinerariumScreen(lib, root, ui, onOpen, start = itinStart, onStarted = { itinStart = null })
-                        }
+                    if (tab == 3 && !settingsKept) settingsKept = true
+                    if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 3)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 3) }
+                    if (tab == 2) Column(Modifier.fillMaxSize()) {
+                        TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 3 }
                     }
                     Column(Modifier.fillMaxSize().shownOnlyIf(tab == 0)) {
                         if (ui.selecting) TitleBar({
@@ -614,7 +609,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     )
                 }
                 Row(Modifier.fillMaxSize()) {
-                    listOf(Ic.LIBRARY to "Tabularium", Ic.NEXUS to "Nexus", Ic.ITINERARIUM to "Itinerarium", Ic.TRASH to "Trash", Ic.SETTINGS to "Settings").forEachIndexed { i, (ic, label) ->
+                    listOf(Ic.LIBRARY to "Tabularium", Ic.NEXUS to "Nexus", Ic.TRASH to "Trash", Ic.SETTINGS to "Settings").forEachIndexed { i, (ic, label) ->
                         val labelColour by androidx.compose.animation.animateColorAsState(if (tab == i) sty.honeyText else sty.inkMuted, label = "tab label")
                         // A little ripple from the touch, drawn inside the squircle (the default ripple is square here, so it is drawn by hand).
                         val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -1049,6 +1044,7 @@ private fun MarkdownCover(file: NoteFile, width: Dp, height: Dp, modifier: Modif
 /** The first lines of [file] for its cover (marks like # and ** left in, as the desktop's covers have them). Empty if it cannot be read. */
 internal fun markdownCoverText(file: NoteFile): String = try {
     file.disk?.let { d -> if (d.isDirectory) d.listFiles()?.firstOrNull(Vault::isMd) else d }?.takeIf { it.isFile }?.inputStream()?.use { ins -> val b = ByteArray(2048); String(b, 0, maxOf(0, ins.read(b)), Charsets.UTF_8) }
+        ?.let { NoteCards.split(it).first } // the note's sticky notes and to-dos are not part of its cover
         ?.replace(Regex("<!--[\\s\\S]*?-->"), "")?.lines()?.map { it.trimEnd() }?.fold(ArrayList<String>()) { out, l -> if (l.isNotEmpty() || (out.isNotEmpty() && out.last().isNotEmpty())) out.add(l); out }?.take(14)?.joinToString("\n") ?: ""
 } catch (_: Exception) { "" }
 

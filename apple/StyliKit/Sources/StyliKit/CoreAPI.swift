@@ -22,18 +22,17 @@ public protocol CoreAPI: AnyObject {
     func convertNow(_ id: String?) throws -> String
     func conversion(_ id: String?) throws -> String
     func convertLater(_ id: String?) throws -> String
-    func itinEndingJSON(_ idsJSON: String?) throws -> String
-    func itinQuizJSON(_ idsJSON: String?, focus: String?) throws -> String
-    func itinOverviewJSON(_ idsJSON: String?) throws -> String
-    func itinerariaJSON() throws -> String
-    func itinerariumJSON(_ id: String?) throws -> String
-    func saveItinerarium(_ id: String?, js: String?) throws -> String
-    func newItinerarium(_ title: String?) throws -> String
+    func pathOverviewJSON(_ idsJSON: String?) throws -> String
+    func pathsJSON() throws -> String
+    func pathJSON(_ id: String?) throws -> String
+    func savePath(_ id: String?, js: String?) throws -> String
+    func newPath(_ title: String?) throws -> String
+    func cardsJSON(_ id: String?) throws -> String
+    func putCard(_ id: String?, cardJSON: String?, at: Int) throws -> String
+    func removeCard(_ id: String?, cardID: String?) throws -> String
     func suggestedJSON() throws -> String
     func dismissSuggested(_ key: String?) throws
     func acceptSuggested(_ key: String?) throws -> String
-    func noteHeadingsJSON(_ id: String?) throws -> String
-    func noteSectionJSON(_ id: String?, heading: String?) throws -> String
     func nexus() throws -> String
     func notHereJSON() throws -> String
     func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws
@@ -57,77 +56,62 @@ extension CoreAPI {
         return out
     }
 
-    /// SyncCore.ending: the atrium's reader's ending of a path whose stops are [ids], in order. Slow: it may take minutes.
-    public func ending(_ ids: [String]) throws -> PathEnding {
-        let o = try CoreJson.object(try itinEndingJSON(CoreJson.jsonArray(ids)))
-        return PathEnding(CoreJson.string(o["text"]), CoreJson.string(o["made"]), try CoreJson.strings(o["skip"]))
+    // dismissSuggested, acceptSuggested, nexus and newPath are the core's own methods, under the Kotlin's names already.
+
+    /// SyncCore.pathOverview: the atrium's reader's overview of a path whose stops are [ids], in order. Slow: it may take minutes.
+    public func pathOverview(_ ids: [String]) throws -> PathOverview {
+        let o = try CoreJson.object(try pathOverviewJSON(CoreJson.jsonArray(ids)))
+        return PathOverview(CoreJson.string(o["text"]), CoreJson.string(o["made"]), try CoreJson.strings(o["skip"]))
     }
 
-    /// SyncCore.quiz: a quiz the atrium's reader writes on [ids], in order; [focus] is the stop you are at ("" for the whole path).
-    public func quiz(_ ids: [String], _ focus: String) throws -> ([QuizQuestion], [String]) {
-        try ItinQuiz.parse(try itinQuizJSON(CoreJson.jsonArray(ids), focus: focus))
-    }
-
-    // dismissSuggested, acceptSuggested and nexus are the core's own methods, under the Kotlin's names already.
-
-    /// SyncCore.overview: the atrium's reader's overview of the notes [ids], and the tag of their text it was written from. Slow: it may take minutes.
-    public func overview(_ ids: [String]) throws -> (String, String) {
-        let o = try CoreJson.object(try itinOverviewJSON(CoreJson.jsonArray(ids)))
-        return (CoreJson.string(o["text"]), CoreJson.string(o["made"]))
-    }
-
-    /// SyncCore.itineraria: the paths on this tablet, by title.
-    public func itineraria() throws -> [SyncCore.PathListed] {
-        try CoreJson.objects(try CoreJson.list(try itinerariaJSON())).map {
-            SyncCore.PathListed(id: try CoreJson.requireString($0, "id"), title: CoreJson.string($0["title"]), path: CoreJson.string($0["path"]), modified: CoreJson.millis($0["modified"]))
+    /// SyncCore.paths: the paths on this device, by title.
+    public func paths() throws -> [SyncCore.PathListed] {
+        try CoreJson.objects(try CoreJson.list(try pathsJSON())).map {
+            SyncCore.PathListed(id: try CoreJson.requireString($0, "id"), title: CoreJson.string($0["title"]), path: CoreJson.string($0["path"]),
+                                modified: CoreJson.millis($0["modified"]), stops: CoreJson.int($0["stops"]), about: CoreJson.string($0["about"]))
         }
     }
 
     /// SyncCore.openPath: opens a path; links to notes moved or renamed since are fixed and saved.
     public func openPath(_ id: String) throws -> SyncCore.PathDoc {
-        let json = try itinerariumJSON(id)
-        let o = try CoreJson.object(json)
+        let o = try CoreJson.object(try pathJSON(id))
         let entries = try CoreJson.objects(o["entries"]).map {
             SyncCore.PathEntry(title: CoreJson.string($0["title"]), path: CoreJson.string($0["path"]), id: CoreJson.string($0["id"]), comment: CoreJson.string($0["comment"]), state: CoreJson.string($0["state"]))
         }
-        // The board is read as the Kotlin reads it, through MiniJson, so its numbers are what ItinBoard expects.
-        let board = CoreJson.array(o["board"]) == nil ? nil : ItinBoard.fromJson(try MiniJson.parse(json)["board"] as? [Any?])
-        var ending: PathEnding?
-        if let e = o["ending"] as? [String: Any] {
-            ending = PathEnding(CoreJson.string(e["text"]), CoreJson.string(e["made"]), try CoreJson.strings(e["skip"]), CoreJson.string(e["extra"]), CoreJson.bool(e["stale"]))
+        var overview: PathOverview?
+        if let e = o["overview"] as? [String: Any] {
+            overview = PathOverview(CoreJson.string(e["text"]), CoreJson.string(e["made"]), try CoreJson.strings(e["skip"]), CoreJson.string(e["extra"]), CoreJson.bool(e["stale"]))
         }
         return SyncCore.PathDoc(id: try CoreJson.requireString(o, "id"), path: CoreJson.string(o["path"]), version: try CoreJson.requireString(o, "version"),
                                 conflict: CoreJson.bool(o["conflict"]), title: CoreJson.string(o["title"]), description: CoreJson.string(o["description"]),
-                                entries: entries, board: board, ending: ending)
+                                entries: entries, overview: overview)
     }
 
     /// SyncCore.savePath: saves the whole path against [base] (the version it was opened at) and returns the new version. If the file changed since, nothing is written: open it again.
-    /// [board] nil leaves the file's board as it is, and [ending] nil its ending; an ending with no text removes it.
-    public func savePath(_ id: String, _ title: String, _ description: String, _ entries: [SyncCore.PathEntry], _ base: String, _ board: [BoardCard]? = nil, _ ending: PathEnding? = nil) throws -> String {
+    /// [overview] nil leaves the file's overview as it is; an overview with no text removes it.
+    public func savePath(_ id: String, _ title: String, _ description: String, _ entries: [SyncCore.PathEntry], _ base: String, _ overview: PathOverview? = nil) throws -> String {
         var o: JsonMap = ["title": title, "description": description]
         o.put("entries", entries.map { e -> Any? in ["title": e.title, "path": e.path, "id": e.id, "comment": e.comment] as JsonMap })
         o.put("base", base)
-        if let board { o.put("board", board.map { ItinBoard.toJson($0) as Any? }) }
-        if let ending { o.put("ending", ["text": ending.text, "made": ending.made, "skip": ending.skip.map { $0 as Any? }, "extra": ending.extra] as JsonMap) }
-        return try saveItinerarium(id, js: MiniJson.write(o))
+        if let overview { o.put("overview", ["text": overview.text, "made": overview.made, "skip": overview.skip.map { $0 as Any? }, "extra": overview.extra] as JsonMap) }
+        return try savePath(id, js: MiniJson.write(o))
     }
 
     /// SyncCore.noteId: the core's ID of the note at [rel] (with slashes, from the top of the notes folder), or "" when it has none yet. Works unpaired.
     public func noteId(_ rel: String) throws -> String { try idForPath(rel) }
 
-    /// SyncCore.noteHeadings: the headings of the typed note [id] in order, (level, text), for a piece card to pick from.
-    public func noteHeadings(_ id: String) throws -> [(Int, String)] {
-        try CoreJson.objects(try CoreJson.object(try noteHeadingsJSON(id))["headings"]).map { (CoreJson.int($0["level"]), CoreJson.string($0["text"])) }
+    /// SyncCore.cards: the sticky notes and to-dos of the note [id].
+    public func cards(_ id: String) throws -> NoteCardsLoaded { try NoteCards.parse(try cardsJSON(id)) }
+
+    /// SyncCore.putCard: puts [card] into the note [id] (a new one at [at], or at the end when [at] is below 0; one with the id of a card there replaces it).
+    public func putCard(_ id: String, _ card: NoteCard, _ at: Int = -1) throws -> NoteCardsLoaded {
+        try NoteCards.parse(try putCard(id, cardJSON: NoteCards.toJson(card), at: at))
     }
 
-    /// SyncCore.noteSection: the Markdown under [heading] in the note [id] as it is now, or nil once the heading is gone.
-    public func noteSection(_ id: String, _ heading: String) throws -> String? {
-        let o = try CoreJson.object(try noteSectionJSON(id, heading: heading))
-        return CoreJson.bool(o["found"]) ? CoreJson.string(o["text"]) : nil
+    /// SyncCore.removeCard: takes the card [cardId] away from the note [id].
+    public func removeCard(_ id: String, _ cardId: String) throws -> NoteCardsLoaded {
+        try NoteCards.parse(try removeCard(id, cardID: cardId))
     }
-
-    /// SyncCore.newPath: makes a new, empty path called [title] in the Itineraria folder and returns its id.
-    public func newPath(_ title: String) throws -> String { try newItinerarium(title) }
 
     /// SyncCore.suggestedPaths: the paths the atrium suggests; empty when it can't be asked (unpaired, offline, an older atrium) or suggests none.
     public func suggestedPaths() -> [SyncCore.SuggestedPath] {
@@ -208,6 +192,7 @@ public enum SyncCore {
         public init(id: String, title: String, path: String, snippet: String) { self.id = id; self.title = title; self.path = path; self.snippet = snippet }
     }
 
+    /// One stop of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved.
     public struct PathEntry: Equatable, Hashable {
         public var title: String, path: String, id: String, comment: String, state: String
         public init(title: String, path: String, id: String, comment: String, state: String = "") {
@@ -215,19 +200,21 @@ public enum SyncCore {
         }
     }
 
-    /// A path in the list: [path] is its file, with slashes; [modified] in epoch milliseconds.
+    /// A path in the list: [path] is its file, with slashes; [modified] in epoch milliseconds; [about] its description's first line.
     public struct PathListed: Equatable, Hashable {
-        public var id: String, title: String, path: String, modified: Int
-        public init(id: String, title: String, path: String, modified: Int) { self.id = id; self.title = title; self.path = path; self.modified = modified }
+        public var id: String, title: String, path: String, modified: Int, stops: Int, about: String
+        public init(id: String, title: String, path: String, modified: Int, stops: Int = 0, about: String = "") {
+            self.id = id; self.title = title; self.path = path; self.modified = modified; self.stops = stops; self.about = about
+        }
     }
 
     /// An opened path; [path] is its own file, with slashes, which its links are relative to. Save it with [version] as the base. A path with [conflict] can't be saved here: it is settled in the Markdown editor.
     public struct PathDoc: Equatable {
         public var id: String, path: String, version: String, conflict: Bool, title: String, description: String
-        public var entries: [PathEntry], board: [BoardCard]?, ending: PathEnding?
-        public init(id: String, path: String, version: String, conflict: Bool, title: String, description: String, entries: [PathEntry], board: [BoardCard]? = nil, ending: PathEnding? = nil) {
+        public var entries: [PathEntry], overview: PathOverview?
+        public init(id: String, path: String, version: String, conflict: Bool, title: String, description: String, entries: [PathEntry], overview: PathOverview? = nil) {
             self.id = id; self.path = path; self.version = version; self.conflict = conflict; self.title = title; self.description = description
-            self.entries = entries; self.board = board; self.ending = ending
+            self.entries = entries; self.overview = overview
         }
     }
 

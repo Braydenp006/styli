@@ -107,9 +107,9 @@ func (s *Store) Find(q Query) ([]Hit, error) {
 	return hits, rows.Err()
 }
 
-// Itineraria lists every note flagged as an itinerary, by title. It is empty,
+// Paths lists every note flagged as a path, by title. It is empty,
 // not nil, when there are none.
-func (s *Store) Itineraria() ([]Hit, error) {
+func (s *Store) Paths() ([]Hit, error) {
 	rows, err := s.db.Query(`SELECT g.id, g.title, COALESCE(g.note_path, (SELECT MIN(path) FROM files WHERE group_n = g.n), ''), g.modified_at
 		FROM groups g WHERE g.itinerarium = 1 ORDER BY g.title, g.id`)
 	if err != nil {

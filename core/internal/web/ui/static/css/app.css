@@ -777,88 +777,99 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .fv-elsewhere-open:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; border-radius: var(--radius-md); }
 .fv-elsewhere-get { position: absolute; top: var(--space-3); right: var(--space-3); background: var(--surface); }
 
-/* One path, opened: the entries as cards, and room above the list. */
-.itinerarium-list .fv-list { margin-top: var(--space-3); }
-.itinerarium-list .fv-name { text-decoration: none; color: var(--ink); }
-.itin-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.itin-entries > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.itin-entries textarea { width: 100%; }
-.itin-path, .itin-body, .itin-add { display: flex; flex-direction: column; gap: var(--space-3); align-items: stretch; }
-.itin-path > a { align-self: flex-start; text-decoration: none; }
-.itin-entry-title { text-decoration: none; color: var(--ink); font-weight: 600; }
-.itin-path > :empty { display: none; }
 
-/* Dragging an entry by its handle: the grip, the row in flight, the drop line. */
-.itin-grip { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; color: var(--ink-muted); cursor: grab; user-select: none; }
-.itin-entries > li.is-dragging { opacity: 0.5; }
-.itin-entries > li.is-drop-before { box-shadow: 0 -3px 0 0 var(--honey); }
-.itin-entries > li.is-drop-after { box-shadow: 0 3px 0 0 var(--honey); }
-.itin-add > button { align-self: flex-start; }
-/* The board (Arrange): stops on a track, cards placed around them, lines from
-   each card to its stop. Widths match STOP_W and CARD_W in itinboard.js. */
-.itin-mode { align-self: flex-start; }
-.itin-board-title { margin: 0; font-family: var(--font-display); font-weight: 400; color: var(--ink); }
-.itin-board-wrap { display: flex; flex-direction: column; gap: var(--space-3); }
-.itin-board-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-/* The board is honey wax in a wooden frame, like the logo's tablet (decided 2026-12-11): stops are pressed into the wax and the track is scored between them. Cards stay plain paper on top. */
-.itin-board { overflow: auto; height: 70vh; min-height: 360px; background: var(--board-wax); border: 10px solid var(--board-frame); border-radius: var(--radius-lg); box-shadow: inset 0 2px 10px var(--board-groove); }
-.itin-board-canvas { position: relative; }
-.itin-board-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.itin-track { stroke: var(--board-groove); stroke-width: 3; stroke-linecap: round; }
-.itin-track-edge { stroke: var(--board-groove-light); stroke-width: 2; stroke-linecap: round; }
-.itin-tie { stroke: var(--board-groove); stroke-width: 1.5; stroke-dasharray: 4 4; }
-.itin-stop, .itin-card { position: absolute; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-raised); }
-.itin-stop { width: 200px; box-sizing: border-box; align-items: center; text-align: center; background: var(--board-wax); border: 0; box-shadow: inset 0 2px 4px var(--board-groove), inset 0 -1px 0 var(--board-groove-light); }
-.itin-stop-head { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; }
-.itin-stop .itin-entry-number { font-family: var(--font-display); font-size: 24px; line-height: 28px; color: var(--ink); }
-.itin-stop a.itin-entry-title { color: var(--board-link); }
-.itin-stop-head .itin-entry-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.itin-stop .sty-chip { align-self: center; background: var(--surface); }
-.itin-stop .itin-here { color: var(--board-link); }
-.itin-stop-cover img { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
-.itin-card { width: 240px; box-sizing: border-box; }
-.itin-card.is-moving { box-shadow: var(--shadow-card); z-index: 1; }
-.itin-card--sticky { background: var(--honey-tint); }
-.itin-card-head { display: flex; align-items: center; gap: var(--space-2); }
-.itin-card-kind { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
-.itin-card-grip { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: grab; touch-action: none; }
-.itin-card-grip:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
-.itin-card.is-moving .itin-card-grip { cursor: grabbing; }
-.itin-card-delete { min-width: 32px; padding: 0; }
-.itin-card-body { display: flex; flex-direction: column; gap: var(--space-2); }
-.itin-card-body textarea, .itin-card-body input[type="text"], .itin-card-body input[type="search"], .itin-card-tie { width: 100%; box-sizing: border-box; }
-.itin-card-items, .itin-card-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.itin-card-items li, .itin-card-notes li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.itin-card-items li input[type="text"] { flex: 1; min-width: 0; }
-.itin-card-notes a, .itin-card-notes span:first-child { flex: 1; display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--honey-text); }
-.itin-card-results { display: flex; flex-direction: column; }
-.itin-card-results > button { justify-content: flex-start; text-align: left; }
-.itin-card-problem { margin: 0; color: var(--danger); font-size: 13px; }
-.itin-card-problem:empty { display: none; }
-.itin-card-other { margin: 0; color: var(--ink-muted); }
-.itin-stop.is-here { box-shadow: inset 0 2px 4px var(--board-groove), inset 0 -1px 0 var(--board-groove-light), 0 0 0 2px var(--board-link); } /* this device is at this stop */
-.itin-card-hint { margin: 0; color: var(--ink-muted); font-size: 13px; }
-.itin-card-label { margin: 0; color: var(--ink-muted); font-size: 12px; font-weight: 600; }
-/* A piece: the part of the note, live. Its text scrolls inside the card so a long section never makes a tall card. */
-.itin-piece-view:empty { display: none; }
-.itin-piece-text { max-height: 280px; overflow-y: auto; padding: var(--space-2) var(--space-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 14px; line-height: 21px; }
-.itin-piece-text h1, .itin-piece-text h2 { font-size: 18px; line-height: 24px; }
-.itin-piece-whole, .itin-piece-crop { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
-.itin-piece-whole { cursor: crosshair; touch-action: none; }
-.itin-piece-whole img { display: block; width: 100%; height: auto; user-select: none; }
-.itin-piece-crop img { position: absolute; max-width: none; }
-.itin-piece-box { position: absolute; border: 2px solid var(--honey); background: var(--honey-tint); opacity: 0.6; pointer-events: none; }
-/* An overview: the reader's few lines, set apart from the notes they came from. */
-.itin-overview-text { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); background: var(--bg); border-radius: var(--radius-md); font-size: 14px; line-height: 21px; }
-.itin-overview-text p { margin: 0; }
-.itin-overview-write { align-self: flex-start; }
-@media (prefers-reduced-motion: reduce) { .itin-card { transition: none; } }
+/* ---- paths in the Nexus: the panel beside the map (a sheet over it when narrow), the stop card ---- */
+.nexus-body { position: relative; display: flex; flex: 1 1 auto; gap: var(--space-2); min-height: 280px; }
+.nexus-body > .nexus-stage { flex: 1 1 auto; min-width: 0; }
+.nexus-body[hidden], .nexus-stage[hidden] { display: none; }
+.paths-panel { flex: 0 0 340px; display: flex; flex-direction: column; min-height: 0; max-height: 100%; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-raised); }
+.paths-panel[hidden] { display: none; }
+.paths-grab { display: none; }
+.paths-body { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
+.paths-body > * { flex-shrink: 0; }
+.paths-head { display: flex; align-items: center; gap: var(--space-2); }
+.paths-title { flex: 1; margin: 0; font: 400 22px/28px var(--font-display); }
+.paths-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.paths-name { font: 400 20px/26px var(--font-display); }
+.paths-sub { margin: 0; color: var(--ink-muted); font: 600 12px/16px var(--font-sans); letter-spacing: 0.02em; }
+.paths-status { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.paths-status:empty, .paths-notice:empty, .paths-problem:empty { display: none; }
+.paths-hint { margin: 0; color: var(--ink-muted); font-size: 13px; line-height: 18px; }
+.paths-empty { margin: 0; color: var(--ink-muted); }
+.paths-problem { margin: 0; color: var(--danger); font-size: 13px; }
+.paths-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.paths-list, .paths-stops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.paths-row { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--ink); text-align: left; cursor: pointer; }
+.paths-row:hover, .paths-row:focus-visible { background: var(--honey-tint); }
+.paths-row:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
+.paths-row-title { font-weight: 600; overflow-wrap: anywhere; }
+.paths-row-meta { color: var(--ink-muted); font-size: 13px; }
+.paths-row-about { grid-column: 1 / -1; color: var(--ink-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paths-suggested { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
+.paths-suggested h3 { margin: 0; font: 400 18px/24px var(--font-display); }
+.paths-suggestions { display: flex; flex-direction: column; gap: var(--space-2); }
+.paths-suggestion { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.paths-suggestion ol { margin: 0; padding-left: var(--space-5); }
+.paths-stops > li { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.paths-stops > li.is-here { border-color: var(--success); }
+.paths-stops textarea { width: 100%; box-sizing: border-box; }
+.paths-stop-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.paths-numeral { min-width: 28px; font: 400 18px/24px var(--font-display); color: var(--honey-text); }
+.paths-stop-title { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.paths-stop-title:hover { text-decoration: underline; }
+.paths-stop-title:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
+.paths-stops .sty-chip { align-self: flex-start; }
+.paths-grip { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; color: var(--ink-muted); cursor: grab; user-select: none; }
+.paths-stops > li.is-dragging { opacity: 0.5; }
+.paths-stops > li.is-drop-before { box-shadow: 0 -3px 0 0 var(--honey); }
+.paths-stops > li.is-drop-after { box-shadow: 0 3px 0 0 var(--honey); }
+.paths-overview { display: flex; flex-direction: column; gap: var(--space-2); }
+.paths-overview .sty-chip { align-self: flex-start; }
+.paths-overview-text { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); background: var(--bg); border-radius: var(--radius-md); font-size: 14px; line-height: 21px; }
+.paths-overview-text p { margin: 0; }
+.paths-add { display: flex; flex-direction: column; gap: var(--space-2); align-items: stretch; }
+.paths-add > button { align-self: flex-start; }
+.paths-results { display: flex; flex-direction: column; }
+.paths-result { flex-direction: column; align-items: flex-start; text-align: left; }
+.paths-result-path { color: var(--ink-muted); font-size: 12px; }
+.nexus-canvas.is-adding { cursor: copy; }
+.nexus-stop-number { margin: 0; font: 400 24px/28px var(--font-display); color: var(--honey-text); }
+a.nexus-stop-cover { display: flex; color: inherit; text-decoration: none; cursor: pointer; }
+.nexus-stop-steps { display: flex; justify-content: space-between; gap: var(--space-2); }
+.nexus-step-next { display: inline-flex; transform: scaleX(-1); }
+/* Narrow: the panel is a sheet over the bottom of the map, folded, half or tall. */
+@media (max-width: 899px) {
+  .nexus-body { display: block; }
+  .nexus-body > .nexus-stage { position: absolute; inset: 0; }
+  .paths-panel { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; max-height: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-card); transition: height 220ms ease; }
+  .paths-panel[data-size="folded"] { height: 64px; }
+  .paths-panel[data-size="half"] { height: 50%; }
+  .paths-panel[data-size="tall"] { height: 88%; }
+  .paths-grab { display: block; flex: none; width: 100%; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; }
+  .paths-grab::before { content: ""; display: block; width: 36px; height: 4px; margin: 8px auto; border-radius: var(--radius-pill); background: var(--border-strong); }
+  .paths-grab:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
+}
+@media (prefers-reduced-motion: reduce) { .paths-panel { transition: none; } }
 
-/* A suggested path: title, what it is for, its steps and the two buttons, one under another. */
-.itin-suggested { margin-top: var(--space-6); }
-.fv-row.itin-suggestion { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); padding: var(--space-3); }
-.itin-suggestion ol { margin: 0; padding-left: var(--space-5); }
-.itin-suggestion-actions { display: flex; gap: var(--space-2); }
+/* ---- a note's sticky notes and to-dos (views/notecards.js) ---- */
+.cards { display: flex; flex-direction: column; gap: var(--space-2); }
+.cards-heading { margin: var(--space-1) 0; color: var(--ink-muted); font: 500 12px/16px var(--font-sans); }
+.cards-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.cards-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.cards-card--sticky { background: var(--honey-tint); }
+.cards-card textarea, .cards-card input[type="text"] { width: 100%; box-sizing: border-box; }
+.cards-card-head { display: flex; align-items: center; gap: var(--space-2); }
+.cards-kind { flex: 1; color: var(--ink-muted); font: 600 12px/16px var(--font-sans); }
+.cards-remove { min-width: 32px; min-height: 32px; }
+.cards-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.cards-items li { display: flex; align-items: center; gap: var(--space-2); }
+.cards-items li input[type="text"] { flex: 1; min-width: 0; }
+.cards-items li.is-done input[type="text"] { color: var(--ink-muted); text-decoration: line-through; }
+.cards-tools { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.cards-tools[hidden] { display: none; }
+.cards-empty, .cards-other { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.cards-problem { margin: 0; color: var(--danger); font-size: 13px; }
+.cards-problem:empty { display: none; }
 
 /* ---- depth (design system, "Depth has three levels", 2026-12-10) ---- */
 .sty-cover, .sty-note-card, .dash-card, .trash-item, .fv-list, .act-card, .clash-side, .nexus-list, .choice, .nb-page, .nb-stack, .version-body.prose { box-shadow: var(--shadow-raised); }
@@ -878,32 +889,6 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .sty-select-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sty-select svg { flex: none; transform: rotate(90deg); color: var(--ink-muted); }
 
-/* A path's ending and its quizzes */
-.itin-ending { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.itin-ending-title { margin: 0; font: 400 22px/28px var(--font-display); }
-.itin-ending-text { display: flex; flex-direction: column; gap: var(--space-2); }
-.itin-ending-text p { margin: 0; }
-.itin-ending-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.itin-ending .sty-chip { align-self: flex-start; }
-.itin-score { color: var(--ink-muted); }
-.itin-stop-quiz { color: var(--board-link); }
-.itin-finis .itin-entry-number { font-size: 20px; }
-.itin-finis-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; color: var(--ink-muted); }
-.itin-quiz { width: min(92vw, 560px); }
-.itin-quiz-body { display: flex; flex-direction: column; gap: var(--space-3); }
-.itin-quiz-count { margin: 0; color: var(--ink-muted); font-size: 14px; }
-.itin-quiz-question { margin: 0; font-weight: 600; }
-.itin-quiz-choices { display: flex; flex-direction: column; gap: var(--space-2); }
-.itin-quiz-choice { justify-content: flex-start; gap: var(--space-2); text-align: left; white-space: normal; }
-.itin-quiz-letter { font-family: var(--font-display); color: var(--honey-text); }
-.itin-quiz-choice.is-right { border-color: var(--success); color: var(--success); }
-.itin-quiz-choice.is-wrong { border-color: var(--danger); color: var(--danger); }
-.itin-quiz-choice:disabled { opacity: 1; }
-.itin-quiz-why { display: flex; flex-direction: column; gap: var(--space-1); }
-.itin-quiz-why p { margin: 0; }
-.itin-quiz-mark.is-right { color: var(--success); font-weight: 600; }
-.itin-quiz-mark.is-wrong { color: var(--danger); font-weight: 600; }
-.itin-quiz-score { margin: 0; font: 400 22px/28px var(--font-display); }
 
 /* Quick notes: the box, and the button in the menu bar beside the jump box. */
 .quicknote { width: min(92vw, 520px); }

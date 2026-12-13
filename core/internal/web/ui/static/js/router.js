@@ -5,8 +5,8 @@
 //   #/note/<id>        one note
 //   #/note/<id>/history   its saved versions (add /<version> to open that one)
 //   #/trash  #/nexus  #/conflicts  #/activity  #/dashboard  #/settings
+//   #/nexus/path/<id>  the Nexus with one path selected (#/itinerarium/<id>, from before, opens it too)
 //   #/settings/keys    the keyboard shortcuts; #/settings/pair starts pairing a device
-//   #/itinerarium  #/itinerarium/<id>   the paths, and one path
 //   #/join/<secret>    a one-time sign-in link (see views/signin.js)
 export function parseRoute(hash) {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeSafe);
@@ -26,11 +26,13 @@ export function parseRoute(hash) {
     case "settings":
       if (rest.length === 0) return { name };
       return rest.length === 1 && (rest[0] === "keys" || rest[0] === "pair") ? { name, section: rest[0] } : { name: "notfound" };
-    case "itinerarium":
-      if (rest.length === 0) return { name };
-      return rest.length === 1 ? { name, id: rest[0] } : { name: "notfound" };
-    case "trash":
     case "nexus":
+      if (rest.length === 0) return { name };
+      return rest.length === 2 && rest[0] === "path" ? { name, path: rest[1] } : { name: "notfound" };
+    case "itinerarium": // the tab that paths had before they moved into the Nexus
+      if (rest.length === 0) return { name: "nexus", paths: true };
+      return rest.length === 1 ? { name: "nexus", path: rest[0] } : { name: "notfound" };
+    case "trash":
     case "conflicts":
     case "activity":
     case "dashboard":
@@ -55,8 +57,7 @@ export const href = {
   history: (id, version) => "#/note/" + encodeURIComponent(id) + "/history" + (version ? "/" + encodeURIComponent(version) : ""),
   trash: () => "#/trash",
   nexus: () => "#/nexus",
-  itinerarium: () => "#/itinerarium",
-  itinerariumPath: (id) => "#/itinerarium/" + encodeURIComponent(id),
+  nexusPath: (id) => "#/nexus/path/" + encodeURIComponent(id),
   conflicts: () => "#/conflicts",
   activity: () => "#/activity",
   dashboard: () => "#/dashboard",

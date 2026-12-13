@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"styli/core/internal/notecards"
 
 	"styli/core/internal/ink"
 	"styli/core/internal/syncsrv"
@@ -136,6 +137,8 @@ func (m *inkMerge) file(name string) error {
 		return m.fields(name)
 	case name == vault.NoteMD:
 		return m.text(name, b, l, r)
+	case name == notecards.NotebookFile:
+		return m.cards(name, b, l, r)
 	case vault.Deletable(name) && name != vault.Cover:
 		return m.page(name, b, l, r)
 	}
@@ -371,6 +374,31 @@ func (m *inkMerge) text(name string, b, l, r fileState) error {
 	}
 	merged, clash := merge3(mine, base, theirs)
 	m.contested = m.contested || clash
+	return m.stage(name, merged)
+}
+
+// cards merges the notebook's cards card by card (notecards.Merge): a card
+// changed on both sides is kept twice, so the note is not marked as a conflict
+// for it. Without the file both sides had, every card of both is kept.
+func (m *inkMerge) cards(name string, b, l, r fileState) error {
+	mine, err := m.mine(name)
+	if err != nil {
+		return err
+	}
+	theirs, err := m.theirs(name)
+	if err != nil {
+		return err
+	}
+	if max(len(mine), len(theirs)) > int(vault.MaxNoteSize) {
+		return m.both(name, l, r)
+	}
+	var base []byte
+	if m.base != nil && m.base.CardsText != nil && hash(m.base.CardsText) == b.ver {
+		base = m.base.CardsText
+	} else if b.ver != "" && b.ver == hash(nil) {
+		base = []byte{}
+	}
+	merged, _ := notecards.Merge(mine, base, theirs)
 	return m.stage(name, merged)
 }
 

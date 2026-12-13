@@ -68,7 +68,7 @@ public enum ConvertState {
 
     /// The text without the `<!-- styli:... -->` lines, and without the blank lines that leaves at the top and the end.
     public static func stripMarkers(_ text: String) -> String {
-        let kept = ItinBoard.lines(text).filter { l in
+        let kept = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }.map(String.init).filter { l in
             let t = l.trimmingCharacters(in: .whitespacesAndNewlines)
             return !(t.hasPrefix("<!-- styli:") && t.hasSuffix("-->"))
         }

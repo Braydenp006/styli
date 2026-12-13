@@ -12,35 +12,44 @@ import java.nio.charset.CodingErrorAction
  * remembers what the file said when it last read or wrote it; if the file says something else at the next save (another
  * app, a computer, or a sync changed it), [save] refuses until the editor says to go ahead, and then it first keeps
  * the other version beside the file, so neither version is lost. No Android in here, so it is tested on the JVM.
+ *
+ * A note's sticky notes and to-dos live in a block at its end (NoteCards.split). The editor never shows that block: it
+ * gets the note's own text, and each save puts the block back as the file has it then. A change elsewhere to the block
+ * alone (a to-do ticked in the Nexus or on another device) is taken in quietly, since the editor's text did not change.
  */
 class MarkdownDoc(val file: File) {
-    private var seen: String? = null // what the file said when we last read or wrote it
+    private var seen: String? = null // what the file said when we last read or wrote it, cards block and all
 
-    /** The text, for the editor to show. Throws, in plain words, if the file is too big or is not text. */
-    fun load(): String = read(file).also { seen = it }
+    /** The note's own text, for the editor to show. Throws, in plain words, if the file is too big or is not text. */
+    fun load(): String = read(file).also { seen = it }.let { NoteCards.split(it).first }
 
-    /** The file as it is on disk now (null if it is gone), for showing "their version" next to the editor's. */
-    fun theirs(): String? = if (file.isFile) read(file) else null
+    /** The note's own text as it is on disk now (null if it is gone), for showing "their version" next to the editor's. */
+    fun theirs(): String? = if (file.isFile) NoteCards.split(read(file)).first else null
 
-    /** Takes what is on disk now as the text the editor has shown, so the next save goes through. Returns it. */
-    fun useTheirs(): String? = theirs().also { seen = it }
+    /** Takes what is on disk now as the text the editor has shown, so the next save goes through. Returns its own text. */
+    fun useTheirs(): String? = (if (file.isFile) read(file) else null).also { seen = it }?.let { NoteCards.split(it).first }
 
     /**
-     * Writes [text]. Returns [OK], or [CHANGED] if the file is not what this last saw (changed or gone) and [force] is not set.
-     * With [force], the version on disk is kept first as "<name> (other version).md" beside it. Throws if it cannot write.
+     * Writes [text], the note's own text, with the file's cards block after it. Returns [OK], or [CHANGED] if the file's own
+     * text is not what this last saw (changed or gone) and [force] is not set. With [force], the version on disk is kept first
+     * as "<name> (other version).md" beside it. Throws if it cannot write.
      */
     fun save(text: String, force: Boolean = false): String {
-        val now = theirs()
+        val now = if (file.isFile) read(file) else null
+        val last = seen
+        // Only the cards block moved since: take it in, and save on top of it.
+        if (now != null && last != null && now != last && NoteCards.split(now).first.trimEnd() == NoteCards.split(last).first.trimEnd()) seen = now
         if (now != seen && !force) return CHANGED
-        if (now == text) { seen = text; return OK } // already says this
+        val full = NoteCards.join(text, NoteCards.split(now ?: "").second)
+        if (now == full) { seen = full; return OK } // already says this
         if (now != null && now != seen) keepBeside(now) // a forced save over someone else's change: that change is kept
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, ".${file.name}.tmp")
         try {
-            java.io.FileOutputStream(tmp).use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+            java.io.FileOutputStream(tmp).use { it.write(full.toByteArray(Charsets.UTF_8)); it.fd.sync() }
             if (!tmp.renameTo(file)) throw IOException("could not replace ${file.name}")
         } catch (e: IOException) { tmp.delete(); throw e }
-        seen = text
+        seen = full
         return OK
     }
 

@@ -185,7 +185,7 @@ func TestNoSuggestionForATopicAlreadyInAPath(t *testing.T) {
 	for _, p := range [][2]int{{0, 1}, {1, 2}, {0, 2}} {
 		r.q.db.Exec(`INSERT INTO links (a, b, state, reason, score) VALUES (?, ?, 'confirmed', '', 0.9)`, ids[p[0]], ids[p[1]])
 	}
-	r.put("p.md", "<!-- styli:itinerarium -->\n# P\n\n1. [a](a.md) <!-- styli:id="+ids[0]+" -->\n1. [b](b.md) <!-- styli:id="+ids[1]+" -->\n")
+	r.put("p.md", "<!-- styli:path -->\n# P\n\n1. [a](a.md) <!-- styli:id="+ids[0]+" -->\n1. [b](b.md) <!-- styli:id="+ids[1]+" -->\n")
 	calls := r.calls.Load()
 	if err := r.q.suggestPaths(context.Background()); err != nil {
 		t.Fatal(err)

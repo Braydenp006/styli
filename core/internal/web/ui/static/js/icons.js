@@ -7,7 +7,7 @@ const circle = (cx, cy, r) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} 
 const PATHS = {
   library: ["M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M9 4v16", "M12 8h4"],
   nexus: ["M7 16l5-9 5 9z", circle(12, 6, 2.5), circle(6, 17, 2.5), circle(18, 17, 2.5)],
-  itinerarium: ["M7 18C18 18 6 11 17 6", circle(6, 18, 2), circle(18, 6, 2)],
+  route: ["M7 18C18 18 6 11 17 6", circle(6, 18, 2), circle(18, 6, 2)],
   newnote: ["M14 4H6v16h12v-9", "M9 9h3", "M9 13h6", "M20 4l-7 7 -.5 1.5 1.5-.5 7-7z"],
   trash: ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13"],
   settings: ["M4 6h16", "M4 12h16", "M4 18h16", circle(9, 6, 2.5), circle(15, 12, 2.5), circle(8, 18, 2.5)],

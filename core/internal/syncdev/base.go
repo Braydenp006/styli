@@ -41,6 +41,10 @@ type Base struct {
 	// version Files names.
 	NoteText []byte `json:"note_text,omitempty"`
 
+	// CardsText is a notebook's cards file then (notecards.NotebookFile), which
+	// its card-by-card merge needs. Used only if it is the version Files names.
+	CardsText []byte `json:"cards_text,omitempty"`
+
 	// Epoch is the numbering Rev and Deleted belong to. If the atrium's is
 	// another now, it was restored from a backup: see Engine.doubts.
 	Epoch string `json:"epoch,omitempty"`

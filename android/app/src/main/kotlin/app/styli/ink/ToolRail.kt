@@ -299,19 +299,20 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
 /**
  * The converted text under the page ([text], read from the note's Markdown; a placeholder when there is none). It has three heights ([SheetHeight]):
  * drag its bar, or step through them with the arrow. A "Highlights" button (shown only when the note has some) swaps the text for the list of the note's
- * PDF highlights; tapping a row goes to its page. A "Note" button (shown when the atrium's AI found related notes, see [related], or while paired with an
- * atrium that has the AI switches, see [ai]) opens the sheet tall on what the web shows in its side panel: the related notes, then the AI switches.
+ * PDF highlights; tapping a row goes to its page. A "Note" button opens the sheet tall on what the web shows in its side panel: the note's sticky notes
+ * and to-dos ([cards]), the related notes the atrium's AI found ([related]), its versions, then the AI switches ([ai]).
  */
 @Composable
-fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, onNotice: (String) -> Unit = {}, onGo: (HighlightRow) -> Unit) {
+fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, cards: CardStore? = null, cardsKey: Any? = null, onNotice: (String) -> Unit = {}, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
-    var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the note (related notes and AI switches)
+    var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the note (sticky notes and to-dos, related notes, versions, AI switches)
     val rel = related?.takeIf { it !is RelatedUi.None }
     val paired = SyncCore.current?.status?.paired == true
     val showAi = ai != null && ai.supported && paired
     val showVersions = versions != null && versions.supported && paired
     val listing = list == 1 && highlights.isNotEmpty()
-    val noting = list == 2 && (rel != null || showAi || showVersions)
+    val hasNote = cards != null || rel != null || showAi || showVersions
+    val noting = list == 2 && hasNote
     val open = height != SheetHeight.CLOSED
     val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat()
     val density = androidx.compose.ui.platform.LocalDensity.current.density
@@ -347,7 +348,7 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
                     if (highlights.isNotEmpty()) TextButton({ if (listing) list = 0 else show(1) }) {
                         Text(if (listing) "Converted text" else "Highlights (${highlights.size})", color = sty.ink, fontSize = 14.sp)
                     }
-                    if (rel != null || showAi || showVersions) TextButton({ if (noting) list = 0 else { ai?.load(); versions?.load(); show(2, tall = true) } }) {
+                    if (hasNote) TextButton({ if (noting) list = 0 else { ai?.load(); versions?.load(); show(2, tall = true) } }) {
                         Text(if (noting) "Converted text" else "Note", color = sty.ink, fontSize = 14.sp)
                     }
                     val up = !open
@@ -359,6 +360,10 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
             if (!open && dragDp == null && !moved.isRunning) return@Column
             if (noting && versions?.reading != null) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { VersionView(versions, onNotice) }
             else if (noting) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if (cards != null) {
+                    NoteHeading("Sticky notes and to-dos")
+                    NoteCardsSection(cards, cardsKey ?: cards, heading = "")
+                }
                 if (rel != null) {
                     NoteHeading(RelatedState.buttonLabel(rel) ?: "Related")
                     RelatedSection(rel, onOpenRelated, onDismissRelated)

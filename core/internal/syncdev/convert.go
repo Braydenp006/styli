@@ -112,30 +112,18 @@ func (e *Engine) PDFPresets(ctx context.Context) ([]byte, error) {
 	return e.askPath(ctx, http.MethodGet, "/sync/v1/pdf-presets", 1<<20)
 }
 
-// Overview has the atrium's chat reader sum up the notes ids, in order, for an overview card, as JSON: {"text","made"}.
-// It fails with ErrNoReader, or the atrium's own answer for a locked note ("locked") or one not read yet ("no_text").
-func (e *Engine) Overview(ctx context.Context, ids []string) ([]byte, error) {
-	return e.askPath(ctx, http.MethodPost, "/sync/v1/itineraria/overview?notes="+url.QueryEscape(strings.Join(ids, ",")), 16<<10)
-}
-
-// Ending has the atrium's chat reader write the ending of a path whose stops are ids, in order, as JSON:
-// {"text","made","skip"}. Locked notes and notebooks not read yet are left out, and listed in skip.
-func (e *Engine) Ending(ctx context.Context, ids []string) ([]byte, error) {
+// PathOverview has the atrium's chat reader write the overview of a path whose stops are ids, in order, as JSON:
+// {"text","made","skip"}. Locked notes and notebooks not read yet are left out, and listed in skip. The route keeps
+// its old name, so that an atrium of either age answers.
+func (e *Engine) PathOverview(ctx context.Context, ids []string) ([]byte, error) {
 	return e.askPath(ctx, http.MethodPost, "/sync/v1/itineraria/ending?notes="+url.QueryEscape(strings.Join(ids, ",")), 32<<10)
 }
 
-// Quiz has the atrium's chat reader write a quiz on the stops ids, in order, focus being the stop the person is at
-// ("" at the ending), as JSON: {"questions":[{"question","choices","answer","why","note"}],"skip"}.
-func (e *Engine) Quiz(ctx context.Context, ids []string, focus string) ([]byte, error) {
-	q := url.Values{"notes": {strings.Join(ids, ",")}, "focus": {focus}}
-	return e.askPath(ctx, http.MethodPost, "/sync/v1/itineraria/quiz?"+q.Encode(), 64<<10)
-}
-
-// OverviewRefusal is the atrium's code when it would not write an overview, an ending or a quiz ("locked",
-// "no_text", "nothing_to_read" or "bad_quiz"), or "".
+// OverviewRefusal is the atrium's code when it would not write a path's overview ("no_text" or "nothing_to_read"),
+// or "".
 func OverviewRefusal(err error) string {
 	var ae *apiError
-	if errors.As(err, &ae) && (ae.Code == "locked" || ae.Code == "no_text" || ae.Code == "nothing_to_read" || ae.Code == "bad_quiz") {
+	if errors.As(err, &ae) && (ae.Code == "no_text" || ae.Code == "nothing_to_read") {
 		return ae.Code
 	}
 	return ""

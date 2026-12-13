@@ -23,6 +23,7 @@ import { editorKeyMap } from "../editorkeys.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 import { notebookView, exportHref, convertProgressText, convertPollDelay, convertOutcome, convertReason, nextLockValue, nextPinValue, profileOptions, folderLabel, relatedPanel, relatedReasonText } from "./notebook.js";
 import { createSidePanel } from "./sidepanel.js";
+import { splitCards, joinCards } from "../cardlogic.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
@@ -300,21 +301,21 @@ export function createNotePane(host) {
 
     c.note.conflict = !!res.conflict;
     if (!c.mdLoaded) {
-      c.text = c.draft = res.text;
+      c.text = c.draft = bodyOf(c, res.text);
       c.base = res.version;
       buildEditor(c);
       c.mdLoaded = true;
       setChildren(c.els.mdBar, h("div", { class: "seg", role: "group", "aria-label": "View" }, c.els.modeBtns));
       setChildren(c.els.formatSlot, c.els.format);
       setChildren(c.els.sheet, c.els.prose, c.els.text);
-    } else if (res.version !== c.base || res.text !== c.text) {
-      c.text = c.draft = res.text;
+    } else if (res.version !== c.base || res.text !== joinCards(c.text, c.cards)) {
+      c.text = c.draft = bodyOf(c, res.text);
       c.base = res.version;
       c.conflict = false;
       c.newVersionReady = false;
       setChildren(c.els.banner);
       setChildren(c.els.newVersionSlot);
-      setEditorText(c, res.text);
+      setEditorText(c, c.text);
       setStatus(c, "Saved");
     }
 
@@ -658,11 +659,11 @@ export function createNotePane(host) {
       try {
         const latest = await fetchTheirs(c);
         if (cur !== c) return;
-        c.text = c.draft = latest.text;
+        c.text = c.draft = bodyOf(c, latest.text);
         c.base = latest.version;
         c.newVersionReady = false;
         c.conflict = false;
-        setEditorText(c, latest.text);
+        setEditorText(c, c.text);
         setChildren(c.els.banner);
         drawNewVersionBanner(c);
         setStatus(c, "Saved");
@@ -685,8 +686,9 @@ export function createNotePane(host) {
 
   function start(note, edit) {
     if (note.notebook) return startNotebook(note);
+    const [body, cards] = splitCards(note.text || "");
     const c = {
-      id: note.id, note, text: note.text, draft: note.text, base: note.version,
+      id: note.id, note, text: body, draft: body, cards, base: note.version,
       mode: "preview", timer: null, inflight: null, conflict: false, keepOld: false, settle: false, previewSeq: 0,
       related: null, els: {},
     };
@@ -705,7 +707,7 @@ export function createNotePane(host) {
     c.els.prose = h("div", { class: "prose" });
     c.els.text = h("div", { class: "editor-text", id: "note-text", hidden: true });
     c.els.related = h("section", { class: "related" });
-    c.els.panel = createSidePanel(c.id, c.els.related, note.has_note ? { toggle: keepVersionsToggle(c, note) } : null);
+    c.els.panel = createSidePanel(c.id, c.els.related, note.has_note ? { toggle: keepVersionsToggle(c, note) } : null, { cards: note.has_note });
     c.ed = editorMod.createEditor(c.els.text, {
       doc: c.draft,
       settings: { ...loadMdSettings(), keys: editorKeyMap(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
@@ -760,6 +762,14 @@ export function createNotePane(host) {
   }
 
   // Replaces the editor's text without it counting as typing.
+  // A note's text as the editor holds it: without its cards block (sticky notes and to-dos), which the side panel
+  // shows and changes card by card. The block is kept in c.cards and put back on every save.
+  function bodyOf(c, md) {
+    const [body, cards] = splitCards(md || "");
+    c.cards = cards;
+    return body;
+  }
+
   function setEditorText(c, text) {
     c.setting = true;
     try { c.ed.setText(text); } finally { c.setting = false; }
@@ -885,11 +895,12 @@ export function createNotePane(host) {
       setStatus(c, "Saving…");
       try {
         // After a conflict, "save mine anyway" asks the server to keep the text it replaces as its own version.
-        const res = await api.put(textUrl(c), { text: sent, base: c.base, keep_old: c.keepOld || undefined, settle: c.settle || undefined });
+        const res = await api.put(textUrl(c), { text: joinCards(sent, c.cards), base: c.base, keep_old: c.keepOld || undefined, settle: c.settle || undefined });
         c.base = res.version;
         c.text = sent;
         c.keepOld = c.settle = false;
       } catch (err) {
+        if (err instanceof ApiError && err.code === "conflict" && (await onlyCardsMoved(c))) continue; // saved again on top
         if (err instanceof ApiError && err.code === "conflict") {
           c.conflict = true;
           setStatus(c, "Not saved: this note changed", "error");
@@ -972,9 +983,9 @@ export function createNotePane(host) {
     const useBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: async () => {
       try {
         const theirs = await fetchTheirs(c);
-        c.text = c.draft = theirs.text;
+        c.text = c.draft = bodyOf(c, theirs.text);
         c.base = theirs.version;
-        setEditorText(c, theirs.text);
+        setEditorText(c, c.text);
         resolveConflict(c);
         if (c.mode === "preview") drawPreview(c);
       } catch (err) { setStatus(c, msgOf(err, "Couldn't load their version."), "error"); }
@@ -994,6 +1005,21 @@ export function createNotePane(host) {
           history ? "Their version stays in this note's version history." : "Version history is off for this note, so their version would be lost if you save yours."),
         h("div", { class: "banner-actions" }, showBtn, useBtn, mineBtn)),
       ), theirsBox);
+  }
+
+  // A save was refused because the note changed elsewhere. When only its sticky notes and to-dos changed (its text is
+  // still the text this save started from), take the new cards and version, so the save can go again on top of them.
+  async function onlyCardsMoved(c) {
+    try {
+      const theirs = await fetchTheirs(c);
+      const [body, cards] = splitCards(theirs.text || "");
+      if (body !== c.text || theirs.version === c.base) return false;
+      c.cards = cards;
+      c.base = theirs.version;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function fetchTheirs(c) {

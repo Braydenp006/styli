@@ -5,37 +5,47 @@ import Foundation
 /// remembers what the file said when it last read or wrote it; if the file says something else at the next save (another
 /// app, a computer, or a sync changed it), [save] refuses until the editor says to go ahead, and then it first keeps
 /// the other version beside the file, so neither version is lost. No Android in here, so it is tested on the JVM.
+///
+/// A note's sticky notes and to-dos live in a block at its end (NoteCards.split). The editor never shows that block: it
+/// gets the note's own text, and each save puts the block back as the file has it then. A change elsewhere to the block
+/// alone (a to-do ticked in the Nexus or on another device) is taken in quietly, since the editor's text did not change.
 public final class MarkdownDoc {
     public let file: URL
-    private var seen: String? = nil // what the file said when we last read or wrote it
+    private var seen: String? = nil // what the file said when we last read or wrote it, cards block and all
 
     public init(_ file: URL) { self.file = file }
 
-    /// The text, for the editor to show. Throws, in plain words, if the file is too big or is not text.
+    /// The note's own text, for the editor to show. Throws, in plain words, if the file is too big or is not text.
     public func load() throws -> String {
         let t = try MarkdownDoc.read(file)
         seen = t
-        return t
+        return NoteCards.split(t).0
     }
 
-    /// The file as it is on disk now (null if it is gone), for showing "their version" next to the editor's.
-    public func theirs() throws -> String? { MarkdownDoc.isFile(file) ? try MarkdownDoc.read(file) : nil }
+    private func onDisk() throws -> String? { MarkdownDoc.isFile(file) ? try MarkdownDoc.read(file) : nil }
 
-    /// Takes what is on disk now as the text the editor has shown, so the next save goes through. Returns it.
+    /// The note's own text as it is on disk now (null if it is gone), for showing "their version" next to the editor's.
+    public func theirs() throws -> String? { try onDisk().map { NoteCards.split($0).0 } }
+
+    /// Takes what is on disk now as the text the editor has shown, so the next save goes through. Returns its own text.
     @discardableResult
     public func useTheirs() throws -> String? {
-        let t = try theirs()
+        let t = try onDisk()
         seen = t
-        return t
+        return t.map { NoteCards.split($0).0 }
     }
 
-    /// Writes [text]. Returns [OK], or [CHANGED] if the file is not what this last saw (changed or gone) and [force] is not set.
-    /// With [force], the version on disk is kept first as "<name> (other version).md" beside it. Throws if it cannot write.
+    /// Writes [text], the note's own text, with the file's cards block after it. Returns [OK], or [CHANGED] if the file's own
+    /// text is not what this last saw (changed or gone) and [force] is not set. With [force], the version on disk is kept first
+    /// as "<name> (other version).md" beside it. Throws if it cannot write.
     @discardableResult
     public func save(_ text: String, force: Bool = false) throws -> String {
-        let now = try theirs()
+        let now = try onDisk()
+        // Only the cards block moved since: take it in, and save on top of it.
+        if let now, let last = seen, now != last, NoteCards.trimEnd(NoteCards.split(now).0) == NoteCards.trimEnd(NoteCards.split(last).0) { seen = now }
         if now != seen && !force { return MarkdownDoc.CHANGED }
-        if now == text { seen = text; return MarkdownDoc.OK } // already says this
+        let full = NoteCards.join(text, NoteCards.split(now ?? "").1)
+        if now == full { seen = full; return MarkdownDoc.OK } // already says this
         if let now, now != seen { try keepBeside(now) } // a forced save over someone else's change: that change is kept
         let parent = file.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -44,13 +54,13 @@ public final class MarkdownDoc {
             guard FileManager.default.createFile(atPath: tmp.path, contents: nil) else { throw IOException("could not write \(file.lastPathComponent)") }
             let h = try FileHandle(forWritingTo: tmp)
             do {
-                try h.write(contentsOf: Data(text.utf8))
+                try h.write(contentsOf: Data(full.utf8))
                 try h.synchronize()
                 try h.close()
             } catch { try? h.close(); throw error }
             if rename(tmp.path, file.path) != 0 { throw IOException("could not replace \(file.lastPathComponent)") }
         } catch { try? FileManager.default.removeItem(at: tmp); throw error }
-        seen = text
+        seen = full
         return MarkdownDoc.OK
     }
 

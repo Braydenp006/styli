@@ -40,3 +40,15 @@ object NexusCamera {
     fun focusView(px: Double, py: Double, scale: Double, offsetX: Double = 0.0): NexusView =
         NexusView(scale, -offsetX - px * scale, -py * scale)
 }
+
+/**
+ * The view that fits the world points [xs], [ys] into a stage w by h (dp) with [pad] round them, centred [offsetX] left of
+ * the stage's middle: how the Nexus shows a whole path when it is picked. One point is shown at scale 2; no points, null.
+ */
+fun fitPoints(xs: List<Double>, ys: List<Double>, w: Double, h: Double, pad: Double, offsetX: Double = 0.0): NexusView? {
+    if (xs.isEmpty() || xs.size != ys.size || w <= 0 || h <= 0) return null
+    val x0 = xs.min(); val x1 = xs.max(); val y0 = ys.min(); val y1 = ys.max()
+    val room = Math.max(w - 2 * pad - 2 * Math.abs(offsetX), 1.0)
+    val s = if (xs.size == 1) 2.0 else (0.85 * Math.min(room / Math.max(x1 - x0, 1.0), Math.max(h - 2 * pad, 1.0) / Math.max(y1 - y0, 1.0))).coerceIn(0.15, 3.0)
+    return NexusCamera.focusView((x0 + x1) / 2, (y0 + y1) / 2, s, offsetX)
+}

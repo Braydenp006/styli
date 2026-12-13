@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"styli/core/internal/notecards"
 	"sync"
 	"time"
 
@@ -1518,7 +1519,7 @@ func (e *Engine) recordBase(id string, r vault.Group) error {
 func (e *Engine) saveBase(id string, g vault.Group, text []byte) error {
 	b := e.baseOf(g, text)
 	if g.Dir != "" {
-		b.Text, b.NoteText = e.noteText(g), e.fileText(g, vault.NoteMD)
+		b.Text, b.NoteText, b.CardsText = e.noteText(g), e.fileText(g, vault.NoteMD), e.fileText(g, notecards.NotebookFile)
 	}
 	return e.rec.saveBase(id, b)
 }

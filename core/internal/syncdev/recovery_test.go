@@ -165,7 +165,7 @@ func TestRecoverFromABackup(t *testing.T) {
 	}
 	files := tree(t, n.v.Root())
 	contains(t, files, "Plan.md", "more on the tablet", "on the laptop")
-	// A note keeps its ID through it all (itineraria and links name it).
+	// A note keeps its ID through it all (paths and links name it).
 	if _, err := n.v.Get(w.id); err != nil {
 		t.Fatalf("Plan.md has another ID on the new atrium: %v", err)
 	}

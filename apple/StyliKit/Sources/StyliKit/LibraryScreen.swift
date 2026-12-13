@@ -29,6 +29,7 @@ public func markdownCoverText(_ file: NoteFile) -> String {
     defer { try? h.close() }
     guard let b = try? h.read(upToCount: 2048) else { return "" } // one read, as Kotlin's InputStream.read(b)
     var text = String(decoding: b, as: UTF8.self)
+    text = NoteCards.split(text).0 // the note's sticky notes and to-dos are not part of its cover
     while let s = text.range(of: "<!--"), let e = text.range(of: "-->", range: s.upperBound..<text.endIndex) { text.removeSubrange(s.lowerBound..<e.upperBound) }
     var out: [String] = []
     for l in text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {

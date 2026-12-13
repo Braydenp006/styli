@@ -33,18 +33,17 @@ final class FakeCore: CoreAPI {
     func convertNow(_ id: String?) throws -> String { try answer("convertNow", id!) }
     func conversion(_ id: String?) throws -> String { try answer("conversion", id!) }
     func convertLater(_ id: String?) throws -> String { try answer("convertLater", id!) }
-    func itinEndingJSON(_ idsJSON: String?) throws -> String { try answer("itinEndingJSON", idsJSON!) }
-    func itinQuizJSON(_ idsJSON: String?, focus: String?) throws -> String { try answer("itinQuizJSON", idsJSON!, focus!) }
-    func itinOverviewJSON(_ idsJSON: String?) throws -> String { try answer("itinOverviewJSON", idsJSON!) }
-    func itinerariaJSON() throws -> String { try answer("itinerariaJSON") }
-    func itinerariumJSON(_ id: String?) throws -> String { try answer("itinerariumJSON", id!) }
-    func saveItinerarium(_ id: String?, js: String?) throws -> String { try answer("saveItinerarium", id!, js!) }
-    func newItinerarium(_ title: String?) throws -> String { try answer("newItinerarium", title!) }
+    func pathOverviewJSON(_ idsJSON: String?) throws -> String { try answer("pathOverviewJSON", idsJSON!) }
+    func pathsJSON() throws -> String { try answer("pathsJSON") }
+    func pathJSON(_ id: String?) throws -> String { try answer("pathJSON", id!) }
+    func savePath(_ id: String?, js: String?) throws -> String { try answer("savePath", id!, js!) }
+    func newPath(_ title: String?) throws -> String { try answer("newPath", title!) }
+    func cardsJSON(_ id: String?) throws -> String { try answer("cardsJSON", id!) }
+    func putCard(_ id: String?, cardJSON: String?, at: Int) throws -> String { try answer("putCard", id!, cardJSON!, String(at)) }
+    func removeCard(_ id: String?, cardID: String?) throws -> String { try answer("removeCard", id!, cardID!) }
     func suggestedJSON() throws -> String { try answer("suggestedJSON") }
     func dismissSuggested(_ key: String?) throws { _ = try answer("dismissSuggested", key!) }
     func acceptSuggested(_ key: String?) throws -> String { try answer("acceptSuggested", key!) }
-    func noteHeadingsJSON(_ id: String?) throws -> String { try answer("noteHeadingsJSON", id!) }
-    func noteSectionJSON(_ id: String?, heading: String?) throws -> String { try answer("noteSectionJSON", id!, heading!) }
     func nexus() throws -> String { try answer("nexus") }
     func notHereJSON() throws -> String { try answer("notHereJSON") }
     func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws { ret0_?.pointee = ObjCBool(try answer("download", id!) == "true") }
@@ -55,17 +54,13 @@ final class CoreAPITest: XCTestCase {
     private let root = URL(fileURLWithPath: "/notes")
     private let folder = URL(fileURLWithPath: "/notes/Maths/Algebra.ink")
 
-    func testAPathsEndingAndQuizAreAskedForByTheStopsIds() throws {
+    func testAPathsOverviewIsAskedForByTheStopsIds() throws {
         let core = FakeCore()
-        core.answers["itinEndingJSON"] = #"{"text":"The whole path.","made":"0123456789abcdef","skip":["c"]}"#
-        core.answers["itinQuizJSON"] = #"{"questions":[{"question":"Q?","choices":["a","b","c","d"],"answer":1}],"skip":[]}"#
-        XCTAssertEqual(PathEnding("The whole path.", "0123456789abcdef", ["c"]), try core.ending(["b", "a"]))
-        let (qs, skip) = try core.quiz(["a", "b"], "b")
-        XCTAssertEqual([QuizQuestion("Q?", ["a", "b", "c", "d"], 1, "", "")], qs)
-        XCTAssertEqual([], skip)
-        XCTAssertEqual([#"itinEndingJSON ["b","a"]"#, #"itinQuizJSON ["a","b"] b"#], core.asked)
-        core.fail["itinEndingJSON"] = "pair this tablet with an atrium to write endings"
-        XCTAssertThrowsError(try core.ending(["a"])) { XCTAssertEqual("pair this tablet with an atrium to write endings", IOException.messageOf($0)) }
+        core.answers["pathOverviewJSON"] = #"{"text":"The whole path.","made":"0123456789abcdef","skip":["c"]}"#
+        XCTAssertEqual(PathOverview("The whole path.", "0123456789abcdef", ["c"]), try core.pathOverview(["b", "a"]))
+        XCTAssertEqual([#"pathOverviewJSON ["b","a"]"#], core.asked)
+        core.fail["pathOverviewJSON"] = "pair this device with an atrium to write overviews"
+        XCTAssertThrowsError(try core.pathOverview(["a"])) { XCTAssertEqual("pair this device with an atrium to write overviews", IOException.messageOf($0)) }
     }
 
     func testTheSwitchesAreReadAndFlippedByTheNotesId() {

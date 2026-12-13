@@ -12,7 +12,7 @@ apple/
 ```
 
 - **The Go core** is the same `core/mobile` package the Android tablet uses, bound with gomobile for iOS. Sync, pairing, deletes and clearing stay in Go: nothing of that is written again in Swift.
-- **StyliKit** holds everything from the Kotlin app that is not a screen: the ink log, the page model, geometry (erasing, lasso, shapes, connectors, lines, ruler), tables, formulas, charts, notebooks and the notes folder, the Itinerarium board. It is plain Swift with no UIKit, so it builds and runs its tests on Linux as well as on a Mac (`cd apple/StyliKit && swift test`).
+- **StyliKit** holds everything from the Kotlin app that is not a screen: the ink log, the page model, geometry (erasing, lasso, shapes, connectors, lines, ruler), tables, formulas, charts, notebooks and the notes folder, path rules and note cards. It is plain Swift with no UIKit, so it builds and runs its tests on Linux as well as on a Mac (`cd apple/StyliKit && swift test`).
 - **The app** draws the screens with SwiftUI and the canvas with its own Apple Pencil view, on top of StyliKit and the core.
 
 ## Building on a Mac

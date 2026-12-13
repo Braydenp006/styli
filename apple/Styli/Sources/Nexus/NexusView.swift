@@ -16,9 +16,12 @@ private enum NexusLoad {
 private let CARD_DOCK: Double = 170 // half the card and its margin: a picked note sits in the middle of what is left
 private let HUB_LINKS = 5
 private let HUB_ZOOM = 1.5
+private let PATH_PANEL: Double = 340 // the Paths panel's width on a wide screen, beside the map
+private let FADED = 0.15 // notes and links off the picked path
 
 /// The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
-/// its card; the atrium arranges the map, this only draws it. The core keeps the last map, so while the atrium can't be
+/// its card; the atrium arranges the map, this only draws it. Paths (DESIGN.md, Nexus paths) are drawn on it: picking one
+/// dims the notes off it and draws the route through its stops. The core keeps the last map, so while the atrium can't be
 /// reached the kept one shows, with a line saying how old it is; with no kept map it says the atrium is needed. Everything is drawn in points, so the web's sizes carry over unchanged.
 struct NexusView: View {
     @EnvironmentObject private var core: CoreBridge
@@ -27,13 +30,13 @@ struct NexusView: View {
     @State private var local: [String: LocalNote]? // the notes on this device, by the atrium's id
     @State private var asList = false // the map or the list of it; the map stays, so the camera and picked note survive a switch
     @State private var opening: LocalNote?
-    @State private var started: StartedPath?
+    @StateObject private var paths = PathController()
+    @State private var pathsOpen = false // the Paths section: a panel beside the map, or a sheet under it on a narrower screen
     @State private var loads = 0 // each map read is a new chart, so nothing of an older map is kept
     @State private var openGroups: Set<Int> = []
     @State private var showing: Int? // a note picked in the list, for the map to show with its card
 
-
-    private struct StartedPath: Identifiable { let id: String }
+    private func showPaths(_ open: Bool) { pathsOpen = open; if !open && paths.id != nil { paths.open(nil) } }
 
     var body: some View {
         Group {
@@ -43,16 +46,26 @@ struct NexusView: View {
             case .ready(let m):
                 if m.size == 0 { message("Nexus", "No notes on the map yet.") } else {
                     ZStack(alignment: .topLeading) {
-                        NexusChart(m: m, local: local, shown: !asList, showing: $showing, onOpen: { opening = $0 }, onStartPath: { started = StartedPath(id: $0) })
+                        NexusChart(m: m, local: local, shown: !asList, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onOpen: { opening = $0 })
                             .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
                         if asList {
                             NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups).background(Sty.bg)
                         }
                         VStack(alignment: .leading, spacing: StySize.space2) {
-                            Button(asList ? "Map" : "List") { asList.toggle() }
-                                .font(StyType.ui).foregroundStyle(Sty.ink)
-                                .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
-                                .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+                            HStack(spacing: StySize.space2) {
+                                Button(asList ? "Map" : "List") { asList.toggle() }
+                                    .font(StyType.ui).foregroundStyle(Sty.ink)
+                                    .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
+                                    .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+                                // Paths are drawn on the map, so the switch is there only with the map.
+                                if !asList {
+                                    Button("Paths") { showPaths(!pathsOpen) }
+                                        .font(StyType.ui).foregroundStyle(pathsOpen ? Sty.honeyText : Sty.ink)
+                                        .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
+                                        .background(pathsOpen ? Sty.honeyTint : Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+                                        .accessibilityAddTraits(pathsOpen ? .isSelected : [])
+                                }
+                            }
                             // A map kept on this device while the atrium can't be reached says so, and how old it is.
                             if let line = m.savedLine {
                                 Text(line).font(StyType.small).foregroundStyle(Sty.inkMuted)
@@ -69,11 +82,9 @@ struct NexusView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
-        .task(id: core.api != nil) { await read() }
+        .task(id: core.api != nil) { paths.core = core; paths.root = folder.url; await read() }
         .opensNote($opening, root: folder.url, core: core)
-        .fullScreenCover(item: $started) { p in
-            ItinPathView(id: p.id) { started = nil }.environmentObject(core).environmentObject(folder)
-        }
+        .notice($paths.notice)
     }
 
     private func read() async {
@@ -124,6 +135,8 @@ private struct NexusPrep {
     /// Links of one rounded strength go in one path: a handful of strokes a frame, not one per link.
     let links: [(alpha: Double, path: Path)]
     let dotScale: CGFloat
+    /// Each note's index on the map, by the atrium's id: where a path's stops are.
+    let indexOf: [String: Int]
 
     /// Dots shrink with the map when zoomed out (to a third of their size at most), so notes do not run together into a
     /// smudge; zoomed in they stay their size (DESIGN.md, iPhone layout).
@@ -147,6 +160,9 @@ private struct NexusPrep {
             by[k]!.addLine(to: CGPoint(x: m.x[m.eb[e]], y: m.y[m.eb[e]]))
         }
         links = by.map { (Double($0.key) / 20, $0.value) }
+        var ix: [String: Int] = [:]
+        for (i, id) in m.ids.enumerated() { ix[id] = i }
+        indexOf = ix
     }
 }
 
@@ -195,8 +211,10 @@ private struct NexusChart: View {
     let local: [String: LocalNote]?
     let shown: Bool
     @Binding var showing: Int?
+    @ObservedObject var paths: PathController
+    let pathsOpen: Bool
+    let showPaths: (Bool) -> Void
     let onOpen: (LocalNote) -> Void
-    let onStartPath: (String) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var width
@@ -212,6 +230,9 @@ private struct NexusChart: View {
     @State private var zoom: CGFloat = 1
     @State private var anchor = CGPoint.zero
     @State private var pan = CGSize.zero
+    @State private var pickedStop = -1 // which stop the picked note is, when a note is a stop more than once
+    @State private var sheet = 1 // the Paths sheet: 0 folded, 1 half, 2 tall
+    @State private var offMap: String? // why a stop has no spot on the map
     private static let specks = NexusSky.speckField(7, 260, 1500.0)
 
     private var dark: Bool {
@@ -233,11 +254,38 @@ private struct NexusChart: View {
         }
     }
 
+    /// A wide screen has the Paths panel beside the map; a narrower one has a sheet along the bottom.
+    private var wide: Bool { width == .regular && stage.width >= 900 }
+    /// What is shown is centred in the room left of the Paths panel.
+    private var shift: Double { pathsOpen && wide ? PATH_PANEL / 2 : 0 }
+
+    /// The picked path on the map: each stop's note, and the route through them.
+    private var route: PathRules.Route? {
+        guard paths.id != nil, paths.ready, let prep else { return nil }
+        return PathRules.route(paths.entries, { prep.indexOf[$0] }, { a, b in m.links[a].contains { m.ea[$0] == b || m.eb[$0] == b } })
+    }
+
     private func focus(_ i: Int) {
         picked = i
         guard let v = view else { return }
         // The card docks on the right of a wide screen; on a narrow one it sits at the bottom, so the note stays in the middle.
-        fly(NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), width == .regular ? CARD_DOCK : 0))
+        fly(NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), (width == .regular ? CARD_DOCK : 0) - shift))
+    }
+
+    /// Shows stop `k` of the picked path: its note on the map with the stop's card, or why it has no spot.
+    private func focusStop(_ k: Int) {
+        guard let r = route, r.at.indices.contains(k) else { return }
+        let at = r.at[k]
+        if at < 0 { offMap = PathRules.offMapText(paths.entries.indices.contains(k) ? paths.entries[k].state : ""); return }
+        pickedStop = k
+        if width != .regular { sheet = 0 } // the card takes the bottom of a phone; the sheet folds out of its way
+        focus(at)
+    }
+
+    /// A path opened afresh: the map shows the whole of it.
+    private func fitPath() {
+        let placed = Array(Set((route?.at ?? []).filter { $0 >= 0 }))
+        if let v = fitPoints(placed.map { m.x[$0] }, placed.map { m.y[$0] }, stage.width, stage.height, 48, offsetX: -shift) { picked = -1; fly(v) }
     }
 
     private func applyGesture() {
@@ -269,13 +317,16 @@ private struct NexusChart: View {
             // A finger is wider than a pointer.
             if d < bestD && d <= Double(NexusMap.dot(m.links[i].count)) * Double(prep.dots(v.scale)) + 12 { best = i; bestD = d }
         }
-        if best >= 0 { focus(best) } else { picked = -1 }
+        if best >= 0 && paths.adding && paths.id != nil && paths.ready && !paths.conflict {
+            paths.addNote(m.ids[best], m.titles[best], local?[m.ids[best]]) // adding by taps: each note goes on the end
+        } else if best >= 0 { focus(best) } else { picked = -1 }
     }
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                Canvas { g, size in draw(g, size) }
+                let r = route
+                Canvas { g, size in draw(g, size, r) }
                     .contentShape(Rectangle())
                     .gesture(gestures)
                     .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location) })
@@ -292,13 +343,47 @@ private struct NexusChart: View {
                         .transition(.opacity.animation(.easeInOut(duration: Double(NexusCamera.LABEL_MS) / 1000)))
                 }
 
+                // The Paths section: a panel down the left of a wide screen, or a sheet along the bottom that folds, opens half way or stands tall.
+                if pathsOpen && !(width != .regular && picked >= 0) {
+                    VStack(spacing: 0) {
+                        if !wide {
+                            Button { sheet = (sheet + 1) % 3 } label: {
+                                Capsule().fill(Sty.border).frame(width: 36, height: 4).frame(maxWidth: .infinity, minHeight: 24)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Make the paths panel taller or shorter")
+                        }
+                        PathsPanel(ctl: paths, route: r, onFocusStop: focusStop, onOpen: onOpen) { showPaths(false) }
+                            .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
+                    .frame(width: wide ? PATH_PANEL : nil)
+                    .frame(height: wide ? nil : (sheet == 0 ? 64 : geo.size.height * (sheet == 1 ? 0.5 : 0.88)))
+                    .background(Sty.surface, in: StyShape.lg)
+                    .overlay { StyShape.lg.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                    .clipShape(StyShape.lg)
+                    .padding(wide ? EdgeInsets(top: 72, leading: StySize.space4, bottom: StySize.space4, trailing: 0) : EdgeInsets())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .topLeading : .bottom)
+                }
+
                 if picked >= 0 {
-                    let wide = width == .regular
-                    NexusCard(m: m, i: picked, file: local?[m.ids[picked]], looked: local != nil, focus: focus, onOpen: onOpen, onStartPath: onStartPath) { picked = -1 }
-                        .frame(width: wide ? 320 : nil)
-                        .frame(maxHeight: wide ? 640 : geo.size.height * 0.4)
-                        .padding(StySize.space4)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .topTrailing : .bottom)
+                    let wideCard = width == .regular
+                    let stop = r == nil ? -1 : (r!.at.indices.contains(pickedStop) && r!.at[pickedStop] == picked ? pickedStop : (r!.at.firstIndex(of: picked) ?? -1))
+                    let file = local?[m.ids[picked]]
+                    Group {
+                        if stop >= 0 {
+                            PathStopCard(ctl: paths, stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: file, looked: local != nil,
+                                         onStop: focusStop, onOpen: onOpen) { picked = -1 }
+                        } else {
+                            NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
+                                      onStartPath: { id in showPaths(true); paths.open(id) },
+                                      onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil) { picked = -1 }
+                        }
+                    }
+                    .frame(width: wideCard ? 320 : nil)
+                    .frame(maxHeight: wideCard ? 640 : geo.size.height * (stop >= 0 ? 0.55 : 0.4))
+                    .padding(StySize.space4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wideCard ? .topTrailing : .bottom)
                 }
             }
             .onAppear { stage = geo.size; if view == nil { view = NexusMap.fit(m, geo.size.width, geo.size.height, 24) } }
@@ -309,9 +394,11 @@ private struct NexusChart: View {
         .onChange(of: shown, initial: true) { _, on in if on { tilt.start() } else { tilt.stop() } }
         .onChange(of: showing) { _, i in if let i, i >= 0, i < m.size { focus(i); showing = nil } }
         .onDisappear { tilt.stop() }
+        .onChange(of: paths.opened) { _, n in if n > 0 { fitPath() } }
+        .notice($offMap)
     }
 
-    private func draw(_ g: GraphicsContext, _ size: CGSize) {
+    private func draw(_ g: GraphicsContext, _ size: CGSize, _ route: PathRules.Route?) {
         guard let v = view, let prep else { return }
         let w = size.width, h = size.height
         let dark = self.dark
@@ -336,7 +423,11 @@ private struct NexusChart: View {
         c.clip(to: Path(CGRect(x: 6, y: 6, width: w - 12, height: h - 12))) // the map stays inside the chart's frame
         let toScreen = CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: mx, ty: my)
         let hair = 1 / displayScale // a hairline: thousands a frame cost little
-        for (alpha, path) in prep.links { c.stroke(path.applying(toScreen), with: .color(ink.opacity(alpha)), lineWidth: hair) }
+        // A picked path: the rest of the map steps back.
+        var onPath: [Bool]?
+        if let route { var a = Array(repeating: false, count: m.size); for i in route.at where i >= 0 { a[i] = true }; onPath = a }
+        let fade = route != nil ? FADED : 1
+        for (alpha, path) in prep.links { c.stroke(path.applying(toScreen), with: .color(ink.opacity(alpha * fade)), lineWidth: hair) }
         if picked >= 0 { // the picked note's links, lit
             var lit = Path()
             for e in m.links[picked] {
@@ -345,25 +436,44 @@ private struct NexusChart: View {
             c.stroke(lit.applying(toScreen), with: .color(honey.opacity(0.85)), lineWidth: hair)
         }
 
+        // The path's route: a honey line from stop to stop, solid where the map links the two notes, dashed where it does not.
+        if let route {
+            var solid = Path(), dashed = Path()
+            for leg in route.legs {
+                let a = CGPoint(x: mx + m.x[leg.a] * s, y: my + m.y[leg.a] * s), b = CGPoint(x: mx + m.x[leg.b] * s, y: my + m.y[leg.b] * s)
+                if leg.linked { solid.move(to: a); solid.addLine(to: b) } else { dashed.move(to: a); dashed.addLine(to: b) }
+            }
+            c.stroke(solid, with: .color(honey.opacity(0.9)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            c.stroke(dashed, with: .color(honey.opacity(0.9)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 5]))
+        }
+
         // Dots, one path per topic colour.
         let dotScale = prep.dots(s)
         let pickedScale = max(1.8 * dotScale, 1.5)
-        var dots: [Int: Path] = [:]
+        var dots: [Int: Path] = [:], faded: [Int: Path] = [:]
         for i in 0..<m.size {
             let x = mx + m.x[i] * s, y = my + m.y[i] * s
             let r = CGFloat(NexusMap.dot(m.links[i].count)) * (i == picked ? pickedScale : dotScale)
             if x < -r || y < -r || x > w + r || y > h + r { continue }
-            dots[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i]))
+            if let onPath, !onPath[i] { faded[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i])) }
+            else { dots[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i])) }
         }
+        for (t, p) in faded { c.fill(p, with: .color((t >= 0 ? topicColour[t] : ink).opacity(FADED))) }
         for (t, p) in dots { c.fill(p, with: .color(t >= 0 ? topicColour[t] : ink)) }
+        // Where this device is on the path: a ring round that stop's note.
+        if let onPath, !paths.here.isEmpty, let at = prep.indexOf[paths.here], onPath[at] {
+            let r = CGFloat(NexusMap.dot(m.links[at].count)) * dotScale + 6
+            c.stroke(Path(ellipseIn: CGRect(x: mx + m.x[at] * s - r, y: my + m.y[at] * s - r, width: 2 * r, height: 2 * r)), with: .color(honey), lineWidth: 2)
+        }
         if picked >= 0 {
             let r = CGFloat(NexusMap.dot(m.links[picked].count)) * pickedScale
             c.stroke(shape(mx + m.x[picked] * s, my + m.y[picked] * s, r, m.notebook[picked]), with: .color(honey), lineWidth: 2)
         }
 
-        // Titles only for the picked note (its folder beside it, muted) and for hubs once zoomed in.
+        // Titles only for the picked note (its folder beside it, muted), a picked path's stops, and hubs once zoomed in.
         for i in 0..<m.size {
-            if i != picked && !(v.scale > HUB_ZOOM && m.links[i].count >= HUB_LINKS) { continue }
+            let stop = onPath?[i] == true
+            if i != picked && !stop && !(route == nil && v.scale > HUB_ZOOM && m.links[i].count >= HUB_LINKS) { continue }
             let x = mx + m.x[i] * s, y = my + m.y[i] * s
             if x < -40 || y < -20 || x > w + 20 || y > h + 20 { continue }
             let title = m.titles[i].count > 22 ? String(m.titles[i].prefix(21)) + "…" : m.titles[i]
@@ -373,6 +483,17 @@ private struct NexusChart: View {
             if i == picked && !m.folders[i].isEmpty && m.folders[i] != "." {
                 let tw = text.measure(in: CGSize(width: CGFloat.infinity, height: .infinity)).width
                 c.draw(Text(m.folders[i]).font(.system(size: 12)).foregroundColor(muted), at: CGPoint(x: tx + tw + 6, y: y), anchor: .leading)
+            }
+        }
+        // Each stop's number above its note, in Roman numerals; a note that is a stop twice shows both.
+        if let route {
+            var above: [Int: String] = [:]
+            for (k, at) in route.at.enumerated() where at >= 0 { above[at] = above[at].map { "\($0), \(PathRules.roman(k + 1))" } ?? PathRules.roman(k + 1) }
+            for (at, label) in above {
+                let x = mx + m.x[at] * s, y = my + m.y[at] * s
+                if x < -40 || y < -20 || x > w + 40 || y > h + 20 { continue }
+                c.draw(Text(label).font(.custom("Georgia", size: 13)).foregroundColor(honey),
+                       at: CGPoint(x: x, y: y - Double(NexusMap.dot(m.links[at].count)) * Double(dotScale) - 6), anchor: .bottom)
             }
         }
     }
@@ -393,9 +514,11 @@ private struct NexusCard: View {
     let focus: (Int) -> Void
     let onOpen: (LocalNote) -> Void
     let onStartPath: (String) -> Void
+    /// Set while a path is picked that this note can join: "Add to this path" in place of "Start a path from here".
+    let onAddToPath: (() -> Void)?
     let onClose: () -> Void
     @State private var starting = false
-    @EnvironmentObject private var model: LibraryModel
+    @EnvironmentObject private var core: CoreBridge
 
     var body: some View {
         // As tall as it needs, and scrolling once it would be taller than the room it is given.
@@ -411,31 +534,6 @@ private struct NexusCard: View {
         }
     }
 
-    /// The note's cover, as the Tabularium shows it (a notebook's first page, a typed note's first lines), when this
-    /// device has it (DESIGN.md, Nexus: the preview card).
-    @ViewBuilder private var preview: some View {
-        if let file, let lib = model.lib,
-           let nf = lib.root.allFiles().first(where: { (lib.path($0.0) + [$0.1.name + "." + file.url.pathExtension]).joined(separator: "/") == file.rel })?.1 {
-            CardFace(color: nil, file: nf, width: 120, sub: "", refresh: model.version).padding(.vertical, StySize.space1)
-        } else if let file, file.canOpen, let text = Self.firstLines(file.url) {
-            Text(text).font(StyType.small).foregroundStyle(Sty.ink).lineLimit(6)
-                .padding(StySize.space3).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Sty.bg, in: StyShape.md).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
-        }
-    }
-
-    /// The first few hundred characters of a Markdown file, without its front matter or heading marks.
-    private static func firstLines(_ url: URL) -> String? {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? h.close() }
-        guard let data = try? h.read(upToCount: 1200), var s = String(data: data, encoding: .utf8) ?? String(data: data.dropLast(3), encoding: .utf8) else { return nil }
-        if s.hasPrefix("---\n"), let end = s.range(of: "\n---", range: s.index(s.startIndex, offsetBy: 4)..<s.endIndex) { s = String(s[end.upperBound...]) }
-        let lines = s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            .map { $0.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces) }
-        let text = lines.prefix(8).joined(separator: "\n")
-        return text.isEmpty ? nil : text
-    }
-
     private var content: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
             HStack(alignment: .top) {
@@ -443,7 +541,7 @@ private struct NexusCard: View {
                 Button("Close", action: onClose).buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
             }
             if !m.folders[i].isEmpty && m.folders[i] != "." { Text(m.folders[i]).font(StyType.small).foregroundStyle(Sty.inkMuted) }
-            preview
+            if let file { NotePreview(file: file) }
             let near = m.near(i)
             if !near.isEmpty {
                 Text("Related").font(StyType.caption).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space1)
@@ -454,12 +552,18 @@ private struct NexusCard: View {
                     }
                 }
             }
+            // A note's sticky notes and to-dos belong to the note, so they show here as in the note and on a path's stop.
+            NoteCardsSection(store: coreCards(m.ids[i], core.api), key: m.ids[i]).padding(.top, StySize.space1)
             if let file, file.canOpen {
                 Button("Go to this note") { onOpen(file) }.buttonStyle(StyButtonStyle(primary: true)).padding(.top, StySize.space1)
             } else if file == nil {
                 Text(!looked ? "Finding it on this device…" : "This note is not on this device.").font(StyType.small).foregroundStyle(Sty.inkMuted)
             }
-            Button("Start a path from here") { starting = true }.buttonStyle(StyButtonStyle()).padding(.top, StySize.space1)
+            if let onAddToPath {
+                Button("Add to this path", action: onAddToPath).buttonStyle(StyButtonStyle()).padding(.top, StySize.space1)
+            } else {
+                Button("Start a path from here") { starting = true }.buttonStyle(StyButtonStyle()).padding(.top, StySize.space1)
+            }
         }
         .padding(StySize.space4)
     }
@@ -512,7 +616,7 @@ private struct StartPathDialog: View {
                     let doc = try api.openPath(made)
                     // The note's path from the notes folder: its file here, else the atrium's own path, else its title.
                     let rel = try here ?? api.notHere().first { $0.id == noteId }?.path ?? (noteTitle + ".md")
-                    _ = try api.savePath(made, doc.title, "", [SyncCore.PathEntry(title: noteTitle, path: itinLink(doc.path, rel), id: noteId, comment: "")], doc.version, nil, nil)
+                    _ = try api.savePath(made, doc.title, "", [SyncCore.PathEntry(title: noteTitle, path: pathLink(doc.path, rel), id: noteId, comment: "")], doc.version)
                     return made
                 }
                 onStarted(id)
@@ -521,4 +625,36 @@ private struct StartPathDialog: View {
             }
         }
     }
+}
+
+/// A note's cover, as the Tabularium shows it (a notebook's first page, a typed note's first lines), when this device has it
+/// (DESIGN.md, Nexus: the preview card). The Nexus card and a path stop's card show it.
+struct NotePreview: View {
+    let file: LocalNote
+    @EnvironmentObject private var model: LibraryModel
+
+    var body: some View {
+        if let lib = model.lib,
+           let nf = lib.root.allFiles().first(where: { (lib.path($0.0) + [$0.1.name + "." + file.url.pathExtension]).joined(separator: "/") == file.rel })?.1 {
+            CardFace(color: nil, file: nf, width: 120, sub: "", refresh: model.version).padding(.vertical, StySize.space1)
+        } else if file.canOpen, let text = Self.firstLines(file.url) {
+            Text(text).font(StyType.small).foregroundStyle(Sty.ink).lineLimit(6)
+                .padding(StySize.space3).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Sty.bg, in: StyShape.md).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+        }
+    }
+
+    /// The first few hundred characters of a Markdown file, without its front matter or heading marks.
+    private static func firstLines(_ url: URL) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        guard let data = try? h.read(upToCount: 1200), var s = String(data: data, encoding: .utf8) ?? String(data: data.dropLast(3), encoding: .utf8) else { return nil }
+        s = NoteCards.split(s).0 // the note's sticky notes and to-dos show below the preview, not in it
+        if s.hasPrefix("---\n"), let end = s.range(of: "\n---", range: s.index(s.startIndex, offsetBy: 4)..<s.endIndex) { s = String(s[end.upperBound...]) }
+        let lines = s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .map { $0.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces) }
+        let text = lines.prefix(8).joined(separator: "\n")
+        return text.isEmpty ? nil : text
+    }
+
 }

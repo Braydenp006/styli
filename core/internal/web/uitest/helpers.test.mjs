@@ -664,9 +664,8 @@ test("guessBrowserName names common browsers", () => {
   assert.equal(guessBrowserName(""), "Browser");
 });
 
-test("nexus and itinerarium are routes", () => {
+test("the nexus is a route", () => {
   assert.deepEqual(parseRoute("#/nexus"), { name: "nexus" });
-  assert.deepEqual(parseRoute("#/itinerarium"), { name: "itinerarium" });
   assert.deepEqual(parseRoute("#/nexus/x"), { name: "notfound" });
   assert.equal(href.nexus(), "#/nexus");
 });

@@ -343,73 +343,61 @@ class SyncCore(private val context: Context, private val root: File, private val
         }.getOrNull()
     }
 
-    // ---- Itineraria, paths through notes (see core/mobile/itinerarium.go). Not on the UI thread: they scan the folder. They throw an IOException that says why, for the person. ----
+    // ---- Paths through notes, shown in the Nexus (see core/mobile/paths.go). Not on the UI thread: they scan the folder. They throw an IOException that says why, for the person. ----
 
-    /** A path in the list: [path] is its file, with slashes; [modified] in epoch milliseconds. */
-    data class PathListed(val id: String, val title: String, val path: String, val modified: Long)
-    /** One entry of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved. */
+    /** A path in the list: [path] is its file, with slashes; [modified] in epoch milliseconds; [about] its description's first line. */
+    data class PathListed(val id: String, val title: String, val path: String, val modified: Long, val stops: Int = 0, val about: String = "")
+    /** One stop of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved. */
     data class PathEntry(val title: String, val path: String, val id: String, val comment: String, val state: String = "")
     /** An opened path; [path] is its own file, with slashes, which its links are relative to. Save it with [version] as the base. A path with [conflict] can't be saved here: it is settled in the Markdown editor. */
-    data class PathDoc(val id: String, val path: String, val version: String, val conflict: Boolean, val title: String, val description: String, val entries: List<PathEntry>, val board: List<BoardCard>? = null, val ending: PathEnding? = null)
+    data class PathDoc(val id: String, val path: String, val version: String, val conflict: Boolean, val title: String, val description: String, val entries: List<PathEntry>, val overview: PathOverview? = null)
 
-    /** The paths on this tablet, by title. */
-    fun itineraria(): List<PathListed> = asked {
-        val a = org.json.JSONArray(theCore().itinerariaJSON())
-        (0 until a.length()).map { i -> a.getJSONObject(i).let { PathListed(it.getString("id"), it.optString("title"), it.optString("path"), runCatching { java.time.Instant.parse(it.getString("modified")).toEpochMilli() }.getOrDefault(0L)) } }
+    /** The paths on this device, by title. */
+    fun paths(): List<PathListed> = asked {
+        val a = org.json.JSONArray(theCore().pathsJSON())
+        (0 until a.length()).map { i -> a.getJSONObject(i).let { PathListed(it.getString("id"), it.optString("title"), it.optString("path"), runCatching { java.time.Instant.parse(it.getString("modified")).toEpochMilli() }.getOrDefault(0L), it.optInt("stops"), it.optString("about")) } }
     }
     /** Opens a path; links to notes moved or renamed since are fixed and saved. */
     fun openPath(id: String): PathDoc = asked {
-        val o = JSONObject(theCore().itinerariumJSON(id))
+        val o = JSONObject(theCore().pathJSON(id))
         val a = o.optJSONArray("entries")
         PathDoc(o.getString("id"), o.optString("path"), o.getString("version"), o.optBoolean("conflict"), o.optString("title"), o.optString("description"),
             (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { PathEntry(it.optString("title"), it.optString("path"), it.optString("id"), it.optString("comment"), it.optString("state")) } },
-            o.optJSONArray("board")?.let { b -> ItinBoard.fromJson(MiniJson.parse("""{"board":$b}""")["board"] as? List<Any?>) },
-            o.optJSONObject("ending")?.let { e ->
+            o.optJSONObject("overview")?.let { e ->
                 val skip = e.optJSONArray("skip")
-                PathEnding(e.optString("text"), e.optString("made"), (0 until (skip?.length() ?: 0)).map { skip!!.getString(it) }, e.optString("extra"), e.optBoolean("stale"))
+                PathOverview(e.optString("text"), e.optString("made"), (0 until (skip?.length() ?: 0)).map { skip!!.getString(it) }, e.optString("extra"), e.optBoolean("stale"))
             })
     }
     /** Saves the whole path against [base] (the version it was opened at) and returns the new version. If the file changed since, nothing is written: open it again. */
-    /** [board] null leaves the file's board as it is, and [ending] null its ending; an ending with no text removes it. */
-    fun savePath(id: String, title: String, description: String, entries: List<PathEntry>, base: String, board: List<BoardCard>? = null, ending: PathEnding? = null): String {
+    /** [overview] null leaves the file's overview as it is; an overview with no text removes it. */
+    fun savePath(id: String, title: String, description: String, entries: List<PathEntry>, base: String, overview: PathOverview? = null): String {
         val a = org.json.JSONArray()
         entries.forEach { e -> a.put(JSONObject().put("title", e.title).put("path", e.path).put("id", e.id).put("comment", e.comment)) }
         val o = JSONObject().put("title", title).put("description", description).put("entries", a).put("base", base)
-        if (board != null) o.put("board", JSONObject(MiniJson.write(mapOf("board" to board.map(ItinBoard::toJson)))).getJSONArray("board"))
-        if (ending != null) o.put("ending", JSONObject().put("text", ending.text).put("made", ending.made).put("skip", org.json.JSONArray(ending.skip)).put("extra", ending.extra))
-        return asked { theCore().saveItinerarium(id, o.toString()) }.also { changes.trySend(Unit) }
+        if (overview != null) o.put("overview", JSONObject().put("text", overview.text).put("made", overview.made).put("skip", org.json.JSONArray(overview.skip)).put("extra", overview.extra))
+        return asked { theCore().savePath(id, o.toString()) }.also { changes.trySend(Unit) }
     }
     /** The core's ID of the note at [rel] (with slashes, from the top of the notes folder), or "" when it has none yet. Works unpaired. */
     fun noteId(rel: String): String = asked { theCore().idForPath(rel) }
-    /** The headings of the typed note [id] in order, (level, text), for a piece card to pick from. */
-    fun noteHeadings(id: String): List<Pair<Int, String>> = asked {
-        val a = JSONObject(theCore().noteHeadingsJSON(id)).optJSONArray("headings")
-        (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { it.optInt("level") to it.optString("text") } }
-    }
-    /** The Markdown under [heading] in the note [id] as it is now, or null once the heading is gone. */
-    fun noteSection(id: String, heading: String): String? = asked {
-        val o = JSONObject(theCore().noteSectionJSON(id, heading))
-        if (o.optBoolean("found")) o.optString("text") else null
-    }
-    /** The atrium's reader's overview of the notes [ids], and the tag of their text it was written from. Slow: it may take minutes. */
-    fun overview(ids: List<String>): Pair<String, String> = asked {
-        val o = JSONObject(theCore().itinOverviewJSON(org.json.JSONArray(ids).toString()))
-        o.optString("text") to o.optString("made")
-    }
 
-    /** The atrium's reader's ending of a path whose stops are [ids], in order. Slow: it may take minutes. */
-    fun ending(ids: List<String>): PathEnding = asked {
-        val o = JSONObject(theCore().itinEndingJSON(org.json.JSONArray(ids).toString()))
+    /** The atrium's reader's overview of a path whose stops are [ids], in order. Slow: it may take minutes. */
+    fun pathOverview(ids: List<String>): PathOverview = asked {
+        val o = JSONObject(theCore().pathOverviewJSON(org.json.JSONArray(ids).toString()))
         val skip = o.optJSONArray("skip")
-        PathEnding(o.optString("text"), o.optString("made"), (0 until (skip?.length() ?: 0)).map { skip!!.getString(it) })
-    }
-    /** A quiz the atrium's reader writes on [ids], in order; [focus] is the stop you are at ("" for the whole path). */
-    fun quiz(ids: List<String>, focus: String): Pair<List<QuizQuestion>, List<String>> = asked {
-        ItinQuiz.parse(theCore().itinQuizJSON(org.json.JSONArray(ids).toString(), focus))
+        PathOverview(o.optString("text"), o.optString("made"), (0 until (skip?.length() ?: 0)).map { skip!!.getString(it) })
     }
 
-    /** Makes a new, empty path called [title] in the Itineraria folder and returns its id. */
-    fun newPath(title: String): String = asked { theCore().newItinerarium(title) }.also { changes.trySend(Unit) }
+    /** Makes a new, empty path called [title] in the Paths folder and returns its id. */
+    fun newPath(title: String): String = asked { theCore().newPath(title) }.also { changes.trySend(Unit) }
+
+    // ---- A note's sticky notes and to-dos (see core/mobile/cards.go). Not on the UI thread. ----
+
+    /** The cards of the note [id]. */
+    fun cards(id: String): NoteCardsLoaded = asked { NoteCards.parse(theCore().cardsJSON(id)) }
+    /** Puts [card] into the note [id] (a new one at [at], or at the end when [at] is below 0; one with the id of a card there replaces it). */
+    fun putCard(id: String, card: NoteCard, at: Int = -1): NoteCardsLoaded = asked { NoteCards.parse(theCore().putCard(id, NoteCards.toJson(card), at.toLong())) }.also { changes.trySend(Unit) }
+    /** Takes the card [cardId] away from the note [id]. */
+    fun removeCard(id: String, cardId: String): NoteCardsLoaded = asked { NoteCards.parse(theCore().removeCard(id, cardId)) }.also { changes.trySend(Unit) }
 
     /** A path the atrium suggests: [steps] in order, each a note's id, title, path on the atrium (with slashes) and the AI's note about it. */
     data class SuggestedPath(val key: String, val title: String, val about: String, val steps: List<SuggestedStep>)
@@ -431,7 +419,7 @@ class SyncCore(private val context: Context, private val root: File, private val
     }
     /** Not now: the atrium does not offer it again while its notes stay the same. */
     fun dismissSuggested(key: String) { asked { theCore().dismissSuggested(key) } }
-    /** Makes the suggested path here, in the Itineraria folder, and returns its id. */
+    /** Makes the suggested path here, in the Paths folder, and returns its id. */
     fun acceptSuggested(key: String): String = asked { theCore().acceptSuggested(key) }.also { changes.trySend(Unit) }
 
     /** A preset for adding a PDF: [kind] is "slides", "textbook" or "none"; [folder] is where the notebook goes, with slashes from the top ("" for the folder the person is in); [manual] is read only when asked. */

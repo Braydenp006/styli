@@ -169,7 +169,7 @@ jobs:
             echo "STYLI-SHOT-BEGIN $id"; base64 -i "shot-$id.jpg" | fold -w 1000; echo "STYLI-SHOT-END $id"
             if [ "$id" = "$phone" ]; then
               # Each section on the iPhone, the folder panel and the Tabularium's menu, for checking the phone layout without a phone.
-              for shot in tabularium nexus itinerarium trash settings panel menu; do
+              for shot in tabularium nexus trash settings panel menu; do
                 xcrun simctl terminate "$id" "$bundle" || true
                 case "$shot" in
                   panel) extra="-styliPanel YES"; s=tabularium ;;

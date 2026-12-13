@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"styli/core/internal/paths"
 	"time"
 	"unicode/utf8"
 
@@ -19,7 +20,7 @@ import (
 	"styli/core/internal/vault"
 )
 
-// Suggested paths (DESIGN.md, Itinerarium, "Suggested paths"). Each topic of the Nexus with a few notes becomes a path
+// Suggested paths (DESIGN.md, Nexus paths, "Suggested paths"). Each topic of the Nexus with a few notes becomes a path
 // the person may accept: its notes in date order (or the reader's, with the AI path maker on), and a title, a line about
 // it and a note per step from the reader. Suggestions are kept in ai.db, known by their set of notes; nothing is written
 // into the vault here. Accepting one is the caller's (it writes an ordinary path file).
@@ -252,7 +253,7 @@ func (q *Queue) noteInfo(g vault.Group) (made int64, preset string) {
 	return max(m.Made, 0) / 1000, m.Preset
 }
 
-// pathsInVault is the note ids of each path (an Itinerarium note) in the vault, found by the marker on the first line.
+// pathsInVault is the note ids of each path in the vault, found by the marker on the first line.
 func (q *Queue) pathsInVault(groups []vault.Group) [][]string {
 	var out [][]string
 	for _, g := range groups {
@@ -260,7 +261,7 @@ func (q *Queue) pathsInVault(groups []vault.Group) [][]string {
 			continue
 		}
 		text, _, err := q.v.ReadNote(g.ID)
-		if err != nil || !strings.HasPrefix(strings.TrimLeft(string(text), " \t\r\n"), "<!-- styli:itinerarium -->") {
+		if err != nil || !strings.HasPrefix(strings.TrimLeft(string(text), " \t\r\n"), paths.Marker) {
 			continue
 		}
 		var ids []string

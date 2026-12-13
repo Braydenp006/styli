@@ -47,7 +47,7 @@ final class CoreBridge: ObservableObject {
     @Published private(set) var changes = 0
 
     @Published private var core: MobileCore? // published so views that read `api` see the core open
-    /// The open core, as StyliKit's CoreAPI (SyncCore.kt's itinerarium, search and storage calls), or nil while none is
+    /// The open core, as StyliKit's CoreAPI (SyncCore.kt's paths, cards, search and storage calls), or nil while none is
     /// open. Its calls block: run them off the main thread. Paired or not, ask `paired()` where it matters.
     var api: CoreAPI? { core }
     private var folder: URL?

@@ -30,17 +30,6 @@ enum Sty {
     static let honeyTint = token(0xC8902E33, 0xE0AE5733, alpha: true) // honey-tint
     static let danger = token(0xB3261E, 0xF2B8B5)        // danger
     static let success = token(0x2E6B45, 0x8FD3A8)       // success
-    // The Itinerarium board only.
-    static let boardWax = token(0xE8CF98, 0x3B2F1D)      // board-wax
-    static let boardFrame = token(0x6B4A2B, 0x8A6440)    // board-frame
-    static let boardGroove = token(0x6B4A2B73, 0x0000008C, alpha: true)      // board-groove
-    static let boardGrooveLight = token(0xFFFFFF8C, 0xFFFFFF12, alpha: true) // board-groove-light
-    static let boardLink = token(0x744A0C, 0xE0AE57)     // board-link
-    // The Itinerarium board on a phone: a Roman road.
-    static let roadGround = token(0xD9CFB4, 0x2A261E)    // road-ground
-    static let roadStone = token(0xB8AE9C, 0x4A4438)     // road-stone
-    static let roadJoint = token(0x8C8273, 0x1E1B16)     // road-joint
-    static let roadKerb = token(0x7A6F5E, 0x6B6252)      // road-kerb
 }
 
 /// Spacing (space-1 to space-7), radius (radius-sm, -md, -lg, -pill) and the touch target, in points (CSS px).

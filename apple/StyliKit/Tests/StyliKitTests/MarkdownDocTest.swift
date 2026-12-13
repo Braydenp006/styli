@@ -68,4 +68,39 @@ final class MarkdownDocTest: XCTestCase {
         let d = MarkdownDoc(f); XCTAssertEqual("café ✓", try d.load())
         try d.save("café ✓!"); XCTAssertEqual("café ✓!", try readText(f))
     }
+
+    // A note's sticky notes and to-dos are a block at its end that the editor never shows; saves keep the file's block.
+    func testTheCardsBlockIsKeptOutOfTheEditorAndPutBackOnSave() throws {
+        try write(f, "one\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        let d = MarkdownDoc(f); XCTAssertEqual("one\n", try d.load())
+        XCTAssertEqual("one\n", try d.theirs())
+        XCTAssertEqual(MarkdownDoc.OK, try d.save("one two"))
+        XCTAssertEqual("one two\n\n<!-- styli:cards -->\n- [ ] eggs\n", try readText(f))
+    }
+
+    func testAChangeToTheCardsAloneElsewhereIsTakenInQuietly() throws {
+        try write(f, "one\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        let d = MarkdownDoc(f); _ = try d.load()
+        try write(f, "one\n\n<!-- styli:cards -->\n- [x] eggs\n") // ticked in the Nexus
+        XCTAssertEqual(MarkdownDoc.OK, try d.save("one two"))
+        XCTAssertEqual("one two\n\n<!-- styli:cards -->\n- [x] eggs\n", try readText(f))
+        XCTAssertEqual(["N.md"], try names()) // nothing kept beside it: nothing of theirs was lost
+    }
+
+    func testCardsAddedElsewhereToANoteWithNoneAreKept() throws {
+        let d = MarkdownDoc(f); _ = try d.load()
+        try write(f, "one\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        XCTAssertEqual(MarkdownDoc.OK, try d.save("one two"))
+        XCTAssertEqual("one two\n\n<!-- styli:cards -->\n- [ ] eggs\n", try readText(f))
+    }
+
+    func testAChangeToTheTextElsewhereIsStillRefusedWhenItHasCards() throws {
+        try write(f, "one\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        let d = MarkdownDoc(f); _ = try d.load()
+        try write(f, "theirs\n\n<!-- styli:cards -->\n- [ ] eggs\n")
+        XCTAssertEqual(MarkdownDoc.CHANGED, try d.save("mine"))
+        XCTAssertEqual("theirs\n", try d.useTheirs())
+        XCTAssertEqual(MarkdownDoc.OK, try d.save("mine"))
+        XCTAssertEqual("mine\n\n<!-- styli:cards -->\n- [ ] eggs\n", try readText(f))
+    }
 }

@@ -26,9 +26,9 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 20. **Your own PDF view.** Whether to keep the browser's PDF viewer or draw PDFs ourselves. (Open question in `DESIGN.md`)
 21. **The Swift app's missing parts.** Not ported from the Android tablet yet: the chart dialog and some canvas tools (laser, connector, bucket, ruler and others). Main's work after the port also waits: the atrium handover and move screens, PDF export of chosen pages and the overview taps. (`APPLE.md`)
 22. **The phone layouts on real devices.** The iPhone app and the Android phone layout have only been checked by builds and simulators. (`HANDS-ON-TESTS.md`)
-23. **Paths in the Nexus** (decided 2026-12-13). A Paths section in the Nexus replaces the Itinerarium tab: selecting a path fades the notes not on it and draws its route; tapping a stop shows its page preview and its sticky notes and to-dos. Web first, then the tablet and the iPhone. (`audire-and-nexus-paths-plan.md`, Part 1, phases P1, P4, P7)
-24. **Sticky notes and to-dos on notes** (decided 2026-12-13). They belong to the note and show everywhere it appears, kept in the note's own files. (`audire-and-nexus-paths-plan.md`, Part 2, phases P2 and P3)
-25. **Moving existing paths over, then removing the Itinerarium** (decided 2026-12-13). Boards and endings become sticky notes and to-dos on notes, by a move started on the atrium; then the board, AI overviews, endings, quizzes and the Itinerarium screens go on every platform. (`audire-and-nexus-paths-plan.md`, Part 3, phases P5 and P6)
+23. ~~**Paths in the Nexus**~~ Built 2026-12-13 on the web, the tablet and the iPhone (decided 2026-12-13). A Paths section in the Nexus replaces the Itinerarium tab: selecting a path fades the notes not on it and draws its route; tapping a stop shows its page preview and its sticky notes and to-dos. Web first, then the tablet and the iPhone. (`audire-and-nexus-paths-plan.md`, Part 1, phases P1, P4, P7)
+24. ~~**Sticky notes and to-dos on notes**~~ Built 2026-12-13; the iPhone waits for a note sheet to show them inside a note (decided 2026-12-13). They belong to the note and show everywhere it appears, kept in the note's own files. (`audire-and-nexus-paths-plan.md`, Part 2, phases P2 and P3)
+25. ~~**Removing the Itinerarium**~~ Done 2026-12-13 on every platform: the tab, board, endings and quizzes are gone. No paths had been made yet, so nothing was moved over. (`audire-and-nexus-paths-plan.md`, Part 3, phases P5 and P6)
 
 ## For the future (List for the future in `DESIGN.md`)
 

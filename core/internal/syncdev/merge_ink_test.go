@@ -17,6 +17,7 @@ import (
 
 	"styli/core/internal/ink"
 	"styli/core/internal/ink/inkpb"
+	"styli/core/internal/notecards"
 	"styli/core/internal/vault"
 )
 
@@ -353,6 +354,84 @@ var mergeScenarios = []scenario{
 			onlyFiles(t, f, 7)
 		},
 	},
+	{
+		name:  "the cards, a different card added on each",
+		setup: carded,
+		act: bothDo(func(n nb) { n.put(cards, cardsOf("A", "first", "B", "from one")) },
+			func(n nb) { n.put(cards, cardsOf("A", "first", "C", "from two")) }),
+		want: func(t *testing.T, f map[string]string) {
+			contains(t, f, cards, "styli:card=A ", "styli:card=B ", "styli:card=C ", "from one", "from two")
+			lacksText(t, f, cards, "<<<<<<<", "clash=")
+			onlyFiles(t, f, 7)
+		},
+	},
+	{
+		name:  "the cards, the same card changed on both",
+		setup: carded,
+		act: bothDo(func(n nb) { n.put(cards, cardsOf("A", "changed on one")) },
+			func(n nb) { n.put(cards, cardsOf("A", "changed on two")) }),
+		want: func(t *testing.T, f map[string]string) {
+			contains(t, f, cards, "changed on one", "changed on two", "clash=1")
+			lacksText(t, f, cards, "<<<<<<<")
+			onlyFiles(t, f, 7)
+		},
+	},
+	{
+		name:  "the cards, one removed on one and another changed on the other",
+		setup: carded2,
+		act: bothDo(func(n nb) { n.put(cards, cardsFile) },
+			func(n nb) { n.put(cards, cardsOf("A", "first", "Z", "changed")) }),
+		want: func(t *testing.T, f map[string]string) {
+			contains(t, f, cards, "styli:card=A ", "changed")
+			lacksText(t, f, cards, "styli:card=Z -->\n  last", "<<<<<<<")
+			onlyFiles(t, f, 7)
+		},
+	},
+	{
+		name:  "the cards made on both",
+		setup: realNotebook,
+		act: bothDo(func(n nb) { n.put(cards, cardsOf("B", "from one")) },
+			func(n nb) { n.put(cards, cardsOf("C", "from two")) }),
+		want: func(t *testing.T, f map[string]string) {
+			contains(t, f, cards, "from one", "from two")
+			lacksText(t, f, cards, "<<<<<<<")
+			onlyFiles(t, f, 7)
+		},
+	},
+}
+
+// A notebook's cards (notecards.NotebookFile), merged card by card.
+const cards = "Maths/N.ink/" + notecards.NotebookFile
+
+// cardsOf is a cards file of sticky cards, given as id, text, id, text...
+func cardsOf(idText ...string) string {
+	var cs []string
+	for i := 0; i < len(idText); i += 2 {
+		cs = append(cs, "- sticky <!-- styli:card="+idText[i]+" -->\n  "+idText[i+1])
+	}
+	return notecards.Marker + "\n" + strings.Join(cs, "\n\n")
+}
+
+var cardsFile = cardsOf("A", "first")
+
+// lacksText fails if the file p holds any of nots.
+func lacksText(t *testing.T, files map[string]string, p string, nots ...string) {
+	t.Helper()
+	for _, n := range nots {
+		if strings.Contains(files[p], n) {
+			t.Fatalf("%s holds %q:\n%s", p, n, files[p])
+		}
+	}
+}
+
+func carded(w *world) {
+	realNotebook(w)
+	w.on(w.d1.v).put(cards, cardsFile)
+}
+
+func carded2(w *world) {
+	realNotebook(w)
+	w.on(w.d1.v).put(cards, cardsOf("A", "first", "Z", "last"))
 }
 
 // settleConflict is what the app does when a person has chosen: the copies are

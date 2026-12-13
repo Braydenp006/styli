@@ -70,10 +70,8 @@ type Deps struct {
 	Nexus Nexus
 	// Suggester, if set, is the atrium's AI queue too (see suggested.go).
 	Suggester Suggester
-	// Overviews, if set, is the atrium's AI queue too (see overview.go).
-	Overviews Overviewer
-	// PathEnds, if set, is the atrium's AI queue too (see pathend.go).
-	PathEnds PathEnder
+	// PathOverviews, if set, is the atrium's AI queue too (see pathoverview.go).
+	PathOverviews PathOverviewer
 	// Recovery, if set, is the atrium's recovery after a lost atrium: it
 	// serves the statement that confirmed it and takes devices' reports (see
 	// recover.go).
@@ -161,8 +159,7 @@ func newHandler(d Deps) http.Handler {
 	s.historyRoutes(mux)
 	s.nexusRoutes(mux)
 	s.suggestedRoutes(mux)
-	s.overviewRoutes(mux)
-	s.pathEndRoutes(mux)
+	s.pathOverviewRoutes(mux)
 	s.searchRoutes(mux)
 	s.recoverRoutes(mux)
 	s.windowRoutes(mux)

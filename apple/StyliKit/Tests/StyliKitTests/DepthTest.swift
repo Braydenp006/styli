@@ -12,7 +12,7 @@ final class DepthTest: XCTestCase {
 
     /// A token's CSS shadow for light or dark, as written in tokens.json.
     private func css(_ text: String, _ name: String, _ mode: String) throws -> String {
-        let lines = ItinBoard.lines(text).filter { $0.contains("\"name\": \"\(name)\"") }
+        let lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }.map(String.init).filter { $0.contains("\"name\": \"\(name)\"") }
         XCTAssertEqual(1, lines.count)
         let m = try XCTUnwrap(lines[0].firstMatch(of: try Regex("\"\(mode)\": \"([^\"]+)\"")))
         return String(m.output[1].substring!)

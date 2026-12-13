@@ -14,7 +14,11 @@ import { drawChart, speckField, CHART_RINGS } from "../nexussky.js";
 import { leanTarget, stepLean } from "../nexuslean.js";
 import { coverText } from "../folders.js";
 import { mulberry32, initLayout, stepLayout, fitView, findTopics, settleSome, settleSteps } from "../nexuslayout.js";
-import { startPathDialog } from "./itinstart.js";
+import { startPathDialog } from "./pathstart.js";
+import { createPathsPanel } from "./nexuspaths.js";
+import { createNoteCards } from "./notecards.js";
+import { roman, routeOf } from "../pathlogic.js";
+import { here } from "../pathhere.js";
 import { relativeTime, fullDate } from "../time.js";
 
 export { mulberry32, initLayout, stepLayout, fitView, findTopics };
@@ -139,6 +143,16 @@ export function view() {
   return built.element;
 }
 
+// The Nexus as a page of the workspace: its element, and show(route), which selects the path in
+// #/nexus/path/<id> (or opens the Paths panel for the old #/itinerarium).
+export const page = {
+  get element() { return view(); },
+  show(route) {
+    view();
+    built.show(route);
+  },
+};
+
 function create() {
   const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" }, "Loading…");
   const canvas = h("canvas", { class: "nexus-canvas", "tabindex": "0", "aria-label": "Graph of your notes" });
@@ -151,14 +165,24 @@ function create() {
   const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
   const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, "Show as list");
+  const pathsBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, icon("route", 16), "Paths");
   const resetBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Reset view");
-  const tools = h("div", { class: "nexus-tools" }, listBtn, resetBtn);
+  const tools = h("div", { class: "nexus-tools" }, pathsBtn, listBtn, resetBtn);
+  const panel = createPathsPanel({
+    selected: (p, opts) => pathSelected(p, opts),
+    focusStop: (i) => focusStop(i),
+    adding: (on) => setAdding(on),
+    urlChanged: (id) => pathUrl(id),
+    onMap: (entry) => stopNode(entry) >= 0,
+    close: () => closePaths(),
+  });
+  const body = h("div", { class: "nexus-body" }, panel.element, stage);
   const element = h("section", { class: "nexus-view", "aria-labelledby": "nexus-title" },
     h("header", { class: "nexus-head" },
       h("h1", { class: "view-title", id: "nexus-title" }, "Nexus"),
       status,
       tools),
-    msg, stage, list);
+    msg, body, list);
 
   const ctx = canvas.getContext("2d");
   let seq = 0;
@@ -206,6 +230,10 @@ function create() {
   let fadeAt = 0;
   let touched = false; // the user has dragged, panned or zoomed since the map was laid out
   let fitDue = false; // it settled while off screen: fit it when it shows
+  let sel = null; // the selected path: { path, at: a node per stop or -1, route, on: Set of its nodes, stopAt: Map node -> stop }
+  let adding = false; // tap-to-add: a tap on a note adds it to the selected path
+  let nodeOf = new Map(); // note id -> node index
+  let pendingPath = null; // a path asked for by the address before the map loaded
 
   // ---- colours, from the design tokens only, so both themes work ----
 
@@ -258,7 +286,9 @@ function create() {
     // shortcut: every note and link is drawn on every frame; past a few thousand notes skip what is off screen.
     const many = Math.min(1, Math.max(0, (meta.length - 150) / 850)); // 0 up to 150 notes, 1 from 1,000
     const dotScale = 1 - 0.55 * many;
-    const near = hoverNode >= 0 ? new Set([hoverNode, ...adj[hoverNode]]) : null;
+    const near = hoverNode >= 0 ? new Set([hoverNode, ...adj[hoverNode]]) : sel && sel.on.size ? sel.on : null;
+    const pathFade = !(hoverNode >= 0) && Boolean(sel && sel.on.size); // a selected path: the rest fades to about 15%
+    const faded = pathFade ? 0.15 : 0.22;
 
     g.lineWidth = 1 / zoom;
     g.lineCap = "round";
@@ -272,7 +302,9 @@ function create() {
       const e = state.edges[i];
       if (hidden && (hidden.has(e.a) || hidden.has(e.b))) continue; // a new note still being placed
       let alpha = (0.12 + 0.68 * e.score) * (1 - 0.6 * many) * (fading && (fading.has(e.a) || fading.has(e.b)) ? fadeK : 1);
-      if (near) {
+      if (pathFade) {
+        if (!(sel.on.has(e.a) && sel.on.has(e.b))) alpha *= 0.15;
+      } else if (near) {
         if (e.a === hoverNode || e.b === hoverNode) { lit.push([i, 0.85]); continue; }
         alpha = 0.05;
       } else if (i === hoverEdge) {
@@ -314,7 +346,7 @@ function create() {
       const fade = near && !near.has(i);
       const key = rgba(nodeColour(c, i), 1) + (fade ? "|f" : "");
       (fills.get(key) || fills.set(key, []).get(key)).push(i);
-      if ((near && near.has(i)) || i === selected) rings.push(i);
+      if ((near && near.has(i) && !pathFade) || i === selected || (pathFade && hereNode(i))) rings.push(i);
     }
     // The picked note grows (eased) and gets a ring, so it is plain which one it is.
     const grown = calm() ? 1 : Math.min(1, (performance.now() - selAt) / SEL_MS);
@@ -323,20 +355,21 @@ function create() {
     const size = (i) => (DOT(adj[i].length) * (i === selected ? selScale : dotScale)) / zoom;
     const dot = (i) => [state.nodes[i].x + dx(i), state.nodes[i].y + dy(i), size(i), meta[i].kind === "notebook"];
     for (const [key, list] of fills) {
-      g.globalAlpha = key.endsWith("|f") ? 0.22 : 1;
+      g.globalAlpha = key.endsWith("|f") ? faded : 1;
       g.fillStyle = key.replace("|f", "");
       g.beginPath();
       for (const i of list) addShape(g, ...dot(i));
       g.fill();
     }
     for (const i of arriving) {
-      g.globalAlpha = fadeK * (near && !near.has(i) ? 0.22 : 1);
+      g.globalAlpha = fadeK * (near && !near.has(i) ? faded : 1);
       g.fillStyle = rgba(nodeColour(c, i), 1);
       g.beginPath();
       addShape(g, ...dot(i));
       g.fill();
     }
     g.globalAlpha = 1;
+    if (sel && sel.route.length) drawRoute(g, c, dx, dy);
     g.lineWidth = 2 / zoom;
     for (const i of rings) {
       g.strokeStyle = rgba(c.honeyText, near && i !== hoverNode && i !== selected ? 0.55 : 1);
@@ -352,6 +385,7 @@ function create() {
     g.textAlign = "left";
     g.textBaseline = "middle";
     const hubs = zoom > HUB_ZOOM;
+    if (sel) drawNumerals(g, c, dx, dy, size);
     for (let i = 0; i < state.nodes.length; i++) {
       const isSel = i === selected;
       if (!isSel && !(hubs && adj[i].length >= HUB_LINKS)) continue;
@@ -368,6 +402,175 @@ function create() {
     }
     g.restore();
     place();
+  }
+
+  // ---- a selected path: the route through its stops, and their numbers ----
+
+  // A honey line through the stops in order: solid where two stops have a link between them, dashed where they don't.
+  function drawRoute(g, c, dx, dy) {
+    g.save();
+    g.strokeStyle = rgba(c.honeyText, 0.9);
+    g.lineWidth = 2.5 / zoom;
+    g.lineCap = "round";
+    for (const dashed of [false, true]) {
+      g.setLineDash(dashed ? [6 / zoom, 6 / zoom] : []);
+      g.beginPath();
+      for (const leg of sel.route) {
+        if (leg.linked === dashed) continue;
+        const a = state.nodes[leg.a];
+        const b = state.nodes[leg.b];
+        g.moveTo(a.x + dx(leg.a), a.y + dy(leg.a));
+        g.lineTo(b.x + dx(leg.b), b.y + dy(leg.b));
+      }
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  // Each stop's Roman numeral above its note, in the display font. A note on the path twice shows both.
+  function drawNumerals(g, c, dx, dy, size) {
+    g.save();
+    g.font = `400 ${15 / zoom}px ${c.display}`;
+    g.textAlign = "center";
+    g.textBaseline = "bottom";
+    const marks = new Map();
+    sel.at.forEach((node, k) => {
+      if (node < 0) return;
+      (marks.get(node) || marks.set(node, []).get(node)).push(roman(k + 1));
+    });
+    for (const [node, list] of marks) {
+      const nd = state.nodes[node];
+      const x = nd.x + dx(node);
+      const y = nd.y + dy(node) - size(node) - 3 / zoom;
+      const text = list.join(", ");
+      g.lineWidth = 3 / zoom;
+      g.strokeStyle = rgba(c.surface, 0.9);
+      g.strokeText(text, x, y);
+      g.fillStyle = rgba(c.honeyText, 1);
+      g.fillText(text, x, y);
+    }
+    g.restore();
+  }
+
+  // The stop this device is at on the selected path, ringed on the map.
+  function hereNode(i) {
+    if (!sel) return false;
+    const at = here().at(sel.path.id);
+    return Boolean(at) && meta[i]?.id === at;
+  }
+
+  // Where a stop's note is on the map, or -1.
+  function stopNode(entry) {
+    if (!entry?.id || entry.state === "missing" || entry.state === "trash") return -1;
+    const i = nodeOf.get(entry.id);
+    return i == null ? -1 : i;
+  }
+
+  // The panel picked a path (or changed it, or cleared it): work out its nodes and route, and fit it when asked.
+  function pathSelected(p, { fit = false } = {}) {
+    if (!p) {
+      const had = Boolean(sel);
+      sel = null;
+      canvas.setAttribute("aria-label", meta.length ? ariaLabel() : "No notes yet");
+      if (had && focus >= 0) unfocus();
+      else if (had && !touched) moveTo(fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24));
+      requestDraw();
+      return;
+    }
+    const linked = (a, b) => adj[a].includes(b);
+    const r = routeOf(p.entries, (id) => nodeOf.get(id), linked);
+    const on = new Set(r.at.filter((i) => i >= 0));
+    const stopAt = new Map();
+    r.at.forEach((node, k) => { if (node >= 0 && !stopAt.has(node)) stopAt.set(node, k); });
+    sel = { path: p, at: r.at, route: r.route, on, stopAt };
+    canvas.setAttribute("aria-label", `${ariaLabel()} The path ${p.title || "Untitled"} is selected: ${on.size} of its stops are on the map.`);
+    if (fit && on.size && state) {
+      focus = -1;
+      selected = -1;
+      card.classList.remove("is-on");
+      card.hidden = true;
+      moveTo(fitView(pathBounds(), stage.clientWidth, stage.clientHeight, 48));
+    }
+    if (focus >= 0) showCard(focus); // the card shows whether it is a stop now
+    requestDraw();
+  }
+
+  // The selected path's notes, with room round them.
+  function pathBounds() {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const i of sel.on) {
+      const nd = state.nodes[i];
+      x0 = Math.min(x0, nd.x);
+      y0 = Math.min(y0, nd.y);
+      x1 = Math.max(x1, nd.x);
+      y1 = Math.max(y1, nd.y);
+    }
+    const pad = 60;
+    return { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad };
+  }
+
+  // Stop k of the selected path: its note in front with its card, or, when it has no spot on the map, its card alone.
+  function focusStop(k) {
+    if (!sel || !sel.path.entries[k]) return;
+    if (!list.hidden) listBtn.click();
+    const node = sel.at[k];
+    if (node >= 0) {
+      requestAnimationFrame(() => focusNode(node, k));
+      return;
+    }
+    focus = -1;
+    selected = -1;
+    showStopCard(k, -1);
+  }
+
+  function setAdding(on) {
+    adding = on;
+    canvas.classList.toggle("is-adding", on);
+    if (on && focus >= 0) unfocus();
+  }
+
+  // The address follows the selected path, without a new step in the history.
+  function pathUrl(id) {
+    if (!/^#\/(nexus|itinerarium)\b/.test(location.hash)) return;
+    const to = id ? href.nexusPath(id) : href.nexus();
+    if (location.hash !== to) history.replaceState(null, "", to);
+  }
+
+  function openPaths() {
+    if (!panel.element.hidden) return;
+    if (!list.hidden) listBtn.click();
+    panel.element.hidden = false;
+    pathsBtn.setAttribute("aria-pressed", "true");
+    body.classList.add("has-paths");
+    if (!panel.path()) panel.showList();
+  }
+
+  function closePaths() {
+    panel.setAdding(false);
+    panel.element.hidden = true;
+    pathsBtn.setAttribute("aria-pressed", "false");
+    body.classList.remove("has-paths");
+    if (sel) {
+      pathSelected(null);
+      pathUrl(null);
+    }
+    panel.showList(); // clears the path, so it opens on the list next time
+    panel.element.hidden = true;
+  }
+
+  // From the address: #/nexus/path/<id> selects that path; the old #/itinerarium opens the panel on its list.
+  function show(route) {
+    if (route?.path) {
+      openPaths();
+      if (panel.path()?.id === route.path) return;
+      if (!state) { pendingPath = route.path; return; }
+      panel.open(route.path, { fit: true });
+    } else if (route?.paths) {
+      openPaths();
+    }
   }
 
   // ---- the sky: a soft gradient, faint stars, a glow behind each topic ----
@@ -616,7 +819,7 @@ function create() {
     return v;
   }
 
-  function focusNode(i) {
+  function focusNode(i, stop = -1) {
     if (!state || i < 0 || i >= meta.length) return;
     focus = i;
     if (selected !== i) selAt = performance.now();
@@ -626,7 +829,7 @@ function create() {
     hideTip();
     moveTo(viewOn(i));
     showLabel(topics[i]);
-    showCard(i);
+    showCard(i, stop);
   }
 
   function unfocus() {
@@ -638,7 +841,7 @@ function create() {
     card.classList.remove("is-on");
     cardSeq++;
     setTimeout(() => { if (focus < 0) card.hidden = true; }, calm() ? 0 : LABEL_MS);
-    moveTo(fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24));
+    moveTo(sel && sel.on.size ? fitView(pathBounds(), stage.clientWidth, stage.clientHeight, 48) : fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24));
   }
 
   const topicLabel = (t) => names[t] || topicName(topicTexts(members[t] || []), t);
@@ -662,7 +865,8 @@ function create() {
     }
   }
 
-  function showCard(i) {
+  function showCard(i, stop = -1) {
+    if (sel && (stop >= 0 || sel.stopAt.has(i))) return showStopCard(stop >= 0 ? stop : sel.stopAt.get(i), i);
     const mine = ++cardSeq;
     const nd = meta[i];
     const cover = h("div", { class: "sty-cover-page nexus-card-cover", "aria-hidden": "true" });
@@ -672,7 +876,7 @@ function create() {
       return k >= 0 ? edgeMeta[k].reason.trim() : "";
     };
     setChildren(card,
-      h("button", { class: "sty-icon-btn nexus-card-close", type: "button", "aria-label": "Close the preview", onclick: unfocus }, icon("close", 18)),
+      h("button", { class: "sty-icon-btn nexus-card-close", type: "button", "aria-label": "Close the preview", onclick: closeCard }, icon("close", 18)),
       h("h2", { class: "nexus-card-title" }, nd.title),
       nd.folder && nd.folder !== "." ? h("p", { class: "nexus-card-muted" }, nd.folder) : null,
       cover,
@@ -684,13 +888,25 @@ function create() {
             h("button", { class: "nexus-card-link", type: "button", onclick: () => focusNode(j) }, meta[j].title),
             why ? h("span", { class: "nexus-card-muted" }, why.length > TOPIC_CUT ? why.slice(0, TOPIC_CUT) + "…" : why) : null);
         }))) : null,
-      h("button", { class: "sty-btn sty-btn--secondary nexus-card-go", type: "button", onclick: () => startPathDialog(nd) }, "Start a path from here"),
+      createNoteCards(nd.id).element,
+      sel && !sel.path.conflict
+        ? h("button", { class: "sty-btn sty-btn--secondary nexus-card-go", type: "button", onclick: () => addToPath(nd) }, "Add to this path")
+        : h("button", { class: "sty-btn sty-btn--secondary nexus-card-go", type: "button", onclick: () => startPathDialog(nd) }, "Start a path from here"),
       h("a", { class: "sty-btn sty-btn--primary nexus-card-go", href: href.note(nd.id) }, "Go to this note"));
+    reveal(mine);
+    fillCover(cover, nd, mine);
+  }
+
+  // The card slides in, unless it is on screen already.
+  function reveal(mine) {
     const shown = !card.hidden;
     card.hidden = false;
     if (shown) card.classList.add("is-on");
     else requestAnimationFrame(() => { if (cardSeq === mine) card.classList.add("is-on"); });
     place();
+  }
+
+  function fillCover(cover, nd, mine) {
     coverOf(nd).then((cv) => {
       if (cardSeq !== mine) return;
       if (cv.picture != null) {
@@ -699,6 +915,54 @@ function create() {
         cover.textContent = cv.text || (nd.kind === "notebook" ? "" : "No text yet.");
       }
     }).catch(() => {});
+  }
+
+  async function addToPath(nd) {
+    if (await panel.addNote({ id: nd.id, title: nd.title })) showCard(focus); // it is a stop now
+  }
+
+  // Stop k of the selected path, on its note i (or -1 when it has no spot on the map): the page preview, which opens the
+  // note, its sticky notes and to-dos, Previous and Next along the path, and the note about this stop.
+  function showStopCard(k, i) {
+    const mine = ++cardSeq;
+    const entries = sel.path.entries;
+    const entry = entries[k];
+    const nd = i >= 0 ? meta[i] : { id: entry.id, title: entry.title, folder: "", kind: "note" };
+    const onDevice = entry.state === "here";
+    const visit = () => panel.visited(k);
+    const cover = h(onDevice ? "a" : "div", {
+      class: "sty-cover-page nexus-card-cover nexus-stop-cover", "aria-hidden": "true", tabindex: "-1",
+      href: onDevice ? href.note(entry.id) : undefined, onclick: onDevice ? visit : undefined,
+    });
+    const lock = Boolean(sel.path.conflict);
+    const about = h("textarea", {
+      class: "sty-input", rows: 2, "aria-label": "About this stop on the path", placeholder: "About this stop", disabled: lock,
+      onchange: () => panel.setComment(k, about.value),
+    }, entry.comment || "");
+    const step = (to) => h("button", {
+      class: "sty-btn sty-btn--secondary", type: "button", disabled: to < 0 || to >= entries.length,
+      "aria-label": to < k ? "Previous stop" : "Next stop", onclick: () => focusStop(to),
+    }, to < k ? icon("back", 16) : null, to < k ? "Previous" : "Next", to > k ? h("span", { class: "nexus-step-next" }, icon("back", 16)) : null);
+    setChildren(card,
+      h("button", { class: "sty-icon-btn nexus-card-close", type: "button", "aria-label": "Close the preview", onclick: closeCard }, icon("close", 18)),
+      h("p", { class: "nexus-stop-number" }, h("span", { "aria-hidden": "true" }, roman(k + 1)), h("span", { class: "sr-only" }, `Stop ${k + 1} of ${entries.length}`)),
+      h("h2", { class: "nexus-card-title" }, entry.title),
+      nd.folder && nd.folder !== "." ? h("p", { class: "nexus-card-muted" }, nd.folder) : null,
+      onDevice ? cover : h("p", { class: "nexus-card-muted" }, entry.state === "not_here" ? "This note isn't on this device." : entry.state === "trash" ? "This note is in the trash." : "This note can't be found."),
+      onDevice ? createNoteCards(entry.id).element : null,
+      h("label", { class: "sty-field" }, h("span", {}, "About this stop"), about),
+      h("div", { class: "nexus-stop-steps" }, step(k - 1), step(k + 1)),
+      onDevice ? h("a", { class: "sty-btn sty-btn--primary nexus-card-go", href: href.note(entry.id), onclick: visit }, "Go to this note") : null);
+    reveal(mine);
+    if (onDevice) fillCover(cover, nd, mine);
+  }
+
+  // The card's X: the map comes back round the note, or round the path.
+  function closeCard() {
+    if (focus >= 0) return unfocus();
+    cardSeq++;
+    card.classList.remove("is-on");
+    setTimeout(() => { if (focus < 0) card.hidden = true; }, calm() ? 0 : LABEL_MS);
   }
 
   // A note's cover as the Tabularium shows it: a notebook's cover page (or its first page when it has none), drawn by
@@ -901,6 +1165,7 @@ function create() {
         adj[a].push(b);
         adj[b].push(a);
       }
+      nodeOf = index;
       topics = findTopics(meta, seeds, 1);
       members = [];
       topics.forEach((t, i) => { if (t >= 0) (members[t] || (members[t] = [])).push(i); });
@@ -935,6 +1200,13 @@ function create() {
       drawLegend();
       settleFresh(true);
       fit();
+      if (pendingPath) {
+        const id = pendingPath;
+        pendingPath = null;
+        panel.open(id, { fit: true });
+      } else if (panel.path()) {
+        pathSelected(panel.path(), { fit: false }); // the map is new: find the stops on it again
+      }
     } catch (err) {
       if (mine !== seq) return;
       status.textContent = "";
@@ -1032,7 +1304,9 @@ function create() {
 
   // The whole map in view, or, with a note picked, that note in front: picking a note always wins.
   function fit() {
-    const v = focus >= 0 ? viewOn(focus) : fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24);
+    const v = focus >= 0 ? viewOn(focus)
+      : sel && sel.on.size ? fitView(pathBounds(), stage.clientWidth, stage.clientHeight, 48)
+        : fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24);
     zoom = v.scale;
     panX = v.x;
     panY = v.y;
@@ -1142,7 +1416,8 @@ function create() {
       drag = null;
       if (tap) {
         state.nodes[i].fixed = false; // a tap is a click, not a pin
-        focusNode(i); // the card has "Go to this note"
+        if (adding) panel.addNote({ id: meta[i].id, title: meta[i].title }); // tap-to-add: in the order tapped
+        else focusNode(i); // the card has "Go to this note"
       } // a real drop leaves it pinned where it landed, until Reset view
     }
     if (panDrag && Math.abs(e.clientX - panDrag.x) + Math.abs(e.clientY - panDrag.y) < 6) unfocus(); // a tap on the sky
@@ -1185,14 +1460,21 @@ function create() {
     if (dir) {
       e.preventDefault();
       selectDir(dir[0], dir[1]);
+    } else if ((e.key === "Enter" || e.key === " ") && selected >= 0 && adding) {
+      e.preventDefault();
+      panel.addNote({ id: meta[selected].id, title: meta[selected].title });
     } else if ((e.key === "Enter" || e.key === " ") && selected >= 0) {
       e.preventDefault();
       location.hash = href.note(meta[selected].id);
+    } else if (e.key === "Escape" && adding) {
+      panel.setAdding(false);
     } else if (e.key === "Escape" && focus >= 0) {
       unfocus();
     } else if (e.key === "Escape" && selected >= 0) {
       selected = -1;
       draw();
+    } else if (e.key === "Escape" && sel) {
+      panel.clear();
     }
   });
 
@@ -1264,8 +1546,21 @@ function create() {
 
   // ---- the tools ----
 
+  // Esc in the panel (outside a box being typed in) stops tap-to-add, or clears the path.
+  panel.element.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.target.closest("input, textarea")) return;
+    if (panel.adding()) panel.setAdding(false);
+    else if (sel) panel.clear();
+  });
+
+  pathsBtn.addEventListener("click", () => {
+    if (panel.element.hidden) openPaths();
+    else closePaths();
+  });
+
   listBtn.addEventListener("click", () => {
     const showList = list.hidden;
+    if (showList && !panel.element.hidden) closePaths(); // the paths are drawn on the map
     list.hidden = !showList;
     stage.hidden = showList || !meta.length;
     listBtn.setAttribute("aria-pressed", String(showList));
@@ -1330,7 +1625,7 @@ function create() {
   }).observe(stage);
 
   load();
-  return { element };
+  return { element, show };
 }
 
 // A token value as [r, g, b, a]: tokens are written as hex (#RGB, #RRGGBB,

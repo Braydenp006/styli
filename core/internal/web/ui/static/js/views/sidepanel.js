@@ -1,11 +1,12 @@
-// The side panel on the right of a note: related notes, and the note's saved
-// versions when it keeps them. It opens and closes with a toggle on its left
+// The side panel on the right of a note: its sticky notes and to-dos, related
+// notes, and the note's saved versions when it keeps them. It opens and closes with a toggle on its left
 // edge, and remembers being open between visits.
 import { h, setChildren } from "../dom.js";
 import { icon } from "../icons.js";
 import { api } from "../api.js";
 import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
+import { createNoteCards } from "./notecards.js";
 
 const STORAGE_KEY = "styli.sidepanel";
 
@@ -29,9 +30,10 @@ export function versionRows(res, id) {
 //   relatedEl is the element the related-notes list is drawn into.
 //   history is { toggle } when the note has a version-history switch, or
 //   null when it has no versions at all.
-export function createSidePanel(id, relatedEl, history) {
+//   cards is false for a file with no note, which can't hold sticky notes or to-dos.
+export function createSidePanel(id, relatedEl, history, { cards = true } = {}) {
   const versions = h("ol", { class: "side-versions" });
-  const body = h("div", { class: "side-body" }, relatedEl);
+  const body = h("div", { class: "side-body" }, cards ? createNoteCards(id).element : null, relatedEl);
   if (history !== null) {
     body.append(h("section", { class: "side-history" },
       h("h2", {}, "Version history"),
