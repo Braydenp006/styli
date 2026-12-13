@@ -135,6 +135,7 @@ func (c *Core) buildEngine() {
 	e.DeviceName = c.set.Device().Name
 	e.OnlineOnly = c.set.Device().OnlineOnlyKinds()
 	e.SetCacheLimit(int64(c.set.Device().CacheLimitMB) << 20)
+	e.NexusFile, e.NexusAtrium = filepath.Join(c.configDir, syncdev.NexusFileName), link.ID
 	e.Fallback(link.Addrs...)
 	e.Discover(func(ctx context.Context) []string {
 		found, err := discovery.Browse(ctx, 2*time.Second)

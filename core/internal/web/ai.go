@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -8,8 +10,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"styli/core/internal/aiqueue"
+	"styli/core/internal/syncdev"
 	"styli/core/internal/vault"
 )
 
@@ -369,6 +373,10 @@ func (s *server) dismissRelated(w http.ResponseWriter, r *http.Request) {
 // nexus: GET /api/nexus, every note as a node and every link the AI confirmed between two notes as an edge, for the
 // Nexus map. Titles and folders only; no note text. A note the map has settled before carries its saved x and y.
 func (s *server) nexus(w http.ResponseWriter, r *http.Request) {
+	if s.AI == nil && s.Sync != nil {
+		s.deviceNexus(w, r)
+		return
+	}
 	q := s.queue(w)
 	if q == nil {
 		return
@@ -485,9 +493,12 @@ func (s *server) linkNow(w http.ResponseWriter, r *http.Request) {
 // topic in the same order, "" for one not named yet (it is named in the background; ask again later), and "icons":
 // each topic's icon as SVG path data on the 24 grid (aiqueue.TopicIconPath), drawn as a line.
 func (s *server) nexusTopics(w http.ResponseWriter, r *http.Request) {
-	q := s.queue(w)
-	if q == nil {
-		return
+	device := s.AI == nil && s.Sync != nil
+	var q *aiqueue.Queue
+	if !device {
+		if q = s.queue(w); q == nil {
+			return
+		}
 	}
 	var req struct {
 		Topics [][]string `json:"topics"`
@@ -499,10 +510,100 @@ func (s *server) nexusTopics(w http.ResponseWriter, r *http.Request) {
 	if len(req.Topics) > 500 {
 		req.Topics = req.Topics[:500] // shortcut: a map with more topics names only the first 500
 	}
+	if device { // the names the atrium gave, from the map kept here (deviceNexus has just fetched or read it)
+		names, icons := s.Sync.NexusTopicNames(req.Topics)
+		writeJSON(w, http.StatusOK, map[string][]string{"names": names, "icons": icons})
+		return
+	}
 	names, icons, err := q.TopicNames(req.Topics)
 	if err != nil {
 		s.failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]string{"names": names, "icons": icons})
+}
+
+// deviceNexus is GET /api/nexus on a paired desktop device, which has no AI of its own: the atrium's map
+// (syncdev.Engine.NexusHere, the one kept here while the atrium can't be reached) in the shape the page reads, edges
+// naming their notes by ID and each note carrying its topic's tone. "saved", set only on a kept map, is when the atrium
+// sent it (RFC 3339). The page works out topics and places notes itself, from the spots given, as on the atrium.
+func (s *server) deviceNexus(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	b, err := s.Sync.NexusHere(ctx)
+	switch {
+	case errors.Is(err, syncdev.ErrNoReader):
+		fail(w, http.StatusConflict, "no_reader", "Your atrium doesn't find related notes, so there is no Nexus yet.")
+		return
+	case errors.Is(err, syncdev.ErrOldAtrium):
+		fail(w, http.StatusConflict, "old_atrium", "Update Styli on the atrium to see the Nexus here.")
+		return
+	case errors.Is(err, syncdev.ErrUnreachable):
+		fail(w, http.StatusServiceUnavailable, "atrium_unreachable", "Can't reach the atrium, and this device hasn't kept a Nexus map yet. Try again when it's on.")
+		return
+	case err != nil:
+		s.failErr(w, err)
+		return
+	}
+	var m struct {
+		Nodes []struct {
+			ID     string  `json:"id"`
+			Title  string  `json:"title"`
+			Folder string  `json:"folder"`
+			Kind   string  `json:"kind"`
+			X      float64 `json:"x"`
+			Y      float64 `json:"y"`
+			Topic  int     `json:"topic"`
+		} `json:"nodes"`
+		Edges []struct {
+			A      int     `json:"a"`
+			B      int     `json:"b"`
+			Score  float64 `json:"score"`
+			Reason string  `json:"reason"`
+		} `json:"edges"`
+		Topics []struct {
+			Tone float64 `json:"tone"`
+		} `json:"topics"`
+		Saved string `json:"saved"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		fail(w, http.StatusBadGateway, "atrium", "The atrium's Nexus map couldn't be read.")
+		return
+	}
+	type node struct {
+		ID     string   `json:"id"`
+		Title  string   `json:"title"`
+		Folder string   `json:"folder"`
+		Kind   string   `json:"kind"`
+		X      float64  `json:"x"`
+		Y      float64  `json:"y"`
+		Tone   *float64 `json:"tone,omitempty"`
+	}
+	type edge struct {
+		A      string  `json:"a"`
+		B      string  `json:"b"`
+		Reason string  `json:"reason"`
+		Score  float64 `json:"score"`
+	}
+	nodes := make([]node, 0, len(m.Nodes))
+	for _, n := range m.Nodes {
+		nd := node{ID: n.ID, Title: n.Title, Folder: n.Folder, Kind: n.Kind, X: n.X, Y: n.Y}
+		if n.Topic >= 0 && n.Topic < len(m.Topics) {
+			tone := m.Topics[n.Topic].Tone
+			nd.Tone = &tone
+		}
+		nodes = append(nodes, nd)
+	}
+	edges := make([]edge, 0, len(m.Edges))
+	for _, e := range m.Edges {
+		if e.A < 0 || e.A >= len(m.Nodes) || e.B < 0 || e.B >= len(m.Nodes) {
+			continue
+		}
+		edges = append(edges, edge{A: m.Nodes[e.A].ID, B: m.Nodes[e.B].ID, Reason: e.Reason, Score: e.Score})
+	}
+	out := map[string]any{"nodes": nodes, "edges": edges}
+	if m.Saved != "" {
+		out["saved"] = m.Saved
+	}
+	writeJSON(w, http.StatusOK, out)
 }

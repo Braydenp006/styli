@@ -26,6 +26,14 @@ class NexusMapTest {
             IntArray(0), IntArray(0), DoubleArray(0), arrayOf(), arrayOf(), DoubleArray(0)), 4000.0, 3000.0, 24.0).scale, 0.0)
     }
 
+    @Test fun aKeptMapSaysHowOldItIs() {
+        assertEquals(null, m.savedLine) // a live map from the atrium
+        val threeHoursAgo = java.time.OffsetDateTime.now().minusHours(3).minusMinutes(1).toString()
+        val kept = NexusMap(arrayOf("a"), arrayOf("A"), arrayOf("."), BooleanArray(1), doubleArrayOf(0.0), doubleArrayOf(0.0), intArrayOf(-1),
+            IntArray(0), IntArray(0), DoubleArray(0), arrayOf(), arrayOf(), DoubleArray(0), threeHoursAgo)
+        assertEquals("Saved map from 3 h ago. The atrium can't be reached, so new links show once it's back.", kept.savedLine)
+    }
+
     @Test fun dotsGrowWithLinksUpToTwelve() {
         assertEquals(6f, NexusMap.dot(0)); assertEquals(12f, NexusMap.dot(12)); assertEquals(12f, NexusMap.dot(40))
     }

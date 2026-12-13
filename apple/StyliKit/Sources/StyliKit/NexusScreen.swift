@@ -19,14 +19,16 @@ public struct NexusMap {
     public let tone: [Double]
     public let topicIcon: [String] // each topic's icon as SVG path data on the 24 grid, "" for none (an older atrium)
     public let links: [[Int]] // edge indices per note
+    /// When the atrium sent this map (RFC 3339), on a map kept on this device while the atrium can't be reached; "" for a live map.
+    public let saved: String
 
     public init(_ ids: [String], _ titles: [String], _ folders: [String], _ notebook: [Bool],
                 _ x: [Double], _ y: [Double], _ topic: [Int],
                 _ ea: [Int], _ eb: [Int], _ score: [Double], _ reason: [String],
-                _ topicName: [String], _ tone: [Double], _ topicIcon: [String] = []) {
+                _ topicName: [String], _ tone: [Double], _ topicIcon: [String] = [], _ saved: String = "") {
         self.ids = ids; self.titles = titles; self.folders = folders; self.notebook = notebook
         self.x = x; self.y = y; self.topic = topic; self.ea = ea; self.eb = eb; self.score = score; self.reason = reason
-        self.topicName = topicName; self.tone = tone
+        self.topicName = topicName; self.tone = tone; self.saved = saved
         self.topicIcon = topicIcon.count == topicName.count ? topicIcon : Array(repeating: "", count: topicName.count)
         var links = Array(repeating: [Int](), count: ids.count)
         for e in ea.indices { links[ea[e]].append(e); links[eb[e]].append(e) }
@@ -34,6 +36,11 @@ public struct NexusMap {
     }
 
     public var size: Int { ids.count }
+
+    /// The line a kept map shows ("Saved map from 3 h ago. …"), or nil for a live map.
+    public var savedLine: String? {
+        saved.isEmpty ? nil : "Saved map from \(relativeTimeText(saved)). The atrium can't be reached, so new links show once it's back."
+    }
 
     /// The notes linked to [i], strongest first, each with the AI's reason.
     public func near(_ i: Int) -> [(Int, String)] {
@@ -61,7 +68,8 @@ public struct NexusMap {
             try n.map { try CoreJson.requireDouble($0, "x") }, try n.map { try CoreJson.requireDouble($0, "y") },
             n.map { let k = CoreJson.int($0["topic"], -1); return k < t.count ? k : -1 },
             ea, eb, e.map { CoreJson.double($0["score"], 0.0) }, e.map { CoreJson.string($0["reason"]) },
-            t.map { CoreJson.string($0["name"]) }, t.map { CoreJson.double($0["tone"], 0.0) }, t.map { CoreJson.string($0["icon"]) }
+            t.map { CoreJson.string($0["name"]) }, t.map { CoreJson.double($0["tone"], 0.0) }, t.map { CoreJson.string($0["icon"]) },
+            CoreJson.string(o["saved"])
         )
     }
 

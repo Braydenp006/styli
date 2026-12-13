@@ -5,7 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/devicekey"
@@ -121,5 +126,171 @@ func TestNexusIsAskedOfTheAtrium(t *testing.T) {
 	}
 	if everything(t, w.a.v, w.d1.v) != before {
 		t.Fatal("asking changed a note")
+	}
+}
+
+// The device keeps the last map the atrium sent. While the atrium is away the Nexus still shows: exactly the atrium's
+// map while nothing changed here, then fitted to the notes here (a note trashed here drops out with its links, a note
+// moved here shows its new folder, a note made here joins with no link, a note cleared to the atrium stays), topics
+// keep their names, a map kept for another atrium or none at all is not shown, and the notes never change.
+func TestNexusIsKeptForWhenTheAtriumIsAway(t *testing.T) {
+	withNotebooks(t)
+	w := newWorld(t)
+	a := must(w.d1.v.CreateNote("Ideas/a.md", []byte("sample a")))
+	b := must(w.d1.v.CreateNote("Ideas/b.md", []byte("sample b")))
+	c := must(w.d1.v.CreateNote("Other/c.md", []byte("sample c")))
+	d := must(w.d1.v.CreateNote("Other/d.md", []byte("sample d")))
+	settle(t, w.a, w.devices()...)
+	f := &fakeNexus{edges: []aiqueue.Edge{
+		{A: a.ID, B: b.ID, Reason: "same idea", Score: 0.9},
+		{A: b.ID, B: c.ID, Reason: "follows on", Score: 0.8},
+	}}
+	key := must(devicekey.Load(t.TempDir()))
+	ln := must(net.Listen("tcp", "127.0.0.1:0"))
+	srv := syncsrv.NewServer(syncsrv.Deps{Vault: w.a.v, Logf: t.Logf, Nexus: f}, key, w.a.devs)
+	go srv.Serve(ln)
+	addr := ln.Addr().String()
+	file := filepath.Join(t.TempDir(), NexusFileName)
+	e := New(w.d1.v, nil, syncsrv.ClientTLS(w.d1.k, key.ID), addr, t.Logf)
+	e.NexusFile, e.NexusAtrium = file, key.ID
+	ctx := context.Background()
+	read := func(b []byte) nexusWire {
+		t.Helper()
+		var m nexusWire
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	// Nothing kept and no atrium: an error, as before.
+	srv.Shutdown(ctx)
+	if _, err := e.NexusHere(ctx); !errors.Is(err, ErrUnreachable) {
+		t.Fatal("no map kept and no atrium:", err)
+	}
+	ln = must(net.Listen("tcp", addr))
+	srv = syncsrv.NewServer(syncsrv.Deps{Vault: w.a.v, Logf: t.Logf, Nexus: f}, key, w.a.devs)
+	go srv.Serve(ln)
+
+	liveJSON := must(e.NexusHere(ctx))
+	live := read(liveJSON)
+	if live.Saved != "" || len(live.Nodes) != 4 || len(live.Edges) != 2 {
+		t.Fatalf("the live map: %+v", live)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal("the map was not kept:", err)
+	}
+	// d is cleared to the atrium: on the atrium, not here.
+	must(0, e.Clear(ctx, d.ID))
+	before := everything(t, w.a.v, w.d1.v)
+	srv.Shutdown(ctx)
+
+	away := read(must(e.NexusHere(ctx)))
+	if away.Saved == "" {
+		t.Fatal("a kept map does not say when it was saved")
+	}
+	away.Saved = ""
+	if !reflect.DeepEqual(away, live) {
+		t.Fatalf("with nothing changed here, the kept map differs from the atrium's:\n%+v\n%+v", away, live)
+	}
+	names, _ := e.NexusTopicNames([][]string{{a.ID, b.ID, c.ID}, {d.ID}})
+	if names[0] != live.Topics[0].Name || names[0] == "" || names[1] != "" {
+		t.Fatalf("topic names from the kept map: %q", names)
+	}
+	if everything(t, w.a.v, w.d1.v) != before {
+		t.Fatal("showing the kept map changed a note")
+	}
+
+	// Changes here while the atrium is away.
+	must(0, w.d1.v.Trash(c.ID))
+	must(0, w.d1.v.Move(a.ID, "Moved"))
+	n := must(w.d1.v.CreateNote("New/n.md", []byte("sample n")))
+	if err := e.Sync(ctx); err == nil || !e.unreachable() {
+		t.Fatal("a pass with the atrium away:", err)
+	}
+	fit := read(must(e.NexusHere(ctx)))
+	byID := map[string]nexusNode{}
+	for _, nd := range fit.Nodes {
+		byID[nd.ID] = nd
+	}
+	if _, ok := byID[c.ID]; ok || len(fit.Nodes) != 4 {
+		t.Fatalf("the trashed note is still on the map: %+v", fit.Nodes)
+	}
+	if byID[a.ID].Folder != "Moved" || byID[d.ID].Title != "d" || byID[n.ID].Title != "n" || byID[n.ID].Topic != -1 {
+		t.Fatalf("notes as fitted: %+v", fit.Nodes)
+	}
+	if len(fit.Edges) != 1 || fit.Edges[0].Reason != "same idea" {
+		t.Fatalf("links as fitted: %+v", fit.Edges)
+	}
+	if t0 := byID[a.ID].Topic; t0 < 0 || fit.Topics[t0].Name != live.Topics[0].Name {
+		t.Fatalf("the topic lost its name: %+v", fit.Topics)
+	}
+	for _, id := range []string{a.ID, b.ID} {
+		var was nexusNode
+		for _, nd := range live.Nodes {
+			if nd.ID == id {
+				was = nd
+			}
+		}
+		if byID[id].X != was.X || byID[id].Y != was.Y {
+			t.Fatalf("a kept note moved: %+v, was %+v", byID[id], was)
+		}
+	}
+
+	// A map kept for another atrium is never shown.
+	other := New(w.d1.v, nil, syncsrv.ClientTLS(w.d1.k, key.ID), addr, t.Logf)
+	other.NexusFile, other.NexusAtrium = file, "another-atrium"
+	if _, err := other.NexusHere(ctx); !errors.Is(err, ErrUnreachable) {
+		t.Fatal("a map from another atrium:", err)
+	}
+	// A broken file is not shown either.
+	must(0, os.WriteFile(file, []byte("not json"), 0o600))
+	if _, err := e.NexusHere(ctx); !errors.Is(err, ErrUnreachable) {
+		t.Fatal("a broken kept map:", err)
+	}
+}
+
+// countingNexus counts how often the atrium was asked for the map.
+type countingNexus struct {
+	fakeNexus
+	asked int
+}
+
+func (c *countingNexus) Edges() ([]aiqueue.Edge, error) { c.asked++; return c.fakeNexus.Edges() }
+
+// After a sync pass that works the map is fetched to keep, at most every NexusRefresh; an atrium with no AI only stops
+// the keeping, never the pass.
+func TestNexusIsRefreshedAfterSync(t *testing.T) {
+	withNotebooks(t)
+	w := newWorld(t)
+	a := must(w.d1.v.CreateNote("Ideas/a.md", []byte("sample a")))
+	settle(t, w.a, w.devices()...)
+	f := &countingNexus{}
+	key := must(devicekey.Load(t.TempDir()))
+	ln := must(net.Listen("tcp", "127.0.0.1:0"))
+	srv := syncsrv.NewServer(syncsrv.Deps{Vault: w.a.v, Logf: t.Logf, Nexus: f}, key, w.a.devs)
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Shutdown(context.Background()) })
+	e := New(w.d1.v, nil, syncsrv.ClientTLS(w.d1.k, key.ID), ln.Addr().String(), t.Logf)
+	ctx := context.Background()
+
+	e.refreshNexus(ctx) // no file set: nothing asked
+	if f.asked != 0 {
+		t.Fatal("asked with nowhere to keep it")
+	}
+	e.NexusFile, e.NexusAtrium = filepath.Join(t.TempDir(), NexusFileName), key.ID
+	e.refreshNexus(ctx)
+	e.refreshNexus(ctx)
+	if f.asked != 1 {
+		t.Fatalf("asked %d times in a row", f.asked)
+	}
+	s, ok := e.savedNexus()
+	if !ok || !strings.Contains(string(s.Map), a.ID) {
+		t.Fatal("the refreshed map was not kept")
+	}
+	e.nexus.tried = time.Now().Add(-NexusRefresh)
+	e.refreshNexus(ctx)
+	if f.asked != 2 {
+		t.Fatal("not asked again once due")
 	}
 }

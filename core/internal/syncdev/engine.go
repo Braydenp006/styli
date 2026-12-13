@@ -69,6 +69,15 @@ type Engine struct {
 	// before Run. Notes already here, and those made here, are not affected.
 	OnlineOnly map[string]bool
 
+	// NexusFile, if set, is where this device keeps the last Nexus map the
+	// atrium sent, so the map still shows while the atrium can't be reached
+	// (see NexusHere). It must be outside the notes folder. NexusAtrium is the
+	// atrium's key ID, kept with the map, so a map from another atrium is never
+	// shown. Set both before Run.
+	NexusFile   string
+	NexusAtrium string
+	nexus       nexusKeep
+
 	cacheMu    sync.Mutex // the list of cached notes and cacheLimit; taken before passMu
 	openMu     sync.Mutex // openings; taken after every other lock
 	openings   map[string]uint64

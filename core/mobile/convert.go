@@ -56,10 +56,12 @@ func (c *Core) Related(id string) (string, error) {
 }
 
 // Nexus is the atrium's Nexus map: {"nodes":[{"id","title","folder","kind","x","y","topic"}],"edges":[{"a","b","score",
-// "reason"}],"topics":[{"name","tone"}]}, a and b and topic being indices. Read only for the notes. It must not be called
-// on the UI thread: the atrium may first arrange notes it has not placed yet.
+// "reason"}],"topics":[{"name","tone","icon"}],"saved"}, a and b and topic being indices. Read only for the notes. When
+// the atrium can't be reached it is the map kept on this device (see syncdev.Engine.NexusHere), fitted to the notes
+// here now, and "saved" is when the atrium sent it (RFC 3339); a live map has no "saved". It must not be called on the
+// UI thread: the atrium may first arrange notes it has not placed yet.
 func (c *Core) Nexus() (string, error) {
-	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Nexus(ctx) })
+	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.NexusHere(ctx) })
 }
 
 // AiFlags is the AI's switches on a notebook: {"locked":bool,"pinned":bool}. Locked keeps the AI out of it; pinned keeps

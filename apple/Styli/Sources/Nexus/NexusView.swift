@@ -18,8 +18,8 @@ private let HUB_LINKS = 5
 private let HUB_ZOOM = 1.5
 
 /// The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
-/// its card; the atrium arranges the map, this only draws it, and nothing of it is kept on the device. Without the atrium it
-/// says so. Everything is drawn in points, so the web's sizes carry over unchanged.
+/// its card; the atrium arranges the map, this only draws it. The core keeps the last map, so while the atrium can't be
+/// reached the kept one shows, with a line saying how old it is; with no kept map it says the atrium is needed. Everything is drawn in points, so the web's sizes carry over unchanged.
 struct NexusView: View {
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var folder: NotesFolder
@@ -48,11 +48,21 @@ struct NexusView: View {
                         if asList {
                             NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups).background(Sty.bg)
                         }
-                        Button(asList ? "Map" : "List") { asList.toggle() }
-                            .font(StyType.ui).foregroundStyle(Sty.ink)
-                            .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
-                            .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
-                            .padding(StySize.space4)
+                        VStack(alignment: .leading, spacing: StySize.space2) {
+                            Button(asList ? "Map" : "List") { asList.toggle() }
+                                .font(StyType.ui).foregroundStyle(Sty.ink)
+                                .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
+                                .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+                            // A map kept on this device while the atrium can't be reached says so, and how old it is.
+                            if let line = m.savedLine {
+                                Text(line).font(StyType.small).foregroundStyle(Sty.inkMuted)
+                                    .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
+                                    .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusMd))
+                                    .overlay { RoundedRectangle(cornerRadius: StySize.radiusMd).strokeBorder(Sty.border, lineWidth: 1) }
+                                    .frame(maxWidth: 360, alignment: .leading)
+                            }
+                        }
+                        .padding(StySize.space4)
                     }
                 }
             }

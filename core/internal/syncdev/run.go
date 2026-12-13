@@ -33,6 +33,7 @@ func (e *Engine) Run(ctx context.Context) {
 			if terr := e.trimCache(ctx); terr != nil {
 				e.logf("sync: making room for cached notes: %v", terr)
 			}
+			e.refreshNexus(ctx)
 		}
 		switch {
 		case errors.Is(err, ErrMoving):

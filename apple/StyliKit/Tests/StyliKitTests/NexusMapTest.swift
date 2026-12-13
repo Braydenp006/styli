@@ -24,6 +24,16 @@ final class NexusMapTest: XCTestCase {
             [], [], [], [], [], []), 4000.0, 3000.0, 24.0).scale, accuracy: 0.0)
     }
 
+    func testAKeptMapSaysHowOldItIs() throws {
+        let map = #"{"nodes":[{"id":"a","title":"A","folder":".","kind":"note","x":0,"y":0,"topic":-1}],"edges":[],"topics":[]"#
+        XCTAssertNil(try NexusMap.parse(map + "}").savedLine) // a live map from the atrium
+        let f = ISO8601DateFormatter()
+        let threeHoursAgo = f.string(from: Date().addingTimeInterval(-3 * 3600 - 60))
+        let kept = try NexusMap.parse(map + #","saved":""# + threeHoursAgo + #""}"#)
+        XCTAssertEqual(threeHoursAgo, kept.saved)
+        XCTAssertEqual("Saved map from 3 h ago. The atrium can't be reached, so new links show once it's back.", kept.savedLine)
+    }
+
     func testDotsGrowWithLinksUpToTwelve() {
         XCTAssertEqual(6, NexusMap.dot(0)); XCTAssertEqual(12, NexusMap.dot(12)); XCTAssertEqual(12, NexusMap.dot(40))
     }

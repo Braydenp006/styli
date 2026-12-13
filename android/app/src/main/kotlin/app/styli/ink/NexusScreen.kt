@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -73,8 +74,13 @@ import kotlin.math.min
 class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: Array<String>, val notebook: BooleanArray,
                val x: DoubleArray, val y: DoubleArray, val topic: IntArray,
                val ea: IntArray, val eb: IntArray, val score: DoubleArray, val reason: Array<String>,
-               val topicName: Array<String>, val tone: DoubleArray) {
+               val topicName: Array<String>, val tone: DoubleArray,
+               /** When the atrium sent this map (RFC 3339), on a map kept on this tablet while the atrium can't be reached; "" for a live map. */
+               val saved: String = "") {
     val size get() = ids.size
+
+    /** The line a kept map shows ("Saved map from 3 h ago. …"), or null for a live map. */
+    val savedLine: String? get() = if (saved.isEmpty()) null else "Saved map from ${relativeTimeText(saved)}. The atrium can't be reached, so new links show once it's back."
     val links: Array<MutableList<Int>> = Array(ids.size) { mutableListOf() } // edge indices per note
     init { for (e in ea.indices) { links[ea[e]].add(e); links[eb[e]].add(e) } }
 
@@ -98,6 +104,7 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                 IntArray(count) { node(it).optInt("topic", -1).takeIf { k -> k < t.length() } ?: -1 },
                 ea, eb, DoubleArray(e.length()) { edge(it).optDouble("score", 0.0) }, Array(e.length()) { edge(it).optString("reason") },
                 Array(t.length()) { t.getJSONObject(it).optString("name") }, DoubleArray(t.length()) { t.getJSONObject(it).optDouble("tone", 0.0) },
+                o.optString("saved"),
             )
         }
 
@@ -125,8 +132,8 @@ private const val HUB_ZOOM = 1.5
 
 /**
  * The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
- * its card; the atrium arranges the map, this only draws it, and nothing of it is kept on the tablet. Without the atrium it
- * says so. Everything is drawn in dp, so the web's sizes carry over unchanged.
+ * its card; the atrium arranges the map, this only draws it. The core keeps the last map, so while the atrium can't be
+ * reached the kept one shows, with a line saying how old it is; with no kept map it says the atrium is needed. Everything is drawn in dp, so the web's sizes carry over unchanged.
  */
 @Composable
 fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, onStartPath: (String) -> Unit = {}) {
@@ -155,9 +162,18 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
             Box(Modifier.fillMaxSize()) {
                 NexusChart(l.map, local, root, settings, onOpen, onStartPath, Modifier.shownOnlyIf(!asList), !asList)
                 if (asList) NexusList(l.map, local, onOpen, Modifier.fillMaxSize().background(sty.bg))
-                TextButton({ asList = !asList }, Modifier.align(Alignment.TopStart).padding(StySize.space4)
-                    .background(sty.surface, RoundedCornerShape(50)).border(1.dp, sty.border, RoundedCornerShape(50))) {
-                    Text(if (asList) "Map" else "List", color = sty.ink, style = MaterialTheme.typography.labelLarge)
+                Column(Modifier.align(Alignment.TopStart).padding(StySize.space4)) {
+                    TextButton({ asList = !asList }, Modifier
+                        .background(sty.surface, RoundedCornerShape(50)).border(1.dp, sty.border, RoundedCornerShape(50))) {
+                        Text(if (asList) "Map" else "List", color = sty.ink, style = MaterialTheme.typography.labelLarge)
+                    }
+                    // A map kept on this tablet while the atrium can't be reached says so, and how old it is.
+                    l.map.savedLine?.let {
+                        Text(it, Modifier.padding(top = StySize.space2).widthIn(max = 360.dp)
+                            .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.border, RoundedCornerShape(StySize.radiusMd))
+                            .padding(horizontal = StySize.space3, vertical = StySize.space2),
+                            color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

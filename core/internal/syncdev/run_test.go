@@ -35,20 +35,24 @@ func waitFor(t *testing.T, what string, f func() bool) {
 // appendRetry appends to a note that the running engine may be rewriting.
 func appendRetry(t *testing.T, v *vault.Vault, id, more string) {
 	t.Helper()
+	if err := appendNote(v, id, more); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// appendNote is appendRetry for a goroutine other than the test's, where t.Fatal may not be called.
+func appendNote(v *vault.Vault, id, more string) error {
 	for i := 0; i < 20; i++ {
 		_, ver, err := v.ReadNote(id)
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		b, _, _ := v.ReadNote(id)
 		if _, err := v.WriteNote(id, append(b, more...), ver); !errors.Is(err, vault.ErrConflict) {
-			if err != nil {
-				t.Fatal(err)
-			}
-			return
+			return err
 		}
 	}
-	t.Fatal("could not edit the note")
+	return errors.New("could not edit the note")
 }
 
 // Run on its own, over a network that loses a quarter of its requests and
@@ -107,12 +111,24 @@ func TestPassWaitsForTypingToStop(t *testing.T) {
 	a := newAtrium(t)
 	d := a.device(t)
 	g := must(d.v.CreateNote("typing.md", []byte("a")))
+	var mu sync.Mutex
+	var saves []time.Time // when each save finished
 	typing := func(every time.Duration, n int) chan struct{} {
+		mu.Lock()
+		saves = nil
+		mu.Unlock()
 		done := make(chan struct{})
+		t.Cleanup(func() { <-done }) // never outlive the test (or its vaults)
 		go func() {
 			defer close(done)
 			for i := 0; i < n; i++ {
-				appendRetry(t, d.v, g.ID, "b")
+				if err := appendNote(d.v, g.ID, "b"); err != nil {
+					t.Error(err)
+					return
+				}
+				mu.Lock()
+				saves = append(saves, time.Now())
+				mu.Unlock()
 				time.Sleep(every)
 			}
 		}()
@@ -124,10 +140,21 @@ func TestPassWaitsForTypingToStop(t *testing.T) {
 	if !d.e.stillHere(context.Background(), closed()) {
 		t.Fatal("ended early")
 	}
-	if took := time.Since(start); took < 300*time.Millisecond {
-		t.Fatalf("passed after %v, while typing went on", took)
+	passed := time.Now()
+	if took := passed.Sub(start); took < Debounce {
+		t.Fatalf("passed after %v, before a quiet spell of %v", took, Debounce)
 	}
+	// The pass may go once no save has come for Debounce. A busy machine can
+	// leave such a gap mid-typing, so judge by when the saves really landed,
+	// not by how long the typing was meant to last.
 	<-done
+	mu.Lock()
+	for _, s := range saves {
+		if since := passed.Sub(s); since > 10*time.Millisecond && since < Debounce {
+			t.Errorf("passed %v after a save, before a quiet spell of %v", since, Debounce)
+		}
+	}
+	mu.Unlock()
 
 	// Typing that never stops still gets a pass after MaxDebounce.
 	MaxDebounce = 400 * time.Millisecond

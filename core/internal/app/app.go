@@ -347,6 +347,7 @@ func Run(parent context.Context, cfg Config) error {
 		engine.DeviceName = set.Device().Name
 		engine.OnlineOnly = set.Device().OnlineOnlyKinds()
 		engine.SetCacheLimit(int64(set.Device().CacheLimitMB) << 20)
+		engine.NexusFile, engine.NexusAtrium = filepath.Join(cfg.ConfigDir, syncdev.NexusFileName), link.ID
 		// Other ways to the atrium when the last one that worked is down: the
 		// addresses given at pairing, and the atrium announcing itself nearby
 		// (only the atrium holding the pinned key counts; see discovery).

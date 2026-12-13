@@ -61,17 +61,6 @@ func (e *Engine) askPath(ctx context.Context, method, p string, limit int64) ([]
 	return io.ReadAll(io.LimitReader(res.Body, limit))
 }
 
-// Nexus is the atrium's Nexus map as JSON (see syncsrv/nexus.go): every note where the map settled it, the confirmed
-// links and the topics. Read only for the notes; the atrium may save positions it worked out for new ones.
-func (e *Engine) Nexus(ctx context.Context) ([]byte, error) {
-	const limit = 32 << 20
-	b, err := e.askPath(ctx, http.MethodGet, "/sync/v1/nexus", limit+1)
-	if err == nil && len(b) > limit {
-		return nil, errors.New("the Nexus map is too big to send")
-	}
-	return b, err
-}
-
 // Related is the notes the atrium's AI found to be about the same thing as a note, as JSON: {"related":[{"id","title",
 // "folder","reason","score"}],"waiting":n}. Read only.
 func (e *Engine) Related(ctx context.Context, id string) ([]byte, error) {

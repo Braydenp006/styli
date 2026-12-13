@@ -15,6 +15,7 @@ import { leanTarget, stepLean } from "../nexuslean.js";
 import { coverText } from "../folders.js";
 import { mulberry32, initLayout, stepLayout, fitView, findTopics, settleSome, settleSteps } from "../nexuslayout.js";
 import { startPathDialog } from "./itinstart.js";
+import { relativeTime, fullDate } from "../time.js";
 
 export { mulberry32, initLayout, stepLayout, fitView, findTopics };
 
@@ -120,6 +121,8 @@ export function topicName(texts, index = 0) {
 
 const NO_NOTES = "No notes yet.";
 const NO_EDGES = "No related notes found yet. Turn on Find related notes in Settings, AI, and give it a few minutes.";
+// A device that can't reach its atrium shows the map it kept (GET /api/nexus "saved": when the atrium sent it).
+const savedNote = (when) => `Saved map from ${relativeTime(when)}. The atrium can't be reached, so new links show once it's back.`;
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const DOT = (deg) => 6 + Math.min(deg, 12) * 0.5; // 6 to 12 px by how connected a note is
 const shortTitle = (t) => (t.length > 22 ? t.slice(0, 21) + "…" : t);
@@ -926,7 +929,8 @@ function create() {
       stage.hidden = empty || !list.hidden;
       canvas.setAttribute("aria-label", empty ? "No notes yet" : ariaLabel());
       status.textContent = empty ? "" : `${meta.length} ${meta.length === 1 ? "note" : "notes"}, ${edgeMeta.length} ${edgeMeta.length === 1 ? "link" : "links"}`;
-      setChildren(msg, empty ? h("p", { class: "nexus-note" }, NO_NOTES) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
+      const saved = typeof res?.saved === "string" && res.saved ? h("p", { class: "nexus-note", title: fullDate(res.saved) }, savedNote(res.saved)) : null;
+      setChildren(msg, saved, empty ? h("p", { class: "nexus-note" }, NO_NOTES) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
       drawList();
       drawLegend();
       settleFresh(true);
