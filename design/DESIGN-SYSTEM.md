@@ -20,7 +20,7 @@ Styli is the working name. This system covers the Android tablet app (Kotlin), t
 - **Honey is the only accent, and it's used sparingly:** the primary action on a screen, active toggles, selection, links (`honey-text`) and highlights (`honey-tint`). One honey button per screen at most.
 - **Text on honey is always `on-honey`.** Links and focus rings use `honey-text`, which passes 4.5:1 on `bg` and `surface` in both themes. Plain `honey` is never used for text.
 - **Status colours** `danger` and `success` are for state only, never decoration.
-- **Wood and bone** belong to the logo. Don't use them for UI.
+- **Bone** belongs to the logo's stylus. Don't use it (or `wood`, which the logo no longer uses) for UI.
 - **Type:** Marcellus (`display`, `title`, `heading`) for note titles and section headings only; Inter for body and all UI; JetBrains Mono for code and Mermaid. Marcellus has one weight; never fake bold.
 - **Shape:** every rounded box (buttons, inputs, cards, sheets, dialogs, menus) is a squircle: a corner that eases into the edge, kept gentle. `radius-md` for controls, `radius-lg` for cards and sheets, `radius-pill` for toggles. Circles stay circles (dots, avatars). On the web this is `corner-shape: squircle` (falls back to a plain radius where unsupported); on Android it is `SquircleShape`.
 - **Spacing** runs on a 4 px base (`space-1` to `space-7`). Touch targets are at least 44 px on the tablet and phone.
@@ -32,12 +32,12 @@ Line icons, 1.5 px stroke at 20 px, rounded caps and joins, drawn in `ink` or `i
 
 ## Logo
 
-A tilted wax tablet with a wooden frame and glossy honey wax, and an aged bone stylus resting on it. It's used without a tile.
+A rounded honey tile that is the wax itself, with three carved lines and a large bone stylus (a Roman stylus: writing point at one end, flat spatula for smoothing wax at the other) lying across it. The same mark works on light and dark backgrounds.
 
-- On light backgrounds: `styli-mark-light-bg.svg` (dark brown outline).
-- On dark backgrounds: `styli-mark-dark-bg.svg` (bone outline).
+- `styli-mark-light-bg.svg` and `styli-mark-dark-bg.svg` are the same file, kept under both names so existing references keep working.
+- The app icons use the tile full bleed (iOS `AppIcon.png`, desktop `icon.png`); Android's adaptive icon splits it into a honey background and a stylus foreground, with a stylus-only monochrome layer for themed icons.
 - Next to the name, the wordmark is STYLI in Marcellus capitals with 0.06em letter spacing.
-- Minimum size 32 px. A simplified version for favicons and 16 px is still to come.
+- It stays readable down to 16 px, so favicons use it as is.
 
 ## Fonts
 
