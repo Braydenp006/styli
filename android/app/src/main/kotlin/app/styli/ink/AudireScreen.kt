@@ -1,0 +1,434 @@
+package app.styli.ink
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.PlaybackParams
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+
+// The Audire tab on the tablet and phone (DESIGN.md, Audire): record, the recordings in every note, and one note's
+// recordings with the player, the transcript, the speakers and Fill out. Recording itself is AudireService's.
+
+private const val CHAT_LINE = "Just so you know, I'm recording this to take notes."
+private val RECORD_RED = Color(0xFFD64545)
+
+/** The Audire tab. [onOpen] opens a note by its path in the notes folder. */
+@Composable
+fun AudireScreen(sync: SyncCore, onOpen: (String) -> Unit) {
+    var open by remember { mutableStateOf<String?>(null) } // the note whose recordings show
+    androidx.activity.compose.BackHandler(open != null) { open = null }
+    val context = LocalContext.current
+    LaunchedEffect(AudireLive.problem) {
+        AudireLive.problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); AudireLive.problem = null }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(StySize.space4)) {
+        if (AudireLive.note != null) RecordingBar()
+        val id = open
+        if (id == null) AudireList(sync, onShow = { open = it }) else AudireNoteView(sync, id, onBack = { open = null }, onOpen = onOpen)
+    }
+}
+
+/** The red dot, the time and the level while recording, with Pause and Stop. */
+@Composable
+private fun RecordingBar() {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md).padding(StySize.space3),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+    ) {
+        Box(Modifier.size(12.dp).clip(CircleShape).background(if (AudireLive.paused) sty.inkMuted else RECORD_RED))
+        Text(if (AudireLive.paused) "Paused" else "Recording", color = sty.ink, fontWeight = FontWeight.SemiBold)
+        Text(Audire.clock(AudireLive.elapsedMs), color = sty.inkMuted)
+        Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(sty.border)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(AudireLive.level.coerceIn(0f, 1f)).background(sty.honey))
+        }
+        OutlinedButton({ AudireService.pause(context, !AudireLive.paused) }) { Text(if (AudireLive.paused) "Resume" else "Pause") }
+        Button({ AudireService.stop(context) }) { Text("Stop") }
+    }
+}
+
+/** Every recording in the notes, newest first, with Record and Audire's settings. */
+@Composable
+private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<AudireListed>?>(null) }
+    var settings by remember { mutableStateOf<AudireSettings?>(null) }
+    var speech by remember { mutableStateOf<SpeechState?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf(false) }
+    // Read again when a recording was saved, and every few seconds while shown (a transcript or a fill-out from another device).
+    LaunchedEffect(AudireLive.changes) {
+        while (true) {
+            val got = withContext(Dispatchers.IO) { runCatching { sync.recordings() } }
+            val sp = withContext(Dispatchers.IO) { runCatching { sync.speech() } }
+            got.onSuccess { (l, s) -> list = l; settings = s; error = null }.onFailure { error = it.message }
+            sp.onSuccess { speech = it }
+            delay(if (speech?.download?.over == false) 1000 else 4000)
+        }
+    }
+
+    fun begin() {
+        scope.launch {
+            val id = withContext(Dispatchers.IO) { runCatching { sync.newRecordingNote() } }
+            id.onSuccess { AudireService.start(context, it) }.onFailure { Toast.makeText(context, "Could not make a note to record into. ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        if (got[Manifest.permission.RECORD_AUDIO] == true) begin()
+        else Toast.makeText(context, "Styli needs the microphone to record.", Toast.LENGTH_LONG).show()
+    }
+    fun record() {
+        val want = buildList {
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (want.isEmpty()) begin() else ask.launch(want.toTypedArray())
+    }
+
+    TitleBar({
+        Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
+    }) {
+        OutlinedButton({ showSettings = !showSettings }) { Text(if (showSettings) "Done" else "Settings") }
+        Button({ if (speech?.noticeSeen == false) notice = true else record() }, enabled = AudireLive.note == null) { Text("Record") }
+    }
+    if (notice) AlertDialog(
+        onDismissRequest = { notice = false },
+        title = { Text("Let people know you're recording") },
+        text = { Text("Recording people may need their permission, and the rules differ by place: in some, everyone in the conversation has to agree. Styli keeps your recordings on your own devices.") },
+        confirmButton = {
+            androidx.compose.material3.Button({
+                notice = false
+                scope.launch { withContext(Dispatchers.IO) { runCatching { sync.audireNoticeSeen() } }; speech = speech?.copy(noticeSeen = true); record() }
+            }) { Text("Record") }
+        },
+        dismissButton = {
+            Row {
+                androidx.compose.material3.TextButton({
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Audire", CHAT_LINE))
+                    Toast.makeText(context, "Copied: $CHAT_LINE", Toast.LENGTH_SHORT).show()
+                }) { Text("Copy a line for the chat") }
+                androidx.compose.material3.TextButton({ notice = false }) { Text("Cancel") }
+            }
+        },
+    )
+
+    if (showSettings) { AudireSettingsPanel(sync, settings, speech) { s, sp -> settings = s ?: settings; speech = sp ?: speech }; return }
+
+    if (speech != null && speech?.model.isNullOrEmpty()) Text(
+        "Download a speech model in Settings to transcribe here. Recordings are kept until then.",
+        Modifier.clip(StyShapes.Md).background(sty.honeyTint).padding(StySize.space3).fillMaxWidth(), color = sty.honeyText,
+    )
+    error?.let { Text(it, color = sty.danger) }
+    val l = list
+    when {
+        l == null -> Text("Reading the recordings…", color = sty.inkMuted)
+        l.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
+        else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            items(l, key = { it.note + "/" + it.audio }) { r ->
+                Row(
+                    Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
+                        .clickable { onShow(r.note) }.padding(StySize.space3),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+                ) {
+                    StyIcon(Ic.MIC, sty.inkMuted, 22.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val when_ = if (r.made > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.made)) else ""
+                        val bits = listOfNotNull(when_.ifEmpty { null }, Audire.clock(r.lengthMs), if (!r.hasAudio) "Audio not on this device" else null)
+                        Text(bits.joinToString(" · "), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(AudireLive.working[r.note] ?: Audire.stateWords(r.state), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+/** Settings, Audire: the speech model, and whether notes fill out by themselves. */
+@Composable
+private fun AudireSettingsPanel(sync: SyncCore, settings: AudireSettings?, speech: SpeechState?, changed: (AudireSettings?, SpeechState?) -> Unit) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun act(f: () -> Unit) = scope.launch {
+        withContext(Dispatchers.IO) { runCatching { f() } }.onFailure { Toast.makeText(context, it.message ?: "That didn't work", Toast.LENGTH_LONG).show() }
+        val s = withContext(Dispatchers.IO) { runCatching { sync.recordings().second }.getOrNull() }
+        val sp = withContext(Dispatchers.IO) { runCatching { sync.speech() }.getOrNull() }
+        changed(s, sp)
+    }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        item { Text("Speech model", color = sty.ink, fontWeight = FontWeight.SemiBold) }
+        item { Text("Transcribing runs on this device with a whisper model, downloaded once. Downloading it sends nothing of yours anywhere.", color = sty.inkMuted) }
+        val dl = speech?.download
+        items(speech?.models.orEmpty(), key = { it.key }) { m ->
+            Row(
+                Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.surface).border(1.dp, if (m.inUse) sty.honey else sty.border, StyShapes.Md).padding(StySize.space3),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.key, color = sty.ink, fontWeight = FontWeight.SemiBold)
+                    Text("${m.about} · ${Audire.size(m.size)}", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    if (dl != null && dl.key == m.key && !dl.over) {
+                        LinearProgressIndicator({ if (dl.size > 0) dl.done.toFloat() / dl.size else 0f }, Modifier.fillMaxWidth().padding(top = StySize.space1))
+                    }
+                    if (dl != null && dl.key == m.key && dl.error.isNotEmpty()) Text(dl.error, color = sty.danger, style = MaterialTheme.typography.bodySmall)
+                }
+                when {
+                    m.inUse -> Text("In use", color = sty.honeyText)
+                    m.here -> OutlinedButton({ act { sync.useSpeechModel(m.key) } }) { Text("Use") }
+                    dl != null && !dl.over -> Text(if (dl.key == m.key) "Downloading" else "", color = sty.inkMuted)
+                    else -> OutlinedButton({ act { sync.downloadSpeechModel(m.key) } }) { Text("Download") }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(StySize.space2)) }
+        item { Text("Fill out", color = sty.ink, fontWeight = FontWeight.SemiBold) }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Fill out notes by themselves", color = sty.ink)
+                    Text("When off, a note is filled out only when you tap Fill out. Filling out uses the atrium's reader.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(settings?.tapOnly == false, { on -> act { sync.setAudireTapOnly(!on) } }, enabled = settings != null)
+            }
+        }
+    }
+}
+
+/** One note's recordings: the player, the transcript (a tap plays from that line), its speakers, and Fill out. */
+@Composable
+private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf<AudireNote?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var which by remember(id) { mutableIntStateOf(0) }
+    var askReplace by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<String?>(null) } // the speaker key being named
+    var hasModel by remember { mutableStateOf(true) }
+    LaunchedEffect(id, AudireLive.changes) {
+        while (true) {
+            val got = withContext(Dispatchers.IO) { runCatching { sync.recordingsOf(id) } }
+            got.onSuccess { note = it; error = null }.onFailure { error = it.message }
+            hasModel = withContext(Dispatchers.IO) { runCatching { sync.speech().model.isNotEmpty() }.getOrDefault(true) }
+            delay(4000)
+        }
+    }
+    fun act(f: () -> Unit) = scope.launch {
+        withContext(Dispatchers.IO) { runCatching { f() } }.onFailure { Toast.makeText(context, it.message ?: "That didn't work", Toast.LENGTH_LONG).show() }
+        withContext(Dispatchers.IO) { runCatching { sync.recordingsOf(id) } }.onSuccess { note = it }
+    }
+    val n = note
+    val rec = n?.recordings?.getOrNull(which)
+    TitleBar({
+        TextButton(onBack) { Text("Back") }
+        Text(rec?.listed?.title ?: "Recording", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }) {
+        if (rec != null) OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
+        if (n != null && n.recordings.any { it.cues.isNotEmpty() }) Button({ if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } }, enabled = !n.filling) {
+            Text(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out")
+        }
+    }
+    if (askReplace) AlertDialog(
+        onDismissRequest = { askReplace = false },
+        title = { Text("Replace the filled-out notes?") },
+        text = { Text("You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") },
+        confirmButton = { androidx.compose.material3.Button({ askReplace = false; act { sync.fillOut(id, true) } }) { Text("Replace") } },
+        dismissButton = { androidx.compose.material3.TextButton({ askReplace = false }) { Text("Cancel") } },
+    )
+    error?.let { Text(it, color = sty.danger) }
+    if (n == null) { Text("Reading the recording…", color = sty.inkMuted); return }
+    if (rec == null) { Text("This note has no recordings now.", color = sty.inkMuted); return }
+    if (n.recordings.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        n.recordings.forEachIndexed { i, r ->
+            val chosen = i == which
+            Text(
+                "Recording ${i + 1} · ${Audire.clock(r.listed.lengthMs)}",
+                Modifier.clip(StyShapes.Crumb).background(if (chosen) sty.honeyTint else sty.surface).clickable { which = i }.padding(horizontal = StySize.space3, vertical = StySize.space1),
+                color = if (chosen) sty.honeyText else sty.inkMuted,
+            )
+        }
+    }
+    val player = rememberPlayer(sync, id, rec.listed)
+    player?.let { PlayerBar(it) } ?: Text(
+        when {
+            !rec.listed.hasAudio -> "The audio of this recording was removed. Its transcript stays."
+            rec.listed.lengthMs == 0L -> "The audio of this recording isn't on this device yet."
+            else -> "Reading the audio…"
+        },
+        color = sty.inkMuted,
+    )
+
+    val working = AudireLive.working[id]
+    if (rec.cues.isEmpty()) {
+        Text(working ?: "Not transcribed yet.", color = sty.inkMuted)
+        if (working == null && rec.listed.hasAudio && rec.listed.lengthMs > 0) {
+            if (hasModel) Button({ AudireService.transcribeAgain(context, id, rec.listed.audio) }) { Text("Transcribe") }
+            else Text("Download a speech model in Audire's settings to transcribe it here.", color = sty.inkMuted)
+        }
+        return
+    }
+    working?.let { Text(it, color = sty.inkMuted) }
+    // Speakers, when the transcript is split into them (on a computer's call recordings): a tap names one.
+    val keys = rec.cues.map { Audire.speakerKey(it.speaker) }.filter { it.isNotEmpty() }.distinct()
+    if (keys.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalAlignment = Alignment.CenterVertically) {
+        Text("Speakers", color = sty.inkMuted)
+        keys.forEach { k ->
+            val shown = rec.names[k] ?: if (k == "you") "You" else "Person $k"
+            Text(shown, Modifier.clip(StyShapes.Crumb).border(1.dp, sty.border, StyShapes.Crumb).clickable { renaming = k }.padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink)
+        }
+    }
+    renaming?.let { k ->
+        var name by remember(k) { mutableStateOf(rec.names[k] ?: "") }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Name this speaker") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(if (k == "you") "You" else "Person $k") }) },
+            confirmButton = {
+                androidx.compose.material3.Button({
+                    val names = rec.names.toMutableMap().apply { if (name.isBlank()) remove(k) else put(k, name.trim()) }
+                    renaming = null
+                    act { sync.setSpeakers(id, rec.listed.audio, names) }
+                }) { Text("Save") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton({ renaming = null }) { Text("Cancel") } },
+        )
+    }
+    val listState = rememberLazyListState()
+    val now = player?.positionMs ?: -1L
+    val playing = rec.cues.indexOfLast { it.startMs <= now }
+    LaunchedEffect(playing, player?.playing) { if (player?.playing == true && playing >= 0) listState.animateScrollToItem(playing) }
+    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+        items(rec.cues.size) { i ->
+            val c = rec.cues[i]
+            Row(
+                Modifier.fillMaxWidth().clip(StyShapes.Md).background(if (i == playing && player?.playing == true) sty.honeyTint else Color.Transparent)
+                    .clickable { player?.seek(c.startMs, play = true) }.padding(StySize.space2),
+                horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+            ) {
+                Text(Audire.clock(c.startMs), Modifier.width(56.dp), color = sty.honeyText, style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.weight(1f)) {
+                    if (c.speaker.isNotEmpty()) Text(Audire.shownSpeaker(c.speaker, rec.names), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Text(c.text, color = sty.ink)
+                }
+            }
+        }
+    }
+}
+
+/** A recording's audio, played by Android itself (Ogg Opus), with where it is and how fast. */
+private class Player(val mp: MediaPlayer, val lengthMs: Long) {
+    var playing by mutableStateOf(false)
+    var positionMs by mutableLongStateOf(0L)
+    var speed by mutableFloatStateOf(1f)
+    fun toggle() { if (playing) mp.pause() else { mp.start(); applySpeed() }; playing = mp.isPlaying }
+    fun seek(ms: Long, play: Boolean = false) {
+        mp.seekTo(ms.coerceIn(0, lengthMs), MediaPlayer.SEEK_CLOSEST); positionMs = ms
+        if (play && !mp.isPlaying) { mp.start(); applySpeed() }
+        playing = mp.isPlaying
+    }
+    fun nextSpeed() { speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }; if (mp.isPlaying) applySpeed() }
+    private fun applySpeed() = runCatching { mp.playbackParams = PlaybackParams().setSpeed(speed) }
+}
+
+@Composable
+private fun rememberPlayer(sync: SyncCore, id: String, r: AudireListed): Player? {
+    var player by remember(id, r.audio) { mutableStateOf<Player?>(null) }
+    LaunchedEffect(id, r.audio, r.hasAudio) {
+        if (!r.hasAudio || player != null) return@LaunchedEffect
+        val p = withContext(Dispatchers.IO) {
+            runCatching {
+                val f = sync.recordingFile(id, r.audio)
+                val mp = MediaPlayer().apply { setDataSource(f.path); prepare() }
+                Player(mp, mp.duration.toLong().takeIf { it > 0 } ?: r.lengthMs)
+            }.getOrNull()
+        }
+        if (p != null) p.mp.setOnCompletionListener { p.playing = false }
+        player = p
+    }
+    DisposableEffect(id, r.audio) { onDispose { player?.mp?.release(); player = null } }
+    val p = player
+    LaunchedEffect(p, p?.playing) { while (p != null && p.playing) { p.positionMs = p.mp.currentPosition.toLong(); delay(200) } }
+    return p
+}
+
+@Composable
+private fun PlayerBar(p: Player) {
+    val sty = LocalSty.current
+    Row(
+        Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md).padding(horizontal = StySize.space3, vertical = StySize.space2),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+    ) {
+        Button({ p.toggle() }) { Text(if (p.playing) "Pause" else "Play") }
+        Text(Audire.clock(p.positionMs), color = sty.inkMuted)
+        var dragging by remember { mutableStateOf<Float?>(null) }
+        Slider(
+            dragging ?: (if (p.lengthMs > 0) p.positionMs.toFloat() / p.lengthMs else 0f),
+            { dragging = it }, Modifier.weight(1f),
+            onValueChangeFinished = { dragging?.let { p.seek((it * p.lengthMs).toLong()) }; dragging = null },
+        )
+        Text(Audire.clock(p.lengthMs), color = sty.inkMuted)
+        TextButton({ p.nextSpeed() }) { Text(if (p.speed == 1f) "1×" else "${p.speed}×") }
+    }
+}

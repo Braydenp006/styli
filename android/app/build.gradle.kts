@@ -31,7 +31,13 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
+        // The Go core is built for 64-bit ARM only (see the Makefile), so the speech recognizer is too.
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
     }
+    // Audire's speech recognizer: whisper.cpp, built from source at a pinned commit (src/main/cpp/CMakeLists.txt).
+    ndkVersion = "27.3.13750724"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     sourceSets {
         // The ink format's schema and sample file are shared with the Go core.
         (getByName("main") as ExtensionAware).extensions.getByName<SourceDirectorySet>("proto").srcDir("../../proto")

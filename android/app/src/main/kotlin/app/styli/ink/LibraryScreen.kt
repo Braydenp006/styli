@@ -159,7 +159,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var creating by remember { mutableStateOf(false) }
     var coverFor by remember { mutableStateOf<NoteFile?>(null) } // the note whose cover menu is open
     var action by remember { mutableStateOf<Action?>(null) }
-    var tab by remember { mutableIntStateOf(0) } // 0 Tabularium, 1 Nexus (paths are in it), 2 Trash, 3 Settings
+    var tab by remember { mutableIntStateOf(0) } // 0 Tabularium, 1 Nexus (paths are in it), 2 Audire, 3 Trash, 4 Settings
     var menuOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
     var newMarkdown by remember { mutableStateOf<Folder?>(null) } // the folder a new Markdown file is being named for
@@ -239,7 +239,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         onDismissRequest = { fullSyncUnfinished = false },
         title = { Text("Full sync incomplete") },
         text = { Text("Some notes are not on this device yet. Return to Settings to continue.") },
-        confirmButton = { androidx.compose.material3.Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 3 }) { Text("Go to Settings") } },
+        confirmButton = { androidx.compose.material3.Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 4 }) { Text("Go to Settings") } },
         dismissButton = { androidx.compose.material3.TextButton({ fullSyncUnfinished = false }) { Text("Later") } },
     )
     AtriumMovedPrompt(sync) // a new atrium that replaces a lost one: follow it?
@@ -368,10 +368,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 if (tab == 1) Box(Modifier.fillMaxSize().statusBarsPadding()) { NexusScreen(lib, root, settings, onOpen, ui) }
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = if (phone) StySize.space4 else StySize.space6, vertical = StySize.space5)) {
                     var settingsKept by remember { mutableStateOf(false) }
-                    if (tab == 3 && !settingsKept) settingsKept = true
-                    if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 3)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 3) }
-                    if (tab == 2) Column(Modifier.fillMaxSize()) {
-                        TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 3 }
+                    if (tab == 4 && !settingsKept) settingsKept = true
+                    if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
+                    if (tab == 2) Column(Modifier.fillMaxSize()) { AudireScreen(sync, onOpen = { path -> openWhenHere = path; tab = 0 }) }
+                    if (tab == 3) Column(Modifier.fillMaxSize()) {
+                        TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                     }
                     Column(Modifier.fillMaxSize().shownOnlyIf(tab == 0)) {
                         if (ui.selecting) TitleBar({
@@ -609,7 +610,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     )
                 }
                 Row(Modifier.fillMaxSize()) {
-                    listOf(Ic.LIBRARY to "Tabularium", Ic.NEXUS to "Nexus", Ic.TRASH to "Trash", Ic.SETTINGS to "Settings").forEachIndexed { i, (ic, label) ->
+                    listOf(Ic.LIBRARY to "Tabularium", Ic.NEXUS to "Nexus", Ic.MIC to "Audire", Ic.TRASH to "Trash", Ic.SETTINGS to "Settings").forEachIndexed { i, (ic, label) ->
                         val labelColour by androidx.compose.animation.animateColorAsState(if (tab == i) sty.honeyText else sty.inkMuted, label = "tab label")
                         // A little ripple from the touch, drawn inside the squircle (the default ripple is square here, so it is drawn by hand).
                         val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }

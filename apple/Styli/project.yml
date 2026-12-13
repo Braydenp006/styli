@@ -61,6 +61,11 @@ targets:
         NSLocalNetworkUsageDescription: Styli looks for your atrium on this network and syncs your notes with it.
         NSBonjourServices:
           - _styli._tcp
+        # Audire: the microphone, Apple's on-device speech recognizer, and recording on while the app is in the background.
+        NSMicrophoneUsageDescription: Audire records meetings and conversations into your notes when you tap Record.
+        NSSpeechRecognitionUsageDescription: Audire turns your recordings into transcripts on this device.
+        UIBackgroundModes:
+          - audio
         # The notes folder (Documents/Tabularium) shows in the Files app as On My iPad, Styli.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

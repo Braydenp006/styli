@@ -147,6 +147,7 @@ private fun Root() {
         SyncCore.current = sync
         vault.coreTrash = sync // synced Markdown files are deleted through the core (refused while it is still opening)
         val opened = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync.open().also { if (it) sync.start() } }
+        if (opened) runCatching { AudireService.leftovers(context) } // recordings an earlier run did not finish saving
         if (opened) ui.disk.withLock { // its trash shows beside the app's own
             val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() }
             if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()

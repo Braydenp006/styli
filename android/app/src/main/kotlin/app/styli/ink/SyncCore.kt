@@ -455,5 +455,32 @@ class SyncCore(private val context: Context, private val root: File, private val
         } catch (e: Exception) { pairing = PairState.Failed("error", e.message ?: "could not start") }
     }
 
+    // ---- Audire: recordings in notes (see AudireScreen.kt). Not on the UI thread. ----
+
+    /** Every recording on this device, newest first, and the Audire settings. */
+    fun recordings(): Pair<List<AudireListed>, AudireSettings> = asked { Audire.parseList(theCore().audireJSON()) }
+    /** A note's recordings, transcripts and filled-out section. */
+    fun recordingsOf(id: String): AudireNote = asked { Audire.parseNote(theCore().recordingsJSON(id)) }
+    /** Makes a note for a new recording in the Audire folder and returns its id. */
+    fun newRecordingNote(): String = asked { theCore().newRecordingNote() }.also { changes.trySend(Unit) }
+    /** Copies the finished recording [file] (Ogg Opus) into note [id] and returns the recording's name. */
+    fun addRecording(id: String, file: java.io.File): String = asked { theCore().addRecordingFile(id, file.path) }.also { changes.trySend(Unit) }
+    /** Saves the transcript; returns whether filling out started by itself. */
+    fun putTranscript(id: String, audio: String, cues: List<AudireCue>, speaker: String = ""): Boolean =
+        asked { theCore().putTranscriptCues(id, audio, Audire.cuesJson(cues), speaker) }.also { changes.trySend(Unit) }
+    /** The recording's audio file on this device, to play or transcribe again. */
+    fun recordingFile(id: String, audio: String): java.io.File = java.io.File(asked { theCore().recordingFile(id, audio) })
+    /** Names the speakers of a recording ("you", "1".. to a name; "" puts back You or Person N). */
+    fun setSpeakers(id: String, audio: String, names: Map<String, String>) { asked { theCore().setSpeakers(id, audio, Audire.namesJson(names)) }; changes.trySend(Unit) }
+    /** "Fill out my notes": returns when the section is in the note. [replace] agrees to replace a section edited by hand. */
+    fun fillOut(id: String, replace: Boolean) { asked { theCore().fillOut(id, replace) }; changes.trySend(Unit) }
+    fun setAudireTapOnly(tapOnly: Boolean) { asked { theCore().setAudireTapOnly(tapOnly) } }
+    fun setAudireReader(here: Boolean, server: String, model: String) { asked { theCore().setAudireReader(here, server, model) } }
+    /** The speech models, the one in use and a download in progress. */
+    fun speech(): SpeechState = asked { Audire.parseSpeech(theCore().speechJSON()) }
+    fun downloadSpeechModel(key: String) { asked { theCore().downloadSpeechModel(key) } }
+    fun useSpeechModel(path: String) { asked { theCore().useSpeechModel(path) } }
+    fun audireNoticeSeen() { asked { theCore().audireNoticeSeen() } }
+
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }

@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Line icons on a 24 grid, 1.5 stroke, rounded caps and joins (the design system's style; Lucide is not bundled yet). */
-enum class Ic { LIBRARY, NEXUS, ROUTE, NEWNOTE, TRASH, SETTINGS, PLUS, PIN, CHEVRON, GRIP, PEN }
+enum class Ic { LIBRARY, NEXUS, ROUTE, MIC, NEWNOTE, TRASH, SETTINGS, PLUS, PIN, CHEVRON, GRIP, PEN }
 
 @Composable
 fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
@@ -52,6 +52,12 @@ fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
                 drawPath(sheet, color, style = st)
                 line(p(9f, 9f), p(12f, 9f)); line(p(9f, 13f), p(15f, 13f))
                 line(p(20f, 4f), p(13f, 11f)); line(p(13f, 11f), p(12.5f, 12.5f)); line(p(12.5f, 12.5f), p(14f, 12f)); line(p(14f, 12f), p(21f, 5f))
+            }
+            Ic.MIC -> { // a microphone on its stand, as the web UI's Audire icon
+                drawRoundRect(color, p(9f, 3f), Size(6f * k, 11f * k), CornerRadius(3f * k), style = st)
+                val cup = Path().apply { moveTo(5f * k, 11f * k); cubicTo(5f * k, 19.5f * k, 19f * k, 19.5f * k, 19f * k, 11f * k) }
+                drawPath(cup, color, style = st)
+                line(p(12f, 17.5f), p(12f, 21f)); line(p(9f, 21f), p(15f, 21f))
             }
             Ic.TRASH -> {
                 line(p(4f, 7f), p(20f, 7f)); line(p(9f, 7f), p(9f, 4f)); line(p(9f, 4f), p(15f, 4f)); line(p(15f, 4f), p(15f, 7f))

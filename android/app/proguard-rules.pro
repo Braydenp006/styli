@@ -10,3 +10,7 @@
 
 # The editor page calls these from JavaScript, by name.
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+
+# Audire's speech recognizer (src/main/cpp/whisper_jni.c) finds these by name: the native methods, and the progress callback.
+-keepclasseswithmembernames class app.styli.ink.Whisper { native <methods>; }
+-keep interface app.styli.ink.Whisper$Listener { void onProgress(int); }

@@ -1,0 +1,393 @@
+// UNTESTED: written on Linux, never compiled or run. Check it the first time it is built on a Mac.
+
+import AVFoundation
+import StyliKit
+import SwiftUI
+import UIKit
+
+/// The Audire section on the iPad and iPhone (DESIGN.md, Audire), as android/.../AudireScreen.kt: Record, the recordings in
+/// every note, and one note's recordings with the player, the transcript (a tap plays from that line), the speakers and
+/// Fill out. Apple's speech recognizer comes with the system, so there is no speech model to download here.
+struct AudireView: View {
+    @EnvironmentObject private var core: CoreBridge
+    @EnvironmentObject private var folder: NotesFolder
+    @ObservedObject private var rec = AudireRecorder.shared
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var list: [AudireListed]?
+    @State private var tapOnly = false
+    @State private var noticeSeen = true
+    @State private var notice = false
+    @State private var error: String?
+    @State private var showing: String? // the note whose recordings show
+    @State private var opening: LocalNote?
+    @State private var toast: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space4) {
+            if rec.note != nil { RecordingBar(rec: rec) { rec.stop(core) } }
+            if let id = showing {
+                AudireNoteView(id: id, onBack: { showing = nil }, onOpen: open)
+            } else {
+                header
+                listView
+            }
+        }
+        .padding(.horizontal, width == .compact ? StySize.space4 : StySize.space6)
+        .padding(.top, StySize.space5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Sty.bg.ignoresSafeArea())
+        .task(id: "\(rec.changes)-\(core.api != nil)") {
+            while !Task.isCancelled { await read(); try? await Task.sleep(for: .seconds(4)) }
+        }
+        .onChange(of: rec.problem) { _, p in if let p { toast = p; rec.problem = nil } }
+        .alert("Let people know you're recording", isPresented: $notice) {
+            Button("Record") { Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await rec.start(core) } }
+            Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; toast = "Copied: \(Audire.chatLine)" }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Recording people may need their permission, and the rules differ by place: in some, everyone in the conversation has to agree. Styli keeps your recordings on your own devices.")
+        }
+        .overlay(alignment: .bottom) {
+            if let t = toast {
+                Text(t).font(StyType.ui).foregroundStyle(Sty.ink).padding(StySize.space3).background(Sty.surface, in: StyShape.md)
+                    .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }.padding(StySize.space6)
+                    .task(id: t) { try? await Task.sleep(for: .seconds(4)); toast = nil }
+            }
+        }
+        .opensNote($opening, root: folder.url, core: core)
+    }
+
+    private func open(_ path: String) {
+        guard let root = folder.url else { return }
+        let url = root.appendingPathComponent(path)
+        opening = LocalNote(rel: path, url: url, name: url.deletingPathExtension().lastPathComponent, modified: Date())
+    }
+
+    private func read() async {
+        guard core.api != nil else { return }
+        do {
+            let (l, s) = try Audire.parseList(try await core.call { try $0.audireJSON() })
+            list = l; tapOnly = s.tapOnly; error = nil
+            noticeSeen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
+        } catch { self.error = whyText(error, "The recordings couldn't be read") }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            HStack(spacing: StySize.space2) {
+                Text("Audire").font(StyType.title).foregroundStyle(Sty.ink)
+                Spacer()
+                Button("Record") { if noticeSeen { Task { await rec.start(core) } } else { notice = true } }
+                    .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || core.api == nil)
+            }
+            Toggle(isOn: Binding(get: { !tapOnly }, set: { on in
+                tapOnly = !on
+                Task { do { try await core.call { try $0.setAudireTapOnly(!on) } } catch { toast = whyText(error, "That didn't change") } }
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Fill out notes by themselves").font(StyType.ui).foregroundStyle(Sty.ink)
+                    Text("When off, a note is filled out only when you tap Fill out. Filling out uses the atrium's reader.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                }
+            }
+            .tint(Sty.honey)
+        }
+    }
+
+    @ViewBuilder private var listView: some View {
+        if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
+        if let l = list {
+            if l.isEmpty {
+                Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: StySize.space2) {
+                        ForEach(l) { r in
+                            Button { showing = r.note } label: { row(r) }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.bottom, StySize.space6)
+                }
+            }
+        } else {
+            Text("Reading the recordings…").font(StyType.body).foregroundStyle(Sty.inkMuted)
+        }
+    }
+
+    private func row(_ r: AudireListed) -> some View {
+        HStack(spacing: StySize.space3) {
+            Image(systemName: "mic").foregroundStyle(Sty.inkMuted)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.title).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)
+                let when = r.made > 0 ? Date(timeIntervalSince1970: Double(r.made) / 1000).formatted(date: .abbreviated, time: .shortened) : ""
+                let bits = [when, Audire.clock(r.lengthMs), r.hasAudio ? "" : "Audio removed"].filter { !$0.isEmpty }
+                Text(bits.joined(separator: " · ")).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1)
+            }
+            Spacer()
+            Text(rec.working[r.note] ?? Audire.stateWords(r.state)).font(StyType.small).foregroundStyle(Sty.inkMuted)
+        }
+        .padding(StySize.space3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Sty.surface, in: StyShape.md)
+        .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+        .contentShape(StyShape.md)
+    }
+}
+
+/// The red dot, the time and the level while recording, with Pause and Stop.
+private struct RecordingBar: View {
+    @ObservedObject var rec: AudireRecorder
+    let onStop: () -> Void
+
+    var body: some View {
+        HStack(spacing: StySize.space3) {
+            Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 12, height: 12)
+            Text(rec.paused ? "Paused" : "Recording").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+            Text(Audire.clock(rec.elapsedMs)).font(StyType.ui).foregroundStyle(Sty.inkMuted).monospacedDigit()
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Sty.border)
+                    Capsule().fill(Sty.honey).frame(width: g.size.width * CGFloat(min(max(rec.level, 0), 1)))
+                }
+            }
+            .frame(height: 6)
+            Button(rec.paused ? "Resume" : "Pause") { rec.pause(!rec.paused) }.buttonStyle(StyButtonStyle())
+            Button("Stop", action: onStop).buttonStyle(StyButtonStyle(primary: true))
+        }
+        .padding(StySize.space3)
+        .background(Sty.surface, in: StyShape.md)
+        .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// One note's recordings: the player, the transcript, its speakers, and Fill out.
+private struct AudireNoteView: View {
+    let id: String
+    let onBack: () -> Void
+    let onOpen: (String) -> Void
+    @EnvironmentObject private var core: CoreBridge
+    @ObservedObject private var rec = AudireRecorder.shared
+    @StateObject private var player = AudirePlayer()
+    @State private var note: AudireNote?
+    @State private var error: String?
+    @State private var which = 0
+    @State private var askReplace = false
+    @State private var renaming: String?
+    @State private var name = ""
+
+    var body: some View {
+        let r = note?.recordings.indices.contains(which) == true ? note?.recordings[which] : nil
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            HStack(spacing: StySize.space2) {
+                Button("Back", action: onBack).buttonStyle(StyTextButtonStyle())
+                Text(r?.listed.title ?? "Recording").font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
+                Spacer()
+                if let r { Button("Open note") { onOpen(r.listed.path) }.buttonStyle(StyButtonStyle()) }
+                if let n = note, n.recordings.contains(where: { !$0.cues.isEmpty }) {
+                    Button(n.filling ? "Filling out…" : n.filled ? "Fill out again" : "Fill out") { if n.filled && n.edited { askReplace = true } else { fill(false) } }
+                        .buttonStyle(StyButtonStyle(primary: true)).disabled(n.filling)
+                }
+            }
+            if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
+            if let n = note, let r { content(n, r) } else if note != nil { Text("This note has no recordings now.").foregroundStyle(Sty.inkMuted) } else { Text("Reading the recording…").foregroundStyle(Sty.inkMuted) }
+        }
+        .task(id: "\(id)-\(rec.changes)") {
+            while !Task.isCancelled {
+                do { note = try Audire.parseNote(try await core.call { try $0.recordingsJSON(id) }); error = nil } catch { self.error = whyText(error, "This recording couldn't be read") }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+        .task(id: "\(id)-\(r?.listed.audio ?? "")-\(r?.listed.lengthMs ?? 0)") { if let r { await player.load(core, id, r.listed) } }
+        .onDisappear { player.release() }
+        .alert("Replace the filled-out notes?", isPresented: $askReplace) {
+            Button("Replace", role: .destructive) { fill(true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") }
+        .alert("Name this speaker", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $name)
+            Button("Save") { if let k = renaming, let r { saveName(k, r) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private func content(_ n: AudireNote, _ r: AudireRecording) -> some View {
+        if n.recordings.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: StySize.space2) {
+                    ForEach(n.recordings.indices, id: \.self) { i in
+                        Button { which = i } label: { Chip(text: "Recording \(i + 1) · \(Audire.clock(n.recordings[i].listed.lengthMs))", color: i == which ? Sty.honeyText : Sty.inkMuted, background: i == which ? Sty.honeyTint : Sty.surface) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        if player.ready {
+            PlayerBar(player: player)
+        } else {
+            Text(!r.listed.hasAudio ? "The audio of this recording was removed. Its transcript stays."
+                 : r.listed.lengthMs == 0 ? "The audio of this recording isn't on this device yet." : (player.failed ?? "Reading the audio…"))
+                .font(StyType.body).foregroundStyle(Sty.inkMuted)
+        }
+        let working = rec.working[id]
+        if r.cues.isEmpty {
+            Text(working ?? "Not transcribed yet.").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            if working == nil && r.listed.hasAudio && r.listed.lengthMs > 0 {
+                Button("Transcribe") { rec.transcribeAgain(id, r.listed.audio, core) }.buttonStyle(StyButtonStyle(primary: true))
+            }
+        } else {
+            if let working { Text(working).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+            let keys = r.cues.map { Audire.speakerKey($0.speaker) }.filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            if !keys.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: StySize.space2) {
+                    Text("Speakers").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    ForEach(keys, id: \.self) { k in
+                        Button { name = r.names[k] ?? ""; renaming = k } label: { Chip(text: r.names[k] ?? (k == "you" ? "You" : "Person \(k)"), color: Sty.ink, background: Sty.surface) }.buttonStyle(.plain)
+                    }
+                } }
+            }
+            transcript(r)
+        }
+    }
+
+    private func transcript(_ r: AudireRecording) -> some View {
+        let now = player.positionMs
+        let playing = r.cues.lastIndex { $0.startMs <= now } ?? -1
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: StySize.space1) {
+                    ForEach(r.cues.indices, id: \.self) { i in
+                        let c = r.cues[i]
+                        Button { player.seek(c.startMs, play: true) } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: StySize.space3) {
+                                Text(Audire.clock(c.startMs)).font(StyType.small).foregroundStyle(Sty.honeyText).monospacedDigit().frame(width: 56, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    if !c.speaker.isEmpty { Text(Audire.shownSpeaker(c.speaker, r.names)).font(StyType.caption).foregroundStyle(Sty.inkMuted) }
+                                    Text(c.text).font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.leading)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(StySize.space2)
+                            .background(i == playing && player.playing ? Sty.honeyTint : Color.clear, in: StyShape.md)
+                            .contentShape(StyShape.md)
+                        }
+                        .buttonStyle(.plain).id(i)
+                    }
+                }
+                .padding(.bottom, StySize.space6)
+            }
+            .onChange(of: playing) { _, i in if player.playing && i >= 0 { withAnimation { proxy.scrollTo(i, anchor: .center) } } }
+        }
+    }
+
+    private func fill(_ replace: Bool) {
+        Task {
+            do { try await core.call { try $0.fillOut(id, replace: replace) } } catch { self.error = whyText(error, "Filling out couldn't start") }
+        }
+    }
+
+    private func saveName(_ k: String, _ r: AudireRecording) {
+        var names = r.names
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n.isEmpty { names[k] = nil } else { names[k] = n }
+        let json = Audire.namesJson(names), audio = r.listed.audio
+        renaming = nil
+        Task { do { try await core.call { try $0.setSpeakers(id, audio: audio, namesJSON: json) } } catch { self.error = whyText(error, "That name couldn't be saved") } }
+    }
+}
+
+/// A recording's audio, decoded from Ogg Opus to a WAV file in the caches folder, played by Apple's player.
+@MainActor
+final class AudirePlayer: ObservableObject {
+    @Published private(set) var ready = false
+    @Published private(set) var playing = false
+    @Published private(set) var positionMs: Int64 = 0
+    @Published private(set) var lengthMs: Int64 = 0
+    @Published private(set) var speed: Float = 1
+    @Published private(set) var failed: String?
+    private var player: AVAudioPlayer?
+    private var file: URL?
+    private var ticker: Timer?
+
+    func load(_ core: CoreBridge, _ id: String, _ r: AudireListed) async {
+        release()
+        guard r.hasAudio, r.lengthMs > 0 else { return }
+        do {
+            let src = try await core.call { try $0.recordingFile(id, audio: r.audio) }
+            let wav = FileManager.default.temporaryDirectory.appendingPathComponent("audire-play-\(UUID().uuidString).wav")
+            try await offMain {
+                let raw = wav.appendingPathExtension("raw")
+                defer { try? FileManager.default.removeItem(at: raw) }
+                try AudireAudio.decode(URL(fileURLWithPath: src), toRaw: raw)
+                let body = try Data(contentsOf: raw, options: .mappedIfSafe)
+                var d = Audire.wavHeader(dataBytes: body.count)
+                d.append(body)
+                try d.write(to: wav)
+            }
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            let p = try AVAudioPlayer(contentsOf: wav)
+            p.enableRate = true
+            p.prepareToPlay()
+            player = p; file = wav; lengthMs = Int64(p.duration * 1000); ready = true
+        } catch { failed = "The audio couldn't be played: \(whyText(error, "it couldn't be read"))" }
+    }
+
+    func toggle() {
+        guard let p = player else { return }
+        if p.isPlaying { p.pause() } else { try? AVAudioSession.sharedInstance().setActive(true); p.rate = speed; p.play() }
+        playingChanged()
+    }
+
+    func seek(_ ms: Int64, play: Bool = false) {
+        guard let p = player else { return }
+        p.currentTime = Double(min(max(ms, 0), lengthMs)) / 1000
+        positionMs = ms
+        if play && !p.isPlaying { try? AVAudioSession.sharedInstance().setActive(true); p.rate = speed; p.play() }
+        playingChanged()
+    }
+
+    func nextSpeed() {
+        speed = speed == 1 ? 1.25 : speed == 1.25 ? 1.5 : speed == 1.5 ? 2 : 1
+        player?.rate = speed
+    }
+
+    private func playingChanged() {
+        playing = player?.isPlaying ?? false
+        ticker?.invalidate()
+        if playing {
+            ticker = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, let p = self.player else { return }
+                    self.positionMs = Int64(p.currentTime * 1000)
+                    if !p.isPlaying { self.playing = false; self.ticker?.invalidate() }
+                }
+            }
+        }
+    }
+
+    func release() {
+        ticker?.invalidate(); ticker = nil
+        player?.stop(); player = nil
+        if let file { try? FileManager.default.removeItem(at: file) }
+        file = nil; ready = false; playing = false; positionMs = 0; failed = nil
+    }
+}
+
+private struct PlayerBar: View {
+    @ObservedObject var player: AudirePlayer
+    @State private var dragging: Double?
+
+    var body: some View {
+        HStack(spacing: StySize.space3) {
+            Button(player.playing ? "Pause" : "Play") { player.toggle() }.buttonStyle(StyButtonStyle(primary: true))
+            Text(Audire.clock(player.positionMs)).font(StyType.small).foregroundStyle(Sty.inkMuted).monospacedDigit()
+            Slider(value: Binding(get: { dragging ?? (player.lengthMs > 0 ? Double(player.positionMs) / Double(player.lengthMs) : 0) }, set: { dragging = $0 }),
+                   onEditingChanged: { editing in if !editing, let d = dragging { player.seek(Int64(d * Double(player.lengthMs))); dragging = nil } })
+                .tint(Sty.honey)
+            Text(Audire.clock(player.lengthMs)).font(StyType.small).foregroundStyle(Sty.inkMuted).monospacedDigit()
+            Button(player.speed == 1 ? "1×" : "\(player.speed.formatted())×") { player.nextSpeed() }.buttonStyle(StyTextButtonStyle())
+        }
+        .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
+        .background(Sty.surface, in: StyShape.md)
+        .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+    }
+}

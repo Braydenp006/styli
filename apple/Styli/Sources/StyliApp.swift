@@ -24,6 +24,9 @@ private struct Root: View {
             .onChange(of: folder.url, initial: true) { _, url in
                 if let url { core.open(notes: url) } else { core.close() }
             }
+            .onChange(of: core.api != nil) { _, open in
+                if open { AudireRecorder.shared.leftovers(core) } // recordings an earlier run left unfinished
+            }
             .onChange(of: phase, initial: true) { _, p in
                 switch p {
                 case .active: core.start()

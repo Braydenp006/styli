@@ -8,6 +8,13 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Audire: recording with the microphone, kept going with the screen off by a foreground service (of the microphone
+         type while recording, and of the data sync type while the recording is saved and transcribed), with its notification. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- No backup or device transfer: the app's private files hold its device key and pairing, which must stay on this
          tablet. The notes themselves are in shared storage and are not affected. After a restore, pair again. -->
     <application
@@ -34,6 +41,11 @@
             android:name=".MarkdownActivity"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="uiMode|keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="false" />
+        <!-- Audire's recorder (AudireService.kt). Not exported: only this app starts it. -->
+        <service
+            android:name=".AudireService"
+            android:foregroundServiceType="microphone|dataSync"
             android:exported="false" />
     </application>
 </manifest>

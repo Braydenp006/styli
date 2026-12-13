@@ -1,0 +1,179 @@
+package app.styli.ink
+
+// Audire on the tablet and phone (DESIGN.md, Audire): what the core says about recordings, read with MiniJson so the
+// unit tests can check it, and the small pieces of arithmetic the screens and the recorder share.
+
+/** One line of a transcript: when it was said, in milliseconds, who said it ("" when not split into speakers) and what. */
+data class AudireCue(val startMs: Long, val endMs: Long, val speaker: String, val text: String)
+
+/** One recording as the Audire list shows it. [state] is "transcribing", "filling", "transcribed" or "filled". */
+data class AudireListed(
+    val note: String, val title: String, val path: String, val audio: String, val hasAudio: Boolean,
+    val lengthMs: Long, val made: Long, val state: String,
+)
+
+/** Settings, Audire: fill out by itself or [tapOnly]; on this device's reader ([here], with [server] and [model]) or the atrium's. */
+data class AudireSettings(val tapOnly: Boolean, val here: Boolean, val server: String, val model: String)
+
+/** One of a note's recordings with its transcript and its speakers' names ("you", "1", "2"... to a name). */
+data class AudireRecording(val listed: AudireListed, val cues: List<AudireCue>, val names: Map<String, String>)
+
+/** A note's Audire views: its recordings, and its filled-out section if it has one ([edited] by hand, or [changed] since). */
+data class AudireNote(val recordings: List<AudireRecording>, val filled: Boolean, val edited: Boolean, val changed: Boolean, val filling: Boolean)
+
+/** A speech model the core offers ([here] once downloaded), and how its download is going. */
+data class SpeechModel(val key: String, val about: String, val size: Long, val here: Boolean, val inUse: Boolean)
+data class SpeechDownload(val key: String, val done: Long, val size: Long, val error: String, val over: Boolean)
+data class SpeechState(val model: String, val models: List<SpeechModel>, val download: SpeechDownload?, val noticeSeen: Boolean)
+
+@Suppress("UNCHECKED_CAST")
+object Audire {
+    private fun s(m: Map<String, Any?>, k: String) = m[k] as? String ?: ""
+    private fun n(m: Map<String, Any?>, k: String) = (m[k] as? Number)?.toLong() ?: 0L
+    private fun objs(v: Any?) = (v as? List<Any?>).orEmpty().mapNotNull { it as? Map<String, Any?> }
+
+    private fun listed(o: Map<String, Any?>) = AudireListed(
+        s(o, "note"), s(o, "title"), s(o, "path"), s(o, "audio"), n(o, "audio_file") >= 0, n(o, "length_ms"), n(o, "made"), s(o, "state"),
+    )
+
+    private fun settings(o: Map<String, Any?>?): AudireSettings {
+        val r = o?.get("reader") as? Map<String, Any?>
+        return AudireSettings(o?.get("tap_only") == true, o?.get("here") == true, r?.let { s(it, "server") } ?: "", r?.let { s(it, "model") } ?: "")
+    }
+
+    /** The core's AudireJSON: every recording, newest first, and the settings. */
+    fun parseList(json: String): Pair<List<AudireListed>, AudireSettings> {
+        val o = MiniJson.parse(json)
+        return objs(o["recordings"]).map(::listed) to settings(o["settings"] as? Map<String, Any?>)
+    }
+
+    /** The core's AudireSettingsJSON. */
+    fun parseSettings(json: String): AudireSettings = settings(MiniJson.parse(json))
+
+    /** The core's RecordingsJSON for one note. */
+    fun parseNote(json: String): AudireNote {
+        val o = MiniJson.parse(json)
+        val recs = objs(o["recordings"]).map { r ->
+            val cues = objs(r["cues"]).map { AudireCue(n(it, "start_ms"), n(it, "end_ms"), s(it, "speaker"), s(it, "text")) }
+            val names = (r["names"] as? Map<String, Any?>).orEmpty().mapValues { (_, v) -> v as? String ?: "" }.filterValues { it.isNotEmpty() }
+            AudireRecording(listed(r), cues, names)
+        }
+        val sec = o["section"] as? Map<String, Any?>
+        return AudireNote(recs, sec != null, sec?.get("edited") == true, sec?.get("changed") == true, o["filling"] == true)
+    }
+
+    /** The core's SpeechJSON. */
+    fun parseSpeech(json: String): SpeechState {
+        val o = MiniJson.parse(json)
+        val models = objs(o["models"]).map { SpeechModel(s(it, "key"), s(it, "about"), n(it, "size"), it["here"] == true, it["in_use"] == true) }
+        val d = (o["download"] as? Map<String, Any?>)?.let { SpeechDownload(s(it, "key"), n(it, "done"), n(it, "size"), s(it, "error"), it["over"] == true) }
+        return SpeechState(s(o, "model"), models, d, o["notice_seen"] == true)
+    }
+
+    /** What PutTranscriptCues takes: [{"start_ms","end_ms","text"}]. */
+    fun cuesJson(cues: List<AudireCue>): String = cues.joinToString(",", "[", "]") { """{"start_ms":${it.startMs},"end_ms":${it.endMs},"text":${quote(it.text)}}""" }
+
+    /** What SetSpeakers takes: {"you" or "1".. : name}. */
+    fun namesJson(names: Map<String, String>): String = names.entries.joinToString(",", "{", "}") { (k, v) -> "${quote(k)}:${quote(v)}" }
+
+    private fun quote(s: String) = buildString {
+        append('"')
+        for (c in s) when {
+            c == '"' -> append("\\\""); c == '\\' -> append("\\\\"); c == '\n' -> append("\\n"); c == '\t' -> append("\\t"); c == '\r' -> append("\\r")
+            c < ' ' -> append("\\u%04x".format(c.code))
+            else -> append(c)
+        }
+        append('"')
+    }
+
+    /** One segment as whisper_jni.c writes it: "start_ms\tend_ms\ttext"; null for an empty or broken one. */
+    fun parseSegment(s: String): AudireCue? {
+        val parts = s.split('\t', limit = 3)
+        if (parts.size != 3) return null
+        val text = parts[2].trim()
+        if (text.isEmpty() || text == "[BLANK_AUDIO]") return null
+        return AudireCue(parts[0].toLongOrNull() ?: return null, parts[1].toLongOrNull() ?: return null, "", text)
+    }
+
+    /** The key a speaker is named by: "You" is "you", "Person 3" is "3"; "" for none. */
+    fun speakerKey(speaker: String): String = when {
+        speaker == "You" -> "you"
+        speaker.startsWith("Person ") -> speaker.removePrefix("Person ").takeIf { k -> k.isNotEmpty() && k.all { it.isDigit() } } ?: ""
+        else -> ""
+    }
+
+    /** The name a line shows: the name given to its speaker, else the speaker as written. */
+    fun shownSpeaker(speaker: String, names: Map<String, String>): String = names[speakerKey(speaker)] ?: speaker
+
+    /** A length or a moment as the screens write it: 4:05, or 1:02:09 past an hour. */
+    fun clock(ms: Long): String {
+        val t = (ms.coerceAtLeast(0) / 1000)
+        val h = t / 3600; val m = t / 60 % 60; val sec = t % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    }
+
+    /** Where a recording stands, in words for the list. */
+    fun stateWords(state: String): String = when (state) {
+        "transcribing" -> "Not transcribed yet"
+        "filling" -> "Filling out"
+        "transcribed" -> "Transcribed"
+        "filled" -> "Filled out"
+        else -> state
+    }
+
+    /** A download size in words: 77 MB, 1.2 GB. */
+    fun size(bytes: Long): String = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${(bytes + 500_000) / 1_000_000} MB"
+
+    /** The loudest sample of [n] bytes of 16-bit little-endian sound in [b], from 0 to 1: the recording bar's meter. */
+    fun level(b: ByteArray, n: Int): Float {
+        var peak = 0
+        var i = 0
+        while (i + 1 < n) {
+            val v = (b[i].toInt() and 0xff) or (b[i + 1].toInt() shl 8)
+            val a = if (v < 0) -v else v
+            if (a > peak) peak = a
+            i += 2
+        }
+        return (peak / 32768f).coerceIn(0f, 1f)
+    }
+
+    /** Milliseconds of raw recording (16 kHz, 16-bit, mono) in [bytes]. */
+    fun rawMs(bytes: Long): Long = bytes / 32
+
+    /** Raw recordings shorter than this are dropped: nothing was said. */
+    const val MIN_RAW_BYTES = 16_000L // half a second
+}
+
+/**
+ * Turns decoded sound at [rate] into what whisper takes, 16 kHz mono 16-bit, by straight-line interpolation: enough for
+ * speech, and the Opus decoder hands over 48 kHz, an exact multiple. Feed it mono samples with [push]; it writes as it goes.
+ */
+class Resampler16k(private val rate: Int) {
+    private val step = rate / 16000.0
+    private var pos = 0.0 // the next output's position, in input samples since [base]
+    private var prev: Short = 0
+    private var havePrev = false
+
+    /** Takes [n] more mono samples from [input] and returns the 16 kHz samples they complete. */
+    fun push(input: ShortArray, n: Int): ShortArray {
+        if (n <= 0) return ShortArray(0)
+        if (rate == 16000) return input.copyOf(n)
+        // The samples in view: the last one of the previous push (at index -1), then these.
+        val out = ArrayList<Short>((n / step).toInt() + 2)
+        val start = if (havePrev) -1 else 0
+        while (true) {
+            val i = kotlin.math.floor(pos).toLong()
+            if (i + 1 > n - 1) break
+            if (i < start) { pos = start.toDouble(); continue }
+            val a = if (i < 0) prev.toInt() else input[i.toInt()].toInt()
+            val b = input[(i + 1).toInt()].toInt()
+            val f = pos - i
+            out.add((a + (b - a) * f).toInt().toShort())
+            pos += step
+        }
+        pos -= n
+        prev = input[n - 1]
+        havePrev = true
+        return ShortArray(out.size) { out[it] }
+    }
+}

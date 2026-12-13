@@ -11,6 +11,12 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func addRecordingFile(_ v0: String?, file v1: String?) throws -> String {
+        var e: NSError?
+        let r = addRecordingFile(v0, file: v1, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func aiFlags(_ v0: String?) throws -> String {
         var e: NSError?
         let r = aiFlags(v0, error: &e)
@@ -89,6 +95,18 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func recordingFile(_ v0: String?, audio v1: String?) throws -> String {
+        var e: NSError?
+        let r = recordingFile(v0, audio: v1, error: &e)
+        if let e { throw e }
+        return r
+    }
+    public func recordingsJSON(_ v0: String?) throws -> String {
+        var e: NSError?
+        let r = recordingsJSON(v0, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func related(_ v0: String?) throws -> String {
         var e: NSError?
         let r = related(v0, error: &e)
@@ -143,9 +161,27 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func audireJSON() throws -> String {
+        var e: NSError?
+        let r = audireJSON(&e)
+        if let e { throw e }
+        return r
+    }
+    public func audireSettingsJSON() throws -> String {
+        var e: NSError?
+        let r = audireSettingsJSON(&e)
+        if let e { throw e }
+        return r
+    }
     public func missingJSON() throws -> String {
         var e: NSError?
         let r = missingJSON(&e)
+        if let e { throw e }
+        return r
+    }
+    public func newRecordingNote() throws -> String {
+        var e: NSError?
+        let r = newRecordingNote(&e)
         if let e { throw e }
         return r
     }
@@ -176,6 +212,12 @@ extension MobileCore {
     public func pathsJSON() throws -> String {
         var e: NSError?
         let r = pathsJSON(&e)
+        if let e { throw e }
+        return r
+    }
+    public func speechJSON() throws -> String {
+        var e: NSError?
+        let r = speechJSON(&e)
         if let e { throw e }
         return r
     }

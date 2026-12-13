@@ -1,0 +1,106 @@
+package app.styli.ink
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AudireModelTest {
+    @Test fun theListAndItsSettingsAreRead() {
+        val (list, s) = Audire.parseList(
+            """{"recordings":[{"note":"n1","title":"Dec 13 14.02","path":"Audire/Dec 13 14.02.md","audio":"a.opus","audio_file":1,""" +
+                """"transcript_file":-1,"length_ms":65000,"made":1765650000000,"state":"transcribing"},""" +
+                """{"note":"n2","title":"Old","path":"Old.md","audio":"b.opus","audio_file":-1,"transcript_file":2,"length_ms":0,"made":0,"state":"transcribed"}],""" +
+                """"settings":{"tap_only":true,"here":false,"reader":{"server":"http://x","model":"m"}}}""",
+        )
+        assertEquals(2, list.size)
+        assertEquals(AudireListed("n1", "Dec 13 14.02", "Audire/Dec 13 14.02.md", "a.opus", true, 65000, 1765650000000, "transcribing"), list[0])
+        assertFalse(list[1].hasAudio)
+        assertEquals(AudireSettings(tapOnly = true, here = false, server = "http://x", model = "m"), s)
+    }
+
+    @Test fun aNotesRecordingsCuesAndNamesAreRead() {
+        val n = Audire.parseNote(
+            """{"recordings":[{"note":"n1","title":"T","path":"p","audio":"a.opus","audio_file":1,"length_ms":5000,"made":1,"state":"transcribed",""" +
+                """"cues":[{"start_ms":0,"end_ms":1500,"speaker":"You","text":"Hello"},{"start_ms":1500,"end_ms":3000,"text":"there"}],""" +
+                """"names":{"you":"Brayden","1":""}}],"section":{"edited":true,"changed":false,"written":"x"},"filling":false}""",
+        )
+        val r = n.recordings.single()
+        assertEquals(listOf(AudireCue(0, 1500, "You", "Hello"), AudireCue(1500, 3000, "", "there")), r.cues)
+        assertEquals(mapOf("you" to "Brayden"), r.names) // an empty name is no name
+        assertTrue(n.filled); assertTrue(n.edited); assertFalse(n.changed); assertFalse(n.filling)
+        assertFalse(Audire.parseNote("""{"recordings":[],"section":null,"filling":true}""").filled)
+    }
+
+    @Test fun theSpeechModelsAndTheirDownloadAreRead() {
+        val s = Audire.parseSpeech(
+            """{"model":"/x/ggml-base.bin","models":[{"key":"base","about":"Fast","size":147951465,"here":true,"in_use":true},""" +
+                """{"key":"small","about":"Better","size":487601967,"here":false,"in_use":false}],"download":{"key":"small","done":10,"size":20,"over":false},"notice_seen":true}""",
+        )
+        assertEquals("/x/ggml-base.bin", s.model)
+        assertEquals(SpeechModel("base", "Fast", 147951465, here = true, inUse = true), s.models[0])
+        assertEquals(SpeechDownload("small", 10, 20, "", false), s.download)
+        assertTrue(s.noticeSeen)
+        assertNull(Audire.parseSpeech("""{"model":"","models":[],"download":null,"notice_seen":false}""").download)
+    }
+
+    @Test fun cuesAndNamesAreWrittenAsTheCoreReadsThem() {
+        val json = Audire.cuesJson(listOf(AudireCue(0, 1200, "", "She said \"hi\"\nthen\tleft \\")))
+        assertEquals("""[{"start_ms":0,"end_ms":1200,"text":"She said \"hi\"\nthen\tleft \\"}]""", json)
+        // Written, then read back the way the core's answer is read: the same text.
+        val back = MiniJson.parse("""{"c":$json}""")["c"] as List<*>
+        assertEquals("She said \"hi\"\nthen\tleft \\", (back[0] as Map<*, *>)["text"])
+        assertEquals("""{"you":"Me","2":"Sam"}""", Audire.namesJson(linkedMapOf("you" to "Me", "2" to "Sam")))
+    }
+
+    @Test fun whispersSegmentsBecomeCuesAndSilenceIsDropped() {
+        assertEquals(AudireCue(1230, 4560, "", "Hello there."), Audire.parseSegment("1230\t4560\t Hello there. "))
+        assertNull(Audire.parseSegment("0\t1000\t [BLANK_AUDIO]"))
+        assertNull(Audire.parseSegment("0\t1000\t  "))
+        assertNull(Audire.parseSegment("x\t1000\thi"))
+        assertNull(Audire.parseSegment("broken"))
+        assertEquals("a\tb", Audire.parseSegment("0\t1\ta\tb")!!.text) // a tab in the words stays
+    }
+
+    @Test fun speakersAndTimesAreShownInWords() {
+        assertEquals("you", Audire.speakerKey("You")); assertEquals("3", Audire.speakerKey("Person 3")); assertEquals("", Audire.speakerKey("Person x"))
+        assertEquals("Sam", Audire.shownSpeaker("Person 2", mapOf("2" to "Sam"))); assertEquals("Person 1", Audire.shownSpeaker("Person 1", emptyMap()))
+        assertEquals("0:00", Audire.clock(-5)); assertEquals("4:05", Audire.clock(245_999)); assertEquals("1:02:09", Audire.clock(3_729_000))
+        assertEquals("148 MB", Audire.size(147_951_465)); assertEquals("1.5 GB", Audire.size(1_533_294_080))
+        assertEquals(1000, Audire.rawMs(32_000))
+    }
+
+    @Test fun theMeterReadsTheLoudestSample() {
+        val b = byteArrayOf(0, 0, 0x00, 0x40, 0x00, 0xC0.toByte(), 1, 0) // 0, 16384, -16384, 1
+        assertEquals(0.5f, Audire.level(b, b.size), 1e-4f)
+        assertEquals(0f, Audire.level(b, 2), 0f)
+        assertEquals(1f, Audire.level(byteArrayOf(0, 0x80.toByte()), 2), 1e-4f) // -32768
+    }
+
+    @Test fun sixteenKilohertzPassesThrough() {
+        val r = Resampler16k(16000)
+        assertArrayEquals(shortArrayOf(1, 2, 3), r.push(shortArrayOf(1, 2, 3, 9), 3))
+    }
+
+    @Test fun fortyEightKilohertzIsThirdedAcrossPushes() {
+        // A ramp at 48 kHz: every third sample, whether it comes in one push or in odd pieces.
+        val ramp = ShortArray(300) { it.toShort() }
+        val whole = Resampler16k(48000).push(ramp, ramp.size)
+        assertEquals(100, whole.size)
+        whole.forEachIndexed { i, v -> assertEquals((i * 3).toShort(), v) }
+        val r = Resampler16k(48000)
+        val pieces = ArrayList<Short>()
+        var at = 0
+        for (n in listOf(7, 1, 50, 2, 100, 140)) { pieces += r.push(ramp.copyOfRange(at, at + n), n).toList(); at += n }
+        assertEquals(whole.toList(), pieces)
+    }
+
+    @Test fun fortyFourKilohertzInterpolates() {
+        val ramp = ShortArray(441) { (it * 10).toShort() }
+        val out = Resampler16k(44100).push(ramp, ramp.size)
+        assertTrue(out.size in 159..160)
+        out.forEachIndexed { i, v -> assertEquals(i * 44100.0 / 16000 * 10, v.toDouble(), 1.0) }
+    }
+}

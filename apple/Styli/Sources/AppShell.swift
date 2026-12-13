@@ -3,9 +3,10 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The app's sections, as the tablet's bar (LibraryScreen.kt): Tabularium, Nexus, Trash and Settings. Paths live in the Nexus.
+/// The app's sections, as the tablet's bar (LibraryScreen.kt): Tabularium, Nexus, Audire, Trash and Settings. Paths live in
+/// the Nexus.
 enum AppSection: String, CaseIterable, Identifiable {
-    case tabularium, nexus, trash, settings
+    case tabularium, nexus, audire, trash, settings
 
     var id: String { rawValue }
 
@@ -13,6 +14,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .tabularium: return "Tabularium"
         case .nexus: return "Nexus"
+        case .audire: return "Audire"
         case .trash: return "Trash"
         case .settings: return "Settings"
         }
@@ -23,6 +25,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .tabularium: return "books.vertical"
         case .nexus: return "point.3.connected.trianglepath.dotted"
+        case .audire: return "mic"
         case .trash: return "trash"
         case .settings: return "gearshape"
         }
@@ -33,6 +36,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .tabularium: return "Soon your folders, notebooks and Markdown files will show here."
         case .nexus: return "Soon your notes will show here as a map of how they link."
+        case .audire: return "Soon your recordings and their transcripts will show here."
         case .trash: return "Soon the notes you delete will wait here until you restore them or delete them for good."
         case .settings: return ""
         }
@@ -118,6 +122,7 @@ struct AppShell: View {
         case .trash: TrashView { AppSettingsStore.shared.open(.trash); section = .settings }
         case .settings: SettingsView()
         case .nexus: NexusView()
+        case .audire: AudireView()
         }
     }
 

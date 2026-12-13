@@ -1,0 +1,370 @@
+// UNTESTED: written on Linux, never compiled or run. Check AVFoundation's Opus encoder and decoder, and Speech's on-device
+// recognition, the first time it is built on a Mac and tried on an iPad.
+
+import AVFoundation
+import Foundation
+import Speech
+import StyliKit
+import Stylicore
+import UIKit
+
+/// Audire's recorder on the iPad and iPhone (DESIGN.md, Audire), as android/.../AudireService.kt: the microphone goes to raw
+/// sound (16 kHz, 16-bit, mono) in the app's own folder first, one folder per recording (Application Support/audire/<time>/).
+/// When it stops, the sound is made into Ogg Opus, put in its note, transcribed on this device by Apple's speech recognizer,
+/// and the transcript saved. The folder is removed only after all of that, so a recording cut off by a crash or the app
+/// being closed is finished the next time ([leftovers]), never lost. Recording goes on with the screen locked (the app's
+/// background audio mode).
+@MainActor
+final class AudireRecorder: ObservableObject {
+    static let shared = AudireRecorder()
+
+    /// The note being recorded into, or nil.
+    @Published private(set) var note: String?
+    @Published private(set) var elapsedMs: Int64 = 0
+    @Published private(set) var level: Float = 0
+    @Published private(set) var paused = false
+    /// What went wrong last, in words, until shown.
+    @Published var problem: String?
+    /// Notes being saved or transcribed here, with how far.
+    @Published private(set) var working: [String: String] = [:]
+    /// Bumped when a recording was saved or transcribed, so the lists read again.
+    @Published private(set) var changes = 0
+
+    private var engine: AVAudioEngine?
+    private var dir: URL?
+    private let capture = Capture()
+    private var jobs: Task<Void, Never>? // saving and transcribing, one recording at a time
+    private var queued = Set<String>() // the folders waiting for that, so none is saved twice
+
+    private static let session = "note.txt", raw = "mic.raw", opus = "audio.opus", added = "added.txt"
+
+    private nonisolated static func root() throws -> URL {
+        var d = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("audire", isDirectory: true)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        var v = URLResourceValues(); v.isExcludedFromBackup = true // recordings live in the notes; this is only the way there
+        try? d.setResourceValues(v)
+        return d
+    }
+
+    // MARK: Recording
+
+    /// Starts recording into a new note in the Audire folder.
+    func start(_ core: CoreBridge) async {
+        guard note == nil else { return }
+        guard await AVAudioApplication.requestRecordPermission() else {
+            problem = "Styli needs the microphone to record. Allow it in Settings, Styli."
+            return
+        }
+        do {
+            let id = try await core.call { try $0.newRecordingNote() }
+            let d = try Self.root().appendingPathComponent(String(Int64(Date().timeIntervalSince1970 * 1000)), isDirectory: true)
+            try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            try id.write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
+            let s = AVAudioSession.sharedInstance()
+            try s.setCategory(.record, mode: .default, options: [.allowBluetooth])
+            try s.setActive(true)
+            let e = AVAudioEngine()
+            let input = e.inputNode
+            let from = input.outputFormat(forBus: 0)
+            guard from.sampleRate > 0, from.channelCount > 0 else { throw IOException("The microphone couldn't be opened.") }
+            try capture.open(d.appendingPathComponent(Self.raw), from: from) { [weak self] ms, lvl in
+                Task { @MainActor [weak self] in self?.elapsedMs = ms; self?.level = lvl }
+            }
+            let cap = capture
+            input.installTap(onBus: 0, bufferSize: 4096, format: from) { buf, _ in cap.take(buf) }
+            e.prepare()
+            try e.start()
+            engine = e; dir = d; note = id; elapsedMs = 0; level = 0; paused = false
+        } catch {
+            problem = "Recording couldn't start: \(whyText(error, "the microphone couldn't be opened"))"
+            capture.close()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    func pause(_ p: Bool) { capture.paused = p; paused = p; if p { level = 0 } }
+
+    /// Stops recording, then saves and transcribes it.
+    func stop(_ core: CoreBridge) {
+        guard let e = engine, let d = dir else { return }
+        e.inputNode.removeTap(onBus: 0)
+        e.stop()
+        capture.close()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        engine = nil; dir = nil; note = nil; level = 0; paused = false
+        queued.insert(d.path)
+        queue(core) { try await self.finish(d, core) }
+    }
+
+    // MARK: Saving and transcribing
+
+    private func queue(_ core: CoreBridge, _ job: @escaping @MainActor () async throws -> Void) {
+        let before = jobs
+        jobs = Task { @MainActor in
+            await before?.value
+            // The work can carry on a little while the app is put away; a recording not finished then is finished next time.
+            let bg = UIApplication.shared.beginBackgroundTask(withName: "Audire")
+            defer { UIApplication.shared.endBackgroundTask(bg) }
+            do { try await job() } catch { problem = whyText(error, "Something went wrong with the recording") }
+            changes += 1
+            core.coreDidChange()
+        }
+    }
+
+    private func say(_ note: String, _ what: String?) { working[note] = what }
+
+    /// Saves the recording in [d] into its note and transcribes it, then removes [d].
+    private func finish(_ d: URL, _ core: CoreBridge) async throws {
+        defer { queued.remove(d.path) }
+        let fm = FileManager.default
+        guard var id = (try? String(contentsOf: d.appendingPathComponent(Self.session), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        let raw = d.appendingPathComponent(Self.raw)
+        let size = (try? fm.attributesOfItem(atPath: raw.path)[.size] as? Int64) ?? 0
+        if size < Audire.minRawBytes { try? fm.removeItem(at: d); return } // nothing was said
+        let addedFile = d.appendingPathComponent(Self.added)
+        let audio: String
+        if let lines = try? String(contentsOf: addedFile, encoding: .utf8).split(separator: "\n").map(String.init), lines.count >= 2 {
+            id = lines[0]; audio = lines[1]
+        } else {
+            say(id, "Saving")
+            defer { say(id, nil) }
+            let opus = d.appendingPathComponent(Self.opus)
+            try await offMain { try AudireAudio.encode(raw: raw, to: opus) }
+            let path = opus.path
+            do {
+                let n = id
+                audio = try await core.call { try $0.addRecordingFile(n, file: path) }
+            } catch {
+                // The note was deleted or became a notebook meanwhile: a new note in the Audire folder keeps the recording.
+                id = try await core.call { try $0.newRecordingNote() }
+                let n = id
+                audio = try await core.call { try $0.addRecordingFile(n, file: path) }
+            }
+            try "\(id)\n\(audio)\n".write(to: addedFile, atomically: true, encoding: .utf8)
+            try? fm.removeItem(at: opus)
+        }
+        try await transcribe(raw, id, audio, core)
+        try? fm.removeItem(at: d)
+    }
+
+    /// Transcribes a recording already in a note (made elsewhere, or one whose transcribing failed).
+    func transcribeAgain(_ id: String, _ audio: String, _ core: CoreBridge) {
+        queue(core) {
+            let file = try await core.call { try $0.recordingFile(id, audio: audio) }
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("audire-again.raw")
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            self.say(id, "Reading the recording")
+            try await offMain { try AudireAudio.decode(URL(fileURLWithPath: file), toRaw: tmp) }
+            try await self.transcribe(tmp, id, audio, core)
+        }
+    }
+
+    private func transcribe(_ raw: URL, _ id: String, _ audio: String, _ core: CoreBridge) async throws {
+        say(id, "Transcribing")
+        defer { say(id, nil) }
+        let cues = try await AudireSpeech.transcribe(raw) { [weak self] p in Task { @MainActor in self?.say(id, "Transcribing \(p)%") } }
+        let json = Audire.cuesJson(cues)
+        _ = try await core.call { c -> Bool in
+            var started = ObjCBool(false)
+            try c.putTranscriptCues(id, audio: audio, cuesJSON: json, speaker: "", ret0_: &started)
+            return started.boolValue
+        }
+    }
+
+    /// Finishes recordings an earlier run left (cut off, or not yet saved). Call once the core is open.
+    func leftovers(_ core: CoreBridge) {
+        guard note == nil, let r = try? Self.root() else { return }
+        let dirs = ((try? FileManager.default.contentsOfDirectory(at: r, includingPropertiesForKeys: nil)) ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for d in dirs where d != dir && !queued.contains(d.path) {
+            if !FileManager.default.fileExists(atPath: d.appendingPathComponent(Self.session).path) { try? FileManager.default.removeItem(at: d); continue }
+            queued.insert(d.path)
+            queue(core) { try await self.finish(d, core) }
+        }
+    }
+}
+
+/// Takes the microphone's buffers on the audio thread, turns them into 16 kHz 16-bit mono and appends them to the raw file.
+private final class Capture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var out: FileHandle?
+    private var conv: AVAudioConverter?
+    private let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
+    private var written: Int64 = 0
+    private var lastFlush = Date()
+    private var report: ((Int64, Float) -> Void)?
+    var paused: Bool { get { lock.withLock { _paused } } set { lock.withLock { _paused = newValue } } }
+    private var _paused = false
+
+    func open(_ url: URL, from: AVAudioFormat, report: @escaping (Int64, Float) -> Void) throws {
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let h = try FileHandle(forWritingTo: url)
+        guard let c = AVAudioConverter(from: from, to: to) else { throw IOException("The microphone's sound couldn't be read.") }
+        lock.withLock { out = h; conv = c; written = 0; _paused = false; self.report = report }
+    }
+
+    func take(_ buf: AVAudioPCMBuffer) {
+        lock.lock(); defer { lock.unlock() }
+        guard let out, let conv, !_paused else { return }
+        let cap = AVAudioFrameCount(Double(buf.frameLength) * to.sampleRate / buf.format.sampleRate) + 32
+        guard let o = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: cap) else { return }
+        var given = false
+        var err: NSError?
+        conv.convert(to: o, error: &err) { _, status in
+            if given { status.pointee = .noDataNow; return nil }
+            given = true; status.pointee = .haveData; return buf
+        }
+        guard err == nil, o.frameLength > 0, let p = o.int16ChannelData else { return }
+        let n = Int(o.frameLength)
+        let data = Data(bytes: p[0], count: n * 2)
+        try? out.write(contentsOf: data)
+        written += Int64(data.count)
+        if Date().timeIntervalSince(lastFlush) > 1 { try? out.synchronize(); lastFlush = Date() } // at most a second lost to a crash
+        let lvl = Audire.level(UnsafeBufferPointer(start: p[0], count: n))
+        report?(Audire.rawMs(written), lvl)
+    }
+
+    func close() {
+        lock.withLock {
+            try? out?.synchronize(); try? out?.close()
+            out = nil; conv = nil; report = nil
+        }
+    }
+}
+
+/// Ogg Opus to and from raw sound, with Apple's own Opus encoder and decoder and StyliKit's Ogg pages.
+enum AudireAudio {
+    private static let pcm16k = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
+
+    private static func opusFormat(rate: Double, frames: UInt32, channels: UInt32 = 1) -> AVAudioFormat? {
+        var d = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0,
+                                            mFramesPerPacket: frames, mBytesPerFrame: 0, mChannelsPerFrame: channels, mBitsPerChannel: 0, mReserved: 0)
+        return AVAudioFormat(streamDescription: &d)
+    }
+
+    /// Raw 16 kHz 16-bit mono to Ogg Opus, mono, about 20 kbit/s (about 9 MB an hour), as every device writes it.
+    static func encode(raw: URL, to out: URL) throws {
+        guard let opus = opusFormat(rate: 16000, frames: 320), let conv = AVAudioConverter(from: pcm16k, to: opus) else { throw IOException("This device can't make Opus audio.") }
+        conv.bitRate = 20000
+        let input = try FileHandle(forReadingFrom: raw)
+        defer { try? input.close() }
+        let w = try OggOpusWriter(to: out, inputRate: 16000, preSkip: UInt16(clamping: max(conv.primeInfo.leadingFrames * 3, 312)))
+        var ended = false
+        let maxPacket = max(conv.maximumOutputPacketSize, 1500)
+        while true {
+            let buf = AVAudioCompressedBuffer(format: opus, packetCapacity: 50, maximumPacketSize: maxPacket)
+            var err: NSError?
+            let st = conv.convert(to: buf, error: &err) { want, status in
+                if ended { status.pointee = .endOfStream; return nil }
+                let frames = max(AVAudioFrameCount(want), 320) * 4
+                let chunk = (try? input.read(upToCount: Int(frames) * 2)) ?? Data()
+                if chunk.count < 2 { ended = true; status.pointee = .endOfStream; return nil }
+                guard let b = AVAudioPCMBuffer(pcmFormat: pcm16k, frameCapacity: AVAudioFrameCount(chunk.count / 2)) else { status.pointee = .endOfStream; return nil }
+                b.frameLength = AVAudioFrameCount(chunk.count / 2)
+                chunk.withUnsafeBytes { src in b.int16ChannelData![0].update(from: src.bindMemory(to: Int16.self).baseAddress!, count: Int(b.frameLength)) }
+                status.pointee = .haveData
+                return b
+            }
+            if let err { throw IOException("The recording couldn't be made into Opus audio: \(err.localizedDescription)") }
+            if let descs = buf.packetDescriptions {
+                for i in 0..<Int(buf.packetCount) {
+                    let d = descs[i]
+                    let packet = Data(bytes: buf.data.advanced(by: Int(d.mStartOffset)), count: Int(d.mDataByteSize))
+                    try w.add(packet, samples48k: OggOpusFile.samples48k(packet))
+                }
+            }
+            if st == .endOfStream || st == .error || (buf.packetCount == 0 && ended) { break }
+        }
+        try w.finish()
+    }
+
+    /// Ogg Opus (from any device) to raw 16 kHz 16-bit mono, to transcribe or play.
+    static func decode(_ file: URL, toRaw out: URL) throws {
+        let f = try OggOpusFile(Data(contentsOf: file, options: .mappedIfSafe))
+        guard f.channels >= 1, let opus = opusFormat(rate: 48000, frames: 960, channels: UInt32(f.channels)),
+              let conv = AVAudioConverter(from: opus, to: pcm16k) else { throw IOException("This device can't read Opus audio.") }
+        FileManager.default.createFile(atPath: out.path, contents: nil)
+        let h = try FileHandle(forWritingTo: out)
+        defer { try? h.close() }
+        var next = 0
+        var skip = f.preSkip / 3 // the encoder's delay, in 16 kHz samples
+        let biggest = f.packets.map(\.count).max() ?? 1
+        while true {
+            guard let o = AVAudioPCMBuffer(pcmFormat: pcm16k, frameCapacity: 16000) else { break }
+            var err: NSError?
+            let st = conv.convert(to: o, error: &err) { _, status in
+                guard next < f.packets.count else { status.pointee = .endOfStream; return nil }
+                let p = f.packets[next]; next += 1
+                let b = AVAudioCompressedBuffer(format: opus, packetCapacity: 1, maximumPacketSize: max(biggest, 1))
+                p.withUnsafeBytes { b.data.copyMemory(from: $0.baseAddress!, byteCount: p.count) }
+                b.packetDescriptions?[0] = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(p.count))
+                b.packetCount = 1
+                b.byteLength = UInt32(p.count)
+                status.pointee = .haveData
+                return b
+            }
+            if let err { throw IOException("The recording couldn't be read: \(err.localizedDescription)") }
+            if o.frameLength > 0, let s = o.int16ChannelData {
+                let n = Int(o.frameLength), drop = min(skip, n)
+                skip -= drop
+                if n > drop { try h.write(contentsOf: Data(bytes: s[0].advanced(by: drop), count: (n - drop) * 2)) }
+            }
+            if st == .endOfStream || st == .error { break }
+        }
+    }
+}
+
+/// Apple's speech recognizer, on this device only (nothing leaves it), over a long recording in pieces of under a minute,
+/// each cut at a quiet moment.
+enum AudireSpeech {
+    static func transcribe(_ raw: URL, progress: @escaping @Sendable (Int) -> Void) async throws -> [AudireCue] {
+        let ok = await withCheckedContinuation { k in SFSpeechRecognizer.requestAuthorization { k.resume(returning: $0 == .authorized) } }
+        guard ok else { throw IOException("Styli needs speech recognition to transcribe. Allow it in Settings, Styli.") }
+        guard let rec = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")), rec.supportsOnDeviceRecognition else {
+            throw IOException("This device can't transcribe on its own in this language yet. The recording is kept in its note.")
+        }
+        let data = try Data(contentsOf: raw, options: .mappedIfSafe)
+        let samples: [Int16] = data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+        let rate = 16000, piece = 50 * rate
+        var out: [AudireCue] = []
+        var at = 0
+        while at < samples.count {
+            var end = min(at + piece, samples.count)
+            if end < samples.count { end = samples.withUnsafeBufferPointer { Audire.quietest($0, from: end - 5 * rate, to: end) } }
+            if end <= at { end = min(at + piece, samples.count) }
+            let words = try await hear(rec, samples[at..<end])
+            out += Audire.cues(words, offsetMs: Int64(at) * 1000 / Int64(rate))
+            at = end
+            progress(Int(Int64(at) * 100 / Int64(max(samples.count, 1))))
+        }
+        return out
+    }
+
+    private static func hear(_ rec: SFSpeechRecognizer, _ s: ArraySlice<Int16>) async throws -> [Audire.Heard] {
+        let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+        guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(s.count)) else { return [] }
+        buf.frameLength = AVAudioFrameCount(s.count)
+        let f = buf.floatChannelData![0]
+        for (i, v) in s.enumerated() { f[i] = Float(v) / 32768 }
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.requiresOnDeviceRecognition = true
+        req.shouldReportPartialResults = false
+        req.addsPunctuation = true
+        req.append(buf)
+        req.endAudio()
+        return try await withCheckedThrowingContinuation { k in
+            var done = false
+            _ = rec.recognitionTask(with: req) { result, error in
+                if done { return }
+                if let result, result.isFinal {
+                    done = true
+                    k.resume(returning: result.bestTranscription.segments.map { Audire.Heard($0.substring, $0.timestamp, $0.duration) })
+                } else if let error {
+                    done = true
+                    // "No speech detected" is a quiet piece, not a failure.
+                    if (error as NSError).code == 1110 { k.resume(returning: []) } else { k.resume(throwing: IOException("Transcribing stopped: \(error.localizedDescription)")) }
+                }
+            }
+        }
+    }
+}

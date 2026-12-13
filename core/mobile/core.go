@@ -15,6 +15,7 @@ import (
 	"styli/core/internal/handover"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
+	"styli/core/internal/recorder"
 	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/syncdev"
@@ -69,7 +70,8 @@ type Core struct {
 	poke    chan struct{} // asks the scan loop to look now
 	pairing *pairSession
 	changes ChangeListener
-	filling sync.Map // notes being filled out now (audire.go)
+	filling sync.Map           // notes being filled out now (audire.go)
+	models  *recorder.Recorder // speech model downloads (speech.go); made on first use
 }
 
 type pairSession struct {
@@ -236,6 +238,13 @@ func (c *Core) Close() {
 	c.CancelPair()
 	c.Stop()
 	c.bg.Wait()
+	c.mu.Lock()
+	m := c.models
+	c.models = nil
+	c.mu.Unlock()
+	if m != nil {
+		m.Close()
+	}
 }
 
 // Rescan asks for a look at the folder now (after the app saved or moved something). It returns at once.

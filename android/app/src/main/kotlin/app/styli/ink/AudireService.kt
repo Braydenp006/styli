@@ -1,0 +1,292 @@
+package app.styli.ink
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Where Audire stands on this device, for the screens: the recording in progress, and the recordings being saved and transcribed. */
+object AudireLive {
+    /** The note being recorded into, or null. */
+    var note by mutableStateOf<String?>(null)
+    var elapsedMs by mutableLongStateOf(0L)
+    var level by mutableFloatStateOf(0f)
+    var paused by mutableStateOf(false)
+    /** What went wrong last, in words, until shown. */
+    var problem by mutableStateOf<String?>(null)
+    /** Notes being saved or transcribed here, with how far: "Saving", "Transcribing 40%"... */
+    val working = mutableStateMapOf<String, String>()
+    /** Bumped when a recording was saved or transcribed, so the lists read again. */
+    var changes by mutableIntStateOf(0)
+
+    private val main = Handler(Looper.getMainLooper())
+    internal fun onMain(f: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) f() else main.post(f) }
+}
+
+/**
+ * Records with the screen off, then saves and transcribes, as a foreground service: of the microphone type while
+ * recording (Android 14 asks for the type), and of the data sync type while saving and transcribing. A recording goes to
+ * raw audio in the app's own storage first (filesDir/audire/<time>/), one folder per recording; the folder is removed
+ * only once the Opus file is in the note and the transcript is saved, so a recording cut off by a crash or a kill is
+ * finished the next time the app opens ([leftovers]), never lost.
+ */
+class AudireService : Service() {
+    private val worker = Executors.newSingleThreadExecutor() // saving and transcribing, one recording at a time
+    private var capture: Thread? = null
+    private val stopCapture = AtomicBoolean(false)
+    private val pausedFlag = AtomicBoolean(false)
+    private var currentDir: File? = null // the folder being recorded into
+    private var pending = 0 // jobs queued or running on [worker]; touched on the main thread only
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Started with startForegroundService (record, save, transcribe): Android wants startForeground at once, whatever follows.
+        if (intent?.action in FOREGROUND_ACTIONS && capture == null) foreground(recording = false)
+        when (intent?.action) {
+            START -> intent.getStringExtra(NOTE)?.let { startRecording(it) }
+            PAUSE -> { pausedFlag.set(true); AudireLive.paused = true; notifyNow() }
+            RESUME -> { pausedFlag.set(false); AudireLive.paused = false; notifyNow() }
+            STOP -> stopRecording()
+            FINISH -> intent.getStringExtra(DIR)?.let { d -> if (File(d) != currentDir) queue { finish(File(d)) } }
+            AGAIN -> {
+                val note = intent.getStringExtra(NOTE); val audio = intent.getStringExtra(AUDIO)
+                if (note != null && audio != null) queue { transcribeAgain(note, audio) }
+            }
+        }
+        if (capture == null && pending == 0) stopSelf()
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        stopCapture.set(true)
+        capture?.join(2000)
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    // ---- Recording ----
+
+    @SuppressLint("MissingPermission") // checked just before
+    private fun startRecording(note: String) {
+        if (capture != null) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            AudireLive.problem = "Styli needs the microphone to record. Allow it in the system's settings for Styli."
+            return
+        }
+        val dir = File(root(this), System.currentTimeMillis().toString()).apply { mkdirs() }
+        File(dir, SESSION).writeText(note)
+        foreground(recording = true)
+        val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = try {
+            AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE))
+        } catch (e: Exception) { null }
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec?.release()
+            dir.deleteRecursively()
+            AudireLive.problem = "The microphone couldn't be opened. Another app may be using it."
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            return
+        }
+        stopCapture.set(false)
+        pausedFlag.set(false)
+        AudireLive.note = note; AudireLive.elapsedMs = 0; AudireLive.paused = false; AudireLive.level = 0f
+        currentDir = dir
+        capture = Thread({ captureLoop(rec, dir) }, "audire-capture").also { it.start() }
+    }
+
+    private fun captureLoop(rec: AudioRecord, dir: File) {
+        val raw = File(dir, RAW)
+        val buf = ByteArray(RATE / 5) // a tenth of a second
+        var written = 0L
+        var lastFlush = System.currentTimeMillis()
+        try {
+            rec.startRecording()
+            BufferedOutputStream(FileOutputStream(raw, true)).use { out ->
+                while (!stopCapture.get()) {
+                    val n = rec.read(buf, 0, buf.size)
+                    if (n <= 0) { if (n < 0) break else continue }
+                    if (pausedFlag.get()) { AudireLive.onMain { AudireLive.level = 0f }; continue }
+                    out.write(buf, 0, n)
+                    written += n
+                    val lvl = Audire.level(buf, n)
+                    val ms = Audire.rawMs(written)
+                    AudireLive.onMain { AudireLive.level = lvl; AudireLive.elapsedMs = ms }
+                    val now = System.currentTimeMillis()
+                    if (now - lastFlush > 1000) { out.flush(); lastFlush = now } // at most a second lost to a crash
+                }
+            }
+        } catch (e: Exception) {
+            AudireLive.onMain { AudireLive.problem = "Recording stopped: ${e.message}" }
+        } finally {
+            runCatching { rec.stop() }
+            rec.release()
+        }
+    }
+
+    private fun stopRecording() {
+        val t = capture ?: return
+        stopCapture.set(true)
+        t.join(3000)
+        capture = null
+        val note = AudireLive.note
+        AudireLive.note = null; AudireLive.level = 0f; AudireLive.paused = false
+        val dir = currentDir
+        currentDir = null
+        if (note != null && dir != null) queue { finish(dir) } else stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    // ---- Saving and transcribing ----
+
+    private fun queue(job: () -> Unit) {
+        pending++
+        foreground(recording = capture != null)
+        worker.execute {
+            try { job() } catch (e: Exception) { AudireLive.onMain { AudireLive.problem = e.message ?: "Something went wrong with the recording" } }
+            AudireLive.onMain {
+                pending--
+                AudireLive.changes++
+                if (pending == 0 && capture == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+            }
+        }
+    }
+
+    private fun working(note: String, what: String?) = AudireLive.onMain { if (what == null) AudireLive.working.remove(note) else AudireLive.working[note] = what }
+
+    /** Saves the recording in [dir] into its note and transcribes it, then removes [dir]. Runs on [worker]. */
+    private fun finish(dir: File) {
+        val sync = SyncCore.current ?: return // the app isn't open: the folder waits for the next start
+        var note = File(dir, SESSION).takeIf { it.isFile }?.readText()?.trim() ?: return
+        val raw = File(dir, RAW)
+        if (!raw.isFile || raw.length() < Audire.MIN_RAW_BYTES) { dir.deleteRecursively(); return } // nothing was said
+        val added = File(dir, ADDED)
+        var audio: String
+        if (added.isFile) {
+            val lines = added.readLines()
+            note = lines.getOrNull(0) ?: note
+            audio = lines.getOrNull(1) ?: return
+        } else {
+            working(note, "Saving")
+            val opus = File(dir, OPUS)
+            AudireAudio.encode(raw, opus)
+            audio = try {
+                sync.addRecording(note, opus)
+            } catch (e: Exception) {
+                // The note was deleted or became a notebook meanwhile: a new note in the Audire folder, so the recording is kept.
+                note = sync.newRecordingNote()
+                sync.addRecording(note, opus)
+            }
+            added.writeText("$note\n$audio\n")
+            opus.delete()
+        }
+        try {
+            val model = sync.speech().model
+            if (model.isEmpty()) { dir.deleteRecursively(); return } // transcribed once a speech model is here (Transcribe)
+            working(note, "Transcribing")
+            val cues = Whisper.transcribe(model, raw.path) { p -> working(note, "Transcribing $p%") }
+            sync.putTranscript(note, audio, cues)
+            dir.deleteRecursively()
+        } finally {
+            working(note, null)
+        }
+    }
+
+    /** Transcribes a recording already in a note (made elsewhere, or before a speech model was here). Runs on [worker]. */
+    private fun transcribeAgain(note: String, audio: String) {
+        val sync = SyncCore.current ?: return
+        val model = sync.speech().model
+        if (model.isEmpty()) throw java.io.IOException("Download a speech model in Audire's settings first")
+        val tmp = File(cacheDir, "audire-again.raw")
+        try {
+            working(note, "Reading the recording")
+            AudireAudio.decode(sync.recordingFile(note, audio), tmp) { p -> working(note, "Reading the recording $p%") }
+            working(note, "Transcribing")
+            val cues = Whisper.transcribe(model, tmp.path) { p -> working(note, "Transcribing $p%") }
+            sync.putTranscript(note, audio, cues)
+        } finally {
+            tmp.delete()
+            working(note, null)
+        }
+    }
+
+    // ---- The notification a foreground service must show ----
+
+    private fun notification(recording: Boolean): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Audire", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val b = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(open).setOngoing(true)
+        return if (recording) {
+            val stop = PendingIntent.getService(this, 1, Intent(this, AudireService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+            b.setContentTitle(if (AudireLive.paused) "Recording paused" else "Recording").setContentText("Styli is recording with the microphone")
+                .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Stop", stop).build()).build()
+        } else b.setContentTitle("Saving a recording").setContentText("Styli is saving and transcribing on this device").build()
+    }
+
+    private fun foreground(recording: Boolean) {
+        val type = if (recording) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        startForeground(NOTIFICATION, notification(recording), type)
+    }
+
+    private fun notifyNow() { if (capture != null) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(true)) }
+
+    companion object {
+        private const val RATE = 16000
+        private const val START = "app.styli.audire.START"; private const val PAUSE = "app.styli.audire.PAUSE"; private const val RESUME = "app.styli.audire.RESUME"
+        private const val STOP = "app.styli.audire.STOP"; private const val FINISH = "app.styli.audire.FINISH"; private const val AGAIN = "app.styli.audire.AGAIN"
+        private const val NOTE = "note"; private const val AUDIO = "audio"; private const val DIR = "dir"
+        private const val SESSION = "note.txt"; private const val RAW = "mic.raw"; private const val OPUS = "audio.opus"; private const val ADDED = "added.txt"
+        private const val CHANNEL = "audire"; private const val NOTIFICATION = 3141
+
+        private fun root(c: Context) = File(c.filesDir, "audire").apply { mkdirs() }
+        private val FOREGROUND_ACTIONS = setOf(START, FINISH, AGAIN)
+        private fun send(c: Context, i: Intent) {
+            i.setClass(c, AudireService::class.java)
+            // Pause and Stop reach a service already in front (they come from the app or its notification while recording).
+            if (i.action in FOREGROUND_ACTIONS) c.startForegroundService(i) else c.startService(i)
+        }
+
+        /** Starts recording into note [note]. The app must be in front, with the microphone allowed. */
+        fun start(c: Context, note: String) = send(c, Intent(START).putExtra(NOTE, note))
+        fun pause(c: Context, paused: Boolean) = send(c, Intent(if (paused) PAUSE else RESUME))
+        fun stop(c: Context) = send(c, Intent(STOP))
+        /** Transcribes a recording already in a note on this device. */
+        fun transcribeAgain(c: Context, note: String, audio: String) = send(c, Intent(AGAIN).putExtra(NOTE, note).putExtra(AUDIO, audio))
+
+        /** Finishes recordings an earlier run left (cut off by a crash, or saved while the app was closed). Call once the core is open. */
+        fun leftovers(c: Context) {
+            if (AudireLive.note != null) return
+            val dirs = root(c).listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }.orEmpty()
+            for (d in dirs) {
+                if (!File(d, SESSION).isFile) { d.deleteRecursively(); continue }
+                send(c, Intent(FINISH).putExtra(DIR, d.path))
+            }
+        }
+    }
+}
