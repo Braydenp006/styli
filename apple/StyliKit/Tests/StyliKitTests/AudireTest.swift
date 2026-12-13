@@ -132,6 +132,6 @@ final class AudireTest: XCTestCase {
         let d = try Data(contentsOf: url)
         let f = try OggOpusFile(d.prefix(d.count - 40)) // the empty last page, and the end of the one before it
         XCTAssertEqual(f.packets.count, 150) // that page's 50 packets are gone
-        XCTThrowsError(try OggOpusFile(Data("not ogg at all, not even close......".utf8)))
+        XCTAssertThrowsError(try OggOpusFile(Data("not ogg at all, not even close......".utf8)))
     }
 }
