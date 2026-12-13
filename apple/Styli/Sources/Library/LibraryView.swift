@@ -37,6 +37,8 @@ struct LibraryView: View {
     @State private var minute = 0 // "Edited 5 min ago" moves once a minute
     // The menu's glass pop-out (Select and View options). CI's screenshots open it with -styliMenu YES.
     @State private var menuOpen = UserDefaults.standard.bool(forKey: "styliMenu")
+    // The plus button's pop-out (new folder, new Markdown file), the same glass card. CI opens it with -styliAdd YES.
+    @State private var addOpen = UserDefaults.standard.bool(forKey: "styliAdd")
 
     private var ui: LibUi { model.ui }
 
@@ -86,6 +88,7 @@ struct LibraryView: View {
         .overlay(alignment: .bottomLeading) {
             FolderArrowButton(size: 60).padding(.leading, compact ? StySize.space4 : StySize.space6).padding(.bottom, StySize.space4)
         }
+        .overlayPreferenceValue(AddAnchor.self) { a in GeometryReader { g in if addOpen, let a { addPopout(g[a], g, here) } } }
         .overlayPreferenceValue(MenuAnchor.self) { a in GeometryReader { g in if menuOpen, let a { menuPopout(g[a], g) } } }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute += 1 } }
         .styDialog(item: $action) { a in dialog(lib, a) }
@@ -120,13 +123,13 @@ struct LibraryView: View {
                 }
                 trail(lib, inFolder).frame(maxWidth: .infinity, alignment: .leading)
                 if !compact { search.frame(width: 260) }
-                Menu {
-                    Button("New folder") { action = .newFolder(here(lib, inFolder)) }
-                    Button("New Markdown file") { action = .newMarkdown(here(lib, inFolder)) }
-                    Button("Import notes from other services: later") {}.disabled(true)
-                } label: { StyIcon(ic: .plus).styGlassButton() }
-                .accessibilityLabel("Add")
-                Button { withAnimation(.easeOut(duration: 0.18)) { menuOpen.toggle() } } label: { MenuIcon(open: menuOpen).styGlassButton() }
+                // The plus tips 45 degrees into an X while its pop-out is open, as the menu's lines swing into one.
+                Button { withAnimation(.easeOut(duration: 0.18)) { addOpen.toggle(); menuOpen = false } } label: {
+                    StyIcon(ic: .plus).rotationEffect(.degrees(addOpen ? 45 : 0)).animation(.easeInOut(duration: 0.22), value: addOpen).styGlassButton()
+                }
+                .buttonStyle(.plain).accessibilityLabel(addOpen ? "Close the add menu" : "Add")
+                .anchorPreference(key: AddAnchor.self, value: .bounds) { $0 }
+                Button { withAnimation(.easeOut(duration: 0.18)) { menuOpen.toggle(); addOpen = false } } label: { MenuIcon(open: menuOpen).styGlassButton() }
                     .buttonStyle(.plain).accessibilityLabel(menuOpen ? "Close the menu" : "Menu")
                     .anchorPreference(key: MenuAnchor.self, value: .bounds) { $0 }
             }
@@ -137,12 +140,27 @@ struct LibraryView: View {
     /// with the button's. A tap anywhere else closes it.
     private func menuPopout(_ btn: CGRect, _ g: GeometryProxy) -> some View {
         let close = { withAnimation(.easeOut(duration: 0.18)) { menuOpen = false } }
-        return ZStack(alignment: .topTrailing) {
+        return popout(btn, g, close: close) {
+            menuRow("Select") { close(); set { ui.startSelect() } }
+            menuRow("View options") { close(); action = .viewOptions }
+        }
+    }
+
+    /// The plus button's pop-out: the same glass card as the menu's, under the plus, its right edge in line with the plus.
+    private func addPopout(_ btn: CGRect, _ g: GeometryProxy, _ here: Folder) -> some View {
+        let close = { withAnimation(.easeOut(duration: 0.18)) { addOpen = false } }
+        return popout(btn, g, close: close) {
+            menuRow("New folder") { close(); action = .newFolder(here) }
+            menuRow("New Markdown file") { close(); action = .newMarkdown(here) }
+            menuRow("Import notes from other services: later", enabled: false) {}
+        }
+    }
+
+    /// A floating glass card of rows under a button `btn`, its right edge in line with the button's. A tap anywhere else closes it.
+    private func popout<Rows: View>(_ btn: CGRect, _ g: GeometryProxy, close: @escaping () -> Void, @ViewBuilder rows: () -> Rows) -> some View {
+        ZStack(alignment: .topTrailing) {
             Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                menuRow("Select") { close(); set { ui.startSelect() } }
-                menuRow("View options") { close(); action = .viewOptions }
-            }
+            VStack(alignment: .leading, spacing: 0) { rows() }
             .padding(.vertical, StySize.space2)
             .frame(width: 220, alignment: .leading)
             .styGlass(in: StyShape.lg)
@@ -153,15 +171,19 @@ struct LibraryView: View {
         .transition(.opacity)
     }
 
-    private func menuRow(_ text: String, _ go: @escaping () -> Void) -> some View {
+    private func menuRow(_ text: String, enabled: Bool = true, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {
-            Text(text).font(StyType.body).foregroundStyle(Sty.ink)
+            Text(text).font(StyType.body).foregroundStyle(enabled ? Sty.ink : Sty.inkMuted)
                 .padding(.horizontal, StySize.space4).frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).disabled(!enabled)
     }
 
-    private func here(_ lib: Library, _ inFolder: Folder?) -> Folder { inFolder ?? lib.root }
+    /// Where the plus button is, for placing its pop-out.
+    private struct AddAnchor: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? = nil
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+    }
 
     private var search: some View {
         TextField("Search by name", text: $query)
