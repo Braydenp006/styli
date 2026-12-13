@@ -20,15 +20,16 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 14. **Dragging notes in the tablet Nexus,** with their spots saved to the atrium. You chose to leave it for later. (Phase 7)
 15. **Optimisation pass.** Go through every known limit together (see Speed and known limits below). (Phase 7)
 16. **A real chart palette.** Chart colours come from a placeholder until `design/tokens.json` has one. (Phase 3 leftover)
-17. **Branches in a path.** A path that splits into others and can join again. Open question since paths move into the Nexus: keep the idea or drop it. (`newidea.txt`; `audire-and-nexus-paths-plan.md`, Part 6)
+17. **Branches in a path.** A path that splits into others and can join again, drawn only in the Nexus (decided 2026-12-13). (`newidea.txt`; `audire-and-nexus-paths-plan.md`, Part 1)
 18. **Backups.** Styli-made backups and restore of the vault, ink, attached files, history and `.ids/`, with a tested restore. The Atrium page has a disabled "Backups" card. (Your to-do, 2026-12-11; List for the future)
-19. **Audire, meeting notes in the style of Granola** (decided 2026-12-13). Record, jot notes alongside, transcribe on the device that recorded, then the AI fills out the notes with timestamp links into the kept audio, on the device or on the reader; computers also record calls. Planned, not built. (`audire-and-nexus-paths-plan.md`, Part 4, phases A0 to A5)
+19. **Audire, meeting notes in the style of Granola** (decided 2026-12-13). Record, jot notes alongside, transcribe on the device that recorded, then the AI fills out the notes by itself (or on a tap) with timestamp links into the kept audio, on the device or on the reader; speakers are You, Person 1, Person 2…, renamed per recording; computers also record calls. Planned, not built. (`audire-and-nexus-paths-plan.md`, Part 4, phases A0 to A5)
 20. **Your own PDF view.** Whether to keep the browser's PDF viewer or draw PDFs ourselves. (Open question in `DESIGN.md`)
 21. **The Swift app's missing parts.** Not ported from the Android tablet yet: the chart dialog and some canvas tools (laser, connector, bucket, ruler and others). Main's work after the port also waits: the atrium handover and move screens, PDF export of chosen pages and the overview taps. (`APPLE.md`)
 22. **The phone layouts on real devices.** The iPhone app and the Android phone layout have only been checked by builds and simulators. (`HANDS-ON-TESTS.md`)
 23. ~~**Paths in the Nexus**~~ Built 2026-12-13 on the web, the tablet and the iPhone (decided 2026-12-13). A Paths section in the Nexus replaces the Itinerarium tab: selecting a path fades the notes not on it and draws its route; tapping a stop shows its page preview and its sticky notes and to-dos. Web first, then the tablet and the iPhone. (`audire-and-nexus-paths-plan.md`, Part 1, phases P1, P4, P7)
 24. ~~**Sticky notes and to-dos on notes**~~ Built 2026-12-13; the iPhone waits for a note sheet to show them inside a note (decided 2026-12-13). They belong to the note and show everywhere it appears, kept in the note's own files. (`audire-and-nexus-paths-plan.md`, Part 2, phases P2 and P3)
 25. ~~**Removing the Itinerarium**~~ Done 2026-12-13 on every platform: the tab, board, endings and quizzes are gone. No paths had been made yet, so nothing was moved over. (`audire-and-nexus-paths-plan.md`, Part 3, phases P5 and P6)
+26. **First-run tours on every version.** The app is hard to understand when it opens empty and has few descriptions, so the Android and Swift apps, the desktop app and the atrium each get a short tour that plays the first time they open, with an option to skip it and not show it again. Built once all the functionality is in. (Your to-do, 2026-12-13)
 
 ## For the future (List for the future in `DESIGN.md`)
 
@@ -39,6 +40,7 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 - Lua scripts for your own rules and AI prompts.
 - Branding, the final name and a simple favicon.
 - Pairing made more seamless still (a first pass is built).
+- Audire's live transcript: the words showing on screen while recording, not only after stopping. Not needed yet (your word, 2026-12-13). (`audire-and-nexus-paths-plan.md`)
 
 ## Ideas from your notes (`notes.txt`)
 

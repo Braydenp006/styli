@@ -69,6 +69,7 @@ type Core struct {
 	poke    chan struct{} // asks the scan loop to look now
 	pairing *pairSession
 	changes ChangeListener
+	filling sync.Map // notes being filled out now (audire.go)
 }
 
 type pairSession struct {

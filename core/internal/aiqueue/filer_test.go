@@ -4,8 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"styli/core/internal/audire"
+	"styli/core/internal/vault"
 )
 
 // ---- the rig, for the filer ----
@@ -336,5 +340,48 @@ func TestFilerLeavesANotebookInAFolder(t *testing.T) {
 	w.at("Maths/" + mdFile)
 	if w.hits.Load() != 0 {
 		t.Fatal("the reader was asked about a notebook in a folder")
+	}
+}
+
+// A recording's note is filed out of the Audire folder with the filer on, its audio and transcript with it, but only
+// once it is transcribed; Audire is never a folder to file into.
+func TestFilerFilesARecordingOnceTranscribed(t *testing.T) {
+	if f := filingFolder("NEW: Audire", nil); f != "" {
+		t.Fatal("accepted", f)
+	}
+	w := newWrig(t, "Maths")
+	w.filer(true)
+	w.put("Maths/Other.md", "an old note\n")
+	w.put("Audire/Dec 13 14.02.md", "about maths\n")
+	id := w.groupID("Audire/Dec 13 14.02.md")
+	audio, err := audire.AddAudio(w.v, id, strings.NewReader("\x00\x00\x00\x10ftypM4A isom"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.file()
+	w.advance(21 * time.Minute)
+	w.file()
+	w.at("Audire/Dec 13 14.02.md") // not transcribed yet
+	if err := audire.PutTranscript(w.v, id, audio, []byte("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v You>maths\n")); err != nil {
+		t.Fatal(err)
+	}
+	w.file()
+	w.advance(21 * time.Minute)
+	w.file()
+	w.at("Maths/Dec 13 14.02.md")
+	g, err := w.v.Get(id)
+	if err != nil || len(audire.List(g)) != 1 || audire.List(g)[0].Transcript == "" {
+		t.Fatalf("the recording didn't move with the note: %+v %v", g, err)
+	}
+	w.flatAt(g, "Maths/")
+}
+
+func (w *wrig) flatAt(g vault.Group, dir string) {
+	w.t.Helper()
+	for _, f := range g.Files {
+		if !strings.HasPrefix(f.Path, dir) {
+			w.t.Fatalf("%s is not in %s", f.Path, dir)
+		}
+		w.at(f.Path)
 	}
 }

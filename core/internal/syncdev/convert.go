@@ -128,3 +128,27 @@ func OverviewRefusal(err error) string {
 	}
 	return ""
 }
+
+// AudireFill has the atrium fill out note id from its recordings' transcripts with its reader, writing the section
+// into its copy of the note (the next sync brings it here), and answers {"made"}. force replaces a section the person
+// edited. It fails with ErrNoReader, ErrNotThere, or the atrium's own answer (AudireRefusal).
+func (e *Engine) AudireFill(ctx context.Context, id string, force bool) ([]byte, error) {
+	q := url.Values{"note": {id}}
+	if force {
+		q.Set("force", "1")
+	}
+	return e.askPath(ctx, http.MethodPost, "/sync/v1/audire/fill?"+q.Encode(), 4<<10)
+}
+
+// AudireRefusal is the atrium's code when it would not fill out a note ("locked", "edited", "no_transcript",
+// "no_recording" or "notebook"), or "".
+func AudireRefusal(err error) string {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		switch ae.Code {
+		case "locked", "edited", "no_transcript", "no_recording", "notebook":
+			return ae.Code
+		}
+	}
+	return ""
+}

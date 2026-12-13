@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -112,6 +113,8 @@ type server struct {
 	hosts  map[string]bool
 	joins  joinLimit
 	shapes shapeCache // page sizes by page log version, for page lists
+
+	filling sync.Map // note IDs being filled out now (see audire.go)
 }
 
 // New returns the API handler.
@@ -147,6 +150,7 @@ func newServer(d Deps) *server {
 func (s *server) routes(mux *http.ServeMux) {
 	s.staticRoutes(mux)
 
+	s.audireRoutes(mux)
 	mux.HandleFunc("GET /api/notes", s.listNotes)
 	mux.HandleFunc("GET /api/paths", s.listPaths)
 	mux.HandleFunc("GET /api/paths/suggested", s.suggestedPaths)

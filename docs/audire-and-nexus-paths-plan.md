@@ -1,6 +1,6 @@
 # Audire and Nexus paths: plan (decided 2026-12-13)
 
-No code yet. This plan is for review. Once agreed, its decisions move into `DESIGN.md` and this file goes, like the other plan files.
+No code yet. Written for review on 2026-12-13; your answers to its open questions came the same day and are written in as decisions (Part 6). Once agreed, its decisions move into `DESIGN.md` and this file goes, like the other plan files.
 
 What was decided in chat on 2026-12-13, in your words where they matter:
 
@@ -12,16 +12,16 @@ What was decided in chat on 2026-12-13, in your words where they matter:
    - Filling out the notes: an **option to run it on the device or on the AI device used for the handwriting conversion** (the reader).
    - **Keep the audio** after it is transcribed.
    - **Record calls** on computers (Zoom, Teams and the like), not only the microphone.
-5. **The Nexus is kept on every device** and works without the atrium (asked for separately the same morning, and being built in its own thread). This plan assumes it: paths in the Nexus work offline.
+5. **The Nexus is kept on every device** and works without the atrium (asked for separately the same morning, and on main since 2026-12-13, "Offline view works for nexus now"). Paths in the Nexus work offline.
 
 ## Contents
 
 - Part 1: Paths in the Nexus
 - Part 2: Sticky notes and to-dos on notes
-- Part 3: What goes, and moving existing paths over
+- Part 3: What goes
 - Part 4: Audire
 - Part 5: Phases
-- Part 6: Open questions
+- Part 6: Decisions on the open questions
 
 ---
 
@@ -31,7 +31,12 @@ What was decided in chat on 2026-12-13, in your words where they matter:
 
 The Nexus shows how notes relate. A path is a way through those same notes, in an order you choose. Drawing the path on the map, instead of in a separate tab, shows both at once: where the path goes, and what sits around it that it skips.
 
-A path is still what it is today underneath: an ordinary note with the `<!-- styli:itinerarium -->` marker, a title, a description and a numbered list of stops, each a relative link with the note's ID beside it, and an optional note about each stop. **The file format does not change** (apart from the board and ending blocks going, see Part 3), so the core's `itinerarium` package (`Parse`, `String`, `Check`, `Resolve`, `Open`, `Save`), the stale-link fixing, the merge rules and their sync tests all stay. Only where you see and edit a path moves.
+A path is still what it is today underneath: an ordinary note with a title, a description and a numbered list of stops, each a relative link with the note's ID beside it, and an optional note about each stop. Two things change in the file:
+
+- **The hidden marker** on its first line becomes `<!-- styli:path -->` (was `<!-- styli:itinerarium -->`). No paths have been made yet (your word, 2026-12-13), so nothing is converted and the old marker is not read any more. A file that still has it opens as an ordinary note, with nothing lost.
+- **The board and ending blocks go.** In their place a path can have an **overview** (below).
+
+Everything else stays: the core's `Parse`, `String`, `Check`, `Resolve`, `Open` and `Save`, the stale-link fixing, the merge rules and their sync tests. The Go package and the web and mobile code are renamed from `itinerarium` to `paths` as they are touched. Only where you see and edit a path moves.
 
 ## How it looks
 
@@ -66,9 +71,13 @@ The panel lists every path: its title, how many stops it has, and the first line
 - **From a selection** (later, not in the first build): drag a box on the map to pick several notes, then "Make a path from these", ordered by date as suggested paths are.
 - **Accept** on a suggested path.
 
-New paths are made in a `Paths` folder (see Open questions). Existing ones stay where they are: the marker, not the folder, makes a note a path.
+New paths are made in a `Paths` folder (decided 2026-12-13). The marker, not the folder, makes a note a path, so a path moved elsewhere is still a path.
 
 **Opening a path from elsewhere.** A path is a note, so it still shows in the Tabularium. Opening it there opens the Nexus with that path selected. Search does the same.
+
+**Overview.** At the top of a selected path, "Write an overview" asks the reader for a few lines that sum up the path from its stops, in order. It is saved in the path's file, after the last stop, under `<!-- styli:overview made=TAG skip=ID,ID -->`, and works as path endings did: written by your own reader only when you tap (nothing goes to an outside service), locked, unreadable and empty notes left out and named, and when a stop changes, is added, removed or moved, the panel says "Stops changed since this was written"; it is never rewritten without a tap ("Write it again"). It can be edited or removed by hand. It is built from today's ending code (`itinerarium/ending.go`, `aiqueue/pathend.go`, `prompts/ending.txt`, its sync call and its tests), renamed.
+
+**Branches** (a path that splits into others and joins again) stay an idea for later, and when they come they live only in the Nexus, drawn as the route forking on the map.
 
 **Where you stopped.** The "You are here" chip moves across: the stop you last opened from a path is ringed on the map and marked in the panel. It stays per device and never goes in the file, as now (`itinhere.js` on the web, `ItinHere` on the tablet), so it never makes a sync conflict.
 
@@ -79,7 +88,7 @@ New paths are made in a `Paths` folder (see Open questions). Existing ones stay 
 | Web and desktop app | `views/itinerarium.js`, `itinpath.js`, `itinstart.js`, `itinlogic.js` | The panel in `views/nexus.js` (or a new `nexuspaths.js` beside it), reusing `itinlogic.js` for editing; the route drawn in the same batched pass as links |
 | Android tablet and phone | `ItinerariumScreen.kt`, `ItinPath.kt` | A panel or sheet in `NexusScreen.kt`, reusing `ItinPath.kt`'s rules |
 | iPad and iPhone | `ItinerariumView.swift`, `ItinPathView.swift`, StyliKit's `ItinPath.swift` | The same in `NexusView.swift`, reusing StyliKit's rules |
-| Go core | `itinerarium` package, web API, `core/mobile` | Unchanged, apart from the removals in Part 3 |
+| Go core | `itinerarium` package, web API, `core/mobile` | The new marker, the overview, and the removals in Part 3; renamed to `paths` |
 
 The tablet's tilt and the web's lean apply to the route like the links.
 
@@ -117,54 +126,32 @@ Your note's text, as you wrote it.
   - [x] Email the TA
 ```
 
-This is the board's card format with `on=` and `at=` taken away, since a card on a note has no stop and no place. In another Markdown app it reads as a short list at the bottom of the note, with real tick boxes, which is honest and useful. Styli's editor draws the block as a "Cards" strip and never rewrites it for display (the hidden markers survive, as now). The AI never writes `styli:` markup (already a rule), and the filer, the linker's embeddings and the reader's prompts leave the block out.
+This is the old board's card format with `on=` and `at=` taken away, since a card on a note has no stop and no place. In another Markdown app it reads as a short list at the bottom of the note, with real tick boxes, which is honest and useful. Styli's editor draws the block as a "Cards" strip and never rewrites it for display (the hidden markers survive, as now). The AI never writes `styli:` markup (already a rule), and the filer, the linker's embeddings and the reader's prompts leave the block out.
 
 **A notebook (`Name.ink/`):** its Markdown is written by the reader page by page, so cards don't go there. They go in a file of their own in the notebook's folder, `styli-cards.md`, in the same format as above. Today other Markdown files in a notebook sync as attachments (kept twice when both sides change); this one gets a merge rule of its own: merged as text against a base, like the notebook's `note.md` (`note_text`), so two devices changing different cards merge, and the same card changed on both is flagged with both kept. This is new sync code, so it is Opus work with offline and conflict tests.
 
-**Why not the path file, as the board did:** you chose cards that belong to the note and show everywhere, so they live with the note. A path with cards of its own (from the move in Part 3) has them as any note does, at the end of its file.
+**Why not the path file, as the board did:** you chose cards that belong to the note and show everywhere, so they live with the note. A path is a note too, so it can have cards of its own, at the end of its file.
 
 **Why not `note.json`:** it merges field by field and the atrium's side wins when both changed one field, so a card edited on two devices could lose one edit.
 
 ---
 
-# Part 3: What goes, and moving existing paths over
+# Part 3: What goes
 
-## What goes
+No paths have been made yet (your word, 2026-12-13), so there are no boards, endings or old markers to carry over, and no move is needed. A path file that still holds a board or ending block is never cut down by Styli: those lines are left as text, as an unknown block is today.
 
 | Part | Where it is today | What happens |
 | --- | --- | --- |
 | The Itinerarium tab | web rail and `shell.js` (`nav.itinerarium`, Alt+3), router `#/itinerarium`, tablet and iPhone bars | Removed. Old `#/itinerarium/<id>` links open the Nexus with that path selected |
-| The board | `itinerarium/board.go`, `parts.go`; `web/itinparts.go`; `views/itinboard.js`, `itinparts.js`; `ItinBoardScreen.kt`, `ItinBoardModel.kt`; `ItinBoardView.swift`, StyliKit's `ItinBoardModel.swift`; board and road tokens in `design/tokens.json` | Removed after the move below. `GET /api/notes/{id}/headings` and `/section` go too unless something else needs them |
-| AI overviews (a board card) | `aiqueue/overview.go`, `prompts/overview.txt`, `syncsrv/overview.go`, `POST /api/itineraria/overview` | Removed with the board (see Open questions) |
-| Path endings | `itinerarium/ending.go`, `aiqueue/pathend.go`, `prompts/ending.txt` | Removed; existing endings are kept as sticky notes (below) |
-| Quizzes | `prompts/quiz.txt`, `itinquiz.js`, `views/itinquizview.js`, `ItinQuiz.kt`, `ItinQuizModel.kt`, `ItinQuizView.swift`, `ItinQuizModel.swift`, `POST /sync/v1/itineraria/quiz`, `/api/itineraria/quiz` | Removed. Scores were only ever kept on each device, so nothing in the vault changes |
-| The sync calls for the above | `/sync/v1/itineraria/ending`, `/quiz`, `/overview` | Removed. An older app that calls one gets "not found" and shows its usual error |
-| Kept | the path file, `itinerarium.Open`/`Save`, stale-link fixing, suggested paths and their API, `/api/itineraria` list and `GET`/`PUT`, the merge tests, "You are here" | Used by the Nexus panel |
+| The old marker | `<!-- styli:itinerarium -->` in `itinerarium.go`, `itinlogic.js`, `store/index.go`, `aiqueue/suggest.go`, `core/mobile/itinerarium.go` | Replaced by `<!-- styli:path -->`; the old one is not read |
+| The board | `itinerarium/board.go`, `parts.go`; `web/itinparts.go`; `views/itinboard.js`, `itinparts.js`; `ItinBoardScreen.kt`, `ItinBoardModel.kt`; `ItinBoardView.swift`, StyliKit's `ItinBoardModel.swift`; board and road tokens in `design/tokens.json` | Removed. `GET /api/notes/{id}/headings` and `/section` go too unless something else needs them |
+| Overview cards (a board card on 1 to 12 notes) | `aiqueue/overview.go`, `prompts/overview.txt`, `syncsrv/overview.go`, `POST /api/itineraria/overview` | Removed with the board. A path's overview (Part 1) is built from the ending code instead |
+| Path endings | `itinerarium/ending.go`, `aiqueue/pathend.go`, `prompts/ending.txt`, `/sync/v1/itineraria/ending` | Kept and renamed: they become the path's overview |
+| Quizzes | `prompts/quiz.txt`, `itinquiz.js`, `views/itinquizview.js`, `ItinQuiz.kt`, `ItinQuizModel.kt`, `ItinQuizView.swift`, `ItinQuizModel.swift`, `POST /sync/v1/itineraria/quiz`, `/api/itineraria/quiz` | Removed: no quizzes in Styli any more (decided 2026-12-13). Scores were only ever kept on each device, so nothing in the vault changes |
+| The sync calls for removed parts | `/sync/v1/itineraria/quiz`, `/overview` | Removed. An older app that calls one gets "not found" and shows its usual error |
+| Kept | the path file, `Open`/`Save`, stale-link fixing, suggested paths and their API, `/api/itineraria` list and `GET`/`PUT` (renamed with the package), the merge tests, "You are here" | Used by the Nexus panel |
 
-The Swift port's to-do of "saving path endings into the path" is no longer needed.
-
-## Moving existing paths over
-
-Nothing written by you is dropped. Each path's board and ending become sticky notes and to-dos on notes:
-
-- A **sticky note or to-do card tied to a stop** (`on=NOTEID`) becomes a card on that stop's note, text and ticks as they were.
-- A **card not tied to a stop** becomes a card on the path's own note.
-- A **group card** becomes a sticky note on the path with its name and the links to its notes, one per line.
-- A **piece** becomes a sticky note on the path that links to the note and names the heading or page it showed.
-- An **overview** becomes a sticky note on the path with its text, starting "Overview:".
-- The **ending** becomes a sticky note on the path, starting "Ending:".
-- A card tied to a note that is in the trash or missing stays on the path's note, starting "Was beside: (title)".
-
-**How it runs, safely:**
-
-1. Every device first gets a version that knows cards. An older Styli would show the new cards block as plain text at the end of a note, which is harmless, but it would not know the cards are there to edit.
-2. The move is started by hand, from a button on the atrium's Overview page: "Move path boards onto notes". It runs only on the atrium, so two devices never move the same path at once and make a conflict.
-3. Each path is moved in one commit, written against the version read (a path edited meanwhile is skipped and tried again), and never while the path is marked as a conflict.
-4. The path file's old text is saved as a version first, even with history off, and so is every note that gains a card. So the move can be undone by hand from the history.
-5. The Activity feed lists each path moved and how many cards went where.
-6. Once moved, the path file has no board or ending block, and the Nexus panel shows it.
-
-This writes into notes on its own, so it is Opus work, with sync tests for a device that is offline during the move and edits the same path or note.
+The Swift port's to-do of "saving path endings into the path" becomes saving the overview, done with the rest of the iPhone and iPad paths work (P7).
 
 ---
 
@@ -185,10 +172,10 @@ A note can also be recorded into from anywhere: **Record** in any note's menu (a
 ## How a recording goes
 
 1. **Start.** Record asks only what it must: typed or handwritten notes (on tablets; phones and computers default to typed), and on a computer, **Microphone only** or **Microphone and this computer's sound** (for calls). A new note is made in the `Audire` folder, named by the minute like quick notes ("Dec 13 14.02"); rename it any time. The first recording on each device shows the recording notice (below).
-2. **While recording.** The note is open as usual, with a floating bar: the time, a level meter, Pause, Stop, and **Mark**, which puts a timestamp link at the cursor so you can jump to that moment later. On a device fast enough to keep up, a **live transcript** can be shown beside the note (off by default; see Phases).
+2. **While recording.** The note is open as usual, with a floating bar: the time, a level meter, Pause, Stop, and **Mark**, which puts a timestamp link at the cursor so you can jump to that moment later. (Words appearing on screen while recording, a live transcript, are for later: decided 2026-12-13, on the future list.)
 3. **Stop.** The recording is saved and attached to the note, and this device transcribes it. The note can be used and edited meanwhile.
-4. **Fill out.** When the transcript is done, the AI fills out the notes (automatically, or only when you press "Fill out my notes", a setting). It runs on the device or on the reader, by your setting (below).
-5. **Afterwards.** The note has three views: **My notes**, **Filled out** and **Transcript**. The transcript lists what was said with times, marked You or Them on calls recorded with the computer's sound; tapping a line plays from there. A playback bar has play, a scrubber and speed (1x, 1.5x, 2x). Every timestamp link, in the filled-out notes or from Mark, plays from its moment.
+4. **Fill out.** When the transcript is done, the AI fills out the notes by itself, as Granola does when a call ends. "Fill out my notes" is also a button, to run it again or to run it yourself, and Settings, Audire, "Fill out notes" can be set to **Only when I tap** (decided 2026-12-13). It runs on the device or on the reader, by your setting (below).
+5. **Afterwards.** The note has three views: **My notes**, **Filled out** and **Transcript**. The transcript lists what was said with times and who said it (You, Person 1, Person 2…, renamed as you like; see Who spoke); tapping a line plays from there. A playback bar has play, a scrubber and speed (1x, 1.5x, 2x). Every timestamp link, in the filled-out notes or from Mark, plays from its moment.
 
 ## Files
 
@@ -197,7 +184,7 @@ A recording follows the plain-files rule. Everything is a file of the note, and 
 **A typed note (`Dec 13 14.02.md`):** the recording and its transcript are attached files in the note's group, beside it:
 
 - `Dec 13 14.02.m4a`: the audio, never changed once written (like a PDF in a notebook, so it never needs merging);
-- `Dec 13 14.02.vtt`: the transcript, in WebVTT, the standard caption format, with each line's time and, on calls, who spoke (`<v You>`, `<v Them>`). Any player and any text editor can open it. Transcribing again writes a new version of it, and the old one goes into history.
+- `Dec 13 14.02.vtt`: the transcript, in WebVTT, the standard caption format, with each line's time and who spoke (`<v You>`, `<v Person 1>`, `<v Person 2>`…). Any player and any text editor can open it. Transcribing again writes a new version of it, and the old one goes into history.
 
 A second recording into the same note is `Dec 13 14.02 2.m4a` and `.vtt`.
 
@@ -236,7 +223,7 @@ Every device records to a raw temporary file in its own app storage (16 kHz, 16-
 | **Android tablet and phone** (Kotlin) | **whisper.cpp** (MIT), built for Android and called through JNI, with a small speech model | Android's own on-device recognizer is made for short commands and can't take a long recording from a file with timestamps. Recording keeps going with the screen off through a foreground service of the microphone type (Android 14 requires the type). To measure first: how fast the base and small models run on your SM-P620 for a 10-minute sample |
 | **iPad and iPhone** (Swift) | Apple's own on-device speech recognition: the newer long-form speech analysis API on iOS 26 and later, else `SFSpeechRecognizer` with on-device recognition required; whisper.cpp as the fallback where neither is available | Apple's models come with the system, so nothing to download. The app needs the background audio mode so recording carries on with the screen locked, and asks for microphone and speech recognition permission |
 | **Desktop app** (Linux, Windows, macOS) | **whisper.cpp**, run as a separate program bundled with the app | A separate program keeps the Go core free of cgo (a stack rule). It can use the computer's GPU where whisper.cpp supports it, which makes the larger, more accurate models practical |
-| **Web UI in a browser** (the iPhone until the Swift app is done) | Not on the device: a browser can't run a good model well | See Open questions: either record in the browser and let the atrium transcribe (the one exception to "on each device", still on your own machine), or no recording in the browser |
+| **Styli in a plain web browser** (a laptop without the desktop app, say; the iPhone already runs the Swift app) | | Doesn't record in the first version (decided 2026-12-13). Recordings made elsewhere can be read and played there |
 | **Atrium with no screen** | Doesn't record | It stores, syncs and (by your setting) fills out |
 | **Go core** (shared) | | The session's files and names, reading and writing VTT, the timestamp links, the search index, the fill-out job on the atrium, and sync of the audio as an attached file |
 
@@ -244,11 +231,16 @@ Every device records to a raw temporary file in its own app storage (16 kHz, 16-
 
 **Transcribing again.** A recording made on a slow phone can be transcribed again on a faster device (say, the desktop with its GPU): "Transcribe again on this device", once the audio has synced there.
 
-**Who spoke.** A call recorded with the computer's sound has two sources, your microphone and the computer's sound, so they are transcribed separately and every line is marked **You** or **Them**. Telling apart several people within "Them", or in a room on one microphone, is not in the first version (it needs another heavy model).
+**Who spoke (decided 2026-12-13).** Lines are marked **You**, then **Person 1**, **Person 2** and so on, and each can be renamed per recording ("Person 1" to "Dana").
+
+- **On a call recorded with the computer's sound,** your microphone is its own source, so every line from it is You for certain. The computer's sound is split into Person 1, Person 2… by speaker diarization.
+- **On one microphone** (a phone, a tablet, a room), the whole recording is split into speakers. Which one is you can't be known for sure, so the first speaker is Person 1 like everyone else, and "This is me" on a speaker renames it You.
+- **Diarization runs on the device too.** The likely tool is sherpa-onnx (Apache 2.0, runs offline on Android, iOS, Linux, Windows and macOS) with its small speaker models, tens of MB; to try in the spikes (A0). Without it on a device, lines are only split into You and Person 1 on calls, and not split on one microphone.
+- **Names are kept in the note, not the transcript:** a hidden line, `<!-- styli:speakers rec=FILE 1=Dana 2=Sam -->`, after the filled-out section, one per recording. So renaming merges like any edit to the note, and the transcript file stays as it was written. The filled-out notes and the transcript view show the names.
 
 ## Recording calls on computers
 
-The microphone and the computer's sound are captured as two sources, kept apart for transcription (You and Them), and mixed into the one audio file that syncs.
+The microphone and the computer's sound are captured as two sources, kept apart for transcription (you on one, everyone else on the other), and mixed into the one audio file that syncs.
 
 | System | How the computer's sound is captured | Permission |
 | --- | --- | --- |
@@ -283,7 +275,7 @@ Settings, AI gets an Audire part: **Fill out notes on** **This device** or **The
 
 ## The audio: storage and sync
 
-- **Format:** AAC in an `.m4a` file, mono, about 32 kbit/s: about **14 MB an hour**. AAC plays everywhere Styli runs (every browser, WebKitGTK, Android, iOS) and Android and Apple have encoders built in. Opus would be smaller (about 7 to 10 MB an hour) but playback and encoding are less even across the platforms (see Open questions).
+- **Format:** AAC in an `.m4a` file, mono, about 32 kbit/s: about **14 MB an hour**. AAC plays everywhere Styli runs (every browser, WebKitGTK, Android, iOS) and Android and Apple have encoders built in. Opus would be smaller (about 7 to 10 MB an hour) but playback and encoding are less even across the platforms. AAC it is (decided 2026-12-13).
 - **Kept:** the audio is kept after transcription, as you asked. "Remove the audio, keep the transcript" is there per recording for when you want the space back; it goes through the trash like any delete.
 - **Sync:** it is an attached file, so nothing new is needed to sync it (one file can be up to 2 GiB; a 3-hour lecture is about 45 MB). The device that recorded keeps it. On other devices it follows the note's storage state: with **Full sync** it is downloaded; otherwise it is online-only and played from the atrium as you listen (the atrium already serves attached files with range requests). The transcript (a few hundred KB an hour) is kept like text, so search works offline under "Keep text on this device".
 - **Backups:** audio makes the vault grow: 100 hours of recordings is about 1.4 GB. The atrium's backup reminder already covers attached files.
@@ -310,33 +302,33 @@ Paths first, since they replace something that exists and keep the app's tabs se
 | **P2** | Sticky notes and to-dos: the cards block in typed notes and `styli-cards.md` in notebooks, the merge rule for `styli-cards.md`, with offline and conflict tests | Opus |
 | **P3** | Cards in the UIs: web note side panel, Nexus card, stop card, cover count, search | Sonnet |
 | **P4** | Paths and cards on the Android tablet and phone | Sonnet |
-| **P5** | Moving existing paths over (the atrium's button), with sync tests | Opus |
-| **P6** | Removing the board, endings, quizzes and overviews, their sync calls and the Itinerarium screens on every platform; the board and road tokens | Sonnet, reviewed |
+| **P5** | The new marker, the path overview (from the ending code), renaming `itinerarium` to `paths` | Sonnet |
+| **P6** | Removing the board, overview cards, quizzes, their sync calls and the Itinerarium screens on every platform; the board and road tokens | Sonnet, reviewed |
 | **P7** | Paths and cards on iPad and iPhone (when the Swift port is back on main) | Sonnet |
-| **A0** | Spikes: whisper.cpp base and small on the SM-P620; Apple's long-form speech API in the simulator; capturing the computer's sound on Linux | You and Sonnet |
-| **A1** | Core: the recording's files, VTT, timestamp links, search of transcripts, the Audire list API. Desktop app on Linux: record the microphone and the computer's sound, the temporary file and crash recovery, AAC, whisper.cpp, playback, the three views, the notice | Sonnet; crash recovery and anything that deletes the temporary file, Opus |
+| **A0** | Spikes: whisper.cpp base and small on the SM-P620; Apple's long-form speech API in the simulator; capturing the computer's sound on Linux; sherpa-onnx speaker diarization on the tablet and the desktop | You and Sonnet |
+| **A1** | Core: the recording's files, VTT, timestamp links, search of transcripts, the Audire list API. Desktop app on Linux: record the microphone and the computer's sound, the temporary file and crash recovery, AAC, whisper.cpp, speakers (You, Person 1… and renaming), playback, the three views, the notice | Sonnet; crash recovery and anything that deletes the temporary file, Opus |
 | **A2** | Filling out: the prompt, the reader route over sync, the marker section, Fill out again, the setting | Sonnet; the atrium writing into notes, Opus |
 | **A3** | Android tablet and phone: recording with the foreground service, whisper.cpp through JNI, handwritten recordings (with the merge change for the marker) | Sonnet; the merge change, Opus |
 | **A4** | iPad and iPhone: recording, Apple's speech recognition, playback | Sonnet |
-| **A5** | Fill out on this device (local reader on computers, Apple's model); live transcript; recording calls on Windows and macOS; dropping echo lines; to-dos from action items | Sonnet |
+| **A5** | Fill out on this device (local reader on computers, Apple's model); recording calls on Windows and macOS; dropping echo lines; to-dos from action items | Sonnet |
 
-P1 waits for nothing. Paths on the tablet (P4) need the Nexus kept on the tablet, which is being built in its own thread.
+P1 waits for nothing. Paths on the tablet and the iPhone work offline because the Nexus is now kept on every device (on main since 2026-12-13).
 
 ---
 
-# Part 6: Open questions
+# Part 6: Decisions on the open questions
 
-Each has my suggestion; nothing is decided until you say.
+Answered by you on 2026-12-13 and written into the parts above.
 
-1. **Folder for new paths.** Suggest `Paths`, since "Itineraria" no longer names anything you see. Existing paths stay where they are.
-2. **The file marker.** Suggest keeping `<!-- styli:itinerarium -->` as the marker, so older devices and every existing path keep working. It's hidden, so the old name never shows.
-3. **AI overviews.** They were a kind of board card, so I've planned them out with the board. Keep "Write an overview" for a path instead?
-4. **Suggested paths.** Kept, in the Paths panel. Yes?
-5. **Branches** (a path that splits and joins again, an old idea). Drop it now that paths live in the graph?
-6. **Quizzes elsewhere.** The quiz prompt could go to Studrocket one day; not planned here.
-7. **Recording in a browser.** Record in the browser and let the atrium transcribe, or no recording in the browser until the Swift app replaces the iPhone's web UI?
-8. **Audio format.** AAC (plays everywhere, about 14 MB an hour) or Opus (smaller, uneven support)? Suggest AAC.
-9. **Fill out by itself or on a tap.** Suggest by itself once transcribed (a recording is a clear ask), with a setting to make it tap only.
-10. **Naming speakers.** On calls, just You and Them, or let you rename Them to a person per recording?
-11. **Live transcript.** In the first version on the desktop, or later? Suggest later; the transcript after stopping comes first.
-12. **Where Audire recordings go.** Suggest an `Audire` folder (like `Quick notes`), and let the filer file them when it's on.
+1. **Folder for new paths:** a `Paths` folder.
+2. **The hidden marker:** the old itinerarium one goes; paths use `<!-- styli:path -->`. No paths had been made, so nothing is converted.
+3. **Overviews:** kept, as "Write an overview" for a path (Part 1).
+4. **Suggested paths:** kept, in the Paths panel.
+5. **Branches:** stay an idea for later, and live only in the Nexus.
+6. **Quizzes:** none in Styli any more.
+7. **Recording in a browser:** not in the first version. (The iPhone already runs the Swift app; the plan's old wording is fixed.)
+8. **Audio format:** AAC.
+9. **Filling out:** by itself once transcribed, like Granola, with a "Fill out my notes" button and an **Only when I tap** setting.
+10. **Speakers:** You, then Person 1, Person 2 and so on, renamed per recording.
+11. **Live transcript:** not needed yet; on the future list in `stilltodo.md`.
+12. **Where recordings go:** an `Audire` folder, like Quick notes; the filer files them when it is on.

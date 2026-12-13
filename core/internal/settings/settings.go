@@ -100,6 +100,9 @@ type AI struct {
 	PDFPresets []PDFPreset `json:"pdf_presets,omitempty"`
 	// DefaultPDFPreset is the ID of the preset offered first; "" or one not there means the first.
 	DefaultPDFPreset string `json:"default_pdf_preset,omitempty"`
+	// AudireTapOnly is Settings, Audire, "Fill out notes": "Only when I tap". Off (the default), a recording's notes are
+	// filled out by themselves once its transcript is done, as Granola does when a call ends.
+	AudireTapOnly bool `json:"audire_tap_only,omitempty"`
 }
 
 // PDFPreset is how a PDF that is added is handled (DESIGN.md, "PDF presets").
@@ -235,6 +238,11 @@ type Device struct {
 	// device may take before the least recently opened are cleared; 0 is no
 	// limit.
 	CacheLimitMB int `json:"cache_limit_mb,omitempty"`
+	// AudireHere is Settings, AI, Audire, "Fill out notes on": This device (true) or the reader (false, the default:
+	// the atrium's conversion reader). This device uses AudireReader, a reader on this computer (Ollama, llama.cpp or
+	// LM Studio, by its address).
+	AudireHere   bool    `json:"audire_here,omitempty"`
+	AudireReader *Reader `json:"audire_reader,omitempty"`
 }
 
 // DefaultOnlineOnly is the storage choice a newly paired device starts on:

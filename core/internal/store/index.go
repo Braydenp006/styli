@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"styli/core/internal/audire"
 	"styli/core/internal/vault"
 )
 
@@ -19,6 +21,11 @@ import (
 // the group has no note yet (or the file is missing). modified is when the
 // note, or a note-less group's newest file, was last written. Moving a note keeps its row; only the paths change.
 func (s *Store) Upsert(g vault.Group, content []byte, modified time.Time) error {
+	return s.upsert(g, content, "", modified)
+}
+
+// upsert is Upsert with extra text that search finds the note by but is not its own: its recordings' transcripts.
+func (s *Store) upsert(g vault.Group, content []byte, extra string, modified time.Time) error {
 	if modified.IsZero() {
 		modified = time.Now()
 	}
@@ -78,10 +85,14 @@ func (s *Store) Upsert(g vault.Group, content []byte, modified time.Time) error 
 	if _, err := tx.Exec(`DELETE FROM notes_fts WHERE rowid = ?`, n); err != nil {
 		return err
 	}
-	if content != nil {
+	if content != nil || extra != "" {
 		folder := folderOf(g)
+		body := string(content)
+		if extra != "" {
+			body += "\n\n" + extra
+		}
 		if _, err := tx.Exec(`INSERT INTO notes_fts (rowid, title, body, folder) VALUES (?, ?, ?, ?)`,
-			n, title, string(content), folder); err != nil {
+			n, title, body, folder); err != nil {
 			return err
 		}
 	}
@@ -200,7 +211,31 @@ func (s *Store) refresh(v *vault.Vault, g vault.Group) error {
 			}
 		}
 	}
-	return s.Upsert(g, content, mod)
+	return s.upsert(g, content, transcripts(v, g), mod)
+}
+
+// transcripts is the words of a note's recordings (Audire), for search: every transcript on this device, in order.
+// One that can't be read is left out; it is found again once it can.
+func transcripts(v *vault.Vault, g vault.Group) string {
+	var b strings.Builder
+	for i, f := range g.Files {
+		if !audire.IsTranscript(f.Path) {
+			continue
+		}
+		fh, _, err := v.OpenFile(g.ID, i)
+		if err != nil {
+			continue
+		}
+		raw, err := io.ReadAll(io.LimitReader(fh, audire.MaxTranscript+1))
+		fh.Close()
+		if err != nil {
+			continue
+		}
+		if cues, err := audire.ParseVTT(raw); err == nil {
+			b.WriteString(audire.PlainText(cues))
+		}
+	}
+	return b.String()
 }
 
 // folderOf is the folder a group lives in ("" for the vault root): its note's,

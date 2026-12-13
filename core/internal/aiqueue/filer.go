@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"styli/core/internal/audire"
 	"styli/core/internal/reader"
 	"styli/core/internal/settings"
 	"styli/core/internal/vault"
@@ -96,8 +97,20 @@ func (q *Queue) file(ctx context.Context) error {
 	return nil
 }
 
+// transcribed says whether every recording in a note of the Audire folder has its transcript, and there is one.
+func transcribed(g vault.Group) bool {
+	recs := audire.List(g)
+	for _, r := range recs {
+		if r.Transcript == "" {
+			return false
+		}
+	}
+	return len(recs) > 0
+}
+
 // filerNote is the note to file, or ok false when the group is not a candidate: with the filer on, a note in the Inbox,
-// or a new notebook at the top level whose Markdown is written; with quick filing on, a note or notebook in Quick notes.
+// or a new notebook at the top level whose Markdown is written; with quick filing on, a note or notebook in Quick notes; with the filer on, a note in the Audire folder once
+// its recordings are transcribed.
 // A note in another folder was put there by the person, and a note that is pinned or locked is never filed.
 func (q *Queue) filerNote(g vault.Group, filerOn, quickOn bool) (filerNote, bool, error) {
 	if g.Dir == "" && g.Note == nil {
@@ -105,8 +118,12 @@ func (q *Queue) filerNote(g vault.Group, filerOn, quickOn bool) (filerNote, bool
 	}
 	folder := folderOf(g)
 	quick := quickOn && folder == QuickNotesFolder
-	if !quick && (!filerOn || folder != "Inbox" && (g.Dir == "" || folder != ".")) {
+	recorded := filerOn && folder == audire.Folder
+	if !quick && !recorded && (!filerOn || folder != "Inbox" && (g.Dir == "" || folder != ".")) {
 		return filerNote{}, false, nil
+	}
+	if recorded && !transcribed(g) {
+		return filerNote{}, false, nil // still being recorded or transcribed: it stays put until it reads as a whole
 	}
 	pinned, err := q.Pinned(g.ID)
 	if err != nil {
@@ -216,7 +233,7 @@ func filingFolders(groups []vault.Group) []string {
 	var out []string
 	for _, g := range groups {
 		f := folderOf(g)
-		if f == "Inbox" || f == QuickNotesFolder || strings.HasPrefix(f, ".") || seen[f] {
+		if f == "Inbox" || f == QuickNotesFolder || f == audire.Folder || strings.HasPrefix(f, ".") || seen[f] {
 			continue
 		}
 		seen[f] = true
@@ -245,7 +262,7 @@ func filingFolder(answer string, folders []string) string {
 	}
 	name = strings.TrimSpace(name)
 	switch {
-	case name == "" || strings.EqualFold(name, "Inbox") || strings.EqualFold(name, QuickNotesFolder) || len(name) > 60,
+	case name == "" || strings.EqualFold(name, "Inbox") || strings.EqualFold(name, QuickNotesFolder) || strings.EqualFold(name, audire.Folder) || len(name) > 60,
 		strings.ContainsAny(name, `/\`) || strings.Contains(name, ".."),
 		strings.HasPrefix(name, "."), !vault.PortablePath(name): // a name Windows can't use would stop sync to it
 		return ""
