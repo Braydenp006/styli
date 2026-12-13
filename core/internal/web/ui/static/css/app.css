@@ -882,15 +882,17 @@ a.nexus-stop-cover { display: flex; color: inherit; text-decoration: none; curso
 .nb-stack .nb-page { box-shadow: none; }
 .note-sheet, .toast, .notif, .nexus-card, .fv-cover-actions { box-shadow: var(--shadow-card); }
 .dialog, .palette-box, .signin-card, .sty-menu { box-shadow: var(--shadow-focal); }
-/* Settings stand out too: each section is a card, the rows and choices inside it are raised. */
-.settings-card.dash-card { box-shadow: var(--shadow-card); border-color: var(--border-strong); background-image: linear-gradient(to bottom, color-mix(in srgb, white 40%, transparent), transparent 120px); }
-.settings-navbtn[aria-current="true"] { box-shadow: var(--shadow-raised); background-image: linear-gradient(to bottom, color-mix(in srgb, white 30%, transparent), transparent); }
-.palette-opt { box-shadow: var(--shadow-raised); transition: box-shadow .12s ease, transform .12s ease; }
-.palette-opt:hover { box-shadow: var(--shadow-card); transform: translateY(-1px); }
-.palette-opt[aria-checked="true"] { box-shadow: var(--shadow-raised), inset 0 0 0 1px var(--honey); }
+/* Settings stand out too: each section is a card, the choices inside it are soft raised controls (no gradients). */
+.settings-card.dash-card { box-shadow: var(--shadow-card); border-color: var(--border-strong); }
+.settings-navbtn { border-color: transparent; background: var(--raise); box-shadow: var(--shadow-soft); }
+.settings-navbtn:hover { background: var(--raise); filter: brightness(1.03); }
+.settings-navbtn[aria-current="true"] { background: var(--raise); box-shadow: var(--shadow-sunk); border-color: transparent; color: var(--honey-text); }
+.palette-opt { border-color: transparent; background: var(--raise); box-shadow: var(--shadow-soft); transition: box-shadow .12s ease, transform .12s ease; }
+.palette-opt:hover { background: var(--raise); transform: translateY(-1px); }
+.palette-opt[aria-checked="true"] { box-shadow: var(--shadow-sunk), inset 0 0 0 1px var(--honey); }
 .palette-dots { display: flex; gap: 4px; }
+@container (min-width: 700px) { .settings-nav, .settings-navgroup { gap: 6px; } .settings-navbtn { min-height: 34px; } }
 .palette-dot { width: 14px; height: 14px; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px color-mix(in srgb, black 15%, transparent); }
-@media (prefers-color-scheme: dark) { .settings-card.dash-card { background-image: linear-gradient(to bottom, color-mix(in srgb, white 5%, transparent), transparent 120px); } }
 @media (prefers-reduced-motion: reduce) { .palette-opt, .palette-opt:hover { transition: none; transform: none; } }
 /* A card under the pointer rises a little to meet it. */
 .sty-cover { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
@@ -925,8 +927,9 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 /* Folders inside Audire, as small folder cards; a recording swipes left to delete on touch screens. */
 .audire-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--space-2); }
 .audire-folders[hidden] { display: none; }
-.audire-folder { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-3) var(--space-3) var(--space-2); text-align: left; font: inherit; color: var(--ink); border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 100%, white 6%), var(--surface)); box-shadow: var(--shadow-raised), inset 0 1px 0 rgb(255 255 255 / .35); cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
-.audire-folder:hover { transform: translateY(-1px); box-shadow: var(--shadow-card), inset 0 1px 0 rgb(255 255 255 / .35); }
+.audire-folder { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-3) var(--space-3) var(--space-2); text-align: left; font: inherit; color: var(--ink); border: 1px solid transparent; border-radius: var(--radius-md); background: var(--raise); box-shadow: var(--shadow-soft); cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
+.audire-folder:hover { transform: translateY(-1px); }
+.audire-folder:active { transform: none; box-shadow: var(--shadow-sunk); }
 .audire-folder-tab { position: absolute; top: -5px; left: var(--space-3); width: 2.2rem; height: 6px; border-radius: 4px 4px 0 0; background: var(--honey); }
 .audire-folder-name { font-weight: 600; }
 .audire-crumb { display: flex; align-items: center; gap: var(--space-2); }

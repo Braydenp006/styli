@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +47,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -432,9 +431,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             }
                         }
                         if (phone && !ui.selecting) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = StySize.space3), singleLine = true, placeholder = { Text("Search by name") })
-                        Row(Modifier.padding(top = StySize.space3).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                            FilterChip(ui.filter == null, { ui.filter = null }, { Text("All") }, Modifier.heightIn(min = StySize.touch))
-                            for (k in FileKind.entries) FilterChip(ui.filter == k, { ui.filter = k }, { Text(kindLabel(k)) }, Modifier.heightIn(min = StySize.touch))
+                        Row(Modifier.padding(top = StySize.space2).horizontalScroll(rememberScrollState()).padding(StySize.space1 + 2.dp), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { // room for the soft shadows, which the scroll would clip
+                            SoftChip(ui.filter == null, "All") { ui.filter = null }
+                            for (k in FileKind.entries) SoftChip(ui.filter == k, kindLabel(k)) { ui.filter = k }
                         }
                         // A lazy grid: only the cards and covers on screen are composed. The two accordion bodies
                         // stay as one cell each so their fold animation is unchanged; the big lists below are lazy.
@@ -1045,15 +1044,29 @@ private fun NewFileDialog(lib: Library, start: Folder, settings: AppSettings, on
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun Chips(label: String, options: List<String>, chosen: Int, special: Boolean = false, onPick: (Int) -> Unit) {
-    val sty = LocalSty.current
-    // A special (important) setting picks in solid honey, so it stands out from the ordinary ones.
-    val colours = if (special) FilterChipDefaults.filterChipColors(containerColor = sty.surface, selectedContainerColor = sty.honey, selectedLabelColor = sty.onHoney)
-        else FilterChipDefaults.filterChipColors(containerColor = sty.surface)
     Text(label, color = LocalSty.current.inkMuted, style = MaterialTheme.typography.labelMedium)
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space1)) { // wraps, so every option is in view
-        // Raised off the card, so each option reads as something to press (2026-12-13).
-        val lift = FilterChipDefaults.filterChipElevation(elevation = StyDepth.elevation(Depth.Raised), pressedElevation = 0.dp)
-        options.forEachIndexed { i, o -> FilterChip(i == chosen, { onPick(i) }, { Text(o) }, Modifier.heightIn(min = StySize.touch), colors = colours, elevation = lift) }
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) { // wraps, so every option is in view
+        options.forEachIndexed { i, o -> SoftChip(i == chosen, o, special) { onPick(i) } }
+    }
+}
+
+/**
+ * One choice, raised softly off the page; the chosen one is sunk in with a honey edge (soft depth, 2026-12-13). A special
+ * (important) setting picks in solid honey, so it stands out from the ordinary ones.
+ */
+@Composable
+internal fun SoftChip(selected: Boolean, text: String, special: Boolean = false, onClick: () -> Unit) {
+    val sty = LocalSty.current
+    val shape = StyShapes.Md
+    Box(
+        Modifier.heightIn(min = StySize.touch)
+            .stySoft(shape, sunk = selected, fill = if (selected && special) sty.honey else null)
+            .then(if (selected && !special) Modifier.border(1.dp, sty.honey.copy(alpha = 0.6f), shape) else Modifier)
+            .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .padding(horizontal = StySize.space3),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = if (selected && special) sty.onHoney else if (selected) sty.honeyText else sty.ink, style = MaterialTheme.typography.labelLarge)
     }
 }
 

@@ -83,17 +83,16 @@ private fun SettingsSidebar(s: AppSettings, across: Boolean = false) {
             val on = g == s.section
             key(g) {
                 Text(
-                    g.label, width.heightIn(min = StySize.touch).then(if (on) Modifier.styDepth(Depth.Raised, StyShapes.Md) else Modifier).clip(StyShapes.Md)
-                        .background(if (on) sty.honeyTint else androidx.compose.ui.graphics.Color.Transparent)
-                        .then(if (on) Modifier.border(1.dp, sty.honey.copy(alpha = 0.6f), StyShapes.Md) else Modifier)
+                    g.label, width.heightIn(min = StySize.touch).stySoft(StyShapes.Md, sunk = on)
                         .clickable { s.section = g }.padding(horizontal = StySize.space3, vertical = StySize.space3),
                     color = if (on) sty.honeyText else sty.ink, style = MaterialTheme.typography.titleMedium, maxLines = if (across) 1 else Int.MAX_VALUE,
                 )
             }
         }
     }
-    if (across) Row(Modifier.padding(top = StySize.space4).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(StySize.space1)) { items(Modifier) }
-    else Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(StySize.space1)) { items(Modifier.fillMaxWidth()) }
+    // Spaced and padded for the soft shadows, which a scrolling row would otherwise clip.
+    if (across) Row(Modifier.padding(top = StySize.space3).horizontalScroll(rememberScrollState()).padding(StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { items(Modifier) }
+    else Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(StySize.space2)) { items(Modifier.fillMaxWidth()) }
 }
 
 /** Each group is its own composable: a change in one group cannot invalidate the others. */
@@ -186,8 +185,8 @@ private fun NexusSettings(s: AppSettings) {
             val on = i == s.nexusPalette
             val stops = if (sty.dark) p.dark else p.light
             Column(
-                Modifier.width(168.dp).styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface)
-                    .border(if (on) 2.dp else 1.dp, if (on) sty.honey else sty.border, StyShapes.Md)
+                Modifier.width(168.dp).stySoft(StyShapes.Md, sunk = on)
+                    .then(if (on) Modifier.border(2.dp, sty.honey, StyShapes.Md) else Modifier)
                     .clickable(onClickLabel = p.name) { s.nexusPalette = i }.padding(StySize.space3),
                 verticalArrangement = Arrangement.spacedBy(StySize.space2),
             ) {
@@ -205,7 +204,7 @@ private fun NexusSettings(s: AppSettings) {
     }
     Text("Paths", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
     Row(
-        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
+        Modifier.fillMaxWidth().stySoft(StyShapes.Md)
             .clickable { s.pathSuggestions = !s.pathSuggestions }.padding(StySize.space3),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
     ) {
@@ -470,7 +469,7 @@ private fun SidebarList(s: AppSettings) {
         val n = seen[entryKey] ?: 0
         seen[entryKey] = n + 1
         key("$entryKey#$n") {
-            Row(Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().stySoft(StyShapes.Md), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.padding(start = StySize.space3).weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                     SvgIcon(d.icon, sty.ink, 24.dp)
                     Text(d.label, color = sty.ink)

@@ -204,7 +204,7 @@ struct AudireView: View {
         }
         .padding(StySize.space3)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .stySurface(in: StyShape.md)
+        .stySoft(in: StyShape.md)
         .contentShape(StyShape.md)
     }
 

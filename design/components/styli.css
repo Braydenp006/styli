@@ -81,15 +81,19 @@
 .sty-cover-meta{color:var(--ink-muted);font:400 13px/18px var(--font-sans)}
 .is-selected{outline:2px solid var(--honey);outline-offset:-2px}
 
-/* Depth (2026-12-13): every control stands off the page with a lit top edge, and sinks when pressed. */
-.sty-btn--primary,.sty-btn--secondary,.sty-btn--danger,.sty-icon-btn,.sty-filter,.sty-fab{box-shadow:var(--shadow-raised);background-image:linear-gradient(to bottom,#FFFFFF2E,#FFFFFF00 55%);transition:box-shadow .12s ease,transform .12s ease,filter .12s ease}
-.sty-btn--primary:hover,.sty-btn--secondary:hover,.sty-btn--danger:hover,.sty-icon-btn:hover,.sty-filter:hover{box-shadow:var(--shadow-card)}
-.sty-btn--primary:active,.sty-btn--secondary:active,.sty-btn--danger:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active{box-shadow:inset 0 1px 3px #1E1B1733;transform:translateY(1px)}
+/* Depth (2026-12-13, soft): controls are a flat face a shade lighter than the page, pushed out by a light shadow
+   above-left and a dark one below-right. Pressed, on or picked, they sink in. No gradients. */
+.sty-btn--secondary,.sty-icon-btn,.sty-filter,.sty-fab{background:var(--raise);border-color:transparent}
+.sty-btn--primary,.sty-btn--secondary,.sty-btn--danger,.sty-icon-btn,.sty-filter,.sty-fab{box-shadow:var(--shadow-soft);transition:box-shadow .12s ease,transform .12s ease,filter .12s ease}
+.sty-btn--danger{background:var(--raise)}
+.sty-btn--secondary:hover,.sty-icon-btn:hover,.sty-filter:hover{background:var(--raise);filter:brightness(1.03)}
+.sty-btn--primary:active,.sty-btn--secondary:active,.sty-btn--danger:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active,.sty-icon-btn[aria-pressed=true],.sty-filter[aria-pressed=true],.sty-filter[aria-checked=true]{box-shadow:var(--shadow-sunk);transform:translateY(1px)}
 .sty-btn--ghost:active{background:var(--honey-tint);transform:translateY(1px)}
-.sty-chip[role=radio],.sty-chip[aria-pressed]{border:1px solid var(--border-strong);background:var(--surface);box-shadow:var(--shadow-raised);cursor:pointer;min-height:30px;padding:0 var(--space-3)}
-.sty-chip[aria-checked=true],.sty-chip[aria-pressed=true]{background:var(--honey-tint);border-color:var(--honey);box-shadow:inset 0 1px 2px #1E1B1726}
-.sty-toggle span{box-shadow:inset 0 1px 3px #1E1B1733}
-.sty-toggle span::after{box-shadow:0 1px 3px #1E1B1759}
+.sty-chip[role=radio],.sty-chip[aria-pressed]{border:1px solid transparent;background:var(--raise);box-shadow:var(--shadow-soft);cursor:pointer;min-height:30px;padding:0 var(--space-3)}
+.sty-chip[aria-checked=true],.sty-chip[aria-pressed=true]{background:var(--raise);border-color:var(--honey);color:var(--honey-text);box-shadow:var(--shadow-sunk)}
+.sty-toggle span{background:var(--raise);border-color:transparent;box-shadow:var(--shadow-sunk)}
+.sty-toggle span::after{background:var(--raise);box-shadow:var(--shadow-soft)}
+.sty-toggle input:checked+span::after{background:var(--surface)}
 .sty-menu{box-shadow:var(--shadow-focal)}
 @media (prefers-reduced-motion:reduce){.sty-btn,.sty-icon-btn,.sty-filter,.sty-fab{transition:none}.sty-btn:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active{transform:none}}
 

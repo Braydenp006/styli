@@ -110,8 +110,7 @@ struct SettingsView: View {
         return Button { store.change { $0.section = g } } label: {
             Text(g.label).font(StyType.bodyStrong).foregroundStyle(on ? Sty.honeyText : Sty.ink)
                 .padding(.horizontal, StySize.space3).frame(maxWidth: width == .regular ? .infinity : nil, minHeight: StySize.touch, alignment: .leading)
-                .background { if on { StyShape.md.fill(Sty.honeyTint).overlay { StyShape.md.fill(StySheen.face()) }.styDepth(.raised, in: StyShape.md) } }
-                .overlay { if on { StyShape.md.strokeBorder(Sty.honey.opacity(0.6), lineWidth: 1) } }
+                .stySoft(in: StyShape.md, sunk: on)
                 .contentShape(StyShape.md)
         }
         .buttonStyle(.plain)
@@ -233,7 +232,7 @@ private struct SidebarEditor: View {
                         RowIcon(label: "Move down", symbol: "chevron.down") { store.change { let k = $0.sidebar.remove(at: i); $0.sidebar.insert(k, at: i + 1) } }.disabled(i == s.sidebar.count - 1)
                         RowIcon(label: "Remove from the rail", symbol: "xmark") { store.change { $0.sidebar.remove(at: i) } }
                     }
-                    .stySurface(in: StyShape.md)
+                    .stySoft(in: StyShape.md)
                 }
             }
             Text("Add").font(StyType.caption).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
@@ -332,7 +331,7 @@ private struct NexusSettings: View {
             }
             .tint(Sty.honey)
             .padding(StySize.space3)
-            .stySurface(in: StyShape.md)
+            .stySoft(in: StyShape.md)
             Chips(label: "Notes off a picked path", options: AppSettings.FADE_NAMES, chosen: s.nexusFade) { i in store.change { $0.nexusFade = i } }
         }
     }
@@ -353,7 +352,7 @@ private struct NexusSettings: View {
             }
             .padding(StySize.space3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .stySurface(in: StyShape.md, border: chosen ? Sty.honey : Sty.border)
+            .stySoft(in: StyShape.md, sunk: chosen)
             .overlay { if chosen { StyShape.md.strokeBorder(Sty.honey, lineWidth: 2) } }
             .contentShape(StyShape.md)
         }
@@ -816,7 +815,7 @@ private struct PairForm: View {
                 .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
-                .stySurface(in: StyShape.md, border: Sty.borderStrong)
+                .stySoft(in: StyShape.md, sunk: true)
         }
     }
 }
@@ -934,7 +933,7 @@ private struct ConfirmAtriumForm: View {
                 .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
-                .stySurface(in: StyShape.md, border: Sty.borderStrong)
+                .stySoft(in: StyShape.md, sunk: true)
         }
     }
 }

@@ -262,11 +262,11 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
         l.isEmpty() && folders.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
         else -> {
             val shown = l.filter { Audire.folderOf(it, folders) == (inFolder ?: "") }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(StySize.space1)) { // room for the soft shadows
                 if (inFolder == null) items(folders, key = { "folder:$it" }) { f ->
                     val count = l.count { Audire.folderOf(it, folders) == f }
                     Row(
-                        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
+                        Modifier.fillMaxWidth().stySoft(StyShapes.Md)
                             .clickable { inFolder = f }.padding(StySize.space3),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                     ) {

@@ -289,7 +289,7 @@ struct Chips: View {
                 }
                 .padding(.horizontal, StySize.space3)
                 .frame(minHeight: StySize.touch - 8)
-                .stySurface(border: Sty.borderStrong.opacity(0.6))
+                .stySoft(in: StyShape.md)
                 .frame(minHeight: StySize.touch)
             }
             .accessibilityLabel(label)
@@ -321,11 +321,9 @@ struct FilterChip: View {
                 .foregroundStyle(on && special ? Sty.onHoney : Sty.ink)
                 .padding(.horizontal, StySize.space3)
                 .frame(minHeight: StySize.touch)
-                // An option stands up off the page; the chosen one is pressed in, tinted, with no shadow.
-                .background {
-                    if on { StyShape.md.fill(special ? Sty.honey : Sty.honeyTint).overlay { StyShape.md.strokeBorder(Sty.honey.opacity(special ? 0 : 0.6), lineWidth: 1) } }
-                    else { StyShape.md.fill(Sty.surface).overlay { StyShape.md.fill(StySheen.face()) }.overlay { StyShape.md.strokeBorder(Sty.borderStrong.opacity(0.6), lineWidth: 1) }.styDepth(.raised, in: StyShape.md) }
-                }
+                // An option stands up softly off the page; the chosen one is sunk in, with a honey edge.
+                .stySoft(in: StyShape.md, fill: on && special ? Sty.honey : Sty.raise, sunk: on)
+                .overlay { if on && !special { StyShape.md.strokeBorder(Sty.honey.opacity(0.6), lineWidth: 1) } }
                 .contentShape(StyShape.md)
         }
         .buttonStyle(.plain)

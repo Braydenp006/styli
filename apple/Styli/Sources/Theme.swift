@@ -20,6 +20,7 @@ private func token(_ light: UInt32, _ dark: UInt32, alpha: Bool = false) -> Colo
 enum Sty {
     static let bg = token(0xF6F1E7, 0x1A1713)            // bg
     static let surface = token(0xFFFDF8, 0x24201B)       // surface
+    static let raise = token(0xFAF6EE, 0x2D2720)         // raise (button and control faces)
     static let sidebar = token(0xEDE5D5, 0x201C17)       // sidebar
     static let border = token(0xE2D9C6, 0x3A332A)        // border
     static let borderStrong = token(0x857760, 0x7A6E5C)  // border-strong
@@ -86,11 +87,8 @@ struct StyButtonStyle: ButtonStyle {
             .foregroundStyle(primary ? Sty.onHoney : Sty.ink)
             .padding(.horizontal, StySize.space4)
             .frame(minHeight: StySize.touch)
-            .background { StyShape.md.fill(primary ? Sty.honey : Sty.surface).overlay { StyShape.md.fill(StySheen.face(pressed: pressed)) } }
-            .overlay { StyShape.md.strokeBorder(primary ? AnyShapeStyle(StySheen.rim) : AnyShapeStyle(Sty.borderStrong.opacity(0.7)), lineWidth: 1) }
-            .styDepth(.raised, in: StyShape.md)
+            .stySoft(in: StyShape.md, fill: primary ? Sty.honey : Sty.raise, sunk: pressed)
             .opacity(enabled ? 1 : 0.5)
-            .scaleEffect(pressed ? 0.97 : 1)
             .offset(y: pressed ? 1 : 0)
             .animation(.spring(duration: 0.18), value: pressed)
             .contentShape(StyShape.md)
@@ -113,12 +111,33 @@ enum StySheen {
     static let rim = LinearGradient(colors: [white(0.55, 0.22), white(0, 0)], startPoint: .top, endPoint: .center)
 }
 
+/// Soft depth (tokens shadow-soft and shadow-sunk, DESIGN-SYSTEM.md): a flat face pushed out of the page by a light
+/// shadow above-left and a dark one below-right, or sunk into it while pressed, on or picked. No gradients.
+enum StySoft {
+    private static func tone(_ light: UIColor, _ dark: UIColor) -> Color { Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
+    private static let wood = UIColor(red: 0x6B / 255.0, green: 0x4A / 255.0, blue: 0x2B / 255.0, alpha: 1)
+    static let lit = tone(UIColor(white: 1, alpha: 0.9), UIColor(white: 1, alpha: 0.06))      // -3 -3 8, #FFFFFFE6 / #FFFFFF0F
+    static let shade = tone(wood.withAlphaComponent(0.24), UIColor(white: 0, alpha: 0.65))  // 4 4 10, #6B4A2B3D / #000000A6
+    static let sunkShade = tone(wood.withAlphaComponent(0.28), UIColor(white: 0, alpha: 0.7))
+    static let sunkLit = tone(UIColor(white: 1, alpha: 0.9), UIColor(white: 1, alpha: 0.05))
+}
+
 extension View {
-    /// A tile on the page (a row, a list item, a small card): `surface`, its `border`, a face lit from above and the raised
-    /// depth. `styCard` is the same at the large radius with padding.
+    /// A control's face: `raise` (or honey for the main button), raised softly, or sunk in when `sunk`.
+    func stySoft<S: InsettableShape>(in shape: S, fill: Color = Sty.raise, sunk: Bool = false) -> some View {
+        self.background {
+            if sunk {
+                shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
+            } else {
+                shape.fill(fill).shadow(color: StySoft.lit, radius: 4, x: -3, y: -3).shadow(color: StySoft.shade, radius: 5, x: 4, y: 4)
+            }
+        }
+    }
+
+    /// A tile on the page (a row, a list item, a small card): `surface`, its `border` and the raised depth, with no gradient. `styCard` is the same at the large radius with padding.
     /// `depth` is raised for things that rest on the page, card for things that float, focal for a dialog.
     func stySurface<S: InsettableShape>(in shape: S, depth: Depth = .raised, border: Color = Sty.border) -> some View {
-        self.background { shape.fill(Sty.surface).overlay { shape.fill(StySheen.face()) } }
+        self.background { shape.fill(Sty.surface) }
             .overlay { shape.strokeBorder(border, lineWidth: 1) }
             .styDepth(depth, in: shape)
     }

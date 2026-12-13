@@ -93,6 +93,66 @@ fun Modifier.styGlass(shape: Shape): Modifier = composed {
         .border(1.dp, Brush.verticalGradient(0f to rim, 0.6f to sty.border.copy(alpha = 0.7f)), shape)
 }
 
+/**
+ * Soft depth (tokens shadow-soft and shadow-sunk, decided 2026-12-13): a flat face pushed out of the page by a light shadow
+ * above-left and a dark one below-right, or sunk into it ([sunk]) while pressed, on or picked. No gradients. The face is
+ * [fill], or `raise` when none is given. Put it before the element's padding; whatever holds it must not clip the shadow.
+ */
+fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): Modifier = composed {
+    val sty = LocalSty.current
+    val face = fill ?: sty.raise
+    val s = StySoft
+    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face)
+    else clip(shape).background(face).drawBehind {
+        innerShadow(shape, 2f, 2f, if (sty.dark) 6f else 5f, if (sty.dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
+        innerShadow(shape, -2f, -2f, 5f, if (sty.dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
+    }
+}
+
+/** Only the two outer shadows of soft depth, for something that draws its own face (a Material button). */
+fun Modifier.softShadow(shape: Shape, dark: Boolean): Modifier = drawBehind {
+    val s = StySoft
+    offsetShadow(shape, -3f, -3f, 8f, if (dark) s.LIT_DARK else s.LIT_LIGHT)
+    offsetShadow(shape, 4f, 4f, if (dark) 12f else 10f, if (dark) s.SHADE_DARK else s.SHADE_LIGHT)
+}
+
+/** The two inner shadows of shadow-sunk, drawn over a face that something else filled (a pressed Material button). */
+fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.sunkOverlay(shape: Shape, dark: Boolean) {
+    val s = StySoft
+    innerShadow(shape, 2f, 2f, if (dark) 6f else 5f, if (dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
+    innerShadow(shape, -2f, -2f, 5f, if (dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
+}
+
+/** The colours of shadow-soft and shadow-sunk. CSS writes #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent. */
+internal object StySoft {
+    const val LIT_LIGHT = 0xE6FFFFFFL; const val LIT_DARK = 0x0FFFFFFFL
+    const val SHADE_LIGHT = 0x3D6B4A2BL; const val SHADE_DARK = 0xA6000000L
+    const val SUNK_SHADE_LIGHT = 0x476B4A2BL; const val SUNK_SHADE_DARK = 0xB3000000L
+    const val SUNK_LIT_LIGHT = 0xE6FFFFFFL; const val SUNK_LIT_DARK = 0x0DFFFFFFL
+}
+
+private fun DrawScope.blurPaint(argb: Long, blur: Float) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color(argb).toArgb()
+    maskFilter = BlurMaskFilter(StyDepth.blurRadius(blur.dp.toPx()), BlurMaskFilter.Blur.NORMAL)
+}
+
+/** The shape moved by (dx, dy) dp and blurred: one outer shadow of soft depth. */
+private fun DrawScope.offsetShadow(shape: Shape, dx: Float, dy: Float, blur: Float, argb: Long) {
+    val path = outlinePath(shape).apply { translate(Offset(dx.dp.toPx(), dy.dp.toPx())) }
+    drawIntoCanvas { it.nativeCanvas.drawPath(path.asAndroidPath(), blurPaint(argb, blur)) }
+}
+
+/** An inner shadow: everything outside the shape, moved by (dx, dy) dp, blurred and seen only inside the shape. */
+private fun DrawScope.innerShadow(shape: Shape, dx: Float, dy: Float, blur: Float, argb: Long) {
+    val outline = outlinePath(shape)
+    val pad = 64.dp.toPx()
+    val moved = outlinePath(shape).apply { translate(Offset(dx.dp.toPx(), dy.dp.toPx())) }
+    val frame = Path().apply {
+        op(Path().apply { addRect(androidx.compose.ui.geometry.Rect(-pad, -pad, size.width + pad, size.height + pad)) }, moved, PathOperation.Difference)
+    }
+    clipPath(outline) { drawIntoCanvas { it.nativeCanvas.drawPath(frame.asAndroidPath(), blurPaint(argb, blur)) } }
+}
+
 private fun DrawScope.outlinePath(shape: Shape): Path = when (val o = shape.createOutline(size, layoutDirection, this)) {
     is Outline.Generic -> o.path
     is Outline.Rounded -> Path().apply { addRoundRect(o.roundRect) }

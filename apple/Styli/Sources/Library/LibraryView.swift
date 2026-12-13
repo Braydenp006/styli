@@ -551,8 +551,8 @@ struct DangerButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(StyType.ui).foregroundStyle(Color.white)
             .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
-            .background(Sty.danger, in: StyShape.md)
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+            .stySoft(in: StyShape.md, fill: Sty.danger, sunk: configuration.isPressed)
+            .opacity(enabled ? 1 : 0.5)
             .contentShape(StyShape.md)
     }
 }
