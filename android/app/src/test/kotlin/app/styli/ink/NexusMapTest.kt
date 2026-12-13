@@ -34,6 +34,14 @@ class NexusMapTest {
         assertEquals("Saved map from 3 h ago. The atrium can't be reached, so new links show once it's back.", kept.savedLine)
     }
 
+    @Test fun anEmptyMapWhileTheAtriumIsAwaySaysWhy() {
+        fun empty(synced: String) = NexusMap(arrayOf(), arrayOf(), arrayOf(), BooleanArray(0), DoubleArray(0), DoubleArray(0), IntArray(0),
+            IntArray(0), IntArray(0), DoubleArray(0), arrayOf(), arrayOf(), DoubleArray(0), "", true, synced)
+        assertEquals("No map from the atrium yet. The atrium can't be reached, so the map shows once it's back.", empty("").savedLine)
+        val twoHoursAgo = java.time.OffsetDateTime.now().minusHours(2).minusMinutes(1).toString()
+        assertEquals("Last synced with the atrium 2 h ago. The atrium can't be reached, so the map shows once it's back.", empty(twoHoursAgo).savedLine)
+    }
+
     @Test fun dotsGrowWithLinksUpToTwelve() {
         assertEquals(6f, NexusMap.dot(0)); assertEquals(12f, NexusMap.dot(12)); assertEquals(12f, NexusMap.dot(40))
     }

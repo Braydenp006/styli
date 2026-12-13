@@ -54,6 +54,10 @@ type nexusWire struct {
 	Edges  []nexusEdge  `json:"edges"`
 	Topics []nexusTopic `json:"topics"`
 	Saved  string       `json:"saved,omitempty"`
+	// Away says the atrium couldn't be reached, so this map is the one kept here (Saved) or, with nothing kept, empty.
+	Away bool `json:"away,omitempty"`
+	// Synced is when this device last finished a sync pass, on an empty away map, if it has since it started.
+	Synced string `json:"synced,omitempty"`
 }
 
 type nexusNode struct {
@@ -96,17 +100,22 @@ func (e *Engine) Nexus(ctx context.Context) ([]byte, error) {
 }
 
 // NexusHere is the Nexus map to show on this device: the atrium's, or, when the atrium can't be reached, the one kept
-// here, fitted to the notes on this device now, with "saved" set to when the atrium sent it. With a kept map it does not
-// wait long for the atrium, and not at all when the last sync pass could not reach it. Errors other than the atrium
-// being out of reach (an atrium with no AI, an older atrium) come back as they are.
+// here, fitted to the notes on this device now, with "saved" set to when the atrium sent it, and "away" set. With nothing
+// kept yet it is an empty map with "away" set (and "synced", when this device last synced), so the screens draw the
+// chart and say why it is empty rather than an error. While the atrium is away it does not wait long for it, and with
+// a kept map not at all when the last sync pass could not reach it. Errors other than the atrium being out of reach
+// (an atrium with no AI, an older atrium) come back as they are.
 func (e *Engine) NexusHere(ctx context.Context) ([]byte, error) {
 	saved, ok := e.savedNexus()
-	if ok && e.unreachable() {
+	away := e.unreachable()
+	if away {
 		e.Poke() // try the atrium again now, so the next look may find it back
-		return e.offlineNexus(saved)
+		if ok {
+			return e.offlineNexus(saved)
+		}
 	}
 	live := ctx
-	if ok {
+	if ok || away {
 		var cancel context.CancelFunc
 		live, cancel = context.WithTimeout(ctx, nexusQuick)
 		defer cancel()
@@ -115,10 +124,25 @@ func (e *Engine) NexusHere(ctx context.Context) ([]byte, error) {
 	if err == nil {
 		return b, nil
 	}
-	if ok && errors.Is(err, ErrUnreachable) && ctx.Err() == nil {
-		return e.offlineNexus(saved)
+	if errors.Is(err, ErrUnreachable) && ctx.Err() == nil {
+		if ok {
+			return e.offlineNexus(saved)
+		}
+		return e.emptyNexus()
 	}
 	return nil, err
+}
+
+// emptyNexus is the map shown when the atrium can't be reached and nothing is kept here yet.
+func (e *Engine) emptyNexus() ([]byte, error) {
+	out := nexusWire{Nodes: []nexusNode{}, Edges: []nexusEdge{}, Topics: []nexusTopic{}, Away: true}
+	e.mu.Lock()
+	last := e.status.LastSync
+	e.mu.Unlock()
+	if !last.IsZero() {
+		out.Synced = last.UTC().Format(time.RFC3339)
+	}
+	return json.Marshal(out)
 }
 
 // NexusTopicNames names the topics of a map the page worked out itself (a desktop device's web Nexus) from the map kept
@@ -240,6 +264,7 @@ func (e *Engine) offlineNexus(s nexusSaved) ([]byte, error) {
 	}
 	out := fitNexus(m, here, away)
 	out.Saved = s.Saved.UTC().Format(time.RFC3339)
+	out.Away = true
 	return json.Marshal(out)
 }
 

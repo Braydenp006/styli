@@ -525,8 +525,9 @@ func (s *server) nexusTopics(w http.ResponseWriter, r *http.Request) {
 
 // deviceNexus is GET /api/nexus on a paired desktop device, which has no AI of its own: the atrium's map
 // (syncdev.Engine.NexusHere, the one kept here while the atrium can't be reached) in the shape the page reads, edges
-// naming their notes by ID and each note carrying its topic's tone. "saved", set only on a kept map, is when the atrium
-// sent it (RFC 3339). The page works out topics and places notes itself, from the spots given, as on the atrium.
+// naming their notes by ID and each note carrying its topic's tone. "away" says the atrium couldn't be reached; "saved",
+// set only on a kept map, is when the atrium sent it, and "synced", on an empty away map, when this device last synced
+// (both RFC 3339). The page works out topics and places notes itself, from the spots given, as on the atrium.
 func (s *server) deviceNexus(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
@@ -539,7 +540,7 @@ func (s *server) deviceNexus(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "old_atrium", "Update Styli on the atrium to see the Nexus here.")
 		return
 	case errors.Is(err, syncdev.ErrUnreachable):
-		fail(w, http.StatusServiceUnavailable, "atrium_unreachable", "Can't reach the atrium, and this device hasn't kept a Nexus map yet. Try again when it's on.")
+		fail(w, http.StatusServiceUnavailable, "atrium_unreachable", "Can't reach the atrium right now. Try again in a moment.")
 		return
 	case err != nil:
 		s.failErr(w, err)
@@ -564,7 +565,9 @@ func (s *server) deviceNexus(w http.ResponseWriter, r *http.Request) {
 		Topics []struct {
 			Tone float64 `json:"tone"`
 		} `json:"topics"`
-		Saved string `json:"saved"`
+		Saved  string `json:"saved"`
+		Away   bool   `json:"away"`
+		Synced string `json:"synced"`
 	}
 	if err := json.Unmarshal(b, &m); err != nil {
 		fail(w, http.StatusBadGateway, "atrium", "The atrium's Nexus map couldn't be read.")
@@ -604,6 +607,12 @@ func (s *server) deviceNexus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"nodes": nodes, "edges": edges}
 	if m.Saved != "" {
 		out["saved"] = m.Saved
+	}
+	if m.Away {
+		out["away"] = true
+	}
+	if m.Synced != "" {
+		out["synced"] = m.Synced
 	}
 	writeJSON(w, http.StatusOK, out)
 }

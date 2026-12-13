@@ -14,7 +14,7 @@ import (
 
 // On a paired desktop device the Nexus comes from the atrium, and while the atrium is away from the map kept here, in
 // the shape the page reads: edges by note ID, each note with its topic's tone, "saved" saying when the atrium sent it,
-// and topic names from the kept map. With no map kept it says the atrium can't be reached.
+// and topic names from the kept map. With no map kept it is an empty map that says the atrium is away.
 func TestDeviceNexusShowsTheKeptMap(t *testing.T) {
 	e := newEnv(t)
 	a := e.create(t, "Ideas/a.md", "sample a")
@@ -23,7 +23,7 @@ func TestDeviceNexusShowsTheKeptMap(t *testing.T) {
 	eng.NexusFile, eng.NexusAtrium = filepath.Join(t.TempDir(), syncdev.NexusFileName), "sample-atrium"
 	e.ts.Config.Handler = New(Deps{Vault: e.v, Store: e.st, Settings: e.set, Maid: maid.New(e.v, e.set, t.Logf), Logf: t.Logf, Addr: e.host, Sync: eng})
 
-	if m := e.call(t, "GET", "/api/nexus", nil, 503); m["code"] != "atrium_unreachable" {
+	if m := e.call(t, "GET", "/api/nexus", nil, 200); m["away"] != true || len(m["nodes"].([]any)) != 0 || len(m["edges"].([]any)) != 0 || m["saved"] != nil {
 		t.Fatalf("nothing kept: %v", m)
 	}
 
@@ -41,7 +41,7 @@ func TestDeviceNexusShowsTheKeptMap(t *testing.T) {
 	must(0, os.WriteFile(eng.NexusFile, file, 0o600))
 
 	m := e.call(t, "GET", "/api/nexus", nil, 200)
-	if m["saved"] != "2026-12-01T09:30:00Z" {
+	if m["saved"] != "2026-12-01T09:30:00Z" || m["away"] != true {
 		t.Fatalf("saved: %v", m["saved"])
 	}
 	nodes, edges := m["nodes"].([]any), m["edges"].([]any)

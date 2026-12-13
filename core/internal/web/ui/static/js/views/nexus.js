@@ -125,8 +125,12 @@ export function topicName(texts, index = 0) {
 
 const NO_NOTES = "No notes yet.";
 const NO_EDGES = "No related notes found yet. Turn on Find related notes in Settings, AI, and give it a few minutes.";
-// A device that can't reach its atrium shows the map it kept (GET /api/nexus "saved": when the atrium sent it).
+// A device that can't reach its atrium shows the map it kept (GET /api/nexus "saved": when the atrium sent it), or,
+// with none kept yet, an empty chart ("away", and "synced": when this device last synced).
 const savedNote = (when) => `Saved map from ${relativeTime(when)}. The atrium can't be reached, so new links show once it's back.`;
+const awayNote = (synced) => synced
+  ? `Last synced with the atrium ${relativeTime(synced)}. The atrium can't be reached, so the map shows once it's back.`
+  : "No map from the atrium yet. The atrium can't be reached, so the map shows once it's back.";
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const DOT = (deg) => 6 + Math.min(deg, 12) * 0.5; // 6 to 12 px by how connected a note is
 const shortTitle = (t) => (t.length > 22 ? t.slice(0, 21) + "…" : t);
@@ -1190,12 +1194,15 @@ function create() {
       hideTip();
       askNames();
       const empty = !meta.length;
+      const away = res?.away === true;
       tools.hidden = empty;
-      stage.hidden = empty || !list.hidden;
+      stage.hidden = (empty && !away) || !list.hidden; // an empty map while the atrium is away still shows the chart
       canvas.setAttribute("aria-label", empty ? "No notes yet" : ariaLabel());
       status.textContent = empty ? "" : `${meta.length} ${meta.length === 1 ? "note" : "notes"}, ${edgeMeta.length} ${edgeMeta.length === 1 ? "link" : "links"}`;
-      const saved = typeof res?.saved === "string" && res.saved ? h("p", { class: "nexus-note", title: fullDate(res.saved) }, savedNote(res.saved)) : null;
-      setChildren(msg, saved, empty ? h("p", { class: "nexus-note" }, NO_NOTES) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
+      const when = (v) => (typeof v === "string" && v ? v : "");
+      const saved = when(res?.saved) ? h("p", { class: "nexus-note", title: fullDate(res.saved) }, savedNote(res.saved))
+        : away ? h("p", { class: "nexus-note", title: when(res.synced) ? fullDate(res.synced) : "" }, awayNote(when(res.synced))) : null;
+      setChildren(msg, saved, empty ? (away ? null : h("p", { class: "nexus-note" }, NO_NOTES)) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
       drawList();
       drawLegend();
       settleFresh(true);

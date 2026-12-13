@@ -34,6 +34,16 @@ final class NexusMapTest: XCTestCase {
         XCTAssertEqual("Saved map from 3 h ago. The atrium can't be reached, so new links show once it's back.", kept.savedLine)
     }
 
+    func testAnEmptyMapWhileTheAtriumIsAwaySaysWhy() throws {
+        let empty = #"{"nodes":[],"edges":[],"topics":[],"away":true"#
+        let none = try NexusMap.parse(empty + "}")
+        XCTAssertEqual(0, none.size)
+        XCTAssertEqual("No map from the atrium yet. The atrium can't be reached, so the map shows once it's back.", none.savedLine)
+        let twoHoursAgo = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-2 * 3600 - 60))
+        let synced = try NexusMap.parse(empty + #","synced":""# + twoHoursAgo + #""}"#)
+        XCTAssertEqual("Last synced with the atrium 2 h ago. The atrium can't be reached, so the map shows once it's back.", synced.savedLine)
+    }
+
     func testDotsGrowWithLinksUpToTwelve() {
         XCTAssertEqual(6, NexusMap.dot(0)); XCTAssertEqual(12, NexusMap.dot(12)); XCTAssertEqual(12, NexusMap.dot(40))
     }

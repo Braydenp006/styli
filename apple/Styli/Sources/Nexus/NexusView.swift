@@ -22,7 +22,7 @@ private let FADED = 0.15 // notes and links off the picked path
 /// The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
 /// its card; the atrium arranges the map, this only draws it. Paths (DESIGN.md, Nexus paths) are drawn on it: picking one
 /// dims the notes off it and draws the route through its stops. The core keeps the last map, so while the atrium can't be
-/// reached the kept one shows, with a line saying how old it is; with no kept map it says the atrium is needed. Everything is drawn in points, so the web's sizes carry over unchanged.
+/// reached the kept one shows, with a line saying how old it is; with no kept map the chart shows empty, with a line saying why. Everything is drawn in points, so the web's sizes carry over unchanged.
 struct NexusView: View {
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var folder: NotesFolder
@@ -42,9 +42,10 @@ struct NexusView: View {
         Group {
             switch load {
             case .loading: message("Nexus", "Asking the atrium for the map…")
-            case .off(let why): message("Needs the atrium", why)
+            case .off(let why): message("Nexus", why)
             case .ready(let m):
-                if m.size == 0 { message("Nexus", "No notes on the map yet.") } else {
+                // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
+                if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.") } else {
                     ZStack(alignment: .topLeading) {
                         NexusChart(m: m, local: local, shown: !asList, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onOpen: { opening = $0 })
                             .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
@@ -66,7 +67,7 @@ struct NexusView: View {
                                         .accessibilityAddTraits(pathsOpen ? .isSelected : [])
                                 }
                             }
-                            // A map kept on this device while the atrium can't be reached says so, and how old it is.
+                            // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
                             if let line = m.savedLine {
                                 Text(line).font(StyType.small).foregroundStyle(Sty.inkMuted)
                                     .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)

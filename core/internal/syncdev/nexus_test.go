@@ -163,11 +163,19 @@ func TestNexusIsKeptForWhenTheAtriumIsAway(t *testing.T) {
 		return m
 	}
 
-	// Nothing kept and no atrium: an error, as before.
-	srv.Shutdown(ctx)
-	if _, err := e.NexusHere(ctx); !errors.Is(err, ErrUnreachable) {
-		t.Fatal("no map kept and no atrium:", err)
+	// An empty map that says the atrium is away: what shows with nothing kept and no atrium.
+	emptyAway := func(what string, b []byte, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(what+":", err)
+		}
+		if m := read(b); !m.Away || m.Saved != "" || len(m.Nodes)+len(m.Edges)+len(m.Topics) != 0 || m.Nodes == nil {
+			t.Fatalf("%s: %s", what, b)
+		}
 	}
+	srv.Shutdown(ctx)
+	got, err := e.NexusHere(ctx)
+	emptyAway("no map kept and no atrium", got, err)
 	ln = must(net.Listen("tcp", addr))
 	srv = syncsrv.NewServer(syncsrv.Deps{Vault: w.a.v, Logf: t.Logf, Nexus: f}, key, w.a.devs)
 	go srv.Serve(ln)
@@ -186,10 +194,10 @@ func TestNexusIsKeptForWhenTheAtriumIsAway(t *testing.T) {
 	srv.Shutdown(ctx)
 
 	away := read(must(e.NexusHere(ctx)))
-	if away.Saved == "" {
-		t.Fatal("a kept map does not say when it was saved")
+	if away.Saved == "" || !away.Away {
+		t.Fatal("a kept map does not say when it was saved, or that the atrium is away")
 	}
-	away.Saved = ""
+	away.Saved, away.Away = "", false
 	if !reflect.DeepEqual(away, live) {
 		t.Fatalf("with nothing changed here, the kept map differs from the atrium's:\n%+v\n%+v", away, live)
 	}
@@ -240,14 +248,12 @@ func TestNexusIsKeptForWhenTheAtriumIsAway(t *testing.T) {
 	// A map kept for another atrium is never shown.
 	other := New(w.d1.v, nil, syncsrv.ClientTLS(w.d1.k, key.ID), addr, t.Logf)
 	other.NexusFile, other.NexusAtrium = file, "another-atrium"
-	if _, err := other.NexusHere(ctx); !errors.Is(err, ErrUnreachable) {
-		t.Fatal("a map from another atrium:", err)
-	}
+	got, err = other.NexusHere(ctx)
+	emptyAway("a map from another atrium", got, err)
 	// A broken file is not shown either.
 	must(0, os.WriteFile(file, []byte("not json"), 0o600))
-	if _, err := e.NexusHere(ctx); !errors.Is(err, ErrUnreachable) {
-		t.Fatal("a broken kept map:", err)
-	}
+	got, err = e.NexusHere(ctx)
+	emptyAway("a broken kept map", got, err)
 }
 
 // countingNexus counts how often the atrium was asked for the map.

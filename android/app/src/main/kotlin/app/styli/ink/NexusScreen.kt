@@ -82,11 +82,20 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                val ea: IntArray, val eb: IntArray, val score: DoubleArray, val reason: Array<String>,
                val topicName: Array<String>, val tone: DoubleArray,
                /** When the atrium sent this map (RFC 3339), on a map kept on this tablet while the atrium can't be reached; "" for a live map. */
-               val saved: String = "") {
+               val saved: String = "",
+               /** The atrium couldn't be reached: this is the kept map ([saved]) or, with nothing kept yet, an empty one. */
+               val away: Boolean = false,
+               /** When this tablet last synced (RFC 3339), on an empty map while the atrium is away; "" if not since it started. */
+               val synced: String = "") {
     val size get() = ids.size
 
-    /** The line a kept map shows ("Saved map from 3 h ago. …"), or null for a live map. */
-    val savedLine: String? get() = if (saved.isEmpty()) null else "Saved map from ${relativeTimeText(saved)}. The atrium can't be reached, so new links show once it's back."
+    /** The line a map shows while the atrium is away ("Saved map from 3 h ago. …", or why it is empty), or null for a live map. */
+    val savedLine: String? get() = when {
+        saved.isNotEmpty() -> "Saved map from ${relativeTimeText(saved)}. The atrium can't be reached, so new links show once it's back."
+        away && synced.isNotEmpty() -> "Last synced with the atrium ${relativeTimeText(synced)}. The atrium can't be reached, so the map shows once it's back."
+        away -> "No map from the atrium yet. The atrium can't be reached, so the map shows once it's back."
+        else -> null
+    }
     val links: Array<MutableList<Int>> = Array(ids.size) { mutableListOf() } // edge indices per note
     init { for (e in ea.indices) { links[ea[e]].add(e); links[eb[e]].add(e) } }
 
@@ -110,7 +119,7 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                 IntArray(count) { node(it).optInt("topic", -1).takeIf { k -> k < t.length() } ?: -1 },
                 ea, eb, DoubleArray(e.length()) { edge(it).optDouble("score", 0.0) }, Array(e.length()) { edge(it).optString("reason") },
                 Array(t.length()) { t.getJSONObject(it).optString("name") }, DoubleArray(t.length()) { t.getJSONObject(it).optDouble("tone", 0.0) },
-                o.optString("saved"),
+                o.optString("saved"), o.optBoolean("away"), o.optString("synced"),
             )
         }
 
@@ -169,8 +178,9 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     }
     when (val l = load) {
         NexusLoad.Loading -> Message("Nexus", "Asking the atrium for the map…")
-        is NexusLoad.Off -> Message("Needs the atrium", l.why)
-        is NexusLoad.Ready -> if (l.map.size == 0) Message("Nexus", "No notes on the map yet.") else {
+        is NexusLoad.Off -> Message("Nexus", l.why)
+        // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
+        is NexusLoad.Ready -> if (l.map.size == 0 && l.map.savedLine == null) Message("Nexus", "No notes on the map yet.") else {
             val sty = LocalSty.current
             Box(Modifier.fillMaxSize()) {
                 NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList)
@@ -187,7 +197,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                             Text("Paths", color = if (pathsOpen) sty.honeyText else sty.ink, style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    // A map kept on this tablet while the atrium can't be reached says so, and how old it is.
+                    // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
                     l.map.savedLine?.let {
                         Text(it, Modifier.padding(top = StySize.space2).widthIn(max = 360.dp)
                             .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.border, RoundedCornerShape(StySize.radiusMd))
