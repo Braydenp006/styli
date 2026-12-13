@@ -23,3 +23,7 @@ core/graphify-out
 
 # Local handoff workspace: briefs, worker reports, usage log (never committed)
 .handoff/
+
+# Android signing keys: never committed (the upload key lives in GitHub secrets, see docs/ANDROID-PLAY.md)
+*.jks
+*.keystore

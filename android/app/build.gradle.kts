@@ -29,7 +29,8 @@ android {
         applicationId = "app.styli.ink"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
+        // GitHub sets STYLI_VERSION_CODE to the Play workflow's run number, so each upload to Play is newer than the last.
+        versionCode = System.getenv("STYLI_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1"
         // The Go core is built for 64-bit ARM only (see the Makefile), so the speech recognizer is too.
         ndk { abiFilters += "arm64-v8a" }
@@ -47,10 +48,21 @@ android {
         // The Markdown editor page (see src/main/editor-host) is the web UI's own editor, copied in at build time.
         getByName("main").assets.srcDir(editorAssets)
     }
+    // The upload key for Google Play (Play App Signing re-signs the app with Google's key before it reaches a phone).
+    // Only set on GitHub, from the repository's secrets, by .github/workflows/play.yml; see docs/ANDROID-PLAY.md.
+    val uploadKeystore = System.getenv("STYLI_UPLOAD_KEYSTORE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (uploadKeystore != null) create("upload") {
+            storeFile = file(uploadKeystore)
+            storePassword = System.getenv("STYLI_UPLOAD_STORE_PASSWORD")
+            keyAlias = System.getenv("STYLI_UPLOAD_KEY_ALIAS")
+            keyPassword = System.getenv("STYLI_UPLOAD_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         // A release build for trying the app at real speed on the tablet: not debuggable, so ART can compile it
-        // ahead of time. It is signed with the debug key so it installs over the debug build and keeps the notes
-        // folder choice and the "all files" grant. Replace the key before giving the app to anyone else.
+        // ahead of time. On your own computer it is signed with the debug key, so it installs over the debug build and
+        // keeps the notes folder choice and the "all files" grant. On GitHub's Play workflow it is signed with the upload key.
         // R8 is on now. The app uses protobuf-lite and hand-written JSON, so only the generated protobuf messages need
         // an app-side keep rule (their field names are read by reflection). Review mapping/seeds after each build.
         debug {
@@ -59,7 +71,7 @@ android {
         release {
             isDebuggable = false
             isMinifyEnabled = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             manifestPlaceholders["profileable"] = "false" // no profiler can attach to the app people use
         }

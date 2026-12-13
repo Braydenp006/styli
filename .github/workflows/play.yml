@@ -1,0 +1,107 @@
+name: Play
+
+# The Android app on Google Play's internal testing track, so it updates by itself like the iPhone app does on TestFlight.
+# Every push to main that changes something the Android app uses, or a run by hand. Builds a release bundle (.aab) signed
+# with the upload key, keeps it as a download on the run, and uploads it to Play. Each step is skipped, not failed, until
+# its secrets are set, so main stays green while Play is being set up. See docs/ANDROID-PLAY.md.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "core/**"
+      - "proto/**"
+      - "core/internal/web/ui/static/**"
+      - "Makefile"
+      - ".github/workflows/play.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One upload at a time, so two quick pushes can't race each other to Play.
+concurrency:
+  group: play
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      STYLI_UPLOAD_KEYSTORE_B64: ${{ secrets.STYLI_UPLOAD_KEYSTORE_B64 }}
+      STYLI_UPLOAD_STORE_PASSWORD: ${{ secrets.STYLI_UPLOAD_STORE_PASSWORD }}
+      STYLI_UPLOAD_KEY_ALIAS: ${{ secrets.STYLI_UPLOAD_KEY_ALIAS }}
+      STYLI_UPLOAD_KEY_PASSWORD: ${{ secrets.STYLI_UPLOAD_KEY_PASSWORD }}
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+    steps:
+      - name: Check which secrets are set
+        id: secrets
+        run: |
+          sign=true
+          for v in STYLI_UPLOAD_KEYSTORE_B64 STYLI_UPLOAD_STORE_PASSWORD STYLI_UPLOAD_KEY_ALIAS STYLI_UPLOAD_KEY_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::notice::the secret $v is not set yet, so no release bundle is built (see docs/ANDROID-PLAY.md)"; sign=false; }
+          done
+          upload=$sign
+          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || { echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set yet, so the bundle is not uploaded to Play"; upload=false; }
+          echo "sign=$sign" >> "$GITHUB_OUTPUT"
+          echo "upload=$upload" >> "$GITHUB_OUTPUT"
+
+      - if: steps.secrets.outputs.sign == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - if: steps.secrets.outputs.sign == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - if: steps.secrets.outputs.sign == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - if: steps.secrets.outputs.sign == 'true'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - if: steps.secrets.outputs.sign == 'true'
+        run: sdkmanager "ndk;27.3.13750724" "cmake;3.22.1"
+      - name: Install gomobile at the version in go.mod
+        if: steps.secrets.outputs.sign == 'true'
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      - if: steps.secrets.outputs.sign == 'true'
+        run: make android-core ANDROID_HOME="$ANDROID_HOME"
+
+      # The version code is this workflow's run number, so each bundle is newer than the last one Play has.
+      - name: Build the release bundle, signed with the upload key
+        if: steps.secrets.outputs.sign == 'true'
+        working-directory: android
+        env:
+          STYLI_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          export STYLI_UPLOAD_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          printf '%s' "$STYLI_UPLOAD_KEYSTORE_B64" | base64 -d > "$STYLI_UPLOAD_KEYSTORE"
+          trap 'rm -f "$STYLI_UPLOAD_KEYSTORE"' EXIT
+          ./gradlew bundleRelease
+          ls -l app/build/outputs/bundle/release/
+
+      # The first bundle has to go to Play by hand: download it from the run's page (docs/ANDROID-PLAY.md, step 3).
+      - if: steps.secrets.outputs.sign == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Styli-aab-${{ github.run_number }}
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
+
+      - name: Upload to Play's internal testing track
+        if: steps.secrets.outputs.upload == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: app.styli.ink
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: completed
+          mappingFile: android/app/build/outputs/mapping/release/mapping.txt
