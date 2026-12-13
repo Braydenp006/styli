@@ -43,11 +43,13 @@ class AppSettings {
     var highlighterWidth by mutableIntStateOf(400)
     var scroll by mutableIntStateOf(2) // how far a scroll carries on, index into [GLIDE]
     var nexusPalette by mutableIntStateOf(0) // the Nexus topic colours: index into [NexusPalette.ALL]
+    var nexusFade by mutableIntStateOf(1) // how faint notes off a picked path are: index into [FADES]
+    var pathSuggestions by mutableStateOf(true) // the Paths section offers suggested paths
 
     /** The values to keep on disk (the group the screen shows is not one of them). */
     fun snapshot(): Map<String, Any?> = mapOf("pLines" to pLines, "pShapes" to pShapes, "pLevel" to pLevel, "pHold" to pHold, "solid" to solid, "gridScroll" to gridScroll, "scroll" to scroll,
         "pens" to pens, "defPenColor" to defPenColor, "defPenWidth" to defPenWidth, "defHighlighterColor" to defHighlighterColor, "defHighlighterWidth" to defHighlighterWidth, "snapPdf" to snapToPdfText, "newTemplate" to newTemplate, "newPaper" to newPaper, "newLandscape" to newLandscape, "newColor" to newColor, "startFit" to startFit, "rail" to rail, "penClick" to penClick, "penHold" to penHold, "sidebarV" to 2, "inkSlots" to inkSlots.map { it.toString() }, "clipSamples" to clipSamples, "sidebar" to sidebar.toList(), "penSaved" to penSaved.map { it.toString() }, "highSaved" to highSaved.map { it.toString() },
-        "penColor" to penColor, "penWidth" to penWidth, "highlighterColor" to highlighterColor, "highlighterWidth" to highlighterWidth, "nexusPalette" to nexusPalette)
+        "penColor" to penColor, "penWidth" to penWidth, "highlighterColor" to highlighterColor, "highlighterWidth" to highlighterWidth, "nexusPalette" to nexusPalette, "nexusFade" to nexusFade, "pathSuggestions" to pathSuggestions)
 
     /** Takes back what [snapshot] made; a missing or out-of-range value keeps the default. */
     fun restore(m: Map<String, Any?>) {
@@ -55,6 +57,8 @@ class AppSettings {
         level("pLines")?.let { pLines = it }; level("pShapes")?.let { pShapes = it }; level("pLevel")?.let { pLevel = it }
         level("pHold")?.let { pHold = it }; level("scroll")?.let { scroll = it }
         level("nexusPalette", NexusPalette.ALL.size)?.let { nexusPalette = it }
+        level("nexusFade", FADES.size)?.let { nexusFade = it }
+        (m["pathSuggestions"] as? Boolean)?.let { pathSuggestions = it }
         level("pens", 3)?.let { pens = it }; level("rail")?.let { rail = it }
         level("penClick", PenAction.entries.size)?.let { penClick = it }; level("penHold", PenAction.entries.size)?.let { penHold = it.takeIf { h -> PenAction.entries[h] in PenAction.HOLD } ?: 0 }
         (m["inkSlots"] as? List<*>)?.mapNotNull { (it as? String)?.toIntOrNull() }?.takeIf { it.size == 3 }?.let { for (i in 0..2) inkSlots[i] = it[i] }
@@ -111,5 +115,8 @@ class AppSettings {
         val HOLD_MS = listOf(300L, 500L, 800L, 1200L)
         val GLIDE = listOf(0.0, 0.5, 1.0, 2.0)
         val LEVELS = listOf("Off", "Low", "Medium", "High")
+        /** How faint notes and links off a picked path are drawn, by [nexusFade]: their opacity, and the words Settings shows. */
+        val FADES = listOf(0.35f, 0.15f, 0.05f)
+        val FADE_NAMES = listOf("A little", "Faint", "Almost hidden")
     }
 }

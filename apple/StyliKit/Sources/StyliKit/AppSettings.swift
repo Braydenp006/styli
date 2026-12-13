@@ -39,6 +39,8 @@ public final class AppSettings {
     public var highlighterWidth = 400
     public var scroll = 2 // how far a scroll carries on, index into [GLIDE]
     public var nexusPalette = 0 // the Nexus topic colours: index into [NexusPalette.ALL]
+    public var nexusFade = 1 // how faint notes off a picked path are: index into [FADES]
+    public var pathSuggestions = true // the Paths section offers suggested paths
 
     public init() {}
 
@@ -52,7 +54,7 @@ public final class AppSettings {
         let s = AppSettings.signed
         return ["pLines": pLines, "pShapes": pShapes, "pLevel": pLevel, "pHold": pHold, "solid": solid, "gridScroll": gridScroll, "scroll": scroll,
             "pens": pens, "defPenColor": s(defPenColor), "defPenWidth": defPenWidth, "defHighlighterColor": s(defHighlighterColor), "defHighlighterWidth": defHighlighterWidth, "snapPdf": snapToPdfText, "newTemplate": newTemplate, "newPaper": newPaper, "newLandscape": newLandscape, "newColor": newColor, "startFit": startFit, "rail": rail, "penClick": penClick, "penHold": penHold, "sidebarV": 2, "inkSlots": inkSlots.map { String(s($0)) as Any? }, "clipSamples": clipSamples, "sidebar": sidebar.map { $0 as Any? }, "penSaved": penSaved.map { String(s($0)) as Any? }, "highSaved": highSaved.map { String(s($0)) as Any? },
-            "penColor": s(penColor), "penWidth": penWidth, "highlighterColor": s(highlighterColor), "highlighterWidth": highlighterWidth, "nexusPalette": nexusPalette]
+            "penColor": s(penColor), "penWidth": penWidth, "highlighterColor": s(highlighterColor), "highlighterWidth": highlighterWidth, "nexusPalette": nexusPalette, "nexusFade": nexusFade, "pathSuggestions": pathSuggestions]
     }
 
     /// Takes back what [snapshot] made; a missing or out-of-range value keeps the default.
@@ -63,6 +65,8 @@ public final class AppSettings {
         if let x = level("pLines") { pLines = x }; if let x = level("pShapes") { pShapes = x }; if let x = level("pLevel") { pLevel = x }
         if let x = level("pHold") { pHold = x }; if let x = level("scroll") { scroll = x }
         if let x = level("nexusPalette", NexusPalette.ALL.count) { nexusPalette = x }
+        if let x = level("nexusFade", AppSettings.FADES.count) { nexusFade = x }
+        if let x = m["pathSuggestions"] as? Bool { pathSuggestions = x }
         if let x = level("pens", 3) { pens = x }; if let x = level("rail") { rail = x }
         if let x = level("penClick", PenAction.allCases.count) { penClick = x }
         if let h = level("penHold", PenAction.allCases.count) { penHold = PenAction.HOLD.contains(PenAction.allCases[h]) ? h : 0 }
@@ -93,4 +97,7 @@ public final class AppSettings {
     public static let HOLD_MS = [300, 500, 800, 1200]
     public static let GLIDE: [Double] = [0.0, 0.5, 1.0, 2.0]
     public static let LEVELS = ["Off", "Low", "Medium", "High"]
+    /// How faint notes and links off a picked path are drawn, by [nexusFade]: their opacity, and the words Settings shows.
+    public static let FADES: [Double] = [0.35, 0.15, 0.05]
+    public static let FADE_NAMES = ["A little", "Faint", "Almost hidden"]
 }

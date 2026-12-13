@@ -4,7 +4,7 @@
 import { h, setChildren } from "../dom.js";
 import { STORAGE_CHOICES, storageChoiceOf, parseCacheGb } from "../settingsform.js";
 import { loadMdSettings, saveMdSettings, MD_DEFAULTS } from "../mdsettings.js";
-import { NEXUS_PALETTES, nexusPalette, setNexusPalette, stopVars } from "../nexuspalette.js";
+import { NEXUS_PALETTES, nexusPalette, setNexusPalette, stopVars, FADE_NAMES, nexusFade, setNexusFade, pathSuggestions, setPathSuggestions } from "../nexuspalette.js";
 import { inWindow, lockWindow } from "../desktopapp.js";
 import { allCommands, bindingOf, comboFromEvent, formatCombo, conflictWith, setBinding, resetBinding, resetAll, isCustom, captureKeys, onBindingsChange } from "../keys.js";
 
@@ -60,17 +60,38 @@ export function markdownCard() {
 
 // ---- the Nexus ----
 export function nexusCard() {
+  // Every palette shows its five colours, as a strip and as dots, so they can be compared before picking.
   const opts = NEXUS_PALETTES.map(([id, label]) => {
-    const strip = h("span", { class: "palette-strip", "aria-hidden": "true", style: `background: linear-gradient(to right, ${stopVars(id).map((v) => `var(${v})`).join(", ")})` });
-    return h("button", { class: "palette-opt", type: "button", role: "radio", "data-id": id, "aria-checked": String(nexusPalette() === id), onclick: () => pick(id) }, strip, label);
+    const vars = stopVars(id);
+    const strip = h("span", { class: "palette-strip", "aria-hidden": "true", style: `background: linear-gradient(to right, ${vars.map((v) => `var(${v})`).join(", ")})` });
+    const dots = h("span", { class: "palette-dots", "aria-hidden": "true" }, vars.map((v) => h("span", { class: "palette-dot", style: `background: var(${v})` })));
+    return h("button", { class: "palette-opt", type: "button", role: "radio", "data-id": id, "aria-checked": String(nexusPalette() === id), onclick: () => pick(id) }, strip, dots, label);
   });
   const group = h("div", { class: "palette-opts", role: "radiogroup", "aria-label": "Topic colours" }, opts);
   function pick(id) {
     setNexusPalette(id);
     for (const o of opts) o.setAttribute("aria-checked", String(o.dataset.id === id));
   }
-  return card("Nexus", "How the Nexus colours its topics on this device. Linked topics get neighbouring shades. Changes apply at once.",
-    h("div", { class: "setting" }, h("p", { class: "sty-help" }, "Topic colours"), group));
+
+  // Paths (from the itinerarium, now the Nexus's): suggestions on or off, and how faint the rest of the map gets.
+  const suggestId = uid();
+  const suggestHelp = uid();
+  const suggest = h("input", { type: "checkbox", id: suggestId, checked: pathSuggestions(), "aria-describedby": suggestHelp });
+  suggest.addEventListener("change", () => setPathSuggestions(suggest.checked));
+  const fades = FADE_NAMES.map((name, i) => h("button", { class: "sty-chip", type: "button", role: "radio", "aria-checked": String(nexusFade() === i), onclick: () => fade(i) }, name));
+  function fade(i) {
+    setNexusFade(i);
+    fades.forEach((b, k) => b.setAttribute("aria-checked", String(k === i)));
+  }
+  return card("Nexus", "How the Nexus colours its topics and shows a picked path, on this device. Linked topics get neighbouring shades. Changes apply at once.",
+    h("div", { class: "setting" }, h("p", { class: "sty-help" }, "Topic colours"), group),
+    h("h3", {}, "Paths"),
+    h("div", { class: "setting" },
+      h("label", { class: "sty-toggle", for: suggestId }, suggest, h("span", {}), "Suggested paths"),
+      h("span", { class: "sty-help", id: suggestHelp }, "The Paths section offers paths put together from notes that belong together. Nothing is saved until you accept one.")),
+    h("div", { class: "setting" }, h("p", { class: "sty-help" }, "Notes off a picked path"),
+      h("div", { class: "chip-row", role: "radiogroup", "aria-label": "Notes off a picked path" }, fades)),
+    h("p", { class: "hint" }, "The order of suggested paths is set by the atrium, under AI."));
 }
 
 // ---- keyboard shortcuts ----

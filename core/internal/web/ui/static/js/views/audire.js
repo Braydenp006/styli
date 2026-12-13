@@ -7,23 +7,29 @@ import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
 import { showToast } from "../toast.js";
 import { openDialog, textField } from "../dialogs.js";
+import { trashNoteDialog } from "../noteactions.js";
 import { stamp, stateText, startRecording, onRecorder, refreshRecorder, recorder, canRecordHere } from "../audire.js";
 
 let loadSeq = 0;
 let recs = [];
 let settings = null;
+let folders = []; // the folders inside Audire ("Audire/Meetings"), from the server and from where recordings are
+let inFolder = ""; // the folder shown, or "" for every recording
 
 const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
 const liveRow = h("div", { class: "audire-live", hidden: true });
 const list = h("div", { class: "fv-list", role: "list", "aria-label": "Recordings" });
+const folderBox = h("div", { class: "audire-folders", role: "list", "aria-label": "Folders" });
+const crumb = h("nav", { class: "audire-crumb", hidden: true });
 const recordBtn = h("button", { class: "sty-btn sty-btn--primary audire-record", type: "button", onclick: () => startRecording() }, "Record");
+const newFolderBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => newFolder() }, "New folder");
 const elsewhere = h("p", { class: "hint", hidden: true }, "Record from the Styli app on your computer, tablet or phone. Recordings made anywhere show here once they sync.");
 const settingsBox = h("section", { class: "audire-settings", "aria-label": "Audire settings" });
 export const element = h("div", { class: "audire-page" },
   h("header", { class: "fv-head" },
     h("div", { class: "fv-titles" }, h("h1", { class: "view-title" }, "Audire")),
-    h("div", { class: "fv-tools" }, recordBtn)),
-  elsewhere, liveRow, status, list, settingsBox);
+    h("div", { class: "fv-tools" }, newFolderBtn, recordBtn)),
+  elsewhere, liveRow, status, crumb, folderBox, list, settingsBox);
 
 let timer = null;
 let shown = false;
@@ -48,6 +54,10 @@ async function load() {
     status.textContent = "";
     recs = r.recordings || [];
     settings = r.settings;
+    const dirs = new Set(r.folders || []);
+    for (const x of recs) { const d = dirOf(x.path); if (d.startsWith("Audire/")) dirs.add(d.split("/").slice(0, 2).join("/")); }
+    folders = [...dirs].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    if (inFolder && !folders.includes(inFolder)) inFolder = "";
     drawList();
     drawSettings();
     // While anything is being transcribed or filled out, the list is read again now and then.
@@ -61,26 +71,129 @@ async function load() {
   }
 }
 
+const dirOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+const folderName = (f) => f.slice(f.lastIndexOf("/") + 1);
+// A recording shows in its folder inside Audire; anything else (the Audire folder itself, or a note elsewhere) shows
+// with every recording.
+const folderOf = (r) => { const d = dirOf(r.path); return folders.find((f) => d === f || d.startsWith(f + "/")) || ""; };
+
 function drawList() {
-  if (!recs.length) {
-    setChildren(list, h("p", { class: "list-empty" }, canRecordHere()
-      ? "No recordings yet. Press Record before a meeting, a lecture or a call, and jot notes as you would anyway. Afterwards Styli writes down what was said and fills out your notes from it."
-      : "No recordings yet."));
+  crumb.hidden = !inFolder;
+  setChildren(crumb, inFolder ? [h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => { inFolder = ""; drawList(); } }, "‹ All recordings"),
+    h("span", { class: "audire-crumb-name" }, folderName(inFolder))] : []);
+  folderBox.hidden = !!inFolder || !folders.length;
+  setChildren(folderBox, ...(inFolder ? [] : folders.map((f) => {
+    const n = recs.filter((r) => folderOf(r) === f).length;
+    return h("button", { class: "audire-folder", type: "button", role: "listitem", onclick: () => { inFolder = f; drawList(); } },
+      h("span", { class: "audire-folder-tab", "aria-hidden": "true" }),
+      h("span", { class: "audire-folder-name" }, folderName(f)),
+      h("span", { class: "hint" }, n === 1 ? "1 recording" : `${n} recordings`));
+  })));
+  const shown = recs.filter((r) => folderOf(r) === inFolder);
+  if (!shown.length) {
+    setChildren(list, h("p", { class: "list-empty" }, inFolder ? "No recordings in this folder yet. Use Move on a recording to put it here."
+      : recs.length ? "Every recording is in a folder." : canRecordHere()
+        ? "No recordings yet. Press Record before a meeting, a lecture or a call, and jot notes as you would anyway. Afterwards Styli writes down what was said and fills out your notes from it."
+        : "No recordings yet."));
     return;
   }
-  setChildren(list, ...recs.map(row));
+  setChildren(list, ...shown.map(row));
 }
 
 function row(r) {
   const job = recorder()?.jobs.find((j) => j.note === r.note && j.error);
-  return h("div", { class: "fv-row audire-row", role: "listitem" },
+  const inner = h("div", { class: "fv-row audire-row" },
     h("a", { class: "fv-name", href: href.note(r.note) },
       h("span", { class: "fv-title" }, r.title),
       h("span", { class: "sty-chip audire-chip", "data-state": r.state }, stateText(r, null)),
       job ? h("span", { class: "hint" }, job.error) : null),
     h("span", { class: "fv-meta" }, r.length_ms ? stamp(r.length_ms) : ""),
     h("span", { class: "fv-meta", title: r.made ? fullDate(new Date(r.made)) : "" }, r.made ? relativeTime(new Date(r.made)) : ""),
-    h("button", { class: "sty-btn sty-btn--ghost audire-rename", type: "button", "aria-label": `Rename ${r.title}`, onclick: () => rename(r) }, "Rename"));
+    h("button", { class: "sty-btn sty-btn--ghost audire-rename", type: "button", "aria-label": `Rename ${r.title}`, onclick: () => rename(r) }, "Rename"),
+    h("button", { class: "sty-btn sty-btn--ghost", type: "button", "aria-label": `Move ${r.title}`, onclick: () => move(r) }, "Move"),
+    h("button", { class: "sty-btn sty-btn--ghost audire-delete", type: "button", "aria-label": `Delete ${r.title}`, onclick: () => remove(r) }, "Delete"));
+  const wrap = h("div", { class: "audire-swipe", role: "listitem" }, h("div", { class: "audire-swipe-under", "aria-hidden": "true" }, "Delete"), inner);
+  swipeToDelete(wrap, inner, () => remove(r));
+  return wrap;
+}
+
+// On a touch screen a recording swipes from right to left to delete: past a third of its width the delete question
+// opens; short of it the row springs back.
+function swipeToDelete(wrap, inner, onDelete) {
+  let x0 = null, y0 = 0, dx = 0, sideways = false;
+  inner.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") return;
+    x0 = e.clientX; y0 = e.clientY; dx = 0; sideways = false;
+  });
+  inner.addEventListener("pointermove", (e) => {
+    if (x0 === null) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!sideways) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { x0 = null; return; }
+      if (mx > -10) return;
+      sideways = true;
+      inner.setPointerCapture(e.pointerId);
+    }
+    dx = Math.min(0, mx);
+    inner.style.transition = "none";
+    inner.style.transform = `translateX(${dx}px)`;
+    wrap.classList.toggle("audire-swipe--armed", -dx > wrap.clientWidth / 3);
+  });
+  const end = () => {
+    if (x0 === null) return;
+    x0 = null;
+    const go = sideways && -dx > wrap.clientWidth / 3;
+    inner.style.transition = "";
+    inner.style.transform = "";
+    wrap.classList.remove("audire-swipe--armed");
+    if (go) onDelete();
+  };
+  inner.addEventListener("pointerup", end);
+  inner.addEventListener("pointercancel", end);
+  inner.addEventListener("click", (e) => { if (sideways) { e.preventDefault(); e.stopPropagation(); sideways = false; } }, true);
+}
+
+// Delete moves the recording's note, with its audio and transcript, to the trash (this device or everywhere, as for
+// any note).
+async function remove(r) {
+  const res = await trashNoteDialog({ id: r.note });
+  if (!res) return;
+  document.dispatchEvent(new CustomEvent("audire-changed"));
+  load();
+}
+
+async function newFolder() {
+  let made = "";
+  const ok = await openDialog({
+    title: "New folder",
+    description: "A folder inside Audire to keep recordings in. Move a recording into it to fill it.",
+    fields: [textField({ label: "Name", name: "name", required: true })],
+    submitLabel: "Make folder",
+    onSubmit: async (form) => { made = (await api.post("/api/audire/folders", { name: String(form.get("name") || "").trim() })).path; },
+  });
+  if (ok && made) {
+    if (!folders.includes(made)) folders = [...folders, made].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    drawList();
+  }
+}
+
+// Move puts the recording's note, with its audio and transcript, in one of Audire's folders.
+async function move(r) {
+  const here = folderOf(r);
+  const choices = [["Audire", "Audire (no folder)"], ...folders.map((f) => [f, folderName(f)])].filter(([f]) => f !== (here || "Audire"));
+  if (!choices.length) { showToast("Make a folder first with New folder."); return; }
+  const pick = h("select", { class: "sty-input", name: "folder", "aria-label": "Folder" }, ...choices.map(([v, l]) => h("option", { value: v }, l)));
+  const ok = await openDialog({
+    title: `Move ${r.title}`,
+    description: "Its audio and transcript go with it.",
+    fields: [h("label", { class: "sty-field" }, "Folder", pick)],
+    submitLabel: "Move",
+    onSubmit: () => api.post(`/api/notes/${encodeURIComponent(r.note)}/move`, { folder: pick.value }),
+  });
+  if (ok) {
+    document.dispatchEvent(new CustomEvent("audire-changed"));
+    load();
+  }
 }
 
 // Rename names the recording's note: its file in the Audire folder, here and on every device once it syncs. The audio

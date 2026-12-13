@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -145,7 +147,6 @@ private const val CARD_DOCK = 170.0 // half the card and its margin: a picked no
 private const val HUB_LINKS = 5
 private const val HUB_ZOOM = 1.5
 private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen, beside the map
-private const val FADED = 0.15f // notes and links off the picked path
 
 /**
  * The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
@@ -165,11 +166,15 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     LaunchedEffect(Unit) {
         val core = SyncCore.current
         if (core == null || !core.status.paired) { load = NexusLoad.Off("Pair this tablet with an atrium in Settings, and the Nexus shows how your notes link."); return@LaunchedEffect }
-        load = try {
+        suspend fun read(): NexusLoad = try {
             NexusLoad.Ready(withContext(Dispatchers.IO) { NexusMap.parse(core.nexus()) })
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             NexusLoad.Off(e.message ?: "The atrium could not be reached.")
         }
+        load = read()
+        // A first ask can fail while the core is still finding out that the atrium is out of reach; asked again a moment
+        // later it knows, and the empty chart shows without a tap.
+        if (load is NexusLoad.Off) { kotlinx.coroutines.delay(3000); load = read() }
         if (root == null) { local = emptyMap(); return@LaunchedEffect }
         local = withContext(Dispatchers.IO) {
             val ids = runCatching { core.idsByPath() }.getOrDefault(emptyMap())
@@ -233,6 +238,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     }
     val paper = if (dark) mixTo(bg, 0, 0, 0, 0.25) else mixTo(bg, 214, 196, 160, 0.35) // nexus.js paperOf
     val palette = NexusPalette.ALL[settings.nexusPalette].let { if (dark) it.dark else it.light }
+    val faded = AppSettings.FADES[settings.nexusFade] // notes and links off the picked path (Settings, Nexus)
     val topicColour = remember(m, palette) { IntArray(m.tone.size) { NexusPalette.shade(palette, m.tone[it]) } }
     val specks = remember { NexusSky.speckField(7, 260, 1500.0) }
     // Each topic of two or more notes: its centre and reach, for its dotted ring.
@@ -392,7 +398,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         c.save(); c.translate(mx, my); c.scale(s, s)
                         paint.style = Paint.Style.STROKE; paint.strokeWidth = 0f; paint.strokeCap = Paint.Cap.BUTT // a hairline: thousands a frame cost little, a 1 dp line many times more
                         val r = route; val on = onPath
-                        val fade = if (r != null) FADED else 1f // a picked path: the rest of the map steps back
+                        val fade = if (r != null) faded else 1f // a picked path: the rest of the map steps back
                         for ((alpha, pts) in linkBatches) { paint.color = withAlpha(ink, alpha * fade); c.drawLines(pts, paint) }
                         if (picked >= 0) { // the picked note's links, lit
                             paint.color = withAlpha(honeyText, 0.85f)
@@ -416,7 +422,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                             val rad = NexusMap.dot(m.links[i].size) * (if (i == picked) max(1.8f * dotScale, 1.5f) else dotScale)
                             if (x < -rad || y < -rad || x > w + rad || y > h + rad) continue
                             val colour = if (m.topic[i] >= 0) topicColour[m.topic[i]] else ink
-                            paint.color = if (on != null && !on[i]) withAlpha(colour, FADED) else colour
+                            paint.color = if (on != null && !on[i]) withAlpha(colour, faded) else colour
                             shape(c, x, y, rad, m.notebook[i], paint, square)
                         }
                         // Where this device is on the path: a ring round that stop's note.
@@ -473,16 +479,29 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
 
         // The Paths section: a panel down the left of a wide screen, or a sheet along the bottom that folds, opens half way or stands tall.
         if (pathsOpen && !(phone && picked >= 0)) {
+            // It floats over the map, inset from the edges, with the card depth: folded, it still shows its heading and New path.
+            val panelShape = RoundedCornerShape(StySize.radiusLg)
+            val folded = 104.dp
+            val panelHeight by androidx.compose.animation.core.animateDpAsState(
+                when (sheet) { 0 -> folded; 1 -> (stage.second * 0.5f).dp; else -> (stage.second * 0.86f).dp }, tween(220), label = "sheet",
+            )
             val panelModifier = if (wide) Modifier.align(Alignment.TopStart).padding(start = StySize.space4, top = 72.dp, bottom = StySize.space4).width(PATH_PANEL.dp).fillMaxHeight()
-            else Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(when (sheet) { 0 -> 64.dp; 1 -> (stage.second * 0.5f).dp; else -> (stage.second * 0.88f).dp })
-            Column(panelModifier.background(sty.surface, RoundedCornerShape(StySize.radiusLg)).border(1.dp, sty.borderStrong, RoundedCornerShape(StySize.radiusLg)).clipToBounds()) {
+            else Modifier.align(Alignment.BottomCenter).padding(horizontal = StySize.space3).padding(bottom = StySize.space3).fillMaxWidth().height(panelHeight)
+            Column(panelModifier.styDepth(Depth.Card, panelShape).clip(panelShape).background(sty.surface.copy(alpha = 0.97f)).border(1.dp, sty.border, panelShape)) {
                 if (!wide) Box(
-                    Modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = "Make the paths panel taller or shorter" }
-                        .pointerInput(Unit) { detectTapGestures { sheet = (sheet + 1) % 3 } },
+                    Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = "Make the paths panel taller or shorter" }
+                        .pointerInput(Unit) { detectTapGestures { sheet = (sheet + 1) % 3 } }
+                        .pointerInput(Unit) {
+                            var pulled = 0f
+                            detectVerticalDragGestures(onDragStart = { pulled = 0f }, onDragEnd = {
+                                if (pulled < -40) sheet = minOf(sheet + 1, 2) else if (pulled > 40) sheet = maxOf(sheet - 1, 0)
+                            }) { _, dy -> pulled += dy }
+                        },
                     contentAlignment = Alignment.Center,
-                ) { Box(Modifier.width(36.dp).height(4.dp).background(sty.border, RoundedCornerShape(50))) }
+                ) { Box(Modifier.width(40.dp).height(5.dp).background(sty.borderStrong.copy(alpha = 0.5f), RoundedCornerShape(50))) }
                 PathsPanel(paths, route, ::focusStop, { f -> onOpen(f) }, { showPaths(false) },
-                    Modifier.fillMaxSize().padding(horizontal = StySize.space4).padding(bottom = StySize.space3, top = if (wide) StySize.space3 else 0.dp))
+                    Modifier.fillMaxSize().padding(horizontal = StySize.space4).padding(bottom = StySize.space3, top = if (wide) StySize.space3 else 0.dp),
+                    suggest = settings.pathSuggestions)
             }
         }
 

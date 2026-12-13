@@ -17,7 +17,6 @@ private let CARD_DOCK: Double = 170 // half the card and its margin: a picked no
 private let HUB_LINKS = 5
 private let HUB_ZOOM = 1.5
 private let PATH_PANEL: Double = 340 // the Paths panel's width on a wide screen, beside the map
-private let FADED = 0.15 // notes and links off the picked path
 
 /// The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
 /// its card; the atrium arranges the map, this only draws it. Paths (DESIGN.md, Nexus paths) are drawn on it: picking one
@@ -83,7 +82,16 @@ struct NexusView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
-        .task(id: core.api != nil) { paths.core = core; paths.root = folder.url; await read() }
+        .task(id: core.api != nil) {
+            paths.core = core; paths.root = folder.url
+            await read()
+            // A first ask can fail while the core is still finding out that the atrium is out of reach; asked again a
+            // moment later it knows, and the empty chart shows without a tap.
+            if case .off = load, let api = core.api, (try? await offMain { api.paired() }) == true {
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { await read() }
+            }
+        }
         .opensNote($opening, root: folder.url, core: core)
         .notice($paths.notice)
     }
@@ -348,22 +356,25 @@ private struct NexusChart: View {
                 if pathsOpen && !(width != .regular && picked >= 0) {
                     VStack(spacing: 0) {
                         if !wide {
-                            Button { sheet = (sheet + 1) % 3 } label: {
-                                Capsule().fill(Sty.border).frame(width: 36, height: 4).frame(maxWidth: .infinity, minHeight: 24)
+                            Button { withAnimation(.spring(duration: 0.3)) { sheet = (sheet + 1) % 3 } } label: {
+                                Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity, minHeight: 28)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Make the paths panel taller or shorter")
+                            .gesture(DragGesture(minimumDistance: 12).onEnded { g in
+                                withAnimation(.spring(duration: 0.3)) { sheet = g.translation.height < 0 ? min(sheet + 1, 2) : max(sheet - 1, 0) }
+                            })
                         }
-                        PathsPanel(ctl: paths, route: r, onFocusStop: focusStop, onOpen: onOpen) { showPaths(false) }
+                        PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen) { showPaths(false) }
                             .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
                             .frame(maxHeight: .infinity, alignment: .top)
                     }
                     .frame(width: wide ? PATH_PANEL : nil)
-                    .frame(height: wide ? nil : (sheet == 0 ? 64 : geo.size.height * (sheet == 1 ? 0.5 : 0.88)))
-                    .background(Sty.surface, in: StyShape.lg)
-                    .overlay { StyShape.lg.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                    .frame(height: wide ? nil : (sheet == 0 ? 104 : geo.size.height * (sheet == 1 ? 0.5 : 0.86)))
                     .clipShape(StyShape.lg)
-                    .padding(wide ? EdgeInsets(top: 72, leading: StySize.space4, bottom: StySize.space4, trailing: 0) : EdgeInsets())
+                    .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
+                    .padding(wide ? EdgeInsets(top: 72, leading: StySize.space4, bottom: StySize.space4, trailing: 0)
+                                  : EdgeInsets(top: 0, leading: StySize.space3, bottom: StySize.space3, trailing: StySize.space3))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .topLeading : .bottom)
                 }
 
@@ -427,7 +438,8 @@ private struct NexusChart: View {
         // A picked path: the rest of the map steps back.
         var onPath: [Bool]?
         if let route { var a = Array(repeating: false, count: m.size); for i in route.at where i >= 0 { a[i] = true }; onPath = a }
-        let fade = route != nil ? FADED : 1
+        let offPath = AppSettings.FADES[settings.settings.nexusFade.coerceIn(0, AppSettings.FADES.count - 1)] // notes and links off the picked path
+        let fade = route != nil ? offPath : 1
         for (alpha, path) in prep.links { c.stroke(path.applying(toScreen), with: .color(ink.opacity(alpha * fade)), lineWidth: hair) }
         if picked >= 0 { // the picked note's links, lit
             var lit = Path()
@@ -459,7 +471,7 @@ private struct NexusChart: View {
             if let onPath, !onPath[i] { faded[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i])) }
             else { dots[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i])) }
         }
-        for (t, p) in faded { c.fill(p, with: .color((t >= 0 ? topicColour[t] : ink).opacity(FADED))) }
+        for (t, p) in faded { c.fill(p, with: .color((t >= 0 ? topicColour[t] : ink).opacity(offPath))) }
         for (t, p) in dots { c.fill(p, with: .color(t >= 0 ? topicColour[t] : ink)) }
         // Where this device is on the path: a ring round that stop's note.
         if let onPath, !paths.here.isEmpty, let at = prep.indexOf[paths.here], onPath[at] {
@@ -527,8 +539,7 @@ private struct NexusCard: View {
             content
             ScrollView { content }
         }
-        .background(Sty.surface, in: StyShape.lg)
-        .overlay { StyShape.lg.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+        .stySurface(in: StyShape.lg, border: Sty.borderStrong)
         .sheet(isPresented: $starting) {
             StartPathDialog(m: m, i: i, file: file, onCancel: { starting = false }) { id in starting = false; onStartPath(id) }
                 .presentationDetents([.medium])

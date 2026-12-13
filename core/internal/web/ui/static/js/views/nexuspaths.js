@@ -6,6 +6,7 @@
 //   host.urlChanged(id)           the path shown changed, for the address bar (null: none)
 // Every change saves the whole path, one save at a time, so a slow answer can never carry an older version back over
 // a newer one.
+import { pathSuggestions } from "../nexuspalette.js";
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { icon } from "../icons.js";
@@ -85,7 +86,8 @@ export function createPathsPanel(host) {
       setChildren(list, h("li", {}, errorBanner(err, showList)));
       return;
     }
-    // The suggestions are a bonus: a failed call hides the section and says nothing.
+    // The suggestions are a bonus: a failed call hides the section and says nothing. Settings, Nexus can turn them off.
+    if (!pathSuggestions()) return;
     try {
       const r = await api.get("/api/paths/suggested");
       if (mine !== seq) return;

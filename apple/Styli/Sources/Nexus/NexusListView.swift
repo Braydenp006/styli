@@ -24,9 +24,7 @@ struct NexusListView: View {
                 }
             }
             .padding(.vertical, StySize.space1)
-            .background(Sty.surface, in: StyShape.lg)
-            .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
-            .styDepth(.raised, in: StyShape.lg)
+            .stySurface(in: StyShape.lg)
             .padding(StySize.space3)
             .padding(.top, StySize.touch)
         }

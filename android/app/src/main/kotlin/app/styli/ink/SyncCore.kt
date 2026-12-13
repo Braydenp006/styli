@@ -459,6 +459,18 @@ class SyncCore(private val context: Context, private val root: File, private val
 
     /** Every recording on this device, newest first, and the Audire settings. */
     fun recordings(): Pair<List<AudireListed>, AudireSettings> = asked { Audire.parseList(theCore().audireJSON()) }
+    /** The same with the folders inside the Audire folder ("Audire/Work"), made ones and ones holding a recording. */
+    fun recordingsAndFolders(): Triple<List<AudireListed>, AudireSettings, List<String>> = asked {
+        val json = theCore().audireJSON()
+        val (l, s) = Audire.parseList(json)
+        Triple(l, s, Audire.parseFolders(json, l))
+    }
+    /** Makes a folder inside the Audire folder and returns its path. */
+    fun makeAudireFolder(name: String): String = asked { theCore().makeAudireFolder(name) }.also { changes.trySend(Unit) }
+    /** Moves a note, with its recordings and transcripts, into [folder] ("Audire" or "Audire/Work"); returns its new path. */
+    fun moveNote(id: String, folder: String): String = asked { theCore().moveNote(id, folder) }.also { changes.trySend(Unit) }
+    /** Deletes a recording's note everywhere: to the trash here, and on the atrium and other devices when they sync. */
+    fun deleteRecordingNote(id: String) { asked { theCore().deleteEverywhere(id) }; changes.trySend(Unit) }
     /** A note's recordings, transcripts and filled-out section. */
     fun recordingsOf(id: String): AudireNote = asked { Audire.parseNote(theCore().recordingsJSON(id)) }
     /** Makes a note for a new recording in the Audire folder and returns its id. */

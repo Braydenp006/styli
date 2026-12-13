@@ -22,6 +22,7 @@ import (
 //
 //	GET  /api/audire                          every recording, newest first, and the Audire settings
 //	POST /api/audire                          a new recording's note in the Audire folder
+//	POST /api/audire/folders                  {"name"}: a folder inside the Audire folder; recordings move with POST /api/notes/{id}/move
 //	GET  /api/notes/{id}/audire               the note's recordings: transcripts, speakers, the filled-out section
 //	POST /api/notes/{id}/audire               body: an .opus; attaches it as a new recording
 //	PUT  /api/notes/{id}/audire/transcript    ?audio=NAME, body: WebVTT; fills out by itself unless "Only when I tap"
@@ -35,6 +36,7 @@ const fillTimeout = 20 * time.Minute
 func (s *server) audireRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/audire", s.listRecordings)
 	mux.HandleFunc("POST /api/audire", s.newRecordingNote)
+	mux.HandleFunc("POST /api/audire/folders", s.newAudireFolder)
 	mux.HandleFunc("PUT /api/audire/settings", s.audireSettings)
 	mux.HandleFunc("GET /api/notes/{id}/audire", s.noteRecordings)
 	mux.HandleFunc("POST /api/notes/{id}/audire", s.addRecording)
@@ -61,7 +63,27 @@ func (s *server) listRecordings(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"recordings": out, "settings": s.audireSettingsDTO()})
+	writeJSON(w, http.StatusOK, map[string]any{"recordings": out, "settings": s.audireSettingsDTO(), "folders": audire.Folders(s.Vault.Root())})
+}
+
+// newAudireFolder makes a folder inside the Audire folder: {"name": "Meetings"} answers {"path": "Audire/Meetings"}.
+func (s *server) newAudireFolder(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	p, err := audire.MakeFolder(s.Vault.Root(), req.Name)
+	if errors.Is(err, audire.ErrBadFolder) {
+		fail(w, http.StatusBadRequest, "bad_name", "That name can't be used: leave out slashes, colons, < > \" | ? * and a dot at the start or end.")
+		return
+	} else if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"path": p})
 }
 
 func (s *server) newRecordingNote(w http.ResponseWriter, r *http.Request) {

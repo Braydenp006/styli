@@ -200,8 +200,7 @@ struct LibraryView: View {
         TextField("Search by name", text: $query)
             .textFieldStyle(.plain).font(StyType.body)
             .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
-            .background(Sty.surface, in: StyShape.md)
-            .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+            .stySurface(in: StyShape.md, border: Sty.borderStrong)
             .autocorrectionDisabled()
     }
 
@@ -240,7 +239,7 @@ struct LibraryView: View {
     private func visible(_ lib: Library, _ files: [NoteFile]) -> [NoteFile] { lib.sorted(files.filter { ui.filter == nil || $0.kind == ui.filter }, ui.sort) }
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: noteWidth(ui.noteSize)), spacing: StySize.space3, alignment: .top)]
+        [GridItem(.adaptive(minimum: noteWidth(ui.noteSize)), spacing: gridGap(ui.noteSize), alignment: .top)]
     }
 
     @ViewBuilder private func content(_ lib: Library, _ inFolder: Folder?, now: Int) -> some View {
@@ -322,10 +321,10 @@ struct LibraryView: View {
     private func grid(folders: [Folder], files: [(Folder, NoteFile)], now: Int) -> some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
             if !folders.isEmpty {
-                FlowLayout(spacing: StySize.space1, lineSpacing: StySize.space1) { ForEach(folders.indices, id: \.self) { i in tile(folders[i]) } }
+                FlowLayout(spacing: gridGap(ui.folderSize), lineSpacing: gridGap(ui.folderSize)) { ForEach(folders.indices, id: \.self) { i in tile(folders[i]) } }
             }
             if !files.isEmpty {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: StySize.space3) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: gridGap(ui.noteSize)) {
                     ForEach(files.indices, id: \.self) { i in card(files[i].0, files[i].1, now: now) }
                 }
             }

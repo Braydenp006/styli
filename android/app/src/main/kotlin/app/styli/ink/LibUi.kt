@@ -23,8 +23,8 @@ enum class Size3(val label: String) { SMALL("Small"), MEDIUM("Medium"), LARGE("L
 
 /** What the Tabularium screens share: view options, the kind filter, the folder being looked at, and a change counter. */
 class LibUi {
-    var noteSize by mutableStateOf(Size3.MEDIUM)
-    var folderSize by mutableStateOf(Size3.MEDIUM)
+    var noteSize by mutableStateOf(Size3.SMALL) // small by default (2026-12-13): more notes in view, closer together
+    var folderSize by mutableStateOf(Size3.SMALL)
     var sort by mutableStateOf(Sort.EDITED)
     var filter by mutableStateOf<FileKind?>(null) // null shows every kind
     var openFolder by mutableStateOf<Folder?>(null) // null is the top level

@@ -29,7 +29,9 @@ const NexusFileName = "nexus.json"
 // NexusRefresh is how often a sync pass that worked also fetches the map to keep.
 var NexusRefresh = 10 * time.Minute
 
-// nexusQuick is how long a live ask waits when there is a saved map to show instead.
+// nexusQuick is how long a live ask waits before the map shown is the saved one, or the empty chart when nothing is
+// kept: an atrium that is out of reach can take far longer than this to fail (a phone away from home: its packets go
+// nowhere), and the screen should not sit on "Asking the atrium" until then.
 var nexusQuick = 6 * time.Second
 
 const nexusLimit = 32 << 20
@@ -102,8 +104,8 @@ func (e *Engine) Nexus(ctx context.Context) ([]byte, error) {
 // NexusHere is the Nexus map to show on this device: the atrium's, or, when the atrium can't be reached, the one kept
 // here, fitted to the notes on this device now, with "saved" set to when the atrium sent it, and "away" set. With nothing
 // kept yet it is an empty map with "away" set (and "synced", when this device last synced), so the screens draw the
-// chart and say why it is empty rather than an error. While the atrium is away it does not wait long for it, and with
-// a kept map not at all when the last sync pass could not reach it. Errors other than the atrium being out of reach
+// chart and say why it is empty rather than an error. It never waits long for the atrium (nexusQuick), and with a kept
+// map not at all when the last sync pass could not reach it. Errors other than the atrium being out of reach
 // (an atrium with no AI, an older atrium) come back as they are.
 func (e *Engine) NexusHere(ctx context.Context) ([]byte, error) {
 	saved, ok := e.savedNexus()
@@ -114,12 +116,8 @@ func (e *Engine) NexusHere(ctx context.Context) ([]byte, error) {
 			return e.offlineNexus(saved)
 		}
 	}
-	live := ctx
-	if ok || away {
-		var cancel context.CancelFunc
-		live, cancel = context.WithTimeout(ctx, nexusQuick)
-		defer cancel()
-	}
+	live, cancel := context.WithTimeout(ctx, nexusQuick)
+	defer cancel()
 	b, err := e.Nexus(live)
 	if err == nil {
 		return b, nil

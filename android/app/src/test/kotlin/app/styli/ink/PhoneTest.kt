@@ -19,24 +19,26 @@ class PhoneTest {
         assertFalse(Phone.isCompact(0)) // Configuration.SCREEN_WIDTH_DP_UNDEFINED
     }
 
-    /** How many cells the Tabularium's grid makes across [screenDp], as GridCells.Adaptive does (16 dp margins, 12 dp gaps). */
+    /** How many cells the Tabularium's grid makes across [screenDp], as GridCells.Adaptive does (16 dp margins, [gridGap] gaps). */
     private fun columns(screenDp: Int, size: Size3): Int {
-        val cell = maxOf(noteWidth(size, phone = true).value, folderWidth(size, phone = true).value)
-        return ((screenDp - 2 * 16 + 12) / (cell + 12)).toInt()
+        val cell = maxOf(noteWidth(size, phone = true, screenDp = screenDp).value, folderWidth(size, phone = true, screenDp = screenDp).value)
+        val gap = gridGap(size).value
+        return ((screenDp - 2 * 16 + gap) / (cell + gap)).toInt()
     }
 
-    @Test fun aSmallPhoneFitsThreeSmallOrMediumCoversOrTwoLarge() {
-        assertEquals(3, columns(360, Size3.SMALL))
+    @Test fun everyPhoneFitsFourSmallCovers() {
+        for (w in listOf(320, 360, 393, 411, 480)) assertEquals("$w dp", 4, columns(w, Size3.SMALL))
+    }
+
+    @Test fun aSmallPhoneFitsThreeMediumCoversOrTwoLarge() {
         assertEquals(3, columns(360, Size3.MEDIUM))
         assertEquals(2, columns(360, Size3.LARGE))
     }
 
-    @Test fun aCommonPhoneFitsFourSmallCovers() {
-        assertEquals(4, columns(411, Size3.SMALL))
-    }
-
-    @Test fun theTabletKeepsItsCoverSizes() {
-        assertEquals(listOf(96f, 132f, 180f), Size3.entries.map { noteWidth(it).value })
-        assertEquals(listOf(88f, 120f, 168f), Size3.entries.map { folderWidth(it).value })
+    @Test fun theTabletCoversAreSmallerAndSmallIsTheDefault() {
+        assertEquals(listOf(92f, 124f, 172f), Size3.entries.map { noteWidth(it).value })
+        assertEquals(listOf(84f, 112f, 160f), Size3.entries.map { folderWidth(it).value })
+        assertEquals(Size3.SMALL, LibUi().noteSize)
+        assertEquals(Size3.SMALL, LibUi().folderSize)
     }
 }

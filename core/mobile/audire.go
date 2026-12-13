@@ -22,9 +22,9 @@ import (
 
 const audireFillTimeout = 20 * time.Minute
 
-// AudireJSON lists every recording on this device, newest first, with the Audire settings:
-// {"recordings":[{"note","title","path","audio","audio_file","transcript_file","length_ms","made","state"}],
-// "settings":{"tap_only","here","reader":{"server","model"} or null}}. state is "transcribing", "filling", "transcribed"
+// AudireJSON lists every recording on this device, newest first, with the Audire settings and the folders inside the
+// Audire folder: {"recordings":[{"note","title","path","audio","audio_file","transcript_file","length_ms","made","state"}],
+// "settings":{"tap_only","here","reader":{"server","model"} or null},"folders":["Audire/Meetings"]}. state is "transcribing", "filling", "transcribed"
 // or "filled". It must not be called on the UI thread.
 func (c *Core) AudireJSON() (string, error) {
 	if err := c.settle(); err != nil {
@@ -34,8 +34,40 @@ func (c *Core) AudireJSON() (string, error) {
 	if err != nil {
 		return "", plain(err)
 	}
-	b, err := json.Marshal(map[string]any{"recordings": recs, "settings": c.audireSettings()})
+	b, err := json.Marshal(map[string]any{"recordings": recs, "settings": c.audireSettings(), "folders": audire.Folders(c.v.Root())})
 	return string(b), err
+}
+
+// MakeAudireFolder makes a folder named name inside the Audire folder (Audire's New folder) and answers its path. It
+// stays on this device until a recording is moved into it.
+func (c *Core) MakeAudireFolder(name string) (string, error) {
+	p, err := audire.MakeFolder(c.v.Root(), name)
+	if errors.Is(err, audire.ErrBadFolder) {
+		return "", errors.New("that name can't be used: leave out slashes, colons, < > \" | ? * and a dot at the start or end")
+	}
+	return p, err
+}
+
+// MoveNote moves note id, with its attached files (a recording's audio and transcript), into folder, a path in the
+// notes folder ("Audire/Meetings"; "" is the top). It answers the note's new path. It must not be called on the UI thread.
+func (c *Core) MoveNote(id, folder string) (string, error) {
+	if err := c.settle(); err != nil {
+		return "", err
+	}
+	switch err := c.v.Move(id, folder); {
+	case errors.Is(err, vault.ErrExists):
+		return "", errors.New("a note with that name is already in that folder")
+	case errors.Is(err, vault.ErrBadPath), errors.Is(err, vault.ErrNotPortable):
+		return "", errors.New("it can't be moved there")
+	case err != nil:
+		return "", plain(err)
+	}
+	c.Rescan()
+	g, err := c.v.Get(id)
+	if err != nil || g.Note == nil {
+		return "", err
+	}
+	return g.Note.Path, nil
 }
 
 func (c *Core) audireSettings() map[string]any {

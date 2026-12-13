@@ -3,8 +3,21 @@
 import StyliKit
 import SwiftUI
 
-func noteWidth(_ s: Size3) -> CGFloat { switch s { case .small: return 96; case .medium: return 132; case .large: return 180 } }
-func folderWidth(_ s: Size3) -> CGFloat { switch s { case .small: return 88; case .medium: return 120; case .large: return 168 } }
+/// Small covers on a phone: four to a row, filling the width (the library's side margins and the small gap between them).
+private var phoneSmall: CGFloat? {
+    guard UIDevice.current.userInterfaceIdiom == .phone else { return nil }
+    let w = min(UIScreen.main.bounds.width, UIScreen.main.bounds.height) // the narrow side: a phone's library is upright
+    return ((w - 2 * StySize.space3 - 3 * gridGap(.small)) / 4).rounded(.down)
+}
+
+func noteWidth(_ s: Size3) -> CGFloat { switch s { case .small: return phoneSmall ?? 92; case .medium: return 124; case .large: return 172 } }
+func folderWidth(_ s: Size3) -> CGFloat { switch s { case .small: return phoneSmall ?? 84; case .medium: return 112; case .large: return 160 } }
+
+/// The gap between cards and tiles: tight at small, so more fit.
+func gridGap(_ s: Size3) -> CGFloat { s == .small ? StySize.space2 : StySize.space3 }
+
+/// A card's inner margin: less on a narrow card, so its cover keeps most of the width.
+func cardInset(_ width: CGFloat) -> CGFloat { width < 100 ? StySize.space2 : StySize.space3 }
 
 /// What a card says under its name: when it was opened, or its kind for a file with no pages.
 func cardSub(_ file: NoteFile, _ now: Int) -> String { file.hasPages ? agoText(now, file.opened) : kindLabel(file.kind) }
@@ -26,7 +39,7 @@ struct CardFace: View {
         VStack(alignment: .leading, spacing: 0) {
             if let c = color { Capsule().fill(Color(argb: c)).frame(height: 4) }
             ZStack {
-                CoverView(file: file, width: width - StySize.space3 * 2, height: width * 1.1 - StySize.space2, refresh: refresh)
+                CoverView(file: file, width: width - cardInset(width) * 2, height: width * 1.1 - StySize.space2, refresh: refresh)
                     .padding(.top, StySize.space2)
                 if file.pinned { PinBadge().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(StySize.space1) }
                 if let label = file.missing ? "Missing" : file.contested ? "Conflict" : nil {
@@ -44,7 +57,7 @@ struct CardFace: View {
             Text(file.name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
             Text(sub).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(3)
         }
-        .padding(StySize.space3)
+        .padding(cardInset(width))
         .frame(width: width, alignment: .leading)
         .background(Sty.surface, in: StyShape.lg)
         .overlay { StyShape.lg.strokeBorder(picked == true ? Sty.honey : Sty.border, lineWidth: picked == true ? 2 : 1) }
@@ -70,7 +83,7 @@ struct FolderFace: View {
             Text(folder.name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
             Text(total == 1 ? "1 file" : "\(total) files").font(StyType.small).foregroundStyle(Sty.inkMuted)
         }
-        .padding(.horizontal, StySize.space3).padding(.bottom, StySize.space3).padding(.top, picked != nil ? StySize.space6 : StySize.space3)
+        .padding(.horizontal, cardInset(width)).padding(.bottom, cardInset(width)).padding(.top, picked != nil ? StySize.space6 : cardInset(width))
         .frame(width: width)
         .background(picked == true ? Sty.honeyTint : picked == false ? Sty.surface : Color.clear, in: StyShape.lg)
         .overlay { if let p = picked { StyShape.lg.strokeBorder(p ? Sty.honey : Sty.border, lineWidth: p ? 2 : 1) } }
@@ -274,6 +287,9 @@ struct Chips: View {
                         .foregroundStyle(special ? Sty.honeyText : Sty.inkMuted).multilineTextAlignment(.trailing)
                     Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Sty.inkMuted)
                 }
+                .padding(.horizontal, StySize.space3)
+                .frame(minHeight: StySize.touch - 8)
+                .stySurface(border: Sty.borderStrong.opacity(0.6))
                 .frame(minHeight: StySize.touch)
             }
             .accessibilityLabel(label)
@@ -305,8 +321,11 @@ struct FilterChip: View {
                 .foregroundStyle(on && special ? Sty.onHoney : Sty.ink)
                 .padding(.horizontal, StySize.space3)
                 .frame(minHeight: StySize.touch)
-                .background(on ? (special ? Sty.honey : Sty.honeyTint) : Color.clear, in: StyShape.md)
-                .overlay { StyShape.md.strokeBorder(on ? Color.clear : Sty.borderStrong, lineWidth: 1) }
+                // An option stands up off the page; the chosen one is pressed in, tinted, with no shadow.
+                .background {
+                    if on { StyShape.md.fill(special ? Sty.honey : Sty.honeyTint).overlay { StyShape.md.strokeBorder(Sty.honey.opacity(special ? 0 : 0.6), lineWidth: 1) } }
+                    else { StyShape.md.fill(Sty.surface).overlay { StyShape.md.fill(StySheen.face()) }.overlay { StyShape.md.strokeBorder(Sty.borderStrong.opacity(0.6), lineWidth: 1) }.styDepth(.raised, in: StyShape.md) }
+                }
                 .contentShape(StyShape.md)
         }
         .buttonStyle(.plain)

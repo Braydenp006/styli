@@ -27,7 +27,7 @@ private struct DepthModifier<S: SwiftUI.Shape>: ViewModifier {
                 }
             }
             .overlay {
-                // The dark-mode line: the part of the shape not covered by the same shape moved down 1 pt.
+                // The lit top edge: the part of the shape not covered by the same shape moved down 1 pt.
                 if let line = s.topLine {
                     shape.subtracting(shape.offset(x: 0, y: 1)).fill(argb(line)).allowsHitTesting(false)
                 }

@@ -114,7 +114,8 @@ body.is-dragging .ftree-row { cursor: copy; }
 .fv-item-actions .fv-act { color: var(--ink-muted); } .fv-item-actions .fv-act:hover { color: var(--ink); background: var(--border); }
 @media (pointer: coarse) { .fv-act { width: 44px; height: 44px; } }
 .fv-body { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
-.fv-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--space-3); align-content: start; padding: var(--space-1); }
+/* Covers are small and close together (2026-12-13): four side by side on a phone. */
+.fv-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-2); align-content: start; padding: var(--space-1); }
 .fv-covers .sty-cover { width: auto; min-width: 0; padding: var(--space-2); cursor: default; }
 .fv-folder-page { display: flex; align-items: center; justify-content: center; background: none; }
 /* The name list: a drawer that slides out from the right over the covers. */
@@ -122,8 +123,13 @@ body.is-dragging .ftree-row { cursor: copy; }
 .fv-drawer.is-open { transform: none; visibility: visible; transition: transform .18s cubic-bezier(.2, .8, .2, 1); }
 .fv-drawer .fv-list { box-shadow: var(--shadow-card); }
 @media (prefers-reduced-motion: reduce) { .fv-drawer, .fv-drawer.is-open { transition: none; } }
-.fv-covers .sty-cover-page { height: 130px; }
+.fv-covers .sty-cover-page { height: 104px; }
 .fv-covers .sty-cover-page.fv-cover-picture { padding: 0; }
+@media (max-width: 600px) {
+  .fv-covers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .fv-covers .sty-cover { padding: var(--space-1); }
+  .fv-covers .sty-cover-page { height: 84px; }
+}
 .fv-cover-picture img { position: absolute; top: 0; left: 0; display: block; width: 100%; height: auto; }
 .fv-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
 .fv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border-bottom: 1px solid var(--border); cursor: default; user-select: none; }
@@ -485,8 +491,8 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
   .note-title { font-size: 18px; line-height: 24px; }
   .fmt-bar { top: calc(var(--bar-h) + 56px); }
   .seg button { height: 32px; }
-  .fv-covers { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-  .fv-covers .sty-cover-page { height: 120px; }
+  .fv-covers { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .fv-covers .sty-cover-page { height: 96px; }
 }
 .settings-card { scroll-margin-top: calc(var(--bar-h) + var(--space-4)); }
 
@@ -875,7 +881,17 @@ a.nexus-stop-cover { display: flex; color: inherit; text-decoration: none; curso
 .sty-cover, .sty-note-card, .dash-card, .trash-item, .fv-list, .act-card, .clash-side, .nexus-list, .choice, .nb-page, .nb-stack, .version-body.prose { box-shadow: var(--shadow-raised); }
 .nb-stack .nb-page { box-shadow: none; }
 .note-sheet, .toast, .notif, .nexus-card, .fv-cover-actions { box-shadow: var(--shadow-card); }
-.dialog, .palette-box, .signin-card { box-shadow: var(--shadow-focal); }
+.dialog, .palette-box, .signin-card, .sty-menu { box-shadow: var(--shadow-focal); }
+/* Settings stand out too: each section is a card, the rows and choices inside it are raised. */
+.settings-card.dash-card { box-shadow: var(--shadow-card); border-color: var(--border-strong); background-image: linear-gradient(to bottom, color-mix(in srgb, white 40%, transparent), transparent 120px); }
+.settings-navbtn[aria-current="true"] { box-shadow: var(--shadow-raised); background-image: linear-gradient(to bottom, color-mix(in srgb, white 30%, transparent), transparent); }
+.palette-opt { box-shadow: var(--shadow-raised); transition: box-shadow .12s ease, transform .12s ease; }
+.palette-opt:hover { box-shadow: var(--shadow-card); transform: translateY(-1px); }
+.palette-opt[aria-checked="true"] { box-shadow: var(--shadow-raised), inset 0 0 0 1px var(--honey); }
+.palette-dots { display: flex; gap: 4px; }
+.palette-dot { width: 14px; height: 14px; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px color-mix(in srgb, black 15%, transparent); }
+@media (prefers-color-scheme: dark) { .settings-card.dash-card { background-image: linear-gradient(to bottom, color-mix(in srgb, white 5%, transparent), transparent 120px); } }
+@media (prefers-reduced-motion: reduce) { .palette-opt, .palette-opt:hover { transition: none; transform: none; } }
 /* A card under the pointer rises a little to meet it. */
 .sty-cover { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
 .sty-cover:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); }
@@ -906,6 +922,20 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .audire-page { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); max-width: 60rem; }
 .audire-row .fv-name { gap: var(--space-2); }
 .audire-chip[data-state="filled"] { background: var(--honey-tint); }
+/* Folders inside Audire, as small folder cards; a recording swipes left to delete on touch screens. */
+.audire-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--space-2); }
+.audire-folders[hidden] { display: none; }
+.audire-folder { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-3) var(--space-3) var(--space-2); text-align: left; font: inherit; color: var(--ink); border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 100%, white 6%), var(--surface)); box-shadow: var(--shadow-raised), inset 0 1px 0 rgb(255 255 255 / .35); cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
+.audire-folder:hover { transform: translateY(-1px); box-shadow: var(--shadow-card), inset 0 1px 0 rgb(255 255 255 / .35); }
+.audire-folder-tab { position: absolute; top: -5px; left: var(--space-3); width: 2.2rem; height: 6px; border-radius: 4px 4px 0 0; background: var(--honey); }
+.audire-folder-name { font-weight: 600; }
+.audire-crumb { display: flex; align-items: center; gap: var(--space-2); }
+.audire-crumb[hidden] { display: none; }
+.audire-crumb-name { font-weight: 600; color: var(--ink); }
+.audire-swipe { position: relative; overflow: hidden; border-radius: var(--radius-md); }
+.audire-swipe > .audire-row { position: relative; background: var(--surface); transition: transform .2s ease; touch-action: pan-y; }
+.audire-swipe-under { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: var(--space-4); color: #fff; font-weight: 600; background: var(--danger); opacity: .75; }
+.audire-swipe--armed .audire-swipe-under { opacity: 1; }
 .audire-live { display: flex; flex-direction: column; gap: var(--space-2); }
 .audire-live-now { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink); font-weight: 600; }
 .audire-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: audire-pulse 1.6s ease-in-out infinite; }
@@ -924,7 +954,12 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .audire-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 /* The floating bar while recording: on every screen, above the content. */
-.audire-bar { position: fixed; left: 50%; bottom: var(--space-4); transform: translateX(-50%); z-index: 900; display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-focal); }
+/* The recording bar is liquid glass: see-through and blurred, lit along its top edge, with a soft sheen. */
+.audire-bar { position: fixed; left: 50%; bottom: var(--space-4); transform: translateX(-50%); z-index: 900; display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-2) var(--space-3); border: 1px solid rgb(255 255 255 / .45); border-radius: 999px;
+  background: linear-gradient(180deg, rgb(255 255 255 / .38), rgb(255 255 255 / .08) 55%, rgb(255 255 255 / .16)), color-mix(in srgb, var(--surface) 55%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8);
+  box-shadow: var(--shadow-focal), inset 0 1px 0 rgb(255 255 255 / .7), inset 0 -1px 0 rgb(0 0 0 / .06); }
+@media (prefers-color-scheme: dark) { .audire-bar { border-color: rgb(255 255 255 / .14); background: linear-gradient(180deg, rgb(255 255 255 / .14), rgb(255 255 255 / .03) 55%, rgb(255 255 255 / .06)), color-mix(in srgb, var(--surface) 55%, transparent); box-shadow: var(--shadow-focal), inset 0 1px 0 rgb(255 255 255 / .18); } }
 .audire-bar[hidden] { display: none; }
 .audire-bar.has-live { flex-wrap: wrap; border-radius: var(--radius-lg); width: min(560px, calc(100vw - 2 * var(--space-4))); }
 .audire-bar-live { display: none; flex-basis: 100%; overflow: hidden; color: var(--ink-muted); font-size: .9em; white-space: nowrap; text-overflow: ellipsis; }

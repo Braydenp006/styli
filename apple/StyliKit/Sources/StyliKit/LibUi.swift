@@ -10,8 +10,8 @@ public enum Size3: CaseIterable {
 
 /// What the Tabularium screens share: view options, the kind filter, the folder being looked at, and a change counter.
 public final class LibUi {
-    public var noteSize = Size3.medium
-    public var folderSize = Size3.medium
+    public var noteSize = Size3.small // small by default (2026-12-13): more notes in view, closer together
+    public var folderSize = Size3.small
     public var sort = Sort.edited
     public var filter: FileKind? = nil // null shows every kind
     public var openFolder: Folder? = nil // null is the top level

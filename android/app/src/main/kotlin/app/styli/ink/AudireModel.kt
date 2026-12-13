@@ -48,6 +48,29 @@ object Audire {
         return objs(o["recordings"]).map(::listed) to settings(o["settings"] as? Map<String, Any?>)
     }
 
+    /**
+     * The Audire folders in the core's AudireJSON ("Audire/Work"), with each first-level folder a recording sits in, sorted
+     * as the web app sorts them. A folder made on this device and still empty is in the core's list only.
+     */
+    fun parseFolders(json: String, list: List<AudireListed>): List<String> {
+        val o = MiniJson.parse(json)
+        val all = (o["folders"] as? List<Any?>).orEmpty().filterIsInstance<String>().toMutableSet()
+        for (r in list) {
+            val parts = r.path.split("/")
+            if (parts.size > 2 && parts[0] == "Audire") all.add("Audire/" + parts[1])
+        }
+        return all.sortedBy { it.lowercase() }
+    }
+
+    /** The folder in [folders] a recording shows in, or "" for one in the Audire folder itself or a note elsewhere. */
+    fun folderOf(r: AudireListed, folders: List<String>): String {
+        val dir = r.path.substringBeforeLast("/", "")
+        return folders.firstOrNull { dir == it || dir.startsWith("$it/") } ?: ""
+    }
+
+    /** A folder's own name: "Audire/Work" is "Work". */
+    fun folderName(f: String): String = f.substringAfterLast("/")
+
     /** The core's AudireSettingsJSON. */
     fun parseSettings(json: String): AudireSettings = settings(MiniJson.parse(json))
 

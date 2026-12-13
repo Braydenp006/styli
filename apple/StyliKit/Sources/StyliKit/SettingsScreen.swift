@@ -15,12 +15,12 @@ public func relativeTimeText(_ rfc3339: String) -> String {
 
 /// The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. (From SettingsScreen.kt.)
 public enum SettingsSection: CaseIterable {
-    case penmanship, pages, sidebar, selection, trash, `import`, storage, sync, nexus, about, later
+    case penmanship, pages, sidebar, trash, `import`, storage, sync, nexus, about, later // selection is in penmanship (2026-12-13)
 
     public var label: String {
         switch self {
         case .penmanship: return "Penmanship"; case .pages: return "Pages and scrolling"; case .sidebar: return "Toolbar"
-        case .selection: return "Selection"; case .trash: return "Trash"; case .import: return "Import notes"; case .storage: return "Storage"; case .sync: return "Sync"
+        case .trash: return "Trash"; case .import: return "Import notes"; case .storage: return "Storage"; case .sync: return "Sync"
         case .nexus: return "Nexus"; case .about: return "About"; case .later: return "Coming later"
         }
     }

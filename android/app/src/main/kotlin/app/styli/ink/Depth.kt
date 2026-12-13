@@ -3,9 +3,14 @@ package app.styli.ink
 import android.graphics.BlurMaskFilter
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -30,20 +35,20 @@ enum class Depth { Raised, Card, Focal }
 /** One CSS shadow layer: moved down [dy], blurred by [blur] (both CSS px, drawn as dp), in [argb]. */
 internal data class ShadowLayer(val dy: Float, val blur: Float, val argb: Long)
 
-/** A level's shadow layers, and in dark mode the faint light line along the top edge (CSS `inset 0 1px 0`). */
+/** A level's shadow layers, and the light line along the top edge that catches the light (CSS `inset 0 1px 0`). */
 internal data class DepthSpec(val layers: List<ShadowLayer>, val topLine: Long? = null)
 
 /** The shadow tokens, light and dark. CSS writes a colour #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent. */
 internal object StyDepth {
     private val light = mapOf(
-        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x121E1B17), ShadowLayer(2f, 8f, 0x0F1E1B17))),
-        Depth.Card to DepthSpec(listOf(ShadowLayer(2f, 4f, 0x121E1B17), ShadowLayer(8f, 24f, 0x1F1E1B17))),
-        Depth.Focal to DepthSpec(listOf(ShadowLayer(4f, 8f, 0x101E1B17), ShadowLayer(24f, 64f, 0x2E1E1B17))),
+        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x1C1E1B17), ShadowLayer(3f, 10f, 0x1A1E1B17)), 0xB3FFFFFF),
+        Depth.Card to DepthSpec(listOf(ShadowLayer(2f, 6f, 0x1F1E1B17), ShadowLayer(10f, 28f, 0x2E1E1B17)), 0xB3FFFFFF),
+        Depth.Focal to DepthSpec(listOf(ShadowLayer(4f, 10f, 0x1A1E1B17), ShadowLayer(28f, 72f, 0x401E1B17)), 0xB3FFFFFF),
     )
     private val dark = mapOf(
-        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x66000000), ShadowLayer(2f, 8f, 0x40000000)), 0x0DFFFFFF),
-        Depth.Card to DepthSpec(listOf(ShadowLayer(4f, 12f, 0x66000000), ShadowLayer(12f, 32f, 0x59000000)), 0x12FFFFFF),
-        Depth.Focal to DepthSpec(listOf(ShadowLayer(12f, 32f, 0x80000000), ShadowLayer(32f, 80f, 0x66000000)), 0x14FFFFFF),
+        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x80000000), ShadowLayer(3f, 10f, 0x59000000)), 0x14FFFFFF),
+        Depth.Card to DepthSpec(listOf(ShadowLayer(4f, 14f, 0x80000000), ShadowLayer(14f, 36f, 0x66000000)), 0x1AFFFFFF),
+        Depth.Focal to DepthSpec(listOf(ShadowLayer(12f, 32f, 0x99000000), ShadowLayer(32f, 80f, 0x73000000)), 0x1FFFFFFF),
     )
 
     fun spec(depth: Depth, dark: Boolean): DepthSpec = (if (dark) this.dark else light).getValue(depth)
@@ -71,6 +76,23 @@ fun Modifier.styDepth(depth: Depth, shape: Shape): Modifier = composed {
         .then(spec.topLine?.let { line -> Modifier.drawWithContent { drawContent(); topLine(shape, Color(line)) } } ?: Modifier)
 }
 
+/**
+ * Liquid glass for what floats over the page (the recording bar, the player): a see-through surface lit from the top, a
+ * rim that is bright along the top edge, and the card depth. The shadow is drawn only outside the shape, so it does not
+ * muddy the glass.
+ */
+fun Modifier.styGlass(shape: Shape): Modifier = composed {
+    val sty = LocalSty.current
+    val spec = StyDepth.spec(Depth.Card, sty.dark)
+    val lit = Color.White.copy(alpha = if (sty.dark) 0.12f else 0.6f)
+    val rim = Color.White.copy(alpha = if (sty.dark) 0.28f else 0.95f)
+    drawBehind { clipPath(outlinePath(shape), ClipOp.Difference) { spec.layers.forEach { shadow(it, shape) } } }
+        .clip(shape)
+        .background(sty.surface.copy(alpha = if (sty.dark) 0.8f else 0.74f))
+        .background(Brush.verticalGradient(0f to lit, 0.55f to Color.Transparent))
+        .border(1.dp, Brush.verticalGradient(0f to rim, 0.6f to sty.border.copy(alpha = 0.7f)), shape)
+}
+
 private fun DrawScope.outlinePath(shape: Shape): Path = when (val o = shape.createOutline(size, layoutDirection, this)) {
     is Outline.Generic -> o.path
     is Outline.Rounded -> Path().apply { addRoundRect(o.roundRect) }
@@ -87,7 +109,7 @@ private fun DrawScope.shadow(layer: ShadowLayer, shape: Shape) {
     drawIntoCanvas { it.nativeCanvas.drawPath(path.asAndroidPath(), paint) }
 }
 
-/** The dark-mode line: the part of the shape not covered by the same shape moved down 1 px, drawn over the element. */
+/** The lit top edge: the part of the shape not covered by the same shape moved down 1 px, drawn over the element. */
 private fun DrawScope.topLine(shape: Shape, color: Color) {
     val outline = outlinePath(shape)
     val lower = outlinePath(shape).apply { translate(Offset(0f, 1.dp.toPx())) }

@@ -120,14 +120,20 @@ private val folderColours: List<Pair<String, Int?>> = listOf(
     "Green" to 0xFF4F9A6B.toInt(), "Teal" to 0xFF3A9AA0.toInt(), "Blue" to 0xFF4A78C2.toInt(), "Purple" to 0xFF8A64B8.toInt(),
 )
 
-// On a phone the covers are smaller, so a 360 dp screen still fits three small or medium ones to a row (four small on most
-// phones), or two large (PhoneTest checks it).
-internal fun noteWidth(s: Size3, phone: Boolean = false): Dp =
-    if (phone) when (s) { Size3.SMALL -> 80.dp; Size3.MEDIUM -> 96.dp; Size3.LARGE -> 140.dp }
-    else when (s) { Size3.SMALL -> 96.dp; Size3.MEDIUM -> 132.dp; Size3.LARGE -> 180.dp }
-internal fun folderWidth(s: Size3, phone: Boolean = false): Dp =
-    if (phone) when (s) { Size3.SMALL -> 72.dp; Size3.MEDIUM -> 96.dp; Size3.LARGE -> 140.dp }
-    else when (s) { Size3.SMALL -> 88.dp; Size3.MEDIUM -> 120.dp; Size3.LARGE -> 168.dp }
+// On a phone, small covers are four to a row on any phone, filling the width of [screenDp] (its narrow side) less the 16 dp
+// margins and the small gaps; medium fits three on a 360 dp screen and large two (PhoneTest checks it). Small is the
+// default (2026-12-13), and it sits closer together ([gridGap]).
+internal fun noteWidth(s: Size3, phone: Boolean = false, screenDp: Int = 360): Dp =
+    if (phone) when (s) { Size3.SMALL -> phoneSmall(screenDp); Size3.MEDIUM -> 96.dp; Size3.LARGE -> 140.dp }
+    else when (s) { Size3.SMALL -> 92.dp; Size3.MEDIUM -> 124.dp; Size3.LARGE -> 172.dp }
+internal fun folderWidth(s: Size3, phone: Boolean = false, screenDp: Int = 360): Dp =
+    if (phone) when (s) { Size3.SMALL -> phoneSmall(screenDp); Size3.MEDIUM -> 96.dp; Size3.LARGE -> 140.dp }
+    else when (s) { Size3.SMALL -> 84.dp; Size3.MEDIUM -> 112.dp; Size3.LARGE -> 160.dp }
+private fun phoneSmall(screenDp: Int): Dp = ((screenDp - 2 * 16 - 3 * gridGap(Size3.SMALL).value) / 4).toInt().dp
+/** The gap between cards and tiles: tight at small, so more fit. */
+internal fun gridGap(s: Size3): Dp = if (s == Size3.SMALL) StySize.space2 else StySize.space3
+/** A card's inner margin: less on a narrow card, so its cover keeps most of the width. */
+internal fun cardInset(w: Dp): Dp = if (w < 100.dp) StySize.space2 else StySize.space3
 internal fun kindLabel(k: FileKind) = when (k) { FileKind.INK -> "Ink"; FileKind.MARKDOWN -> "Markdown"; FileKind.PDF -> "PDF" }
 
 /** A stable key for a lazy-grid item. The same file can appear in Pinned, Recent and the folder list. */
@@ -152,6 +158,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     val sty = LocalSty.current
     val context = LocalContext.current
     val phone = isPhone()
+    val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.let { minOf(it.screenWidthDp, it.screenHeightDp) }
     val drag = remember { DragState() }
     val hover by remember { derivedStateOf { drag.over() } }
     @Suppress("UNUSED_EXPRESSION") ui.version
@@ -279,7 +286,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     @Composable
     fun Card(folder: Folder, file: NoteFile) {
         var menu by remember { mutableStateOf(false) }
-        val w = noteWidth(ui.noteSize, phone)
+        val w = noteWidth(ui.noteSize, phone, screenDp)
         val item = Dragged(null, file, folder, file.name, { CardFace(folder.color, file, w, cardSub(file, now), Modifier) })
         Box {
             CardFace(
@@ -307,7 +314,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     @Composable
     fun FolderTile(folder: Folder) {
         var menu by remember(folder) { mutableStateOf(false) }
-        val w = folderWidth(ui.folderSize, phone)
+        val w = folderWidth(ui.folderSize, phone, screenDp)
         val total = folder.allFiles().size
         val item = Dragged(folder, null, null, folder.name, { FolderFace(folder, w, total, false, Modifier) })
         val grow by androidx.compose.animation.core.animateFloatAsState(if (hover === folder) 1.1f else 1f, label = "folder grows under a drag")
@@ -343,7 +350,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     fun LazyGridScope.notHereRows(list: List<SyncCore.NotHere>, group: String, showFolder: Boolean) {
         if (list.isEmpty()) return
         fullWidth("$group-nothere-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Not on this device") } }
-        items(list, key = { "$group-nothere-${it.id}" }) { n -> NotHereCard(n, noteWidth(ui.noteSize, phone), showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) }
+        items(list, key = { "$group-nothere-${it.id}" }) { n -> NotHereCard(n, noteWidth(ui.noteSize, phone, screenDp), showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) }
     }
 
     Box(Modifier.fillMaxSize().background(sty.bg)) {
@@ -432,7 +439,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         // A lazy grid: only the cards and covers on screen are composed. The two accordion bodies
                         // stay as one cell each so their fold animation is unchanged; the big lists below are lazy.
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize, phone), folderWidth(ui.folderSize, phone))),
+                            columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize, phone, screenDp), folderWidth(ui.folderSize, phone, screenDp))),
                             // A screen's height of cards is kept built above and below the view (and built ahead while idle), so a hard
                             // fling shows cards that already exist instead of building a whole section in one frame. It is a share of the
                             // screen, so it holds the same number of cards however big the vault grows.
@@ -451,8 +458,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 ) { change, d -> dx += d; change.consume() }
                             }),
                             contentPadding = PaddingValues(top = StySize.space4, bottom = if (phone) 240.dp else 96.dp), // past the floating buttons (a column of three on a phone)
-                            horizontalArrangement = Arrangement.spacedBy(StySize.space3),
-                            verticalArrangement = Arrangement.spacedBy(StySize.space3),
+                            horizontalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)),
+                            verticalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)),
                         ) {
                             // The lists are plain lists, so what this block draws changes only when it is told: reading the version makes it run again after a change.
                             @Suppress("UNUSED_EXPRESSION") ui.version
@@ -487,13 +494,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                             Column {
                                                 if (pinnedFolders.isNotEmpty()) {
                                                     SubHeading("Pinned folders")
-                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(gridGap(ui.folderSize)), verticalArrangement = Arrangement.spacedBy(gridGap(ui.folderSize))) {
                                                         pinnedFolders.forEach { folder -> key(libKey("pinned-folder", folder)) { FolderTile(folder) } }
                                                     }
                                                 }
                                                 if (pinnedFiles.isNotEmpty()) {
                                                     Box(Modifier.padding(top = if (pinnedFolders.isNotEmpty()) StySize.space4 else 0.dp)) { SubHeading("Pinned notes") }
-                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)), verticalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize))) {
                                                         pinnedFiles.forEach { (folder, file) -> key(libKey("pinned-file", file)) { Card(folder, file) } }
                                                     }
                                                 }
@@ -506,7 +513,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     fullWidth("recent-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Recent", ui.recentOpen) { ui.recentOpen = !ui.recentOpen } } }
                                     fullWidth("recent-body") {
                                         Reveal(ui.recentOpen) {
-                                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize))) {
                                                 recent.forEach { (folder, file) -> key(libKey("recent", file)) { Card(folder, file) } }
                                             }
                                         }
@@ -807,11 +814,11 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
     Box(Modifier.width(w)) {
     Column(
         Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).border(if (picked == true) 2.dp else 1.dp, if (picked == true) sty.honey else sty.border, StyShapes.Lg)
-            .background(sty.surface).then(modifier).padding(StySize.space3),
+            .background(sty.surface).then(modifier).padding(cardInset(w)),
     ) {
         color?.let { Box(Modifier.fillMaxWidth().height(4.dp).clip(StyShapes.Stripe).background(Color(it))) }
         Box {
-            Cover(file, w - StySize.space3 * 2, w * 1.1f - StySize.space2, Modifier.padding(top = StySize.space2), refresh) // the card's width less its padding
+            Cover(file, w - cardInset(w) * 2, w * 1.1f - StySize.space2, Modifier.padding(top = StySize.space2), refresh) // the card's width less its padding
             if (file.pinned) Box(Modifier.align(Alignment.TopEnd).padding(StySize.space1)) { PinBadge() }
             (if (file.missing) "Missing" else if (file.contested) "Conflict" else null)?.let { label -> Box(
                 Modifier.align(Alignment.Center).clip(StyShapes.Md).background(sty.surface.copy(alpha = 0.9f)).border(1.dp, sty.danger, StyShapes.Md)
@@ -834,7 +841,7 @@ private fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modi
     Column(
         Modifier.fillMaxWidth().clip(StyShapes.Lg).background(if (hovered || picked == true) sty.honeyTint else if (picked == false) sty.surface else Color.Transparent)
             .then(if (picked != null) Modifier.border(if (picked) 2.dp else 1.dp, if (picked) sty.honey else sty.border, StyShapes.Lg) else Modifier)
-            .then(modifier).padding(start = StySize.space3, end = StySize.space3, bottom = StySize.space3, top = if (picked != null) StySize.space6 else StySize.space3),
+            .then(modifier).padding(start = cardInset(w), end = cardInset(w), bottom = cardInset(w), top = if (picked != null) StySize.space6 else cardInset(w)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
@@ -1040,10 +1047,13 @@ private fun NewFileDialog(lib: Library, start: Folder, settings: AppSettings, on
 internal fun Chips(label: String, options: List<String>, chosen: Int, special: Boolean = false, onPick: (Int) -> Unit) {
     val sty = LocalSty.current
     // A special (important) setting picks in solid honey, so it stands out from the ordinary ones.
-    val colours = if (special) FilterChipDefaults.filterChipColors(selectedContainerColor = sty.honey, selectedLabelColor = sty.onHoney) else FilterChipDefaults.filterChipColors()
+    val colours = if (special) FilterChipDefaults.filterChipColors(containerColor = sty.surface, selectedContainerColor = sty.honey, selectedLabelColor = sty.onHoney)
+        else FilterChipDefaults.filterChipColors(containerColor = sty.surface)
     Text(label, color = LocalSty.current.inkMuted, style = MaterialTheme.typography.labelMedium)
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space1)) { // wraps, so every option is in view
-        options.forEachIndexed { i, o -> FilterChip(i == chosen, { onPick(i) }, { Text(o) }, Modifier.heightIn(min = StySize.touch), colors = colours) }
+        // Raised off the card, so each option reads as something to press (2026-12-13).
+        val lift = FilterChipDefaults.filterChipElevation(elevation = StyDepth.elevation(Depth.Raised), pressedElevation = 0.dp)
+        options.forEachIndexed { i, o -> FilterChip(i == chosen, { onPick(i) }, { Text(o) }, Modifier.heightIn(min = StySize.touch), colors = colours, elevation = lift) }
     }
 }
 

@@ -198,9 +198,7 @@ private struct Toast: View {
         if let text {
             Text(text).font(StyType.ui).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
                 .padding(.horizontal, StySize.space4).padding(.vertical, StySize.space3)
-                .background(Sty.surface, in: StyShape.md)
-                .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
-                .styDepth(.card, in: StyShape.md)
+                .stySurface(in: StyShape.md, depth: .card)
                 .padding(StySize.space6).frame(maxWidth: 560)
                 .task(id: text) { try? await Task.sleep(for: .seconds(4)); onGone() }
                 .accessibilityAddTraits(.isStaticText)

@@ -68,9 +68,7 @@ struct SelectionBar: View {
                     .padding(6)
                 }
             }
-            .background(Sty.surface, in: StyShape.lg)
-            .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
-            .styDepth(.card, in: StyShape.lg)
+            .stySurface(in: StyShape.lg, depth: .card)
             if let p = panel {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) { panelBody(p, info) }.padding(.bottom, 6)
@@ -78,9 +76,7 @@ struct SelectionBar: View {
                 .frame(width: p == "layers" ? 148 : 250)
                 .frame(maxHeight: 380)
                 .fixedSize(horizontal: false, vertical: true)
-                .background(Sty.surface, in: StyShape.lg)
-                .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
-                .styDepth(.card, in: StyShape.lg)
+                .stySurface(in: StyShape.lg, depth: .card)
             }
         }
         .frame(maxWidth: 560, alignment: .leading)

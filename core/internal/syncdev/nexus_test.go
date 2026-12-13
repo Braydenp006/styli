@@ -256,6 +256,50 @@ func TestNexusIsKeptForWhenTheAtriumIsAway(t *testing.T) {
 	emptyAway("a broken kept map", got, err)
 }
 
+// An atrium whose address takes calls but never answers (as one out of reach can look from a phone): the empty chart
+// comes after nexusQuick, not after the caller's whole wait, so the screen shows it without being asked again.
+func TestNexusDoesNotWaitLongForAnAtriumThatNeverAnswers(t *testing.T) {
+	withNotebooks(t)
+	w := newWorld(t)
+	ln := must(net.Listen("tcp", "127.0.0.1:0"))
+	defer ln.Close()
+	held := make(chan net.Conn, 8)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			held <- c // kept open, never answered
+		}
+	}()
+	defer func() {
+		for len(held) > 0 {
+			(<-held).Close()
+		}
+	}()
+	was := nexusQuick
+	nexusQuick = 300 * time.Millisecond
+	defer func() { nexusQuick = was }()
+	key := must(devicekey.Load(t.TempDir()))
+	e := New(w.d1.v, nil, syncsrv.ClientTLS(w.d1.k, key.ID), ln.Addr().String(), t.Logf)
+	e.NexusFile, e.NexusAtrium = filepath.Join(t.TempDir(), NexusFileName), key.ID
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	start := time.Now()
+	b, err := e.NexusHere(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m nexusWire
+	if err := json.Unmarshal(b, &m); err != nil || !m.Away || len(m.Nodes) != 0 {
+		t.Fatalf("not the empty chart: %s (%v)", b, err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("waited %v for an atrium that never answers", d)
+	}
+}
+
 // countingNexus counts how often the atrium was asked for the map.
 type countingNexus struct {
 	fakeNexus

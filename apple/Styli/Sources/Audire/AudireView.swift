@@ -21,6 +21,12 @@ struct AudireView: View {
     @State private var showing: String? // the note whose recordings show
     @State private var opening: LocalNote?
     @State private var toast: String?
+    @State private var folders: [String] = [] // "Audire/Work": folders inside the Audire folder
+    @State private var inFolder: String? // the folder whose recordings show; nil is every recording
+    @State private var naming = false // New folder
+    @State private var folderName = ""
+    @State private var moving: AudireListed?
+    @State private var deleting: AudireListed?
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space4) {
@@ -48,12 +54,51 @@ struct AudireView: View {
         }
         .overlay(alignment: .bottom) {
             if let t = toast {
-                Text(t).font(StyType.ui).foregroundStyle(Sty.ink).padding(StySize.space3).background(Sty.surface, in: StyShape.md)
-                    .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }.padding(StySize.space6)
+                Text(t).font(StyType.ui).foregroundStyle(Sty.ink).padding(StySize.space3).stySurface(in: StyShape.md).padding(StySize.space6)
                     .task(id: t) { try? await Task.sleep(for: .seconds(4)); toast = nil }
             }
         }
+        .alert("New folder", isPresented: $naming) {
+            TextField("Name", text: $folderName)
+            Button("Make folder") { makeFolder() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("A folder inside Audire. It syncs like any other folder.") }
+        .confirmationDialog("Move to a folder", isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), titleVisibility: .visible, presenting: moving) { r in
+            let here = Audire.folderOf(r, folders)
+            if !here.isEmpty { Button("Audire (no folder)") { move(r, "Audire") } }
+            ForEach(folders.filter { $0 != here }, id: \.self) { f in Button(Audire.folderName(f)) { move(r, f) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { r in Text("Its audio and transcript move with \"\(r.title)\".") }
+        .alert("Delete \"\(deleting?.title ?? "")\" everywhere?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { r in
+            Button("Delete everywhere", role: .destructive) { delete(r) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The note, its audio and its transcript go to the trash on this device and, when they sync, on the atrium and your other devices. You can bring them back from the trash.")
+        }
         .opensNote($opening, root: folder.url, core: core)
+    }
+
+    private func makeFolder() {
+        let name = folderName.trimmingCharacters(in: .whitespaces)
+        folderName = ""
+        guard !name.isEmpty else { return }
+        Task {
+            do { _ = try await core.call { try $0.makeAudireFolder(name) }; await read() } catch { toast = whyText(error, "That folder couldn't be made") }
+        }
+    }
+
+    private func move(_ r: AudireListed, _ to: String) {
+        moving = nil
+        Task {
+            do { _ = try await core.call { try $0.moveNote(r.note, folder: to) }; core.coreDidChange(); await read() } catch { toast = whyText(error, "That recording couldn't be moved") }
+        }
+    }
+
+    private func delete(_ r: AudireListed) {
+        deleting = nil
+        Task {
+            do { try await core.call { try $0.deleteEverywhere(r.note) }; core.coreDidChange(); await read() } catch { toast = whyText(error, "That recording couldn't be deleted") }
+        }
     }
 
     private func open(_ path: String) {
@@ -65,8 +110,10 @@ struct AudireView: View {
     private func read() async {
         guard core.api != nil else { return }
         do {
-            let (l, s) = try Audire.parseList(try await core.call { try $0.audireJSON() })
+            let json = try await core.call { try $0.audireJSON() }
+            let (l, s) = try Audire.parseList(json)
             list = l; tapOnly = s.tapOnly; error = nil
+            folders = (try? Audire.parseFolders(json, l)) ?? []
             noticeSeen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
         } catch { self.error = whyText(error, "The recordings couldn't be read") }
     }
@@ -95,21 +142,70 @@ struct AudireView: View {
     @ViewBuilder private var listView: some View {
         if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
         if let l = list {
-            if l.isEmpty {
+            let shown = l.filter { Audire.folderOf($0, folders) == (inFolder ?? "") }
+            HStack(spacing: StySize.space2) {
+                if let f = inFolder {
+                    Button("‹ All recordings") { inFolder = nil }.buttonStyle(StyTextButtonStyle())
+                    Text(Audire.folderName(f)).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
+                }
+                Spacer()
+                if inFolder == nil { Button("New folder") { naming = true }.buttonStyle(StyButtonStyle()).disabled(core.api == nil) }
+            }
+            if l.isEmpty && folders.isEmpty {
                 Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.").font(StyType.body).foregroundStyle(Sty.inkMuted)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: StySize.space2) {
-                        ForEach(l) { r in
-                            Button { showing = r.note } label: { row(r) }.buttonStyle(.plain)
+            }
+            // A List for the swipes: right to left deletes, left to right moves. Long press has both too.
+            List {
+                if inFolder == nil && !folders.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: StySize.space2)], spacing: StySize.space2) {
+                        ForEach(folders, id: \.self) { f in
+                            Button { inFolder = f } label: { folderCard(f, l.filter { Audire.folderOf($0, folders) == f }.count) }.buttonStyle(.plain)
                         }
                     }
-                    .padding(.bottom, StySize.space6)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: StySize.space3, trailing: 0))
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
+                if inFolder != nil && shown.isEmpty {
+                    Text("Nothing in this folder yet. Swipe a recording to the right, or press and hold it, to move it here.").font(StyType.body).foregroundStyle(Sty.inkMuted)
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
+                ForEach(shown) { r in
+                    Button { showing = r.note } label: { row(r) }.buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: StySize.space1, leading: 0, bottom: StySize.space1, trailing: 0))
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button("Delete everywhere", role: .destructive) { deleting = r }
+                        }
+                        .swipeActions(edge: .leading) {
+                            if !folders.isEmpty { Button("Move") { moving = r }.tint(Sty.honey) }
+                        }
+                        .contextMenu {
+                            if !folders.isEmpty { Button("Move to a folder…") { moving = r } }
+                            Button("Delete everywhere", role: .destructive) { deleting = r }
+                        }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 0)
         } else {
             Text("Reading the recordings…").font(StyType.body).foregroundStyle(Sty.inkMuted)
         }
+    }
+
+    private func folderCard(_ f: String, _ count: Int) -> some View {
+        HStack(spacing: StySize.space2) {
+            Image(systemName: "folder").foregroundStyle(Sty.honeyText)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Audire.folderName(f)).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)
+                Text(count == 1 ? "1 recording" : "\(count) recordings").font(StyType.small).foregroundStyle(Sty.inkMuted)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(StySize.space3)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .stySurface(in: StyShape.md)
+        .contentShape(StyShape.md)
     }
 
     private func row(_ r: AudireListed) -> some View {
@@ -126,8 +222,7 @@ struct AudireView: View {
         }
         .padding(StySize.space3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Sty.surface, in: StyShape.md)
-        .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+        .stySurface(in: StyShape.md)
         .contentShape(StyShape.md)
     }
 }
@@ -378,7 +473,6 @@ private struct PlayerBar: View {
             Button(player.speed == 1 ? "1×" : "\(player.speed.formatted())×") { player.nextSpeed() }.buttonStyle(StyTextButtonStyle())
         }
         .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
-        .background(Sty.surface, in: StyShape.md)
-        .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+        .styGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

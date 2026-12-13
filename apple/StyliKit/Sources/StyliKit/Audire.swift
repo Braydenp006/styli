@@ -46,6 +46,27 @@ public enum Audire {
         return (try CoreJson.objects(o["recordings"]).map(listed), AudireSettings(tapOnly: CoreJson.bool(s?["tap_only"])))
     }
 
+    /// The Audire folders in the core's AudireJSON ("Audire/Work"), with each first-level folder a recording sits in, sorted
+    /// as the web app sorts them. A folder made on this device and still empty is in the core's list only.
+    public static func parseFolders(_ json: String, _ list: [AudireListed]) throws -> [String] {
+        let o = try CoreJson.object(json)
+        var all = Set(((o["folders"] as? [Any]) ?? []).compactMap { $0 as? String })
+        for r in list {
+            let parts = r.path.split(separator: "/", omittingEmptySubsequences: false)
+            if parts.count > 2 && parts[0] == "Audire" { all.insert("Audire/" + parts[1]) }
+        }
+        return all.sorted { $0.lowercased() < $1.lowercased() }
+    }
+
+    /// The folder in [folders] a recording shows in, or "" for one in the Audire folder itself or a note elsewhere.
+    public static func folderOf(_ r: AudireListed, _ folders: [String]) -> String {
+        let dir = r.path.contains("/") ? String(r.path[..<r.path.lastIndex(of: "/")!]) : ""
+        return folders.first { dir == $0 || dir.hasPrefix($0 + "/") } ?? ""
+    }
+
+    /// A folder's own name: "Audire/Work" is "Work".
+    public static func folderName(_ f: String) -> String { f.split(separator: "/").last.map(String.init) ?? f }
+
     /// The core's RecordingsJSON for one note.
     public static func parseNote(_ json: String) throws -> AudireNote {
         let o = try CoreJson.object(json)

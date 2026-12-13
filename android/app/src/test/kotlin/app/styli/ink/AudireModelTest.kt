@@ -21,6 +21,19 @@ class AudireModelTest {
         assertEquals(AudireSettings(tapOnly = true, here = false, server = "http://x", model = "m"), s)
     }
 
+    @Test fun foldersComeFromTheCoreAndFromWhereRecordingsSit() {
+        fun rec(path: String) = AudireListed(path, "", path, "", true, 0, 0, "")
+        val list = listOf(rec("Audire/a.md"), rec("Audire/work/b.md"), rec("Audire/Work 2/deep/c.md"), rec("Other/d.md"))
+        val f = Audire.parseFolders("""{"recordings":[],"folders":["Audire/Empty"]}""", list)
+        assertEquals(listOf("Audire/Empty", "Audire/work", "Audire/Work 2"), f)
+        assertEquals("", Audire.folderOf(list[0], f))
+        assertEquals("Audire/work", Audire.folderOf(list[1], f))
+        assertEquals("Audire/Work 2", Audire.folderOf(list[2], f))
+        assertEquals("", Audire.folderOf(list[3], f))
+        assertEquals("Work 2", Audire.folderName("Audire/Work 2"))
+        assertEquals(emptyList<String>(), Audire.parseFolders("""{"recordings":[]}""", emptyList()))
+    }
+
     @Test fun aNotesRecordingsCuesAndNamesAreRead() {
         val n = Audire.parseNote(
             """{"recordings":[{"note":"n1","title":"T","path":"p","audio":"a.opus","audio_file":1,"length_ms":5000,"made":1,"state":"transcribed",""" +

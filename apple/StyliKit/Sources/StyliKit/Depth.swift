@@ -15,7 +15,7 @@ public struct ShadowLayer: Equatable {
     public init(_ dy: Float, _ blur: Float, _ argb: UInt32) { self.dy = dy; self.blur = blur; self.argb = argb }
 }
 
-/// A level's shadow layers, and in dark mode the faint light line along the top edge (CSS `inset 0 1px 0`).
+/// A level's shadow layers, and the light line along the top edge that catches the light (CSS `inset 0 1px 0`).
 public struct DepthSpec: Equatable {
     public var layers: [ShadowLayer]
     public var topLine: UInt32? = nil
@@ -25,14 +25,14 @@ public struct DepthSpec: Equatable {
 /// The shadow tokens, light and dark. CSS writes a colour #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent.
 public enum StyDepth {
     private static let light: [Depth: DepthSpec] = [
-        .raised: DepthSpec([ShadowLayer(1, 2, 0x121E1B17), ShadowLayer(2, 8, 0x0F1E1B17)]),
-        .card: DepthSpec([ShadowLayer(2, 4, 0x121E1B17), ShadowLayer(8, 24, 0x1F1E1B17)]),
-        .focal: DepthSpec([ShadowLayer(4, 8, 0x101E1B17), ShadowLayer(24, 64, 0x2E1E1B17)]),
+        .raised: DepthSpec([ShadowLayer(1, 2, 0x1C1E1B17), ShadowLayer(3, 10, 0x1A1E1B17)], 0xB3FFFFFF),
+        .card: DepthSpec([ShadowLayer(2, 6, 0x1F1E1B17), ShadowLayer(10, 28, 0x2E1E1B17)], 0xB3FFFFFF),
+        .focal: DepthSpec([ShadowLayer(4, 10, 0x1A1E1B17), ShadowLayer(28, 72, 0x401E1B17)], 0xB3FFFFFF),
     ]
     private static let dark: [Depth: DepthSpec] = [
-        .raised: DepthSpec([ShadowLayer(1, 2, 0x66000000), ShadowLayer(2, 8, 0x40000000)], 0x0DFFFFFF),
-        .card: DepthSpec([ShadowLayer(4, 12, 0x66000000), ShadowLayer(12, 32, 0x59000000)], 0x12FFFFFF),
-        .focal: DepthSpec([ShadowLayer(12, 32, 0x80000000), ShadowLayer(32, 80, 0x66000000)], 0x14FFFFFF),
+        .raised: DepthSpec([ShadowLayer(1, 2, 0x80000000), ShadowLayer(3, 10, 0x59000000)], 0x14FFFFFF),
+        .card: DepthSpec([ShadowLayer(4, 14, 0x80000000), ShadowLayer(14, 36, 0x66000000)], 0x1AFFFFFF),
+        .focal: DepthSpec([ShadowLayer(12, 32, 0x99000000), ShadowLayer(32, 80, 0x73000000)], 0x1FFFFFFF),
     ]
 
     public static func spec(_ depth: Depth, dark: Bool) -> DepthSpec { (dark ? self.dark : light)[depth]! }

@@ -8,7 +8,7 @@ import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { icon, pathIcon } from "../icons.js";
-import { nexusPalette, stopVars } from "../nexuspalette.js";
+import { nexusPalette, stopVars, FADES, nexusFade } from "../nexuspalette.js";
 import { tweenView, focusView, FOCUS_MS, LABEL_MS } from "../nexuscamera.js";
 import { drawChart, speckField, CHART_RINGS } from "../nexussky.js";
 import { leanTarget, stepLean } from "../nexuslean.js";
@@ -291,8 +291,9 @@ function create() {
     const many = Math.min(1, Math.max(0, (meta.length - 150) / 850)); // 0 up to 150 notes, 1 from 1,000
     const dotScale = 1 - 0.55 * many;
     const near = hoverNode >= 0 ? new Set([hoverNode, ...adj[hoverNode]]) : sel && sel.on.size ? sel.on : null;
-    const pathFade = !(hoverNode >= 0) && Boolean(sel && sel.on.size); // a selected path: the rest fades to about 15%
-    const faded = pathFade ? 0.15 : 0.22;
+    const pathFade = !(hoverNode >= 0) && Boolean(sel && sel.on.size); // a selected path: the rest fades (Settings, Nexus)
+    const offPath = FADES[nexusFade()];
+    const faded = pathFade ? offPath : 0.22;
 
     g.lineWidth = 1 / zoom;
     g.lineCap = "round";
@@ -307,7 +308,7 @@ function create() {
       if (hidden && (hidden.has(e.a) || hidden.has(e.b))) continue; // a new note still being placed
       let alpha = (0.12 + 0.68 * e.score) * (1 - 0.6 * many) * (fading && (fading.has(e.a) || fading.has(e.b)) ? fadeK : 1);
       if (pathFade) {
-        if (!(sel.on.has(e.a) && sel.on.has(e.b))) alpha *= 0.15;
+        if (!(sel.on.has(e.a) && sel.on.has(e.b))) alpha *= offPath;
       } else if (near) {
         if (e.a === hoverNode || e.b === hoverNode) { lit.push([i, 0.85]); continue; }
         alpha = 0.05;

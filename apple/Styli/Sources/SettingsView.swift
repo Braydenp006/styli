@@ -80,8 +80,7 @@ struct SettingsView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .background(Sty.surface, in: StyShape.lg)
-                    .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
+                    .stySurface(in: StyShape.lg)
                     .padding(.top, StySize.space4)
                 }
                 .padding(StySize.space4)
@@ -111,7 +110,9 @@ struct SettingsView: View {
         return Button { store.change { $0.section = g } } label: {
             Text(g.label).font(StyType.bodyStrong).foregroundStyle(on ? Sty.honeyText : Sty.ink)
                 .padding(.horizontal, StySize.space3).frame(maxWidth: width == .regular ? .infinity : nil, minHeight: StySize.touch, alignment: .leading)
-                .background(on ? Sty.honeyTint : Color.clear, in: StyShape.md).contentShape(StyShape.md)
+                .background { if on { StyShape.md.fill(Sty.honeyTint).overlay { StyShape.md.fill(StySheen.face()) }.styDepth(.raised, in: StyShape.md) } }
+                .overlay { if on { StyShape.md.strokeBorder(Sty.honey.opacity(0.6), lineWidth: 1) } }
+                .contentShape(StyShape.md)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -125,20 +126,17 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: StySize.space3) {
                 if heading { Text(section.label).font(StyType.heading).foregroundStyle(Sty.ink) }
                 switch section {
-                case .penmanship: PenmanshipSettings()
-                case .pages: PageSettings()
+                case .penmanship: PenmanshipSettings().styCard()
+                case .pages: PageSettings().styCard()
                 case .sidebar: SidebarEditor()
-                case .selection:
-                    Chips(label: "Outline", options: ["Dashed", "Solid"], chosen: store.settings.solid ? 1 : 0) { i in store.change { $0.solid = i == 1 } }
                 case .trash:
-                    Note(text: "Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.")
+                    Note(text: "Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.").styCard()
                 case .import: ImportCard()
                 case .storage: StorageCard()
                 case .sync: SyncCard()
-                case .nexus:
-                    Chips(label: "Topic colours", options: NexusPalette.ALL.map(\.name), chosen: store.settings.nexusPalette) { i in store.change { $0.nexusPalette = i } }
+                case .nexus: NexusSettings().styCard()
                 case .about: AboutCard()
-                case .later: Note(text: "Device, storage per notebook, pen and palm rejection, tool rail position and pairing.")
+                case .later: Note(text: "Device, storage per notebook, pen and palm rejection, tool rail position and pairing.").styCard()
                 }
             }
             .frame(maxWidth: 720, alignment: .leading)
@@ -158,6 +156,9 @@ private struct PenmanshipSettings: View {
             Chips(label: "Shapes", options: AppSettings.LEVELS, chosen: s.pShapes) { i in store.change { $0.pShapes = i } }
             Chips(label: "Snap to level and upright", options: AppSettings.LEVELS, chosen: s.pLevel) { i in store.change { $0.pLevel = i } }
             Chips(label: "Hold time", options: ["0.3 s", "0.5 s", "0.8 s", "1.2 s"], chosen: s.pHold) { i in store.change { $0.pHold = i } }
+
+            SubHeading(text: "Selection")
+            Chips(label: "Outline round what the lasso picks", options: ["Dashed", "Solid"], chosen: s.solid ? 1 : 0) { i in store.change { $0.solid = i == 1 } }
 
             SubHeading(text: "Pen button")
             Note(text: "The button on the side of the pen. A click is a quick press while the pen hovers or touches; hold it to turn the pen into another tool for as long as you hold it.")
@@ -194,39 +195,170 @@ private struct PageSettings: View {
     }
 }
 
-/// Where the tool rail sits and what is on it: reorder, remove, add, with dividers and spaces.
+/// Where the tool rail sits and what is on it: reorder, remove, add, with dividers and spaces. Beside the list, an example
+/// of the toolbar as it will look on a page, so a change shows at once.
 private struct SidebarEditor: View {
     @ObservedObject private var store = AppSettingsStore.shared
 
     var body: some View {
         let s = store.settings
+        let side = RailSide(rawValue: s.rail) ?? .left
         VStack(alignment: .leading, spacing: StySize.space3) {
             Note(text: "The toolbar beside the page: which side it sits on, and what is on it. Use the arrows to reorder; add dividers and spaces to group things.")
             Chips(label: "Position", options: RailSide.allCases.map(\.label), chosen: s.rail) { i in store.change { $0.rail = i } }
+            if side.vertical {
+                HStack(alignment: .top, spacing: StySize.space4) {
+                    list(s).frame(maxWidth: .infinity)
+                    ToolbarPreview(keys: s.sidebar, inks: s.inkSlots, side: side)
+                }
+            } else {
+                ToolbarPreview(keys: s.sidebar, inks: s.inkSlots, side: side)
+                list(s)
+            }
+            Button("Reset to the standard layout") { store.change { $0.sidebar = SidebarItems.DEFAULT } }.buttonStyle(StyTextButtonStyle())
+            Note(text: "Planned: keep this layout the same on all your devices. For now it is kept on this device only.")
+        }
+    }
+
+    private func list(_ s: AppSettings) -> some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
             Text("On the rail").font(StyType.caption).foregroundStyle(Sty.inkMuted)
             // Dividers and spaces can appear more than once, so each row is told apart by its place.
             ForEach(Array(s.sidebar.enumerated()), id: \.offset) { i, key in
                 if let d = SidebarItems.def(key) {
                     HStack(spacing: 0) {
-                        Text(d.label).font(StyType.body).foregroundStyle(Sty.ink).padding(.leading, StySize.space3).frame(maxWidth: .infinity, alignment: .leading)
+                        SvgIcon(d: d.icon, color: Sty.inkMuted, size: 18).padding(.leading, StySize.space3)
+                        Text(d.label).font(StyType.body).foregroundStyle(Sty.ink).padding(.leading, StySize.space2).frame(maxWidth: .infinity, alignment: .leading)
                         RowIcon(label: "Move up", symbol: "chevron.up") { store.change { let k = $0.sidebar.remove(at: i); $0.sidebar.insert(k, at: i - 1) } }.disabled(i == 0)
                         RowIcon(label: "Move down", symbol: "chevron.down") { store.change { let k = $0.sidebar.remove(at: i); $0.sidebar.insert(k, at: i + 1) } }.disabled(i == s.sidebar.count - 1)
                         RowIcon(label: "Remove from the rail", symbol: "xmark") { store.change { $0.sidebar.remove(at: i) } }
                     }
-                    .background(Sty.surface, in: StyShape.md)
-                    .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
-                    .styDepth(.raised, in: StyShape.md)
+                    .stySurface(in: StyShape.md)
                 }
             }
-            Text("Add").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            Text("Add").font(StyType.caption).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
             FlowRow(spacing: StySize.space1) {
                 ForEach(SidebarItems.all.filter { !s.sidebar.contains($0.key) } + [SidebarItems.sep, SidebarItems.gap], id: \.key) { d in
                     Button(d.label) { store.change { $0.sidebar.append(d.key) } }.buttonStyle(StyButtonStyle())
                 }
             }
-            Button("Reset to the standard layout") { store.change { $0.sidebar = SidebarItems.DEFAULT } }.buttonStyle(StyTextButtonStyle())
-            Note(text: "Planned: keep this layout the same on all your devices. For now it is kept on this device only.")
         }
+    }
+}
+
+/// An example of the toolbar on a page: the rail on its side of a small sheet of paper, with the icons, ink dots,
+/// dividers and spaces in the order chosen. It only shows; the real rail is ToolRail.swift's.
+private struct ToolbarPreview: View {
+    let keys: [String]
+    let inks: [UInt32]
+    let side: RailSide
+    private let cell: CGFloat = 26
+
+    var body: some View {
+        let rail = Group {
+            if side.vertical {
+                VStack(spacing: 2) { ForEach(Array(keys.enumerated()), id: \.offset) { _, k in entry(k) } }.padding(.vertical, 6).frame(width: cell + 10)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) { ForEach(Array(keys.enumerated()), id: \.offset) { _, k in entry(k) } }.padding(.horizontal, 6)
+                }
+                .frame(height: cell + 10)
+            }
+        }
+        .background(Sty.surface)
+        .overlay { Rectangle().stroke(Sty.border, lineWidth: 1) }
+        let paper = ZStack(alignment: .topLeading) {
+            Sty.bg
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(0..<6, id: \.self) { i in Capsule().fill(Sty.border).frame(width: i % 3 == 2 ? 40 : 70, height: 3) }
+            }
+            .padding(14)
+        }
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text("Example").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            Group {
+                switch side {
+                case .left: HStack(spacing: 0) { rail; paper.frame(width: 72) }
+                case .right: HStack(spacing: 0) { paper.frame(width: 72); rail }
+                case .top: VStack(spacing: 0) { rail; paper.frame(height: 96) }
+                case .bottom: VStack(spacing: 0) { paper.frame(height: 96); rail }
+                }
+            }
+            .clipShape(StyShape.md)
+            .stySurface(in: StyShape.md, depth: .card, border: Sty.borderStrong)
+            .fixedSize(horizontal: side.vertical, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("An example of the toolbar on the \(side.label.lowercased()) of the page")
+        }
+    }
+
+    @ViewBuilder private func entry(_ key: String) -> some View {
+        if key == "sep" {
+            Rectangle().fill(Sty.borderStrong).frame(width: side.vertical ? cell - 6 : 1, height: side.vertical ? 1 : cell - 6).padding(3)
+        } else if key == "gap" {
+            Color.clear.frame(width: side.vertical ? 1 : cell * 0.6, height: side.vertical ? cell * 0.6 : 1)
+        } else if key.hasPrefix("ink"), let i = Int(key.dropFirst(3)), inks.indices.contains(i) {
+            Circle().fill(Color(argb: inks[i])).frame(width: 14, height: 14).overlay { Circle().strokeBorder(Sty.inkMuted, lineWidth: 1) }
+                .frame(width: cell, height: cell)
+        } else if let d = SidebarItems.def(key) {
+            SvgIcon(d: d.icon, color: key == "pen" ? Sty.honeyText : Sty.ink, size: 16)
+                .frame(width: cell, height: cell)
+                .background(key == "pen" ? Sty.honeyTint : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+}
+
+/// Settings, Nexus: every set of topic colours shown with its colours, how faint the notes off a picked path are, and
+/// whether the Paths section suggests paths (Paths came over from the itinerarium when the Nexus took over paths).
+private struct NexusSettings: View {
+    @ObservedObject private var store = AppSettingsStore.shared
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let s = store.settings
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Text("Topic colours").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: StySize.space2)], spacing: StySize.space2) {
+                ForEach(NexusPalette.ALL.indices, id: \.self) { i in palette(i, chosen: s.nexusPalette == i) }
+            }
+
+            SubHeading(text: "Paths")
+            Toggle(isOn: Binding(get: { s.pathSuggestions }, set: { on in store.change { $0.pathSuggestions = on } })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Suggested paths").font(StyType.ui).foregroundStyle(Sty.ink)
+                    Text("The Paths section offers paths put together from notes that belong together. Nothing is saved until you accept one.")
+                        .font(StyType.small).foregroundStyle(Sty.inkMuted)
+                }
+            }
+            .tint(Sty.honey)
+            .padding(StySize.space3)
+            .stySurface(in: StyShape.md)
+            Chips(label: "Notes off a picked path", options: AppSettings.FADE_NAMES, chosen: s.nexusFade) { i in store.change { $0.nexusFade = i } }
+        }
+    }
+
+    private func palette(_ i: Int, chosen: Bool) -> some View {
+        let p = NexusPalette.ALL[i]
+        let stops = scheme == .dark ? p.dark : p.light
+        return Button { store.change { $0.nexusPalette = i } } label: {
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                HStack(spacing: 0) { ForEach(stops.indices, id: \.self) { k in Rectangle().fill(Color(argb: stops[k])) } }
+                    .frame(height: 22).clipShape(RoundedRectangle(cornerRadius: 6))
+                HStack(spacing: StySize.space1) {
+                    ForEach(stops.indices, id: \.self) { k in Circle().fill(Color(argb: stops[k])).frame(width: 12, height: 12) }
+                    Spacer(minLength: 0)
+                    if chosen { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Sty.honeyText) }
+                }
+                Text(p.name).font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+            }
+            .padding(StySize.space3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .stySurface(in: StyShape.md, border: chosen ? Sty.honey : Sty.border)
+            .overlay { if chosen { StyShape.md.strokeBorder(Sty.honey, lineWidth: 2) } }
+            .contentShape(StyShape.md)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(p.name).accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
@@ -684,8 +816,7 @@ private struct PairForm: View {
                 .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
-                .background(Sty.surface, in: StyShape.md)
-                .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                .stySurface(in: StyShape.md, border: Sty.borderStrong)
         }
     }
 }
@@ -803,8 +934,7 @@ private struct ConfirmAtriumForm: View {
                 .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
-                .background(Sty.surface, in: StyShape.md)
-                .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                .stySurface(in: StyShape.md, border: Sty.borderStrong)
         }
     }
 }

@@ -65,6 +65,18 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func makeAudireFolder(_ v0: String?) throws -> String {
+        var e: NSError?
+        let r = makeAudireFolder(v0, error: &e)
+        if let e { throw e }
+        return r
+    }
+    public func moveNote(_ v0: String?, folder v1: String?) throws -> String {
+        var e: NSError?
+        let r = moveNote(v0, folder: v1, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func newPath(_ v0: String?) throws -> String {
         var e: NSError?
         let r = newPath(v0, error: &e)

@@ -1,4 +1,5 @@
 import SwiftUI
+import StyliKit
 import UIKit
 
 // The tokens of design/tokens.json, as StyliTheme.kt has them for Android. Mirror the tokens, never invent: a value
@@ -71,31 +72,64 @@ enum StyType {
 
 // MARK: Shared pieces built only from the tokens (the Kotlin app's Buttons.kt and card styling, in small).
 
-/// A button: `primary` is the honey one (at most one per screen), otherwise a bordered one on `surface`.
+/// A button: `primary` is the honey one (at most one per screen), otherwise a bordered one on `surface`. Both have depth
+/// (DESIGN-SYSTEM.md, Visual foundations): a face lit from above, the raised shadow and a light top edge, so a button
+/// reads as something to press; pressing lowers it into the page.
 struct StyButtonStyle: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let pressed = configuration.isPressed
+        return configuration.label
             .font(StyType.ui)
             .foregroundStyle(primary ? Sty.onHoney : Sty.ink)
             .padding(.horizontal, StySize.space4)
             .frame(minHeight: StySize.touch)
-            .background(primary ? Sty.honey : Sty.surface, in: StyShape.md)
-            .overlay { if !primary { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) } }
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+            .background { StyShape.md.fill(primary ? Sty.honey : Sty.surface).overlay { StyShape.md.fill(StySheen.face(pressed: pressed)) } }
+            .overlay { StyShape.md.strokeBorder(primary ? AnyShapeStyle(StySheen.rim) : AnyShapeStyle(Sty.borderStrong.opacity(0.7)), lineWidth: 1) }
+            .styDepth(.raised, in: StyShape.md)
+            .opacity(enabled ? 1 : 0.5)
+            .scaleEffect(pressed ? 0.97 : 1)
+            .offset(y: pressed ? 1 : 0)
+            .animation(.spring(duration: 0.18), value: pressed)
             .contentShape(StyShape.md)
     }
 }
 
+/// The light on Styli's raised things: white that fades down a face, strongest at the top. Light and dark are tuned apart,
+/// since white over a dark surface shows far more.
+enum StySheen {
+    private static func white(_ light: Double, _ dark: Double) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: dark) : UIColor(white: 1, alpha: light) })
+    }
+
+    /// A button's or a row's face: lit at the top, gone by the middle; less light while pressed.
+    static func face(pressed: Bool = false) -> LinearGradient {
+        LinearGradient(colors: [pressed ? white(0.12, 0.03) : white(0.38, 0.08), white(0, 0)], startPoint: .top, endPoint: .center)
+    }
+
+    /// A filled button's edge: bright along the top, fading out down the sides.
+    static let rim = LinearGradient(colors: [white(0.55, 0.22), white(0, 0)], startPoint: .top, endPoint: .center)
+}
+
 extension View {
+    /// A tile on the page (a row, a list item, a small card): `surface`, its `border`, a face lit from above and the raised
+    /// depth. `styCard` is the same at the large radius with padding.
+    /// `depth` is raised for things that rest on the page, card for things that float, focal for a dialog.
+    func stySurface<S: InsettableShape>(in shape: S, depth: Depth = .raised, border: Color = Sty.border) -> some View {
+        self.background { shape.fill(Sty.surface).overlay { shape.fill(StySheen.face()) } }
+            .overlay { shape.strokeBorder(border, lineWidth: 1) }
+            .styDepth(depth, in: shape)
+    }
+
+    /// The same for the usual tile shape.
+    func stySurface(border: Color = Sty.border) -> some View { stySurface(in: StyShape.md, border: border) }
+
     /// A resting card: `surface`, its `border` hairline and the raised depth (DESIGN-SYSTEM.md, Visual foundations).
     func styCard(padding: CGFloat = StySize.space5) -> some View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Sty.surface, in: StyShape.lg)
-            .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
-            .styDepth(.raised, in: StyShape.lg)
+            .stySurface(in: StyShape.lg)
     }
 }

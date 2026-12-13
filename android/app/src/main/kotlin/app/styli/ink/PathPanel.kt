@@ -234,14 +234,14 @@ class PathController(private val context: Context, private val scope: CoroutineS
  * stops. [route] says which stops have a spot on the map; tapping one of those flies the map to it ([onFocusStop]).
  */
 @Composable
-fun PathsPanel(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun PathsPanel(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, suggest: Boolean = true) {
     Column(modifier) {
-        if (ctl.id == null) PathList(ctl, onClose) else PathView(ctl, route, onFocusStop, onOpen, onClose)
+        if (ctl.id == null) PathList(ctl, onClose, suggest) else PathView(ctl, route, onFocusStop, onOpen, onClose)
     }
 }
 
 @Composable
-private fun PathList(ctl: PathController, onClose: () -> Unit) {
+private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -260,7 +260,8 @@ private fun PathList(ctl: PathController, onClose: () -> Unit) {
         }
     }
     // Asked of the atrium once each time the list shows, not on every change (it is a network call).
-    LaunchedEffect(Unit) { suggested = withContext(Dispatchers.IO) { runCatching { SyncCore.current?.suggestedPaths() }.getOrNull().orEmpty() } }
+    // Settings, Nexus can turn suggestions off.
+    LaunchedEffect(suggest) { suggested = if (!suggest) emptyList() else withContext(Dispatchers.IO) { runCatching { SyncCore.current?.suggestedPaths() }.getOrNull().orEmpty() } }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         Text("Paths", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)

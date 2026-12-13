@@ -13,6 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,7 +96,8 @@ fun RecordingBar(modifier: Modifier = Modifier) {
     val sty = LocalSty.current
     val context = LocalContext.current
     Column(
-        modifier.fillMaxWidth().background(sty.surface).border(1.dp, sty.border).padding(horizontal = StySize.space4, vertical = StySize.space2),
+        modifier.fillMaxWidth().padding(horizontal = StySize.space3, vertical = StySize.space2) // floats off the edges
+            .styGlass(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(horizontal = StySize.space4, vertical = StySize.space3),
         verticalArrangement = Arrangement.spacedBy(StySize.space1),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
@@ -115,6 +120,7 @@ fun RecordingBar(modifier: Modifier = Modifier) {
 }
 
 /** Every recording in the notes, newest first, with Record and Audire's settings. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
     val sty = LocalSty.current
@@ -126,12 +132,19 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf(false) }
+    var folders by remember { mutableStateOf<List<String>>(emptyList()) } // "Audire/Work"
+    var inFolder by remember { mutableStateOf<String?>(null) } // the folder whose recordings show; null is every recording
+    var naming by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<AudireListed?>(null) }
+    var deleting by remember { mutableStateOf<AudireListed?>(null) }
+    var reread by remember { mutableIntStateOf(0) }
+    androidx.activity.compose.BackHandler(inFolder != null) { inFolder = null }
     // Read again when a recording was saved, and every few seconds while shown (a transcript or a fill-out from another device).
-    LaunchedEffect(AudireLive.changes) {
+    LaunchedEffect(AudireLive.changes, reread) {
         while (true) {
-            val got = withContext(Dispatchers.IO) { runCatching { sync.recordings() } }
+            val got = withContext(Dispatchers.IO) { runCatching { sync.recordingsAndFolders() } }
             val sp = withContext(Dispatchers.IO) { runCatching { sync.speech() } }
-            got.onSuccess { (l, s) -> list = l; settings = s; error = null }.onFailure { error = it.message }
+            got.onSuccess { (l, s, f) -> list = l; settings = s; folders = f; error = null }.onFailure { error = it.message }
             sp.onSuccess { speech = it }
             delay(if (speech?.download?.over == false) 1000 else 4000)
         }
@@ -189,28 +202,134 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
         Modifier.clip(StyShapes.Md).background(sty.honeyTint).padding(StySize.space3).fillMaxWidth(), color = sty.honeyText,
     )
     error?.let { Text(it, color = sty.danger) }
+    fun act(what: String, f: () -> Unit) = scope.launch {
+        withContext(Dispatchers.IO) { runCatching(f) }.onFailure { Toast.makeText(context, "$what ${it.message ?: ""}".trim(), Toast.LENGTH_LONG).show() }
+        reread++
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("New folder") },
+            text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
+            confirmButton = { androidx.compose.material3.Button({ naming = false; val n = name.trim(); if (n.isNotEmpty()) act("That folder couldn't be made.") { sync.makeAudireFolder(n) } }) { Text("Make folder") } },
+            dismissButton = { androidx.compose.material3.TextButton({ naming = false }) { Text("Cancel") } },
+        )
+    }
+    moving?.let { r ->
+        val here = Audire.folderOf(r, folders)
+        AlertDialog(
+            onDismissRequest = { moving = null },
+            title = { Text("Move to a folder") },
+            text = {
+                Column {
+                    Text("Its audio and transcript move with \"${r.title}\".", color = sty.inkMuted)
+                    if (here.isNotEmpty()) androidx.compose.material3.TextButton({ moving = null; act("That recording couldn't be moved.") { sync.moveNote(r.note, "Audire") } }) { Text("Audire (no folder)") }
+                    folders.filter { it != here }.forEach { f ->
+                        androidx.compose.material3.TextButton({ moving = null; act("That recording couldn't be moved.") { sync.moveNote(r.note, f) } }) { Text(Audire.folderName(f)) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { androidx.compose.material3.TextButton({ moving = null }) { Text("Cancel") } },
+        )
+    }
+    deleting?.let { r ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete \"${r.title}\" everywhere?") },
+            text = { Text("The note, its audio and its transcript go to the trash on this device and, when they sync, on the atrium and your other devices. You can bring them back from the trash.") },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    { deleting = null; act("That recording couldn't be deleted.") { sync.deleteRecordingNote(r.note) } },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White),
+                ) { Text("Delete everywhere") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton({ deleting = null }) { Text("Cancel") } },
+        )
+    }
     val l = list
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        inFolder?.let { f ->
+            TextButton({ inFolder = null }) { Text("‹ All recordings") }
+            Text(Audire.folderName(f), color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.weight(1f))
+        if (inFolder == null && l != null) OutlinedButton({ naming = true }) { Text("New folder") }
+    }
     when {
         l == null -> Text("Reading the recordings…", color = sty.inkMuted)
-        l.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
-        else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-            items(l, key = { it.note + "/" + it.audio }) { r ->
-                Row(
-                    Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
-                        .clickable { onShow(r.note) }.padding(StySize.space3),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
-                ) {
-                    StyIcon(Ic.MIC, sty.inkMuted, 22.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(r.title, color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val when_ = if (r.made > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.made)) else ""
-                        val bits = listOfNotNull(when_.ifEmpty { null }, Audire.clock(r.lengthMs), if (!r.hasAudio) "Audio not on this device" else null)
-                        Text(bits.joinToString(" · "), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        l.isEmpty() && folders.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
+        else -> {
+            val shown = l.filter { Audire.folderOf(it, folders) == (inFolder ?: "") }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                if (inFolder == null) items(folders, key = { "folder:$it" }) { f ->
+                    val count = l.count { Audire.folderOf(it, folders) == f }
+                    Row(
+                        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
+                            .clickable { inFolder = f }.padding(StySize.space3),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+                    ) {
+                        StyIcon(Ic.LIBRARY, sty.honeyText, 22.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(Audire.folderName(f), color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (count == 1) "1 recording" else "$count recordings", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                    Text(AudireLive.working[r.note] ?: Audire.stateWords(r.state), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                if (inFolder != null && shown.isEmpty()) item { Text("Nothing in this folder yet. Long press a recording to move it here.", color = sty.inkMuted) }
+                items(shown, key = { it.note + "/" + it.audio }) { r ->
+                    SwipeToDelete(onDelete = { deleting = r }) {
+                        Row(
+                            Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
+                                .combinedClickable(onLongClick = { moving = r }) { onShow(r.note) }.padding(StySize.space3),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+                        ) {
+                            StyIcon(Ic.MIC, sty.inkMuted, 22.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(r.title, color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val when_ = if (r.made > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.made)) else ""
+                                val bits = listOfNotNull(when_.ifEmpty { null }, Audire.clock(r.lengthMs), if (!r.hasAudio) "Audio not on this device" else null)
+                                Text(bits.joinToString(" · "), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(AudireLive.working[r.note] ?: Audire.stateWords(r.state), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** A row that slides left to show Delete; a long slide asks at once. [onDelete] asks before anything goes. */
+@Composable
+private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val sty = LocalSty.current
+    val scope = rememberCoroutineScope()
+    val offset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val reveal = with(androidx.compose.ui.platform.LocalDensity.current) { 104.dp.toPx() }
+    Box(Modifier.fillMaxWidth()) {
+        if (offset.value < 0f) Box(
+            Modifier.matchParentSize().clip(StyShapes.Md).background(sty.danger)
+                .clickable { scope.launch { offset.animateTo(0f) }; onDelete() }.padding(end = StySize.space4),
+            contentAlignment = Alignment.CenterEnd,
+        ) { Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold) }
+        Box(
+            Modifier.offset { androidx.compose.ui.unit.IntOffset(offset.value.toInt(), 0) }.pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            when {
+                                offset.value < -reveal * 1.8f -> { offset.animateTo(0f); onDelete() }
+                                offset.value < -reveal / 2 -> offset.animateTo(-reveal)
+                                else -> offset.animateTo(0f)
+                            }
+                        }
+                    },
+                    onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                ) { change, dx -> change.consume(); scope.launch { offset.snapTo((offset.value + dx).coerceIn(-reveal * 2.5f, 0f)) } }
+            },
+        ) { content() }
     }
 }
 
@@ -446,7 +565,7 @@ private fun rememberPlayer(sync: SyncCore, id: String, r: AudireListed): Player?
 private fun PlayerBar(p: Player) {
     val sty = LocalSty.current
     Row(
-        Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md).padding(horizontal = StySize.space3, vertical = StySize.space2),
+        Modifier.fillMaxWidth().styGlass(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(horizontal = StySize.space3, vertical = StySize.space2),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
     ) {
         Button({ p.toggle() }) { Text(if (p.playing) "Pause" else "Play") }

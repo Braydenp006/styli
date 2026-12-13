@@ -33,10 +33,10 @@ struct RecordingDock: View {
                         .accessibilityLabel("Heard: \(rec.liveText)")
                 }
             }
-            .padding(.horizontal, StySize.space4).padding(.vertical, StySize.space2)
+            .padding(.horizontal, StySize.space4).padding(.vertical, StySize.space3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Sty.surface)
-            .overlay(alignment: .top) { Rectangle().fill(Sty.border).frame(height: 1) }
+            .styGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous)) // liquid glass, floating off the edges
+            .padding(.horizontal, StySize.space3).padding(.bottom, StySize.space2)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Recording")
         }

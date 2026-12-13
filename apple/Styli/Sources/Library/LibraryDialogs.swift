@@ -24,9 +24,7 @@ struct DialogCard<Content: View, Buttons: View>: View {
         }
         .frame(maxWidth: 420)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Sty.surface, in: StyShape.lg)
-        .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
-        .styDepth(.focal, in: StyShape.lg)
+        .stySurface(in: StyShape.lg, depth: .focal)
         .onDisappear(perform: onDismiss) // the dim tapped is Cancel
     }
 }
@@ -42,8 +40,7 @@ struct NameField: View {
             TextField(label ?? "", text: $text)
                 .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
                 .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
-                .background(Sty.surface, in: StyShape.md)
-                .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                .stySurface(in: StyShape.md, border: Sty.borderStrong)
         }
     }
 }

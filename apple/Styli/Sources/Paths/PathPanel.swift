@@ -7,17 +7,19 @@ import StyliKit
 struct PathsPanel: View {
     @ObservedObject var ctl: PathController
     let route: PathRules.Route?
+    var suggest = true // Nexus setting "Suggested paths"
     let onFocusStop: (Int) -> Void
     let onOpen: (LocalNote) -> Void
     let onClose: () -> Void
 
     var body: some View {
-        if ctl.id == nil { PathList(ctl: ctl, onClose: onClose) } else { PathDetail(ctl: ctl, route: route, onFocusStop: onFocusStop, onOpen: onOpen, onClose: onClose) }
+        if ctl.id == nil { PathList(ctl: ctl, suggest: suggest, onClose: onClose) } else { PathDetail(ctl: ctl, route: route, onFocusStop: onFocusStop, onOpen: onOpen, onClose: onClose) }
     }
 }
 
 private struct PathList: View {
     @ObservedObject var ctl: PathController
+    let suggest: Bool
     let onClose: () -> Void
     @EnvironmentObject private var core: CoreBridge
     @State private var paths: [SyncCore.PathListed]?
@@ -76,7 +78,10 @@ private struct PathList: View {
             }
         }
         // Asked of the atrium once each time the list shows, not on every change (it is a network call).
-        .task { let api = core.api; suggested = (try? await offMain { api?.suggestedPaths() }) ?? [] }
+        .task(id: suggest) {
+            guard suggest else { suggested = []; return }
+            let api = core.api; suggested = (try? await offMain { api?.suggestedPaths() }) ?? []
+        }
         .sheet(isPresented: $naming) { NewPathDialog(ctl: ctl) { naming = false }.presentationDetents([.medium]) }
         .notice($notice)
     }
@@ -490,8 +495,7 @@ struct PathStopCard: View {
                 }
                 .padding(StySize.space4)
             }
-            .background(Sty.surface, in: StyShape.lg)
-            .overlay { StyShape.lg.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+            .stySurface(in: StyShape.lg, border: Sty.borderStrong)
             .onAppear { comment = e.comment }
             .onChange(of: stop) { _, s in if ctl.entries.indices.contains(s) { comment = ctl.entries[s].comment } }
             .onChange(of: e.comment) { _, c in if !focused { comment = c } }

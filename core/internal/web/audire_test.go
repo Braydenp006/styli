@@ -112,3 +112,24 @@ func jsonInt(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestAudireFoldersAndMovingARecording(t *testing.T) {
+	e := newEnv(t)
+	id := e.call(t, "POST", "/api/audire", nil, 201)["id"].(string)
+	audio := e.call(t, "POST", "/api/notes/"+id+"/audire", fakeOpus(5), 201)["audio"].(string)
+	e.call(t, "POST", "/api/audire/folders", map[string]string{"name": "a:b"}, 400)
+	if r := e.call(t, "POST", "/api/audire/folders", map[string]string{"name": "Lectures"}, 201); r["path"] != "Audire/Lectures" {
+		t.Fatalf("folder %v", r)
+	}
+	if fs := e.call(t, "GET", "/api/audire", nil, 200)["folders"].([]any); len(fs) != 1 || fs[0] != "Audire/Lectures" {
+		t.Fatalf("folders %v", fs)
+	}
+	p := e.call(t, "POST", "/api/notes/"+id+"/move", map[string]string{"folder": "Audire/Lectures"}, 200)["path"].(string)
+	if !strings.HasPrefix(p, "Audire/Lectures/") {
+		t.Fatalf("moved to %q", p)
+	}
+	l := e.call(t, "GET", "/api/audire", nil, 200)["recordings"].([]any)[0].(map[string]any)
+	if l["path"] != p || l["audio"] != audio || l["length_ms"] != 5000.0 {
+		t.Fatalf("after move %v", l)
+	}
+}

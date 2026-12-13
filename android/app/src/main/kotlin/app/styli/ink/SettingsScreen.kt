@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** What the Storage settings show and do (the folder picker lives with the app's start-up code). */
@@ -38,7 +41,8 @@ class StorageControls(val path: String, val isDefault: Boolean, val onChoose: ()
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
-    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), SELECTION("Selection"), TRASH("Trash"), IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
+    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
+    IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
 }
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right (on a phone: the groups in a row above). */
@@ -79,8 +83,9 @@ private fun SettingsSidebar(s: AppSettings, across: Boolean = false) {
             val on = g == s.section
             key(g) {
                 Text(
-                    g.label, width.heightIn(min = StySize.touch).clip(StyShapes.Md)
+                    g.label, width.heightIn(min = StySize.touch).then(if (on) Modifier.styDepth(Depth.Raised, StyShapes.Md) else Modifier).clip(StyShapes.Md)
                         .background(if (on) sty.honeyTint else androidx.compose.ui.graphics.Color.Transparent)
+                        .then(if (on) Modifier.border(1.dp, sty.honey.copy(alpha = 0.6f), StyShapes.Md) else Modifier)
                         .clickable { s.section = g }.padding(horizontal = StySize.space3, vertical = StySize.space3),
                     color = if (on) sty.honeyText else sty.ink, style = MaterialTheme.typography.titleMedium, maxLines = if (across) 1 else Int.MAX_VALUE,
                 )
@@ -97,17 +102,16 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
     val sty = LocalSty.current
     Text(s.section.label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
     when (s.section) {
-        SettingsSection.PENMANSHIP -> PenmanshipSettings(s)
-        SettingsSection.PAGES -> PageSettings(s)
+        SettingsSection.PENMANSHIP -> SettingsCard { PenmanshipSettings(s) }
+        SettingsSection.PAGES -> SettingsCard { PageSettings(s) }
         SettingsSection.SIDEBAR -> SidebarEditor(s)
-        SettingsSection.SELECTION -> SelectionSettings(s)
         SettingsSection.TRASH -> TrashSettings(lib, ui)
         SettingsSection.IMPORT -> ImportSettings(storage)
         SettingsSection.STORAGE -> StorageSettings(storage, sync)
         SettingsSection.SYNC -> SyncSettings(sync, shown)
-        SettingsSection.NEXUS -> Chips("Topic colours", NexusPalette.ALL.map { it.name }, s.nexusPalette) { s.nexusPalette = it }
+        SettingsSection.NEXUS -> SettingsCard { NexusSettings(s) }
         SettingsSection.ABOUT -> AboutSettings()
-        SettingsSection.LATER -> Note("Device, storage per notebook, pen and palm rejection, tool rail position and pairing.")
+        SettingsSection.LATER -> SettingsCard { Note("Device, storage per notebook, pen and palm rejection, tool rail position and pairing.") }
     }
 }
 
@@ -118,6 +122,7 @@ private fun PenmanshipSettings(s: AppSettings) {
     Chips("Shapes", AppSettings.LEVELS, s.pShapes) { s.pShapes = it }
     Chips("Snap to level and upright", AppSettings.LEVELS, s.pLevel) { s.pLevel = it }
     Chips("Hold time", listOf("0.3 s", "0.5 s", "0.8 s", "1.2 s"), s.pHold) { s.pHold = it }
+    SelectionSettings(s)
     PenButtonSettings(s)
     PensSettings(s)
 }
@@ -152,8 +157,66 @@ private fun PageSettings(s: AppSettings) {
 }
 
 @Composable
-private fun SelectionSettings(s: AppSettings) =
-    Chips("Outline", listOf("Dashed", "Solid"), if (s.solid) 1 else 0) { s.solid = it == 1 }
+private fun SelectionSettings(s: AppSettings) {
+    val sty = LocalSty.current
+    Text("Selection", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
+    Chips("Outline round what the lasso picks", listOf("Dashed", "Solid"), if (s.solid) 1 else 0) { s.solid = it == 1 }
+}
+
+/** A settings group's own card: raised off the page, so the options do not lie flat on it. */
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    val sty = LocalSty.current
+    Column(
+        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space5),
+        verticalArrangement = Arrangement.spacedBy(StySize.space3),
+    ) { content() }
+}
+
+/**
+ * Settings, Nexus: every set of topic colours shown with its colours, how faint the notes off a picked path are, and whether
+ * the Paths section suggests paths (Paths came over from the itinerarium when the Nexus took over paths).
+ */
+@Composable
+private fun NexusSettings(s: AppSettings) {
+    val sty = LocalSty.current
+    Text("Topic colours", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        NexusPalette.ALL.forEachIndexed { i, p ->
+            val on = i == s.nexusPalette
+            val stops = if (sty.dark) p.dark else p.light
+            Column(
+                Modifier.width(168.dp).styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface)
+                    .border(if (on) 2.dp else 1.dp, if (on) sty.honey else sty.border, StyShapes.Md)
+                    .clickable(onClickLabel = p.name) { s.nexusPalette = i }.padding(StySize.space3),
+                verticalArrangement = Arrangement.spacedBy(StySize.space2),
+            ) {
+                Row(Modifier.fillMaxWidth().height(22.dp).clip(StyShapes.Sm)) {
+                    stops.forEach { c -> androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight().background(androidx.compose.ui.graphics.Color(c))) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(StySize.space1), verticalAlignment = Alignment.CenterVertically) {
+                    stops.forEach { c -> androidx.compose.foundation.layout.Box(Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(c))) }
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    if (on) Text("In use", color = sty.honeyText, style = MaterialTheme.typography.labelSmall)
+                }
+                Text(p.name, color = sty.ink, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+    }
+    Text("Paths", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
+    Row(
+        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
+            .clickable { s.pathSuggestions = !s.pathSuggestions }.padding(StySize.space3),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Suggested paths", color = sty.ink, style = MaterialTheme.typography.titleSmall)
+            Note("The Paths section offers paths put together from notes that belong together. Nothing is saved until you accept one.")
+        }
+        androidx.compose.material3.Switch(s.pathSuggestions, { s.pathSuggestions = it })
+    }
+    Chips("Notes off a picked path", AppSettings.FADE_NAMES, s.nexusFade) { s.nexusFade = it }
+}
 
 @Composable
 private fun TrashSettings(lib: Library, ui: LibUi) {
@@ -379,6 +442,26 @@ private fun SidebarEditor(s: AppSettings) {
     val sty = LocalSty.current
     Note("The toolbar beside the page: which side it sits on, and what is on it. Use the arrows to reorder; add dividers and spaces to group things.")
     if (!isPhone()) Chips("Position", RailSide.entries.map { it.label }, s.rail) { s.rail = it } // a phone's toolbar is always at the bottom
+    val side = if (isPhone()) RailSide.BOTTOM else RailSide.entries.getOrElse(s.rail) { RailSide.LEFT }
+    if (side == RailSide.LEFT || side == RailSide.RIGHT) {
+        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space4)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(StySize.space3)) { SidebarList(s) }
+            ToolbarPreview(s.sidebar, s.inkSlots, side)
+        }
+    } else {
+        ToolbarPreview(s.sidebar, s.inkSlots, side)
+        SidebarList(s)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        TextButton(onClick = { s.sidebar.clear(); s.sidebar.addAll(SidebarItems.DEFAULT) }) { Text("Reset to the standard layout") }
+    }
+    Note("Planned: keep this layout the same on all your devices. For now it is kept on this device only.")
+}
+
+/** The rail's items in order (up, down, remove) and the ones that can be added. */
+@Composable
+private fun SidebarList(s: AppSettings) {
+    val sty = LocalSty.current
     Text("On the rail", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
     // Dividers and spaces can appear more than once, so count each occurrence to give every row its own key.
     val seen = HashMap<String, Int>()
@@ -403,8 +486,49 @@ private fun SidebarEditor(s: AppSettings) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space1), verticalArrangement = Arrangement.spacedBy(StySize.space3), maxItemsInEachRow = 6) { // six to a row, fewer where they don't fit
         for (d in free) key("add-${d.key}") { OptionChip(d.label, d.icon, false) { s.sidebar.add(d.key) } }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        TextButton(onClick = { s.sidebar.clear(); s.sidebar.addAll(SidebarItems.DEFAULT) }) { Text("Reset to the standard layout") }
+}
+
+/**
+ * An example of the toolbar on a page: the rail on its side of a small sheet of paper, with the icons, ink dots, dividers and
+ * spaces in the order chosen. It only shows; the real rail is ToolRail.kt's.
+ */
+@Composable
+private fun ToolbarPreview(keys: List<String>, inks: List<Int>, side: RailSide) {
+    val sty = LocalSty.current
+    val vertical = side == RailSide.LEFT || side == RailSide.RIGHT
+    val cell = 26.dp
+    val entry: @Composable (String) -> Unit = { k ->
+        when {
+            k == "sep" -> androidx.compose.foundation.layout.Box(Modifier.padding(3.dp).then(if (vertical) Modifier.width(cell - 6.dp).height(1.dp) else Modifier.width(1.dp).height(cell - 6.dp)).background(sty.borderStrong))
+            k == "gap" -> androidx.compose.foundation.layout.Spacer(Modifier.size(cell * 0.6f))
+            k.startsWith("ink") && k.drop(3).toIntOrNull()?.let { it in inks.indices } == true -> androidx.compose.foundation.layout.Box(Modifier.size(cell), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.layout.Box(Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(inks[k.drop(3).toInt()])).border(1.dp, sty.inkMuted, androidx.compose.foundation.shape.CircleShape))
+            }
+            else -> SidebarItems.def(k)?.let { d ->
+                androidx.compose.foundation.layout.Box(Modifier.size(cell).clip(StyShapes.Sm).background(if (k == "pen") sty.honeyTint else androidx.compose.ui.graphics.Color.Transparent), contentAlignment = Alignment.Center) {
+                    SvgIcon(d.icon, if (k == "pen") sty.honeyText else sty.ink, 16.dp)
+                }
+            }
+        }
     }
-    Note("Planned: keep this layout the same on all your devices. For now it is kept on this device only.")
+    val rail: @Composable () -> Unit = {
+        if (vertical) Column(Modifier.background(sty.surface).border(1.dp, sty.border).padding(horizontal = 5.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { keys.forEach { entry(it) } }
+        else Row(Modifier.fillMaxWidth().background(sty.surface).border(1.dp, sty.border).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) { keys.forEach { entry(it) } }
+    }
+    val paper: @Composable (Modifier) -> Unit = { m ->
+        Column(m.background(sty.bg).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(6) { i -> androidx.compose.foundation.layout.Box(Modifier.width(if (i % 3 == 2) 40.dp else 70.dp).height(3.dp).clip(androidx.compose.foundation.shape.CircleShape).background(sty.border)) }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+        Text("Example", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+        val frame = Modifier.styDepth(Depth.Card, StyShapes.Md).clip(StyShapes.Md).border(1.dp, sty.borderStrong, StyShapes.Md)
+            .semantics { contentDescription = "An example of the toolbar on the ${side.label.lowercase()} of the page" }
+        when (side) {
+            RailSide.LEFT -> Row(frame.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) { rail(); paper(Modifier.width(72.dp).fillMaxHeight()) }
+            RailSide.RIGHT -> Row(frame.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) { paper(Modifier.width(72.dp).fillMaxHeight()); rail() }
+            RailSide.TOP -> Column(frame.fillMaxWidth()) { rail(); paper(Modifier.fillMaxWidth().height(96.dp)) }
+            RailSide.BOTTOM -> Column(frame.fillMaxWidth()) { paper(Modifier.fillMaxWidth().height(96.dp)); rail() }
+        }
+    }
 }

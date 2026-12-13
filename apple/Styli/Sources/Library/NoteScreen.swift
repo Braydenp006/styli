@@ -71,9 +71,7 @@ private struct MissingNote: View {
         .multilineTextAlignment(.center)
         .padding(StySize.space6)
         .frame(maxWidth: 560)
-        .background(Sty.surface, in: StyShape.lg)
-        .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
-        .styDepth(.focal, in: StyShape.lg)
+        .stySurface(in: StyShape.lg, depth: .focal)
         .padding(StySize.space6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Sty.bg.ignoresSafeArea())
@@ -248,9 +246,7 @@ private struct InkScreen: View {
         }
         .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: true, vertical: false)
-        .background(Sty.surface, in: StyShape.lg)
-        .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
-        .styDepth(.card, in: StyShape.lg)
+        .stySurface(in: StyShape.lg, depth: .card)
         .id(which) // a new popout starts at its top
     }
 }
