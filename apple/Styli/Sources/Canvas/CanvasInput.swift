@@ -22,7 +22,7 @@ extension InkCanvasView {
         geometry.infinite ? (x, y) : (min(max(x, 0), Float(geometry.pageW)), min(max(y, 0), Float(geometry.pageH)))
     }
 
-    var penBusy: Bool { stroking || snapped != nil || erasing || lassoing || lining || shaping || dotting || textTapping || tabling || charting }
+    var penBusy: Bool { stroking || snapped != nil || erasing || lassoing || lining || shaping || dotting || textTapping || tabling || charting || lasering || bucketing || connecting }
 
     /// UIKit's times (seconds since the device started) in milliseconds, as [PalmGuard] takes them (Android's eventTime).
     func ms(_ t: TimeInterval) -> Int { Int(t * 1000) }
@@ -62,6 +62,8 @@ extension InkCanvasView {
                     if undoPalmSlide && gestureActive && !pinched { undoPalm() } // the finger just before was the palm
                     penDown(t, event)
                 }
+            } else if rulerGrab(t) {
+                // the finger holds the ruler instead of moving the page
             } else if penTouch == nil && !stroking && !palmHeld && (fingers.isEmpty || gestureActive) {
                 if fingers.isEmpty && palm.isPalm(touchSize(t), ms(t.timestamp)) { palmHeld = true; continue } // a palm moves nothing
                 if fingers.isEmpty {
@@ -77,6 +79,7 @@ extension InkCanvasView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if touches.contains(where: { t in rulerFingers.contains { $0 === t } }) { moveRuler() }
         if let p = penTouch, touches.contains(p) { penGesture(.move, p, event) }
         if touches.contains(where: { t in fingers.contains { $0 === t } }) { moving(.move, event) }
     }
@@ -94,6 +97,7 @@ extension InkCanvasView {
             penGesture(cancelled ? .cancel : .up, p, event)
             penTouch = nil
         }
+        _ = releaseRuler(touches)
         let gone = fingers.filter { t in touches.contains { $0 === t } }
         if !gone.isEmpty {
             // iPadOS cancels a touch it takes for a palm (Android 13's FLAG_CANCELED); UIKit says no more than "cancelled".
@@ -119,6 +123,12 @@ extension InkCanvasView {
             return
         }
         if tool == .text { textTapping = true; textDown(px, py); return }
+        if tool == .connector {
+            connecting = true
+            connectFrom = (px, py); connectTo = connectFrom
+            return
+        }
+        if tool == .bucket { bucketing = true; bucketX = px; bucketY = py; return }
         if tool == .shape {
             shaping = true
             (shapeFromX, shapeFromY) = onPage(px, py); shapeToX = shapeFromX; shapeToY = shapeFromY
@@ -135,6 +145,8 @@ extension InkCanvasView {
             (tableFromX, tableFromY) = onPage(px, py); tableToX = tableFromX; tableToY = tableFromY
             return
         }
+        if tool == .laser { lasering = true; laserTo(t, event); return }
+        if startRuling(t) { return } // the pen is at the ruler's edge: it draws a line along it
         if tool == .dotted {
             dotting = true
             drawn.removeAll()
@@ -153,8 +165,6 @@ extension InkCanvasView {
             return
         }
         if tool == .lasso { lassoing = true; startLasso(t); return }
-        // shortcut: laser, connector and paint bucket are not ported yet; with them the pen does nothing.
-        if tool == .laser || tool == .connector || tool == .bucket { return }
         let hl = tool == .highlighter
         liveTool = hl ? .highlighter : .pen
         liveColor = hl ? highlighterColor : penColor
@@ -172,7 +182,10 @@ extension InkCanvasView {
 
     /// The rest of a pen gesture, to whichever tool started it.
     func penGesture(_ phase: Phase, _ t: UITouch, _ event: UIEvent?) {
-        if textTapping { textGesture(phase, t) }
+        if lasering { laser(phase, t, event) }
+        else if bucketing { bucketGesture(phase) }
+        else if connecting { connectGesture(phase, t) }
+        else if textTapping { textGesture(phase, t) }
         else if tabling { tableGesture(phase, t) }
         else if charting { chartGesture(phase, t) }
         else if shaping { shapeGesture(phase, t) }
@@ -280,11 +293,13 @@ extension InkCanvasView {
         switch phase {
         case .move:
             let x = pageX(t), y = pageY(t)
-            lineEnd = lineAngle ? (x, y) : LineGeometry.end(lineStartX, lineStartY, x, y) // with the angle on show the line goes exactly where the pen is
+            if let e = ruledEnd(t) { lineEnd = e } // along the ruler's edge, never snapped to level
+            else { lineEnd = lineAngle ? (x, y) : LineGeometry.end(lineStartX, lineStartY, x, y) } // with the angle on show the line goes exactly where the pen is
             invalidate()
         case .up, .cancel:
             let pts = phase == .cancel ? nil : LineGeometry.points(lineStartX, lineStartY, lineEnd.0, lineEnd.1, Int((t.timestamp - lineStartMs) * 1000))
             lining = false
+            ruling = false
             if let pts = pts {
                 if lineHl { _ = model.add(.highlighter, highlighterColor, highlighterWidth, pts) }
                 else { _ = model.add(lineDotted ? .dotted : .pen, penColor, penWidth, pts) }

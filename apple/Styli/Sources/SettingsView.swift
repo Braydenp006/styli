@@ -452,6 +452,7 @@ private struct SyncCard: View {
                 .disabled(core.syncing)
                 Note(text: "This device syncs while the app is open.")
                 PairOtherSection()
+                AtriumMoveSection()
             } else {
                 PairForm(keep: $keep, keepMb: $keepMb)
             }
@@ -690,3 +691,120 @@ private struct PairForm: View {
 }
 
 // relativeTimeText (SettingsScreen.kt) is StyliKit's.
+
+/// Settings, Sync on a paired device (AtriumMove.kt's AtriumMoveSettings): the atrium's move, a new atrium to follow, and
+/// confirming here a new atrium that replaces a lost one.
+private struct AtriumMoveSection: View {
+    @EnvironmentObject private var core: CoreBridge
+    @State private var move = AtriumMove.NONE
+    @State private var busy = false
+    @State private var said: String?
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            if !move.line().isEmpty { Note(text: move.line(), special: true) }
+            if move.asks {
+                Button("Follow") {
+                    busy = true
+                    Task {
+                        let err = await core.followMovedAtrium()
+                        said = err.map { "Not followed: \($0)" } ?? "This device now syncs with the new atrium."
+                        move = await core.atriumMove()
+                        busy = false
+                    }
+                }
+                .buttonStyle(StyButtonStyle(primary: true)).disabled(busy)
+            }
+            if let said { Note(text: said) }
+            SubHeading(text: "My atrium is gone")
+            Note(text: "If your atrium can't be started again, start a new one on a computer (in Styli's setup: My atrium is gone). Then type the words it shows here to confirm it. Your other devices then offer to follow it.")
+            if open { ConfirmAtriumForm { open = false } }
+            else { Button("Confirm a new atrium") { open = true }.buttonStyle(StyButtonStyle()) }
+        }
+        .task {
+            while !Task.isCancelled { // asks only while on screen
+                move = await core.atriumMove()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+}
+
+/// The address and words of a new atrium that replaces a lost one, like the pairing form; the emoji are compared after.
+private struct ConfirmAtriumForm: View {
+    @EnvironmentObject private var core: CoreBridge
+    let onClose: () -> Void
+    @State private var addr = ""
+    @State private var words = ""
+    @State private var typed = true
+
+    var body: some View {
+        let reading = words.allSatisfy(\.isWhitespace) ? WordReading.EMPTY : core.readWords(words)
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            field("New atrium's address (for example 192.168.2.178:7879)", Binding(get: { addr }, set: { addr = $0.trimmingCharacters(in: .whitespacesAndNewlines); typed = true }))
+                .keyboardType(.URL)
+            FlowRow(spacing: StySize.space3) {
+                Button(core.searching ? "Looking on this network…" : "Look again") { Task { await look() } }
+                    .buttonStyle(StyButtonStyle()).disabled(core.searching)
+                ForEach(Array(core.found.enumerated()), id: \.offset) { _, f in
+                    Button("\(f.0) at \(f.1)") { addr = f.1; typed = false }.buttonStyle(StyButtonStyle())
+                }
+            }
+            // A one-time secret, as when pairing: no autocorrect, so the keyboard does not learn it.
+            field("The four magic words", $words).keyboardType(.asciiCapable)
+            if !reading.suggest.isEmpty {
+                FlowRow(spacing: StySize.space2) {
+                    ForEach(reading.suggest, id: \.self) { w in Button(w) { words = completeLastWord(words, w) }.buttonStyle(StyButtonStyle()) }
+                }
+            }
+            if !reading.problem.isEmpty {
+                Text(reading.problem).font(StyType.body).foregroundStyle(Sty.honeyText)
+            } else if !reading.readsAs(words).isEmpty {
+                Text(reading.readsAs(words)).font(StyType.body).foregroundStyle(Sty.inkMuted)
+            }
+            HStack(spacing: StySize.space3) {
+                Button("Confirm") { core.confirmAtrium(addr.contains(":") ? addr : "\(addr):7879", words, typed) }
+                    .buttonStyle(StyButtonStyle(primary: true))
+                    .disabled(addr.isEmpty || !reading.ready || core.pairing != .idle)
+                Button("Cancel") { core.cancelPairing(); onClose() }.buttonStyle(StyButtonStyle())
+            }
+            switch core.pairing {
+            case .working: Text("Talking to the new atrium…").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            case .failed(_, let message):
+                HStack(spacing: StySize.space3) {
+                    Text(message).font(StyType.body).foregroundStyle(Sty.honeyText)
+                    Button("OK") { core.dismissFailure() }.buttonStyle(StyButtonStyle())
+                }
+            default: EmptyView()
+            }
+        }
+        // The device's own atrium is gone, so the only atrium on the network is likely the new one.
+        .task { await look() }
+        .alert("Do these match the new atrium?", isPresented: Binding(get: { if case .emoji = core.pairing { return true } else { return false } }, set: { _ in })) {
+            Button("They match") { core.confirmEmoji(true) }
+            Button("They don't match", role: .cancel) { core.confirmEmoji(false) }
+        } message: {
+            if case let .emoji(chars, names) = core.pairing {
+                Text("\(chars)\n\(names)\n\nCheck that the new atrium shows the same six symbols in the same order. This device then confirms it and syncs with it, and your other devices offer to follow it.")
+            }
+        }
+    }
+
+    private func look() async {
+        await core.search()
+        if let a = loneAtrium(core.found, addr) { addr = a; typed = false }
+    }
+
+    private func field(_ label: String, _ text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            TextField(label, text: text)
+                .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+                .background(Sty.surface, in: StyShape.md)
+                .overlay { StyShape.md.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+        }
+    }
+}

@@ -309,6 +309,9 @@ struct InkPopout<Extra: View>: View {
 /// The text tool's swatches (MainActivity.kt's throwaway palettes until the real picker comes). Zero alpha is the default.
 let TEXT_COLOURS: [UInt32] = [0, 0xFF00_0000, 0xFF61_6161, 0xFFC6_2828, 0xFFEF_6C00, 0xFFF9_A825, 0xFF2E_7D32, 0xFF00_838F, 0xFF15_65C0, 0xFF45_27A0, 0xFF7B_1FA2, 0xFFAD_1457]
 let HIGHLIGHTS: [UInt32] = [0, 0x99FF_EB3B, 0x9966_BB6A, 0x99F0_6292, 0x994F_C3F7, 0x99FF_B74D, 0x99BA_68C8, 0x994D_B6AC, 0x99EF_5350, 0x99BD_BDBD]
+/// Colours for fills: none, the see-through highlights, then some solid soft ones.
+let FILLS: [UInt32] = [0, 0x99FF_EB3B, 0x9966_BB6A, 0x99F0_6292, 0x994F_C3F7, 0x99FF_B74D,
+                       0xFFFF_F59D, 0xFFA5_D6A7, 0xFFF8_BBD0, 0xFF81_D4FA, 0xFFFF_CC80, 0xFFE1_BEE7, 0xFFFF_FFFF, 0xFFBD_BDBD, 0xFF61_6161]
 
 /// A palette of round swatches, as MainActivity.kt's picking dialog: tap one to use it. `text` marks the default "A" (else "none").
 struct PaletteSheet: View {

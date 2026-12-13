@@ -9,8 +9,8 @@ import UIKit
 /// them in with the note's picture store and PdfSources once those are wired in the app.
 @MainActor
 enum PagePicture {
-    /// `page` alone, `width` points wide (the page's own shape; an infinite canvas square).
-    static func make(_ page: PageModel, width: CGFloat) -> UIImage? {
+    /// An off-screen canvas showing `page` alone, about `width` points wide, and the page's box on it (an infinite canvas: the square it shows).
+    static func stage(_ page: PageModel, width: CGFloat) -> (InkCanvasView, CGRect)? {
         let p = page.page
         guard width >= 1, p.width > 0 || p.infinite else { return nil }
         let aspect = p.infinite || p.height == 0 ? 1 : CGFloat(p.width) / CGFloat(p.height)
@@ -21,6 +21,12 @@ enum PagePicture {
         let x0 = v.sx(0), y0 = v.sy(0), x1 = v.sx(Double(p.width)), y1 = v.sy(Double(p.height))
         let rect = p.infinite ? v.bounds : CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
         guard rect.width >= 1, rect.height >= 1 else { return nil }
+        return (v, rect)
+    }
+
+    /// `page` alone, `width` points wide (the page's own shape; an infinite canvas square).
+    static func make(_ page: PageModel, width: CGFloat) -> UIImage? {
+        guard case let (v, rect)? = stage(page, width: width) else { return nil }
         let scale = width / rect.width
         let format = UIGraphicsImageRendererFormat.preferred()
         format.opaque = true

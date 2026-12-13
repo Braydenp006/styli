@@ -35,9 +35,6 @@ extension InkCanvasView.Tool {
     static var allTools: [InkCanvasView.Tool] { InkTool.allCases.map(InkCanvasView.Tool.init) }
 }
 
-/// shortcut: the Swift canvas does not draw with these yet (CanvasInput.swift), so the rail leaves them out until it does.
-let UNPORTED_TOOLS: Set<InkCanvasView.Tool> = [.laser, .connector, .bucket]
-
 /// The rail icon of each tool.
 func toolIcon(_ t: InkCanvasView.Tool) -> String {
     switch t {
@@ -92,7 +89,16 @@ final class RailState: ObservableObject {
     @Published var viewLocked = false
     @Published var textColor: UInt32 = 0
     @Published var textHighlight: UInt32 = 0
-    @Published var picking = 0 // 0 none, 1 text colour, 2 highlight
+    @Published var picking = 0 // 0 none, 1 text colour, 2 highlight, 3 table lines, 4 table fill, 5 shape outline, 7 bucket, 10 selected highlights
+    @Published var tColor: UInt32 = 0
+    @Published var tFill: UInt32 = 0
+    @Published var sColor: UInt32 = 0
+    @Published var bColor: UInt32 = 0x99FF_EB3B
+    @Published var rulerUnits = RulerUnits.metric
+    @Published var route = Route.straight
+    @Published var connectAuto = false
+    @Published var startHead = Arrowhead.none
+    @Published var endHead = Arrowhead.filled
     @Published var tableDialog = false
 
     let settings: AppSettings
@@ -116,6 +122,36 @@ final class RailState: ObservableObject {
     func choose(_ t: InkCanvasView.Tool) {
         controller.tool = t
         if t == .table { tableDialog = true } // ask for the rows and columns first
+    }
+
+    /// What the colour picker opened as `code` offers (MainActivity.kt's picking dialog): its title, swatches, the one chosen, and
+    /// whether the empty swatch is the default ink ("A") rather than "none".
+    func palette(_ code: Int) -> (title: String, colours: [UInt32], chosen: UInt32, text: Bool) {
+        switch code {
+        case 1: return ("Text colour", TEXT_COLOURS, textColor, true)
+        case 2: return ("Highlight", HIGHLIGHTS, textHighlight, false)
+        case 3: return ("Lines colour", TEXT_COLOURS, tColor, true)
+        case 4: return ("Fill colour", FILLS, tFill, false)
+        case 5: return ("Outline colour", TEXT_COLOURS, sColor, true)
+        case 7: return ("Fill colour", FILLS, bColor, false)
+        default:
+            return ("Highlight colour", Array(HIGHLIGHTS.dropFirst()), controller.read { $0.selectedHighlightColor() } ?? 0, false)
+        }
+    }
+
+    /// Gives the colour to whatever the picker was opened for.
+    func applyColour(_ code: Int, _ c: UInt32) {
+        switch code {
+        case 1, 2:
+            if code == 1 { textColor = c } else { textHighlight = c }
+            let (t, h) = (textColor, textHighlight)
+            controller.with { $0.setTextStyle(t, h) }
+        case 3: tColor = c; controller.with { $0.setTableStyle(c, nil, nil) }
+        case 4: tFill = c; controller.with { $0.setTableStyle(nil, c, nil) }
+        case 5: sColor = c; controller.with { $0.setShapeStyle(c, nil, nil, nil) }
+        case 7: bColor = c; controller.with { $0.bucketColor = c }
+        default: controller.with { $0.recolorSelectedHighlights((c & 0xFF_FFFF) | 0x9900_0000) } // see-through, so the words show
+        }
     }
 
     func setInk(_ highlight: Bool, _ argb: UInt32) {
@@ -150,7 +186,7 @@ final class RailState: ObservableObject {
         case .undo: controller.undo(); return true
         case .redo: controller.redo(); return true
         default:
-            guard let t = a.tool.map(InkCanvasView.Tool.init), !UNPORTED_TOOLS.contains(t) else { return true }
+            guard let t = a.tool.map(InkCanvasView.Tool.init) else { return true }
             choose(t); return true
         }
     }
@@ -243,9 +279,7 @@ struct ToolRail: View {
             Color.clear.frame(width: side.vertical ? 1 : 28, height: side.vertical ? 28 : 1)
         } else if let d = SidebarItems.def(key) {
             if let group = TOOL_GROUPS[key] {
-                if !group.allSatisfy(UNPORTED_TOOLS.contains) {
-                    button(key, d.label, d.icon, chosen: group.contains(tool)) { rail.toolButton(key) }
-                }
+                button(key, d.label, d.icon, chosen: group.contains(tool)) { rail.toolButton(key) }
             } else if key.hasPrefix("ink"), let i = Int(key.dropFirst(3)), rail.settings.inkSlots.indices.contains(i) {
                 let c = rail.settings.inkSlots[i]
                 // Tap one to use it; tap the one in use to change what colour it is.
@@ -273,8 +307,10 @@ struct ToolRail: View {
                     button(key, d.label, d.icon, chosen: rail.open == key || ([.table, .shape, .bucket, .connector, .chart, .laser] as [InkCanvasView.Tool]).contains(tool)) { rail.open = rail.open == key ? nil : key }
                 case "assist":
                     button(key, d.label, d.icon, chosen: rail.open == key) { rail.open = rail.open == key ? nil : key }
+                case "ruler":
+                    button(key, d.label, d.icon, chosen: rail.open == key || controller.rulerShown) { rail.open = rail.open == key ? nil : key }
                 default:
-                    // shortcut: "image", "clip" and "ruler" need the photo picker, the clip shelf and the ruler, which the Swift canvas has not got yet.
+                    // shortcut: "image" and "clip" need the photo picker and the clip shelf, which the Swift canvas has not got yet.
                     EmptyView()
                 }
             }
@@ -338,7 +374,7 @@ struct RailPopout: View {
             case "more":
                 // Only the tools that are not already on the sidebar.
                 let onRail = Set(s.sidebar.flatMap { TOOL_GROUPS[$0] ?? [] })
-                let rest = InkCanvasView.Tool.allTools.filter { !onRail.contains($0) && !UNPORTED_TOOLS.contains($0) }
+                let rest = InkCanvasView.Tool.allTools.filter { !onRail.contains($0) }
                 PopHeading("Other tools")
                 if rest.isEmpty { Text("Every tool is on the sidebar.").font(.system(size: 13)).foregroundStyle(Sty.inkMuted).padding(.horizontal, 16).padding(.vertical, 8) }
                 ForEach(Array(stride(from: 0, to: rest.count, by: 4)), id: \.self) { start in
@@ -349,6 +385,7 @@ struct RailPopout: View {
                     }
                     .padding(.horizontal, 12)
                 }
+                if !onRail.contains(tool) { options(tool) } // the options of a tool picked here (connector, bucket, table...)
             case "assist":
                 // Hold the pen still at the end of a stroke and a line or shape is drawn clean. These stay open to change several.
                 let names = ["off", "low", "medium", "high"]
@@ -357,8 +394,18 @@ struct RailPopout: View {
                 PopRow(text: "Shapes: \(names[s.pShapes])") { assist { $0.pShapes = ($0.pShapes + 1) % 4 } }
                 PopRow(text: "Level and upright: \(names[s.pLevel])") { assist { $0.pLevel = ($0.pLevel + 1) % 4 } }
                 PopRow(text: "Hold: \(["0.3", "0.5", "0.8", "1.2"][s.pHold]) s") { assist { $0.pHold = ($0.pHold + 1) % 4 } }
+            case "ruler":
+                PopHeading("Ruler")
+                PopRow(text: controller.rulerShown ? "Hide ruler" : "Show ruler") { controller.with { $0.toggleRuler() }; rail.open = nil }
+                angleRow
+                PopHeading("Units")
+                ForEach(RulerUnits.allCases, id: \.self) { u in
+                    PopRow(text: ["metric", "inches", "both"][RulerUnits.allCases.firstIndex(of: u) ?? 0], chosen: u == rail.rulerUnits) {
+                        rail.rulerUnits = u; controller.with { $0.rulerUnits = u }; rail.open = nil
+                    }
+                }
             default:
-                options(tool) // text, shape, table
+                options(tool) // text, shape, table, connector, bucket
             }
         }
     }
@@ -412,6 +459,27 @@ struct RailPopout: View {
         if tool == .table {
             PopRow(text: "Table: \(rail.tRows) rows, \(rail.tCols) columns") { rail.tableDialog = true }
         }
+        if tool == .connector {
+            PopHeading("Connector")
+            PopRow(text: "Route: \(routeLabel(rail.route).lowercased())") {
+                let all = Route.allCases, r = all[((all.firstIndex(of: rail.route) ?? 0) + 1) % all.count]
+                rail.route = r; controller.with { $0.connectorRoute = r }
+            }
+            PopRow(text: "Attach: " + (rail.connectAuto ? "aim at the other end" : "exact spot (snaps to side middles)")) {
+                rail.connectAuto.toggle(); let a = rail.connectAuto; controller.with { $0.connectAuto = a }
+            }
+            PopRow(text: "Start: \(headLabel(rail.startHead).lowercased())") {
+                let all = Arrowhead.allCases, h = all[((all.firstIndex(of: rail.startHead) ?? 0) + 1) % all.count]
+                rail.startHead = h; controller.with { $0.connectorFromHead = h }
+            }
+            PopRow(text: "End: \(headLabel(rail.endHead).lowercased())") {
+                let all = Arrowhead.allCases, h = all[((all.firstIndex(of: rail.endHead) ?? 0) + 1) % all.count]
+                rail.endHead = h; controller.with { $0.connectorToHead = h }
+            }
+        }
+        if tool == .bucket {
+            PopRow(text: "Fill colour") { rail.picking = 7 }
+        }
         if tool == .text {
             PopRow(text: "Text colour") { rail.picking = 1 }
             PopRow(text: "Highlight") { rail.picking = 2 }
@@ -428,7 +496,8 @@ func popoutWidth(_ which: String) -> CGFloat? {
     case "eraser": return 200
     case "text": return 190
     case "shape": return 312
-    case "table", "lasso": return 240
+    case "table", "lasso", "connector", "bucket": return 240
+    case "ruler": return 220
     case "pen", "line", "highlighter", "ink0", "ink1", "ink2": return nil // as wide as they are (312)
     default: return 260
     }

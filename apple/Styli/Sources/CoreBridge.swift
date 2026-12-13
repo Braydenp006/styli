@@ -218,6 +218,57 @@ final class CoreBridge: ObservableObject {
 
     func dismissFailure() { if case .failed = pairing { pairing = .idle } }
 
+    // ---- Moving the atrium, and replacing one that is gone (AtriumMove.kt, SyncCore.kt) ----
+
+    /// Whether the atrium is moving, and a new atrium to follow.
+    func atriumMove() async -> AtriumMove {
+        guard let c = core else { return .NONE }
+        return await withCheckedContinuation { (k: CheckedContinuation<AtriumMove, Never>) in queue.async { k.resume(returning: AtriumMove.parse(c.status())) } }
+    }
+
+    /// Follows the new atrium another device confirmed, after the person's tap. Returns what went wrong, or nil.
+    func followMovedAtrium() async -> String? {
+        guard let c = core else { return "the sync core is not open" }
+        defer { refresh() }
+        return await withCheckedContinuation { (k: CheckedContinuation<String?, Never>) in
+            queue.async {
+                do { try c.followMovedAtrium(); k.resume(returning: nil) } catch {
+                    let m = error.localizedDescription
+                    k.resume(returning: m.isEmpty ? "could not follow it" : m)
+                }
+            }
+        }
+    }
+
+    /// Confirms, from this paired device, a new atrium that replaces a lost one, with its words; then follows it. Progress
+    /// shows in `pairing`, as when pairing (the emoji are compared after).
+    func confirmAtrium(_ addr: String, _ words: String, _ typed: Bool) {
+        guard let c = core else { return }
+        pairing = .working
+        let listener = CorePairListener(
+            emoji: { chars, names in Task { @MainActor [weak self] in self?.pairing = .emoji(chars: chars, names: names) } },
+            finished: { code, message in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.pairing = code.isEmpty ? .idle : .failed(code: code, message: message)
+                    self.refresh()
+                }
+            })
+        pairListener = listener
+        queue.async {
+            do { try c.confirmAtrium(addr, words: words, typed: typed, l: listener) } catch {
+                let message = error.localizedDescription
+                Task { @MainActor [weak self] in self?.pairing = .failed(code: "error", message: message.isEmpty ? "could not start" : message) }
+            }
+        }
+    }
+
+    /// Stops a confirmation or pairing that is under way.
+    func cancelPairing() {
+        if let c = core { queue.async { c.cancelPair() } }
+        pairing = .idle
+    }
+
     /// After "revoked_key": make this device a new key (the old one is kept aside). Returns what went wrong, or nil.
     func newKey() async -> String? {
         guard let c = core else { return nil }

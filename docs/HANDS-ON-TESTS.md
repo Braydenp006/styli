@@ -74,6 +74,7 @@ The Swift app builds on GitHub's Mac and opens on iPad and iPhone simulators, an
 
 - [ ] The Swift app on a real iPad with the pen: pairing, writing, the Tabularium, and the Nexus with its paths (needs an Apple ID to install; see `APPLE.md`).
 - [ ] The Swift app on a real iPhone: the bottom bar, the Tabularium and opening a note.
+- [ ] The Swift app's newer tools on an iPad: the laser, the ruler (drawing along it and its marks), the paint bucket, connectors and their bend points, the selection bar, the chart and table data windows, exporting chosen pages as a PDF, and moving the atrium.
 - [ ] The Android phone layout on a real phone (or an emulator under 600 dp wide): the bottom tool bar, pop-outs above it, the smaller covers, Settings in one column, and turning the phone sideways.
 - [ ] The Android tablet still looks as before after the phone layout (a split-screen window under 600 dp gets the phone layout).
 

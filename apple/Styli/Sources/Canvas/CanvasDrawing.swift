@@ -55,6 +55,8 @@ extension InkCanvasView {
             drawPage(ctx)
         }
         activate(work)
+        drawPlusCells(ctx)
+        drawChosen(ctx)
         drawCarried(ctx)
         drawLassoOverlay(ctx)
         drawGuides(ctx)
@@ -63,8 +65,13 @@ extension InkCanvasView {
         drawSnapPreview(ctx)
         drawTextDragPreview(ctx)
         drawShapeDragPreview(ctx)
+        drawConnectorPreview(ctx)
         drawTableDragPreview(ctx)
         drawChartDragPreview(ctx)
+        drawBendHint(ctx)
+        drawRuler(ctx)
+        drawLaser(ctx)
+        if let f = onDrawn { DispatchQueue.main.async(execute: f) } // the selection bar follows the selection as the page moves
     }
 
     func drawPage(_ ctx: CGContext) {
@@ -340,9 +347,10 @@ extension InkCanvasView {
         Box(Double(c.map { $0.0 }.min() ?? 0), Double(c.map { $0.1 }.min() ?? 0), Double(c.map { $0.0 }.max() ?? 0), Double(c.map { $0.1 }.max() ?? 0))
     }
 
-    // ---- Connectors (drawn; making and editing them is not ported yet) ----
+    // ---- Connectors (made in CanvasTools.swift) ----
 
-    func drawConnector(_ ctx: CGContext, _ c: Connector) {
+    func drawConnector(_ ctx: CGContext, _ c0: Connector) {
+        let c = connPreview.flatMap { $0.id == c0.id ? $0 : nil } ?? c0 // a handle drag shows as it goes
         let m = selection.contains(c.id) ? dragMap : nil
         func e(_ x: End) -> End { if let m = m, x.shape == nil { return End(nil, 0, m.x(x.x, x.y), m.y(x.x, x.y)) } else { return x } }
         let live = m != nil ? c.copy(from: e(c.from), to: e(c.to)) : c

@@ -4,12 +4,14 @@ import StyliKit
 
 extension InkCanvasView {
     /// What is selected, for the bar that floats under it: where it is on the screen, and what kinds it holds.
-    struct SelectionInfo {
+    struct SelectionInfo: Equatable {
         let rect: CGRect
         let table: Bool, chart: Bool, picture: Bool, text: Bool, shape: Bool, connector: Bool
         let cell: Bool // a table cell is chosen (rows and columns can be deleted)
         let highlight: Bool // text highlights are selected (their colour can be changed)
         let onlyHighlights: Bool // and nothing else is
+        /// One connector on its own: its route and heads, and whether it has bend points (nil and false otherwise).
+        let route: Route?, fromHead: Arrowhead?, toHead: Arrowhead?, hasVia: Bool
     }
 
     /// Nil when nothing is selected or it is being dragged.
@@ -18,6 +20,7 @@ extension InkCanvasView {
         guard let q = selectionQuad() else { return nil }
         let xs = (0...3).map { sx(q.corner($0).0) }, ys = (0...3).map { sy(q.corner($0).1) }
         let one = selection.count == 1 ? selection.first : nil
+        let alone = connectorAlone()
         return SelectionInfo(
             rect: CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!),
             table: lineTable() != nil || one.flatMap { model.tableOf($0) } != nil,
@@ -26,7 +29,8 @@ extension InkCanvasView {
             text: model.texts.contains { selection.contains($0.id) }, shape: model.shapes.contains { selection.contains($0.id) },
             connector: model.connectors.contains { selection.contains($0.id) },
             cell: lineTable() != nil && cellSel != nil,
-            highlight: model.highlights.contains { selection.contains($0.id) }, onlyHighlights: onlyHighlights()
+            highlight: model.highlights.contains { selection.contains($0.id) }, onlyHighlights: onlyHighlights(),
+            route: alone?.route, fromHead: alone?.fromHead, toHead: alone?.toHead, hasVia: !(alone?.via.isEmpty ?? true)
         )
     }
 
@@ -201,13 +205,30 @@ extension InkCanvasView {
         let box = onlyHighlights() ? nil : selectionQuad() // a highlight stays with its words: nothing to move, resize or turn
         dragMap = nil
         linePreview = nil
+        connPreview = nil
+        connBase = nil
         shapePreview = nil
         shapeBase = nil
         chartPreview = nil
         chartBase = nil
         guides = []
-        // shortcut: a connector on its own gets the frame, not handles on its ends and bend (not ported yet); no crop handles either.
-        if let box = box {
+        let conn = connectorAlone()
+        if conn == nil { addingBend = false }
+        if conn != nil && addingBend { drag = .add; dragStartX = px; dragStartY = py; return } // the tap says where
+        // shortcut: no crop handles on a picture yet.
+        if let conn = conn { // a connector on its own: handles on its ends and middle, or drag the line itself
+            let e = conn.ends { self.model.shapeOf($0) }
+            let path = conn.path { self.model.shapeOf($0) }
+            // The ends, then each bend point; a connector with none has one handle in the middle to bend it.
+            var handles: [(Drag, (Float, Float), Int)] = [(.connFrom, e.a, 0), (.connTo, e.b, 0)]
+            if conn.via.isEmpty { handles.append((.connBend, Routes.middle(path), 0)) } else { handles += conn.via.enumerated().map { (.connVia, $0.element, $0.offset) } }
+            if let hit = handles.map({ ($0.0, $0.2, dist($0.1, at)) }).filter({ $0.2 < Self.HANDLE_PX }).min(by: { $0.2 < $1.2 }) {
+                drag = hit.0; connViaIndex = hit.1; connBase = conn; connPreview = conn
+                if drag == .connVia { lastVia = connViaIndex }
+                return
+            }
+            if CGFloat(LassoGeometry.distToPath(Float(px), Float(py), path)) * CGFloat(g.scale) < Self.HANDLE_PX { drag = .move; dragStartX = px; dragStartY = py; return }
+        } else if let box = box {
             // A shape on its own has handles on its corners (a polygon) or its corner radius (a rectangle). One that is
             // nearer than every frame corner wins (a tie too), so a polygon's corner on the frame's corner can still be had.
             let frame = (0...3).map { dist(box.corner($0), at) }.min()!
@@ -269,6 +290,47 @@ extension InkCanvasView {
             }
         case .chartSize:
             if let b = chartBase { chartPreview = b.stretched(chartCorner, Float(px), Float(py), Self.MIN_CHART_W, Self.MIN_CHART_H) }
+        case .add: break
+        case .connFrom:
+            if let c = connBase {
+                let other = c.via.first ?? c.ends { self.model.shapeOf($0) }.b
+                let from = snapFree(endAt((Float(px), Float(py))), c.route, other)
+                connPreview = c.copy(from: from); guides = freeGuides(from, other)
+            }
+        case .connTo:
+            if let c = connBase {
+                let other = c.via.last ?? c.ends { self.model.shapeOf($0) }.a
+                let to = snapFree(endAt((Float(px), Float(py))), c.route, other)
+                connPreview = c.copy(to: to); guides = freeGuides(to, other)
+            }
+        case .connVia:
+            if let c = connBase {
+                var at: (Float, Float) = (Float(px), Float(py))
+                if c.route == .elbow { // right angles line up with the points on either side
+                    let e = c.ends { self.model.shapeOf($0) }
+                    let chain = [e.a] + c.via + [e.b] // only the two points either side of this one count
+                    let sn = Routes.snapPointWith(at, [chain[connViaIndex], chain[connViaIndex + 2]], Float(Double(Self.SNAP_PX) / g.scale))
+                    at = sn.p
+                    guides = [sn.xFrom, sn.yFrom].compactMap { $0 }.map { ShapeEdit.Guide(at.0, at.1, $0.0, $0.1) }
+                }
+                var via = c.via
+                via[connViaIndex] = at
+                connPreview = c.copy(via: via)
+            }
+        case .connBend:
+            if let c = connBase {
+                let e = c.ends { self.model.shapeOf($0) }
+                let route: Route = c.route == .straight ? .curve : c.route // pulling a straight line bends it into a curve
+                let bend = Routes.bendFor(route, e.a, e.da, e.b, e.db, (Float(px), Float(py)))
+                let (snapped, at) = Routes.snappedBend(route, e.a, e.da, e.b, e.db, bend, Float(Double(Self.SNAP_PX) / g.scale))
+                connPreview = c.copy(route: route, bend: snapped)
+                // The line it lined up on, along the span between the ends.
+                if let at = at {
+                    let m = Routes.middle(Routes.path(route, e.a, e.da, e.b, e.db, snapped))
+                    let vertical = abs(m.0 - at) < abs(m.1 - at)
+                    guides = [vertical ? ShapeEdit.Guide(at, e.a.1, at, e.b.1) : ShapeEdit.Guide(e.a.0, at, e.b.0, at)]
+                } else { guides = [] }
+            }
         case .rotate:
             if let b = dragBox {
                 let (cx, cy) = b.centre
@@ -319,6 +381,13 @@ extension InkCanvasView {
             case .chartSize:
                 if !cancelled, let p = chartPreview, p != chartBase { _ = model.setChart(p) }
                 chartPreview = nil; chartBase = nil
+            case .add:
+                if !cancelled { addBendAt(Float(dragStartX), Float(dragStartY)) } else { addingBend = false }
+            case .connFrom, .connTo, .connBend, .connVia:
+                if !cancelled, let c = connPreview, c !== connBase {
+                    let (a, b) = c.resolve { self.model.shapeOf($0) } // the ends remember where they landed
+                    _ = model.setConnector(c.copy(from: c.from.at(a), to: c.to.at(b)))
+                }
             case .move, .resize, .rotate:
                 let moved = cancelled ? nil : dragMap
                 // A touch that hardly moved is a tap: on a lone table it picks the cell; it never nudges anything.
@@ -334,6 +403,8 @@ extension InkCanvasView {
             dragMap = nil
             linePreview = nil
             lineBase = nil
+            connPreview = nil
+            connBase = nil
             shapePreview = nil
             shapeBase = nil
             guides = []
@@ -357,6 +428,17 @@ extension InkCanvasView {
             }
             setDash(ctx, 14, 10)
             ctx.strokePath()
+        }
+        if let c = connectorAlone() {
+            let e = c.ends { self.shapeNow($0) }
+            let path = c.path { self.shapeNow($0) }
+            func fpt(_ p: (Float, Float)) -> CGPoint { CGPoint(x: sx(Double(p.0)), y: sy(Double(p.1))) }
+            let r = 12 * Self.PX
+            for p in [e.a, e.b] { ctx.fillEllipse(in: CGRect(x: fpt(p).x - r, y: fpt(p).y - r, width: 2 * r, height: 2 * r)) } // ends: drag to move or re-attach
+            // Bend points (or, with none, the middle) are squares: drag to bend.
+            let s = 10 * Self.PX
+            for m in c.via.isEmpty ? [Routes.middle(path)] : c.via { ctx.fill(CGRect(x: fpt(m).x - s, y: fpt(m).y - s, width: 2 * s, height: 2 * s)) }
+            return
         }
         guard let q = selectionQuad() else { return }
         func spt(_ c: (Double, Double)) -> CGPoint { CGPoint(x: sx(c.0), y: sy(c.1)) }

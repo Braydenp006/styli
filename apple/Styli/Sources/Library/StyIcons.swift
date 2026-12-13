@@ -51,6 +51,22 @@ enum MoreIcons {
     static let lineHighlighter = "M5 19L19 5M3 15L15 3M9 21L21 9"
     static let eraserWhole = "M7 21l-4.3-4.3a1 1 0 010-1.4l10-10a1 1 0 011.4 0l5.6 5.6a1 1 0 010 1.4L11 21M22 21H7"
     static let check = "M20 6L9 17l-5-5"
+    static let more = "M12 5h.01M12 12h.01M12 19h.01"
+    // The selection bar's icons (ToolRail.kt's Icons24, values copied exactly).
+    static let up = "M6 15l6-6 6 6"
+    static let delete = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+    static let layers = "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5"
+    static let toFront = "M12 17V5M6 11l6-6 6 6M5 21h14"
+    static let toBack = "M12 7v12M6 13l6 6 6-6M5 3h14"
+    static let forward = "M12 19V5M5 12l7-7 7 7"
+    static let backward = "M12 5v14M19 12l-7 7-7-7"
+    static let routeStraight = "M4 20L20 4"
+    static let routeElbow = "M4 20h8V4h8"
+    static let routeCurve = "M4 20C4 6 20 18 20 4"
+    static let headNone = "M4 12h16"
+    static let headOpen = "M4 12h16M14 6l6 6-6 6"
+    static let headFilled = "M4 12h9M12 6l8 6-8 6z"
+    static let headDot = "M4 12h10M14 12a3 3 0 106 0 3 3 0 10-6 0"
 }
 
 /// IconBtn: a 44 pt button; the chosen one has the honey tint behind it (the icon stays ink).

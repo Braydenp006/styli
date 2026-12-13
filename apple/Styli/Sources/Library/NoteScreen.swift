@@ -88,6 +88,8 @@ private struct InkScreen: View {
     @StateObject private var rail: RailState
     @Environment(\.horizontalSizeClass) private var width
     @State private var popSize = CGSize.zero
+    @State private var exported: Exported?
+    @State private var exportError: String?
 
     init(file: NoteFile, notebook: Notebook, settings: AppSettings, onBack: @escaping () -> Void) {
         self.file = file
@@ -105,6 +107,7 @@ private struct InkScreen: View {
             .anchorPreference(key: RailAnchors.self, value: .bounds) { ["canvas": $0] }
             // A phone: the folder panel's arrow in the page's bottom left corner, just above the tool bar.
             .overlay(alignment: .bottomLeading) { if width == .compact { FolderArrowButton().padding(StySize.space3) } }
+            .overlay { SelectionBar(rail: rail, controller: rail.controller) }
         let bar = ToolRail(rail: rail, controller: rail.controller, side: side)
         VStack(spacing: 0) {
             if width != .compact { header }
@@ -121,6 +124,12 @@ private struct InkScreen: View {
             }
         }
         .overlay(alignment: .top) { if width == .compact { floatingHeader } } // a phone: glass buttons over the page
+        .overlay(alignment: .top) {
+            ChooseBar(controller: rail.controller) { export($0) }.padding(.top, width == .compact ? StySize.touch + StySize.space3 : 60)
+        }
+        .sheet(item: $exported) { e in ShareSheet(items: [e.url]) }
+        .modifier(DataWindows(controller: rail.controller))
+        .alert(exportError ?? "", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") { exportError = nil } }
         .background(Sty.bg.ignoresSafeArea())
         .onChange(of: rail.open) { popSize = .zero }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); rail.keep(file) } } // the pens are changed from the menus: keep them
@@ -129,11 +138,9 @@ private struct InkScreen: View {
         }
         .styDialog(isPresented: Binding(get: { rail.picking != 0 }, set: { if !$0 { rail.picking = 0 } })) {
             let code = rail.picking
-            PaletteSheet(title: code == 1 ? "Text colour" : "Highlight", palette: code == 1 ? TEXT_COLOURS : HIGHLIGHTS,
-                         chosen: code == 1 ? rail.textColor : rail.textHighlight, text: code == 1, onPick: { c in
-                if code == 1 { rail.textColor = c } else { rail.textHighlight = c }
-                let (t, h) = (rail.textColor, rail.textHighlight)
-                rail.controller.with { $0.setTextStyle(t, h) }
+            let p = rail.palette(code)
+            PaletteSheet(title: p.title, palette: p.colours, chosen: p.chosen, text: p.text, onPick: { c in
+                rail.applyColour(code, c)
                 rail.picking = 0
             }, onClose: { rail.picking = 0 })
         }
@@ -154,6 +161,7 @@ private struct InkScreen: View {
             Text(file.name).font(.custom("Georgia", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
                 .padding(.horizontal, StySize.space3).frame(height: StySize.touch).styGlass(in: Capsule())
             Spacer(minLength: 0)
+            noteMenu.styGlass(in: Circle())
         }
         .padding(.horizontal, StySize.space3).padding(.top, StySize.space2)
     }
@@ -166,10 +174,33 @@ private struct InkScreen: View {
             IconBtn("Back to the Tabularium", MoreIcons.back) { rail.keep(file); onBack() }
             Text(file.name).font(.custom("Georgia", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
             Spacer(minLength: 0)
+            noteMenu
         }
         .padding(.horizontal, 12).frame(height: 60)
         .background(Sty.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(Sty.border).frame(height: 1) }
+    }
+
+    /// The note's menu (ToolRail.kt's page menu): export it as a PDF, or choose the pages to export.
+    private var noteMenu: some View {
+        Menu {
+            Button("Export as PDF") { export(nil) }
+            Button("Export chosen pages as PDF") {
+                rail.open = nil
+                if rail.controller.canChoosePages { rail.controller.startChoosingPages() }
+                else { exportError = "Pages can be chosen only in a note of two or more pages, and not on a canvas" }
+            }
+        } label: {
+            SvgIcon(d: MoreIcons.more).frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Note menu")
+    }
+
+    /// Makes the PDF (of the chosen pages, when given) and offers it in the share sheet.
+    private func export(_ only: [PageModel]?) {
+        if let only, only.isEmpty { exportError = "Choose at least one page to export"; return }
+        rail.keep(file)
+        do { exported = Exported(url: try PdfOut.write(file, only: only)) } catch { exportError = "Could not export the PDF: \(error.localizedDescription)" }
     }
 
     /// The open popout, coming out of the button that opened it, over the page; a tap on the page closes it.
@@ -221,5 +252,47 @@ private struct InkScreen: View {
         .overlay { StyShape.lg.strokeBorder(Sty.border, lineWidth: 1) }
         .styDepth(.card, in: StyShape.lg)
         .id(which) // a new popout starts at its top
+    }
+}
+
+/// Choosing pages for a PDF: the pages are seen from afar, a tap ticks or unticks one, and Export makes a PDF of the ticked ones.
+private struct ChooseBar: View {
+    @ObservedObject var controller: CanvasController
+    let onExport: ([PageModel]) -> Void
+
+    var body: some View {
+        if let n = controller.chosenCount {
+            HStack(spacing: StySize.space2) {
+                Text(n == 0 ? "Tap the pages to export" : n == 1 ? "1 page chosen" : "\(n) pages chosen").font(StyType.body).foregroundStyle(Sty.ink)
+                Button("Cancel") { controller.stopChoosingPages() }.buttonStyle(StyButtonStyle())
+                Button("Export") { onExport(controller.takeChosenPages()) }.buttonStyle(StyButtonStyle(primary: true)).disabled(n == 0)
+            }
+            .padding(.leading, StySize.space5).padding(.trailing, StySize.space2).padding(.vertical, StySize.space1)
+            .background(Sty.surface, in: Capsule())
+            .overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+            .styDepth(.card, in: Capsule())
+            .padding(StySize.space4)
+        }
+    }
+}
+
+/// The chart and table data windows, over the whole screen while one is open (MainActivity.kt's ChartDialog and TableDialog).
+private struct DataWindows: ViewModifier {
+    @ObservedObject var controller: CanvasController
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: $controller.chartEdit) { e in
+                ChartDialog(chart: e.chart, live: controller.chartLive,
+                            onDone: { controller.commitChart($0, e.isNew) }, onCancel: { controller.cancelChart() })
+            }
+            .fullScreenCover(item: $controller.tableEdit) { e in
+                TableDialog(
+                    table: e.table,
+                    onDone: { controller.commitTable(e.table.id, $0, $1, $2) },
+                    onChart: { controller.chartFromTable(e.table.id, $0, $1, $2, $3, $4, $5, $6, $7) },
+                    onCancel: { controller.tableEdit = nil }
+                )
+            }
     }
 }

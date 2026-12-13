@@ -89,6 +89,7 @@ struct LibraryView: View {
         .overlayPreferenceValue(MenuAnchor.self) { a in GeometryReader { g in if menuOpen, let a { menuPopout(g[a], g) } } }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute += 1 } }
         .styDialog(item: $action) { a in dialog(lib, a) }
+        .background { AtriumMovedPrompt() } // a new atrium that replaces a lost one: follow it?
         .onChange(of: model.request?.id) { if let r = model.request { model.request = nil; action = r } }
     }
 
@@ -521,4 +522,35 @@ struct DangerButtonStyle: ButtonStyle {
 private struct MenuAnchor: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? = nil
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
+/// On the library: asks once a run whether to follow a new atrium that another device confirmed (AtriumMove.kt's AtriumMovedPrompt).
+private struct AtriumMovedPrompt: View {
+    @EnvironmentObject private var core: CoreBridge
+    @State private var move = AtriumMove.NONE
+    @State private var notNow = false
+    @State private var said: String?
+
+    var body: some View {
+        let st = core.status
+        ZStack {
+            Color.clear
+                .alert("Follow your new atrium?", isPresented: Binding(get: { !notNow && move.asks }, set: { if !$0 { notNow = true } })) {
+                    Button("Follow") {
+                        notNow = true
+                        Task {
+                            let err = await core.followMovedAtrium()
+                            said = err.map { "Not followed: \($0). Try again in Settings, Sync." } ?? "This device now syncs with the new atrium."
+                        }
+                    }
+                    Button("Not now", role: .cancel) { notNow = true }
+                } message: {
+                    if let o = move.offer { Text(AtriumMove.followText(o) + " This device keeps its notes and sends the new atrium anything it lacks.") }
+                }
+            Color.clear
+                .alert(said ?? "", isPresented: Binding(get: { said != nil }, set: { if !$0 { said = nil } })) { Button("OK") { said = nil } }
+        }
+        .allowsHitTesting(false)
+        .task(id: "\(st.paired)|\(st.lastSync)|\(st.error)") { if st.paired { move = await core.atriumMove() } }
+    }
 }

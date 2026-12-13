@@ -86,9 +86,8 @@ extension InkCanvasView {
             if !glides && !pinched && !palmLifted && slid > Double(Self.SLIDE_MIN_PX) { settle() } // otherwise it settles when the glide ends
             let tapped = !pinched && !palmLifted && moveTotal < Double(Self.TAP_PX) * 1.5
             let farAway = layout != nil && !vp.infinite && vp.percent(max(1, Int(work.page.width))) < Self.ZOOMED_OUT_PERCENT
-            // A tap on a page, seen from afar, zooms into it.
-            // shortcut: Android also adds a page on a tap in an empty cell; not ported.
-            if tapped && farAway, let hit = layout?.pageAt(vp.toPageX(Double(lastX)), vp.toPageY(Double(lastY))) { zoomIntoPage(hit) }
+            // Seen from afar: a tap on a page zooms into it (or ticks it while pages are chosen); one on an empty cell shows its plus, and one on that plus adds a page.
+            if tapped && farAway { tapFromAfar(lastX, lastY) }
             // A clean finger tap on a picture (not seen from afar, not a palm, not just after the pen) selects it.
             if tapped && !farAway && now - penSeenAt > Self.PEN_QUIET_MS && !palm.tooBig(size) { tapPicture(lastX, lastY) }
             gestureActive = false

@@ -51,6 +51,7 @@ final class InkCanvasView: UIView {
             if tool != .text { finishText() }
             tabling = false
             charting = false
+            addingBend = false
             selection.removeAll() // a selection only lives while the lasso is the tool
             cellSel = nil
             invalidate()
@@ -82,6 +83,15 @@ final class InkCanvasView: UIView {
     var layout: NotebookLayout? // nil while a notebook holds an infinite canvas: that page alone
     var geometry: PageView
     var shownKey: [[Int]] = []
+
+    // ---- Seen from afar (CanvasOverview.swift) ----
+    /// The empty cell whose plus is showing: a tap on that plus adds a page there. Nil when no cell shows one.
+    var plusCell: (Int, Int)?
+    /// The pages ticked, while pages are being chosen for a PDF; nil otherwise.
+    var choosing: [PageModel]?
+    var chooseWhenSized = false
+    /// Called whenever a page is ticked or unticked, or choosing starts or stops, so the screen can show how many are chosen.
+    var onChosenChanged: (() -> Void)?
 
     /// Locks scrolling and zooming (fingers do nothing).
     var viewLocked = false
@@ -165,6 +175,39 @@ final class InkCanvasView: UIView {
     /// Lines to draw while something snaps (page units); empty otherwise.
     var guides: [ShapeEdit.Guide] = []
 
+    // ---- Laser, ruler, paint bucket and connectors (CanvasTools.swift) ----
+    var lasering = false
+    let laserTrail = LaserTrail()
+    /// The ruler, or nil when it is hidden. It is not saved and not synced.
+    var ruler: Ruler?
+    /// What the ruler's edges measure.
+    var rulerUnits = RulerUnits.metric { didSet { invalidate() } }
+    var rulerFingers: [UITouch] = [] // the fingers holding the ruler (up to two)
+    var rulerLast: [ObjectIdentifier: CGPoint] = [:]
+    var ruling = false // a line is being drawn along the ruler's edge...
+    var rulerSide = 0 // ...this one
+    /// The colour poured; zero alpha empties what is tapped.
+    var bucketColor: UInt32 = 0x99FF_EB3B
+    /// Gaps up to this big (page units, 1 mm) in the lines round an area do not let the paint out.
+    var bucketGap: Float = 100
+    var bucketing = false
+    var bucketX: Float = 0, bucketY: Float = 0
+    var connecting = false
+    var connectFrom: (Float, Float) = (0, 0)
+    var connectTo: (Float, Float) = (0, 0)
+    /// The heads and route of the next connector, and whether its ends stick to an exact spot on a shape (false) or aim at the other end (true).
+    var connectorFromHead = Arrowhead.none
+    var connectorToHead = Arrowhead.filled
+    var connectorRoute = Route.straight
+    var connectAuto = false
+    /// The connector being reshaped by a handle, as it would be now (saved when the pen lifts), and as it was when the drag began.
+    var connPreview: Connector?
+    var connBase: Connector?
+    var connViaIndex = 0 // which bend point a drag has hold of
+    var lastVia = 0 // the bend point last touched or added, which "remove" takes away
+    /// Is the next tap on the connector (selected on its own) going to add a bend point there?
+    var addingBend = false
+
     // ---- Tables ----
     /// How many rows and columns the next table has (1 to [Table.MAX_LINES]).
     var tableRows = 3 { didSet { tableRows = min(max(tableRows, 1), StyliKit.Table.MAX_LINES) } }
@@ -180,6 +223,8 @@ final class InkCanvasView: UIView {
     var onChartEdit: ((Chart, Bool) -> Void)?
     /// Told after every change to the pages, so an open chart window can follow its chart (see [chartNow]).
     var onModelChanged: (() -> Void)?
+    /// Told after each time the pages are drawn (the selection may have moved on the screen).
+    var onDrawn: (() -> Void)?
 
     // ---- Text ----
     /// What the next new box gets, and what the picker changes. Zero alpha: ordinary ink, no highlight.
@@ -198,7 +243,7 @@ final class InkCanvasView: UIView {
     var editingText: Bool { editor != nil }
 
     // ---- Lasso: draw a loop round strokes, then drag inside the box to move or a corner to resize. ----
-    enum Drag { case loop, move, resize, rotate, line, shapeVertex, shapeCorner, chartSize }
+    enum Drag { case loop, move, resize, rotate, line, shapeVertex, shapeCorner, chartSize, connFrom, connTo, connBend, connVia, add }
     var selection = Set<String>()
     var drag = Drag.loop
     var loop: [Float] = [] // page units: x0, y0, x1, y1, ...
@@ -376,6 +421,7 @@ final class InkCanvasView: UIView {
         if bounds.width > 0 && bounds.height > 0 {
             if let v = startView { applyView(v); startView = nil } // the first real size: go where the note was left
             showWorkPageIfLost()
+            if chooseWhenSized { chooseWhenSized = false; if choosing != nil { overview() } } // choosing started before the view had a size
         }
     }
 
@@ -520,6 +566,35 @@ final class InkCanvasView: UIView {
         if let m = made, chartPage === work { selectOnly(m.id) } // so it can be moved at once
     }
 
+    /// Asks for the data window of the table selected (or whose line is being edited). False if there is none.
+    @discardableResult
+    func editTableData() -> Bool {
+        guard let t = lineTable() ?? (selection.count == 1 ? model.tableOf(selection.first!) : nil) else { return false }
+        onTableEdit?(t)
+        return true
+    }
+
+    /// Replaces the typed text, header row and alignments of table `id` on the working page: one undo step, and the charts
+    /// that follow it change in it.
+    func commitTableData(_ id: String, _ grid: [[String]], _ header: Bool, _ align: [Int]) {
+        finishText()
+        guard let t = model.tableOf(id) else { return }
+        if model.setTable(t.withData(grid, header, align)) { changed(true) }
+    }
+
+    /// A new chart (not on the page yet: give it to the data window, then `commitChart`) that follows a block of table
+    /// `id`'s cells, below the table. Nil if the block is under 2 by 2.
+    func chartFromTable(_ id: String, _ row: Int, _ col: Int, _ rows: Int, _ cols: Int, _ seriesInRows: Bool) -> Chart? {
+        guard let t = model.tableOf(id) else { return nil }
+        var w = max(t.width, 6000)
+        if !geometry.infinite { w = min(w, max(3000, Float(geometry.pageW) - t.x - 200)) }
+        let base = Chart("", .bar, t.x, t.y + t.height + 800, w, w * 0.62)
+        let chart = TableChart.fill(base, t, ChartSource(id, row, col, rows, cols, seriesInRows))
+        if chart.source == nil { return nil }
+        chartPage = work
+        return chart
+    }
+
     /// The chart with this ID as it is now, on whichever page it is.
     func chartNow(_ id: String) -> Chart? { notebook.pages.lazy.compactMap { $0.chartOf(id) }.first }
 
@@ -555,6 +630,7 @@ final class InkCanvasView: UIView {
     static let TEXT_SIZE: Float = 400 // text 4 mm high
     static let CORNER_INSET_PX: CGFloat = 26 * PX // a rectangle's corner-radius handle sits this far in from the corner
     static let SNAP_PX: CGFloat = 24 * PX
+    static let BEND_REACH_PX: CGFloat = 80 * PX // a tap this close (on screen) to a connector's line adds a bend point on it
     static let SHAPE_MIN: Float = 300 // a dragged shape smaller than 3 mm either way is not one
     static let SHAPE_PAD: Float = 200 // room between a shape's edge and its text, 2 mm
 }
