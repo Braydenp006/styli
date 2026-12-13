@@ -37,6 +37,8 @@ Every push to `main` that changes the app, and any run by hand with "Also send i
 3. An API key with the **Admin** role (Users and Access, Integrations; cloud signing needs Admin), and four repository secrets: `gh secret set ASC_KEY_ID`, `gh secret set ASC_ISSUER_ID`, `gh secret set ASC_KEY_P8 < AuthKey_XXXX.p8`, `gh secret set APPLE_TEAM_ID` (Membership details).
 4. Each build asks about export compliance in App Store Connect until the app's Info.plist answers it.
 
+Each runner has an empty keychain, so Xcode makes a new Apple Development certificate for every archive, and Apple caps how many an account holds. `apple/tools/ci_dev_certs.py` keeps them from piling up: before the archive it revokes the ones earlier runs left (older than an hour), and afterwards it revokes the run's own. It only touches development certificates the API key made (named "Created via API"), never distribution certificates or ones made by hand.
+
 On Linux, `make apple-check` checks that `core/mobile` still compiles for iOS and still binds (it writes the Objective-C headers Swift will see), and `swift test` in `apple/StyliKit` runs the ported tests.
 
 ## How Swift sees the core
