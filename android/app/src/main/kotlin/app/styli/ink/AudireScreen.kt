@@ -78,29 +78,39 @@ fun AudireScreen(sync: SyncCore, onOpen: (String) -> Unit) {
         AudireLive.problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); AudireLive.problem = null }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(StySize.space4)) {
-        if (AudireLive.note != null) RecordingBar()
         val id = open
         if (id == null) AudireList(sync, onShow = { open = it }) else AudireNoteView(sync, id, onBack = { open = null }, onOpen = onOpen)
     }
 }
 
-/** The red dot, the time and the level while recording, with Pause and Stop. */
+/**
+ * Along the bottom of the app on every tab while recording: the red dot, the time and the level, Pause and Stop, and
+ * under them the last few seconds as live transcription heard them (a guide: the transcript is made at Stop).
+ */
 @Composable
-private fun RecordingBar() {
+fun RecordingBar(modifier: Modifier = Modifier) {
     val sty = LocalSty.current
     val context = LocalContext.current
-    Row(
-        Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md).padding(StySize.space3),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+    Column(
+        modifier.fillMaxWidth().background(sty.surface).border(1.dp, sty.border).padding(horizontal = StySize.space4, vertical = StySize.space2),
+        verticalArrangement = Arrangement.spacedBy(StySize.space1),
     ) {
-        Box(Modifier.size(12.dp).clip(CircleShape).background(if (AudireLive.paused) sty.inkMuted else RECORD_RED))
-        Text(if (AudireLive.paused) "Paused" else "Recording", color = sty.ink, fontWeight = FontWeight.SemiBold)
-        Text(Audire.clock(AudireLive.elapsedMs), color = sty.inkMuted)
-        Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(sty.border)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(AudireLive.level.coerceIn(0f, 1f)).background(sty.honey))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(if (AudireLive.paused) sty.inkMuted else RECORD_RED))
+            Text(if (AudireLive.paused) "Paused" else "Recording", color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Text(Audire.clock(AudireLive.elapsedMs), color = sty.inkMuted, maxLines = 1, softWrap = false)
+            Box(Modifier.weight(1f).height(8.dp).clip(CircleShape).background(sty.border)) {
+                val level by androidx.compose.animation.core.animateFloatAsState(
+                    if (AudireLive.paused) 0f else AudireLive.level.coerceIn(0f, 1f), androidx.compose.animation.core.tween(100), label = "level",
+                )
+                Box(Modifier.fillMaxHeight().fillMaxWidth(level).background(sty.honey))
+            }
+            OutlinedButton({ AudireService.pause(context, !AudireLive.paused) }) { Text(if (AudireLive.paused) "Resume" else "Pause", maxLines = 1, softWrap = false) }
+            Button({ AudireService.stop(context) }) { Text("Stop", maxLines = 1, softWrap = false) }
         }
-        OutlinedButton({ AudireService.pause(context, !AudireLive.paused) }) { Text(if (AudireLive.paused) "Resume" else "Pause") }
-        Button({ AudireService.stop(context) }) { Text("Stop") }
+        if (AudireLive.liveText.isNotEmpty()) {
+            Text(Audire.lastWords(AudireLive.liveText, 120), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -266,6 +276,7 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
     var which by remember(id) { mutableIntStateOf(0) }
     var askReplace by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) } // the speaker key being named
+    var naming by remember { mutableStateOf(false) } // the recording's own name
     var hasModel by remember { mutableStateOf(true) }
     LaunchedEffect(id, AudireLive.changes) {
         while (true) {
@@ -285,6 +296,7 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
         TextButton(onBack) { Text("Back") }
         Text(rec?.listed?.title ?: "Recording", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }) {
+        if (rec != null) OutlinedButton({ naming = true }) { Text("Rename") }
         if (rec != null) OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
         if (n != null && n.recordings.any { it.cues.isNotEmpty() }) Button({ if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } }, enabled = !n.filling) {
             Text(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out")
@@ -297,6 +309,23 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
         confirmButton = { androidx.compose.material3.Button({ askReplace = false; act { sync.fillOut(id, true) } }) { Text("Replace") } },
         dismissButton = { androidx.compose.material3.TextButton({ askReplace = false }) { Text("Cancel") } },
     )
+    if (naming && rec != null) {
+        var name by remember { mutableStateOf(rec.listed.title) }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Rename recording") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                    Text("This renames its note too. The audio and the transcript stay as they are.", color = sty.inkMuted)
+                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") })
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button({ naming = false; act { sync.renameNote(id, name.trim()) } }, enabled = name.isNotBlank()) { Text("Rename") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton({ naming = false }) { Text("Cancel") } },
+        )
+    }
     error?.let { Text(it, color = sty.danger) }
     if (n == null) { Text("Reading the recording…", color = sty.inkMuted); return }
     if (rec == null) { Text("This note has no recordings now.", color = sty.inkMuted); return }

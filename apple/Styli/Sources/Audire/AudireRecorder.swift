@@ -23,6 +23,8 @@ final class AudireRecorder: ObservableObject {
     @Published private(set) var elapsedMs: Int64 = 0
     @Published private(set) var level: Float = 0
     @Published private(set) var paused = false
+    /// Live transcription of the last few seconds while recording: a guide for the recording bar ("" until heard).
+    @Published private(set) var liveText = ""
     /// What went wrong last, in words, until shown.
     @Published var problem: String?
     /// Notes being saved or transcribed here, with how far.
@@ -33,6 +35,7 @@ final class AudireRecorder: ObservableObject {
     private var engine: AVAudioEngine?
     private var dir: URL?
     private let capture = Capture()
+    private let live = AudireLiveSpeech()
     private var jobs: Task<Void, Never>? // saving and transcribing, one recording at a time
     private var queued = Set<String>() // the folders waiting for that, so none is saved twice
 
@@ -71,11 +74,12 @@ final class AudireRecorder: ObservableObject {
             try capture.open(d.appendingPathComponent(Self.raw), from: from) { [weak self] ms, lvl in
                 Task { @MainActor [weak self] in self?.elapsedMs = ms; self?.level = lvl }
             }
-            let cap = capture
-            input.installTap(onBus: 0, bufferSize: 4096, format: from) { buf, _ in cap.take(buf) }
+            let cap = capture, heard = live
+            input.installTap(onBus: 0, bufferSize: 4096, format: from) { buf, _ in cap.take(buf); heard.take(buf) }
             e.prepare()
             try e.start()
-            engine = e; dir = d; note = id; elapsedMs = 0; level = 0; paused = false
+            engine = e; dir = d; note = id; elapsedMs = 0; level = 0; paused = false; liveText = ""
+            await live.start { [weak self] text in Task { @MainActor [weak self] in if self?.note != nil { self?.liveText = text } } }
         } catch {
             problem = "Recording couldn't start: \(whyText(error, "the microphone couldn't be opened"))"
             capture.close()
@@ -83,7 +87,7 @@ final class AudireRecorder: ObservableObject {
         }
     }
 
-    func pause(_ p: Bool) { capture.paused = p; paused = p; if p { level = 0 } }
+    func pause(_ p: Bool) { capture.paused = p; live.paused = p; paused = p; if p { level = 0 } }
 
     /// Stops recording, then saves and transcribes it.
     func stop(_ core: CoreBridge) {
@@ -91,8 +95,9 @@ final class AudireRecorder: ObservableObject {
         e.inputNode.removeTap(onBus: 0)
         e.stop()
         capture.close()
+        live.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        engine = nil; dir = nil; note = nil; level = 0; paused = false
+        engine = nil; dir = nil; note = nil; level = 0; paused = false; liveText = ""
         queued.insert(d.path)
         queue(core) { try await self.finish(d, core) }
     }
@@ -113,6 +118,9 @@ final class AudireRecorder: ObservableObject {
     }
 
     private func say(_ note: String, _ what: String?) { working[note] = what }
+
+    /// Something about the recordings changed outside the queue (a rename), so the Audire screens read them again.
+    func noteChanged() { changes += 1 }
 
     /// Saves the recording in [d] into its note and transcribes it, then removes [d].
     private func finish(_ d: URL, _ core: CoreBridge) async throws {
@@ -229,6 +237,74 @@ private final class Capture: @unchecked Sendable {
             try? out?.synchronize(); try? out?.close()
             out = nil; conv = nil; report = nil
         }
+    }
+}
+
+/// Live transcription while recording: Apple's recognizer on this device hears the microphone as it goes, for the
+/// recording bar. Only a guide: the transcript kept is made from the whole recording at Stop. A recognition runs under a
+/// minute, so a new one starts every 50 seconds (and after a quiet spell ends one), carrying the last words over.
+final class AudireLiveSpeech: @unchecked Sendable {
+    private let lock = NSLock()
+    private var rec: SFSpeechRecognizer?
+    private var req: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var began = Date()
+    private var gen = 0 // which recognition is current, so an old one's late words are dropped
+    private var carried = "" // the last words of the recognition before
+    private var current = ""
+    private var heard: (@Sendable (String) -> Void)?
+    var paused: Bool { get { lock.withLock { _paused } } set { lock.withLock { _paused = newValue; if newValue { endLocked() } } } }
+    private var _paused = false
+
+    /// Starts hearing, if speech recognition is allowed and works on this device in this language (else nothing shows).
+    func start(heard: @escaping @Sendable (String) -> Void) async {
+        let ok = await withCheckedContinuation { k in SFSpeechRecognizer.requestAuthorization { k.resume(returning: $0 == .authorized) } }
+        guard ok, let r = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")), r.supportsOnDeviceRecognition else { return }
+        lock.withLock { rec = r; self.heard = heard; carried = ""; current = ""; _paused = false }
+    }
+
+    /// Hears a buffer from the microphone (the audio thread).
+    func take(_ buf: AVAudioPCMBuffer) {
+        lock.lock(); defer { lock.unlock() }
+        guard let rec, !_paused else { return }
+        if req != nil, Date().timeIntervalSince(began) > 50 { endLocked() }
+        if req == nil { beginLocked(rec) }
+        req?.append(buf)
+    }
+
+    func stop() {
+        lock.withLock { endLocked(); task?.cancel(); task = nil; rec = nil; heard = nil }
+    }
+
+    private func beginLocked(_ rec: SFSpeechRecognizer) {
+        let r = SFSpeechAudioBufferRecognitionRequest()
+        r.requiresOnDeviceRecognition = true
+        r.shouldReportPartialResults = true
+        r.addsPunctuation = true
+        gen += 1
+        let mine = gen
+        req = r; began = Date()
+        task = rec.recognitionTask(with: r) { [weak self] result, error in
+            guard let self else { return }
+            self.lock.lock()
+            guard mine == self.gen else { self.lock.unlock(); return }
+            if let result { self.current = result.bestTranscription.formattedString }
+            let text = (self.carried + " " + self.current).trimmingCharacters(in: .whitespaces)
+            if error != nil || result?.isFinal == true { self.endLocked() } // the next buffer starts a new one
+            let say = self.heard
+            self.lock.unlock()
+            if result != nil { say?(Audire.lastWords(text, 200)) }
+        }
+    }
+
+    /// Ends the recognition in hand, keeping its last words to show before the next one's.
+    private func endLocked() {
+        guard let r = req else { return }
+        r.endAudio()
+        req = nil
+        gen += 1 // its late words are not wanted: what it heard is carried
+        carried = Audire.lastWords((carried + " " + current).trimmingCharacters(in: .whitespaces), 200)
+        current = ""
     }
 }
 

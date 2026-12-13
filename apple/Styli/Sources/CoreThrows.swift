@@ -119,6 +119,12 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func renameNote(_ v0: String?, name v1: String?) throws -> String {
+        var e: NSError?
+        let r = renameNote(v0, name: v1, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func restore(_ v0: String?, vid v1: String?) throws -> String {
         var e: NSError?
         let r = restore(v0, vid: v1, error: &e)

@@ -472,6 +472,8 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun recordingFile(id: String, audio: String): java.io.File = java.io.File(asked { theCore().recordingFile(id, audio) })
     /** Names the speakers of a recording ("you", "1".. to a name; "" puts back You or Person N). */
     fun setSpeakers(id: String, audio: String, names: Map<String, String>) { asked { theCore().setSpeakers(id, audio, Audire.namesJson(names)) }; changes.trySend(Unit) }
+    /** Renames a recording's note (its file in the Audire folder); returns its new path. The audio keeps its name. */
+    fun renameNote(id: String, name: String): String = asked { theCore().renameNote(id, name) }.also { changes.trySend(Unit) }
     /** "Fill out my notes": returns when the section is in the note. [replace] agrees to replace a section edited by hand. */
     fun fillOut(id: String, replace: Boolean) { asked { theCore().fillOut(id, replace) }; changes.trySend(Unit) }
     fun setAudireTapOnly(tapOnly: Boolean) { asked { theCore().setAudireTapOnly(tapOnly) } }

@@ -20,4 +20,18 @@ object Whisper {
 
     /** Asks a transcription in progress to stop. */
     @JvmStatic external fun stop()
+
+    /**
+     * Live transcription while recording: what was said in [pcm] (raw 16 kHz, 16-bit, mono), or null. The model stays
+     * loaded between calls until [liveDone]. One call at a time.
+     */
+    fun live(model: String, pcm: ByteArray): String? = synchronized(liveLock) { liveRun(model, pcm, 2) }?.let { String(it, Charsets.UTF_8).trim() }
+
+    @JvmStatic private external fun liveRun(model: String, pcm: ByteArray, threads: Int): ByteArray?
+
+    /** Lets go of live transcription's model. */
+    fun liveDone() = synchronized(liveLock) { liveFree() }
+
+    private val liveLock = Any() // the loaded model is one, so a recording's live thread waits for the last one's to let go
+    @JvmStatic private external fun liveFree()
 }

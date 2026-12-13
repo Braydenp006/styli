@@ -10,6 +10,7 @@ import (
 
 type speechState struct {
 	Model  string `json:"model"`
+	Live   string `json:"live_model"`
 	Models []struct {
 		Key  string `json:"key"`
 		Here bool   `json:"here"`
@@ -51,11 +52,11 @@ func TestTheTabletsSpeechModelAndNotice(t *testing.T) {
 	if err := c.UseSpeechModel(model); err != nil {
 		t.Fatal(err)
 	}
-	if st := speechOf(t, c); st.Model != model || !st.NoticeSeen {
+	if st := speechOf(t, c); st.Model != model || st.Live != model || !st.NoticeSeen {
 		t.Fatalf("after: %+v", st)
 	}
 	os.Remove(model)
-	if st := speechOf(t, c); st.Model != "" {
+	if st := speechOf(t, c); st.Model != "" || st.Live != "" {
 		t.Fatalf("a model that was removed is still offered: %+v", st)
 	}
 }

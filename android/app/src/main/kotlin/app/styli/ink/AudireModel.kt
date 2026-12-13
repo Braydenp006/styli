@@ -24,7 +24,8 @@ data class AudireNote(val recordings: List<AudireRecording>, val filled: Boolean
 /** A speech model the core offers ([here] once downloaded), and how its download is going. */
 data class SpeechModel(val key: String, val about: String, val size: Long, val here: Boolean, val inUse: Boolean)
 data class SpeechDownload(val key: String, val done: Long, val size: Long, val error: String, val over: Boolean)
-data class SpeechState(val model: String, val models: List<SpeechModel>, val download: SpeechDownload?, val noticeSeen: Boolean)
+/** [liveModel] is what live transcription uses while recording: the tiny or base model if here, else [model]. */
+data class SpeechState(val model: String, val models: List<SpeechModel>, val download: SpeechDownload?, val noticeSeen: Boolean, val liveModel: String = "")
 
 @Suppress("UNCHECKED_CAST")
 object Audire {
@@ -67,7 +68,7 @@ object Audire {
         val o = MiniJson.parse(json)
         val models = objs(o["models"]).map { SpeechModel(s(it, "key"), s(it, "about"), n(it, "size"), it["here"] == true, it["in_use"] == true) }
         val d = (o["download"] as? Map<String, Any?>)?.let { SpeechDownload(s(it, "key"), n(it, "done"), n(it, "size"), s(it, "error"), it["over"] == true) }
-        return SpeechState(s(o, "model"), models, d, o["notice_seen"] == true)
+        return SpeechState(s(o, "model"), models, d, o["notice_seen"] == true, s(o, "live_model"))
     }
 
     /** What PutTranscriptCues takes: [{"start_ms","end_ms","text"}]. */
@@ -93,6 +94,20 @@ object Audire {
         val text = parts[2].trim()
         if (text.isEmpty() || text == "[BLANK_AUDIO]") return null
         return AudireCue(parts[0].toLongOrNull() ?: return null, parts[1].toLongOrNull() ?: return null, "", text)
+    }
+
+    /** Live transcription's words without whisper's markers for silence and sounds ("[BLANK_AUDIO]", "(music)"). */
+    fun said(text: String): String =
+        text.replace(Regex("""\[[^\].,!?]*\]|\([^).,!?]*\)"""), " ").replace(Regex("""\s+"""), " ").trim()
+
+    /** The end of [text], at most [n] characters, cut at a word: what the recording bar has room for. */
+    fun lastWords(text: String, n: Int): String {
+        val t = text.trim()
+        if (t.length <= n) return t
+        val end = t.takeLast(n)
+        if (t[t.length - n - 1] == ' ') return "…$end"
+        val at = end.indexOf(' ')
+        return "…" + if (at >= 0) end.substring(at + 1) else end
     }
 
     /** The key a speaker is named by: "You" is "you", "Person 3" is "3"; "" for none. */
@@ -176,4 +191,27 @@ class Resampler16k(private val rate: Int) {
         havePrev = true
         return ShortArray(out.size) { out[it] }
     }
+}
+
+/** The last [capacity] bytes of a recording (whole 16-bit samples), for live transcription. Safe across threads. */
+class AudioTail(private val capacity: Int) {
+    private val ring = ByteArray(capacity)
+    private var end = 0 // where the next byte goes
+    private var size = 0
+
+    @Synchronized fun add(buf: ByteArray, n: Int) {
+        val from = maxOf(0, n - capacity) // more than fits: only the end of it
+        for (i in from until n) { ring[end] = buf[i]; end = (end + 1) % capacity }
+        size = minOf(capacity, size + (n - from))
+    }
+
+    /** What is held, oldest first. */
+    @Synchronized fun snapshot(): ByteArray {
+        val out = ByteArray(size)
+        val start = (end - size + capacity) % capacity
+        for (i in 0 until size) out[i] = ring[(start + i) % capacity]
+        return out
+    }
+
+    @Synchronized fun clear() { end = 0; size = 0 }
 }

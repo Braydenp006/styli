@@ -184,7 +184,8 @@ export function markMoment() {
   document.execCommand("insertText", false, markLink(live.audio, live.elapsed_ms) + " ");
 }
 
-// The floating bar: a red dot and the time on every screen while recording, with the level, Pause, Mark and Stop.
+// The floating bar: a red dot and the time on every screen while recording, with the level, Pause, Mark and Stop, and
+// under them the last few seconds as live transcription heard them (a guide: the transcript is made at Stop).
 export function mountRecordingBar() {
   if (!inWindow) return;
   const time = h("span", { class: "audire-bar-time" }, "0:00");
@@ -194,8 +195,9 @@ export function mountRecordingBar() {
   const mark = h("button", { class: "sty-btn sty-btn--secondary", type: "button", title: "Put a link to this moment at the cursor", onmousedown: (e) => e.preventDefault(), onclick: markMoment }, "Mark");
   const stop = h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: stopRecording }, "Stop");
   const open = h("a", { class: "audire-bar-open" }, "Recording");
+  const heard = h("span", { class: "audire-bar-live", "aria-live": "off" });
   const bar = h("div", { class: "audire-bar", role: "region", "aria-label": "Recording", hidden: true },
-    h("span", { class: "audire-dot", "aria-hidden": "true" }), open, time, meter, pause, mark, stop);
+    h("span", { class: "audire-dot", "aria-hidden": "true" }), open, time, meter, pause, mark, stop, heard);
   document.body.append(bar);
   onRecorder((st) => {
     const live = st?.live;
@@ -208,8 +210,20 @@ export function mountRecordingBar() {
     time.textContent = stamp(live.elapsed_ms);
     meter.firstChild.style.width = `${Math.round((live.paused ? 0 : live.level) * 100)}%`;
     pause.textContent = live.paused ? "Resume" : "Pause";
+    heard.textContent = lastWords(live.text || "", 90);
+    bar.classList.toggle("has-live", !!live.text);
   });
   refreshRecorder();
+}
+
+// lastWords is the end of text, at most n characters, cut at a word.
+export function lastWords(text, n) {
+  text = text.trim();
+  if (text.length <= n) return text;
+  const end = text.slice(-n);
+  if (text[text.length - n - 1] === " ") return "…" + end; // it starts on a word already
+  const at = end.indexOf(" ");
+  return "…" + (at >= 0 ? end.slice(at + 1) : end);
 }
 
 // jobFor is this computer's transcription of a note's recording, if one is waiting or running.

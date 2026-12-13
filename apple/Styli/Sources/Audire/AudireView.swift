@@ -24,7 +24,6 @@ struct AudireView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space4) {
-            if rec.note != nil { RecordingBar(rec: rec) { rec.stop(core) } }
             if let id = showing {
                 AudireNoteView(id: id, onBack: { showing = nil }, onOpen: open)
             } else {
@@ -133,33 +132,6 @@ struct AudireView: View {
     }
 }
 
-/// The red dot, the time and the level while recording, with Pause and Stop.
-private struct RecordingBar: View {
-    @ObservedObject var rec: AudireRecorder
-    let onStop: () -> Void
-
-    var body: some View {
-        HStack(spacing: StySize.space3) {
-            Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 12, height: 12)
-            Text(rec.paused ? "Paused" : "Recording").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-            Text(Audire.clock(rec.elapsedMs)).font(StyType.ui).foregroundStyle(Sty.inkMuted).monospacedDigit()
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Sty.border)
-                    Capsule().fill(Sty.honey).frame(width: g.size.width * CGFloat(min(max(rec.level, 0), 1)))
-                }
-            }
-            .frame(height: 6)
-            Button(rec.paused ? "Resume" : "Pause") { rec.pause(!rec.paused) }.buttonStyle(StyButtonStyle())
-            Button("Stop", action: onStop).buttonStyle(StyButtonStyle(primary: true))
-        }
-        .padding(StySize.space3)
-        .background(Sty.surface, in: StyShape.md)
-        .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
-        .accessibilityElement(children: .contain)
-    }
-}
-
 /// One note's recordings: the player, the transcript, its speakers, and Fill out.
 private struct AudireNoteView: View {
     let id: String
@@ -174,6 +146,8 @@ private struct AudireNoteView: View {
     @State private var askReplace = false
     @State private var renaming: String?
     @State private var name = ""
+    @State private var naming = false // the recording's own name
+    @State private var newName = ""
 
     var body: some View {
         let r = note?.recordings.indices.contains(which) == true ? note?.recordings[which] : nil
@@ -182,6 +156,7 @@ private struct AudireNoteView: View {
                 Button("Back", action: onBack).buttonStyle(StyTextButtonStyle())
                 Text(r?.listed.title ?? "Recording").font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
                 Spacer()
+                if let r { Button("Rename") { newName = r.listed.title; naming = true }.buttonStyle(StyButtonStyle()) }
                 if let r { Button("Open note") { onOpen(r.listed.path) }.buttonStyle(StyButtonStyle()) }
                 if let n = note, n.recordings.contains(where: { !$0.cues.isEmpty }) {
                     Button(n.filling ? "Filling out…" : n.filled ? "Fill out again" : "Fill out") { if n.filled && n.edited { askReplace = true } else { fill(false) } }
@@ -203,6 +178,11 @@ private struct AudireNoteView: View {
             Button("Replace", role: .destructive) { fill(true) }
             Button("Cancel", role: .cancel) {}
         } message: { Text("You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") }
+        .alert("Rename recording", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Rename") { rename() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("This renames its note too. The audio and the transcript stay as they are.") }
         .alert("Name this speaker", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $name)
             Button("Save") { if let k = renaming, let r { saveName(k, r) } }
@@ -282,6 +262,17 @@ private struct AudireNoteView: View {
     private func fill(_ replace: Bool) {
         Task {
             do { try await core.call { try $0.fillOut(id, replace: replace) } } catch { self.error = whyText(error, "Filling out couldn't start") }
+        }
+    }
+
+    private func rename() {
+        let n = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return }
+        Task {
+            do {
+                _ = try await core.call { try $0.renameNote(id, name: n) }
+                rec.noteChanged(); core.coreDidChange()
+            } catch { self.error = whyText(error, "That name couldn't be used") }
         }
     }
 

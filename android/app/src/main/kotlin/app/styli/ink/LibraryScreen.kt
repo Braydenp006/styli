@@ -591,6 +591,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 }
             }
             }
+            // While recording, the recording bar sits along the bottom of the app on every tab, just above the tabs.
+            if (AudireLive.note != null) RecordingBar()
             // One honey squircle slides under whichever tab is chosen (it springs a little as it lands).
             val spots = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.unit.IntOffset>() }
             var spotSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }

@@ -90,6 +90,16 @@ public enum Audire {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
+    /// The end of text, at most n characters, cut at a word: what the recording bar has room for of live transcription.
+    public static func lastWords(_ text: String, _ n: Int) -> String {
+        let t = Array(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if t.count <= n { return String(t) }
+        let end = t[(t.count - n)...]
+        if t[t.count - n - 1] == " " { return "…" + String(end) } // it starts on a word already
+        if let at = end.firstIndex(of: " ") { return "…" + String(end[(at + 1)...]) }
+        return "…" + String(end)
+    }
+
     /// Where a recording stands, in words for the list.
     public static func stateWords(_ state: String) -> String {
         switch state {

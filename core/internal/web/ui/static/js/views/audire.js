@@ -6,6 +6,7 @@ import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
 import { showToast } from "../toast.js";
+import { openDialog, textField } from "../dialogs.js";
 import { stamp, stateText, startRecording, onRecorder, refreshRecorder, recorder, canRecordHere } from "../audire.js";
 
 let loadSeq = 0;
@@ -78,7 +79,24 @@ function row(r) {
       h("span", { class: "sty-chip audire-chip", "data-state": r.state }, stateText(r, null)),
       job ? h("span", { class: "hint" }, job.error) : null),
     h("span", { class: "fv-meta" }, r.length_ms ? stamp(r.length_ms) : ""),
-    h("span", { class: "fv-meta", title: r.made ? fullDate(new Date(r.made)) : "" }, r.made ? relativeTime(new Date(r.made)) : ""));
+    h("span", { class: "fv-meta", title: r.made ? fullDate(new Date(r.made)) : "" }, r.made ? relativeTime(new Date(r.made)) : ""),
+    h("button", { class: "sty-btn sty-btn--ghost audire-rename", type: "button", "aria-label": `Rename ${r.title}`, onclick: () => rename(r) }, "Rename"));
+}
+
+// Rename names the recording's note: its file in the Audire folder, here and on every device once it syncs. The audio
+// keeps its file name, so the note's links to moments in it still work.
+async function rename(r) {
+  const ok = await openDialog({
+    title: "Rename recording",
+    description: "This renames its note too. The audio and the transcript stay as they are.",
+    fields: [textField({ label: "Name", name: "name", value: r.title, required: true })],
+    submitLabel: "Rename",
+    onSubmit: (form) => api.post(`/api/notes/${encodeURIComponent(r.note)}/rename`, { name: String(form.get("name") || "").trim() }),
+  });
+  if (ok) {
+    document.dispatchEvent(new CustomEvent("audire-changed"));
+    load();
+  }
 }
 
 // The recording going now, and this computer's transcriptions that failed, above the list.

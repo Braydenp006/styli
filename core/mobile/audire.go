@@ -169,6 +169,25 @@ func (c *Core) SetSpeakers(id, audio, namesJSON string) error {
 	return nil
 }
 
+// RenameNote gives typed note id a new name in its folder (Audire's Rename); its attached files keep theirs. It answers
+// the note's new path. It must not be called on the UI thread.
+func (c *Core) RenameNote(id, name string) (string, error) {
+	if err := c.settle(); err != nil {
+		return "", err
+	}
+	p, err := c.v.RenameNote(id, name)
+	switch {
+	case errors.Is(err, vault.ErrExists):
+		return "", errors.New("a note with that name is already in this folder")
+	case errors.Is(err, vault.ErrBadPath), errors.Is(err, vault.ErrNotPortable):
+		return "", errors.New("that name can't be used: leave out slashes, colons, < > \" | ? * and a dot at the start or end")
+	case err != nil:
+		return "", audirePlain(err)
+	}
+	c.Rescan()
+	return p, nil
+}
+
 // FillOut is "Fill out my notes": the reader writes the filled-out section from the person's notes and the transcripts,
 // and returns when it is in the note. replace says the person agreed to replace a section they edited (their version is
 // kept in the note's history); without it such a note is refused. It must not be called on the UI thread.

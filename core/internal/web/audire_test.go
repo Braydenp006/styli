@@ -70,6 +70,14 @@ func TestAudireRecordTranscribeAndFillOut(t *testing.T) {
 		t.Fatalf("note:\n%s", text)
 	}
 
+	if r := e.call(t, "POST", "/api/notes/"+id+"/rename", map[string]string{"name": "Team standup"}, 200); r["path"] != "Audire/Team standup.md" {
+		t.Fatalf("rename %v", r)
+	}
+	e.call(t, "POST", "/api/notes/"+id+"/rename", map[string]string{"name": "a/b"}, 400)
+	if l := e.call(t, "GET", "/api/audire", nil, 200)["recordings"].([]any)[0].(map[string]any); l["title"] != "Team standup" || l["audio"] != audio {
+		t.Fatalf("after rename %v", l)
+	}
+
 	one := e.call(t, "GET", "/api/notes/"+id+"/audire", nil, 200)
 	r0 := one["recordings"].([]any)[0].(map[string]any)
 	if r0["state"] != "filled" || r0["names"].(map[string]any)["1"] != "Dana" || len(r0["cues"].([]any)) != 1 {

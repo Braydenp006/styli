@@ -31,17 +31,23 @@ func (c *Core) speech() *recorder.Recorder {
 	return c.models
 }
 
-// SpeechJSON is what Settings, Audire shows: {"model": the model's full path or "", "models":[{"key","file","size",
-// "about","here","in_use"}], "download":{"key","done","size","error","over"} or null, "notice_seen"}.
+// SpeechJSON is what Settings, Audire shows: {"model": the model's full path or "", "live_model": the model live
+// transcription uses (the tiny or base model if here, else the model) or "", "models":[{"key","file","size","about",
+// "here","in_use"}], "download":{"key","done","size","error","over"} or null, "notice_seen"}.
 func (c *Core) SpeechJSON() (string, error) {
-	st := c.speech().Status()
+	r := c.speech()
+	st := r.Status()
 	model := c.set.Device().SpeechModel
 	if model != "" {
 		if _, err := os.Stat(model); err != nil {
 			model = ""
 		}
 	}
-	b, err := json.Marshal(map[string]any{"model": model, "models": st.Models, "download": st.Download, "notice_seen": st.NoticeSeen})
+	live := ""
+	if model != "" {
+		live = r.LiveModel()
+	}
+	b, err := json.Marshal(map[string]any{"model": model, "live_model": live, "models": st.Models, "download": st.Download, "notice_seen": st.NoticeSeen})
 	return string(b), err
 }
 

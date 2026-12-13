@@ -36,14 +36,35 @@ class AudireModelTest {
 
     @Test fun theSpeechModelsAndTheirDownloadAreRead() {
         val s = Audire.parseSpeech(
-            """{"model":"/x/ggml-base.bin","models":[{"key":"base","about":"Fast","size":147951465,"here":true,"in_use":true},""" +
+            """{"model":"/x/ggml-base.bin","live_model":"/x/ggml-tiny.bin","models":[{"key":"base","about":"Fast","size":147951465,"here":true,"in_use":true},""" +
                 """{"key":"small","about":"Better","size":487601967,"here":false,"in_use":false}],"download":{"key":"small","done":10,"size":20,"over":false},"notice_seen":true}""",
         )
         assertEquals("/x/ggml-base.bin", s.model)
+        assertEquals("/x/ggml-tiny.bin", s.liveModel)
         assertEquals(SpeechModel("base", "Fast", 147951465, here = true, inUse = true), s.models[0])
         assertEquals(SpeechDownload("small", 10, 20, "", false), s.download)
         assertTrue(s.noticeSeen)
         assertNull(Audire.parseSpeech("""{"model":"","models":[],"download":null,"notice_seen":false}""").download)
+    }
+
+    @Test fun liveTranscriptionShowsWordsOnly() {
+        assertEquals("Hello there.", Audire.said(" [BLANK_AUDIO] Hello (music) there. "))
+        assertEquals("[Yes, really.]", Audire.said("[Yes, really.]")) // a bracketed sentence is speech
+        assertEquals("…three four", Audire.lastWords("one two three four", 10))
+        assertEquals("…lmnop", Audire.lastWords("abcdefghijklmnop", 5))
+        assertEquals("short", Audire.lastWords(" short ", 90))
+    }
+
+    @Test fun theAudioTailKeepsTheLastSeconds() {
+        val t = AudioTail(4)
+        t.add(byteArrayOf(1, 2, 3), 3)
+        assertEquals(listOf<Byte>(1, 2, 3), t.snapshot().toList())
+        t.add(byteArrayOf(4, 5, 6), 2) // only n bytes count
+        assertEquals(listOf<Byte>(2, 3, 4, 5), t.snapshot().toList())
+        t.add(byteArrayOf(7, 8, 9, 10, 11, 12), 6)
+        assertEquals(listOf<Byte>(9, 10, 11, 12), t.snapshot().toList())
+        t.clear()
+        assertEquals(0, t.snapshot().size)
     }
 
     @Test fun cuesAndNamesAreWrittenAsTheCoreReadsThem() {

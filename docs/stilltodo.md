@@ -40,7 +40,6 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 - Lua scripts for your own rules and AI prompts.
 - Branding, the final name and a simple favicon.
 - Pairing made more seamless still (a first pass is built).
-- Audire's live transcript: the words showing on screen while recording, not only after stopping. Not needed yet (your word, 2026-12-13). (`audire-and-nexus-paths-plan.md`)
 
 ## Ideas from your notes (`notes.txt`)
 

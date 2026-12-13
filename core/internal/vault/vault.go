@@ -577,6 +577,63 @@ func (v *Vault) Move(id, folder string) error {
 	return v.save(&g)
 }
 
+// RenameNote gives a typed note's Markdown file a new name in the same folder. name is the name without ".md" (the
+// Audire screens rename a recording's note this way). Attached files keep their names, so links to them in the note
+// still work. If the name is taken, nothing changes.
+func (v *Vault) RenameNote(id, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if isMD(name) {
+		name = name[:len(name)-len(path.Ext(name))]
+	}
+	if name == "" || strings.HasPrefix(name, ".") || !portableName(name) || !portableName(name+".md") {
+		return "", ErrBadPath
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	g, err := v.load(id)
+	if err != nil {
+		return "", err
+	}
+	if g.Note == nil || g.Dir != "" {
+		return "", ErrBadPath // notebooks are renamed with their folder, not here
+	}
+	to := path.Join(path.Dir(g.Note.Path), name+".md")
+	if to == g.Note.Path {
+		return to, nil
+	}
+	if v.strays(to) {
+		return "", ErrBadPath
+	}
+	from, err := v.abs(g.Note.Path)
+	if err != nil {
+		return "", err
+	}
+	ta, err := v.abs(to)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(to, g.Note.Path) { // a change of case only is the same file on some disks
+		if _, err := os.Lstat(ta); err == nil {
+			return "", ErrExists
+		}
+	}
+	if err := v.portableAbs(ta); err != nil {
+		return "", err
+	}
+	if err := noTwin(ta, from); err != nil {
+		return "", err
+	}
+	if err := v.fsRename(from, ta); err != nil {
+		return "", err
+	}
+	g.Note.Path = to
+	if err := v.save(&g); err != nil {
+		v.fsRename(ta, from) // put the file back, so it matches its record
+		return "", err
+	}
+	return to, nil
+}
+
 // all returns pointers to every file in the group, note first.
 func (g *Group) all() []*File {
 	var out []*File

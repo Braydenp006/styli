@@ -78,6 +78,9 @@ type session struct {
 	mic    *source
 	sys    *source
 	began  time.Time
+	// liveText is what live transcription heard in the last few seconds; stopLive ends it.
+	liveText atomic.Pointer[string]
+	stopLive context.CancelFunc
 }
 
 type sessionFile struct {
@@ -176,6 +179,7 @@ type Live struct {
 	ElapsedMS int64   `json:"elapsed_ms"` // the recording's own time: what Mark links to
 	Level     float32 `json:"level"`      // 0 to 1, the louder source
 	Started   int64   `json:"started"`    // unix milliseconds
+	Text      string  `json:"text"`       // live transcription of the last few seconds, a guide only ("" until heard)
 }
 
 func (s *session) live() *Live {
@@ -184,6 +188,9 @@ func (s *session) live() *Live {
 	l.Level = math.Float32frombits(s.mic.level.Load())
 	if s.sys != nil {
 		l.Level = max(l.Level, math.Float32frombits(s.sys.level.Load()))
+	}
+	if t := s.liveText.Load(); t != nil {
+		l.Text = *t
 	}
 	return l
 }
@@ -300,6 +307,10 @@ func (r *Recorder) Start(id string, call bool) (string, error) {
 	}
 	r.live = s
 	go r.watch(s)
+	ctx, cancel := context.WithCancel(r.ctx)
+	s.stopLive = cancel
+	r.wg.Add(1)
+	go func() { defer r.wg.Done(); r.transcribeLive(ctx, s) }()
 	return id, nil
 }
 
@@ -411,6 +422,9 @@ func (r *Recorder) stop(want *session) (string, error) {
 }
 
 func (s *session) stopSources() error {
+	if s.stopLive != nil {
+		s.stopLive()
+	}
 	err := s.mic.stop()
 	if s.sys != nil {
 		err = errors.Join(err, s.sys.stop())

@@ -227,6 +227,25 @@ func (s *server) moveNote(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"path": p})
 }
 
+// renameNote gives a typed note's file a new name in its folder (Audire's Rename): {"name": "Team standup"}.
+func (s *server) renameNote(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	p, err := s.Vault.RenameNote(id, req.Name)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	s.reindex(id)
+	writeJSON(w, http.StatusOK, map[string]string{"path": p})
+}
+
 func (s *server) trashNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.Vault.Trash(id); err != nil {

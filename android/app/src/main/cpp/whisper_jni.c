@@ -4,6 +4,7 @@
 #include <jni.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -132,4 +133,74 @@ done:
     (*env)->ReleaseStringUTFChars(env, jmodel, model);
     (*env)->ReleaseStringUTFChars(env, jraw, raw);
     return result;
+}
+
+// ---- Live transcription while recording: the last few seconds, again and again, with a model kept loaded ----
+
+static struct whisper_context *live_ctx;
+static char *live_path;
+
+// Whisper.liveRun: what was said in pcm (raw 16 kHz, 16-bit little-endian mono), as one line of UTF-8 bytes. The model
+// stays loaded between calls (Whisper.kt calls it one at a time) until Whisper.liveFree. NULL if it can't be heard.
+JNIEXPORT jbyteArray JNICALL Java_app_styli_ink_Whisper_liveRun(JNIEnv *env, jclass cls, jstring jmodel, jbyteArray jpcm, jint threads) {
+    (void)cls;
+    const char *model = (*env)->GetStringUTFChars(env, jmodel, NULL);
+    if (live_ctx == NULL || live_path == NULL || strcmp(live_path, model) != 0) {
+        if (live_ctx != NULL) whisper_free(live_ctx);
+        free(live_path);
+        struct whisper_context_params cp = whisper_context_default_params();
+        cp.use_gpu = false;
+        live_ctx = whisper_init_from_file_with_params(model, cp);
+        live_path = live_ctx != NULL ? strdup(model) : NULL;
+    }
+    (*env)->ReleaseStringUTFChars(env, jmodel, model);
+    if (live_ctx == NULL) return NULL;
+
+    jsize bytes = (*env)->GetArrayLength(env, jpcm);
+    int n = bytes / 2;
+    if (n <= 0) return NULL;
+    float *pcm = malloc(sizeof(float) * n);
+    if (pcm == NULL) return NULL;
+    jbyte *raw = (*env)->GetByteArrayElements(env, jpcm, NULL);
+    for (int i = 0; i < n; i++) {
+        int16_t v = (int16_t)((uint8_t)raw[2 * i] | ((uint8_t)raw[2 * i + 1] << 8));
+        pcm[i] = (float)v / 32768.0f;
+    }
+    (*env)->ReleaseByteArrayElements(env, jpcm, raw, JNI_ABORT);
+
+    struct whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    wp.n_threads = threads > 0 ? threads : 2;
+    wp.language = "auto";
+    wp.translate = false;
+    wp.no_context = true;
+    wp.no_timestamps = true;
+    wp.print_progress = false;
+    wp.print_realtime = false;
+    wp.print_timestamps = false;
+    wp.print_special = false;
+    int ok = whisper_full(live_ctx, wp, pcm, n) == 0;
+    free(pcm);
+    if (!ok) return NULL;
+
+    size_t len = 0;
+    int segs = whisper_full_n_segments(live_ctx);
+    for (int i = 0; i < segs; i++) len += strlen(whisper_full_get_segment_text(live_ctx, i));
+    char *line = malloc(len + 1);
+    if (line == NULL) return NULL;
+    line[0] = '\0';
+    for (int i = 0; i < segs; i++) strcat(line, whisper_full_get_segment_text(live_ctx, i));
+    jbyteArray b = (*env)->NewByteArray(env, (jsize)len);
+    if (b != NULL) (*env)->SetByteArrayRegion(env, b, 0, (jsize)len, (const jbyte *)line);
+    free(line);
+    return b;
+}
+
+// Whisper.liveFree: lets go of live transcription's model (the recording stopped).
+JNIEXPORT void JNICALL Java_app_styli_ink_Whisper_liveFree(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    if (live_ctx != NULL) whisper_free(live_ctx);
+    live_ctx = NULL;
+    free(live_path);
+    live_path = NULL;
 }

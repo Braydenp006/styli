@@ -102,12 +102,14 @@ struct AppShell: View {
             HStack(spacing: 0) {
                 SectionRail(selection: $section)
                 page(section).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock() } // while recording, on every section
             }
             .background(Sty.bg.ignoresSafeArea())
         } else {
             TabView(selection: $section) {
                 ForEach(AppSection.allCases) { s in
                     page(s)
+                        .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock() } // above the tabs while recording
                         .tabItem { Label(s.title, systemImage: s.icon) }
                         .tag(s)
                 }

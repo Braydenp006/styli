@@ -37,6 +37,12 @@ final class AudireTest: XCTestCase {
         XCTAssertEqual(Audire.namesJson(["you": "Me", "2": "Sam"]), #"{"2":"Sam","you":"Me"}"#)
     }
 
+    func testTheRecordingBarShowsTheEndOfWhatWasHeard() {
+        XCTAssertEqual(Audire.lastWords("  short ", 90), "short")
+        XCTAssertEqual(Audire.lastWords("one two three four", 10), "…three four")
+        XCTAssertEqual(Audire.lastWords("abcdefghijklmnop", 5), "…lmnop")
+    }
+
     func testSpeakersAndTimesAreShownInWords() {
         XCTAssertEqual(Audire.speakerKey("You"), "you"); XCTAssertEqual(Audire.speakerKey("Person 3"), "3"); XCTAssertEqual(Audire.speakerKey("Person x"), "")
         XCTAssertEqual(Audire.shownSpeaker("Person 2", ["2": "Sam"]), "Sam"); XCTAssertEqual(Audire.shownSpeaker("Person 1", [:]), "Person 1")

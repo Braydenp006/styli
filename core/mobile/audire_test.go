@@ -191,3 +191,31 @@ type boundFiller struct {
 func (b boundFiller) FillOut(ctx context.Context, id string, force bool) (string, error) {
 	return b.f.FillOut(ctx, b.v, id, force)
 }
+
+func TestTabletRenamesARecording(t *testing.T) {
+	c, notes := pathTablet(t, nil)
+	id, err := c.NewRecordingNote()
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio, err := c.AddRecordingFile(id, fakeOpus(t, 60))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.RenameNote(id, "Team standup")
+	if err != nil || p != "Audire/Team standup.md" {
+		t.Fatalf("got %q, %v", p, err)
+	}
+	if _, err := os.Stat(filepath.Join(notes, "Audire", "Team standup.md")); err != nil {
+		t.Fatal(err)
+	}
+	if st := recordingsOf(t, c, id); len(st.Recordings) != 1 || st.Recordings[0].Audio != audio {
+		t.Fatalf("%+v", st)
+	}
+	if js, err := c.AudireJSON(); err != nil || !strings.Contains(js, `"title":"Team standup"`) {
+		t.Fatalf("%s %v", js, err)
+	}
+	if _, err := c.RenameNote(id, "a/b"); err == nil || !strings.Contains(err.Error(), "can't be used") {
+		t.Fatalf("a slash was taken: %v", err)
+	}
+}
