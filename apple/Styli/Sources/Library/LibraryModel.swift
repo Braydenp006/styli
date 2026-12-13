@@ -21,7 +21,7 @@ final class LibraryModel: ObservableObject {
     @Published var settling: NoteFile?
     /// True while the document picker for "Import notes" is up (the shell shows it; Settings and the first-start offer ask for it).
     @Published var pickingNotes = false
-    /// The folder panel is up across the screen (the menu button, in the Tabularium or in a note).
+    /// The folder panel is up across the screen (the arrow in the bottom left corner, in the Tabularium or in a note).
     @Published var panelShown = false
     /// A dialog the folder panel asks the Tabularium for (the Tabularium holds the dialogs).
     @Published var request: LibAction?

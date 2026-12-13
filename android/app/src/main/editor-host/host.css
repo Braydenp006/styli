@@ -36,7 +36,7 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
     box-shadow: var(--shadow-card); transition: opacity 0.15s ease; }
   .fmt-bar.is-floating:not(.is-up) { opacity: 0; pointer-events: none; }
   /* The Android tablet's folder-panel arrow (a honey-edged square of honey tint), smaller. */
-  .folders-btn { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 9; width: 44px; height: 44px;
+  .folders-btn { position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 9; width: 44px; height: 44px;
     display: grid; place-items: center; border-radius: 14px; border: 2px solid var(--honey); color: var(--ink);
     background: linear-gradient(var(--honey-tint), var(--honey-tint)), color-mix(in srgb, var(--bg) 70%, transparent); box-shadow: var(--shadow-card); }
   .folders-btn.is-hidden { display: none; }

@@ -22,7 +22,7 @@ struct MarkdownEditorView: View {
     @State private var opened: Result<EditorDoc, EditorError>
 
     /// `onSaved` runs after each write (have the core rescan); `onClose` once the text is safely written and the page asks to
-    /// close; `onFolders` when the page's menu button asks for the folder panel.
+    /// close; `onFolders` when the page's folders arrow asks for the folder panel.
     init(file: URL, root: URL, onSaved: @escaping () -> Void = {}, onFolders: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
         self.onSaved = onSaved
         self.onClose = onClose

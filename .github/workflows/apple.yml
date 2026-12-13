@@ -168,10 +168,14 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 900 "shot-$id.png" --out "shot-$id.jpg" >/dev/null
             echo "STYLI-SHOT-BEGIN $id"; base64 -i "shot-$id.jpg" | fold -w 1000; echo "STYLI-SHOT-END $id"
             if [ "$id" = "$phone" ]; then
-              # Each section on the iPhone, and the folder panel, for checking the phone layout without a phone.
-              for shot in tabularium nexus itinerarium trash settings panel; do
+              # Each section on the iPhone, the folder panel and the Tabularium's menu, for checking the phone layout without a phone.
+              for shot in tabularium nexus itinerarium trash settings panel menu; do
                 xcrun simctl terminate "$id" "$bundle" || true
-                if [ "$shot" = panel ]; then extra="-styliPanel YES"; s=tabularium; else extra=""; s=$shot; fi
+                case "$shot" in
+                  panel) extra="-styliPanel YES"; s=tabularium ;;
+                  menu) extra="-styliMenu YES"; s=tabularium ;;
+                  *) extra=""; s=$shot ;;
+                esac
                 xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSection "$s" $extra
                 sleep 6
                 xcrun simctl io "$id" screenshot "shot-$shot.png"

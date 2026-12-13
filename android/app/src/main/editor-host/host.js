@@ -21,7 +21,7 @@ const fmt = createFormatBar(() => ed);
 
 const modeBtns = [["document", "edit", "Document"], ["markdown", "newnote", "Markdown"], ["preview", "eye", "Read"]].map(([m, ic, label]) =>
   h("button", { type: "button", "data-mode": m, onclick: () => setMode(m) }, icon(ic, 16), label));
-// On a phone (DESIGN.md, iPhone layout) the views move into the menu, a small arrow at the bottom right opens the app's
+// On a phone (DESIGN.md, iPhone layout) the views move into the menu, a small arrow at the bottom left opens the app's
 // folders (where the app offers them), and the format bar floats above the keyboard while typing.
 const phone = window.matchMedia("(max-width: 600px)");
 const menuIcon = () => "menu";

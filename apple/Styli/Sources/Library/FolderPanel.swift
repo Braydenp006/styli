@@ -2,13 +2,13 @@
 import StyliKit
 import SwiftUI
 
-/// The tablet's folder panel (FolderPanel.kt), across the whole screen on a phone: the menu button opens it from the
-/// Tabularium or from inside a note, to move about quickly. Tap a folder to go there, a file to open it, the arrow to fold
-/// a folder without going there; hold a row for its menu (in the Tabularium only, which holds the dialogs). Select and
-/// View options sit at its top while no note is open.
+/// The tablet's folder panel (FolderPanel.kt), across the whole screen on a phone: the arrow in the bottom left corner
+/// opens it from the Tabularium or from inside a note, to move about quickly, and the same arrow, pointing back, closes it.
+/// Tap a folder to go there, a file to open it, the arrow to fold a folder without going there; hold a row for its menu
+/// (in the Tabularium only, which holds the dialogs).
 struct FolderPanel: View {
     @EnvironmentObject private var model: LibraryModel
-    /// A note is open under the panel: rows have no menu and Select and View options are left out.
+    /// A note is open under the panel: rows have no menu.
     let inNote: Bool
     let onFolder: (Folder?) -> Void // nil is the Tabularium itself
     let onFile: (NoteFile) -> Void
@@ -25,13 +25,6 @@ struct FolderPanel: View {
                     .buttonStyle(.plain).accessibilityLabel("Close the folders")
             }
             .padding(.horizontal, StySize.space4).padding(.top, StySize.space3)
-            if !inNote {
-                HStack(spacing: StySize.space2) {
-                    Button("Select") { close(); ui.startSelect(); model.changed() }.buttonStyle(StyButtonStyle())
-                    Button("View options") { close(); model.request = .viewOptions }.buttonStyle(StyButtonStyle())
-                }
-                .padding(.horizontal, StySize.space4).padding(.top, StySize.space3)
-            }
             if let lib = model.lib {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -51,6 +44,9 @@ struct FolderPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
+        .overlay(alignment: .bottomLeading) {
+            FolderArrowButton(size: inNote ? 44 : 60, back: true).padding(.leading, inNote ? StySize.space3 : StySize.space4).padding(.bottom, StySize.space4)
+        }
         .onAppear {
             // Whatever folder is open shows unfolded, with the ones above it.
             var f = ui.openFolder
@@ -134,31 +130,24 @@ struct FolderPanel: View {
     private func ask(_ a: LibAction) { close(); model.request = a }
 }
 
-/// The round glass menu button that opens the folder panel, for the Tabularium's bar and the note screens.
-struct FolderPanelButton: View {
-    @EnvironmentObject private var model: LibraryModel
-
-    var body: some View {
-        Button { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = true } } label: { MenuIcon(open: false).styGlassButton() }
-            .buttonStyle(.plain).accessibilityLabel("Folders")
-    }
-}
-
-/// The folder panel's arrow inside a note on a phone: the Android tablet's arrow (a honey-edged square of honey tint with a
-/// chevron, LibraryScreen.kt), smaller, in the bottom right corner.
+/// The folder panel's arrow, in the bottom left corner: the Android tablet's arrow (a honey-edged square of honey tint with
+/// a chevron, LibraryScreen.kt). 60 points in the Tabularium, beside its other buttons; 44 inside a note on a phone. In the
+/// panel itself it points back and closes it.
 struct FolderArrowButton: View {
     @EnvironmentObject private var model: LibraryModel
+    var size: CGFloat = 44
+    var back = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        Button { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = true } } label: {
-            StyIcon(ic: .chevron, size: 22)
-                .frame(width: 44, height: 44)
+        let shape = RoundedRectangle(cornerRadius: size * 14 / 44, style: .continuous)
+        Button { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = !back } } label: {
+            StyIcon(ic: .chevron, size: size / 2).rotationEffect(.degrees(back ? 180 : 0))
+                .frame(width: size, height: size)
                 .background(Sty.honeyTint, in: shape)
                 .background(Sty.bg.opacity(0.7), in: shape)
                 .overlay { shape.strokeBorder(Sty.honey, lineWidth: 2) }
                 .styDepth(.card, in: shape)
         }
-        .buttonStyle(.plain).accessibilityLabel("Folders")
+        .buttonStyle(.plain).accessibilityLabel(back ? "Close the folders" : "Folders")
     }
 }

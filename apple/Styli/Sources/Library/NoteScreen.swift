@@ -103,8 +103,8 @@ private struct InkScreen: View {
     var body: some View {
         let canvas = NoteCanvas(notebook: notebook, controller: rail.controller)
             .anchorPreference(key: RailAnchors.self, value: .bounds) { ["canvas": $0] }
-            // A phone: the folder panel's arrow in the page's bottom right corner, just above the tool bar.
-            .overlay(alignment: .bottomTrailing) { if width == .compact { FolderArrowButton().padding(StySize.space3) } }
+            // A phone: the folder panel's arrow in the page's bottom left corner, just above the tool bar.
+            .overlay(alignment: .bottomLeading) { if width == .compact { FolderArrowButton().padding(StySize.space3) } }
         let bar = ToolRail(rail: rail, controller: rail.controller, side: side)
         VStack(spacing: 0) {
             if width != .compact { header }

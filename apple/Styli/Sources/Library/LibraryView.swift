@@ -35,6 +35,8 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var action: LibAction?
     @State private var minute = 0 // "Edited 5 min ago" moves once a minute
+    // The menu's glass pop-out (Select and View options). CI's screenshots open it with -styliMenu YES.
+    @State private var menuOpen = UserDefaults.standard.bool(forKey: "styliMenu")
 
     private var ui: LibUi { model.ui }
 
@@ -80,6 +82,11 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .overlay(alignment: .bottomTrailing) { if !ui.selecting { buttons(lib, here) } }
+        // The folder panel's arrow in the bottom left corner, as on the Android tablet, lined up with the buttons on the right.
+        .overlay(alignment: .bottomLeading) {
+            FolderArrowButton(size: 60).padding(.leading, compact ? StySize.space4 : StySize.space6).padding(.bottom, StySize.space4)
+        }
+        .overlayPreferenceValue(MenuAnchor.self) { a in GeometryReader { g in if menuOpen, let a { menuPopout(g[a], g) } } }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute += 1 } }
         .styDialog(item: $action) { a in dialog(lib, a) }
         .onChange(of: model.request?.id) { if let r = model.request { model.request = nil; action = r } }
@@ -118,10 +125,39 @@ struct LibraryView: View {
                     Button("Import notes from other services: later") {}.disabled(true)
                 } label: { StyIcon(ic: .plus).styGlassButton() }
                 .accessibilityLabel("Add")
-                // The folder panel, with Select and View options at its top.
-                FolderPanelButton()
+                Button { withAnimation(.easeOut(duration: 0.18)) { menuOpen.toggle() } } label: { MenuIcon(open: menuOpen).styGlassButton() }
+                    .buttonStyle(.plain).accessibilityLabel(menuOpen ? "Close the menu" : "Menu")
+                    .anchorPreference(key: MenuAnchor.self, value: .bounds) { $0 }
             }
         }
+    }
+
+    /// The menu's pop-out: Select and View options on a floating glass card under the menu button, its right edge in line
+    /// with the button's. A tap anywhere else closes it.
+    private func menuPopout(_ btn: CGRect, _ g: GeometryProxy) -> some View {
+        let close = { withAnimation(.easeOut(duration: 0.18)) { menuOpen = false } }
+        return ZStack(alignment: .topTrailing) {
+            Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                menuRow("Select") { close(); set { ui.startSelect() } }
+                menuRow("View options") { close(); action = .viewOptions }
+            }
+            .padding(.vertical, StySize.space2)
+            .frame(width: 220, alignment: .leading)
+            .styGlass(in: StyShape.lg)
+            .padding(.top, btn.maxY + StySize.space2)
+            .padding(.trailing, max(0, g.size.width - btn.maxX))
+        }
+        .frame(width: g.size.width, height: g.size.height, alignment: .topTrailing)
+        .transition(.opacity)
+    }
+
+    private func menuRow(_ text: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            Text(text).font(StyType.body).foregroundStyle(Sty.ink)
+                .padding(.horizontal, StySize.space4).frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     private func here(_ lib: Library, _ inFolder: Folder?) -> Folder { inFolder ?? lib.root }
@@ -479,4 +515,10 @@ struct DangerButtonStyle: ButtonStyle {
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
             .contentShape(StyShape.md)
     }
+}
+
+/// Where the Tabularium's menu button is, for placing its pop-out.
+private struct MenuAnchor: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
