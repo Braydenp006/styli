@@ -243,6 +243,14 @@ type Device struct {
 	// LM Studio, by its address).
 	AudireHere   bool    `json:"audire_here,omitempty"`
 	AudireReader *Reader `json:"audire_reader,omitempty"`
+	// SpeechModel is the whisper.cpp model this computer transcribes with (Settings, Audire, "Speech model"): a
+	// file downloaded into the app's own folder or chosen by the person. "" until one is set.
+	SpeechModel string `json:"speech_model,omitempty"`
+	// WhisperPath is another whisper-cli to transcribe with (one built for this computer's GPU, say) in place of the
+	// one that ships beside the app ("" uses that one).
+	WhisperPath string `json:"whisper_path,omitempty"`
+	// AudireNoticeSeen says the recording notice was shown on this device (it shows once).
+	AudireNoticeSeen bool `json:"audire_notice_seen,omitempty"`
 }
 
 // DefaultOnlineOnly is the storage choice a newly paired device starts on:
@@ -682,8 +690,18 @@ func validateDevice(d Device) error {
 		return invalid(`online-only kinds must be "markdown", "ink" or "pdf"`)
 	case d.CacheLimitMB < 0 || d.CacheLimitMB > 100<<20:
 		return invalid("the room for opened notes must be between 0 (no limit) and 100 TiB")
+	case !validProgram(d.SpeechModel) || !validProgram(d.WhisperPath):
+		return invalid("the speech model and whisper-cli must be full paths to files")
 	}
 	return nil
+}
+
+// validProgram says p is empty or a full path with no control characters (the desktop app runs it, never a shell).
+func validProgram(p string) bool {
+	if p == "" {
+		return true
+	}
+	return len(p) <= 4096 && filepath.IsAbs(p) && !strings.ContainsFunc(p, unicode.IsControl)
 }
 
 // OnlineOnlyKinds is OnlineOnly as a set, as syncdev.Engine takes it.

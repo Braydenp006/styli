@@ -22,7 +22,7 @@ func audireRig(t *testing.T) (*wrig, *emb, string) {
 	w.put("Audire/Dec 13 14.02.md", "# Budget\n- travel\n")
 	id := w.groupID("Audire/Dec 13 14.02.md")
 	name, err := audire.AddAudio(w.v, id, strings.NewReader("fake audio"))
-	if err != nil || name != "Dec 13 14.02.m4a" {
+	if err != nil || name != "Dec 13 14.02.opus" {
 		t.Fatal(name, err)
 	}
 	vtt := audire.FormatVTT([]audire.Cue{
@@ -37,7 +37,7 @@ func audireRig(t *testing.T) (*wrig, *emb, string) {
 
 func TestFillOutWritesTheSectionOnly(t *testing.T) {
 	w, e, id := audireRig(t)
-	if err := audire.SetNoteNames(w.v, id, "Dec 13 14.02.m4a", audire.Names{"1": "Dana"}); err != nil {
+	if err := audire.SetNoteNames(w.v, id, "Dec 13 14.02.opus", audire.Names{"1": "Dana"}); err != nil {
 		t.Fatal(err)
 	}
 	e.says = []string{"### Budget\n- Q1 numbers are due to Dana by Friday. [4:12]\n### travel\n- Halve it. [5:30]"}
@@ -54,8 +54,8 @@ func TestFillOutWritesTheSectionOnly(t *testing.T) {
 	b, _, _ := w.v.ReadNote(id)
 	note := string(b)
 	if !strings.HasPrefix(note, "# Budget\n- travel\n\n<!-- styli:audire made="+made+" ") ||
-		!strings.Contains(note, "- Q1 numbers are due to Dana by Friday. [4:12](Dec%2013%2014.02.m4a#t=252)") ||
-		!strings.HasSuffix(note, "[5:30](Dec%2013%2014.02.m4a#t=330)\n\n<!-- styli:speakers rec=Dec+13+14.02.m4a 1=Dana -->\n") {
+		!strings.Contains(note, "- Q1 numbers are due to Dana by Friday. [4:12](Dec%2013%2014.02.opus#t=252)") ||
+		!strings.HasSuffix(note, "[5:30](Dec%2013%2014.02.opus#t=330)\n\n<!-- styli:speakers rec=Dec+13+14.02.opus 1=Dana -->\n") {
 		t.Fatalf("note:\n%s", note)
 	}
 
@@ -105,10 +105,10 @@ func TestFillOutRespectsTheLockAndNeedsATranscript(t *testing.T) {
 func TestTranscribingAgainReplacesTheTranscript(t *testing.T) {
 	w, _, id := audireRig(t)
 	vtt := audire.FormatVTT([]audire.Cue{{Start: 0, End: time.Second, Speaker: "You", Text: "better words"}})
-	if err := audire.PutTranscript(w.v, id, "Dec 13 14.02.m4a", vtt); err != nil {
+	if err := audire.PutTranscript(w.v, id, "Dec 13 14.02.opus", vtt); err != nil {
 		t.Fatal(err)
 	}
-	_, cues, err := audire.ReadTranscript(w.v, id, "Dec 13 14.02.m4a")
+	_, cues, err := audire.ReadTranscript(w.v, id, "Dec 13 14.02.opus")
 	if err != nil || len(cues) != 1 || cues[0].Text != "better words" {
 		t.Fatal(cues, err)
 	}
@@ -116,7 +116,7 @@ func TestTranscribingAgainReplacesTheTranscript(t *testing.T) {
 	if len(g.Files) != 2 {
 		t.Fatalf("files %+v", g.Files)
 	}
-	if err := audire.PutTranscript(w.v, id, "Nope.m4a", vtt); !errors.Is(err, audire.ErrNoRecording) {
+	if err := audire.PutTranscript(w.v, id, "Nope.opus", vtt); !errors.Is(err, audire.ErrNoRecording) {
 		t.Fatal(err)
 	}
 }

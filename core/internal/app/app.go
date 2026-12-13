@@ -29,6 +29,7 @@ import (
 	"styli/core/internal/handover"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
+	"styli/core/internal/recorder"
 	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/store"
@@ -589,6 +590,11 @@ func Run(parent context.Context, cfg Config) error {
 		if brs != nil { // the lock is the atrium's alone: a device has no password
 			d.WindowLock, d.SystemLockSupported = cfg.WindowLock, cfg.SystemLockSupported
 		}
+		// Recording on this computer, for the window alone (see web.Deps.Recorder). What it keeps while recording and
+		// its speech models are in this device's own folder, never synced.
+		rec := recorder.New(recorder.Options{Dir: filepath.Join(cfg.ConfigDir, "audire"), Vault: v, Settings: set, Logf: cfg.Logf})
+		defer rec.Close()
+		d.Recorder = rec
 		cfg.Window(web.New(d)) // never given to a listener: see web.Deps.Window
 	}
 	linkHost := deps.LinkHost

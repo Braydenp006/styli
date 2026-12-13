@@ -15,7 +15,7 @@ import (
 const Folder = "Audire"
 
 const (
-	AudioExt      = ".m4a"
+	AudioExt      = ".opus"
 	TranscriptExt = ".vtt"
 )
 
@@ -94,7 +94,7 @@ func splitNumber(base string) (string, int) {
 }
 
 // NextAudioName is the audio file name for a new recording into a note named noteBase (its file name without .md),
-// given the names already in its folder: "noteBase.m4a" first, then "noteBase 2.m4a", "noteBase 3.m4a"…, skipping any
+// given the names already in its folder: "noteBase.opus" first, then "noteBase 2.opus", "noteBase 3.opus"…, skipping any
 // taken by an audio file or a transcript.
 func NextAudioName(noteBase string, taken []string) string {
 	used := map[string]bool{}

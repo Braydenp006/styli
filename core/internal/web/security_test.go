@@ -125,7 +125,7 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 			t.Errorf("%s %s: %d", c.method, c.path, resp.StatusCode)
 		}
 		csp := resp.Header.Get("Content-Security-Policy")
-		for _, part := range []string{"default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "form-action 'none'"} {
+		for _, part := range []string{"default-src 'none'", "script-src 'self'", "media-src 'self'", "frame-ancestors 'none'", "form-action 'none'"} {
 			if !strings.Contains(csp, part) {
 				t.Errorf("%s %s: CSP lacks %q: %q", c.method, c.path, part, csp)
 			}

@@ -1,85 +1,70 @@
 package audire
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
 	"time"
 )
 
-// Duration reads how long an .m4a (MP4) file plays from its movie header, without decoding it. It reads only the
-// boxes' headers and the header itself, so it is quick on a long recording.
+// A recording's audio is Ogg Opus (RFC 7845) on every device: an Ogg stream whose first page holds the OpusHead
+// packet, then OpusTags, then the sound. Android writes it with MediaRecorder, the desktop app with styli-audio.
+
+// IsOpus reports whether the start of a file (its first 64 bytes or more) is Ogg Opus: a first page that begins the
+// stream and holds OpusHead.
+func IsOpus(head []byte) bool {
+	if len(head) < 28 || !bytes.Equal(head[:4], []byte("OggS")) || head[4] != 0 || head[5]&2 == 0 {
+		return false
+	}
+	off := 27 + int(head[26])
+	return len(head) >= off+19 && bytes.Equal(head[off:off+8], []byte("OpusHead"))
+}
+
+var errNotOpus = errors.New("audire: the audio isn't an Ogg Opus file")
+
+// Duration reads how long an Ogg Opus file plays without decoding it: the granule position of its last page (the
+// samples at 48 kHz to the end) less the pre-skip in its header. It reads the header and the file's last 64 KB.
 func Duration(r io.ReadSeeker) (time.Duration, error) {
+	head := make([]byte, 64)
+	n, err := io.ReadFull(r, head)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return 0, err
+	}
+	head = head[:n]
+	if !IsOpus(head) {
+		return 0, errNotOpus
+	}
+	serial := binary.LittleEndian.Uint32(head[14:])
+	off := 27 + int(head[26])
+	preskip := int64(binary.LittleEndian.Uint16(head[off+10:]))
+
 	end, err := r.Seek(0, io.SeekEnd)
 	if err != nil {
 		return 0, err
 	}
-	return findMvhd(r, 0, end, 0)
-}
-
-var errNoHeader = errors.New("audire: no movie header in the audio file")
-
-func findMvhd(r io.ReadSeeker, start, end int64, depth int) (time.Duration, error) {
-	if depth > 4 {
-		return 0, errNoHeader
-	}
-	for off := start; off+8 <= end; {
-		if _, err := r.Seek(off, io.SeekStart); err != nil {
-			return 0, err
-		}
-		var h [8]byte
-		if _, err := io.ReadFull(r, h[:]); err != nil {
-			return 0, err
-		}
-		size := int64(binary.BigEndian.Uint32(h[:4]))
-		kind := string(h[4:8])
-		head := int64(8)
-		switch size {
-		case 1:
-			var big [8]byte
-			if _, err := io.ReadFull(r, big[:]); err != nil {
-				return 0, err
-			}
-			size = int64(binary.BigEndian.Uint64(big[:]))
-			head = 16
-		case 0:
-			size = end - off
-		}
-		if size < head || off+size > end {
-			return 0, errNoHeader
-		}
-		switch kind {
-		case "moov":
-			return findMvhd(r, off+head, off+size, depth+1)
-		case "mvhd":
-			return readMvhd(r, size-head)
-		}
-		off += size
-	}
-	return 0, errNoHeader
-}
-
-func readMvhd(r io.Reader, n int64) (time.Duration, error) {
-	if n < 20 || n > 512 {
-		return 0, errNoHeader
-	}
-	b := make([]byte, n)
-	if _, err := io.ReadFull(r, b); err != nil {
+	start := max(end-64<<10, 0)
+	if _, err := r.Seek(start, io.SeekStart); err != nil {
 		return 0, err
 	}
-	var scale, dur uint64
-	if b[0] == 1 {
-		if n < 32 {
-			return 0, errNoHeader
+	tail := make([]byte, end-start)
+	if _, err := io.ReadFull(r, tail); err != nil {
+		return 0, err
+	}
+	// The last page of this stream with a granule position: a page header is "OggS", version 0, then the granule
+	// position at 6 and the serial number at 14. A page where no packet ends has -1.
+	for i := bytes.LastIndex(tail, []byte("OggS")); i >= 0; i = bytes.LastIndex(tail[:i], []byte("OggS")) {
+		if len(tail)-i < 27 || tail[i+4] != 0 || binary.LittleEndian.Uint32(tail[i+14:]) != serial {
+			continue
 		}
-		scale = uint64(binary.BigEndian.Uint32(b[20:24]))
-		dur = binary.BigEndian.Uint64(b[24:32])
-	} else {
-		scale = uint64(binary.BigEndian.Uint32(b[12:16]))
-		dur = uint64(binary.BigEndian.Uint32(b[16:20]))
+		g := int64(binary.LittleEndian.Uint64(tail[i+6:]))
+		if g < 0 {
+			continue
+		}
+		if g < preskip {
+			return 0, nil
+		}
+		return time.Duration(g-preskip) * time.Second / 48000, nil
 	}
-	if scale == 0 {
-		return 0, errNoHeader
-	}
-	return time.Duration(dur * uint64(time.Second) / scale), nil
+	return 0, errNotOpus
 }

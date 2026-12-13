@@ -24,6 +24,8 @@ import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
 import { notebookView, exportHref, convertProgressText, convertPollDelay, convertOutcome, convertReason, nextLockValue, nextPinValue, profileOptions, folderLabel, relatedPanel, relatedReasonText } from "./notebook.js";
 import { createSidePanel } from "./sidepanel.js";
 import { splitCards, joinCards } from "../cardlogic.js";
+import { createAudireStrip } from "./audirenote.js";
+import { startRecording, canRecordHere } from "../audire.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
@@ -55,6 +57,7 @@ export function createNotePane(host) {
     if (!cur) return;
     stopConvertPoll(cur);
     cur.paneObserver?.disconnect();
+    cur.els?.audire?.destroy();
   }
 
   // ---- opening ----
@@ -98,6 +101,7 @@ export function createNotePane(host) {
 
   // A handwritten note: ink pages by default, with a toggle to its converted Markdown and a convert bar.
   function startNotebook(note) {
+    delete pane.dataset.noteId; // nothing records into a notebook from here
     const title = note.title || stripExt(basename(note.files[0]?.path ?? "")) || "Handwritten note";
     const c = {
       id: note.id, note, notebook: true, nbView: "ink", title,
@@ -708,6 +712,25 @@ export function createNotePane(host) {
     c.els.text = h("div", { class: "editor-text", id: "note-text", hidden: true });
     c.els.related = h("section", { class: "related" });
     c.els.panel = createSidePanel(c.id, c.els.related, note.has_note ? { toggle: keepVersionsToggle(c, note) } : null, { cards: note.has_note });
+    c.els.sheet = h("div", { class: "note-sheet" }, c.els.prose, c.els.text);
+    pane.dataset.noteId = c.id; // Mark checks the cursor is in the note being recorded
+    c.els.audire = note.has_note ? createAudireStrip({
+      id: c.id,
+      draft: () => c.draft,
+      dirty: () => isNoteDirty(c),
+      showSheet: (show) => {
+        c.els.sheet.hidden = !show;
+        c.els.format.hidden = !show || c.mode === "preview";
+      },
+      reloadNote: () => {
+        if (cur !== c || isNoteDirty(c)) return;
+        const wasEditing = c.mode !== "preview";
+        cleanupCur();
+        cur = null;
+        open(c.id, { edit: wasEditing });
+      },
+    }) : null;
+    if (c.els.audire) c.els.prose.addEventListener("click", c.els.audire.onClick); // timestamp links play in place
     c.ed = editorMod.createEditor(c.els.text, {
       doc: c.draft,
       settings: { ...loadMdSettings(), keys: editorKeyMap(), docMode: { ...MD_DEFAULTS, ...loadMdSettings() }.mode !== "markdown" },
@@ -748,7 +771,7 @@ export function createNotePane(host) {
         h("div", { class: "note-titles" }, where, h("h1", { class: "note-title" }, c.title)),
         h("div", { class: "note-tools" }, modes, c.els.status, menuBtn)),
       h("p", { class: "view-sub note-sub" }, "Edited ", c.els.modified, chips),
-      c.els.disputed, c.els.banner, c.els.format, h("div", { class: "note-sheet" }, c.els.prose, c.els.text),
+      c.els.disputed, c.els.banner, c.els.audire?.element, c.els.format, c.els.sheet,
       c.els.panel.element);
     applyPage();
 
@@ -758,6 +781,7 @@ export function createNotePane(host) {
     } else {
       setChildren(c.els.prose, h("h1", {}, c.title), h("p", {}, "This is a file in your vault with no note yet."));
     }
+    c.els.audire?.load();
     loadRelated(c);
   }
 
@@ -785,7 +809,7 @@ export function createNotePane(host) {
     const editing = mode !== "preview";
     c.els.text.hidden = !editing;
     c.els.prose.hidden = editing;
-    c.els.format.hidden = !editing;
+    c.els.format.hidden = !editing || !!c.els.sheet?.hidden;
     for (const b of c.els.modeBtns) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     if (editing) {
       saveMdSettings({ mode });
@@ -1150,6 +1174,7 @@ export function createNotePane(host) {
   function clear() {
     cleanupCur();
     cur = null;
+    delete pane.dataset.noteId;
     loadSeq++;
     document.title = "Styli";
     setChildren(pane, emptyBlock("Pick a note", "Choose a note from the list to read it here."));
@@ -1174,6 +1199,7 @@ export function createNotePane(host) {
     }
     if (note.has_note) {
       if (items.length) items.push({ separator: true });
+      if (canRecordHere()) items.push({ label: "Record into this note…", onSelect: () => startRecording(c.id) });
       items.push(
         { label: "Editor settings", items: mdMenuItems((patch) => { saveMdSettings(patch); c.ed.setSettings(patch); applyPage(); }) },
         { separator: true });

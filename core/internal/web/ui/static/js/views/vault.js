@@ -24,6 +24,7 @@ import * as activityPage from "./activity.js";
 import * as dashboardPage from "./dashboard.js";
 import * as settingsPage from "./settings.js";
 import * as nexus from "./nexus.js";
+import * as audirePage from "./audire.js";
 import { onBindingsChange } from "../keys.js";
 import { editorKeyMap } from "../editorkeys.js";
 
@@ -58,10 +59,11 @@ const PAGES = {
   "@trash": { title: "Trash", mod: trashPage, to: () => href.trash() },
   [ATRIUM]: { title: "Atrium", mod: atrium, to: () => href[atriumPage]() },
   "@nexus": { title: "Nexus", mod: nexus.page, to: () => href.nexus() },
+  "@audire": { title: "Audire", mod: audirePage, to: () => href.audire() },
 };
 const isPage = (key) => key.startsWith("@");
 const hrefFor = (key) => (isPage(key) ? PAGES[key].to() : href.note(key));
-export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: ATRIUM, conflicts: ATRIUM, activity: ATRIUM, nexus: "@nexus" })[route.name] || null;
+export const pageKey = (route) => ({ settings: "@settings", trash: "@trash", dashboard: ATRIUM, conflicts: ATRIUM, activity: ATRIUM, nexus: "@nexus", audire: "@audire" })[route.name] || null;
 let tabs = prefs.get().tabs.filter((k) => !isPage(k) || PAGES[k]);
 
 const wide = () => window.matchMedia("(min-width: 900px)").matches;

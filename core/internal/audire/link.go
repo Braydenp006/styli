@@ -28,17 +28,17 @@ func pad2(n int64) string {
 }
 
 // LinkTarget is a relative link to an audio file beside the note at a moment, as a W3C media fragment:
-// "Dec%2013%2014.02.m4a#t=761".
+// "Dec%2013%2014.02.opus#t=761".
 func LinkTarget(audio string, d time.Duration) string {
 	return url.PathEscape(audio) + "#t=" + strconv.FormatInt(int64(d/time.Second), 10)
 }
 
-// Link is a timestamp link in Markdown: "[12:41](Dec%2013%2014.02.m4a#t=761)".
+// Link is a timestamp link in Markdown: "[12:41](Dec%2013%2014.02.opus#t=761)".
 func Link(audio string, d time.Duration) string {
 	return "[" + Stamp(d) + "](" + LinkTarget(audio, d) + ")"
 }
 
-var linkRe = regexp.MustCompile(`\]\(([^)\s]+\.m4a)#t=([0-9]+(?:\.[0-9]+)?)\)`)
+var linkRe = regexp.MustCompile(`\]\(([^)\s]+\.opus)#t=([0-9]+(?:\.[0-9]+)?)\)`)
 
 // TimeLink is one timestamp link found in a note: the audio file's name and the moment.
 type TimeLink struct {

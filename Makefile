@@ -1,7 +1,7 @@
 # Build and test the Go core. Run from the repo root.
 OUT := $(CURDIR)/out
 
-.PHONY: build desktop test test-full cross ui-assets proto proto-swift apple-names android-core ios-core apple-check
+.PHONY: build desktop desktop-audio test test-full cross ui-assets proto proto-swift apple-names android-core ios-core apple-check
 build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
 
@@ -9,6 +9,14 @@ build:
 # Windows and macOS build on their own machines (tags desktop,production only).
 desktop:
 	cd core/desktop && go build -tags desktop,production,webkit2_41 -ldflags "-X main.version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli-desktop .
+
+# What the desktop app records and transcribes with, put beside it in out/: styli-audio, whisper-cli and
+# THIRD-PARTY-NOTICES.txt, which ship with the app (core/desktop/audio). Needs CMake 3.28 and a C/C++ compiler; it
+# downloads the libraries' sources from GitHub the first time. STYLI_AUDIO=out/styli-audio make test tries the real one.
+desktop-audio:
+	cmake -S core/desktop/audio -B $(OUT)/audio-build -DCMAKE_BUILD_TYPE=Release
+	cmake --build $(OUT)/audio-build --config Release -j
+	cp $(OUT)/audio-build/styli-audio $(OUT)/audio-build/whisper-cli $(OUT)/audio-build/THIRD-PARTY-NOTICES.txt $(OUT)/
 
 test:
 	cd core && go test $(TESTFLAGS) ./...

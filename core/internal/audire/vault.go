@@ -61,9 +61,15 @@ func typedNote(v *vault.Vault, id string) (vault.Group, error) {
 	return g, nil
 }
 
-// AddAudio attaches a new recording's audio (an .m4a) to note id, named after the note ("N.m4a", then "N 2.m4a"…).
+// AddAudio attaches a new recording's audio (an .opus) to note id, named after the note ("N.opus", then "N 2.opus"…).
 // It answers the audio file's name.
 func AddAudio(v *vault.Vault, id string, r io.Reader) (string, error) {
+	return AddAudioNamed(v, id, "", r)
+}
+
+// AddAudioNamed is AddAudio trying the name want first (an .opus name chosen when the recording started, which the
+// note's Mark links already use), and the next free name if want is empty or taken.
+func AddAudioNamed(v *vault.Vault, id, want string, r io.Reader) (string, error) {
 	g, err := typedNote(v, id)
 	if err != nil {
 		return "", err
@@ -73,9 +79,17 @@ func AddAudio(v *vault.Vault, id string, r io.Reader) (string, error) {
 	for _, f := range g.Files {
 		taken = append(taken, f.Path)
 	}
+	if want != "" && (!IsAudio(want) || want != path.Base(want) || fileIndex(g, want) >= 0 || fileIndex(g, TranscriptName(want)) >= 0) {
+		want = ""
+	}
 	// Other files in the folder may hold the name too (another note's); the vault refuses those with ErrExists.
 	for i := 0; i < 50; i++ {
-		name := NextAudioName(noteBase, taken)
+		name := want
+		if name == "" {
+			name = NextAudioName(noteBase, taken)
+		} else {
+			want = ""
+		}
 		_, err := v.AddFile(id, name, io.LimitReader(r, MaxAudio))
 		if errors.Is(err, vault.ErrExists) {
 			taken = append(taken, name)

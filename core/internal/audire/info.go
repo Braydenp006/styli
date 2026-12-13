@@ -85,8 +85,9 @@ type NoteRecording struct {
 // SectionState is where a note's filled-out section stands: edited by hand, or written from notes or transcripts
 // that have changed since.
 type SectionState struct {
-	Edited  bool `json:"edited"`
-	Changed bool `json:"changed"`
+	Edited  bool   `json:"edited"`
+	Changed bool   `json:"changed"`
+	Written string `json:"written"` // changes each time the section is written, so the apps know to show the new text
 }
 
 // NoteState is what a note's Audire views show: its recordings and its filled-out section (nil if none).
@@ -118,7 +119,7 @@ func State(v *vault.Vault, id string, filling bool) (NoteState, error) {
 		out.Recordings = append(out.Recordings, nr)
 	}
 	if sec, ok := FindSection(note); ok {
-		out.Section = &SectionState{Edited: sec.Edited(), Changed: sec.Made != MadeTag(note, raws...)}
+		out.Section = &SectionState{Edited: sec.Edited(), Changed: sec.Made != MadeTag(note, raws...), Written: sec.Made + " " + sec.Sum}
 	}
 	return out, nil
 }

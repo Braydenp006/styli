@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,7 +86,7 @@ func (c *Core) NewRecordingNote() (string, error) {
 	return g.ID, nil
 }
 
-// AddRecordingFile copies the finished recording at file (AAC in an .m4a, written by the app outside the notes folder)
+// AddRecordingFile copies the finished recording at file (Ogg Opus, written by the app outside the notes folder)
 // into note id, and returns the recording's name, which the other calls take. The app removes its own copy once this
 // returns. It must not be called on the UI thread.
 func (c *Core) AddRecordingFile(id, file string) (string, error) {
@@ -96,9 +95,10 @@ func (c *Core) AddRecordingFile(id, file string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	head := make([]byte, 12)
-	if _, err := io.ReadFull(f, head); err != nil || !bytes.Equal(head[4:8], []byte("ftyp")) {
-		return "", errors.New("that recording isn't an .m4a file")
+	head := make([]byte, 64)
+	n, _ := io.ReadFull(f, head)
+	if !audire.IsOpus(head[:n]) {
+		return "", errors.New("that recording isn't an Ogg Opus file")
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err

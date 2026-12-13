@@ -11,7 +11,7 @@ import (
 
 // Speakers' names are kept in the note, not the transcript (plan, Part 4, Who spoke): one hidden line per recording,
 //
-//	<!-- styli:speakers rec=Dec%2013%2014.02.m4a 1=Dana 2=Sam%20Lee -->
+//	<!-- styli:speakers rec=Dec%2013%2014.02.opus 1=Dana 2=Sam%20Lee -->
 //
 // keyed by the number of "Person N" (or "you" for "You"), each value escaped like a query value. Renaming merges like
 // any edit to the note, and the transcript file stays as it was written.

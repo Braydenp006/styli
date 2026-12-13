@@ -183,14 +183,14 @@ A recording follows the plain-files rule. Everything is a file of the note, and 
 
 **A typed note (`Dec 13 14.02.md`):** the recording and its transcript are attached files in the note's group, beside it:
 
-- `Dec 13 14.02.m4a`: the audio, never changed once written (like a PDF in a notebook, so it never needs merging);
+- `Dec 13 14.02.opus`: the audio, never changed once written (like a PDF in a notebook, so it never needs merging);
 - `Dec 13 14.02.vtt`: the transcript, in WebVTT, the standard caption format, with each line's time and who spoke (`<v You>`, `<v Person 1>`, `<v Person 2>`…). Any player and any text editor can open it. Transcribing again writes a new version of it, and the old one goes into history.
 
-A second recording into the same note is `Dec 13 14.02 2.m4a` and `.vtt`.
+A second recording into the same note is `Dec 13 14.02 2.opus` and `.vtt`.
 
 **A notebook (`Name.ink/`):** the same two files in an `audio/` folder inside it, like `pictures/`.
 
-**Timestamp links** are ordinary relative Markdown links with a standard media time (W3C Media Fragments): `[12:41](Dec%2013%2014.02.m4a#t=761)`. Other apps open the audio at that point or at the start; Styli plays it in place.
+**Timestamp links** are ordinary relative Markdown links with a standard media time (W3C Media Fragments): `[12:41](Dec%2013%2014.02.opus#t=761)`. Other apps open the audio at that point or at the start; Styli plays it in place.
 
 **The filled-out notes** go in the note's own Markdown, after your text, under a marker, so your lines above it are never touched by the AI:
 
@@ -201,8 +201,8 @@ Your jotted notes, exactly as you wrote them.
 ## Filled out from the recording
 
 ### Budget
-- Q1 numbers are due to Dana by Friday. [04:12](Dec%2013%2014.02.m4a#t=252)
-- Travel: you wrote "cut travel"; the group agreed to halve it. [05:30](Dec%2013%2014.02.m4a#t=330)
+- Q1 numbers are due to Dana by Friday. [04:12](Dec%2013%2014.02.opus#t=252)
+- Travel: you wrote "cut travel"; the group agreed to halve it. [05:30](Dec%2013%2014.02.opus#t=330)
 
 ### Also discussed
 - …
@@ -220,7 +220,7 @@ Every device records to a raw temporary file in its own app storage (16 kHz, 16-
 
 | Device | Transcription | Notes |
 | --- | --- | --- |
-| **Android tablet and phone** (Kotlin) | **whisper.cpp** (MIT), built for Android and called through JNI, with a small speech model | Android's own on-device recognizer is made for short commands and can't take a long recording from a file with timestamps. Recording keeps going with the screen off through a foreground service of the microphone type (Android 14 requires the type). To measure first: how fast the base and small models run on your SM-P620 for a 10-minute sample |
+| **Android tablet and phone** (Kotlin) | **whisper.cpp** (MIT), built for Android and called through JNI, with a small speech model | The audio file is made by Android's own `MediaRecorder` (Opus in Ogg). Android's own on-device recognizer is made for short commands and can't take a long recording from a file with timestamps. Recording keeps going with the screen off through a foreground service of the microphone type (Android 14 requires the type). To measure first: how fast the base and small models run on your SM-P620 for a 10-minute sample |
 | **iPad and iPhone** (Swift) | Apple's own on-device speech recognition: the newer long-form speech analysis API on iOS 26 and later, else `SFSpeechRecognizer` with on-device recognition required; whisper.cpp as the fallback where neither is available | Apple's models come with the system, so nothing to download. The app needs the background audio mode so recording carries on with the screen locked, and asks for microphone and speech recognition permission |
 | **Desktop app** (Linux, Windows, macOS) | **whisper.cpp**, run as a separate program bundled with the app | A separate program keeps the Go core free of cgo (a stack rule). It can use the computer's GPU where whisper.cpp supports it, which makes the larger, more accurate models practical |
 | **Styli in a plain web browser** (a laptop without the desktop app, say; the iPhone already runs the Swift app) | | Doesn't record in the first version (decided 2026-12-13). Recordings made elsewhere can be read and played there |
@@ -228,6 +228,13 @@ Every device records to a raw temporary file in its own app storage (16 kHz, 16-
 | **Go core** (shared) | | The session's files and names, reading and writing VTT, the timestamp links, the search index, the fill-out job on the atrium, and sync of the audio as an attached file |
 
 **Speech models.** Settings, Audire, "Speech model": on Android and computers, a choice of whisper model sizes with their download size (roughly 60 MB for a small fast one to about 500 MB for the most accurate one worth using on a computer), downloaded once from the published whisper.cpp model files and checked against their hash, or loaded from a file. Downloading a model sends nothing of yours anywhere. Apple devices use the system's model and show no choice.
+
+**The desktop app as built (Linux, 2026-12-13).** Two programs ship beside the app, so nothing has to be installed, and both are built from source by `make desktop-audio` (`core/desktop/audio`):
+
+- **`styli-audio`** records the microphone, and the computer's sound for calls, with miniaudio (public domain or MIT No Attribution). On Linux the computer's sound is the default output's monitor, which PulseAudio and PipeWire both offer; on Windows it is WASAPI loopback; on macOS it comes later, with Apple's own capture APIs. It also writes the `.opus` file (libopus and libogg) and reads one back as a WAV for transcribing again.
+- **`whisper-cli`**, whisper.cpp's own transcriber (MIT), built without OpenMP so it needs no library installed, and for any computer of its kind rather than only the one that built it. A GPU build can be set in Audire's settings in its place.
+
+Every library is pinned to a release commit, and their licence texts ship with the app as `THIRD-PARTY-NOTICES.txt`; none is copyleft. FFmpeg is not used (dropped 2026-12-13). Recording goes into a temporary folder in the app's settings folder, one raw file per source; a recording cut off by a crash is finished at the next start, and the folder is removed only once the audio and the transcript are in the note. The speech model is checked against the size and SHA-256 that Hugging Face publishes for it when it is downloaded, and refused if no hash is published. Audire's settings sit at the bottom of the Audire screen for now. Only the desktop window can record: a browser on the atrium can't turn the atrium's microphone on.
 
 **Transcribing again.** A recording made on a slow phone can be transcribed again on a faster device (say, the desktop with its GPU): "Transcribe again on this device", once the audio has synced there.
 
@@ -275,10 +282,14 @@ Settings, AI gets an Audire part: **Fill out notes on** **This device** or **The
 
 ## The audio: storage and sync
 
-- **Format:** AAC in an `.m4a` file, mono, about 32 kbit/s: about **14 MB an hour**. AAC plays everywhere Styli runs (every browser, WebKitGTK, Android, iOS) and Android and Apple have encoders built in. Opus would be smaller (about 7 to 10 MB an hour) but playback and encoding are less even across the platforms. AAC it is (decided 2026-12-13).
+- **Format:** Opus audio in an Ogg file (`.opus`, RFC 7845), mono, 20 kbit/s: about **9 MB an hour**. Every device writes the same kind of file, so any device plays and transcribes any recording. (Decided 2026-12-13: first AAC in an `.m4a` file, then Opus, so the desktop app needs no FFmpeg and nothing with a copyleft licence.)
+  - **Desktop:** written and read by `styli-audio`, which ships with the app (libopus and libogg, both BSD).
+  - **Android:** written by Android's own `MediaRecorder` (Opus encoder in an Ogg file, Android 10 and up; Styli needs 11), and played by Android itself. Nothing to add.
+  - **Playback in the app's pages:** WebKitGTK (through GStreamer) and the Chromium-based WebView2 play Ogg Opus. macOS's WebKit does from Safari 18.4: to check on the Mac.
+  - **iPad and iPhone:** Apple's audio frameworks decode Opus, but AVFoundation may not open the Ogg wrapper. If not, the Swift app reads the Ogg pages itself (a short reader, no library) and hands the Opus packets to Apple's decoder. To check when the Swift part is built (A4).
 - **Kept:** the audio is kept after transcription, as you asked. "Remove the audio, keep the transcript" is there per recording for when you want the space back; it goes through the trash like any delete.
-- **Sync:** it is an attached file, so nothing new is needed to sync it (one file can be up to 2 GiB; a 3-hour lecture is about 45 MB). The device that recorded keeps it. On other devices it follows the note's storage state: with **Full sync** it is downloaded; otherwise it is online-only and played from the atrium as you listen (the atrium already serves attached files with range requests). The transcript (a few hundred KB an hour) is kept like text, so search works offline under "Keep text on this device".
-- **Backups:** audio makes the vault grow: 100 hours of recordings is about 1.4 GB. The atrium's backup reminder already covers attached files.
+- **Sync:** it is an attached file, so nothing new is needed to sync it (one file can be up to 2 GiB; a 3-hour lecture is about 27 MB). The device that recorded keeps it. On other devices it follows the note's storage state: with **Full sync** it is downloaded; otherwise it is online-only and played from the atrium as you listen (the atrium already serves attached files with range requests). The transcript (a few hundred KB an hour) is kept like text, so search works offline under "Keep text on this device".
+- **Backups:** audio makes the vault grow: 100 hours of recordings is about 0.9 GB. The atrium's backup reminder already covers attached files.
 
 ## The recording notice
 
@@ -306,7 +317,7 @@ Paths first, since they replace something that exists and keep the app's tabs se
 | **P6** | Removing the board, overview cards, quizzes, their sync calls and the Itinerarium screens on every platform; the board and road tokens | Sonnet, reviewed |
 | **P7** | Paths and cards on iPad and iPhone (when the Swift port is back on main) | Sonnet |
 | **A0** | Spikes: whisper.cpp base and small on the SM-P620; Apple's long-form speech API in the simulator; capturing the computer's sound on Linux; sherpa-onnx speaker diarization on the tablet and the desktop | You and Sonnet |
-| **A1** | Core: the recording's files, VTT, timestamp links, search of transcripts, the Audire list API. Desktop app on Linux: record the microphone and the computer's sound, the temporary file and crash recovery, AAC, whisper.cpp, speakers (You, Person 1… and renaming), playback, the three views, the notice | Sonnet; crash recovery and anything that deletes the temporary file, Opus |
+| **A1** | Core: the recording's files, VTT, timestamp links, search of transcripts, the Audire list API. Desktop app on Linux: record the microphone and the computer's sound, the temporary file and crash recovery, Ogg Opus audio (`styli-audio`, shipped with the app), whisper.cpp shipped with the app, speakers (You, Person 1… and renaming), playback, the three views, the notice | Sonnet; crash recovery and anything that deletes the temporary file, Opus |
 | **A2** | Filling out: the prompt, the reader route over sync, the marker section, Fill out again, the setting | Sonnet; the atrium writing into notes, Opus |
 | **A3** | Android tablet and phone: recording with the foreground service, whisper.cpp through JNI, handwritten recordings (with the merge change for the marker) | Sonnet; the merge change, Opus |
 | **A4** | iPad and iPhone: recording, Apple's speech recognition, playback | Sonnet |
@@ -327,7 +338,7 @@ Answered by you on 2026-12-13 and written into the parts above.
 5. **Branches:** stay an idea for later, and live only in the Nexus.
 6. **Quizzes:** none in Styli any more.
 7. **Recording in a browser:** not in the first version. (The iPhone already runs the Swift app; the plan's old wording is fixed.)
-8. **Audio format:** AAC.
+8. **Audio format:** Opus audio in an Ogg file (`.opus`); first AAC, changed the same day so the desktop app needs no FFmpeg.
 9. **Filling out:** by itself once transcribed, like Granola, with a "Fill out my notes" button and an **Only when I tap** setting.
 10. **Speakers:** You, then Person 1, Person 2 and so on, renamed per recording.
 11. **Live transcript:** not needed yet; on the future list in `stilltodo.md`.

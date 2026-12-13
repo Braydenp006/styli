@@ -29,6 +29,7 @@ import (
 	"styli/core/internal/handover"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
+	"styli/core/internal/recorder"
 	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/store"
@@ -106,6 +107,9 @@ type Deps struct {
 	// SystemLockSupported, with WindowLock, says the desktop app can tell
 	// when this computer locks (Linux for now).
 	SystemLockSupported bool
+	// Recorder, with Window, records and transcribes Audire recordings on this computer (see recorder.go). Only the
+	// window can reach it: a browser elsewhere must never start this computer's microphone.
+	Recorder *recorder.Recorder
 }
 
 type server struct {
@@ -263,6 +267,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/window/quit", s.quitApp)
 	}
 
+	if s.Window != "" && s.Recorder != nil {
+		s.recorderRoutes(mux)
+	}
 	if s.Window != "" && s.WindowLock != nil {
 		mux.HandleFunc("GET /api/window/lock", s.getWindowLock)
 		mux.HandleFunc("PUT /api/window/lock", s.putWindowLock)
@@ -287,7 +294,7 @@ func (s *server) guard(next http.Handler) http.Handler {
 		h := w.Header()
 		// Scripts only from our own origin; no framing; nothing sent anywhere else.
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
-			"img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+			"img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")

@@ -20,6 +20,7 @@ import { importDialog, offerImportOnce } from "./importnotes.js";
 import { mountToasts } from "./toasts.js";
 import { inWindow, quitApp, lockWindow } from "./desktopapp.js";
 import { moveLineElement } from "./atriummove.js";
+import { mountRecordingBar, startRecording, markMoment, canRecordHere, recorder } from "./audire.js";
 
 const app = document.getElementById("app");
 const brand = h("a", { class: "brand", href: href.home(), "aria-label": "Styli, tabularium" },
@@ -41,6 +42,7 @@ let counts = { trash: 0, atrium: 0 };
 const TABS = [
   ["tabularium", "Tabularium", "library", href.home(), ["home", "folder", "note", "history"]],
   ["nexus", "Nexus", "nexus", href.nexus(), ["nexus"]],
+  ["audire", "Audire", "audire", href.audire(), ["audire"]],
   ["trash", "Trash", "trash", href.trash(), ["trash"]],
   ["atrium", "Atrium", "atrium", href.dashboard(), ["dashboard", "conflicts", "activity"]],
   ["settings", "Settings", "settings", href.settings(), ["settings"]],
@@ -71,6 +73,9 @@ def("nav.moveTabLeft", "Move the tab left", "Go", "Mod+Shift+PageUp", () => ws.m
 def("nav.moveTabRight", "Move the tab right", "Go", "Mod+Shift+PageDown", () => ws.moveTab(1), ws.hasActive);
 def("nav.tabularium", "Go to the Tabularium", "Go", "Alt+1", go(href.home()));
 def("nav.nexus", "Go to the Nexus", "Go", "Alt+2", go(href.nexus()));
+def("nav.audire", "Go to Audire", "Go", "Alt+3", go(href.audire()));
+def("audire.record", "New recording", "File", null, () => startRecording(), canRecordHere);
+def("audire.mark", "Mark this moment in the recording", "Writing", null, () => markMoment(), () => !!recorder()?.live);
 def("nav.trash", "Go to the trash", "Go", "Alt+4", go(href.trash()));
 def("nav.atrium", "Go to the Atrium", "Go", "Alt+5", go(href.dashboard()));
 def("nav.settings", "Go to Settings", "Go", "Alt+6", go(href.settings()));
@@ -96,7 +101,7 @@ menubar = createMenuBar({
   openPalette: () => openPalette(),
   quickNote: () => openQuickNote(),
   menus: [
-    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), commandItem("file.importNotes"), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen"),
+    { label: "File", items: () => [commandItem("file.newNote"), commandItem("file.quickNote"), commandItem("file.newNoteInNewFolder"), commandItem("file.importNotes"), ...(canRecordHere() ? [commandItem("audire.record")] : []), { separator: true }, commandItem("file.closeTab"), { separator: true }, commandItem("nav.quickOpen"),
       ...(isAtrium ? [{ separator: true }, commandItem("devices.pair")] : []),
       ...(inWindow ? [{ separator: true }, ...(isAtrium ? [{ label: "Lock Styli", onSelect: lockWindow }] : []), { label: "Quit Styli", onSelect: quitApp }] : [])] },
     { label: "Edit", items: () => [
@@ -112,7 +117,7 @@ menubar = createMenuBar({
       { separator: true }, ...(ws.hasNote() ? [{ label: "This note", items: ws.noteMenu() }] : []),
     ] },
     { label: "Go", items: () => [
-      commandItem("nav.tabularium"), commandItem("nav.nexus"), commandItem("nav.trash"), commandItem("nav.atrium"), commandItem("nav.settings"), { separator: true },
+      commandItem("nav.tabularium"), commandItem("nav.nexus"), commandItem("nav.audire"), commandItem("nav.trash"), commandItem("nav.atrium"), commandItem("nav.settings"), { separator: true },
       commandItem("nav.nextTab"), commandItem("nav.prevTab"), commandItem("nav.moveTabLeft"), commandItem("nav.moveTabRight"), { separator: true }, commandItem("nav.quickOpen"), commandItem("nav.commands"), commandItem("nav.focusTree"), commandItem("nav.focusList"),
     ] },
     { label: "Help", items: () => [commandItem("help.shortcuts")] },
@@ -273,6 +278,7 @@ refreshTrashCount();
 refreshConflictCount();
 refreshAttention();
 mountToasts(); // the notification stack in the top right, mounted once
+mountRecordingBar(); // the desktop app's recording bar, on every screen while recording
 offerImportOnce(); // the first time this device opens the app: bring notes over from another app?
 // For someone who uses the Nexus, it loads and settles its map in the background once the app is idle, so it is
 // ready when opened. Building it costs a pass over every note, so a browser that never opened it does not.

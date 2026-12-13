@@ -2,7 +2,6 @@ package mobile
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,26 +12,16 @@ import (
 	"time"
 
 	"styli/core/internal/aiqueue"
+	"styli/core/internal/audire/audiretest"
 	"styli/core/internal/reader"
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
 )
 
-// A tiny .m4a: ftyp, then a moov whose mvhd says seconds long. Sample data only.
-func fakeM4A(t *testing.T, seconds uint32) string {
-	box := func(kind string, body []byte) []byte {
-		b := make([]byte, 8, 8+len(body))
-		binary.BigEndian.PutUint32(b, uint32(8+len(body)))
-		copy(b[4:], kind)
-		return append(b, body...)
-	}
-	mvhd := make([]byte, 100)
-	binary.BigEndian.PutUint32(mvhd[12:], 1)
-	binary.BigEndian.PutUint32(mvhd[16:], seconds)
-	f := append(box("ftyp", []byte("M4A isom")), box("moov", box("mvhd", mvhd))...)
-	f = append(f, box("mdat", make([]byte, 32))...)
-	p := filepath.Join(t.TempDir(), "rec.m4a")
-	if err := os.WriteFile(p, f, 0o600); err != nil {
+// A tiny Ogg Opus file that says seconds long. Sample data only.
+func fakeOpus(t *testing.T, seconds uint32) string {
+	p := filepath.Join(t.TempDir(), "rec.opus")
+	if err := os.WriteFile(p, audiretest.Opus(time.Duration(seconds)*time.Second), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -84,10 +73,10 @@ func TestTabletRecordsTranscribesNamesAndFillsOutOnItsOwnReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.AddRecordingFile(id, filepath.Join(t.TempDir(), "missing.m4a")); err == nil {
+	if _, err := c.AddRecordingFile(id, filepath.Join(t.TempDir(), "missing.opus")); err == nil {
 		t.Fatal("a missing file was added")
 	}
-	audio, err := c.AddRecordingFile(id, fakeM4A(t, 300))
+	audio, err := c.AddRecordingFile(id, fakeOpus(t, 300))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +126,7 @@ func TestTabletFillsOutByItselfUnlessTapOnly(t *testing.T) {
 	defer rd.Close()
 	c.SetAudireReader(true, rd.URL, "chat")
 	id, _ := c.NewRecordingNote()
-	audio, err := c.AddRecordingFile(id, fakeM4A(t, 300))
+	audio, err := c.AddRecordingFile(id, fakeOpus(t, 300))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +168,7 @@ func TestTabletFillsOutOnTheAtriumsReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	audio, err := c.AddRecordingFile(id, fakeM4A(t, 300))
+	audio, err := c.AddRecordingFile(id, fakeOpus(t, 300))
 	if err != nil {
 		t.Fatal(err)
 	}

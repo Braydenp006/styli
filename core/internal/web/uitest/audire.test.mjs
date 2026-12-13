@@ -1,0 +1,53 @@
+// Unit tests for Audire in the page: the times and timestamp links (which must match the Go core's, so a link Mark
+// writes is one the core reads), the filled-out part of a note, speakers' keys and the route. Run with `node --test`.
+import test from "node:test";
+import assert from "node:assert/strict";
+
+globalThis.location = { protocol: "http:", host: "atrium.local", hash: "" }; // a browser, not the desktop window
+const { stamp, markLink, timeLink, canRecordHere } = await import("../ui/static/js/audire.js");
+const { filledText, speakerKey } = await import("../ui/static/js/views/audirenote.js");
+const { parseRoute, href } = await import("../ui/static/js/router.js");
+
+test("times read as minutes and seconds, with hours past an hour", () => {
+  assert.equal(stamp(0), "0:00");
+  assert.equal(stamp(761_900), "12:41");
+  assert.equal(stamp(3_723_000), "1:02:03");
+  assert.equal(stamp(-5), "0:00");
+});
+
+test("Mark writes the link the core writes: the name escaped as a path, whole seconds", () => {
+  assert.equal(markLink("Dec 13 14.02.opus", 761_900), "[12:41](Dec%2013%2014.02.opus#t=761)");
+  assert.equal(markLink("Notes (2).opus", 5_000), "[0:05](Notes%20%282%29.opus#t=5)");
+  assert.equal(markLink("Q&A @ 3+1=4.opus", 1_000), "[0:01](Q&A%20@%203+1=4.opus#t=1)");
+});
+
+test("a timestamp link is read back; other links are not", () => {
+  assert.deepEqual(timeLink("Dec%2013%2014.02.opus#t=761"), { audio: "Dec 13 14.02.opus", seconds: 761 });
+  assert.deepEqual(timeLink("./a.opus#t=1.5"), { audio: "a.opus", seconds: 1.5 });
+  assert.equal(timeLink("https://example.com/a.opus#t=3"), null);
+  assert.equal(timeLink("other/a.opus#t=3"), null);
+  assert.equal(timeLink("a.opus"), null);
+  assert.equal(timeLink("note.md"), null);
+});
+
+test("only the desktop window records", () => {
+  assert.equal(canRecordHere(), false);
+});
+
+test("the filled-out part starts at its marker", () => {
+  const text = "My notes\n\n<!-- styli:audire made=abc -->\n## Filled out from the recording\n- said [1:00](a.opus#t=60)\n";
+  assert.equal(filledText(text), text.slice(text.indexOf("<!--")));
+  assert.equal(filledText("Just notes"), "");
+});
+
+test("speakers are keyed as the note's speakers line keys them", () => {
+  assert.equal(speakerKey("You"), "you");
+  assert.equal(speakerKey("Person 3"), "3");
+  assert.equal(speakerKey("Dana"), "Dana");
+});
+
+test("the Audire tab has its own address", () => {
+  assert.deepEqual(parseRoute("#/audire"), { name: "audire" });
+  assert.deepEqual(parseRoute("#/audire/x"), { name: "notfound" });
+  assert.equal(href.audire(), "#/audire");
+});

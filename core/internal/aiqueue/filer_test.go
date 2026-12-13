@@ -354,7 +354,7 @@ func TestFilerFilesARecordingOnceTranscribed(t *testing.T) {
 	w.put("Maths/Other.md", "an old note\n")
 	w.put("Audire/Dec 13 14.02.md", "about maths\n")
 	id := w.groupID("Audire/Dec 13 14.02.md")
-	audio, err := audire.AddAudio(w.v, id, strings.NewReader("\x00\x00\x00\x10ftypM4A isom"))
+	audio, err := audire.AddAudio(w.v, id, strings.NewReader("OggS sample audio"))
 	if err != nil {
 		t.Fatal(err)
 	}

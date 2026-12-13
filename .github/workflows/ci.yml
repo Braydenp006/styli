@@ -27,6 +27,21 @@ jobs:
       - run: make test-full
       - run: make cross
 
+  # The programs that ship with the desktop app, and the real styli-audio against the core.
+  desktop-audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: make desktop-audio
+      - run: STYLI_AUDIO=$GITHUB_WORKSPACE/out/styli-audio go test -count=1 -run Real ./internal/recorder
+        working-directory: core
+      - run: ldd out/styli-audio out/whisper-cli
+
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 45

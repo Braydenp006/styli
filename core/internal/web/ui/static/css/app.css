@@ -901,3 +901,54 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .words-hint p { margin: 0; }
 .words-chip { min-height: 32px; padding: 0 var(--space-3); }
 .window-lock { position: fixed; inset: 0; z-index: 1000; background: var(--bg); overflow: auto; }
+
+/* ---- Audire: recordings in notes ---- */
+.audire-page { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); max-width: 60rem; }
+.audire-row .fv-name { gap: var(--space-2); }
+.audire-chip[data-state="filled"] { background: var(--honey-tint); }
+.audire-live { display: flex; flex-direction: column; gap: var(--space-2); }
+.audire-live-now { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink); font-weight: 600; }
+.audire-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: audire-pulse 1.6s ease-in-out infinite; }
+.is-paused .audire-dot { animation: none; opacity: .5; }
+@keyframes audire-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .audire-dot { animation: none; } }
+.audire-settings { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.audire-settings .setting-check { display: flex; gap: var(--space-2); align-items: flex-start; }
+.audire-settings .setting-check > span { display: flex; flex-direction: column; }
+.audire-settings input[type="text"], .audire-settings input[type="url"] { flex: 1 1 12rem; min-width: 0; }
+.audire-models { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.audire-model { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.audire-tools { margin: 0; padding-left: var(--space-4); }
+.audire-tools code { word-break: break-all; }
+.audire-notice { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius-md); background: var(--honey-tint); }
+.audire-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* The floating bar while recording: on every screen, above the content. */
+.audire-bar { position: fixed; left: 50%; bottom: var(--space-4); transform: translateX(-50%); z-index: 900; display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-focal); }
+.audire-bar[hidden] { display: none; }
+.audire-bar-open { color: var(--ink); font-weight: 600; text-decoration: none; }
+.audire-bar-time { min-width: 3.5em; font-variant-numeric: tabular-nums; }
+.audire-bar-level { width: 64px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.audire-bar-level > span { display: block; height: 100%; width: 0; background: var(--honey); transition: width .3s linear; }
+body.is-recording .main { padding-bottom: 72px; }
+
+/* A note's recordings, above its text. */
+.audire-strip { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 auto var(--space-3); padding: var(--space-3); max-width: var(--page-width, 48rem); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.audire-strip[hidden] { display: none; }
+.audire-strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.audire-state { color: var(--ink-muted); }
+.audire-player { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.audire-audio { flex: 1 1 16rem; min-width: 0; height: 36px; }
+.audire-body { max-height: 60vh; overflow: auto; }
+.audire-speakers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.audire-speaker { display: inline-flex; align-items: center; gap: var(--space-1); }
+.audire-speaker input { width: 9rem; }
+.audire-lines { list-style: none; margin: 0; padding: 0; }
+.audire-line { display: grid; grid-template-columns: 4em auto 1fr; gap: var(--space-2); width: 100%; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.audire-line:hover { background: var(--honey-tint); }
+.audire-line:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
+.audire-line-time { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.audire-line-who { font-weight: 600; }
+.audire-line:not(:has(.audire-line-who)) { grid-template-columns: 4em 1fr; }
+.seg--small button { height: 32px; min-width: 44px; padding: 0 10px; }
+.seg button[hidden] { display: none; }

@@ -270,7 +270,7 @@ func (s *server) clearNote(w http.ResponseWriter, r *http.Request) {
 var inlineTypes = map[string]string{
 	".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg",
 	".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
-	".m4a": "audio/mp4", ".vtt": "text/vtt; charset=utf-8",
+	".opus": "audio/ogg", ".vtt": "text/vtt; charset=utf-8",
 }
 
 // getFile streams one of the group's attached files, with range support so a

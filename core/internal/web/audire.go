@@ -2,7 +2,6 @@ package web
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +23,7 @@ import (
 //	GET  /api/audire                          every recording, newest first, and the Audire settings
 //	POST /api/audire                          a new recording's note in the Audire folder
 //	GET  /api/notes/{id}/audire               the note's recordings: transcripts, speakers, the filled-out section
-//	POST /api/notes/{id}/audire               body: an .m4a; attaches it as a new recording
+//	POST /api/notes/{id}/audire               body: an .opus; attaches it as a new recording
 //	PUT  /api/notes/{id}/audire/transcript    ?audio=NAME, body: WebVTT; fills out by itself unless "Only when I tap"
 //	PUT  /api/notes/{id}/audire/speakers      {"audio","names":{"1":"Dana","you":"…"}}
 //	POST /api/notes/{id}/audire/fill          {"force":bool} fills out the notes now
@@ -132,9 +131,9 @@ func (s *server) noteRecordings(w http.ResponseWriter, r *http.Request) {
 func (s *server) addRecording(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	br := bufio.NewReader(http.MaxBytesReader(w, r.Body, audire.MaxAudio))
-	head, _ := br.Peek(12)
-	if len(head) < 12 || !bytes.Equal(head[4:8], []byte("ftyp")) {
-		s.failErr(w, badRequest("a recording is an .m4a audio file"))
+	head, _ := br.Peek(64)
+	if !audire.IsOpus(head) {
+		s.failErr(w, badRequest("a recording is an Ogg Opus audio file (.opus)"))
 		return
 	}
 	name, err := audire.AddAudio(s.Vault, id, br)
@@ -158,15 +157,23 @@ func (s *server) putTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reindex(id)
-	auto := false
-	if !s.Settings.Hub().AI.AudireTapOnly {
-		if note, _, err := s.Vault.ReadNote(id); err == nil {
-			if _, had := audire.FindSection(note); !had {
-				auto = s.fillInBackground(id)
-			}
-		}
+	writeJSON(w, http.StatusOK, map[string]any{"filling": s.transcribed(id)})
+}
+
+// transcribed fills out note id in the background once a transcript is in it, unless the person fills out only when
+// they tap or it was filled out already. It says whether that started.
+func (s *server) transcribed(id string) bool {
+	if s.Settings.Hub().AI.AudireTapOnly {
+		return false
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"filling": auto})
+	note, _, err := s.Vault.ReadNote(id)
+	if err != nil {
+		return false
+	}
+	if _, had := audire.FindSection(note); had {
+		return false
+	}
+	return s.fillInBackground(id)
 }
 
 func (s *server) putSpeakers(w http.ResponseWriter, r *http.Request) {

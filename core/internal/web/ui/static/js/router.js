@@ -7,6 +7,7 @@
 //   #/trash  #/nexus  #/conflicts  #/activity  #/dashboard  #/settings
 //   #/nexus/path/<id>  the Nexus with one path selected (#/itinerarium/<id>, from before, opens it too)
 //   #/settings/keys    the keyboard shortcuts; #/settings/pair starts pairing a device
+//   #/audire           the recordings
 //   #/join/<secret>    a one-time sign-in link (see views/signin.js)
 export function parseRoute(hash) {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeSafe);
@@ -32,6 +33,7 @@ export function parseRoute(hash) {
     case "itinerarium": // the tab that paths had before they moved into the Nexus
       if (rest.length === 0) return { name: "nexus", paths: true };
       return rest.length === 1 ? { name: "nexus", path: rest[0] } : { name: "notfound" };
+    case "audire":
     case "trash":
     case "conflicts":
     case "activity":
@@ -58,6 +60,7 @@ export const href = {
   trash: () => "#/trash",
   nexus: () => "#/nexus",
   nexusPath: (id) => "#/nexus/path/" + encodeURIComponent(id),
+  audire: () => "#/audire",
   conflicts: () => "#/conflicts",
   activity: () => "#/activity",
   dashboard: () => "#/dashboard",

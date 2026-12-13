@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,22 +10,13 @@ import (
 	"time"
 
 	"styli/core/internal/audire"
+	"styli/core/internal/audire/audiretest"
 	"styli/core/internal/settings"
 )
 
-// fakeM4A is the start of an .m4a: enough for the server to take it, with a movie header saying how long it plays.
-func fakeM4A(seconds uint32) string {
-	box := func(kind string, body []byte) []byte {
-		b := make([]byte, 8, 8+len(body))
-		binary.BigEndian.PutUint32(b, uint32(8+len(body)))
-		copy(b[4:], kind)
-		return append(b, body...)
-	}
-	mvhd := make([]byte, 100)
-	binary.BigEndian.PutUint32(mvhd[12:], 1)
-	binary.BigEndian.PutUint32(mvhd[16:], seconds)
-	f := append(box("ftyp", []byte("M4A isom")), box("moov", box("mvhd", mvhd))...)
-	return string(append(f, box("mdat", make([]byte, 32))...))
+// fakeOpus is a small Ogg Opus file that plays for seconds: enough for the server to take it.
+func fakeOpus(seconds uint32) string {
+	return string(audiretest.Opus(time.Duration(seconds) * time.Second))
 }
 
 func TestAudireRecordTranscribeAndFillOut(t *testing.T) {
@@ -47,8 +37,8 @@ func TestAudireRecordTranscribeAndFillOut(t *testing.T) {
 		t.Fatalf("path %q", p)
 	}
 	e.call(t, "POST", "/api/notes/"+id+"/audire", "not audio", 400)
-	audio := e.call(t, "POST", "/api/notes/"+id+"/audire", fakeM4A(600), 201)["audio"].(string)
-	if audio != strings.TrimSuffix(strings.TrimPrefix(p, "Audire/"), ".md")+".m4a" {
+	audio := e.call(t, "POST", "/api/notes/"+id+"/audire", fakeOpus(600), 201)["audio"].(string)
+	if audio != strings.TrimSuffix(strings.TrimPrefix(p, "Audire/"), ".md")+".opus" {
 		t.Fatalf("audio %q", audio)
 	}
 
@@ -90,14 +80,14 @@ func TestAudireRecordTranscribeAndFillOut(t *testing.T) {
 	}
 	// The audio plays from the note's files.
 	resp, _ := e.req(t, "GET", "/api/notes/"+id+"/files/"+jsonInt(r0["audio_file"]), nil)
-	if resp.Header.Get("Content-Type") != "audio/mp4" {
+	if resp.Header.Get("Content-Type") != "audio/ogg" {
 		t.Fatalf("type %q", resp.Header.Get("Content-Type"))
 	}
 
 	// "Only when I tap" off: a new transcript with no section fills out by itself.
 	e.call(t, "PUT", "/api/audire/settings", map[string]any{"tap_only": false}, 200)
 	n2 := e.call(t, "POST", "/api/audire", nil, 201)["id"].(string)
-	a2 := e.call(t, "POST", "/api/notes/"+n2+"/audire", fakeM4A(60), 201)["audio"].(string)
+	a2 := e.call(t, "POST", "/api/notes/"+n2+"/audire", fakeOpus(60), 201)["audio"].(string)
 	if r := e.call(t, "PUT", "/api/notes/"+n2+"/audire/transcript?audio="+url.QueryEscape(a2), vtt, 200); r["filling"] != true {
 		t.Fatalf("not filled out by itself: %v", r)
 	}
