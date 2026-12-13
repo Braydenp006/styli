@@ -23,6 +23,8 @@ final class LibraryModel: ObservableObject {
     @Published var pickingNotes = false
     /// The folder panel is up across the screen (the arrow in the bottom left corner, in the Tabularium or in a note).
     @Published var panelShown = false
+    /// Where the folder arrow sits on the screen, by its size (60 in the Tabularium, 44 in a note), for the open panel's arrow.
+    var arrowFrames: [CGFloat: CGRect] = [:]
     /// A dialog the folder panel asks the Tabularium for (the Tabularium holds the dialogs).
     @Published var request: LibAction?
 
@@ -38,7 +40,13 @@ final class LibraryModel: ObservableObject {
     private var told: [String] = []
     private var lastSettings = ""
     private var stopped = false
+    private var copying: [ObjectIdentifier: Bool] = [:] // PDF notes whose PDF is still being copied in: they do not open yet
     var onWritten: () -> Void = {} // something was written: have the core look at the folder
+
+    init() {
+        // A phone starts with small folders and covers, so more fit on its narrow screen (View options still changes them).
+        if UIDevice.current.userInterfaceIdiom == .phone { ui.noteSize = .small; ui.folderSize = .small }
+    }
 
     // MARK: Opening the folder
 
@@ -105,7 +113,9 @@ final class LibraryModel: ObservableObject {
     /// Opens `f`: a Markdown file in the editor, an ink note on the canvas (once its pages are read). Says why when it cannot.
     func show(_ f: NoteFile) {
         guard let lib, let vault else { return }
+        if copying[ObjectIdentifier(f)] == true { notice = "\"\(f.name)\" is still being copied in. Try again in a moment."; return }
         if !f.hasPages && f.kind != .markdown { notice = "\(kindLabel(f.kind)) files open here later"; return }
+        if let nb = f.notebook, let d = Self.disk(f) { NotePdfs.remember(nb, d) } // the canvas draws a PDF note's pages from here
         lib.open(f)
         if f.kind == .markdown { markdown = f; changed(); return }
         if !vault.lock.use(f) { notice = "\"\(f.name)\" is being synced. Try again in a moment."; return }
@@ -140,7 +150,9 @@ final class LibraryModel: ObservableObject {
                 self.reading = false
                 guard self.vault === vault else { return } // the folder changed meanwhile
                 switch got {
-                case .success(let pages): vault.attachPages(file, dir, pages) // moved meanwhile: it is read again
+                case .success(let pages):
+                    vault.attachPages(file, dir, pages) // moved meanwhile: it is read again
+                    if let nb = file.notebook { NotePdfs.remember(nb, dir) }
                 case .failure(let e): vault.pagesFailed(file, dir, Self.message(e))
                 }
                 if self.wanted === file && file.notebook != nil { self.wanted = nil }
@@ -180,6 +192,41 @@ final class LibraryModel: ObservableObject {
                 }
             }
             self?.notice = got.summary
+        }
+    }
+
+    // MARK: Add a PDF (MainActivity.kt's importPdf)
+
+    /// Makes a note in `folder` from the PDF at `url` (picked with the document picker): a page for each of its pages first,
+    /// then the file copied in off the main thread. Anything that goes wrong leaves nothing behind.
+    func importPdf(_ url: URL, into folder: Folder) {
+        guard let vault, let lib else { return }
+        notice = "Adding the PDF…" // reading a big one takes a moment
+        Task { @MainActor [weak self] in
+            // A picked file is readable only inside its security scope, so the scope lasts until the copy is done.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let sizes = await Task.detached { NotePdfs.sizes(url) }.value
+            guard let self, self.vault === vault else { return } // the folder changed meanwhile
+            guard let sizes, !sizes.isEmpty else { self.notice = "That file could not be read as a PDF (it may be damaged or protected by a password)"; return }
+            let base = url.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespaces)
+            var made: NoteFile?
+            guard self.attempt("add it", { made = try lib.newPdf(folder, base.isEmpty ? "PDF" : base, sizes) }), let file = made else { return }
+            self.copying[ObjectIdentifier(file)] = true
+            let copied = await Task.detached { () -> Result<Void, Error> in
+                guard let input = InputStream(url: url) else { return .failure(ModelError.io("could not open it")) }
+                defer { input.close() }
+                return Result { try vault.storePdf(file, input) }
+            }.value
+            self.copying[ObjectIdentifier(file)] = nil
+            if case .failure(let e) = copied {
+                vault.discardNew(lib, file)
+                self.changed()
+                self.notice = "Could not copy the PDF: \(Self.message(e))"
+                return
+            }
+            self.changed()
+            self.notice = "Added \"\(file.name)\" (\(sizes.count == 1 ? "1 page" : "\(sizes.count) pages"))"
         }
     }
 

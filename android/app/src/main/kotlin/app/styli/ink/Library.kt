@@ -234,6 +234,9 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
     fun quickNote(look: NewFileLook = NewFileLook()): NoteFile =
         newFile(folderAtPath(QUICK_NOTES_FOLDER), quickNoteName(clock()), look)
 
+    /** A quick note on a phone, where typing is what it is for: a Markdown file in Quick notes, named the same way. */
+    fun quickMarkdown(): NoteFile = addFile(folderAtPath(QUICK_NOTES_FOLDER), quickNoteName(clock()), FileKind.MARKDOWN)
+
     /** New ink file in [folder]. */
     fun newFile(folder: Folder, name: String, look: NewFileLook = NewFileLook()): NoteFile =
         add(folder, name, FileKind.INK, Notebook(PageModel(look.pageSet())))

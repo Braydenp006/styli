@@ -44,9 +44,6 @@ struct FolderPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
-        .overlay(alignment: .bottomLeading) {
-            FolderArrowButton(size: inNote ? 44 : 60, back: true).padding(.leading, inNote ? StySize.space3 : StySize.space4).padding(.bottom, StySize.space4)
-        }
         .onAppear {
             // Whatever folder is open shows unfolded, with the ones above it.
             var f = ui.openFolder
@@ -149,5 +146,38 @@ struct FolderArrowButton: View {
                 .styDepth(.card, in: shape)
         }
         .buttonStyle(.plain).accessibilityLabel(back ? "Close the folders" : "Folders")
+        // Where it sits on the screen, so the panel's arrow (PanelArrow) stands on exactly the same spot.
+        .background {
+            if !back {
+                GeometryReader { g in
+                    Color.clear
+                        .onAppear { model.arrowFrames[size] = g.frame(in: .global) }
+                        .onChange(of: g.frame(in: .global)) { _, r in model.arrowFrames[size] = r }
+                }
+            }
+        }
+    }
+}
+
+/// The open panel's arrow, pointing back. It is not part of the sliding panel: it stands exactly where the closed arrow was
+/// (in the Tabularium, or in a note on a phone), so opening and closing the panel only turns the chevron round, and the
+/// arrow itself never moves. Where that spot is not known yet, the bottom left corner.
+struct PanelArrow: View {
+    @EnvironmentObject private var model: LibraryModel
+    let inNote: Bool
+
+    var body: some View {
+        let size: CGFloat = inNote ? 44 : 60
+        GeometryReader { g in
+            if let r = model.arrowFrames[size] {
+                let me = g.frame(in: .global)
+                FolderArrowButton(size: size, back: true).position(x: r.midX - me.minX, y: r.midY - me.minY)
+            } else {
+                FolderArrowButton(size: size, back: true)
+                    .padding(.leading, inNote ? StySize.space3 : StySize.space4).padding(.bottom, StySize.space4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+        }
+        .ignoresSafeArea()
     }
 }

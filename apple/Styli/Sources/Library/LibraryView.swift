@@ -1,6 +1,7 @@
 // Untested: written on Linux from LibraryScreen.kt; not compiled until it is built on a Mac.
 import StyliKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Something that needs a dialog (LibraryScreen.kt's Action).
 enum LibAction: Identifiable {
@@ -39,6 +40,8 @@ struct LibraryView: View {
     @State private var menuOpen = UserDefaults.standard.bool(forKey: "styliMenu")
     // The plus button's pop-out (new folder, new Markdown file), the same glass card. CI opens it with -styliAdd YES.
     @State private var addOpen = UserDefaults.standard.bool(forKey: "styliAdd")
+    @State private var pickingPdf = false // Add a PDF: the document picker is up
+    @State private var pdfInto: Folder? // the folder it adds to (kept apart, as the picker clears pickingPdf before it answers)
 
     private var ui: LibUi { model.ui }
 
@@ -89,6 +92,13 @@ struct LibraryView: View {
             FolderArrowButton(size: 60).padding(.leading, compact ? StySize.space4 : StySize.space6).padding(.bottom, StySize.space4)
         }
         .overlayPreferenceValue(AddAnchor.self) { a in GeometryReader { g in if addOpen, let a { addPopout(g[a], g, here) } } }
+        .fileImporter(isPresented: $pickingPdf, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
+            let into = pdfInto ?? lib.root
+            switch result {
+            case .success(let urls): for u in urls { model.importPdf(u, into: into) }
+            case .failure(let e): model.notice = e.localizedDescription
+            }
+        }
         .overlayPreferenceValue(MenuAnchor.self) { a in GeometryReader { g in if menuOpen, let a { menuPopout(g[a], g) } } }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute += 1 } }
         .styDialog(item: $action) { a in dialog(lib, a) }
@@ -151,6 +161,7 @@ struct LibraryView: View {
         let close = { withAnimation(.easeOut(duration: 0.18)) { addOpen = false } }
         return popout(btn, g, close: close) {
             menuRow("New folder") { close(); action = .newFolder(here) }
+            menuRow("Add a PDF") { close(); pdfInto = here; pickingPdf = true }
             menuRow("New Markdown file") { close(); action = .newMarkdown(here) }
             menuRow("Import notes from other services: later", enabled: false) {}
         }
@@ -229,7 +240,7 @@ struct LibraryView: View {
     private func visible(_ lib: Library, _ files: [NoteFile]) -> [NoteFile] { lib.sorted(files.filter { ui.filter == nil || $0.kind == ui.filter }, ui.sort) }
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: max(noteWidth(ui.noteSize), folderWidth(ui.folderSize))), spacing: StySize.space3, alignment: .top)]
+        [GridItem(.adaptive(minimum: noteWidth(ui.noteSize)), spacing: StySize.space3, alignment: .top)]
     }
 
     @ViewBuilder private func content(_ lib: Library, _ inFolder: Folder?, now: Int) -> some View {
@@ -307,10 +318,17 @@ struct LibraryView: View {
         }
     }
 
+    /// Folders first, packed close together from the left (not spread over columns as wide as the covers), then the files.
     private func grid(folders: [Folder], files: [(Folder, NoteFile)], now: Int) -> some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: StySize.space3) {
-            ForEach(folders.indices, id: \.self) { i in tile(folders[i]) }
-            ForEach(files.indices, id: \.self) { i in card(files[i].0, files[i].1, now: now) }
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            if !folders.isEmpty {
+                FlowLayout(spacing: StySize.space1, lineSpacing: StySize.space1) { ForEach(folders.indices, id: \.self) { i in tile(folders[i]) } }
+            }
+            if !files.isEmpty {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: StySize.space3) {
+                    ForEach(files.indices, id: \.self) { i in card(files[i].0, files[i].1, now: now) }
+                }
+            }
         }
     }
 

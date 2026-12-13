@@ -85,7 +85,7 @@ extension InkCanvasView {
             let sheet = CGRect(x: sx(0), y: sy(0), width: sx(Double(g.pageW)) - sx(0), height: sy(Double(g.pageH)) - sy(0))
             ctx.setFillColor(cgColor(paperFill(model)))
             ctx.fill(sheet)
-            // shortcut: no PDF underlay yet (drawPdf).
+            drawPdf(ctx, sheet) // the PDF page behind the ink, on a PDF note (CanvasPdf.swift)
             ctx.setStrokeColor(cgColor(Self.sheetEdgeColor))
             ctx.setLineWidth(Self.PX)
             ctx.stroke(sheet)

@@ -28,4 +28,15 @@ class QuickNoteTest {
         assertEquals(quickNoteName(at) + " 2", b.name) // two in one minute: the second gets the next free name
         assertSame(folder, lib.folderAtPath(QUICK_NOTES_FOLDER))
     }
+
+    @Test fun phoneQuickNoteIsMarkdownBesideTheInkOnes() {
+        val lib = Library { at }
+        val ink = lib.quickNote()
+        val md = lib.quickMarkdown()
+        val folder = lib.folderAtPath(QUICK_NOTES_FOLDER)
+        assertEquals(FileKind.MARKDOWN, md.kind)
+        assertEquals(listOf(ink, md), folder.files.toList())
+        assertEquals(quickNoteName(at), ink.name)
+        assertEquals(quickNoteName(at) + " 2", md.name) // one name per minute, whatever the kind
+    }
 }

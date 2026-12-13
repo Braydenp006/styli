@@ -542,17 +542,34 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 DropdownMenuItem({ Text("Import notes from other services: later") }, { plusOpen = false }, enabled = false)
                             }
                         }
-                        // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
-                        Box(
-                            Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honey, StyShapes.Fab)
-                                .semantics { contentDescription = "Quick note" }
-                                .clickable { ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) } },
-                            contentAlignment = Alignment.Center,
-                        ) { StyIcon(Ic.PEN, sty.ink, 26.dp) }
-                        Box(
-                            Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey).clickable { creating = true },
-                            contentAlignment = Alignment.Center,
-                        ) { StyIcon(Ic.NEWNOTE, sty.onHoney, 28.dp) }
+                        if (phone) {
+                            // On a phone the honey button is the quick note in Markdown (typing is what a phone is for), and
+                            // the new handwritten note is the glass one, as on the iPhone.
+                            Box(
+                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honey, StyShapes.Fab)
+                                    .semantics { contentDescription = "New handwritten note" }
+                                    .clickable { creating = true },
+                                contentAlignment = Alignment.Center,
+                            ) { StyIcon(Ic.NEWNOTE, sty.ink, 28.dp) }
+                            Box(
+                                Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey)
+                                    .semantics { contentDescription = "Quick note" }
+                                    .clickable { ui.attempt(context, "make the quick note") { open(lib.quickMarkdown()) } },
+                                contentAlignment = Alignment.Center,
+                            ) { StyIcon(Ic.PEN, sty.onHoney, 26.dp) }
+                        } else {
+                            // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
+                            Box(
+                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honey, StyShapes.Fab)
+                                    .semantics { contentDescription = "Quick note" }
+                                    .clickable { ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) } },
+                                contentAlignment = Alignment.Center,
+                            ) { StyIcon(Ic.PEN, sty.ink, 26.dp) }
+                            Box(
+                                Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey).clickable { creating = true },
+                                contentAlignment = Alignment.Center,
+                            ) { StyIcon(Ic.NEWNOTE, sty.onHoney, 28.dp) }
+                        }
                     }
                     if (phone) Column(Modifier.align(Alignment.BottomEnd).padding(end = StySize.space4, bottom = StySize.space4), verticalArrangement = Arrangement.spacedBy(StySize.space3)) { fabs() }
                     else Row(Modifier.align(Alignment.BottomEnd).padding(end = StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabs() }

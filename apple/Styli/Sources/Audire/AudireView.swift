@@ -369,7 +369,7 @@ private struct PlayerBar: View {
 
     var body: some View {
         HStack(spacing: StySize.space3) {
-            Button(player.playing ? "Pause" : "Play") { player.toggle() }.buttonStyle(StyButtonStyle(primary: true))
+            Button(player.playing ? "Pause" : "Play") { player.toggle() }.buttonStyle(StyButtonStyle(primary: true)).lineLimit(1).fixedSize()
             Text(Audire.clock(player.positionMs)).font(StyType.small).foregroundStyle(Sty.inkMuted).monospacedDigit()
             Slider(value: Binding(get: { dragging ?? (player.lengthMs > 0 ? Double(player.positionMs) / Double(player.lengthMs) : 0) }, set: { dragging = $0 }),
                    onEditingChanged: { editing in if !editing, let d = dragging { player.seek(Int64(d * Double(player.lengthMs))); dragging = nil } })
