@@ -20,12 +20,15 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 14. **Dragging notes in the tablet Nexus,** with their spots saved to the atrium. You chose to leave it for later. (Phase 7)
 15. **Optimisation pass.** Go through every known limit together (see Speed and known limits below). (Phase 7)
 16. **A real chart palette.** Chart colours come from a placeholder until `design/tokens.json` has one. (Phase 3 leftover)
-17. **Branches in an Itinerarium.** A path that splits into others and can join again. (`newidea.txt`)
+17. **Branches in a path.** A path that splits into others and can join again. Open question since paths move into the Nexus: keep the idea or drop it. (`newidea.txt`; `audire-and-nexus-paths-plan.md`, Part 6)
 18. **Backups.** Styli-made backups and restore of the vault, ink, attached files, history and `.ids/`, with a tested restore. The Atrium page has a disabled "Backups" card. (Your to-do, 2026-12-11; List for the future)
-19. **Meeting notes in the style of Granola.** An idea from chat; not in `DESIGN.md` yet, so it needs a plan. (Your to-do, 2026-12-11)
+19. **Audire, meeting notes in the style of Granola** (decided 2026-12-13). Record, jot notes alongside, transcribe on the device that recorded, then the AI fills out the notes with timestamp links into the kept audio, on the device or on the reader; computers also record calls. Planned, not built. (`audire-and-nexus-paths-plan.md`, Part 4, phases A0 to A5)
 20. **Your own PDF view.** Whether to keep the browser's PDF viewer or draw PDFs ourselves. (Open question in `DESIGN.md`)
-21. **The Swift app's missing parts.** Not ported from the Android tablet yet: the chart dialog, saving path endings into the path, and some canvas tools (laser, connector, bucket, ruler and others). Main's work after the port also waits: the atrium handover and move screens, PDF export of chosen pages and the overview taps. (`APPLE.md`)
+21. **The Swift app's missing parts.** Not ported from the Android tablet yet: the chart dialog and some canvas tools (laser, connector, bucket, ruler and others). Main's work after the port also waits: the atrium handover and move screens, PDF export of chosen pages and the overview taps. (`APPLE.md`)
 22. **The phone layouts on real devices.** The iPhone app and the Android phone layout have only been checked by builds and simulators. (`HANDS-ON-TESTS.md`)
+23. **Paths in the Nexus** (decided 2026-12-13). A Paths section in the Nexus replaces the Itinerarium tab: selecting a path fades the notes not on it and draws its route; tapping a stop shows its page preview and its sticky notes and to-dos. Web first, then the tablet and the iPhone. (`audire-and-nexus-paths-plan.md`, Part 1, phases P1, P4, P7)
+24. **Sticky notes and to-dos on notes** (decided 2026-12-13). They belong to the note and show everywhere it appears, kept in the note's own files. (`audire-and-nexus-paths-plan.md`, Part 2, phases P2 and P3)
+25. **Moving existing paths over, then removing the Itinerarium** (decided 2026-12-13). Boards and endings become sticky notes and to-dos on notes, by a move started on the atrium; then the board, AI overviews, endings, quizzes and the Itinerarium screens go on every platform. (`audire-and-nexus-paths-plan.md`, Part 3, phases P5 and P6)
 
 ## For the future (List for the future in `DESIGN.md`)
 
@@ -70,7 +73,7 @@ From your web UI notes (`notes.txt`; some may have changed since they were writt
 
 Other:
 
-- **The Itinerarium board's look.** Waits until you see it in person ("still looks like buns"), along with a tied card that overlaps a tall stop.
+- ~~**The Itinerarium board's look.**~~ Dropped with the board (decided 2026-12-13).
 - **Throwaway test code to remove** once testing is over: the Chart samples button (`ChartDemo.kt`), sample notes (`SampleLibrary.kt`) and test clips (`ClipSamples.kt`).
 - **A home-screen web app on the iPhone can't sign in yet.**
 
@@ -115,3 +118,4 @@ Each is a `shortcut:` comment in the code, so `/ponytail-debt` lists them.
 - Once their last steps are done, move the decisions of `DESKTOP-APP.md`, `WINDOWS-NAMES.md`, `ATRIUM-HANDOVER.md` and `ANDROID-ATRIUM.md` into `DESIGN.md` and delete those files.
 - `README.md` still shows the project at phase 1 and says "hub". It is left as you wrote it until you want it changed.
 - Prune the merged branches on GitHub. (Yours: GitHub refused deletes from here.)
+- Once agreed, move the decisions of `audire-and-nexus-paths-plan.md` into `DESIGN.md` and delete that file, like the other plans.
