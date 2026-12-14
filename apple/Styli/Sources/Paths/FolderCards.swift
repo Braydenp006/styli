@@ -1,5 +1,6 @@
 // Untested: written on Linux from NoteCards.kt (FolderCards); not compiled until it is built on a Mac.
 import Foundation
+import Stylicore
 import StyliKit
 
 /// The open notebook's sticky notes and to-dos, in a file in its own folder (NoteCards.kt's FolderCards): the core leaves a

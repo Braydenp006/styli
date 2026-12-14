@@ -142,7 +142,7 @@ private struct InkScreen: View {
                 }
             }
         }
-        VStack(spacing: 0) {
+        let screen = VStack(spacing: 0) {
             if width != .compact && !full { header }
             Group {
                 if full { canvas } else {
@@ -180,6 +180,56 @@ private struct InkScreen: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            ChooseBar(controller: rail.controller) { export($0) }.padding(.top, width == .compact ? StySize.touch + StySize.space3 : 60)
+        }
+        .sheet(item: $exported) { e in ShareSheet(items: [e.url]) }
+        .modifier(DataWindows(controller: rail.controller))
+        .alert(exportError ?? "", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") { exportError = nil } }
+        .background(Sty.bg.ignoresSafeArea())
+        .onChange(of: rail.open) { popSize = .zero }
+        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); rail.keep(file) } } // the pens are changed from the menus: keep them
+        // The converted text and the highlights, looked at every 2 s (a stat and a small file, off the main thread).
+        .task {
+            while !Task.isCancelled {
+                if sheet != .closed, let dir = LibraryModel.disk(file) { converted = await Task.detached { ConvertState.readText(dir) }.value }
+                let h = rail.controller.read { $0.highlightList() } ?? []
+                if h != highlights { highlights = h }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .styDialog(isPresented: $rail.pageSettings) {
+            if let c = rail.controller.pageChoice() {
+                PageSettingsSheet(choice: c, dark: rail.controller.darkPage, saved: rail.list(\.penSaved),
+                                  onChange: { rail.controller.applyPage($0, all: $1) },
+                                  onUseForNew: { c in
+                                      let s = rail.settings
+                                      s.newTemplate = c.template.rawValue
+                                      s.newPaper = PageSizes.Paper.allCases.firstIndex(of: c.paper ?? .a4) ?? s.newPaper
+                                      s.newLandscape = c.landscape
+                                      s.newColor = Int(c.color)
+                                      rail.bump()
+                                  },
+                                  onDismiss: { rail.pageSettings = false })
+            }
+        }
+        .styDialog(isPresented: $rail.tableDialog) {
+            TableSizeSheet(rows: rowsBinding, cols: colsBinding) { rail.tableDialog = false }
+        }
+        .styDialog(isPresented: Binding(get: { rail.picking != 0 }, set: { if !$0 { rail.picking = 0 } })) {
+            let code = rail.picking
+            let p = rail.palette(code)
+            PaletteSheet(title: p.title, palette: p.colours, chosen: p.chosen, text: p.text, onPick: { c in
+                rail.applyColour(code, c)
+                rail.picking = 0
+            }, onClose: { rail.picking = 0 })
+        }
+        addAndConvert(screen)
+    }
+
+    /// The add card's pickers and the atrium-backed parts (Convert now, the sheet's Note view): split from body so it type-checks in time.
+    private func addAndConvert<V: View>(_ content: V) -> some View {
+        content
         .photosPicker(isPresented: $pickingImage, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
             guard let item else { return }
@@ -223,51 +273,7 @@ private struct InkScreen: View {
             let polling = Task.detached { try? await c.poll { api?.paired() ?? false } }
             await withTaskCancellationHandler { await polling.value } onCancel: { polling.cancel() } // stops when the note is left
         }
-        .overlay(alignment: .top) {
-            ChooseBar(controller: rail.controller) { export($0) }.padding(.top, width == .compact ? StySize.touch + StySize.space3 : 60)
-        }
-        .sheet(item: $exported) { e in ShareSheet(items: [e.url]) }
-        .modifier(DataWindows(controller: rail.controller))
-        .alert(exportError ?? "", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") { exportError = nil } }
-        .background(Sty.bg.ignoresSafeArea())
-        .onChange(of: rail.open) { popSize = .zero }
-        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); rail.keep(file) } } // the pens are changed from the menus: keep them
-        // The converted text and the highlights, looked at every 2 s (a stat and a small file, off the main thread).
-        .task {
-            while !Task.isCancelled {
-                if sheet != .closed, let dir = LibraryModel.disk(file) { converted = await Task.detached { ConvertState.readText(dir) }.value }
-                let h = rail.controller.read { $0.highlightList() } ?? []
-                if h != highlights { highlights = h }
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
         .onChange(of: sheet) { _, h in if h != .closed, let r = related { Task.detached { r.load() } } } // as the tablet: asked again when the sheet opens
-        .styDialog(isPresented: $rail.pageSettings) {
-            if let c = rail.controller.pageChoice() {
-                PageSettingsSheet(choice: c, dark: rail.controller.darkPage, saved: rail.list(\.penSaved),
-                                  onChange: { rail.controller.applyPage($0, all: $1) },
-                                  onUseForNew: { c in
-                                      let s = rail.settings
-                                      s.newTemplate = c.template.rawValue
-                                      s.newPaper = PageSizes.Paper.allCases.firstIndex(of: c.paper ?? .a4) ?? s.newPaper
-                                      s.newLandscape = c.landscape
-                                      s.newColor = Int(c.color)
-                                      rail.bump()
-                                  },
-                                  onDismiss: { rail.pageSettings = false })
-            }
-        }
-        .styDialog(isPresented: $rail.tableDialog) {
-            TableSizeSheet(rows: rowsBinding, cols: colsBinding) { rail.tableDialog = false }
-        }
-        .styDialog(isPresented: Binding(get: { rail.picking != 0 }, set: { if !$0 { rail.picking = 0 } })) {
-            let code = rail.picking
-            let p = rail.palette(code)
-            PaletteSheet(title: p.title, palette: p.colours, chosen: p.chosen, text: p.text, onPick: { c in
-                rail.applyColour(code, c)
-                rail.picking = 0
-            }, onClose: { rail.picking = 0 })
-        }
     }
 
     private var rowsBinding: Binding<Int> {
