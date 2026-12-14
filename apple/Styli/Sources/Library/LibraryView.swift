@@ -42,6 +42,8 @@ struct LibraryView: View {
     @State private var addOpen = UserDefaults.standard.bool(forKey: "styliAdd")
     @State private var pickingPdf = false // Add a PDF: the document picker is up
     @State private var pdfInto: Folder? // the folder it adds to (kept apart, as the picker clears pickingPdf before it answers)
+    @State private var dragging: (token: String, item: AnyObject)? // a note or folder being dragged onto a folder
+    @State private var dropOver: ObjectIdentifier? // the folder it is over
 
     private var ui: LibUi { model.ui }
 
@@ -130,6 +132,7 @@ struct LibraryView: View {
                         StyIcon(ic: .chevron).rotationEffect(.degrees(180)).styGlassButton()
                     }
                     .buttonStyle(.plain).accessibilityLabel("Back")
+                    .dropTarget(self, f.parent ?? lib.root) // drag a note onto Back to move it up a level
                 }
                 trail(lib, inFolder).frame(maxWidth: .infinity, alignment: .leading)
                 if !compact { search.frame(width: 260) }
@@ -210,14 +213,14 @@ struct LibraryView: View {
             let up = sequence(first: f) { $0.parent }.prefix { $0 !== lib.root }.reversed().map { $0 }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: StySize.space1) {
-                    crumb("Tabularium") { set { ui.openFolder = nil } }
+                    crumb("Tabularium") { set { ui.openFolder = nil } }.dropTarget(self, lib.root)
                     ForEach(up.indices, id: \.self) { i in
                         Text("/").font(StyType.ui).foregroundStyle(Sty.inkMuted)
                         if i == up.count - 1 {
                             if let c = up[i].color { Circle().fill(Color(argb: c)).frame(width: 14, height: 14) }
                             Text(up[i].name).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
                         } else {
-                            crumb(up[i].name) { set { ui.openFolder = up[i] } }
+                            crumb(up[i].name) { set { ui.openFolder = up[i] } }.dropTarget(self, up[i])
                         }
                     }
                 }
@@ -364,6 +367,7 @@ struct LibraryView: View {
                     Button("Delete", role: .destructive) { action = .deleteFile(folder, file) }
                 }
             }
+            .draggable(lift(file))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
     }
@@ -381,8 +385,45 @@ struct LibraryView: View {
                     Button("Delete folder", role: .destructive) { action = .deleteFolder(folder) }
                 }
             }
+            .overlay { if dropOver == ObjectIdentifier(folder) { StyShape.lg.fill(Sty.honeyTint).overlay { StyShape.lg.strokeBorder(Sty.honey, lineWidth: 2) }.allowsHitTesting(false) } }
+            .draggable(lift(folder))
+            .dropTarget(self, folder)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
+    }
+
+    // MARK: Dragging onto a folder
+
+    /// Picks up a note or folder: press and hold, then drag it onto a folder (a tile, a crumb or Back) to move it there.
+    /// The drag carries a one-off token, so text dragged in from another app moves nothing.
+    fileprivate func lift(_ item: AnyObject) -> String {
+        let token = "styli-library:" + UUID().uuidString
+        dragging = (token, item)
+        return token
+    }
+
+    /// What was picked up, dropped on [to]: moved there, as the Move to folder dialog does.
+    fileprivate func drop(_ tokens: [String], into to: Folder) -> Bool {
+        dropOver = nil
+        guard let lib = model.lib, let d = dragging, tokens.first == d.token, !ui.selecting else { return false }
+        dragging = nil
+        if let f = d.item as? NoteFile {
+            guard let from = model.folder(of: f), from !== to else { return false }
+            return model.attempt("move it") { try lib.moveFile(from, f, to) }
+        }
+        if let f = d.item as? Folder {
+            guard f !== to, f.parent !== to else { return false }
+            var moved = false
+            _ = model.attempt("move it") { moved = try lib.moveFolder(f, to) }
+            if !moved && model.notice == nil { model.notice = "A folder cannot go inside itself" }
+            return moved
+        }
+        return false
+    }
+
+    fileprivate func hover(_ folder: Folder, _ over: Bool) {
+        let id = ObjectIdentifier(folder)
+        dropOver = over ? id : (dropOver == id ? nil : dropOver)
     }
 
     // MARK: The buttons at the bottom right: a new note and the quick note
@@ -591,5 +632,12 @@ private struct AtriumMovedPrompt: View {
         }
         .allowsHitTesting(false)
         .task(id: "\(st.paired)|\(st.lastSync)|\(st.error)") { if st.paired { move = await core.atriumMove() } }
+    }
+}
+
+private extension View {
+    /// Makes this a place to drop a dragged note or folder, which then moves into [folder].
+    func dropTarget(_ lib: LibraryView, _ folder: Folder) -> some View {
+        dropDestination(for: String.self) { tokens, _ in lib.drop(tokens, into: folder) } isTargeted: { lib.hover(folder, $0) }
     }
 }

@@ -27,6 +27,7 @@ struct AudireView: View {
     @State private var folderName = ""
     @State private var moving: AudireListed?
     @State private var deleting: AudireListed?
+    @State private var dropOver: String? // the folder a dragged recording is over
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space4) {
@@ -146,6 +147,7 @@ struct AudireView: View {
             HStack(spacing: StySize.space2) {
                 if let f = inFolder {
                     Button("‹ All recordings") { inFolder = nil }.buttonStyle(StyTextButtonStyle())
+                        .dropDestination(for: String.self) { ids, _ in dropped(ids, "Audire") } // drag a recording out of the folder
                     Text(Audire.folderName(f)).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
                 }
                 Spacer()
@@ -160,17 +162,22 @@ struct AudireView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: StySize.space2)], spacing: StySize.space2) {
                         ForEach(folders, id: \.self) { f in
                             Button { inFolder = f } label: { folderCard(f, l.filter { Audire.folderOf($0, folders) == f }.count) }.buttonStyle(.plain)
+                                // Press and hold a recording, then drag it onto a folder to move it there.
+                                .dropDestination(for: String.self) { ids, _ in dropped(ids, f) } isTargeted: { over in
+                                    dropOver = over ? f : (dropOver == f ? nil : dropOver)
+                                }
                         }
                     }
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: StySize.space3, trailing: 0))
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 if inFolder != nil && shown.isEmpty {
-                    Text("Nothing in this folder yet. Swipe a recording to the right, or press and hold it, to move it here.").font(StyType.body).foregroundStyle(Sty.inkMuted)
+                    Text("Nothing in this folder yet. Swipe a recording to the right, press and hold it, or drag it onto this folder, to move it here.").font(StyType.body).foregroundStyle(Sty.inkMuted)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 ForEach(shown) { r in
                     Button { showing = r.note } label: { row(r) }.buttonStyle(.plain)
+                        .draggable(r.note)
                         .listRowInsets(EdgeInsets(top: StySize.space1, leading: 0, bottom: StySize.space1, trailing: 0))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -204,8 +211,17 @@ struct AudireView: View {
         }
         .padding(StySize.space3)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .stySoft(in: StyShape.md)
+        .stySoft(in: StyShape.md, sunk: dropOver == f)
+        .overlay { if dropOver == f { StyShape.md.strokeBorder(Sty.honey, lineWidth: 2) } }
         .contentShape(StyShape.md)
+    }
+
+    /// A recording dropped on a folder (or on "All recordings", which is the Audire folder itself): moves it there.
+    private func dropped(_ ids: [String], _ to: String) -> Bool {
+        dropOver = nil
+        guard let id = ids.first, let r = list?.first(where: { $0.note == id }), Audire.folderOf(r, folders) != (to == "Audire" ? "" : to) else { return false }
+        move(r, to)
+        return true
     }
 
     private func row(_ r: AudireListed) -> some View {

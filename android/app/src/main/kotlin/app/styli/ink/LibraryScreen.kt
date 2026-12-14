@@ -393,7 +393,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             Button({ action = Action.DeleteSelected }, enabled = any, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete") }
                         } else Row(verticalAlignment = Alignment.CenterVertically) {
                             if (inFolder != null) Box(
-                                Modifier.padding(end = StySize.space3).size(StySize.touch).clip(StyShapes.Crumb).background(sty.honeyTint)
+                                // Also a place to drop things: a note dragged onto Back moves up a level (a phone shows no path).
+                                Modifier.padding(end = StySize.space3).size(StySize.touch).dropTarget(drag, inFolder.parent ?: lib.root, key = "back" to inFolder)
+                                    .clip(StyShapes.Crumb).background(if (hover === (inFolder.parent ?: lib.root)) sty.honey else sty.honeyTint)
                                     .border(2.dp, sty.honey, StyShapes.Crumb).clickable { ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
                                 contentAlignment = Alignment.Center,
                             ) { Box(Modifier.rotate(180f)) { StyIcon(Ic.CHEVRON, sty.ink, 24.dp) } }

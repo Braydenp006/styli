@@ -13,7 +13,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -138,6 +147,12 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
     var moving by remember { mutableStateOf<AudireListed?>(null) }
     var deleting by remember { mutableStateOf<AudireListed?>(null) }
     var reread by remember { mutableIntStateOf(0) }
+    // Press and hold a recording, then drag it onto a folder (or onto "All recordings") to move it there.
+    var dragged by remember { mutableStateOf<AudireListed?>(null) }
+    var dragFrom by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) } // where the finger picked it up, in the window
+    var dragAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) } // where the finger is now
+    val targets = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() } // folder to its box
+    val over = dragged?.let { targets.entries.firstOrNull { e -> e.value.contains(dragAt) }?.key }
     androidx.activity.compose.BackHandler(inFolder != null) { inFolder = null }
     // Read again when a recording was saved, and every few seconds while shown (a transcript or a fill-out from another device).
     LaunchedEffect(AudireLive.changes, reread) {
@@ -251,7 +266,9 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
     val l = list
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         inFolder?.let { f ->
-            TextButton({ inFolder = null }) { Text("‹ All recordings") }
+            DisposableEffect(Unit) { onDispose { targets.remove("Audire") } }
+            TextButton({ inFolder = null }, Modifier.onGloballyPositioned { targets["Audire"] = it.boundsInRoot() }
+                .then(if (over == "Audire") Modifier.border(2.dp, sty.honey, StyShapes.Md) else Modifier)) { Text("‹ All recordings") }
             Text(Audire.folderName(f), color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f))
@@ -265,8 +282,10 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(StySize.space1)) { // room for the soft shadows
                 if (inFolder == null) items(folders, key = { "folder:$it" }) { f ->
                     val count = l.count { Audire.folderOf(it, folders) == f }
+                    DisposableEffect(f) { onDispose { targets.remove(f) } }
                     Row(
-                        Modifier.fillMaxWidth().stySoft(StyShapes.Md)
+                        Modifier.fillMaxWidth().onGloballyPositioned { targets[f] = it.boundsInRoot() }.stySoft(StyShapes.Md, sunk = over == f)
+                            .then(if (over == f) Modifier.border(2.dp, sty.honey, StyShapes.Md) else Modifier)
                             .clickable { inFolder = f }.padding(StySize.space3),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                     ) {
@@ -277,12 +296,41 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
                         }
                     }
                 }
-                if (inFolder != null && shown.isEmpty()) item { Text("Nothing in this folder yet. Long press a recording to move it here.", color = sty.inkMuted) }
+                if (inFolder != null && shown.isEmpty()) item { Text("Nothing in this folder yet. Long press a recording to move it here, or drag it onto this folder.", color = sty.inkMuted) }
                 items(shown, key = { it.note + "/" + it.audio }) { r ->
+                    val origin = remember { floatArrayOf(0f, 0f) }
+                    val lifted = dragged === r
                     SwipeToDelete(onDelete = { deleting = r }) {
                         Row(
-                            Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
-                                .combinedClickable(onLongClick = { moving = r }) { onShow(r.note) }.padding(StySize.space3),
+                            Modifier.fillMaxWidth().zIndex(if (lifted) 1f else 0f)
+                                .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y }
+                                // Picked up, the row follows the finger, a little larger, until it is let go over a folder.
+                                .graphicsLayer { if (lifted) { translationX = dragAt.x - dragFrom.x; translationY = dragAt.y - dragFrom.y; scaleX = 1.03f; scaleY = 1.03f } }
+                                .styDepth(if (lifted) Depth.Card else Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
+                                .semantics {
+                                    onClick("Open") { onShow(r.note); true }
+                                    onLongClick("Move to a folder") { moving = r; true }
+                                }
+                                .pointerInput(r.note) { detectTapGestures(onTap = { onShow(r.note) }) }
+                                .pointerInput(r.note) {
+                                    var travel = 0f
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { off ->
+                                            travel = 0f
+                                            dragFrom = androidx.compose.ui.geometry.Offset(origin[0], origin[1]) + off; dragAt = dragFrom; dragged = r
+                                        },
+                                        onDrag = { change, amount -> change.consume(); dragAt += amount; travel += amount.getDistance() },
+                                        onDragEnd = {
+                                            val to = targets.entries.firstOrNull { e -> e.value.contains(dragAt) }?.key
+                                            dragged = null
+                                            val here = Audire.folderOf(r, folders).ifEmpty { "Audire" }
+                                            if (travel < 24f) moving = r // held and let go without moving: the Move dialog, as before
+                                            else if (to != null && to != here) act("That recording couldn't be moved.") { sync.moveNote(r.note, to) }
+                                        },
+                                        onDragCancel = { dragged = null },
+                                    )
+                                }
+                                .padding(StySize.space3),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                         ) {
                             StyIcon(Ic.MIC, sty.inkMuted, 22.dp)
