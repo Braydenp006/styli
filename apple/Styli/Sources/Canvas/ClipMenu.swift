@@ -131,7 +131,7 @@ private struct ClipPreview: View {
                 )
                 sub.draw(Image(uiImage: img), in: full)
             }
-            for i in c.items { poly(i.pts.map { ($0.0, $0.1) }, false) }
+            for i in c.items { poly(i.pts.map { ($0.x, $0.y) }, false) }
             for t in c.tables { poly([(t.x, t.y), (t.x + t.width, t.y), (t.x + t.width, t.y + t.height), (t.x, t.y + t.height)], true) }
             for s in c.shapes { poly(s.corners(), true) }
             for p in c.pictures { poly(p.corners(), true) }
