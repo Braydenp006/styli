@@ -93,6 +93,7 @@ private struct InkScreen: View {
     @State private var sheet: SheetHeight = UserDefaults.standard.bool(forKey: "styliSheet") ? .half : .closed // the converted-text sheet under the page (CI's screenshots open it)
     @EnvironmentObject private var model: LibraryModel
     @EnvironmentObject private var core: CoreBridge
+    @AppStorage("phoneRail") private var phoneRail = RailSide.bottom.rawValue // a phone's own toolbar position (Settings), bottom at first
     @State private var full = false // full screen: the page alone, with a button to come back
     @State private var addOpen = false // the header's "Add to this page" card
     @State private var pickingImage = false
@@ -116,7 +117,7 @@ private struct InkScreen: View {
     }
 
     private var side: RailSide {
-        width == .compact ? .bottom : RailSide(rawValue: rail.settings.rail) ?? .left
+        RailSide(rawValue: width == .compact ? phoneRail : rail.settings.rail) ?? (width == .compact ? .bottom : .left)
     }
 
     var body: some View {
@@ -137,7 +138,7 @@ private struct InkScreen: View {
                         ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: cards != nil,
                                        onOpenNote: { if let r = related { Task.detached { r.load() } } },
                                        onGo: { h in rail.controller.with { $0.showPage(h.page) } },
-                                       note: { noteView }, screenHeight: g.size.height)
+                                       note: { noteView }, screenHeight: g.size.height, bottomInset: g.safeAreaInsets.bottom)
                     }
                 }
             }
@@ -154,6 +155,11 @@ private struct InkScreen: View {
                 }
                 }
             }
+            // A phone with the toolbar on top: it goes under the floating back button and name.
+            .padding(.top, width == .compact && side == .top && !full ? StySize.touch + StySize.space3 : 0)
+            // On an iPad the page and its sheet reach the bottom edge (the sheet keeps its text clear of the home bar),
+            // unless the toolbar sits there.
+            .ignoresSafeArea(.container, edges: width != .compact && (side != .bottom || full) ? .bottom : [])
             .overlayPreferenceValue(RailAnchors.self) { anchors in
                 GeometryReader { g in popout(anchors, g) }
             }
@@ -416,7 +422,7 @@ private struct InkScreen: View {
             .padding(.top, 12).padding(.bottom, 8)
             .modifier(PopoutWidth(fixed: popoutWidth(which).map { min($0, maxWidth) }, most: min(340, maxWidth)))
         return ViewThatFits(in: .vertical) {
-            body
+            body.fixedSize(horizontal: false, vertical: true) // its own height when it fits: a short popout stays short
             ScrollView { body }
         }
         .frame(maxHeight: maxHeight)

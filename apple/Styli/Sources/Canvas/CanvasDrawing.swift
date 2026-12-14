@@ -72,6 +72,8 @@ extension InkCanvasView {
         drawChartDragPreview(ctx)
         ctx.restoreGState() // the pull's shift
         drawPullHint(ctx)
+        drawCarry(ctx)
+        drawDropper(ctx)
         drawBendHint(ctx)
         drawRuler(ctx)
         drawLaser(ctx)

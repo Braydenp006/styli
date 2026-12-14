@@ -56,11 +56,21 @@ extension InkCanvasView {
     func fingersChanged() {
         let (c, span) = fingerCentre()
         lastX = c.x; lastY = c.y; lastSpan = span
+        // A finger came down: seen from afar, one that stays put a moment lifts the page under it.
+        if fingers.count > carrying.fingerCount, let t = fingers.last { armCarry(t.location(in: self)) }
+        carrying.fingerCount = fingers.count
     }
 
     /// [size] is how wide the last finger to lift was (see [touchSize]).
     func moving(_ phase: Phase, _ event: UIEvent?, size: Float = 0) {
         if !gestureActive || viewLocked { if phase != .move { gestureActive = false }; return }
+        // A page is lifted: every touch moves it, and letting go drops it (no pan, tap or palm undo meanwhile).
+        if carrying.page != nil {
+            let gone = event?.touches(for: self)?.first { $0.phase == .ended || $0.phase == .cancelled }
+            let at = gone?.location(in: self) ?? fingerCentre().0
+            _ = carryTouch(phase == .up ? .ended : phase == .cancel ? .cancelled : .moved, at)
+            return
+        }
         let now = event?.timestamp ?? ProcessInfo.processInfo.systemUptime
         switch phase {
         case .move:
@@ -72,6 +82,8 @@ extension InkCanvasView {
             }
             var dx = Double(c.x - lastX), dy = Double(c.y - lastY)
             moveTotal += hypot(dx, dy)
+            // A finger that moves is not holding a page still: it is scrolling.
+            if carrying.hold != nil && moveTotal >= Double(Self.TAP_PX) * 1.5 { carrying.cancelHold() }
             // On a locked grid the first few pixels only say which way the finger means to go, and the whole move then goes that way.
             var held = false
             if gridCell != nil && gridAxis == nil {
@@ -108,6 +120,7 @@ extension InkCanvasView {
             lastX = c.x; lastY = c.y; lastSpan = span
             invalidate()
         case .up:
+            carrying.cancelHold()
             let pulled = endPull()
             var glides = false
             if !pulled && !pinched && !palmLifted, let a = velocity.first, let b = velocity.last, b.0 - a.0 > 0.005 {
@@ -123,6 +136,7 @@ extension InkCanvasView {
             if tapped && !farAway && now - penSeenAt > Self.PEN_QUIET_MS && !palm.tooBig(size) { tapPicture(lastX, lastY) }
             gestureActive = false
         case .cancel:
+            carrying.cancelHold()
             // The whole gesture was a palm: put the view back. UIKit gives no palm flag, so any cancel of every finger counts;
             // a system gesture that takes the touch puts the view back too, which loses nothing.
             if !pinched { undoPalm() }

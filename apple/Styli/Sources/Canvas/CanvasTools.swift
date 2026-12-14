@@ -181,7 +181,7 @@ extension InkCanvasView {
         case .move: break
         case .up, .cancel:
             bucketing = false
-            if phase == .up { bucketTap(bucketX, bucketY) }
+            if phase == .up { if clipPlacing.clip != nil { placeAt(bucketX, bucketY) } else { bucketTap(bucketX, bucketY) } } // a waiting clip uses the tap
         }
     }
 

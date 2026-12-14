@@ -14,6 +14,7 @@ struct ConvertedSheet<Note: View>: View {
     let onGo: (HighlightRow) -> Void
     @ViewBuilder let note: () -> Note
     let screenHeight: CGFloat
+    var bottomInset: CGFloat = 0 // the home bar's room: the sheet's surface runs under it, its text stays above
 
     @State private var list = 0 // 0 converted text, 1 highlights, 2 note
     @State private var dragDp: CGFloat?
@@ -49,6 +50,7 @@ struct ConvertedSheet<Note: View>: View {
         .padding(.trailing, 12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: shown, alignment: .topLeading)
+        .padding(.bottom, bottomInset)
         .background(Sty.surface, in: shape)
         .overlay(shape.stroke(Sty.border, lineWidth: 1))
         .styDepth(.card, in: shape)

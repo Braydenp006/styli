@@ -209,13 +209,14 @@ extension InkCanvasView {
         connBase = nil
         shapePreview = nil
         shapeBase = nil
+        crop.preview = nil
+        crop.base = nil
         chartPreview = nil
         chartBase = nil
         guides = []
         let conn = connectorAlone()
         if conn == nil { addingBend = false }
         if conn != nil && addingBend { drag = .add; dragStartX = px; dragStartY = py; return } // the tap says where
-        // shortcut: no crop handles on a picture yet.
         if let conn = conn { // a connector on its own: handles on its ends and middle, or drag the line itself
             let e = conn.ends { self.model.shapeOf($0) }
             let path = conn.path { self.model.shapeOf($0) }
@@ -229,6 +230,11 @@ extension InkCanvasView {
             }
             if CGFloat(LassoGeometry.distToPath(Float(px), Float(py), path)) * CGFloat(g.scale) < Self.HANDLE_PX { drag = .move; dragStartX = px; dragStartY = py; return }
         } else if let box = box {
+            if let pic = cropTarget(), // crop handles come first: they sit on the frame's corners
+               let hit = cropHandles(pic).enumerated().map({ ($0.offset, dist($0.element, at)) }).filter({ $0.1 < Self.HANDLE_PX }).min(by: { $0.1 < $1.1 }) {
+                drag = .crop; crop.handle = hit.0; crop.base = pic; crop.preview = pic
+                return
+            }
             // A shape on its own has handles on its corners (a polygon) or its corner radius (a rectangle). One that is
             // nearer than every frame corner wins (a tie too), so a polygon's corner on the frame's corner can still be had.
             let frame = (0...3).map { dist(box.corner($0), at) }.min()!
@@ -291,6 +297,8 @@ extension InkCanvasView {
         case .chartSize:
             if let b = chartBase { chartPreview = b.stretched(chartCorner, Float(px), Float(py), Self.MIN_CHART_W, Self.MIN_CHART_H) }
         case .add: break
+        case .crop:
+            if let b = crop.base { crop.preview = b.cropDragged(crop.handle, Float(px), Float(py)) }
         case .connFrom:
             if let c = connBase {
                 let other = c.via.first ?? c.ends { self.model.shapeOf($0) }.b
@@ -381,6 +389,9 @@ extension InkCanvasView {
             case .chartSize:
                 if !cancelled, let p = chartPreview, p != chartBase { _ = model.setChart(p) }
                 chartPreview = nil; chartBase = nil
+            case .crop:
+                if !cancelled, let p = crop.preview, p != crop.base { _ = model.setPicture(p) }
+                crop.preview = nil; crop.base = nil
             case .add:
                 if !cancelled { addBendAt(Float(dragStartX), Float(dragStartY)) } else { addingBend = false }
             case .connFrom, .connTo, .connBend, .connVia:
@@ -440,6 +451,7 @@ extension InkCanvasView {
             for m in c.via.isEmpty ? [Routes.middle(path)] : c.via { ctx.fill(CGRect(x: fpt(m).x - s, y: fpt(m).y - s, width: 2 * s, height: 2 * s)) }
             return
         }
+        if cropTarget() != nil { drawCropOverlay(ctx); return }
         guard let q = selectionQuad() else { return }
         func spt(_ c: (Double, Double)) -> CGPoint { CGPoint(x: sx(c.0), y: sy(c.1)) }
         for (k, c) in [0, 1, 3, 2].enumerated() { if k == 0 { ctx.move(to: spt(q.corner(c))) } else { ctx.addLine(to: spt(q.corner(c))) } }

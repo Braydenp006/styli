@@ -37,6 +37,7 @@ public protocol CoreAPI: AnyObject {
     func notHereJSON() throws -> String
     func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws
     func searchAtrium(_ q: String?) throws -> String
+    func pdfPresetsJSON() throws -> String
 }
 
 extension CoreAPI {
@@ -144,6 +145,31 @@ extension CoreAPI {
         return try? CoreJson.objects(try CoreJson.object(try searchAtrium(Optional(q)))["hits"]).map {
             SyncCore.AtriumHit(id: try CoreJson.requireString($0, "id"), title: CoreJson.string($0["title"]), path: CoreJson.string($0["path"]), snippet: CoreJson.string($0["snippet"]))
         }
+    }
+
+    /// The atrium's PDF presets for "Add the PDF as": the default one first, the rest in the order the atrium lists them. Empty when not paired or the core can't be asked.
+    public func pdfPresets() -> [PdfPreset] {
+        if !paired() { return [] }
+        guard let o = try? CoreJson.object(try pdfPresetsJSON()) else { return [] }
+        guard let presets = try? CoreJson.objects(o["presets"]).map({ p -> PdfPreset in
+            PdfPreset(id: try CoreJson.requireString(p, "id"), name: CoreJson.string(p["name"]), kind: CoreJson.string(p["kind"]),
+                      folder: CoreJson.string(p["folder"]), manual: CoreJson.bool(p["manual"]))
+        }) else { return [] }
+        let def = CoreJson.string(o["default"])
+        guard let i = presets.firstIndex(where: { $0.id == def }) else { return presets }
+        var out = presets
+        out.remove(at: i)
+        out.insert(presets[i], at: 0)
+        return out
+    }
+}
+
+/// One of the atrium's PDF presets, how a PDF is read when it is added: [kind] is "slides", "textbook" or something else; [folder] is where it goes, empty for the top of the notes folder; [manual] when the atrium only reads it on request.
+public struct PdfPreset: Equatable {
+    public let id: String, name: String, kind: String, folder: String
+    public let manual: Bool
+    public init(id: String, name: String, kind: String, folder: String, manual: Bool) {
+        self.id = id; self.name = name; self.kind = kind; self.folder = folder; self.manual = manual
     }
 }
 

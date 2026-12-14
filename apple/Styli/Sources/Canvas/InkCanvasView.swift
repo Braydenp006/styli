@@ -243,7 +243,7 @@ final class InkCanvasView: UIView {
     var editingText: Bool { editor != nil }
 
     // ---- Lasso: draw a loop round strokes, then drag inside the box to move or a corner to resize. ----
-    enum Drag { case loop, move, resize, rotate, line, shapeVertex, shapeCorner, chartSize, connFrom, connTo, connBend, connVia, add }
+    enum Drag { case loop, move, resize, rotate, line, shapeVertex, shapeCorner, chartSize, connFrom, connTo, connBend, connVia, add, crop }
     var selection = Set<String>()
     var drag = Drag.loop
     var loop: [Float] = [] // page units: x0, y0, x1, y1, ...
@@ -305,6 +305,12 @@ final class InkCanvasView: UIView {
     var pullDrawY = 0.0
     var pullReachedAt: CFTimeInterval = 0 // when the pull first reached a page's worth: 0 when unset
     var pullAnim: CanvasAnimator? // easing the surface back, or peeking the new page in
+    let drop = DropState() // the eyedropper (CanvasEyedropper.swift)
+    let crop = CropState() // cropping a picture (CanvasCrop.swift)
+    let carrying = CarryState() // a page lifted from afar (CanvasCarry.swift)
+    let clipPlacing = ClipPlacing() // a clip waiting for a tap (CanvasClip.swift)
+    /// The saved clips. The screen gives every canvas the same shelf, so a clip made in one file can be put down in another.
+    var shelf = ClipShelf()
 
     lazy var pencilInteraction = UIPencilInteraction()
 

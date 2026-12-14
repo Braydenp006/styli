@@ -103,14 +103,15 @@ func hsvOf(_ c: UInt32) -> (Double, Double, Double) {
     return (Double(h) * 360, Double(s), Double(v))
 }
 
-/// A colour picker: a square for how strong and how light, a bar for the hue, and the colour so far. `onChange` gets an
-/// opaque colour. shortcut: no eyedropper (the Swift canvas has none yet).
+/// A colour picker: a square for how strong and how light, a bar for the hue, the colour so far, and an eyedropper
+/// (when `onEyedropper` is set). `onChange` gets an opaque colour.
 struct InkColorPicker: View {
     let color: UInt32
     let onChange: (UInt32) -> Void
     @State private var h = 0.0
     @State private var s = 0.0
     @State private var v = 0.0
+    var onEyedropper: (() -> Void)? = nil
 
     var body: some View {
         let hue = Color(hue: h / 360, saturation: 1, brightness: 1)
@@ -145,6 +146,7 @@ struct InkColorPicker: View {
                 Dot(color: color, chosen: false, size: 28)
                 Text(String(format: "#%06X", color & 0xFF_FFFF)).font(.system(size: 12)).foregroundStyle(Sty.inkMuted)
                 Spacer(minLength: 0)
+                if let onEyedropper { OptionChip(label: "Eyedropper", icon: Icons24.LASER, chosen: false) { onEyedropper() } }
             }
         }
         .padding(.horizontal, 16)

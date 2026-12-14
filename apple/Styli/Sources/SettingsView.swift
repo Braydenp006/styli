@@ -198,13 +198,19 @@ private struct PageSettings: View {
 /// of the toolbar as it will look on a page, so a change shows at once.
 private struct SidebarEditor: View {
     @ObservedObject private var store = AppSettingsStore.shared
+    @AppStorage("phoneRail") private var phoneRail = RailSide.bottom.rawValue
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         let s = store.settings
-        let side = RailSide(rawValue: s.rail) ?? .left
+        // A phone keeps its own position (bottom at first), so a tablet's left toolbar does not squeeze a phone's page.
+        let chosen = width == .compact ? phoneRail : s.rail
+        let side = RailSide(rawValue: chosen) ?? .left
         VStack(alignment: .leading, spacing: StySize.space3) {
             Note(text: "The toolbar beside the page: which side it sits on, and what is on it. Use the arrows to reorder; add dividers and spaces to group things.")
-            Chips(label: "Position", options: RailSide.allCases.map(\.label), chosen: s.rail) { i in store.change { $0.rail = i } }
+            Chips(label: "Position", options: RailSide.allCases.map(\.label), chosen: chosen) { i in
+                if width == .compact { phoneRail = i } else { store.change { $0.rail = i } }
+            }
             if side.vertical {
                 HStack(alignment: .top, spacing: StySize.space4) {
                     list(s).frame(maxWidth: .infinity)

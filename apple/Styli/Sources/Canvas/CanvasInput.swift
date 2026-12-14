@@ -52,6 +52,7 @@ extension InkCanvasView {
     // ---- UIKit touches: the pen draws and fingers move the page (onTouchEvent) ----
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if eyedropperOn, let t = touches.first { eyedropperTouch(.began, t.location(in: self)); return } // the next touch picks a colour
         // Tells [palm] the pen touched (trackPen on Android); true if the finger gesture just before was the palm.
         var undoPalmSlide = false
         for t in touches where isPen(t) { if palm.penDown(ms(t.timestamp)) { undoPalmSlide = true } }
@@ -80,13 +81,20 @@ extension InkCanvasView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if eyedropperOn, let t = touches.first { eyedropperTouch(.moved, t.location(in: self)); return }
         if touches.contains(where: { t in rulerFingers.contains { $0 === t } }) { moveRuler() }
         if let p = penTouch, touches.contains(p) { penGesture(.move, p, event) }
         if touches.contains(where: { t in fingers.contains { $0 === t } }) { moving(.move, event) }
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { lifted(touches, event, cancelled: false) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { lifted(touches, event, cancelled: true) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if eyedropperOn, let t = touches.first { eyedropperTouch(.ended, t.location(in: self)); return }
+        lifted(touches, event, cancelled: false)
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if eyedropperOn, let t = touches.first { eyedropperTouch(.cancelled, t.location(in: self)); return }
+        lifted(touches, event, cancelled: true)
+    }
 
     private func lifted(_ touches: Set<UITouch>, _ event: UIEvent?, cancelled: Bool) {
         // Tells [palm] when the pen lifts, and when every finger is off (trackPen on Android).
@@ -129,7 +137,7 @@ extension InkCanvasView {
             connectFrom = (px, py); connectTo = connectFrom
             return
         }
-        if tool == .bucket { bucketing = true; bucketX = px; bucketY = py; return }
+        if tool == .bucket || clipPlacing.clip != nil { bucketing = true; bucketX = px; bucketY = py; return }
         if tool == .shape {
             shaping = true
             (shapeFromX, shapeFromY) = onPage(px, py); shapeToX = shapeFromX; shapeToY = shapeFromY

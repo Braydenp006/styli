@@ -48,6 +48,7 @@ final class FakeCore: CoreAPI {
     func notHereJSON() throws -> String { try answer("notHereJSON") }
     func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws { ret0_?.pointee = ObjCBool(try answer("download", id!) == "true") }
     func searchAtrium(_ q: String?) throws -> String { try answer("searchAtrium", q!) }
+    func pdfPresetsJSON() throws -> String { "{\"presets\":[]}" }
 }
 
 final class CoreAPITest: XCTestCase {
