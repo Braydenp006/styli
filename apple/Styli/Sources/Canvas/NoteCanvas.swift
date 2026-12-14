@@ -16,6 +16,12 @@ final class CanvasController: ObservableObject {
     @Published private(set) var selection: InkCanvasView.SelectionInfo?
     /// Whether the ruler is showing.
     @Published private(set) var rulerShown = false
+    /// The pages as they sit on the grid, for the page map under the page; a canvas has one cell.
+    @Published private(set) var cells: [MapCell] = []
+    /// Which cell is the page in the middle of the screen.
+    @Published private(set) var here = 0
+    /// How big the page is drawn, in percent of the page fitting the screen.
+    @Published private(set) var zoom = 100
     /// The chart whose data window is open (`isNew`: dragged out with the chart tool, not on the page yet).
     @Published var chartEdit: ChartEditing?
     /// That chart as it is on the page now: it can change while its window is open (its table is typed in, or it is undone).
@@ -32,6 +38,57 @@ final class CanvasController: ObservableObject {
 
     func undo() { view?.undo(); refresh() }
     func redo() { view?.redo(); refresh() }
+
+    /// Reads the pages, where each sits and which one is in the middle, off the canvas for the page bar.
+    func refreshPages() {
+        guard let v = view else { return }
+        let pages = v.readingOrder()
+        let shown = v.work.page.infinite ? [v.work] : pages
+        let c = shown.map { MapCell(col: Int($0.page.col), row: Int($0.page.row), landscape: PageSizes.isLandscape($0.page)) }
+        let at = v.centrePage() ?? v.work
+        let i = pages.firstIndex { $0 === at } ?? 0
+        if cells != c { cells = c }
+        if here != i { here = i }
+    }
+
+    /// Goes to the page at `i` in reading order.
+    func showPage(_ i: Int) {
+        guard let v = view else { return }
+        let pages = v.readingOrder()
+        if pages.indices.contains(i) { v.showPage(pages[i]) }
+    }
+
+    func overview() { view?.overview() }
+    /// Adds a blank page after the one being written on, and goes to it.
+    func insertPageAfter() {
+        guard let v = view else { return }
+        var made: PageModel?
+        v.pagesChanged { made = v.notebook.insertAfter(v.work); return made != nil }
+        if let m = made { v.zoomIntoPage(m) }
+        refresh()
+    }
+
+    /// The working page's look, for the page settings (nil before the canvas is made).
+    func pageChoice() -> PageChoice? {
+        guard let p = view?.work.page else { return nil }
+        return PageChoice(template: p.template, paper: PageSizes.paperOf(p), landscape: PageSizes.isLandscape(p), infinite: p.infinite, color: p.color)
+    }
+
+    /// Gives the working page (or every page) the look chosen in the page settings; a page of another size keeps its size.
+    func applyPage(_ c: PageChoice, all: Bool) {
+        guard let v = view else { return }
+        let (w, h) = c.paper.map { PageSizes.of($0, c.landscape) } ?? (Int(v.work.page.width), Int(v.work.page.height))
+        var ps = PageSet()
+        ps.width = UInt32(truncatingIfNeeded: w); ps.height = UInt32(truncatingIfNeeded: h)
+        ps.template = c.template; ps.infinite = c.infinite; ps.color = c.color
+        if all { v.setAllPages(ps) } else { v.setPage(ps) }
+        refresh()
+    }
+
+    /// Whether the system draws the page dark.
+    var darkPage: Bool { view?.darkPage ?? false }
+
+    func fitToScreen() { view?.fitToScreen() }
 
     /// Runs `f` on the canvas, if it is there (the rail's popouts set its colours, widths and options).
     func with(_ f: (InkCanvasView) -> Void) { if let v = view { f(v); refresh() } }
@@ -91,6 +148,13 @@ final class CanvasController: ObservableObject {
     }
 }
 
+/// One page on the map in the page bar: where it sits on the grid, and whether it is wide.
+struct MapCell: Equatable {
+    let col: Int
+    let row: Int
+    let landscape: Bool
+}
+
 /// A chart whose data window is open.
 struct ChartEditing: Identifiable {
     let id = UUID()
@@ -122,6 +186,7 @@ struct NoteCanvas: UIViewRepresentable {
         v.onChartEdit = { [weak c] chart, isNew in c?.chartEdit = ChartEditing(chart: chart, isNew: isNew); c?.chartLive = nil }
         v.onTableEdit = { [weak c] t in c?.tableEdit = TableEditing(table: t) }
         v.onModelChanged = { [weak c] in c?.modelChanged() }
+        v.onZoom = { [weak c] z in if c?.zoom != z { c?.zoom = z } }
         controller.onMake?(v)
         return v
     }

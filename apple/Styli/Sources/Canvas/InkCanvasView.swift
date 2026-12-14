@@ -291,6 +291,13 @@ final class InkCanvasView: UIView {
     var glideLink: CADisplayLink?
     var glideAt: CFTimeInterval = 0
     var flyTarget: PageModel?
+    // Locked scrolling: the grid holds the scroll to one cell's row or column (ScrollMode on Android).
+    var scrollMode: ScrollMode = .grid { didSet { stopGlide(); gridCell = nil; settle(); invalidate() } }
+    var scrollIntensity = 1.0
+    var gridCell: PageModel? // the cell the scroll is locked to: nil when it is free
+    var gridAxis: GridAxis? // which way the finger went first: the scroll keeps to it
+    var gridDx = 0.0 // the move so far, before the axis is known
+    var gridDy = 0.0
 
     lazy var pencilInteraction = UIPencilInteraction()
 
@@ -624,6 +631,8 @@ final class InkCanvasView: UIView {
     static let MIN_CHART_H: Float = 2000
     static let TAP_PX: CGFloat = 10 * PX // a touch that moved less than this on screen is a tap
     static let GRID_MIN_PERCENT = 90
+    static let GRID_MAX_PERCENT = 105 // above this the scroll is free again
+    static let AXIS_SLOP_PX: Double = 6 * Double(PX) // a move shorter than this does not yet say which way the finger goes
     static let ZOOMED_OUT_PERCENT = 90 // below this the pages are seen from afar, and a tap on one zooms into it
     static let SLIDE_MIN_PX: CGFloat = 8 * PX // a finger gesture that moved sideways less than this does not settle onto a page
     static let TEXT_MIN_WIDTH: Float = 1000 // a dragged box narrower than 10 mm is not a box
@@ -634,6 +643,9 @@ final class InkCanvasView: UIView {
     static let SHAPE_MIN: Float = 300 // a dragged shape smaller than 3 mm either way is not one
     static let SHAPE_PAD: Float = 200 // room between a shape's edge and its text, 2 mm
 }
+
+/// Which way a locked scroll goes: along a row ([h]) or a column ([v]).
+enum GridAxis { case h, v }
 
 /// The pages' layer: everything but the live stroke. Its draw is [InkCanvasView.drawPageLayer].
 final class PageLayerView: UIView {

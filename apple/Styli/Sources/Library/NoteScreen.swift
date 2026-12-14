@@ -88,6 +88,9 @@ private struct InkScreen: View {
     @State private var popSize = CGSize.zero
     @State private var exported: Exported?
     @State private var exportError: String?
+    @State private var sheet: SheetHeight = .closed // the converted-text sheet under the page
+    @State private var converted: String? // the text the reader wrote, read while the sheet is open
+    @State private var highlights: [HighlightRow] = []
 
     init(file: NoteFile, notebook: Notebook, settings: AppSettings, onBack: @escaping () -> Void) {
         self.file = file
@@ -107,14 +110,29 @@ private struct InkScreen: View {
             .overlay(alignment: .bottomLeading) { if width == .compact { FolderArrowButton().padding(StySize.space3) } }
             .overlay { SelectionBar(rail: rail, controller: rail.controller) }
         let bar = ToolRail(rail: rail, controller: rail.controller, side: side)
+        // The page with its page bar underneath and the zoom pill over its bottom (a phone has no page bar).
+        // Over the page's bottom, as on the tablet: the zoom pill, then the page bar and the converted-text sheet (not on a phone).
+        let page = GeometryReader { g in
+            canvas.overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    ZoomPill(controller: rail.controller)
+                    if width != .compact {
+                        PageBar(controller: rail.controller)
+                        ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: false,
+                                       onOpenNote: {}, onGo: { h in rail.controller.with { $0.showPage(h.page) } },
+                                       note: { EmptyView() }, screenHeight: g.size.height)
+                    }
+                }
+            }
+        }
         VStack(spacing: 0) {
             if width != .compact { header }
             Group {
                 switch side {
-                case .left: HStack(spacing: 0) { bar; canvas }
-                case .right: HStack(spacing: 0) { canvas; bar }
-                case .top: VStack(spacing: 0) { bar; canvas }
-                case .bottom: VStack(spacing: 0) { canvas; bar }
+                case .left: HStack(spacing: 0) { bar; page }
+                case .right: HStack(spacing: 0) { page; bar }
+                case .top: VStack(spacing: 0) { bar; page }
+                case .bottom: VStack(spacing: 0) { page; bar }
                 }
             }
             .overlayPreferenceValue(RailAnchors.self) { anchors in
@@ -131,6 +149,30 @@ private struct InkScreen: View {
         .background(Sty.bg.ignoresSafeArea())
         .onChange(of: rail.open) { popSize = .zero }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); rail.keep(file) } } // the pens are changed from the menus: keep them
+        // The converted text and the highlights, looked at every 2 s (a stat and a small file, off the main thread).
+        .task {
+            while !Task.isCancelled {
+                if sheet != .closed { let dir = file.disk; converted = await Task.detached { ConvertState.readText(dir) }.value }
+                let h = rail.controller.read { $0.highlightList() } ?? []
+                if h != highlights { highlights = h }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .styDialog(isPresented: $rail.pageSettings) {
+            if let c = rail.controller.pageChoice() {
+                PageSettingsSheet(choice: c, dark: rail.controller.darkPage, saved: rail.list(\.penSaved),
+                                  onChange: { rail.controller.applyPage($0, all: $1) },
+                                  onUseForNew: { c in
+                                      let s = rail.settings
+                                      s.newTemplate = c.template.rawValue
+                                      s.newPaper = PageSizes.Paper.allCases.firstIndex(of: c.paper ?? .a4) ?? s.newPaper
+                                      s.newLandscape = c.landscape
+                                      s.newColor = Int(c.color)
+                                      rail.bump()
+                                  },
+                                  onDismiss: { rail.pageSettings = false })
+            }
+        }
         .styDialog(isPresented: $rail.tableDialog) {
             TableSizeSheet(rows: rowsBinding, cols: colsBinding) { rail.tableDialog = false }
         }
@@ -182,6 +224,13 @@ private struct InkScreen: View {
     /// The note's menu (ToolRail.kt's page menu): export it as a PDF, or choose the pages to export.
     private var noteMenu: some View {
         Menu {
+            Button("Insert a blank page after this one") { rail.controller.insertPageAfter() }
+            Button("Page settings...") { rail.open = nil; rail.pageSettings = true }
+            Menu("Scrolling") {
+                Button("Scrolling: " + (rail.settings.gridScroll ? "grid" : "seamless")) { rail.setGridScroll(!rail.settings.gridScroll) }
+                Button("Scroll glide: " + AppSettings.LEVELS[rail.settings.scroll].lowercased()) { rail.nextGlide() }
+                Button("Selection outline: " + (rail.settings.solid ? "solid" : "dashed")) { rail.setOutline(!rail.settings.solid) }
+            }
             Button("Export as PDF") { export(nil) }
             Button("Export chosen pages as PDF") {
                 rail.open = nil
@@ -239,7 +288,7 @@ private struct InkScreen: View {
     private func card(_ which: String, maxHeight: CGFloat, maxWidth: CGFloat) -> some View {
         let body = RailPopout(which: which, rail: rail, controller: rail.controller)
             .padding(.top, 12).padding(.bottom, 8)
-            .frame(width: popoutWidth(which).map { min($0, maxWidth) })
+            .modifier(PopoutWidth(fixed: popoutWidth(which).map { min($0, maxWidth) }, most: min(340, maxWidth)))
         return ViewThatFits(in: .vertical) {
             body
             ScrollView { body }
@@ -290,5 +339,15 @@ private struct DataWindows: ViewModifier {
                     onCancel: { controller.tableEdit = nil }
                 )
             }
+    }
+}
+
+/// A popout's width: fixed for the small menus, else as wide as it wants between 240 and 340 (MainActivity.kt's popWidth).
+private struct PopoutWidth: ViewModifier {
+    let fixed: CGFloat?
+    let most: CGFloat
+
+    func body(content: Content) -> some View {
+        if let fixed { content.frame(width: fixed) } else { content.frame(minWidth: min(240, most), maxWidth: most) }
     }
 }

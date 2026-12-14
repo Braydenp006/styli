@@ -100,6 +100,7 @@ final class RailState: ObservableObject {
     @Published var startHead = Arrowhead.none
     @Published var endHead = Arrowhead.filled
     @Published var tableDialog = false
+    @Published var pageSettings = false // the page settings window, from the note menu
 
     let settings: AppSettings
     let controller: CanvasController
@@ -113,6 +114,11 @@ final class RailState: ObservableObject {
     }
 
     func bump() { tick += 1 }
+
+    /// The note menu's Scrolling choices (MainActivity.kt's pageMenu); they are the Settings' own, so they stay for next time.
+    func setGridScroll(_ on: Bool) { settings.gridScroll = on; controller.with { $0.scrollMode = on ? .grid : .seamless }; bump() }
+    func nextGlide() { settings.scroll = (settings.scroll + 1) % AppSettings.GLIDE.count; let g = AppSettings.GLIDE[settings.scroll]; controller.with { $0.scrollIntensity = g }; bump() }
+    func setOutline(_ solid: Bool) { settings.solid = solid; controller.with { $0.solidOutline = solid }; bump() }
 
     /// A binding to one of the Settings' colour lists.
     func list(_ key: ReferenceWritableKeyPath<AppSettings, [UInt32]>) -> Binding<[UInt32]> {
@@ -196,6 +202,8 @@ final class RailState: ObservableObject {
         let s = settings
         c.penmanship = s.penmanship()
         c.solidOutline = s.solid
+        c.scrollMode = s.gridScroll ? .grid : .seamless
+        c.scrollIntensity = AppSettings.GLIDE[s.scroll]
         let own = s.pens == 1 ? file.view : nil
         func mine(_ k: String) -> Int? { own?[k] as? Int }
         func colour(_ k: String) -> UInt32? { mine(k).map { UInt32(truncatingIfNeeded: $0) } }
@@ -498,7 +506,6 @@ func popoutWidth(_ which: String) -> CGFloat? {
     case "shape": return 312
     case "table", "lasso", "connector", "bucket": return 240
     case "ruler": return 220
-    case "pen", "line", "highlighter", "ink0", "ink1", "ink2": return nil // as wide as they are (312)
-    default: return 260
+    default: return nil // 240 to 340 wide, as MainActivity.kt's popWidth
     }
 }

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -192,13 +193,12 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                 if (asList) NexusList(l.map, local, onOpen, Modifier.fillMaxSize().background(sty.bg))
                 Column(Modifier.align(Alignment.TopStart).padding(StySize.space4)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                        TextButton({ asList = !asList }, Modifier
-                            .background(sty.surface, RoundedCornerShape(50)).border(1.dp, sty.border, RoundedCornerShape(50))) {
+                        OutlinedButton({ asList = !asList }) {
                             Text(if (asList) "Map" else "List", color = sty.ink, style = MaterialTheme.typography.labelLarge)
                         }
                         // Paths are drawn on the map, so the switch is there only with the map.
-                        if (!asList) TextButton({ showPaths(!pathsOpen) }, Modifier
-                            .background(if (pathsOpen) sty.honeyTint else sty.surface, RoundedCornerShape(50)).border(1.dp, sty.border, RoundedCornerShape(50))) {
+                        if (!asList) OutlinedButton({ showPaths(!pathsOpen) },
+                            colors = if (pathsOpen) ButtonDefaults.outlinedButtonColors(containerColor = sty.honeyTint) else ButtonDefaults.outlinedButtonColors()) {
                             Text("Paths", color = if (pathsOpen) sty.honeyText else sty.ink, style = MaterialTheme.typography.labelLarge)
                         }
                     }

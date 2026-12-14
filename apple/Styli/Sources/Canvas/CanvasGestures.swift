@@ -67,12 +67,26 @@ extension InkCanvasView {
             let (c, span) = fingerCentre()
             if fingers.count > 1 {
                 pinched = true
+                gridCell = nil
                 if lastSpan > 0 && span > 0 { geometry.zoomBy(Double(span / lastSpan), Double(c.x), Double(c.y)) }
             }
-            let dx = Double(c.x - lastX), dy = Double(c.y - lastY)
+            var dx = Double(c.x - lastX), dy = Double(c.y - lastY)
             moveTotal += hypot(dx, dy)
-            _ = pan(dx, dy)
-            slid += abs(dx)
+            // On a locked grid the first few pixels only say which way the finger means to go, and the whole move then goes that way.
+            var held = false
+            if gridCell != nil && gridAxis == nil {
+                gridDx += dx; gridDy += dy
+                if max(abs(gridDx), abs(gridDy)) < Self.AXIS_SLOP_PX {
+                    held = true
+                } else {
+                    gridAxis = abs(gridDy) >= abs(gridDx) ? .v : .h
+                    dx = gridDx; dy = gridDy
+                }
+            }
+            if !held {
+                _ = pan(dx, dy)
+                slid += abs(dx) + (gridCell != nil ? abs(dy) : 0.0)
+            }
             velocity.append((now, c.x, c.y))
             velocity.removeAll { now - $0.0 > 0.1 } // the last tenth of a second says how fast it was going
             lastX = c.x; lastY = c.y; lastSpan = span
@@ -101,9 +115,50 @@ extension InkCanvasView {
         }
     }
 
-    /// Moves the surface; what is left over is what it could not move (an edge).
-    /// shortcut: Android's locked grid scrolling (one page at a time along a row or column) is not ported; this is its free mode.
-    func pan(_ dx: Double, _ dy: Double) -> (Double, Double) { geometry.panBy(dx, dy) }
+    // ---- Locked scrolling on a grid: one cell at a time, along a row or a column ----
+
+    /// Whether the scroll is locked to the grid's rows and columns: zoomed in enough to work on one page, not infinite.
+    func gridOn() -> Bool {
+        layout != nil && scrollMode == .grid && !vp.infinite &&
+            (Self.GRID_MIN_PERCENT...Self.GRID_MAX_PERCENT).contains(vp.percent(max(1, Int(work.page.width))))
+    }
+
+    /// A finger came down: the cell under the middle of the screen is the one the scroll is locked to.
+    func beginGrid() {
+        gridCell = gridOn() ? centrePage() : nil
+        gridAxis = nil
+        gridDx = 0.0
+        gridDy = 0.0
+    }
+
+    /// How far the view may go along [cell]'s row (so its pages show one after another) or column.
+    func gridRange(_ cell: PageModel, _ horizontal: Bool) -> (Double, Double) {
+        guard let l = layout else { return (0.0, 0.0) }
+        let spans = notebook.run(cell, horizontal).map { p -> (Double, Double) in
+            let o = l.origin(p)
+            return horizontal ? (o.0, Double(p.page.width)) : (o.1, Double(p.page.height))
+        }
+        return PageSnap.range(horizontal ? Int(bounds.width) : Int(bounds.height), vp.scale, spans, PageGeometry.MARGIN)
+    }
+
+    /// Moves [t] by [d] but stays within [lo] and [hi]; a move that pushes past an end is only allowed back from it.
+    func softClamp(_ t: Double, _ d: Double, _ lo: Double, _ hi: Double) -> Double {
+        if t < lo { return d > 0 ? min(t + d, hi) : t }
+        if t > hi { return d < 0 ? max(t + d, lo) : t }
+        return min(max(t + d, lo), hi)
+    }
+
+    /// Moves the surface; what is left over is what it could not move (an edge, or the end of the cell's row or column).
+    func pan(_ dx: Double, _ dy: Double) -> (Double, Double) {
+        guard let cell = gridCell else { return geometry.panBy(dx, dy) }
+        guard let axis = gridAxis else { return (0.0, 0.0) } // the finger has not said which way yet
+        let ax = axis == .h ? dx : 0.0, ay = axis == .v ? dy : 0.0
+        let (x0, x1) = gridRange(cell, true), (y0, y1) = gridRange(cell, false)
+        let nx = softClamp(vp.tx, ax, x0, x1), ny = softClamp(vp.ty, ay, y0, y1)
+        let fromX = vp.tx, fromY = vp.ty
+        vp.slideBy(nx - fromX, ny - fromY)
+        return (ax - (vp.tx - fromX), ay - (vp.ty - fromY))
+    }
 
     /// A finger tap at the screen point: if it lands on a picture or chart (the topmost), it is selected with the lasso.
     func tapPicture(_ sx: CGFloat, _ sy: CGFloat) {
@@ -122,7 +177,41 @@ extension InkCanvasView {
     /// Lets the scroll carry on after the finger lets go, at the speed it had. False if it was too slow.
     func startGlide(_ vx: Double, _ vy: Double) -> Bool {
         glideLanded = false
-        guard let f = Fling.start(vx, vy) else { return false }
+        var vx = vx, vy = vy
+        // On a locked grid the glide keeps to its axis, and is aimed at the next page along it.
+        if let cell = gridCell {
+            let l = layout
+            let tau = Fling.TAU * scrollIntensity
+            switch gridAxis {
+            case .h:
+                vy = 0.0
+                if let l = l {
+                    let spans = notebook.run(centrePage() ?? cell, true).map { p -> (Double, Double) in
+                        (l.origin(p).0, Double(p.page.width))
+                    }
+                    let w = Double(bounds.width)
+                    let to = PageSnap.target(vp.tx + vx * tau, vp.scale, Int(bounds.width), spans, PageGeometry.MARGIN, PageSnap.LAND * w)
+                    let landed = Fling.landing(vp.tx, vx, tau, to)
+                    glideLanded = landed != vx
+                    vx = landed
+                }
+            case .v:
+                vx = 0.0
+                if let l = l {
+                    let spans = notebook.run(centrePage() ?? cell, false).map { p -> (Double, Double) in
+                        (l.origin(p).1, Double(p.page.height))
+                    }
+                    let h = Double(bounds.height)
+                    let to = PageSnap.target(vp.ty + vy * tau, vp.scale, Int(bounds.height), spans, PageGeometry.MARGIN, PageSnap.LAND * h)
+                    let landed = Fling.landing(vp.ty, vy, tau, to)
+                    glideLanded = landed != vy
+                    vy = landed
+                }
+            case nil:
+                return false
+            }
+        }
+        guard let f = Fling.start(vx, vy, scrollIntensity) else { return false }
         glide = f
         glideAt = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(glideStep(_:)))
@@ -157,17 +246,26 @@ extension InkCanvasView {
         animator?.cancel()
     }
 
-    /// After a scroll, a page slides the last bit sideways into place if one is close (see [PageSnap]).
+    /// After a scroll, a page slides the last bit sideways into place if one is close (see [PageSnap]);
+    /// on a locked grid it slides up and down onto one too.
     func settle() {
         guard let l = layout else { return }
         if vp.percent(max(1, Int(work.page.width))) < Self.GRID_MIN_PERCENT { return } // zoomed out to see several pages: the scroll is free
         let surface = vp
-        guard let toX = PageSnap.target(surface.tx, surface.scale, Int(bounds.width), l.columns, PageGeometry.MARGIN, PageSnap.RANGE * Double(bounds.width)) else { return }
-        let fromX = surface.tx
+        let cell = gridOn() ? centrePage() : nil
+        let w = Double(bounds.width), h = Double(bounds.height)
+        let columns = cell == nil ? l.columns : notebook.run(cell!, true).map { p -> (Double, Double) in (l.origin(p).0, Double(p.page.width)) }
+        let toX = PageSnap.target(surface.tx, surface.scale, Int(bounds.width), columns, PageGeometry.MARGIN, PageSnap.RANGE * w)
+        let toY = cell == nil ? nil : PageSnap.target(surface.ty, surface.scale, Int(bounds.height),
+            notebook.run(cell!, false).map { p -> (Double, Double) in (l.origin(p).1, Double(p.page.height)) },
+            PageGeometry.MARGIN, PageSnap.RANGE_Y * h)
+        if toX == nil && toY == nil { return }
+        let fromX = surface.tx, fromY = surface.ty
         animator?.cancel()
         let a = CanvasAnimator(duration: 0.28, update: { [weak self] f in
             let e = CanvasAnimator.ease(f)
-            surface.slideBy(fromX + (toX - fromX) * e - surface.tx, 0.0)
+            surface.slideBy(toX == nil ? 0.0 : fromX + (toX! - fromX) * e - surface.tx,
+                            toY == nil ? 0.0 : fromY + (toY! - fromY) * e - surface.ty)
             self?.invalidate()
         })
         animator = a

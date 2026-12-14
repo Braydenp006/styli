@@ -1,0 +1,106 @@
+// Untested: written on Linux, not yet built or run.
+import StyliKit
+import SwiftUI
+
+/// The bar under the page: back a page, the map of the pages, next a page, and all the pages (PageBar.kt).
+struct PageBar: View {
+    @ObservedObject var controller: CanvasController
+
+    var body: some View {
+        // The container is always there so the pages are read even while the bar shows nothing.
+        VStack(spacing: 0) {
+            if controller.cells.count > 1 { bar }
+        }
+        .frame(maxWidth: .infinity)
+        .background(Sty.bg)
+        .task {
+            while !Task.isCancelled {
+                controller.refreshPages()
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private var bar: some View {
+        HStack(spacing: 0) {
+            IconBtn("Previous page", "M15 18l-6-6 6-6", enabled: controller.here > 0) { controller.showPage(controller.here - 1) }
+            map
+            IconBtn("Next page", "M9 18l6-6-6-6", enabled: controller.here < controller.cells.count - 1) { controller.showPage(controller.here + 1) }
+            IconBtn("All pages", "M4 3h5a1 1 0 011 1v7a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1zM15 3h5a1 1 0 011 1v7a1 1 0 01-1 1h-5a1 1 0 01-1-1V4a1 1 0 011-1zM4 15h5a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1v-4a1 1 0 011-1zM15 15h5a1 1 0 011 1v4a1 1 0 01-1 1h-5a1 1 0 01-1-1v-4a1 1 0 011-1z") { controller.overview() }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 52)
+        .background(Sty.bg)
+    }
+
+    /// The pages seen as small pages on the grid; a tap goes to one.
+    private var map: some View {
+        let cells = controller.cells
+        let minC = cells.map(\.col).min() ?? 0
+        let maxC = cells.map(\.col).max() ?? 0
+        let minR = cells.map(\.row).min() ?? 0
+        let maxR = cells.map(\.row).max() ?? 0
+        let cols = maxC - minC + 1
+        let rows = maxR - minR + 1
+        let slot: CGFloat = 28
+        let k = min(1, 36 / (slot * CGFloat(rows)), 240 / (slot * CGFloat(cols)))
+        let w = slot * CGFloat(cols) * k
+        let h = slot * CGFloat(rows) * k
+        let sw = w / CGFloat(cols)
+        let sh = h / CGFloat(rows)
+        return Canvas { ctx, _ in
+            for (i, c) in cells.enumerated() {
+                let pw = (c.landscape ? 0.9 : 0.68) * sw
+                let ph = (c.landscape ? 0.68 : 0.9) * sh
+                let x = CGFloat(c.col - minC) * sw + (sw - pw) / 2
+                let y = CGFloat(c.row - minR) * sh + (sh - ph) / 2
+                let path = Path(roundedRect: CGRect(x: x, y: y, width: pw, height: ph), cornerRadius: 3)
+                ctx.fill(path, with: .color(i == controller.here ? Sty.honey : Sty.surface))
+                ctx.stroke(path, with: .color(i == controller.here ? Sty.honeyText : Sty.borderStrong), lineWidth: 2)
+            }
+        }
+        .frame(width: w, height: h)
+        .contentShape(Rectangle())
+        .onTapGesture(coordinateSpace: .local) { at in
+            let col = Int(at.x / sw) + minC
+            let row = Int(at.y / sh) + minR
+            if let i = cells.firstIndex(where: { $0.col == col && $0.row == row }) { controller.showPage(i) }
+        }
+        .accessibilityLabel("Pages on the grid, \(controller.cells.count) pages")
+        .padding(.horizontal, 12)
+    }
+}
+
+/// How big the page is drawn, with the way back to the page fitting the screen or to all the pages (ZoomPill.kt).
+/// It shows when the zoom is changed, and stays while the page is not at 100%.
+struct ZoomPill: View {
+    @ObservedObject var controller: CanvasController
+    @State private var shown = false
+    @State private var first = true
+    @State private var hide: Task<Void, Never>?
+
+    var body: some View {
+        Group {
+            if shown || controller.zoom != 100 {
+                HStack(spacing: 8) {
+                    Text("\(controller.zoom)%").font(StyType.ui).foregroundStyle(Sty.ink)
+                    Button("Fit to screen") { controller.fitToScreen() }.buttonStyle(StyButtonStyle())
+                    Button("Overview") { controller.overview() }.buttonStyle(StyButtonStyle())
+                }
+                .padding(.leading, 20).padding(.trailing, 6).padding(.vertical, 4)
+                .stySurface(in: Capsule(), depth: .card)
+            }
+        }
+        .padding(16)
+        .onChange(of: controller.zoom) { _, _ in
+            // The first value is the one the canvas starts at, not a change.
+            if first { first = false; return }
+            shown = true
+            hide?.cancel()
+            hide = Task {
+                try? await Task.sleep(for: .seconds(2.5))
+                if !Task.isCancelled { shown = false }
+            }
+        }
+    }
+}

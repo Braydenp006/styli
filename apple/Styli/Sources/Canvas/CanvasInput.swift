@@ -70,6 +70,7 @@ extension InkCanvasView {
                     slid = 0; moveTotal = 0; pinched = false; palmLifted = false; velocity.removeAll()
                     palm.fingerDown(ms(t.timestamp))
                     palmView = vp; palmScale = vp.scale; palmTx = vp.tx; palmTy = vp.ty
+                    beginGrid() // the cell the scroll is locked to, if it is locked
                 }
                 fingers.append(t)
                 gestureActive = true
