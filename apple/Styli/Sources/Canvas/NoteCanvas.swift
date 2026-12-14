@@ -21,7 +21,7 @@ final class CanvasController: ObservableObject {
     /// Which cell is the page in the middle of the screen.
     @Published private(set) var here = 0
     /// How big the page is drawn, in percent of the page fitting the screen.
-    @Published private(set) var zoom = 100
+    @Published var zoom = 100 // set by the canvas view's onZoom
     /// The chart whose data window is open (`isNew`: dragged out with the chart tool, not on the page yet).
     @Published var chartEdit: ChartEditing?
     /// That chart as it is on the page now: it can change while its window is open (its table is typed in, or it is undone).
@@ -83,6 +83,25 @@ final class CanvasController: ObservableObject {
         ps.template = c.template; ps.infinite = c.infinite; ps.color = c.color
         if all { v.setAllPages(ps) } else { v.setPage(ps) }
         refresh()
+    }
+
+    /// Puts a picture on the working page (see InkCanvasView.insertPicture). False if it is not a picture or too big.
+    func insertPicture(_ data: Data, _ ext: String) -> Bool {
+        guard let v = view else { return false }
+        let ok = v.insertPicture(data, ext)
+        refresh()
+        return ok
+    }
+
+    /// Adds a PDF's pages (their sizes; the file is already stored as PDF `source`) after the working page, and goes to the first.
+    func importPdf(_ sizes: [(Int, Int)], _ source: Int) -> Bool {
+        guard let v = view else { return false }
+        var made: [PageModel] = []
+        // The empty cells follow the new pages' paper, so a landscape PDF in a portrait note is not spaced out like portrait.
+        v.pagesChanged { made = v.notebook.appendPdf(v.work, sizes, source); if let f = made.first { v.emptyLook = f.page }; return !made.isEmpty }
+        if let f = made.first { v.zoomIntoPage(f) }
+        refresh()
+        return !made.isEmpty
     }
 
     /// Whether the system draws the page dark.
@@ -176,6 +195,7 @@ struct NoteCanvas: UIViewRepresentable {
     func makeUIView(context: Context) -> InkCanvasView {
         let v = InkCanvasView(notebook: notebook)
         v.tool = controller.tool
+        v.darkPage = context.environment.colorScheme == .dark // the page goes dark with the system, as on the tablet
         controller.view = v
         let c = controller
         v.onChanged = { [weak c] in c?.refresh() }
@@ -193,6 +213,7 @@ struct NoteCanvas: UIViewRepresentable {
 
     func updateUIView(_ v: InkCanvasView, context: Context) {
         if v.tool != controller.tool { v.tool = controller.tool }
+        v.darkPage = context.environment.colorScheme == .dark // called again when the system switches light or dark
     }
 
     static func dismantleUIView(_ v: InkCanvasView, coordinator: ()) {

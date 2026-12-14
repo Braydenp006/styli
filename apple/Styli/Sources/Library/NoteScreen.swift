@@ -1,6 +1,8 @@
 // Untested: written on Linux from MainActivity.kt (the open note, MissingNote, NoteMessage) and ToolRail.kt (NoteHeader); not compiled until it is built on a Mac.
+import PhotosUI
 import StyliKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The open ink note: the page with its tool rail, or why it cannot show yet (its pages being read, unreadable, or gone).
 struct NoteScreen: View {
@@ -88,7 +90,21 @@ private struct InkScreen: View {
     @State private var popSize = CGSize.zero
     @State private var exported: Exported?
     @State private var exportError: String?
-    @State private var sheet: SheetHeight = .closed // the converted-text sheet under the page
+    @State private var sheet: SheetHeight = UserDefaults.standard.bool(forKey: "styliSheet") ? .half : .closed // the converted-text sheet under the page (CI's screenshots open it)
+    @EnvironmentObject private var model: LibraryModel
+    @EnvironmentObject private var core: CoreBridge
+    @State private var full = false // full screen: the page alone, with a button to come back
+    @State private var addOpen = false // the header's "Add to this page" card
+    @State private var pickingImage = false
+    @State private var photo: PhotosPickerItem?
+    @State private var camera = false
+    @State private var pickingPdf = false
+    @State private var convert: ConvertController? // "Convert now" and the reader's progress, made when the screen shows
+    // The sheet's "Note" view (ToolRail.kt's ConvertedSheet): sticky notes and to-dos, related notes, versions, the AI switches.
+    @State private var cards: FolderCards?
+    @State private var related: RelatedController<NoteFile>?
+    @State private var versions: VersionsController?
+    @State private var aiFlags: AiFlagsController?
     @State private var converted: String? // the text the reader wrote, read while the sheet is open
     @State private var highlights: [HighlightRow] = []
 
@@ -118,28 +134,95 @@ private struct InkScreen: View {
                     ZoomPill(controller: rail.controller)
                     if width != .compact {
                         PageBar(controller: rail.controller)
-                        ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: false,
-                                       onOpenNote: {}, onGo: { h in rail.controller.with { $0.showPage(h.page) } },
-                                       note: { EmptyView() }, screenHeight: g.size.height)
+                        ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: cards != nil,
+                                       onOpenNote: { if let r = related { Task.detached { r.load() } } },
+                                       onGo: { h in rail.controller.with { $0.showPage(h.page) } },
+                                       note: { noteView }, screenHeight: g.size.height)
                     }
                 }
             }
         }
         VStack(spacing: 0) {
-            if width != .compact { header }
+            if width != .compact && !full { header }
             Group {
+                if full { canvas } else {
                 switch side {
                 case .left: HStack(spacing: 0) { bar; page }
                 case .right: HStack(spacing: 0) { page; bar }
                 case .top: VStack(spacing: 0) { bar; page }
                 case .bottom: VStack(spacing: 0) { page; bar }
                 }
+                }
             }
             .overlayPreferenceValue(RailAnchors.self) { anchors in
                 GeometryReader { g in popout(anchors, g) }
             }
         }
-        .overlay(alignment: .top) { if width == .compact { floatingHeader } } // a phone: glass buttons over the page
+        .overlay(alignment: .top) { if width == .compact && !full { floatingHeader } } // a phone: glass buttons over the page
+        // Over the page, under the header, while the reader converts this notebook; drawing stays possible around it.
+        .overlay(alignment: .top) {
+            if let c = convert?.conv, c.converting, !full, width != .compact {
+                ConvertBar(c: c, canCancel: !(convert?.busy ?? true)) { runConvert { $0.cancel() } }
+                    .padding(.top, 60 + StySize.space2).padding(.horizontal, StySize.space2)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if full {
+                IconBtn("Exit full screen", "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7") { full = false }
+                    .stySurface(in: StyShape.md, depth: .card).padding(16)
+            } else if addOpen {
+                ZStack(alignment: .topTrailing) {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { addOpen = false }.accessibilityHidden(true)
+                    AddCard(onImage: { addOpen = false; pickingImage = true },
+                            onCamera: { addOpen = false; if CameraPicker.available { camera = true } else { model.notice = "The camera could not be opened" } },
+                            onPdf: { addOpen = false; pickingPdf = true })
+                        .padding(.top, 64).padding(.trailing, 8)
+                }
+            }
+        }
+        .photosPicker(isPresented: $pickingImage, selection: $photo, matching: .images)
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            Task {
+                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                guard let data = try? await item.loadTransferable(type: Data.self) else { model.notice = "That photo could not be added"; return }
+                if !rail.controller.insertPicture(data, ext) { model.notice = "That file could not be read as a picture" }
+            }
+        }
+        .fullScreenCover(isPresented: $camera) {
+            CameraPicker { data in
+                camera = false
+                if let data, !rail.controller.insertPicture(data, "jpg") { model.notice = "That photo could not be added" }
+            }
+            .ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $pickingPdf, allowedContentTypes: [.pdf]) { result in
+            switch result {
+            case .success(let url): model.addPdfPages(url, to: file, rail.controller)
+            case .failure(let e): model.notice = e.localizedDescription
+            }
+        }
+        // The reader's progress on this notebook, followed while it is open (ConvertController.poll), off the main thread:
+        // it asks the atrium, which can be slow.
+        .task {
+            let api = core.api, m = model, f = file
+            let c = ConvertController(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) },
+                                      save: { DispatchQueue.main.sync { MainActor.assumeIsolated { m.saveOpen() } } },
+                                      notice: { msg in DispatchQueue.main.async { m.notice = msg } })
+            convert = c
+            cards = FolderCards(folder: { LibraryModel.disk(f) }, written: { DispatchQueue.main.async { m.onWritten() } })
+            let r = RelatedController<NoteFile>(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) },
+                                                files: { DispatchQueue.main.sync { MainActor.assumeIsolated { m.lib?.allFiles().map(\.1) ?? [] } } },
+                                                disk: { LibraryModel.disk($0) },
+                                                open: { n in DispatchQueue.main.async { m.show(n) } })
+            let v = VersionsController(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) })
+            let a = AiFlagsController(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) })
+            related = r; versions = v; aiFlags = a
+            if api?.paired() == true { Task.detached { r.load(); v.load(); a.load() } }
+            let polling = Task.detached { try? await c.poll { api?.paired() ?? false } }
+            await withTaskCancellationHandler { await polling.value } onCancel: { polling.cancel() } // stops when the note is left
+        }
         .overlay(alignment: .top) {
             ChooseBar(controller: rail.controller) { export($0) }.padding(.top, width == .compact ? StySize.touch + StySize.space3 : 60)
         }
@@ -152,12 +235,13 @@ private struct InkScreen: View {
         // The converted text and the highlights, looked at every 2 s (a stat and a small file, off the main thread).
         .task {
             while !Task.isCancelled {
-                if sheet != .closed { let dir = file.disk; converted = await Task.detached { ConvertState.readText(dir) }.value }
+                if sheet != .closed, let dir = LibraryModel.disk(file) { converted = await Task.detached { ConvertState.readText(dir) }.value }
                 let h = rail.controller.read { $0.highlightList() } ?? []
                 if h != highlights { highlights = h }
                 try? await Task.sleep(for: .seconds(2))
             }
         }
+        .onChange(of: sheet) { _, h in if h != .closed, let r = related { Task.detached { r.load() } } } // as the tablet: asked again when the sheet opens
         .styDialog(isPresented: $rail.pageSettings) {
             if let c = rail.controller.pageChoice() {
                 PageSettingsSheet(choice: c, dark: rail.controller.darkPage, saved: rail.list(\.penSaved),
@@ -206,19 +290,55 @@ private struct InkScreen: View {
         .padding(.horizontal, StySize.space3).padding(.top, StySize.space2)
     }
 
-    /// The bar over the page: back to the library and the note's name.
-    /// shortcut: NoteHeader's other buttons (full screen, add an image, Convert now, the page menu) and the page bar under the
-    /// page come with their own screens.
-    private var header: some View {
-        HStack(spacing: StySize.space2) {
-            IconBtn("Back to the Tabularium", MoreIcons.back) { rail.keep(file); onBack() }
-            Text(file.name).font(.custom("Georgia", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
-            Spacer(minLength: 0)
-            noteMenu
+    /// The sheet's "Note" view (ToolRail.kt): a version being read takes its place; otherwise each part that works here, under its heading.
+    @ViewBuilder private var noteView: some View {
+        let paired = core.api?.paired() ?? false
+        ScrollView {
+            if let v = versions, v.reading != nil {
+                VersionView(c: v) { msg in DispatchQueue.main.async { model.notice = msg } }
+            } else {
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    if let cards {
+                        noteHeading("Sticky notes and to-dos")
+                        NoteCardsSection(store: cards, key: file.name, heading: "")
+                    }
+                    if let r = related, let ui = r.ui, ui != .none {
+                        noteHeading(RelatedState.buttonLabel(ui) ?? "Related")
+                        RelatedSection(ui: ui, onOpen: { r.open($0) },
+                                       onDismiss: { row in Task.detached { r.dismiss(row) { msg in DispatchQueue.main.async { model.notice = msg } } } })
+                    }
+                    if let v = versions, v.supported, paired {
+                        noteHeading(VersionsState.HEADING)
+                        VersionsSection(c: v)
+                    }
+                    if let a = aiFlags, a.supported, paired {
+                        noteHeading("AI")
+                        AiFlagsPanel(c: a)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .padding(.horizontal, 12).frame(height: 60)
-        .background(Sty.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(Sty.border).frame(height: 1) }
+    }
+
+    private func noteHeading(_ t: String) -> some View {
+        Text(t).font(StyType.caption).fontWeight(.medium).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
+    }
+
+    /// The bar over the page (ToolRail.kt's NoteHeader): back, the name, the conversion's status, the lock (not built yet), Add,
+    /// Full screen, Convert now (the one honey button; when it cannot be used, a tap says why) and the note menu.
+    private var header: some View {
+        let c = convert?.conv
+        let why = ConvertState.whyNot(paired: core.api?.paired() ?? false, c: c, pdf: file.kind == .pdf, busy: convert?.busy ?? true)
+        return NoteHeader(title: file.name, subtitle: "", status: ConvertState.headerStatus(c), convertWhyNot: why,
+                          onBack: { rail.keep(file); onBack() }, onAdd: { addOpen.toggle() }, onFull: { rail.open = nil; addOpen = false; full = true },
+                          onConvert: { runConvert { $0.convertNow() } }, onConvertBlocked: { model.notice = $0 }) { noteMenu }
+    }
+
+    /// Presses Convert now or Cancel off the main thread: both ask the atrium.
+    private func runConvert(_ work: @escaping (ConvertController) -> Void) {
+        guard let c = convert else { return }
+        Task.detached { work(c) }
     }
 
     /// The note's menu (ToolRail.kt's page menu): export it as a PDF, or choose the pages to export.

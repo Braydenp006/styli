@@ -124,6 +124,47 @@ final class LibraryModel: ObservableObject {
         changed()
     }
 
+    /// Opens the "Sample notebook", making it in the top folder if it is not there yet: for CI's screenshots of the iPad note screen only.
+    func openSample() {
+        guard let lib else { return }
+        if let f = lib.root.files.first(where: { $0.name == "Sample notebook" }) { show(f); return }
+        var made: NoteFile?
+        guard attempt("make the sample", { made = try lib.newFile(lib.root, "Sample notebook", NewFileLook(template: .lined)) }), let file = made else { return }
+        show(file)
+    }
+
+    /// Saves the open note now (Convert now saves it before the reader is asked): what went wrong, empty when it is on disk.
+    func saveOpen() -> [String] {
+        guard let vault, let lib else { return ["the notes folder is not open"] }
+        let failed = vault.autosave(lib, open) ?? []
+        if failed.isEmpty { onWritten() }
+        return failed
+    }
+
+    /// Adds the pages of the PDF at `url` to the open notebook `file` (MainActivity.kt's addPdfPages): the file is copied in
+    /// first, as the notebook's next PDF, then the pages go after the working page. Anything that goes wrong leaves nothing behind.
+    func addPdfPages(_ url: URL, to file: NoteFile, _ controller: CanvasController) {
+        guard let vault else { return }
+        notice = "Adding the PDF…"
+        Task { @MainActor [weak self] in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let sizes = await Task.detached { NotePdfs.sizes(url) }.value
+            guard let self, self.vault === vault else { return }
+            guard let sizes, !sizes.isEmpty else { self.notice = "That file could not be read as a PDF (it may be damaged or protected by a password)"; return }
+            let source = vault.nextPdfSource(file)
+            let copied = await Task.detached { () -> Result<Void, Error> in
+                guard let input = InputStream(url: url) else { return .failure(ModelError.io("could not open it")) }
+                defer { input.close() }
+                return Result { try vault.storePdf(file, input, source) }
+            }.value
+            if case .failure(let e) = copied { vault.dropPdf(file, source); self.notice = "Could not copy the PDF: \(Self.message(e))"; return }
+            if let nb = file.notebook, let d = Self.disk(file) { NotePdfs.remember(nb, d) }
+            if !controller.importPdf(sizes, source) { vault.dropPdf(file, source); self.notice = "The pages could not be added"; return }
+            self.notice = "Added \(sizes.count) pages"
+        }
+    }
+
     /// Leaves the open note: it is saved and handed back, so the core may sync it.
     func closeNote() {
         guard let f = open else { return }

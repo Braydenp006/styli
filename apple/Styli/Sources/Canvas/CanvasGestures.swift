@@ -84,20 +84,37 @@ extension InkCanvasView {
                 }
             }
             if !held {
-                _ = pan(dx, dy)
+                let (leftX, leftY) = pan(dx, dy)
                 slid += abs(dx) + (gridCell != nil ? abs(dy) : 0.0)
+                // One finger on a locked grid that runs past the end of the row or column pulls towards the page to add.
+                if gridCell != nil && fingers.count == 1 {
+                    pullX = PageTurn.pull(pullX, dx, leftX)
+                    pullY = PageTurn.pull(pullY, dy, leftY)
+                    let (drawX, drawY) = PageTurn.dominant(pullX, pullY)
+                    pullDrawX = drawX
+                    pullDrawY = drawY
+                    let reached = PageTurn.direction(pullX, pullY).map { PageTurn.decide($0.1 / pxPerUnit) == .add } ?? false
+                    if !reached {
+                        pullReachedAt = 0
+                    } else if pullReachedAt == 0 {
+                        pullReachedAt = CACurrentMediaTime()
+                        // Redraw when the pull is armed: the hint's words change from holding to releasing.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + Self.PULL_HOLD + 0.02) { [weak self] in self?.invalidate() }
+                    }
+                }
             }
             velocity.append((now, c.x, c.y))
             velocity.removeAll { now - $0.0 > 0.1 } // the last tenth of a second says how fast it was going
             lastX = c.x; lastY = c.y; lastSpan = span
             invalidate()
         case .up:
+            let pulled = endPull()
             var glides = false
-            if !pinched && !palmLifted, let a = velocity.first, let b = velocity.last, b.0 - a.0 > 0.005 {
+            if !pulled && !pinched && !palmLifted, let a = velocity.first, let b = velocity.last, b.0 - a.0 > 0.005 {
                 glides = startGlide(Double(b.1 - a.1) / (b.0 - a.0), Double(b.2 - a.2) / (b.0 - a.0))
             }
             velocity.removeAll()
-            if !glides && !pinched && !palmLifted && slid > Double(Self.SLIDE_MIN_PX) { settle() } // otherwise it settles when the glide ends
+            if !glides && !pulled && !pinched && !palmLifted && slid > Double(Self.SLIDE_MIN_PX) { settle() } // otherwise it settles when the glide ends
             let tapped = !pinched && !palmLifted && moveTotal < Double(Self.TAP_PX) * 1.5
             let farAway = layout != nil && !vp.infinite && vp.percent(max(1, Int(work.page.width))) < Self.ZOOMED_OUT_PERCENT
             // Seen from afar: a tap on a page zooms into it (or ticks it while pages are chosen); one on an empty cell shows its plus, and one on that plus adds a page.
@@ -109,6 +126,7 @@ extension InkCanvasView {
             // The whole gesture was a palm: put the view back. UIKit gives no palm flag, so any cancel of every finger counts;
             // a system gesture that takes the touch puts the view back too, which loses nothing.
             if !pinched { undoPalm() }
+            pullX = 0.0; pullY = 0.0; pullDrawX = 0.0; pullDrawY = 0.0; pullReachedAt = 0
             velocity.removeAll()
             gestureActive = false
             invalidate()
@@ -129,6 +147,10 @@ extension InkCanvasView {
         gridAxis = nil
         gridDx = 0.0
         gridDy = 0.0
+        pullAnim?.cancel()
+        pullDrawX = 0.0
+        pullDrawY = 0.0
+        pullReachedAt = 0
     }
 
     /// How far the view may go along [cell]'s row (so its pages show one after another) or column.
@@ -158,6 +180,95 @@ extension InkCanvasView {
         let fromX = vp.tx, fromY = vp.ty
         vp.slideBy(nx - fromX, ny - fromY)
         return (ax - (vp.tx - fromX), ay - (vp.ty - fromY))
+    }
+
+    // ---- Pulling past the end of a row or column adds a page (InkCanvasView.kt's endPull) ----
+
+    /// Has the pull gone far enough, and been held there long enough, to add a page on letting go?
+    func pullArmed() -> Bool { pullReachedAt != 0 && CACurrentMediaTime() - pullReachedAt >= Self.PULL_HOLD }
+
+    /// Lets go of a pull: adds a page if it was long enough, beside the last page of the row or column being scrolled, on
+    /// the side that was pulled. True if it was a real pull (as long as it needs to be), which ends the scroll there.
+    func endPull() -> Bool {
+        let pull = PageTurn.direction(pullX, pullY)
+        let (shiftX, shiftY) = PageTurn.dominant(pullX, pullY)
+        pullX = 0.0; pullY = 0.0
+        var added = false
+        let armed = pullArmed()
+        pullReachedAt = 0
+        if let (dir, px) = pull, let cell = gridCell, layout != nil, armed, PageTurn.decide(px / pxPerUnit) == .add {
+            finishText()
+            let before = layout?.origin(cell)
+            let tx = vp.tx, ty = vp.ty
+            let current = notebook.current
+            if (try? notebook.add(notebook.end(cell, dir), dir)) != nil {
+                // The view stays on the page it was on, as the pull left it, then slides to show the edge of the new one.
+                try? notebook.go(current)
+                rebuildLayout(false)
+                keepView(cell, before, tx, ty, shiftX * Self.PULL_SHIFT, shiftY * Self.PULL_SHIFT)
+                peek(cell, before, tx, ty, dir)
+                added = true
+                onChanged?()
+            }
+        }
+        // The shift the pull showed goes away smoothly (when a page was added it moved into the scroll itself).
+        pullAnim?.cancel()
+        if added || (pullDrawX == 0.0 && pullDrawY == 0.0) { pullDrawX = 0.0; pullDrawY = 0.0 } else {
+            let fx = pullDrawX, fy = pullDrawY
+            let a = CanvasAnimator(duration: 0.22, update: { [weak self] f in
+                let k = 1 - CanvasAnimator.ease(f)
+                self?.pullDrawX = fx * k; self?.pullDrawY = fy * k
+                self?.invalidate()
+            })
+            pullAnim = a
+            a.run()
+        }
+        invalidate()
+        return pull.map { $0.1 / pxPerUnit >= PageTurn.PULL } ?? false
+    }
+
+    /// Puts the view back where it was over [keep] after the pages moved: [before] was its corner then, at offset (tx, ty).
+    func keepView(_ keep: PageModel, _ before: (Double, Double)?, _ tx: Double, _ ty: Double, _ extraX: Double, _ extraY: Double) {
+        guard let before, let after = layout?.origin(keep) else { return }
+        vp.offsetTo(tx - (after.0 - before.0) * vp.scale + extraX, ty - (after.1 - before.1) * vp.scale + extraY)
+    }
+
+    /// Slides the view a little towards the page just added in direction [dir], so its edge shows.
+    func peek(_ cell: PageModel, _ before: (Double, Double)?, _ tx: Double, _ ty: Double, _ dir: Dir) {
+        guard let before, let after = layout?.origin(cell) else { return }
+        let s = vp.scale
+        let baseX = tx - (after.0 - before.0) * s, baseY = ty - (after.1 - before.1) * s
+        let gap = Double(NotebookLayout.GAP) * s
+        let toX = baseX - Double(dir.dCol) * (gap + Self.PEEK * Double(bounds.width))
+        let toY = baseY - Double(dir.dRow) * (gap + Self.PEEK * Double(bounds.height))
+        let fromX = vp.tx, fromY = vp.ty
+        animator?.cancel()
+        let a = CanvasAnimator(duration: 0.32, update: { [weak self] f in
+            guard let self else { return }
+            let e = CanvasAnimator.ease(f)
+            self.vp.offsetTo(fromX + (toX - fromX) * e, fromY + (toY - fromY) * e)
+            self.invalidate()
+        })
+        animator = a
+        a.run()
+    }
+
+    /// Once the pull is long enough to count, says what letting go will do.
+    func drawPullHint(_ ctx: CGContext) {
+        guard let (dir, px) = PageTurn.direction(pullX, pullY), gridCell != nil, layout != nil, PageTurn.decide(px / pxPerUnit) == .add else { return }
+        let text = NSAttributedString(string: pullArmed() ? "Release to add a page" : "Keep holding to add a page",
+                                      attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .medium), .foregroundColor: UIColor.white])
+        let size = text.size()
+        let w = size.width + 56, h: CGFloat = 40
+        let cx: CGFloat = dir == .left ? w / 2 + 16 : dir == .right ? bounds.width - w / 2 - 16 : bounds.midX
+        let cy: CGFloat = dir == .up ? safeAreaInsets.top + 100 + h / 2 : dir == .down ? bounds.height - safeAreaInsets.bottom - h / 2 - 12 : bounds.midY
+        let box = CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h)
+        ctx.setFillColor(UIColor(red: 0x32 / 255.0, green: 0x2B / 255.0, blue: 0x3A / 255.0, alpha: 0xE6 / 255.0).cgColor)
+        ctx.addPath(UIBezierPath(roundedRect: box, cornerRadius: h / 2).cgPath)
+        ctx.fillPath()
+        UIGraphicsPushContext(ctx)
+        text.draw(at: CGPoint(x: cx - size.width / 2, y: cy - size.height / 2))
+        UIGraphicsPopContext()
     }
 
     /// A finger tap at the screen point: if it lands on a picture or chart (the topmost), it is selected with the lasso.

@@ -159,6 +159,7 @@ jobs:
 
       # Opens the app on an iPad and an iPhone simulator, checks it is still running after 20 seconds, and prints a small
       # picture of each screen into the log (between STYLI-SHOT lines, as base64 JPEG), so the app can be seen without a Mac.
+      # It also photographs the iPad's note screen: a sample notebook, a tool popout and the page settings.
       - name: Open the app in the simulators
         working-directory: apple/Styli
         run: |
@@ -194,6 +195,25 @@ jobs:
                 xcrun simctl io "$id" screenshot "shot-$shot.png"
                 sips -s format jpeg -s formatOptions 60 -Z 900 "shot-$shot.png" --out "shot-$shot.jpg" >/dev/null
                 echo "STYLI-SHOT-BEGIN $shot"; base64 -i "shot-$shot.jpg" | fold -w 1000; echo "STYLI-SHOT-END $shot"
+              done
+            else
+              # The iPad's note screen: a sample notebook, then a tool popout, the note menu, the page settings and the sheet, for checking the tablet layout without an iPad.
+              for shot in note note-pen note-more note-page note-sheet note-dark; do
+                xcrun simctl terminate "$id" "$bundle" || true
+                case "$shot" in
+                  note-pen) extra="-styliNote YES -styliPop pen" ;;
+                  note-more) extra="-styliNote YES -styliPop more" ;;
+                  note-page) extra="-styliNote YES -styliPageSettings YES" ;;
+                  note-sheet) extra="-styliNote YES -styliSheet YES" ;;
+                  note-dark) extra="-styliNote YES"; xcrun simctl ui "$id" appearance dark ;; # the page follows the system's dark mode
+                  *) extra="-styliNote YES" ;;
+                esac
+                xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSection tabularium $extra
+                sleep 8
+                xcrun simctl io "$id" screenshot "shot-ipad-$shot.png"
+                sips -s format jpeg -s formatOptions 60 -Z 900 "shot-ipad-$shot.png" --out "shot-ipad-$shot.jpg" >/dev/null
+                echo "STYLI-SHOT-BEGIN ipad-$shot"; base64 -i "shot-ipad-$shot.jpg" | fold -w 1000; echo "STYLI-SHOT-END ipad-$shot"
+                [ "$shot" = note-dark ] && xcrun simctl ui "$id" appearance light
               done
             fi
             xcrun simctl shutdown "$id" || true

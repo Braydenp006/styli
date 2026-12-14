@@ -298,6 +298,13 @@ final class InkCanvasView: UIView {
     var gridAxis: GridAxis? // which way the finger went first: the scroll keeps to it
     var gridDx = 0.0 // the move so far, before the axis is known
     var gridDy = 0.0
+    // Pulling past the end of the row or column: the finger's pull (screen points), and how far the surface is shown shifted.
+    var pullX = 0.0
+    var pullY = 0.0
+    var pullDrawX = 0.0
+    var pullDrawY = 0.0
+    var pullReachedAt: CFTimeInterval = 0 // when the pull first reached a page's worth: 0 when unset
+    var pullAnim: CanvasAnimator? // easing the surface back, or peeking the new page in
 
     lazy var pencilInteraction = UIPencilInteraction()
 
@@ -632,6 +639,9 @@ final class InkCanvasView: UIView {
     static let TAP_PX: CGFloat = 10 * PX // a touch that moved less than this on screen is a tap
     static let GRID_MIN_PERCENT = 90
     static let GRID_MAX_PERCENT = 105 // above this the scroll is free again
+    static let PULL_SHIFT = 0.4 // the share of a pull past an end that the surface follows
+    static let PULL_HOLD = 0.4 // seconds a pull past an end is held before letting go adds a page
+    static let PEEK = 0.12 // the share of the screen the new page peeks in from the edge
     static let AXIS_SLOP_PX: Double = 6 * Double(PX) // a move shorter than this does not yet say which way the finger goes
     static let ZOOMED_OUT_PERCENT = 90 // below this the pages are seen from afar, and a tap on one zooms into it
     static let SLIDE_MIN_PX: CGFloat = 8 * PX // a finger gesture that moved sideways less than this does not settle onto a page

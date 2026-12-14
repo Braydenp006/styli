@@ -45,6 +45,8 @@ extension InkCanvasView {
         let z = vp.percent(max(1, Int(work.page.width)))
         if z != shownZoom { shownZoom = z; tellZoom() }
         positionEditor()
+        ctx.saveGState() // the surface follows a pull past the end a little
+        ctx.translateBy(x: CGFloat(pullDrawX * Self.PULL_SHIFT), y: CGFloat(pullDrawY * Self.PULL_SHIFT))
         ctx.setFillColor(cgColor(vp.infinite ? paperFill(work) : (darkPage ? Paper.DARK_DESK : 0xFFD9_D9D9)))
         ctx.fill(bounds)
         let pages: [PageModel]
@@ -68,6 +70,8 @@ extension InkCanvasView {
         drawConnectorPreview(ctx)
         drawTableDragPreview(ctx)
         drawChartDragPreview(ctx)
+        ctx.restoreGState() // the pull's shift
+        drawPullHint(ctx)
         drawBendHint(ctx)
         drawRuler(ctx)
         drawLaser(ctx)

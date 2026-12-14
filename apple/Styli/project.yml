@@ -64,6 +64,7 @@ targets:
         # Audire: the microphone, Apple's on-device speech recognizer, and recording on while the app is in the background.
         NSMicrophoneUsageDescription: Audire records meetings and conversations into your notes when you tap Record.
         NSSpeechRecognitionUsageDescription: Audire turns your recordings into transcripts on this device.
+        NSCameraUsageDescription: Styli takes a photo and puts it on the page when you choose Add, then Camera.
         UIBackgroundModes:
           - audio
         # The notes folder (Documents/Tabularium) shows in the Files app as On My iPad, Styli.

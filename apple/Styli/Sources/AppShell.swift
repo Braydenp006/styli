@@ -86,6 +86,8 @@ struct AppShell: View {
             .onAppear {
                 let c = core; model.onWritten = { [weak c] in c?.rescan() }
                 if UserDefaults.standard.bool(forKey: "styliPanel") { model.panelShown = true }
+                // The screenshots of the iPad's note screen open a sample notebook; a second late, so the notes folder is open first.
+                if UserDefaults.standard.bool(forKey: "styliNote") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.openSample() } }
             }
             .onChange(of: core.changes) { model.coreChanged() } // the core changed notes (a pull): look at the folder again
             .onChange(of: phase) { _, p in

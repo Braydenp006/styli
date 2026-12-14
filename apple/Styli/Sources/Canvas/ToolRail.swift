@@ -111,6 +111,8 @@ final class RailState: ObservableObject {
         controller = CanvasController(tool: NoteView.tool(file.view).map(InkCanvasView.Tool.init) ?? .pen) // the tool this note was left on
         controller.onPencilTap = { [weak self] in self?.pencilTap() ?? false }
         controller.onMake = { [weak self] c in self?.setUp(c, file) }
+        open = UserDefaults.standard.string(forKey: "styliPop") // the screenshots open a popout by name
+        pageSettings = UserDefaults.standard.bool(forKey: "styliPageSettings")
     }
 
     func bump() { tick += 1 }
