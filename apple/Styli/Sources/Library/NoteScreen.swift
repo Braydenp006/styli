@@ -263,7 +263,7 @@ private struct InkScreen: View {
             convert = c
             cards = FolderCards(folder: { LibraryModel.disk(f) }, written: { DispatchQueue.main.async { m.onWritten() } })
             let r = RelatedController<NoteFile>(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) },
-                                                files: { DispatchQueue.main.sync { MainActor.assumeIsolated { m.lib?.allFiles().map(\.1) ?? [] } } },
+                                                files: { DispatchQueue.main.sync { MainActor.assumeIsolated { m.lib?.root.allFiles().map { $0.1 } ?? [] } } },
                                                 disk: { LibraryModel.disk($0) },
                                                 open: { n in DispatchQueue.main.async { m.show(n) } })
             let v = VersionsController(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) })
