@@ -54,7 +54,7 @@ struct NexusView: View {
                         }
                         VStack(alignment: .leading, spacing: StySize.space2) {
                             HStack(spacing: StySize.space2) {
-                                Button(asList ? "Map" : "List") { asList.toggle() }
+                                Button { asList.toggle() } label: { ReservedLabel(asList ? "Map" : "List", ["Map", "List"]) }
                                     .font(StyType.ui).foregroundStyle(Sty.ink)
                                     .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
                                     .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
@@ -407,9 +407,10 @@ private struct NexusChart: View {
                     let file = local?[m.ids[picked]]
                     NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
                               onStartPath: { id in showPaths(true); paths.open(id) },
-                              onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil) { picked = -1 }
+                              onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil,
+                              compact: !wideCard) { picked = -1 }
                     .frame(width: wideCard ? 320 : nil)
-                    .frame(maxHeight: wideCard ? 640 : geo.size.height * 0.4)
+                    .frame(maxHeight: wideCard ? 640 : geo.size.height * 0.6)
                     .padding(StySize.space4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wideCard ? .topTrailing : .bottom)
                 }
@@ -546,20 +547,92 @@ private struct NexusCard: View {
     let onStartPath: (String) -> Void
     /// Set while a path is picked that this note can join: "Add to this path" in place of "Start a path from here".
     let onAddToPath: (() -> Void)?
+    var compact = false // a phone: a small card along the bottom that opens upward on "Show related"
     let onClose: () -> Void
     @State private var starting = false
+    @State private var expanded = false
     @EnvironmentObject private var core: CoreBridge
 
     var body: some View {
-        // As tall as it needs, and scrolling once it would be taller than the room it is given.
-        ViewThatFits(in: .vertical) {
-            content
-            ScrollView { content }
+        Group {
+            if compact { small } else {
+                // As tall as it needs, and scrolling once it would be taller than the room it is given.
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }
+                }
+            }
         }
         .stySurface(in: StyShape.lg, border: Sty.borderStrong)
+        .onChange(of: i) { _, _ in expanded = false } // another note starts small again
         .sheet(isPresented: $starting) {
             StartPathDialog(m: m, i: i, file: file, onCancel: { starting = false }) { id in starting = false; onStartPath(id) }
                 .presentationDetents([.medium])
+        }
+    }
+
+    /// The phone's card: the name with an X, then Start a path (or Add to this path) and Show related. Show related opens the
+    /// card upward over the rest of the note; a drag down on its top closes it again. The toggle keeps the room of its longer
+    /// label, so it never changes size.
+    private var small: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            VStack(alignment: .leading, spacing: StySize.space3) {
+                if expanded { Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity) }
+                HStack(spacing: StySize.space2) {
+                    Text(m.titles[i]).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    IconBtn("Close", "M18 6L6 18M6 6l12 12", action: onClose)
+                }
+                HStack(spacing: StySize.space2) {
+                    if let onAddToPath {
+                        Button(action: onAddToPath) { ReservedLabel("Add to this path") }.buttonStyle(StyButtonStyle())
+                    } else {
+                        Button { starting = true } label: { ReservedLabel("Start a path from here") }.buttonStyle(StyButtonStyle())
+                    }
+                    Button { withAnimation(.spring(duration: 0.3)) { expanded.toggle() } } label: {
+                        ReservedLabel(expanded ? "Close related" : "Show related", ["Show related", "Close related"])
+                    }
+                    .buttonStyle(StyButtonStyle())
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 12).onEnded { g in
+                if g.translation.height > 40 { withAnimation(.spring(duration: 0.3)) { expanded = false } }
+                else if g.translation.height < -40 { withAnimation(.spring(duration: 0.3)) { expanded = true } }
+            })
+            if expanded {
+                ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .padding(StySize.space4)
+    }
+
+    /// What the opened phone card shows under its buttons: the folder, the preview, the related notes, the sticky notes
+    /// and to-dos, and the way into the note.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            if !m.folders[i].isEmpty && m.folders[i] != "." { Text(m.folders[i]).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+            if let file { NotePreview(file: file) }
+            related
+            NoteCardsSection(store: coreCards(m.ids[i], core.api), key: m.ids[i]).padding(.top, StySize.space1)
+            if let file, file.canOpen {
+                Button("Go to this note") { onOpen(file) }.buttonStyle(StyButtonStyle(primary: true)).padding(.top, StySize.space1)
+            } else if file == nil {
+                Text(!looked ? "Finding it on this device…" : "This note is not on this device.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+            }
+        }
+    }
+
+    @ViewBuilder private var related: some View {
+        let near = m.near(i)
+        if !near.isEmpty {
+            Text("Related").font(StyType.caption).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space1)
+            ForEach(Array(near.enumerated()), id: \.offset) { _, n in
+                VStack(alignment: .leading, spacing: 0) {
+                    Button(m.titles[n.0]) { focus(n.0) }.buttonStyle(.plain).font(StyType.body).foregroundStyle(Sty.honeyText).frame(minHeight: 28)
+                    if !n.1.isEmpty { Text(n.1.count > 60 ? String(n.1.prefix(60)) + "…" : n.1).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+                }
+            }
         }
     }
 
@@ -571,16 +644,7 @@ private struct NexusCard: View {
             }
             if !m.folders[i].isEmpty && m.folders[i] != "." { Text(m.folders[i]).font(StyType.small).foregroundStyle(Sty.inkMuted) }
             if let file { NotePreview(file: file) }
-            let near = m.near(i)
-            if !near.isEmpty {
-                Text("Related").font(StyType.caption).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space1)
-                ForEach(Array(near.enumerated()), id: \.offset) { _, n in
-                    VStack(alignment: .leading, spacing: 0) {
-                        Button(m.titles[n.0]) { focus(n.0) }.buttonStyle(.plain).font(StyType.body).foregroundStyle(Sty.honeyText).frame(minHeight: 28)
-                        if !n.1.isEmpty { Text(n.1.count > 60 ? String(n.1.prefix(60)) + "…" : n.1).font(StyType.small).foregroundStyle(Sty.inkMuted) }
-                    }
-                }
-            }
+            related
             // A note's sticky notes and to-dos belong to the note, so they show here as in the note and on a path's stop.
             NoteCardsSection(store: coreCards(m.ids[i], core.api), key: m.ids[i]).padding(.top, StySize.space1)
             if let file, file.canOpen {
@@ -619,7 +683,7 @@ private struct StartPathDialog: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: StySize.space3) {
                 TextField("Name", text: $name).textFieldStyle(.roundedBorder).font(StyType.body)
-                Button(busy ? "Starting…" : "Start path") { start() }
+                Button { start() } label: { ReservedLabel(busy ? "Starting…" : "Start path", ["Starting…", "Start path"]) }
                     .buttonStyle(StyButtonStyle(primary: true))
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                 Spacer()
@@ -658,6 +722,22 @@ private struct StartPathDialog: View {
 
 /// A note's cover, as the Tabularium shows it (a notebook's first page, a typed note's first lines), when this device has it
 /// (DESIGN.md, Nexus: the preview card). The Nexus card and a path stop's card show it.
+/// A button's label that keeps the room of the longest of `all`, so the button never changes size when its text does.
+struct ReservedLabel: View {
+    let text: String
+    let all: [String]
+
+    init(_ text: String, _ all: [String] = []) { self.text = text; self.all = all }
+
+    var body: some View {
+        ZStack {
+            ForEach(all, id: \.self) { Text($0).hidden() }
+            Text(text)
+        }
+        .lineLimit(1)
+    }
+}
+
 /// A stop's cover, floating on the map beside its note while the stop is picked: the Tabularium's cover of the note, small.
 private struct StopCover: View {
     let file: LocalNote

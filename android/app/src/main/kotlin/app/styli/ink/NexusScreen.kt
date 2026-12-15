@@ -20,6 +20,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -195,7 +200,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                 Column(Modifier.align(Alignment.TopStart).padding(StySize.space4)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
                         OutlinedButton({ asList = !asList }) {
-                            Text(if (asList) "Map" else "List", color = sty.ink, style = MaterialTheme.typography.labelLarge)
+                            ReservedLabel(if (asList) "Map" else "List", listOf("Map", "List"), sty.ink)
                         }
                         // Paths are drawn on the map, so the switch is there only with the map.
                         if (!asList) OutlinedButton({ showPaths(!pathsOpen) },
@@ -556,32 +561,57 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
     var starting by remember { mutableStateOf(false) }
     var startName by remember { mutableStateOf("") }
     var startBusy by remember { mutableStateOf(false) } // making a path takes seconds on a large vault: one tap, one path
-    Column(
-        // On a phone: the screen's width, and no more than about half its height, so the map shows above it.
-        modifier.then(if (isPhone()) Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.45f).dp) else Modifier.width(320.dp).heightIn(max = 640.dp)).background(sty.surface, RoundedCornerShape(StySize.radiusLg))
-            .border(1.dp, sty.borderStrong, RoundedCornerShape(StySize.radiusLg)).verticalScroll(rememberScrollState()).padding(StySize.space4),
+    val shape = RoundedCornerShape(StySize.radiusLg)
+    val startPath = { startName = m.titles[i]; starting = true }
+    if (isPhone()) {
+        // A phone: a small card along the bottom with the name, an X, Start a path (or Add to this path) and Show related,
+        // which opens it upward over the rest of the note; a drag down on its top closes it again (NexusView.swift).
+        var expanded by remember(i) { mutableStateOf(false) }
+        Column(
+            modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp).background(sty.surface, shape)
+                .border(1.dp, sty.borderStrong, shape).animateContentSize().padding(StySize.space4),
+            verticalArrangement = Arrangement.spacedBy(StySize.space3),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().pointerInput(Unit) {
+                    var dy = 0f
+                    detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = {
+                        if (dy > 40.dp.toPx()) expanded = false else if (dy < -40.dp.toPx()) expanded = true
+                    }) { _, d -> dy += d }
+                },
+                verticalArrangement = Arrangement.spacedBy(StySize.space3),
+            ) {
+                if (expanded) Box(Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(5.dp).background(sty.borderStrong.copy(alpha = 0.5f), RoundedCornerShape(50)))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(m.titles[i], Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Box(Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClose).semantics { contentDescription = "Close" },
+                        contentAlignment = Alignment.Center) { SvgIcon("M18 6L6 18M6 6l12 12", sty.inkMuted) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                    if (onAddToPath != null) Button(onAddToPath) { Text("Add to this path") }
+                    else OutlinedButton(startPath) { Text("Start a path from here") }
+                    OutlinedButton({ expanded = !expanded }) {
+                        ReservedLabel(if (expanded) "Close related" else "Show related", listOf("Show related", "Close related"), sty.ink)
+                    }
+                }
+            }
+            if (expanded) Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                NexusCardDetails(m, i, file, looked, focus, onOpen)
+            }
+        }
+    } else Column(
+        modifier.width(320.dp).heightIn(max = 640.dp).background(sty.surface, shape)
+            .border(1.dp, sty.borderStrong, shape).verticalScroll(rememberScrollState()).padding(StySize.space4),
         verticalArrangement = Arrangement.spacedBy(StySize.space2),
     ) {
         Box(Modifier.fillMaxWidth()) {
             Text(m.titles[i], Modifier.padding(end = 40.dp), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
             TextButton(onClose, Modifier.align(Alignment.TopEnd)) { Text("Close", color = sty.inkMuted) }
         }
-        if (m.folders[i].isNotEmpty() && m.folders[i] != ".") Text(m.folders[i], color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
-        if (file != null) Cover(file, 288.dp, 170.dp, Modifier)
-        val near = m.near(i)
-        if (near.isNotEmpty()) {
-            Text("Related", Modifier.padding(top = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-            for ((j, why) in near) Column {
-                Text(m.titles[j], Modifier.heightIn(min = 28.dp).pointerInput(j) { detectTapGestures { focus(j) } }, color = sty.honeyText, style = MaterialTheme.typography.bodyMedium)
-                if (why.isNotEmpty()) Text(if (why.length > 60) why.take(60) + "…" else why, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        // A note's sticky notes and to-dos belong to the note, so they show here as in the note and on a path's stop.
-        NoteCardsSection(CoreCards(m.ids[i]), m.ids[i], Modifier.padding(top = StySize.space1))
-        if (file != null) Button({ onOpen(file) }, Modifier.padding(top = StySize.space1)) { Text("Go to this note") }
-        else Text(if (!looked) "Finding it on this tablet…" else "This note is not on this tablet.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        NexusCardDetails(m, i, file, looked, focus, onOpen)
         if (onAddToPath != null) Button(onAddToPath, Modifier.padding(top = StySize.space1)) { Text("Add to this path") }
-        else OutlinedButton({ startName = m.titles[i]; starting = true }, Modifier.padding(top = StySize.space1)) { Text("Start a path from here") }
+        else OutlinedButton(startPath, Modifier.padding(top = StySize.space1)) { Text("Start a path from here") }
     }
 
     if (starting) AlertDialog(
@@ -612,8 +642,37 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
                         Toast.makeText(context, e.message ?: "This path could not be made.", Toast.LENGTH_LONG).show()
                     } finally { startBusy = false }
                 }
-            }, enabled = startName.isNotBlank() && !startBusy) { Text(if (startBusy) "Starting…" else "Start path") }
+            }, enabled = startName.isNotBlank() && !startBusy) { ReservedLabel(if (startBusy) "Starting…" else "Start path", listOf("Starting…", "Start path")) }
         },
         dismissButton = { TextButton({ starting = false }, enabled = !startBusy) { Text("Cancel") } },
     )
+}
+
+/** A note card's body under its name: the folder, the cover, the related notes, the sticky notes and to-dos, and the way in. */
+@Composable
+private fun NexusCardDetails(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, focus: (Int) -> Unit, onOpen: (NoteFile) -> Unit) {
+    val sty = LocalSty.current
+    if (m.folders[i].isNotEmpty() && m.folders[i] != ".") Text(m.folders[i], color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+    if (file != null) Cover(file, 288.dp, 170.dp, Modifier)
+    val near = m.near(i)
+    if (near.isNotEmpty()) {
+        Text("Related", Modifier.padding(top = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+        for ((j, why) in near) Column {
+            Text(m.titles[j], Modifier.heightIn(min = 28.dp).pointerInput(j) { detectTapGestures { focus(j) } }, color = sty.honeyText, style = MaterialTheme.typography.bodyMedium)
+            if (why.isNotEmpty()) Text(if (why.length > 60) why.take(60) + "…" else why, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    // A note's sticky notes and to-dos belong to the note, so they show here as in the note and on a path's stop.
+    NoteCardsSection(CoreCards(m.ids[i]), m.ids[i], Modifier.padding(top = StySize.space1))
+    if (file != null) Button({ onOpen(file) }, Modifier.padding(top = StySize.space1)) { Text("Go to this note") }
+    else Text(if (!looked) "Finding it on this tablet…" else "This note is not on this tablet.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+}
+
+/** A button's label that keeps the room of the longest of [all], so the button never changes size when its text does. */
+@Composable
+internal fun ReservedLabel(text: String, all: List<String>, color: Color = Color.Unspecified) {
+    Box(contentAlignment = Alignment.Center) {
+        for (t in all) Text(t, Modifier.alpha(0f), maxLines = 1, style = MaterialTheme.typography.labelLarge)
+        Text(text, color = color, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+    }
 }
