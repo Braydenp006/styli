@@ -95,7 +95,9 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                /** The atrium couldn't be reached: this is the kept map ([saved]) or, with nothing kept yet, an empty one. */
                val away: Boolean = false,
                /** When this tablet last synced (RFC 3339), on an empty map while the atrium is away; "" if not since it started. */
-               val synced: String = "") {
+               val synced: String = "",
+               /** Each topic's icon, the SVG path the atrium's AI picked for it; "" where it picked none. */
+               val topicIcon: Array<String> = emptyArray()) {
     val size get() = ids.size
 
     /** The line a map shows while the atrium is away ("Saved map from 3 h ago. …", or why it is empty), or null for a live map. */
@@ -111,6 +113,20 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
     /** The notes linked to [i], strongest first, each with the AI's reason. */
     fun near(i: Int): List<Pair<Int, String>> =
         links[i].sortedByDescending { score[it] }.map { e -> (if (ea[e] == i) eb[e] else ea[e]) to reason[e] }
+
+    /** The icon the atrium picked for topic [t], an SVG path ("" when it picked none). */
+    fun icon(t: Int) = topicIcon.getOrElse(t) { "" }
+
+    /** The notes by topic, biggest group first and the topic's own order breaking a tie; the notes with no link last, as -1. */
+    fun groups(): List<Pair<Int, List<Int>>> {
+        val by = Array(topicName.size) { mutableListOf<Int>() }
+        val loose = mutableListOf<Int>()
+        for (i in 0 until size) if (topic[i] >= 0) by[topic[i]].add(i) else loose.add(i)
+        var out = by.withIndex().filter { it.value.isNotEmpty() }.map { (t, notes) -> t to notes.toList() }
+            .sortedWith(compareByDescending<Pair<Int, List<Int>>> { it.second.size }.thenBy { it.first })
+        if (loose.isNotEmpty()) out = out + (-1 to loose.toList())
+        return out
+    }
 
     companion object {
         fun parse(json: String): NexusMap {
@@ -129,6 +145,7 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                 ea, eb, DoubleArray(e.length()) { edge(it).optDouble("score", 0.0) }, Array(e.length()) { edge(it).optString("reason") },
                 Array(t.length()) { t.getJSONObject(it).optString("name") }, DoubleArray(t.length()) { t.getJSONObject(it).optDouble("tone", 0.0) },
                 o.optString("saved"), o.optBoolean("away"), o.optString("synced"),
+                topicIcon = Array(t.length()) { t.getJSONObject(it).optString("icon") },
             )
         }
 
@@ -170,6 +187,9 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     fun showPaths(open: Boolean) { pathsOpen = open; if (!open && paths.id != null) paths.open(null) }
     var local by remember { mutableStateOf<Map<String, NoteFile>?>(null) } // the atrium's ids of the notes on this tablet
     var asList by remember { mutableStateOf(false) } // the map or the list of it; the map stays composed, so the camera and picked note survive a switch
+    var openGroups by remember { mutableStateOf(setOf<Int>()) } // the list's open topics, kept while the map shows
+    var onlyTopic by remember { mutableStateOf<Int?>(null) } // one topic on the map, the rest stepped back
+    var showing by remember { mutableIntStateOf(-1) } // the note a tap in the list picks, for the map to fly to
     LaunchedEffect(Unit) {
         val core = SyncCore.current
         if (core == null || !core.status.paired) { load = NexusLoad.Off("Pair this tablet with an atrium in Settings, and the Nexus shows how your notes link."); return@LaunchedEffect }
@@ -195,12 +215,20 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         is NexusLoad.Ready -> if (l.map.size == 0 && l.map.savedLine == null) Message("Nexus", "No notes on the map yet.") else {
             val sty = LocalSty.current
             Box(Modifier.fillMaxSize()) {
-                NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList)
-                if (asList) NexusList(l.map, local, onOpen, Modifier.fillMaxSize().background(sty.bg))
+                NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList,
+                    onlyTopic = onlyTopic, showing = showing, onShown = { showing = -1 })
+                if (asList) NexusList(l.map, local, openGroups,
+                    { t -> openGroups = if (t in openGroups) openGroups - t else openGroups + t },
+                    { i -> asList = false; showing = i }, { t -> onlyTopic = t; asList = false },
+                    Modifier.fillMaxSize().background(sty.bg))
                 Column(Modifier.align(Alignment.TopStart).padding(StySize.space4)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
                         OutlinedButton({ asList = !asList }) {
                             ReservedLabel(if (asList) "Map" else "List", listOf("Map", "List"), sty.ink)
+                        }
+                        // One topic alone on the map: the way back to all of it.
+                        if (!asList && onlyTopic != null) OutlinedButton({ onlyTopic = null }) {
+                            Text("Show all topics", color = sty.ink, style = MaterialTheme.typography.labelLarge)
                         }
                         // Paths are drawn on the map, so the switch is there only with the map.
                         if (!asList) OutlinedButton({ showPaths(!pathsOpen) },
@@ -232,7 +260,8 @@ private fun Message(title: String, blurb: String) {
 
 @Composable
 private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
-                       paths: PathController, pathsOpen: Boolean, showPaths: (Boolean) -> Unit, modifier: Modifier, back: Boolean) {
+                       paths: PathController, pathsOpen: Boolean, showPaths: (Boolean) -> Unit, modifier: Modifier, back: Boolean,
+                       onlyTopic: Int? = null, showing: Int = -1, onShown: () -> Unit = {}) {
     val sty = LocalSty.current
     val d = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -336,6 +365,8 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         val to = NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), (if (isStop) 0.0 else dock) - shift)
         fly(if (phone && isStop) to.copy(y = to.y - stage.second * 0.2) else to) // the stop's own page floats below the middle
     }
+    // A note picked in the list: the map flies to it and shows its card, as a tap on it there does.
+    LaunchedEffect(showing) { if (showing in 0 until m.size) { focus(showing); onShown() } }
     /** Shows stop [k] of the picked path: its note on the map with the stop in the Paths panel, or why it has no spot. */
     fun focusStop(k: Int) {
         val r = route ?: return
@@ -405,8 +436,10 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
 
                         c.save(); c.translate(mx, my); c.scale(s, s)
                         paint.style = Paint.Style.STROKE; paint.strokeWidth = 0f; paint.strokeCap = Paint.Cap.BUTT // a hairline: thousands a frame cost little, a 1 dp line many times more
-                        val r = route; val on = onPath
-                        val fade = if (r != null) faded else 1f // a picked path: the rest of the map steps back
+                        val r = route
+                        // A picked path's notes, or one topic's: everything else on the map steps back.
+                        val on = onPath ?: onlyTopic?.let { t -> BooleanArray(m.size) { m.topic[it] == t } }
+                        val fade = if (on != null) faded else 1f
                         for ((alpha, pts) in linkBatches) { paint.color = withAlpha(ink, alpha * fade); c.drawLines(pts, paint) }
                         if (picked >= 0) { // the picked note's links, lit
                             paint.color = withAlpha(honeyText, 0.85f)

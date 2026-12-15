@@ -112,8 +112,10 @@ fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): 
 /** Only the two outer shadows of soft depth, for something that draws its own face (a Material button). */
 fun Modifier.softShadow(shape: Shape, dark: Boolean): Modifier = drawBehind {
     val s = StySoft
-    offsetShadow(shape, -3f, -3f, 8f, if (dark) s.LIT_DARK else s.LIT_LIGHT)
-    offsetShadow(shape, 4f, 4f, if (dark) 12f else 10f, if (dark) s.SHADE_DARK else s.SHADE_LIGHT)
+    // Tighter than the token (-3 -3 8, 4 4 10): that one reached past the usual 8 dp between buttons, so the next button or
+    // the view below covered part of it and it looked cut off (as on the iPhone, Theme.swift stySoft).
+    offsetShadow(shape, -2f, -2f, 5f, if (dark) s.LIT_DARK else s.LIT_LIGHT)
+    offsetShadow(shape, 2f, 2.5f, if (dark) 7f else 6f, if (dark) s.SHADE_DARK else s.SHADE_LIGHT)
 }
 
 /** The two inner shadows of shadow-sunk, drawn over a face that something else filled (a pressed Material button). */

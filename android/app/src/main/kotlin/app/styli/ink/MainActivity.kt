@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -1668,15 +1669,27 @@ private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntStat
     if (shown || zoom != 100) {
         Surface(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).padding(bottom = if (full) 0.dp else (sheetDp + 52).dp),
-            shape = StyShapes.Xl, tonalElevation = 6.dp, shadowElevation = 4.dp,
+            shape = RoundedCornerShape(50), color = LocalSty.current.surface.copy(alpha = 0.88f), shadowElevation = 4.dp,
         ) {
-            Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("$zoom%")
-                TextButton(onClick = onFit, Modifier.padding(start = 8.dp)) { Text("Fit to screen") }
-                TextButton(onClick = onOverview) { Text("Overview") }
+            // A capsule with capsule buttons inside it (the iPhone's is liquid glass, ZoomPill in PageBar.swift).
+            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("$zoom%", Modifier.padding(end = 4.dp))
+                ZoomPillButton("Fit to screen", onFit)
+                ZoomPillButton("Overview", onOverview)
             }
         }
     }
+}
+
+/** A button in the zoom pill: a capsule of its own, so it matches the pill's shape. */
+@Composable
+private fun ZoomPillButton(text: String, onClick: () -> Unit) {
+    val sty = LocalSty.current
+    Box(
+        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50)).background(sty.surface.copy(alpha = 0.55f))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = sty.ink, style = MaterialTheme.typography.labelLarge) }
 }
 
 /** How tall a phone's tool bar is (a 44 dp button, 8 dp above and below, and its line), so the zoom pill sits above it. */

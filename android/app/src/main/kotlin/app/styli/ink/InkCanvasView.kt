@@ -3184,7 +3184,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     fun toggleRuler() {
         ruler = if (ruler != null) null else {
             val perCm = resources.displayMetrics.xdpi / 2.54f
-            Ruler(width / 2f, height / 3f, 0f, minOf(20f * perCm, width * 0.9f), 3f * perCm)
+            Ruler(width / 2f, height / 3f, 0f, minOf(20f * perCm, width * 0.9f), 1.5f * perCm)
         }
         rulerIds.clear()
         pageLayer.invalidate()
