@@ -76,40 +76,19 @@ func (e *Engine) settingsCall(ctx context.Context, method, path string, body []b
 	return io.ReadAll(io.LimitReader(res.Body, 256<<10))
 }
 
+// AtriumCall makes one settings-style call to the atrium at addrs in turn with tc, with no vault or engine, so a
+// device's background check can run it with the app closed. body nil sends none.
+func AtriumCall(ctx context.Context, tc *tls.Config, addrs []string, method, path string, body []byte) ([]byte, error) {
+	if len(addrs) == 0 {
+		return nil, ErrUnreachable
+	}
+	c := newClient(tc, addrs[0])
+	c.given = addrs
+	return (&Engine{c: c}).settingsCall(ctx, method, path, body)
+}
+
 // AtriumActivity is the atrium's activity feed after since ("" for the newest events), newest first:
-// {"events":[{"time","kind","text"}]}, asked at addrs in turn with tc. It needs no vault or engine, so a device's
-// background notification check can call it with the app closed (docs/NOTIFICATIONS.md).
+// {"events":[{"time","kind","text"}]} (docs/NOTIFICATIONS.md).
 func AtriumActivity(ctx context.Context, tc *tls.Config, addrs []string, since string) ([]byte, error) {
-	if len(addrs) == 0 {
-		return nil, ErrUnreachable
-	}
-	c := newClient(tc, addrs[0])
-	c.given = addrs
-	e := &Engine{c: c}
-	return e.settingsCall(ctx, http.MethodGet, "/sync/v1/activity?since="+url.QueryEscape(since), nil)
-}
-
-// RegisterPush registers (or clears, with an empty token) this device's push token on the atrium for opt-in cloud
-// wake-ups (docs/NOTIFICATIONS.md, step 7). Returns the raw JSON answer: {"ok":true,"relay":bool}.
-func RegisterPush(ctx context.Context, tc *tls.Config, addrs []string, platform, token string) ([]byte, error) {
-	if len(addrs) == 0 {
-		return nil, ErrUnreachable
-	}
-	b, _ := json.Marshal(map[string]string{"platform": platform, "token": token})
-	c := newClient(tc, addrs[0])
-	c.given = addrs
-	e := &Engine{c: c}
-	return e.settingsCall(ctx, http.MethodPost, "/sync/v1/push", b)
-}
-
-// PushStatus asks the atrium whether cloud push is configured and whether this device is registered:
-// {"relay":bool,"registered":bool,"platform":string}.
-func PushStatus(ctx context.Context, tc *tls.Config, addrs []string) ([]byte, error) {
-	if len(addrs) == 0 {
-		return nil, ErrUnreachable
-	}
-	c := newClient(tc, addrs[0])
-	c.given = addrs
-	e := &Engine{c: c}
-	return e.settingsCall(ctx, http.MethodGet, "/sync/v1/push", nil)
+	return AtriumCall(ctx, tc, addrs, http.MethodGet, "/sync/v1/activity?since="+url.QueryEscape(since), nil)
 }

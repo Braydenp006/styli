@@ -74,14 +74,15 @@ func (c *Core) StartAtrium(cacheDir, syncAddr string) error {
 	go func() {
 		defer close(done)
 		err := app.Run(ctx, app.Config{
-			Vault:      c.v.Root(),
-			OpenVault:  c.v,
-			ConfigDir:  c.configDir,
-			DataDir:    cacheDir,
-			SyncAddr:   syncAddr,
-			NoWeb:      true,
-			NoAnnounce: true,
-			Logf:       c.logf,
+			Vault:        c.v.Root(),
+			OpenVault:    c.v,
+			OpenSettings: c.set,
+			ConfigDir:    c.configDir,
+			DataDir:      cacheDir,
+			SyncAddr:     syncAddr,
+			NoWeb:        true,
+			NoAnnounce:   true,
+			Logf:         c.logf,
 			AtriumReady: func(h app.AtriumHandles) {
 				select {
 				case ready <- h:

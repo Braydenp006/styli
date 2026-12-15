@@ -17,9 +17,9 @@ type fakeConfirmer struct {
 	confirmFn func(ctx context.Context, addr string, typed bool, words string, compare func([]pairing.Symbol) bool) (*recovery.Offer, error)
 }
 
-func (f *fakeConfirmer) Offer() *recovery.Offer                 { return nil }
+func (f *fakeConfirmer) Offer() *recovery.Offer                  { return nil }
 func (f *fakeConfirmer) LookNow(context.Context) *recovery.Offer { return nil }
-func (f *fakeConfirmer) Follow() (*recovery.Offer, error)       { return nil, nil }
+func (f *fakeConfirmer) Follow() (*recovery.Offer, error)        { return nil, nil }
 func (f *fakeConfirmer) Confirm(ctx context.Context, addr string, typed bool, words string, compare func([]pairing.Symbol) bool) (*recovery.Offer, error) {
 	return f.confirmFn(ctx, addr, typed, words, compare)
 }

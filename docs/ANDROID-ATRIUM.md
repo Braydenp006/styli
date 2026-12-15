@@ -1,6 +1,6 @@
 # Android as the atrium: plan (rewritten and agreed 2026-12-15)
 
-Steps 2 to 8 are built (2026-12-15); only physical testing on the tablet (step 1 spike over adb and real-device check) remains. Once verified, the decisions move into `DESIGN.md` and this file goes.
+Steps 2 to 7 are built (2026-12-15). Step 8's tests run in Go on a temporary folder (`core/mobile/atrium_test.go`), not yet on the tablet's own storage. Still to do: step 1 (the spike on the tablet) and step 8 on the device. The backup switch (step 7) is hidden: the manifest has `allowBackup="false"` and no backup agent, so it would do nothing. The atrium shares the tablet's one settings store as well as its vault (`app.Config.OpenSettings`). Once verified, the decisions move into `DESIGN.md` and this file goes.
 
 ## What changed since the first plan (2026-12-10)
 

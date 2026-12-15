@@ -1,8 +1,12 @@
-# Phone and device notifications: plan (agreed 2026-12-15; local built the same day, cloud not yet)
+# Phone and device notifications: plan (agreed 2026-12-15; local built the same day, cloud half built and hidden)
 
 **Built 2026-12-15 (local):** `GET /sync/v1/activity` (`syncsrv/activity.go`), `mobile.NewEvents` (`core/mobile/notify.go`, needs no vault so it runs with the app closed), Android's 15-minute JobScheduler check and Settings, Notifications (`Notifications.kt`), the iPhone's background refresh, check on opening and the same screen (`Notifications.swift`, not yet compiled). The web UI's "Phone notifications…" placeholder is gone. **Not built:** cloud (the relay, its Apple and Google keys, and where it runs; the screens show it as not available yet) and the desktop's system notification (step 5).
 
-No code yet. Once agreed, the decisions move into `DESIGN.md` (Notifications) and this file goes.
+**Built 2026-12-15 (desktop, step 5):** the desktop app's system notification from its background check (`core/internal/notify`, which the phones' `mobile.NewEvents` now uses too).
+
+**Cloud (step 7), half built and hidden:** the relay (`cmd/styli-relay`: TLS or `-plain` behind a TLS proxy, a shared `RELAY_SECRET` of 32 characters or more, Apple's key signed with `golang-jwt`, Google's credentials from a service account file, renewed by `x/oauth2`) and the atrium's side (`POST /sync/v1/push`, `internal/push`: wakes only trusted devices, needs `STYLI_PUSH_RELAY` as an https address and `STYLI_PUSH_RELAY_SECRET`). Not built: the phones never get a push token (no Firebase on Android, no `registerForRemoteNotifications` on the iPhone), so the "How it's sent" choice is hidden (`Notify.CLOUD_READY`, `Notify.cloudReady`) and every device uses local.
+
+Once agreed, the decisions move into `DESIGN.md` (Notifications) and this file goes.
 
 ## What the design says today
 

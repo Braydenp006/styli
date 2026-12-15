@@ -108,6 +108,16 @@ func TestAtriumModeSingleVaultPairingAndKeeper(t *testing.T) {
 	lv.SetNotebooks(true)
 	eng := syncdev.New(lv, nil, syncsrv.ClientTLS(laptopKey, c.AtriumKeyID()), addr, nil)
 
+	// The atrium shares the tablet's settings: a change made on the tablet while it runs is what devices read.
+	h := c.set.Hub()
+	h.History.WindowMinutes = 47
+	if err := c.set.SetHub(h); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := eng.AtriumSettings(ctx); err != nil || !strings.Contains(string(got), `"window_minutes":47`) {
+		t.Fatalf("atrium settings after a change on the tablet: %s err=%v", got, err)
+	}
+
 	// Create a notebook on the atrium first, sync it to the laptop, then hold it open on the tablet.
 	nbDir := "Sketch.ink"
 	nbPath := filepath.Join(atriumVault, nbDir)

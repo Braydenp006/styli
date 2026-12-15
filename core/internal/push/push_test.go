@@ -15,6 +15,10 @@ func TestStoreRegisterWakeAndRevoke(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		if r.Header.Get("Authorization") != "Bearer s3cret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		var m map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		got = append(got, m)
@@ -23,7 +27,7 @@ func TestStoreRegisterWakeAndRevoke(t *testing.T) {
 	defer relay.Close()
 
 	dir := t.TempDir()
-	s := Open(dir, relay.URL, nil)
+	s := Open(dir, relay.URL, "s3cret", nil)
 	if !s.Available() {
 		t.Fatal("expected Available() == true")
 	}
@@ -35,7 +39,7 @@ func TestStoreRegisterWakeAndRevoke(t *testing.T) {
 	}
 
 	// Persists across reopen.
-	s2 := Open(dir, relay.URL, nil)
+	s2 := Open(dir, relay.URL, "s3cret", nil)
 	if r, ok := s2.Get("dev1"); !ok || r.Token != "apns-tok-1" || r.Platform != "ios" {
 		t.Fatalf("reopened Get: ok=%v %+v", ok, r)
 	}
@@ -46,9 +50,30 @@ func TestStoreRegisterWakeAndRevoke(t *testing.T) {
 		t.Fatalf("wake payload: %+v", got)
 	}
 
+	// A revoked device is not woken.
+	s2.Trusted = func(id string) bool { return id != "dev1" }
+	s2.WakeNow(context.Background())
+	if len(got) != 1 {
+		t.Fatalf("revoked device was woken: %+v", got)
+	}
+
 	// Revoke removes token.
 	s2.Revoke("dev1")
 	if _, ok := s2.Get("dev1"); ok {
 		t.Fatal("expected dev1 to be removed after Revoke")
+	}
+}
+
+func TestStoreRefusesUnsafeRelay(t *testing.T) {
+	for _, c := range []struct{ url, secret string }{
+		{"http://relay.example.com", "s3cret"}, // plain http off this machine
+		{"https://relay.example.com", ""},      // no secret
+	} {
+		if Open(t.TempDir(), c.url, c.secret, nil).Available() {
+			t.Errorf("%q with secret %q: want cloud off", c.url, c.secret)
+		}
+	}
+	if !Open(t.TempDir(), "https://relay.example.com", "s3cret", nil).Available() {
+		t.Error("https with a secret: want cloud on")
 	}
 }

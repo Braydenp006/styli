@@ -7,7 +7,7 @@ import (
 )
 
 func TestDevicesRegisterAndClearPushTokens(t *testing.T) {
-	ps := push.Open(t.TempDir(), "https://relay.example.test", nil)
+	ps := push.Open(t.TempDir(), "https://relay.example.test", "s3cret", nil)
 	e := tlsSetupWith(t, func(d *Deps) { d.Push = ps })
 
 	_, c := e.device(t, true)

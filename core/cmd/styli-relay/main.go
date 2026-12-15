@@ -11,6 +11,8 @@ import (
 	"os"
 	"time"
 
+	"golang.org/x/oauth2/google"
+
 	"styli/core/internal/pushrelay"
 )
 
@@ -22,8 +24,18 @@ func main() {
 	apnsBundle := flag.String("apns-bundle", os.Getenv("APNS_BUNDLE_ID"), "iOS bundle ID")
 	apnsSandbox := flag.Bool("apns-sandbox", os.Getenv("APNS_SANDBOX") == "1", "use APNs sandbox")
 	fcmProject := flag.String("fcm-project", os.Getenv("FCM_PROJECT_ID"), "Firebase project ID")
-	fcmToken := flag.String("fcm-token", os.Getenv("FCM_BEARER_TOKEN"), "static FCM bearer token (or supply via wrapper)")
+	fcmCreds := flag.String("fcm-credentials", os.Getenv("FCM_CREDENTIALS_PATH"), "path to the Firebase service account JSON")
+	tlsCert := flag.String("tls-cert", os.Getenv("RELAY_TLS_CERT"), "TLS certificate file")
+	tlsKey := flag.String("tls-key", os.Getenv("RELAY_TLS_KEY"), "TLS key file")
+	plain := flag.Bool("plain", false, "serve plain HTTP, only behind a proxy that adds TLS")
 	flag.Parse()
+	secret := os.Getenv("RELAY_SECRET") // from the environment only, so it never shows in the process list
+	if len(secret) < 32 {
+		log.Fatal("styli-relay: set RELAY_SECRET (at least 32 characters); atriums send it as STYLI_PUSH_RELAY_SECRET")
+	}
+	if !*plain && (*tlsCert == "" || *tlsKey == "") {
+		log.Fatal("styli-relay: give -tls-cert and -tls-key, or -plain behind a TLS proxy")
+	}
 
 	ms := &pushrelay.MultiSender{}
 	if *apnsKey != "" {
@@ -39,19 +51,35 @@ func main() {
 		}
 		ms.APNs = s
 	}
-	if *fcmProject != "" && *fcmToken != "" {
-		tok := *fcmToken
+	if *fcmProject != "" && *fcmCreds != "" {
+		b, err := os.ReadFile(*fcmCreds)
+		if err != nil {
+			log.Fatalf("styli-relay: read FCM credentials: %v", err)
+		}
+		creds, err := google.CredentialsFromJSON(context.Background(), b, "https://www.googleapis.com/auth/firebase.messaging")
+		if err != nil {
+			log.Fatalf("styli-relay: FCM credentials: %v", err)
+		}
 		ms.FCM = pushrelay.NewFCMSender(pushrelay.FCMConfig{
 			ProjectID: *fcmProject,
-			TokenFunc: func(context.Context) (string, error) { return tok, nil },
+			TokenFunc: func(context.Context) (string, error) { // the token source caches and renews before expiry
+				t, err := creds.TokenSource.Token()
+				if err != nil {
+					return "", err
+				}
+				return t.AccessToken, nil
+			},
 		})
 	}
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           &pushrelay.Handler{Sender: ms},
+		Handler:           &pushrelay.Handler{Sender: ms, Secret: secret},
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("styli-relay: listening on %s", *addr)
-	log.Fatal(srv.ListenAndServe())
+	if *plain {
+		log.Fatal(srv.ListenAndServe())
+	}
+	log.Fatal(srv.ListenAndServeTLS(*tlsCert, *tlsKey))
 }

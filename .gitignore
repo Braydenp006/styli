@@ -5,6 +5,7 @@ samples
 android/.gradle/
 android/build/
 android/app/build/
+android/app/.cxx/
 android/app/libs/
 # Apple
 apple/Frameworks/

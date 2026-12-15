@@ -21,13 +21,23 @@ func (s *spySender) Send(_ context.Context, platform, token string) error {
 func TestRelayValidationAndRateLimit(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	spy := &spySender{}
-	h := &Handler{Sender: spy, MinGap: 5 * time.Second, Now: func() time.Time { return now }}
+	h := &Handler{Sender: spy, Secret: "s3cret", MinGap: 5 * time.Second, Now: func() time.Time { return now }}
 
 	post := func(body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/v1/wake", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer s3cret")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
+	}
+
+	// Rejects a wrong secret.
+	bad := httptest.NewRequest(http.MethodPost, "/v1/wake", strings.NewReader(`{"platform":"ios","token":"abc"}`))
+	bad.Header.Set("Authorization", "Bearer nope")
+	bw := httptest.NewRecorder()
+	h.ServeHTTP(bw, bad)
+	if bw.Code != http.StatusUnauthorized || len(spy.calls) != 0 {
+		t.Fatalf("wrong secret: got %d, want 401", bw.Code)
 	}
 
 	// Rejects unknown fields (never allows note text or extra data).

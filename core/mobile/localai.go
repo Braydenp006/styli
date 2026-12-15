@@ -39,6 +39,10 @@ func (b nativeBridge) Embed(_ context.Context, modelPath, text string) ([]float3
 	return vec, nil
 }
 
+// localAIShown mirrors LOCAL_AI_READY (Android) and SettingsSection.shown (iPhone): while the screen is hidden, a choice
+// saved before stays off, so it can't break Fill out with no way to turn it back.
+const localAIShown = false
+
 func (c *Core) localStore() *localai.Store {
 	c.mu.Lock()
 	defer c.mu.Unlock()

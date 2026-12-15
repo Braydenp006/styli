@@ -49,7 +49,7 @@ struct SettingsView: View {
             Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
             Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
             HStack(alignment: .top, spacing: StySize.space5) {
-                VStack(spacing: StySize.space1) { ForEach(SettingsSection.allCases, id: \.self) { sectionButton($0) } }.frame(width: 220)
+                VStack(spacing: StySize.space1) { ForEach(SettingsSection.shown, id: \.self) { sectionButton($0) } }.frame(width: 220)
                 content
             }
             .padding(.top, StySize.space4)
@@ -67,7 +67,7 @@ struct SettingsView: View {
                     Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
                     Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
                     VStack(spacing: 0) {
-                        ForEach(Array(SettingsSection.allCases.enumerated()), id: \.element) { i, g in
+                        ForEach(Array(SettingsSection.shown.enumerated()), id: \.element) { i, g in
                             if i > 0 { Rectangle().fill(Sty.border).frame(height: 1).padding(.leading, StySize.space4) }
                             NavigationLink(value: g) {
                                 HStack {
@@ -1143,6 +1143,7 @@ private struct NotificationSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
+            if Notify.cloudReady {
             Text("How it's sent").font(StyType.heading).foregroundStyle(Sty.ink)
             way("Local", chosen: mode == .local, "This iPhone asks your atrium itself, when Styli opens and when iOS lets it refresh in the background.",
                 ["Nothing goes through Apple or anyone else; works on your own network with no internet", "No account or setup",
@@ -1153,6 +1154,7 @@ private struct NotificationSettings: View {
                 ["Arrives within seconds, even with Styli closed", "The wake-up carries no text; the words come from your atrium",
                  "Needs internet on the atrium"]) {
                 if mode != .cloud { askCloud = true }
+            }
             }
             SubHeading(text: "What to tell you about")
             Note(text: mode == .local

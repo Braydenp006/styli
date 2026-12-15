@@ -24,8 +24,12 @@ enum Notify {
 
     enum Mode: String { case local, cloud }
 
+    /// Cloud stays hidden until the app registers for remote notifications, so it would only fall back to local.
+    static let cloudReady = false
+
     static var mode: Mode {
-        Mode(rawValue: defaults.string(forKey: "notify.mode") ?? "local") ?? .local
+        guard cloudReady else { return .local }
+        return Mode(rawValue: defaults.string(forKey: "notify.mode") ?? "local") ?? .local
     }
     static var cloudFallback: Bool {
         get { defaults.bool(forKey: "notify.cloudFallback") }

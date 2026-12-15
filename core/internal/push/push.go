@@ -8,7 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,6 +42,7 @@ type Registration struct {
 type Store struct {
 	path     string
 	relayURL string
+	secret   string
 	client   *http.Client
 	debounce time.Duration
 	logf     func(string, ...any)
@@ -47,17 +50,27 @@ type Store struct {
 	mu     sync.Mutex
 	tokens map[string]Registration
 	timer  *time.Timer
+
+	// Trusted, if set, says whether a device may still be woken: a revoked device's token is skipped.
+	Trusted func(deviceID string) bool
 }
 
 // Open loads or initializes the push token store in configDir.
-// relayURL is the base URL of styli-relay (empty disables cloud wake-ups).
-func Open(configDir, relayURL string, logf func(string, ...any)) *Store {
+// relayURL is the base URL of styli-relay and secret the relay's shared secret; cloud wake-ups are off unless both are
+// given and the URL is https (plain http only to this machine, for tests and a local proxy).
+func Open(configDir, relayURL, secret string, logf func(string, ...any)) *Store {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	relayURL = strings.TrimRight(strings.TrimSpace(relayURL), "/")
+	if relayURL != "" && (secret == "" || !safeRelay(relayURL)) {
+		logf("push: the relay needs an https address and STYLI_PUSH_RELAY_SECRET; cloud notifications are off")
+		relayURL = ""
+	}
 	s := &Store{
 		path:     filepath.Join(configDir, fileName),
-		relayURL: strings.TrimRight(strings.TrimSpace(relayURL), "/"),
+		relayURL: relayURL,
+		secret:   secret,
 		client:   &http.Client{Timeout: 10 * time.Second},
 		debounce: 2 * time.Second,
 		logf:     logf,
@@ -67,6 +80,18 @@ func Open(configDir, relayURL string, logf func(string, ...any)) *Store {
 		_ = json.Unmarshal(b, &s.tokens)
 	}
 	return s
+}
+
+func safeRelay(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	ip := net.ParseIP(u.Hostname())
+	return u.Scheme == "http" && (u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback()))
 }
 
 // Available reports whether a push relay URL is configured on this atrium.
@@ -144,10 +169,7 @@ func (s *Store) Wake() {
 	s.timer = time.AfterFunc(s.debounce, func() {
 		s.mu.Lock()
 		s.timer = nil
-		list := make([]Registration, 0, len(s.tokens))
-		for _, r := range s.tokens {
-			list = append(list, r)
-		}
+		list := s.wakeListLocked()
 		s.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -163,14 +185,22 @@ func (s *Store) WakeNow(ctx context.Context) {
 		return
 	}
 	s.mu.Lock()
-	list := make([]Registration, 0, len(s.tokens))
-	for _, r := range s.tokens {
-		list = append(list, r)
-	}
+	list := s.wakeListLocked()
 	s.mu.Unlock()
 	for _, r := range list {
 		s.sendWake(ctx, r)
 	}
+}
+
+// wakeListLocked is every registration whose device is still trusted; the caller holds mu.
+func (s *Store) wakeListLocked() []Registration {
+	list := make([]Registration, 0, len(s.tokens))
+	for id, r := range s.tokens {
+		if s.Trusted == nil || s.Trusted(id) {
+			list = append(list, r)
+		}
+	}
+	return list
 }
 
 func (s *Store) sendWake(ctx context.Context, r Registration) {
@@ -180,6 +210,7 @@ func (s *Store) sendWake(ctx context.Context, r Registration) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.secret)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		s.logf("push: wake %s failed: %v", r.Platform, err)

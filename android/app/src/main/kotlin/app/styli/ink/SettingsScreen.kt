@@ -83,6 +83,7 @@ private fun SettingsSidebar(s: AppSettings, across: Boolean = false) {
     val sty = LocalSty.current
     val items: @Composable (Modifier) -> Unit = { width ->
         for (g in SettingsSection.entries) {
+            if (g == SettingsSection.LOCAL_AI && !LOCAL_AI_READY) continue
             val on = g == s.section
             key(g) {
                 Text(
@@ -254,8 +255,13 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     }
     Note("Changing folder asks first, and can move your notes across. The old folder is never deleted.")
     SyncStorageSettings(sync)
-    AppBackupSettings()
+    if (APP_BACKUP_READY) AppBackupSettings()
 }
+
+// Hidden until they work (2026-12-15): the in-app llama.cpp and voice models are not bundled, and the manifest has no
+// backup agent, so these screens could only show errors or do nothing.
+const val LOCAL_AI_READY = false
+const val APP_BACKUP_READY = false
 
 /** Bringing notes over from another app (see NoteImport). */
 @Composable

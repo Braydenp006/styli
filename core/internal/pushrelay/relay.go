@@ -11,10 +11,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
-	"crypto/rand"
-	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -24,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 const (
@@ -44,7 +44,9 @@ type Sender interface {
 
 // Handler serves POST /v1/wake and GET /healthz with per-token rate limiting.
 type Handler struct {
-	Sender  Sender
+	Sender Sender
+	// Secret is the shared secret atriums send as "Authorization: Bearer <secret>". Empty refuses every wake-up.
+	Secret  string
 	MinGap  time.Duration // minimum time between wake-ups to the same token (default 5s)
 	Now     func() time.Time
 	mu      sync.Mutex
@@ -65,6 +67,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) wake(w http.ResponseWriter, r *http.Request) {
+	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if h.Secret == "" || subtle.ConstantTimeCompare([]byte(got), []byte(h.Secret)) != 1 {
+		writeErr(w, http.StatusUnauthorized, "unauthorized", "wrong or missing relay secret")
+		return
+	}
 	var req WakeRequest
 	dec := json.NewDecoder(io.LimitReader(r.Body, maxBody))
 	dec.DisallowUnknownFields()
@@ -247,22 +254,16 @@ func (a *APNsSender) Send(ctx context.Context, token string) error {
 func (a *APNsSender) bearer(now time.Time) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.jwt != "" && now.Sub(a.jwtTime) < 45*time.Minute {
+	if a.jwt != "" && now.Sub(a.jwtTime) < 45*time.Minute { // Apple refuses tokens older than an hour
 		return a.jwt, nil
 	}
-	hdr, _ := json.Marshal(map[string]string{"alg": "ES256", "kid": a.keyID})
-	clm, _ := json.Marshal(map[string]any{"iss": a.teamID, "iat": now.Unix()})
-	unsigned := base64.RawURLEncoding.EncodeToString(hdr) + "." + base64.RawURLEncoding.EncodeToString(clm)
-	sum := sha256.Sum256([]byte(unsigned))
-	r, s, err := ecdsa.Sign(rand.Reader, a.key, sum[:])
+	t := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{"iss": a.teamID, "iat": now.Unix()})
+	t.Header["kid"] = a.keyID
+	signed, err := t.SignedString(a.key)
 	if err != nil {
 		return "", err
 	}
-	sig := make([]byte, 64)
-	r.FillBytes(sig[:32])
-	s.FillBytes(sig[32:])
-	a.jwt = unsigned + "." + base64.RawURLEncoding.EncodeToString(sig)
-	a.jwtTime = now
+	a.jwt, a.jwtTime = signed, now
 	return a.jwt, nil
 }
 

@@ -25,7 +25,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,10 +60,13 @@ object Notify {
 
     enum class Mode { LOCAL, CLOUD }
 
+    /** Cloud stays hidden until the app gets a push token (no Firebase yet), so it would only fall back to local. */
+    const val CLOUD_READY = false
+
     private fun prefs(c: Context) = c.getSharedPreferences("notify", Context.MODE_PRIVATE)
     fun isOn(c: Context, k: Kind) = prefs(c).getBoolean(k.id, k.on)
     fun setOn(c: Context, k: Kind, on: Boolean) = prefs(c).edit().putBoolean(k.id, on).apply()
-    fun mode(c: Context): Mode = if (prefs(c).getString("mode", "local") == "cloud") Mode.CLOUD else Mode.LOCAL
+    fun mode(c: Context): Mode = if (CLOUD_READY && prefs(c).getString("mode", "local") == "cloud") Mode.CLOUD else Mode.LOCAL
     fun cloudFallback(c: Context): Boolean = prefs(c).getBoolean("cloud_fallback", false)
     fun setCloudFallback(c: Context, fallback: Boolean) = prefs(c).edit().putBoolean("cloud_fallback", fallback).apply()
 
@@ -181,6 +183,7 @@ internal fun NotificationSettings() {
             dismissButton = { TextButton({ askCloud = false }) { Text("Cancel") } },
         )
     }
+    if (Notify.CLOUD_READY) {
     Text("How it's sent", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
     SendWay(
         "Local", mode == Notify.Mode.LOCAL,
@@ -194,6 +197,7 @@ internal fun NotificationSettings() {
         listOf("Arrives within seconds", "The wake-up carries no text; the words come from your atrium", "Needs internet on the atrium and Google Play services here"),
         onClick = { if (mode != Notify.Mode.CLOUD) askCloud = true },
     )
+    }
     Text("What to tell you about", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
     Note(when {
         mode == Notify.Mode.LOCAL -> "Checked about every 15 minutes."

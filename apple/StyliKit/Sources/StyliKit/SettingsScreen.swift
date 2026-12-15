@@ -17,6 +17,9 @@ public func relativeTimeText(_ rfc3339: String) -> String {
 public enum SettingsSection: CaseIterable {
     case penmanship, pages, sidebar, trash, `import`, storage, sync, atrium, localAI, notifications, nexus, about, later // selection is in penmanship (2026-12-13)
 
+    /// The sections shown. On-device AI is hidden until the in-app llama.cpp and voice models are bundled (2026-12-15).
+    public static var shown: [SettingsSection] { allCases.filter { $0 != .localAI } }
+
     public var label: String {
         switch self {
         case .penmanship: return "Penmanship"; case .pages: return "Pages and scrolling"; case .sidebar: return "Toolbar"

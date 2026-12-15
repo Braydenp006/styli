@@ -27,7 +27,6 @@ import (
 	"styli/core/internal/devices"
 	"styli/core/internal/discovery"
 	"styli/core/internal/handover"
-	"styli/core/internal/localai"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/push"
@@ -115,6 +114,9 @@ type Config struct {
 	// used by an Android tablet running in atrium mode instead of opening a
 	// second Vault over the same folder (docs/ANDROID-ATRIUM.md).
 	OpenVault *vault.Vault
+	// OpenSettings, given with OpenVault, is the embedded host's own settings: one copy, so neither undoes the other's
+	// saves.
+	OpenSettings *settings.Store
 	// NoWeb skips starting the web UI listener (Android atrium mode has no web UI).
 	NoWeb bool
 	// AtriumReady, if set, is called once the atrium's sync server is listening,
@@ -215,9 +217,11 @@ func Run(parent context.Context, cfg Config) error {
 		}
 	}
 	v.SetNotebooks(true)
-	set, err := settings.Open(cfg.Vault, cfg.ConfigDir)
-	if err != nil {
-		return err
+	set := cfg.OpenSettings
+	if set == nil {
+		if set, err = settings.Open(cfg.Vault, cfg.ConfigDir); err != nil {
+			return err
+		}
 	}
 	if err := set.ApplyTo(v); err != nil {
 		return err
@@ -490,8 +494,8 @@ func Run(parent context.Context, cfg Config) error {
 			deps.PathOverviews = ai
 			deps.Audire = ai
 		}
-		pushRelay := os.Getenv("STYLI_PUSH_RELAY")
-		pushStore := push.Open(cfg.ConfigDir, pushRelay, cfg.Logf)
+		pushStore := push.Open(cfg.ConfigDir, os.Getenv("STYLI_PUSH_RELAY"), os.Getenv("STYLI_PUSH_RELAY_SECRET"), cfg.Logf)
+		pushStore.Trusted = devs.Trusted
 		feed.OnAdd = func(activity.Event) { pushStore.Wake() }
 		deps.Push = pushStore
 		ss := syncsrv.NewServer(deps, key, devs)
@@ -581,7 +585,8 @@ func Run(parent context.Context, cfg Config) error {
 	if moved != nil { // a nil *mover in the interface would not be nil
 		mv = moved
 	}
-	deps := web.Deps{Moved: mv, Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Recovery: recovering, AI: ai, Browsers: brs, CA: webCA, Handover: moving, HandoverCopy: handoverCopy, LocalAI: localai.Open(cfg.ConfigDir)}
+	deps := web.Deps{Moved: mv, Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Recovery: recovering, AI: ai, Browsers: brs, CA: webCA, Handover: moving, HandoverCopy: handoverCopy}
+	// deps.LocalAI stays nil, so Settings hides On-device AI: nothing on the desktop runs its choices yet (2026-12-15).
 	if engine != nil && cfg.RecoverHere != nil {
 		deps.RecoverHere = func() error {
 			if err := cfg.RecoverHere(); err != nil {

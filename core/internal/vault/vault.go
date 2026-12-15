@@ -130,7 +130,7 @@ type Vault struct {
 	jumps    *jumps  // an atrium's ranges (see ranges.go); nil on a device
 	openedAt *uint64 // the counter as it was before Open jumped
 
-	observe func(kind, text string) // see SetObserver
+	observe atomic.Pointer[func(kind, text string)] // see SetObserver
 
 	notebooks bool     // see SetNotebooks
 	loose     []string // see LooseNotebooks
@@ -143,13 +143,13 @@ type Vault struct {
 // SetObserver sets a function told (kind "conflict" or "failed", plus a line
 // of plain text) when a note is flagged as a conflict or a change from a
 // device is set aside. It only watches: it must be quick, must not call back
-// into the vault (it runs with the vault locked) and decides nothing. Call it
-// once, before the vault is used.
-func (v *Vault) SetObserver(f func(kind, text string)) { v.observe = f }
+// into the vault (it runs with the vault locked) and decides nothing. Safe to
+// call while the vault is in use: a tablet atrium sets it when it starts.
+func (v *Vault) SetObserver(f func(kind, text string)) { v.observe.Store(&f) }
 
 func (v *Vault) notify(kind, text string) {
-	if v.observe != nil {
-		v.observe(kind, text)
+	if f := v.observe.Load(); f != nil && *f != nil {
+		(*f)(kind, text)
 	}
 }
 
