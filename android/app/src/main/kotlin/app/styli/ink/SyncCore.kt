@@ -49,6 +49,8 @@ class SyncCore(private val context: Context, private val root: File, private val
         private set
     var syncing by mutableStateOf(false)
         private set
+    var isAtrium by mutableStateOf(false)
+        private set
     /** Gets a signal when the core changed notes on its own (a pull), so the library can look at the folder again. */
     val changes = Channel<Unit>(Channel.CONFLATED)
 
@@ -92,7 +94,9 @@ class SyncCore(private val context: Context, private val root: File, private val
             val c = Mobile.open(root.path, configDir.path, name, log, keeper)
             c.setChangeListener(object : ChangeListener { override fun onChanged() { changes.trySend(Unit) } })
             core = c
+            isAtrium = c.isAtrium
             Notify.rememberRoot(context, root); Notify.schedule(context)
+            if (isAtrium) runCatching { AtriumService.start(context) }
             refresh()
             true
         } catch (e: Exception) { openError = e.message ?: "could not open the sync core"; false }
@@ -112,9 +116,10 @@ class SyncCore(private val context: Context, private val root: File, private val
         }.start()
     }
 
-    /** The app is in front: scan and sync. */
+    /** The app is in front: scan and sync (skipped when this tablet is the atrium). */
     @Synchronized fun start() {
         val c = core ?: return
+        if (c.isAtrium) return
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         if (multicast == null && wifi != null) runCatching { multicast = wifi.createMulticastLock("styli-discovery").apply { setReferenceCounted(false); acquire() } } // finding the atrium by name needs it; sync works without it
         c.start()
@@ -501,6 +506,60 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun downloadSpeechModel(key: String) { asked { theCore().downloadSpeechModel(key) } }
     fun useSpeechModel(path: String) { asked { theCore().useSpeechModel(path) } }
     fun audireNoticeSeen() { asked { theCore().audireNoticeSeen() } }
+
+    // ---- Android as the atrium (docs/ANDROID-ATRIUM.md) ----
+
+    fun enableAtriumMode(): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        c.setAtriumMode(true)
+        isAtrium = true
+    }.exceptionOrNull()?.message
+
+    fun disableAtriumMode(): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        c.setAtriumMode(false)
+        isAtrium = false
+    }.exceptionOrNull()?.message
+
+    fun startAtriumServer(): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        val cache = File(context.cacheDir, "atrium-index").apply { mkdirs() }
+        c.startAtrium(cache.path, "")
+    }.exceptionOrNull()?.message
+
+    fun stopAtriumServer() {
+        runCatching { core?.stopAtrium() }
+    }
+
+    fun atriumPort(): Int = runCatching { core?.atriumPort()?.toInt() ?: 0 }.getOrDefault(0)
+    fun atriumKeyId(): String = runCatching { core?.atriumKeyID().orEmpty() }.getOrDefault("")
+    fun atriumName(): String = runCatching { core?.atriumName().orEmpty() }.getOrDefault("Styli")
+
+    fun atriumOpenPairing(): String? = runCatching {
+        val c = core ?: error("atrium is not running")
+        c.atriumOpenPairing()
+    }.exceptionOrNull()?.message
+
+    fun atriumPairingStatus(): String = runCatching { core?.atriumPairingStatus() ?: """{"phase":"idle"}""" }.getOrDefault("""{"phase":"idle"}""")
+
+    fun atriumApprovePairing(match: Boolean): String? = runCatching {
+        val c = core ?: error("atrium is not running")
+        c.atriumApprovePairing(match)
+    }.exceptionOrNull()?.message
+
+    fun atriumCancelPairing() { runCatching { core?.atriumCancelPairing() } }
+
+    fun atriumDevicesJson(): String = runCatching { core?.atriumDevicesJSON() ?: """{"devices":[]}""" }.getOrDefault("""{"devices":[]}""")
+
+    fun atriumRevokeDevice(id: String): String? = runCatching {
+        val c = core ?: error("atrium is not running")
+        c.atriumRevokeDevice(id)
+    }.exceptionOrNull()?.message
+
+    fun atriumUnrevokeDevice(id: String): String? = runCatching {
+        val c = core ?: error("atrium is not running")
+        c.atriumUnrevokeDevice(id)
+    }.exceptionOrNull()?.message
 
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
 }

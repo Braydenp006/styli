@@ -646,7 +646,10 @@ func (v *Vault) checkShape(cur, want Group) error {
 			return ErrBadGroup
 		}
 		if _, err := v.abs(f.Path); err != nil {
-			return err
+			if errors.Is(err, ErrNotPortable) {
+				return err
+			}
+			return ErrBadPath
 		}
 		if f.Path == "." || v.strays(f.Path) || hiddenPart(f.Path) {
 			return ErrBadPath

@@ -1,6 +1,7 @@
 // Untested: written on Linux from Notifications.kt; not compiled until it is built on a Mac.
 import BackgroundTasks
 import Foundation
+import Stylicore
 import UserNotifications
 
 /// Notifications from the atrium (docs/NOTIFICATIONS.md, local mode): when Styli comes to the front and when iOS grants

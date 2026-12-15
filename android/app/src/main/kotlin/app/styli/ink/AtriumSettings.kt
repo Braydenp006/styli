@@ -103,6 +103,16 @@ internal fun AtriumSettings(sync: SyncCore) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var modeTick by remember { mutableStateOf(0) }
+    val runningAsAtrium = remember(modeTick, sync.isAtrium) { sync.isAtrium }
+    if (runningAsAtrium) {
+        TabletAtriumPanel(sync) { modeTick++ }
+        return
+    }
+    if (!sync.status.paired) {
+        BecomeAtriumCard(sync) { modeTick++ }
+        return
+    }
     var state by remember { mutableStateOf<JSONObject?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     var askPassword by remember { mutableStateOf<(() -> Unit)?>(null) } // the change to send again once the password is given

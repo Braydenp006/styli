@@ -253,6 +253,7 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     }
     Note("Changing folder asks first, and can move your notes across. The old folder is never deleted.")
     SyncStorageSettings(sync)
+    AppBackupSettings()
 }
 
 /** Bringing notes over from another app (see NoteImport). */

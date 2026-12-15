@@ -166,7 +166,10 @@ func (v *Vault) checkNotebook(cur, want Group) error {
 		return ErrBadGroup
 	}
 	if _, err := v.abs(want.Dir); err != nil {
-		return err
+		if errors.Is(err, ErrNotPortable) {
+			return err
+		}
+		return ErrBadPath
 	}
 	if hiddenPart(want.Dir) {
 		return ErrBadPath
@@ -182,7 +185,10 @@ func (v *Vault) checkNotebook(cur, want Group) error {
 			return ErrBadGroup
 		}
 		if _, err := v.abs(f.Path); err != nil {
-			return err
+			if errors.Is(err, ErrNotPortable) {
+				return err
+			}
+			return ErrBadPath
 		}
 		if !inNotebook(name) {
 			return ErrBadPath
@@ -196,7 +202,10 @@ func (v *Vault) checkNotebook(cur, want Group) error {
 			return ErrBadGroup
 		}
 		if _, err := v.abs(f.Path); err != nil {
-			return err
+			if errors.Is(err, ErrNotPortable) {
+				return err
+			}
+			return ErrBadPath
 		}
 		if !inNotebook(name) || !Deletable(name) {
 			return ErrBadPath

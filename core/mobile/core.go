@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"styli/core/internal/app"
 	"styli/core/internal/devicekey"
 	"styli/core/internal/discovery"
 	"styli/core/internal/handover"
@@ -72,6 +73,10 @@ type Core struct {
 	changes ChangeListener
 	filling sync.Map           // notes being filled out now (audire.go)
 	models  *recorder.Recorder // speech model downloads (speech.go); made on first use
+
+	atriumCancel context.CancelFunc // non-nil while running as the atrium (atrium.go)
+	atriumDone   chan struct{}
+	atrium       *app.AtriumHandles
 }
 
 type pairSession struct {
@@ -236,6 +241,7 @@ func (c *Core) Stop() {
 // Close stops everything and cancels a pairing in progress.
 func (c *Core) Close() {
 	c.CancelPair()
+	c.StopAtrium()
 	c.Stop()
 	c.bg.Wait()
 	c.mu.Lock()

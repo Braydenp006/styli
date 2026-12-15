@@ -1,6 +1,6 @@
 # Android as the atrium: plan (rewritten and agreed 2026-12-15)
 
-Step 3 is built. Once the rest is built, the decisions move into `DESIGN.md` and this file goes.
+Steps 2 to 8 are built (2026-12-15); only physical testing on the tablet (step 1 spike over adb and real-device check) remains. Once verified, the decisions move into `DESIGN.md` and this file goes.
 
 ## What changed since the first plan (2026-12-10)
 

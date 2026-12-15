@@ -110,6 +110,24 @@ type Config struct {
 	// choice, and Run returns ErrRecoverHere so the app starts again with
 	// Recover. The desktop app sets it.
 	RecoverHere func() error
+	// OpenVault, if set, is an already-open vault (with its Keeper attached)
+	// used by an Android tablet running in atrium mode instead of opening a
+	// second Vault over the same folder (docs/ANDROID-ATRIUM.md).
+	OpenVault *vault.Vault
+	// NoWeb skips starting the web UI listener (Android atrium mode has no web UI).
+	NoWeb bool
+	// AtriumReady, if set, is called once the atrium's sync server is listening,
+	// giving an embedded caller (Android) direct access to pairing and devices.
+	AtriumReady func(AtriumHandles)
+}
+
+// AtriumHandles exposes the running atrium's pairing, devices, and actual sync
+// address to an embedded host (such as the Android app in atrium mode).
+type AtriumHandles struct {
+	SyncAddr string
+	Pairing  *pairing.Atrium
+	Devices  *devices.List
+	Activity *activity.Log
 }
 
 // windowPassword is the atrium's password for the window's lock, with the
@@ -148,7 +166,7 @@ func Run(parent context.Context, cfg Config) error {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
-	listen := cfg.Window == nil || cfg.Addr != "" // the window reaches its handler in memory
+	listen := !cfg.NoWeb && (cfg.Window == nil || cfg.Addr != "") // the window reaches its handler in memory
 	if cfg.Addr == "" {
 		cfg.Addr = DefaultAddr
 	}
@@ -172,12 +190,15 @@ func Run(parent context.Context, cfg Config) error {
 	}
 
 	// One copy at a time: the desktop app has no port to clash on, so this is
-	// what stops it and styli serve writing the same vault.
-	lock, err := vaultlock.Acquire(cfg.Vault, cfg.Logf)
-	if err != nil {
-		return err
+	// what stops it and styli serve writing the same vault. An embedded host
+	// that passes OpenVault already owns the folder.
+	if cfg.OpenVault == nil {
+		lock, err := vaultlock.Acquire(cfg.Vault, cfg.Logf)
+		if err != nil {
+			return err
+		}
+		defer lock.Release()
 	}
-	defer lock.Release()
 	took, err := finishHandover(cfg)
 	if err != nil {
 		return fmt.Errorf("handover: %w", err)
@@ -185,9 +206,12 @@ func Run(parent context.Context, cfg Config) error {
 	if took != nil && cfg.SyncAddr == "" {
 		cfg.SyncAddr = DefaultSyncAddr // devices must reach the new atrium
 	}
-	v, err := vault.Open(cfg.Vault)
-	if err != nil {
-		return err
+	v := cfg.OpenVault
+	if v == nil {
+		v, err = vault.Open(cfg.Vault)
+		if err != nil {
+			return err
+		}
 	}
 	v.SetNotebooks(true)
 	set, err := settings.Open(cfg.Vault, cfg.ConfigDir)
@@ -477,6 +501,9 @@ func Run(parent context.Context, cfg Config) error {
 			ss.Shutdown(shutdown)
 		}()
 		cfg.Logf("sync is listening on %s for %d paired devices; this atrium's key: %s", sln.Addr(), len(devs.List()), key.ID)
+		if cfg.AtriumReady != nil {
+			cfg.AtriumReady(AtriumHandles{SyncAddr: sln.Addr().String(), Pairing: pair, Devices: devs, Activity: feed})
+		}
 		if !cfg.NoAnnounce {
 			if err := discovery.Announce(ctx, key.ID, sln.Addr().(*net.TCPAddr).Port, cfg.Logf); err != nil {
 				cfg.Logf("%v: devices will need this machine's address to pair and sync", err)
