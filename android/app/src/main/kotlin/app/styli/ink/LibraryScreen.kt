@@ -562,16 +562,22 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             ) { StyIcon(Ic.STYLUS, sty.ink, 28.dp) }
                             Box(
                                 Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey)
-                                    .semantics { contentDescription = "Quick note" }
-                                    .clickable { ui.attempt(context, "make the quick note") { open(lib.quickMarkdown()) } },
+                                    .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
+                                    // Quick notes only from the top of the Tabularium; inside a folder the note goes in that folder.
+                                    .clickable { if (here !== lib.root) newMarkdown = here else ui.attempt(context, "make the quick note") { open(lib.quickMarkdown()) } },
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.LINES, sty.onHoney, 26.dp) }
                         } else {
                             // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                             Box(
                                 Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
-                                    .semantics { contentDescription = "Quick note" }
-                                    .clickable { ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) } },
+                                    .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
+                                    // Inside a folder: a handwritten note there, named by the time (ink has no title line to name it),
+                                    // but not a quick note, so the AI does not file it.
+                                    .clickable {
+                                        if (here === lib.root) ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) }
+                                        else ui.attempt(context, "make the note") { open(lib.newFile(here, quickNoteName(System.currentTimeMillis()), defaultLook(settings))) }
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.LINES, sty.ink, 26.dp) }
                             Box(
@@ -818,7 +824,7 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
     val sty = LocalSty.current
     Box(Modifier.width(w)) {
     Column(
-        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).border(if (picked == true) 2.dp else 1.dp, if (picked == true) sty.honey else sty.border, StyShapes.Lg)
+        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).border(if (picked == true) 2.dp else 1.dp, if (picked == true) sty.honeyText else sty.border, StyShapes.Lg)
             .background(sty.surface).then(modifier).padding(cardInset(w)),
     ) {
         color?.let { Box(Modifier.fillMaxWidth().height(4.dp).clip(StyShapes.Stripe).background(Color(it))) }
@@ -834,7 +840,7 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
         Text(file.name, Modifier.padding(top = StySize.space2), color = sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         Text(sub, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
     }
-    picked?.let { SelectTab(it, Modifier.align(Alignment.TopCenter)) }
+    picked?.let { SelectHex(it, Modifier.align(Alignment.TopEnd).padding(StySize.space2)) }
     }
 }
 
@@ -845,8 +851,8 @@ private fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modi
     Box(Modifier.width(w)) {
     Column(
         Modifier.fillMaxWidth().clip(StyShapes.Lg).background(if (hovered || picked == true) sty.honeyTint else if (picked == false) sty.surface else Color.Transparent)
-            .then(if (picked != null) Modifier.border(if (picked) 2.dp else 1.dp, if (picked) sty.honey else sty.border, StyShapes.Lg) else Modifier)
-            .then(modifier).padding(start = cardInset(w), end = cardInset(w), bottom = cardInset(w), top = if (picked != null) StySize.space6 else cardInset(w)),
+            .then(if (picked != null) Modifier.border(if (picked) 2.dp else 1.dp, if (picked) sty.honeyText else sty.border, StyShapes.Lg) else Modifier)
+            .then(modifier).padding(start = cardInset(w), end = cardInset(w), bottom = cardInset(w), top = cardInset(w)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
@@ -856,27 +862,27 @@ private fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modi
         Text(folder.name, Modifier.padding(top = StySize.space2), color = sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         Text(if (total == 1) "1 file" else "$total files", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
     }
-    picked?.let { SelectTab(it, Modifier.align(Alignment.TopCenter)) }
+    picked?.let { SelectHex(it, Modifier.align(Alignment.TopEnd).padding(StySize.space2)) }
     }
 }
 
-/** The tab hung from the top edge of a note in select mode: an angular notch, filled honey (with a tick) once picked. */
+/**
+ * The selection mark in the top-right corner of a card in select mode: an empty honeycomb hexagon, or a honey one with a
+ * tick once picked (SelectHex in LibraryCards.swift; the canvas draws the same for pages being chosen).
+ */
 @Composable
-private fun SelectTab(picked: Boolean, modifier: Modifier) {
+private fun SelectHex(picked: Boolean, modifier: Modifier) {
     val sty = LocalSty.current
-    Canvas(modifier.size(width = 76.dp, height = 16.dp)) {
-        val w = size.width; val h = size.height; val slant = h * 0.9f; val r = h * 0.45f
-        // The two lower corners are rounded: stop short of each, then curve through it.
-        val tab = androidx.compose.ui.graphics.Path().apply {
-            moveTo(0f, 0f); lineTo(slant - r * 0.6f, h - r * 0.7f); quadraticTo(slant, h, slant + r, h)
-            lineTo(w - slant - r, h); quadraticTo(w - slant, h, w - slant + r * 0.6f, h - r * 0.7f); lineTo(w, 0f); close()
-        }
-        drawPath(tab, if (picked) sty.honey else sty.surface)
-        drawPath(tab, if (picked) sty.honey else sty.borderStrong, style = Stroke(2.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    Canvas(modifier.size(width = 26.dp, height = 28.dp).semantics { contentDescription = if (picked) "Selected" else "Not selected" }) {
+        val inset = 1.dp.toPx()
+        val r = (size.height - 2 * inset) / 2
+        val c = Offset(size.width / 2, size.height / 2)
+        val hex = androidx.compose.ui.graphics.Path().apply { hexagon(c.x, c.y, r) { x, y, first -> if (first) moveTo(x, y) else lineTo(x, y) }; close() }
+        drawPath(hex, if (picked) sty.honey else sty.surface)
+        drawPath(hex, if (picked) sty.honeyText else sty.borderStrong, style = Stroke(1.5.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
         if (picked) {
-            val c = Offset(w / 2, h * 0.5f); val u = h * 0.22f
-            drawLine(sty.onHoney, Offset(c.x - 2 * u, c.y), Offset(c.x - 0.5f * u, c.y + 1.5f * u), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(sty.onHoney, Offset(c.x - 0.5f * u, c.y + 1.5f * u), Offset(c.x + 2.2f * u, c.y - 1.5f * u), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            val tick = androidx.compose.ui.graphics.Path().apply { hexTick(c.x, c.y, r) { x, y, first -> if (first) moveTo(x, y) else lineTo(x, y) } }
+            drawPath(tick, sty.onHoney, style = Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
         }
     }
 }
@@ -988,16 +994,6 @@ private fun DeleteDialog(title: String, paired: Boolean, notebooks: Boolean, ite
         },
         confirmButton = { Button({ onDelete(DeleteScope.THIS_DEVICE) }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete from this device") } },
         dismissButton = { Row { TextButton({ onDelete(DeleteScope.EVERYWHERE) }, enabled = paired && canDeleteEverywhere(items, notebooks)) { Text("Delete everywhere") }; TextButton(onDismiss) { Text("Cancel") } } },
-    )
-}
-
-/** Pick a folder; [exclude] and what is inside it are left out (a folder cannot move into itself). */
-@Composable
-private fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, onPick: (Folder) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss, title = { Text("Move to which folder?") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { folderChoices(lib, exclude).forEach { (f, label) -> TextButton({ onPick(f) }) { Text(label.replace("    ", " ")) } } } },
-        confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }
 

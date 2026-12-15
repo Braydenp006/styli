@@ -156,6 +156,7 @@ export function createFolderView(host) {
       i === a.length - 1 ? h("span", { "aria-current": "page" }, c.name) : dropLink(c.path, c.name),
     ]) : null);
     crumbBar.hidden = !folder;
+    quickBtn.hidden = !!folder; // quick notes only from the top of the Tabularium; in a folder, New note puts it there
   }
 
   function dropLink(path, name) {

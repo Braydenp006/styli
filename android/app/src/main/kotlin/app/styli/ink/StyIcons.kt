@@ -105,3 +105,16 @@ fun MenuIcon(open: Boolean, color: Color, size: Dp = 24.dp) {
         }
     }
 }
+
+/** The corners of a honeycomb hexagon, point up, centred on (cx, cy) with corner radius [r]: the selection mark's shape. */
+inline fun hexagon(cx: Float, cy: Float, r: Float, to: (Float, Float, Boolean) -> Unit) {
+    for (i in 0 until 6) {
+        val a = Math.toRadians(-90.0 + 60.0 * i)
+        to(cx + r * Math.cos(a).toFloat(), cy + r * Math.sin(a).toFloat(), i == 0)
+    }
+}
+
+/** The tick inside a picked hexagon centred on (cx, cy) with radius [r]. */
+inline fun hexTick(cx: Float, cy: Float, r: Float, to: (Float, Float, Boolean) -> Unit) {
+    to(cx - r * 0.42f, cy + r * 0.02f, true); to(cx - r * 0.1f, cy + r * 0.34f, false); to(cx + r * 0.45f, cy - r * 0.3f, false)
+}

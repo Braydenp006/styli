@@ -654,14 +654,27 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .nb-page { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: 0 1px 3px #0000001f, 0 8px 28px #00000026; }
 .nb-broken { display: flex; align-items: center; justify-content: center; width: 100%; background: var(--surface); border: 1px dashed var(--danger); border-radius: var(--radius-md); color: var(--danger); padding: var(--space-4); }
 .nb-figure figcaption { margin-top: var(--space-2); text-align: center; font-size: 13px; color: var(--ink-muted); }
-/* Choosing pages to export: a bar that stays in view, and each page ticked or not with a round box in its corner. */
+/* Choosing pages to export: a bar that stays in view, and each page ticked or not with a hexagon in its corner. */
 .nb-choose-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-4); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
 .nb-choose-bar[hidden] { display: none; }
 .nb-choose-bar .grow { flex: 1 1 200px; }
 .nb-pages.is-choosing .nb-figure[data-index] { position: relative; cursor: pointer; }
-.nb-pages.is-choosing .nb-figure[data-index]::after { content: ""; position: absolute; top: var(--space-3); right: var(--space-3); width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border-strong); background: var(--surface); }
-.nb-pages.is-choosing .nb-figure.is-chosen::after { content: "\2713"; display: flex; align-items: center; justify-content: center; border-color: var(--honey); background: var(--honey); color: var(--on-honey); font: 600 15px/1 var(--font-sans); }
-.nb-pages.is-choosing .nb-figure.is-chosen > .nb-page, .nb-pages.is-choosing .nb-figure.is-chosen > .nb-stack { outline: 3px solid var(--honey); outline-offset: 3px; }
+/* The selection mark (DESIGN-SYSTEM.md, selection): a small honeycomb hexagon in the top-right corner, empty when not
+   picked and honey with a tick when picked. ::before is its edge, ::after its face and tick. Pages being chosen and
+   picked covers use it alike. */
+.nb-pages.is-choosing .nb-figure[data-index]::before, .nb-pages.is-choosing .nb-figure[data-index]::after,
+.sty-cover.is-selected:not(:has(.tr-check))::before, .sty-cover.is-selected:not(:has(.tr-check))::after {
+  content: ""; position: absolute; z-index: 1; box-sizing: border-box;
+  clip-path: polygon(50% 0, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%);
+}
+.nb-pages.is-choosing .nb-figure[data-index]::before, .sty-cover.is-selected:not(:has(.tr-check))::before { top: var(--space-3); right: var(--space-3); width: 26px; height: 28px; background: var(--border-strong); }
+.nb-pages.is-choosing .nb-figure[data-index]::after, .sty-cover.is-selected:not(:has(.tr-check))::after {
+  top: calc(var(--space-3) + 2px); right: calc(var(--space-3) + 2px); width: 22px; height: 24px; background: var(--surface);
+  display: flex; align-items: center; justify-content: center; color: var(--on-honey); font: 700 13px/1 var(--font-sans);
+}
+.nb-pages.is-choosing .nb-figure.is-chosen::before, .sty-cover.is-selected:not(:has(.tr-check))::before { background: var(--honey-text); }
+.nb-pages.is-choosing .nb-figure.is-chosen::after, .sty-cover.is-selected:not(:has(.tr-check))::after { content: "\2713"; background: var(--honey); }
+.nb-pages.is-choosing .nb-figure.is-chosen > .nb-page, .nb-pages.is-choosing .nb-figure.is-chosen > .nb-stack { outline: 3px solid var(--honey-text); outline-offset: 3px; }
 .nb-pages.is-choosing .nb-figure[data-index]:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 6px; border-radius: var(--radius-md); }
 
 /* Settling a handwritten note's conflicts: both versions of a page side by side. */
@@ -845,10 +858,13 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .paths-bar-name { flex: 1; min-width: 0; text-align: center; }
 .paths-stop { display: flex; flex-direction: column; gap: var(--space-3); touch-action: pan-y; }
 .paths-stop-head { display: flex; align-items: center; justify-content: space-between; }
-.paths-stop-main { display: flex; align-items: center; gap: var(--space-2); }
-.paths-stop-middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); text-align: center; }
+.paths-stop-main { display: flex; align-items: center; gap: var(--space-1); }
+.paths-stop-name { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); }
+.paths-bar-title { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: var(--space-2); }
+.paths-bar-title .paths-bar-name { flex: 1 1 auto; }
+.paths-bar-stop { flex: none; color: var(--honey-text); font: 400 13px/18px var(--font-sans); white-space: nowrap; }
 .paths-stop-title { margin: 0; font: 400 20px/26px var(--font-display); }
-.paths-stop-arrow { width: 28px; min-height: 88px; border: 0; background: none; color: var(--ink); cursor: pointer; }
+.paths-stop-arrow { width: 44px; height: 44px; border: 0; background: none; color: var(--ink); cursor: pointer; }
 .paths-stop-arrow:disabled { color: var(--border); cursor: default; }
 .paths-stop-arrow.is-next svg { transform: rotate(180deg); }
 .paths-stop-move { display: flex; gap: var(--space-2); }
@@ -867,7 +883,6 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .paths-result { flex-direction: column; align-items: flex-start; text-align: left; }
 .paths-result-path { color: var(--ink-muted); font-size: 12px; }
 .nexus-canvas.is-adding { cursor: copy; }
-.nexus-stop-number { margin: 0; font: 400 24px/28px var(--font-display); color: var(--honey-text); }
 a.nexus-stop-cover { display: flex; color: inherit; text-decoration: none; cursor: pointer; }
 .nexus-stop-steps { display: flex; justify-content: space-between; gap: var(--space-2); }
 .nexus-step-next { display: inline-flex; transform: scaleX(-1); }

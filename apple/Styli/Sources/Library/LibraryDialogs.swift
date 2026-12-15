@@ -65,24 +65,75 @@ struct NameDialog: View {
     }
 }
 
-/// Pick a folder; `exclude` and what is inside it are left out (a folder cannot move into itself).
+/// Pick a folder, as the side folder panel shows them (DESIGN.md, Library): fold arrows, the coloured folder icons and names.
+/// A tap picks a folder, "Show notes" lists what is already in it (to look at, not to tap), and "Move here" moves.
+/// `exclude` and what is inside it are left out (a folder cannot move into itself).
 struct MoveDialog: View {
     let lib: Library
     let exclude: Folder?
     let onDismiss: () -> Void
     let onPick: (Folder) -> Void
+    @State private var picked: Folder?
+    @State private var open: Set<ObjectIdentifier> = []
+    @State private var showNotes = false
 
     var body: some View {
+        let skip = exclude?.allFolders() ?? []
         DialogCard(title: "Move to which folder?", onDismiss: onDismiss) {
-            ForEach(Array(folderChoices(lib, exclude).enumerated()), id: \.offset) { _, c in
-                Button { onPick(c.0) } label: {
-                    Text(c.1.replacingOccurrences(of: "    ", with: " ")).font(StyType.ui).foregroundStyle(Sty.honeyText)
-                        .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 0) { branch(lib.root, depth: 0, skip: skip) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let p = picked {
+                Button(showNotes ? "Hide notes" : "Show notes") { showNotes.toggle() }
+                    .buttonStyle(StyTextButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
+                if showNotes { notes(in: p) }
             }
         } buttons: {
             Button("Cancel", action: onDismiss).buttonStyle(StyButtonStyle())
+            Button("Move here") { if let p = picked { onPick(p) } }.buttonStyle(StyButtonStyle(primary: true)).disabled(picked == nil)
         }
+    }
+
+    private func branch(_ folder: Folder, depth: Int, skip: [Folder]) -> AnyView {
+        if skip.contains(where: { $0 === folder }) { return AnyView(EmptyView()) }
+        let key = ObjectIdentifier(folder)
+        let isRoot = folder === lib.root
+        let unfolded = isRoot || open.contains(key)
+        let kids = folder.folders.filter { f in !skip.contains(where: { $0 === f }) }.sorted { $0.name.lowercased() < $1.name.lowercased() }
+        let on = picked === folder
+        return AnyView(VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                // The arrow folds and unfolds without picking.
+                Button { if open.contains(key) { open.remove(key) } else { open.insert(key) } } label: {
+                    StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18).rotationEffect(.degrees(unfolded ? 90 : 0))
+                        .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(isRoot || kids.isEmpty).opacity(isRoot || kids.isEmpty ? 0 : 1)
+                .accessibilityLabel(unfolded ? "Fold \(folder.name)" : "Unfold \(folder.name)")
+                FolderIcon(color: folder.color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: 24, height: 19)
+                Text(isRoot ? "Tabularium" : folder.name).font(StyType.body).foregroundStyle(on ? Sty.honeyText : Sty.ink)
+                    .lineLimit(1).padding(.leading, StySize.space2)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, CGFloat(depth) * 20)
+            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+            .background(on ? Sty.honeyTint : Color.clear, in: StyShape.md)
+            .contentShape(StyShape.md)
+            .onTapGesture { picked = folder; showNotes = false }
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            if unfolded { ForEach(kids.indices, id: \.self) { i in branch(kids[i], depth: depth + 1, skip: skip) } }
+        })
+    }
+
+    /// The notes already in `folder`, in grey: to see what is there, not to open.
+    private func notes(in folder: Folder) -> some View {
+        let files = folder.files.sorted { $0.name.lowercased() < $1.name.lowercased() }
+        return VStack(alignment: .leading, spacing: StySize.space1) {
+            if files.isEmpty { Text("No notes in this folder").font(StyType.small).foregroundStyle(Sty.inkMuted) }
+            ForEach(files.indices, id: \.self) { i in Text(files[i].name).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.leading)
     }
 }
 

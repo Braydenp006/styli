@@ -189,9 +189,14 @@ export function createPathsPanel(host) {
       class: "sty-input paths-name paths-bar-name", id: "paths-name", type: "text", value: path?.title || "", disabled: locked(), "aria-label": "Path name",
       onchange: () => { if (!path) return; path.title = name.value; save(); },
     });
+    // From a stop, back goes to the path's overview (two steps to every path), and which stop it is sits beside the name.
+    const back = stop
+      ? h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => host.leaveStop?.() }, icon("back", 18), "Path overview")
+      : h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => { host.leaveStop?.(); showList(); } }, icon("back", 18), "All paths");
+    const where = stop && path ? h("span", { class: "paths-bar-stop" }, `Stop ${roman(stop.k + 1)} of ${path.entries.length}`) : null;
     return h("div", { class: "paths-bar" },
-      h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => { host.leaveStop?.(); showList(); } }, icon("back", 18), "All paths"),
-      name,
+      back,
+      where ? h("div", { class: "paths-bar-title" }, name, where) : name,
       h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Clear the selected path", onclick: () => { host.leaveStop?.(); clear(); } }, icon("close", 18)));
   }
 
@@ -247,22 +252,20 @@ export function createPathsPanel(host) {
       onchange: (ev) => setComment(k, ev.target.value),
     }, entry.comment || "");
     const el = h("div", { class: "paths-stop" },
-      h("div", { class: "paths-stop-head" },
-        h("p", { class: "nexus-stop-number" }, `Stop ${roman(k + 1)} of ${entries.length}`),
-        h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => host.leaveStop?.() }, "Path overview")),
+      // The note's name on the left with its folder beside it, and the arrows to the stops either side on the right.
       h("div", { class: "paths-stop-main" },
+        h("div", { class: "paths-stop-name" },
+          h("h3", { class: "paths-stop-title" }, entry.title),
+          stop.folder && stop.folder !== "." ? h("span", { class: "nexus-card-muted" }, stop.folder) : null),
         h("button", {
           class: "paths-stop-arrow", type: "button", "aria-label": "Previous stop", disabled: k === 0,
           onclick: () => host.focusStop(k - 1),
         }, icon("back", 18)),
-        h("div", { class: "paths-stop-middle" },
-          h("h3", { class: "paths-stop-title" }, entry.title),
-          stop.folder && stop.folder !== "." ? h("p", { class: "nexus-card-muted" }, stop.folder) : null,
-          about),
         h("button", {
           class: "paths-stop-arrow is-next", type: "button", "aria-label": "Next stop", disabled: k === entries.length - 1,
           onclick: () => host.focusStop(k + 1),
         }, icon("back", 18))),
+      about,
       stop.cards || null,
       stop.onDevice
         ? h("a", {

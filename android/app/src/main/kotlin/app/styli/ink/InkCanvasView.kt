@@ -3673,14 +3673,17 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         pageLayer.invalidate()
     }
 
-    private val chosenEdge = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 8f; color = 0xFF1A73E8.toInt(); isAntiAlias = true }
-    private val chosenTint = Paint().apply { style = Paint.Style.FILL; color = 0x221A73E8 }
-    private val chosenDot = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true; color = 0xFF1A73E8.toInt() }
-    private val unchosenDot = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true; color = 0xCCFFFFFF.toInt() }
-    private val unchosenRing = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 3f; isAntiAlias = true; color = 0xFF8A8A8A.toInt() }
-    private val tick = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; isAntiAlias = true; color = Color.WHITE }
+    // The selection mark's colours (tokens honey, honey-text, honey-tint, surface, border-strong, on-honey). Pages are paper,
+    // so these are the light ones in either theme.
+    private val chosenEdge = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 8f; color = 0xFF975500.toInt(); isAntiAlias = true }
+    private val chosenTint = Paint().apply { style = Paint.Style.FILL; color = 0x33F2A20F }
+    private val chosenHex = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true; color = 0xFFF2A20F.toInt() }
+    private val chosenHexEdge = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 3f; strokeJoin = Paint.Join.ROUND; isAntiAlias = true; color = 0xFF975500.toInt() }
+    private val unchosenHex = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true; color = 0xEEFFFDF8.toInt() }
+    private val unchosenHexEdge = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 3f; strokeJoin = Paint.Join.ROUND; isAntiAlias = true; color = 0xFF857760.toInt() }
+    private val tick = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; isAntiAlias = true; color = 0xFF1E1B17.toInt() }
 
-    /** While choosing, every page has a round box in its top right corner: ticked pages are tinted and outlined, with a tick in it. */
+    /** While choosing, every page has a hexagon in its top right corner (the selection mark, as on library cards): ticked pages are tinted and outlined in honey, with a tick. */
     private fun drawChosen(canvas: Canvas) {
         val c = choosing ?: return
         val l = layout ?: return
@@ -3693,11 +3696,10 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             if (on) { canvas.drawRect(rect, chosenTint); canvas.drawRect(rect, chosenEdge) }
             val r = minOf(14 * d, rect.width() / 6)
             val cx = rect.right - r - 6 * d; val cy = rect.top + r + 6 * d
-            if (on) {
-                canvas.drawCircle(cx, cy, r, chosenDot)
-                val path = android.graphics.Path().apply { moveTo(cx - r * 0.45f, cy); lineTo(cx - r * 0.1f, cy + r * 0.35f); lineTo(cx + r * 0.5f, cy - r * 0.35f) }
-                canvas.drawPath(path, tick)
-            } else { canvas.drawCircle(cx, cy, r, unchosenDot); canvas.drawCircle(cx, cy, r, unchosenRing) }
+            val hex = android.graphics.Path().apply { hexagon(cx, cy, r) { x, y, first -> if (first) moveTo(x, y) else lineTo(x, y) }; close() }
+            canvas.drawPath(hex, if (on) chosenHex else unchosenHex)
+            canvas.drawPath(hex, if (on) chosenHexEdge else unchosenHexEdge)
+            if (on) canvas.drawPath(android.graphics.Path().apply { hexTick(cx, cy, r) { x, y, first -> if (first) moveTo(x, y) else lineTo(x, y) } }, tick)
         }
     }
 

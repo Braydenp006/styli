@@ -1,4 +1,4 @@
-// Untested: written on Linux from LibraryScreen.kt (CardFace, FolderFace, Cover, MarkdownCover, SelectTab, PinBadge); not
+// Untested: written on Linux from LibraryScreen.kt (CardFace, FolderFace, Cover, MarkdownCover, SelectHex, PinBadge); not
 // compiled until it is built on a Mac.
 import StyliKit
 import SwiftUI
@@ -60,9 +60,9 @@ struct CardFace: View {
         .padding(cardInset(width))
         .frame(width: width, alignment: .leading)
         .background(Sty.surface, in: StyShape.lg)
-        .overlay { StyShape.lg.strokeBorder(picked == true ? Sty.honey : Sty.border, lineWidth: picked == true ? 2 : 1) }
+        .overlay { StyShape.lg.strokeBorder(picked == true ? Sty.honeyText : Sty.border, lineWidth: picked == true ? 2 : 1) }
         .styDepth(.raised, in: StyShape.lg)
-        .overlay(alignment: .top) { if let p = picked { SelectTab(picked: p) } }
+        .overlay(alignment: .topTrailing) { if let p = picked { SelectHex(picked: p).padding(StySize.space2) } }
         .contentShape(StyShape.lg)
     }
 }
@@ -91,11 +91,11 @@ struct FolderFace: View {
             Text(name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
             Text(total == 1 ? "1 file" : "\(total) files").font(StyType.small).foregroundStyle(Sty.inkMuted)
         }
-        .padding(.horizontal, cardInset(width)).padding(.bottom, cardInset(width)).padding(.top, picked != nil ? StySize.space6 : cardInset(width))
+        .padding(.horizontal, cardInset(width)).padding(.bottom, cardInset(width)).padding(.top, cardInset(width))
         .frame(width: width)
         .background(picked == true ? Sty.honeyTint : picked == false ? Sty.surface : Color.clear, in: StyShape.lg)
-        .overlay { if let p = picked { StyShape.lg.strokeBorder(p ? Sty.honey : Sty.border, lineWidth: p ? 2 : 1) } }
-        .overlay(alignment: .top) { if let p = picked { SelectTab(picked: p) } }
+        .overlay { if let p = picked { StyShape.lg.strokeBorder(p ? Sty.honeyText : Sty.border, lineWidth: p ? 2 : 1) } }
+        .overlay(alignment: .topTrailing) { if let p = picked { SelectHex(picked: p).padding(StySize.space2) } }
         .contentShape(StyShape.lg)
     }
 }
@@ -111,27 +111,46 @@ struct PinBadge: View {
     }
 }
 
-/// The tab hung from the top edge of a card in select mode: an angular notch, filled honey (with a tick) once picked.
-struct SelectTab: View {
+/// A honeycomb hexagon, point up, filling `rect` (DESIGN-SYSTEM.md, selection): the selection mark's shape, also drawn on
+/// the canvas for pages being chosen.
+func hexagonPath(in rect: CGRect) -> Path {
+    Path { p in
+        let c = CGPoint(x: rect.midX, y: rect.midY), r = min(rect.width / 0.866, rect.height) / 2
+        for i in 0..<6 {
+            let a = (-90.0 + 60.0 * Double(i)) * .pi / 180
+            let pt = CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a))
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+    }
+}
+
+/// The tick inside a picked hexagon, centred on `c` and sized by its radius `r`.
+func hexTickPath(_ c: CGPoint, _ r: CGFloat) -> Path {
+    Path { p in
+        p.move(to: CGPoint(x: c.x - r * 0.42, y: c.y + r * 0.02))
+        p.addLine(to: CGPoint(x: c.x - r * 0.1, y: c.y + r * 0.34))
+        p.addLine(to: CGPoint(x: c.x + r * 0.45, y: c.y - r * 0.3))
+    }
+}
+
+/// The selection mark in the top-right corner of a card in select mode: an empty hexagon, or a honey one with a tick once
+/// picked (honeycomb, in place of a round checkbox).
+struct SelectHex: View {
     let picked: Bool
 
     var body: some View {
         Canvas { ctx, size in
-            let w = size.width, h = size.height, slant = h * 0.9, r = h * 0.45
-            var tab = Path()
-            tab.move(to: .zero); tab.addLine(to: CGPoint(x: slant - r * 0.6, y: h - r * 0.7)); tab.addQuadCurve(to: CGPoint(x: slant + r, y: h), control: CGPoint(x: slant, y: h))
-            tab.addLine(to: CGPoint(x: w - slant - r, y: h)); tab.addQuadCurve(to: CGPoint(x: w - slant + r * 0.6, y: h - r * 0.7), control: CGPoint(x: w - slant, y: h))
-            tab.addLine(to: CGPoint(x: w, y: 0)); tab.closeSubpath()
-            ctx.fill(tab, with: .color(picked ? Sty.honey : Sty.surface))
-            ctx.stroke(tab, with: .color(picked ? Sty.honey : Sty.borderStrong), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1)
+            let hex = hexagonPath(in: rect)
+            ctx.fill(hex, with: .color(picked ? Sty.honey : Sty.surface))
+            ctx.stroke(hex, with: .color(picked ? Sty.honeyText : Sty.borderStrong), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
             if picked {
-                let c = CGPoint(x: w / 2, y: h * 0.5), u = h * 0.22
-                var tick = Path()
-                tick.move(to: CGPoint(x: c.x - 2 * u, y: c.y)); tick.addLine(to: CGPoint(x: c.x - 0.5 * u, y: c.y + 1.5 * u)); tick.addLine(to: CGPoint(x: c.x + 2.2 * u, y: c.y - 1.5 * u))
-                ctx.stroke(tick, with: .color(Sty.onHoney), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                ctx.stroke(hexTickPath(CGPoint(x: rect.midX, y: rect.midY), rect.height / 2), with: .color(Sty.onHoney),
+                           style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             }
         }
-        .frame(width: 76, height: 16)
+        .frame(width: 26, height: 28)
         .accessibilityLabel(picked ? "Selected" : "Not selected")
     }
 }

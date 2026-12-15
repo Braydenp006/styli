@@ -1,4 +1,5 @@
 // Untested: written on Linux from InkCanvasView.kt's overview taps and page choosing; not compiled or run until it is built on a Mac.
+import SwiftUI
 import UIKit
 import StyliKit
 
@@ -138,7 +139,8 @@ extension InkCanvasView {
         invalidate()
     }
 
-    /// While choosing, every page has a round box in its top right corner: ticked pages are tinted and outlined, with a tick in it.
+    /// While choosing, every page has a hexagon in its top right corner (the selection mark, as on library cards): ticked
+    /// pages are tinted and outlined in honey, with a honey hexagon and a tick. Pages are paper, so the colours are the light ones.
     func drawChosen(_ ctx: CGContext) {
         guard let c = choosing, let l = layout else { return }
         ctx.saveGState()
@@ -150,20 +152,18 @@ extension InkCanvasView {
             if rect.maxX < 0 || rect.maxY < 0 || rect.minX > bounds.width || rect.minY > bounds.height { continue }
             let on = c.contains { $0 === p }
             if on {
-                ctx.setFillColor(cgColor(0x221A_73E8)); ctx.fill(rect)
-                ctx.setStrokeColor(cgColor(0xFF1A_73E8)); ctx.setLineWidth(8 * Self.PX); ctx.stroke(rect)
+                ctx.setFillColor(cgColor(0x33F2_A20F)); ctx.fill(rect)                                       // honey-tint
+                ctx.setStrokeColor(cgColor(0xFF97_5500)); ctx.setLineWidth(8 * Self.PX); ctx.stroke(rect)   // honey-text
             }
             let r = min(14, rect.width / 6)
             let cx = rect.maxX - r - 6, cy = rect.minY + r + 6
-            let dot = CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)
+            let hex = hexagonPath(in: CGRect(x: cx - r * 0.866, y: cy - r, width: r * 1.732, height: 2 * r)).cgPath
+            ctx.setLineJoin(.round)
+            ctx.addPath(hex); ctx.setFillColor(cgColor(on ? 0xFFF2_A20F : 0xEEFF_FDF8)); ctx.fillPath()      // honey, or surface
+            ctx.addPath(hex); ctx.setStrokeColor(cgColor(on ? 0xFF97_5500 : 0xFF85_7760)); ctx.setLineWidth(3 * Self.PX); ctx.strokePath()
             if on {
-                ctx.setFillColor(cgColor(0xFF1A_73E8)); ctx.fillEllipse(in: dot)
-                ctx.setStrokeColor(UIColor.white.cgColor); ctx.setLineWidth(5 * Self.PX); ctx.setLineCap(.round); ctx.setLineJoin(.round)
-                ctx.move(to: CGPoint(x: cx - r * 0.45, y: cy)); ctx.addLine(to: CGPoint(x: cx - r * 0.1, y: cy + r * 0.35)); ctx.addLine(to: CGPoint(x: cx + r * 0.5, y: cy - r * 0.35))
-                ctx.strokePath()
-            } else {
-                ctx.setFillColor(cgColor(0xCCFF_FFFF)); ctx.fillEllipse(in: dot)
-                ctx.setStrokeColor(cgColor(0xFF8A_8A8A)); ctx.setLineWidth(3 * Self.PX); ctx.strokeEllipse(in: dot)
+                ctx.addPath(hexTickPath(CGPoint(x: cx, y: cy), r).cgPath)
+                ctx.setStrokeColor(cgColor(0xFF1E_1B17)); ctx.setLineWidth(5 * Self.PX); ctx.setLineCap(.round); ctx.strokePath() // on-honey
             }
         }
         ctx.restoreGState()

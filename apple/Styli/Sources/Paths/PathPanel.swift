@@ -245,14 +245,27 @@ private struct PathDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
-            // One row: back to the list, the path's name (tap to rename), Close.
+            // One row: back (to the path's overview from a stop, else to every path), the path's name (tap to rename) with
+            // which stop is showing beside it, Close.
             HStack(spacing: StySize.space2) {
-                Button("All paths") { onLeaveStop(); ctl.open(nil) }.buttonStyle(StyTextButtonStyle())
-                TextField("Title", text: $title)
-                    .font(StyType.heading).foregroundStyle(Sty.ink).multilineTextAlignment(.center).lineLimit(1)
-                    .focused($field, equals: .title).disabled(ctl.conflict || !ctl.ready).submitLabel(.done)
-                    .onSubmit { field = nil }
-                    .accessibilityLabel("Path name")
+                if stop != nil {
+                    Button("Path overview", action: onLeaveStop).buttonStyle(StyTextButtonStyle())
+                } else {
+                    Button("All paths") { onLeaveStop(); ctl.open(nil) }.buttonStyle(StyTextButtonStyle())
+                }
+                HStack(alignment: .firstTextBaseline, spacing: StySize.space2) {
+                    TextField("Title", text: $title)
+                        .font(StyType.heading).foregroundStyle(Sty.ink).multilineTextAlignment(.center).lineLimit(1)
+                        .focused($field, equals: .title).disabled(ctl.conflict || !ctl.ready).submitLabel(.done)
+                        .onSubmit { field = nil }
+                        .accessibilityLabel("Path name")
+                        .fixedSize(horizontal: stop != nil, vertical: false)
+                    if let stop, ctl.entries.indices.contains(stop.stop) {
+                        Text("Stop \(PathRules.roman(stop.stop + 1)) of \(ctl.entries.count)")
+                            .font(StyType.small).foregroundStyle(Sty.honeyText).lineLimit(1).fixedSize()
+                    }
+                }
+                .frame(maxWidth: .infinity)
                 IconBtn("Close", CLOSE_X) { onLeaveStop(); ctl.open(nil); onClose() }
             }
             .sheetGrab(grab)
@@ -262,7 +275,7 @@ private struct PathDetail: View {
             } else if !ctl.ready {
                 Text("Loading…").font(StyType.body).foregroundStyle(Sty.inkMuted)
             } else if let stop, ctl.entries.indices.contains(stop.stop) {
-                PathStopView(ctl: ctl, info: stop, onStop: onFocusStop, onOpen: onOpen, onOverview: onLeaveStop)
+                PathStopView(ctl: ctl, info: stop, onStop: onFocusStop, onOpen: onOpen)
             } else {
                 ScrollView { content } // scrolls on its own, so the stops can be long
             }
@@ -549,15 +562,14 @@ private struct PathFindDialog: View {
     }
 }
 
-/// A stop, in the path's panel (DESIGN.md, Nexus paths, stop view): which stop it is, its description centred between narrow
-/// arrows to the stops either side (a sideways swipe does the same), and below, scrolling, the note's sticky notes and
+/// A stop, in the path's panel (DESIGN.md, Nexus paths, stop view): the note's name and folder on the left, arrows to the
+/// stops either side on the right (a sideways swipe does the same), its description, and below, scrolling, the note's sticky notes and
 /// to-dos, the way into the note, and moving the stop up or down the path. The note's cover floats beside it on the map.
 struct PathStopView: View {
     @ObservedObject var ctl: PathController
     let info: PathStopInfo
     let onStop: (Int) -> Void
     let onOpen: (LocalNote) -> Void
-    let onOverview: () -> Void
     @EnvironmentObject private var core: CoreBridge
     @State private var comment = ""
     @FocusState private var focused: Bool
@@ -572,25 +584,24 @@ struct PathStopView: View {
         let stop = info.stop, last = ctl.entries.count - 1
         return ScrollView {
             VStack(spacing: StySize.space3) {
-                HStack {
-                    Text("Stop \(PathRules.roman(stop + 1)) of \(ctl.entries.count)").font(StyType.ui).foregroundStyle(Sty.honeyText)
-                    Spacer()
-                    Button("Path overview", action: onOverview).buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
-                }
-                HStack(spacing: StySize.space2) {
-                    arrow(left: true, enabled: stop > 0) { onStop(stop - 1) }
-                    VStack(spacing: StySize.space2) {
-                        Text(e.title).font(StyType.heading).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
-                        if !info.folder.isEmpty && info.folder != "." { Text(info.folder).font(StyType.small).foregroundStyle(Sty.inkMuted) }
-                        if !e.id.isEmpty && e.id == ctl.here { Chip(text: "You are here") }
-                        TextField("About this stop", text: $comment, axis: .vertical)
-                            .font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
-                            .focused($focused).disabled(ctl.conflict)
-                            .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                // The note's name on the left with its folder beside it, and the arrows to the stops either side on the right.
+                HStack(alignment: .center, spacing: StySize.space2) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: StySize.space2) { stopTitle(e); stopFolder }
+                        VStack(alignment: .leading, spacing: 2) { stopTitle(e); stopFolder }
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    arrow(left: true, enabled: stop > 0) { onStop(stop - 1) }
                     arrow(left: false, enabled: stop < last) { onStop(stop + 1) }
                 }
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    if !e.id.isEmpty && e.id == ctl.here { Chip(text: "You are here") }
+                    TextField("About this stop", text: $comment, axis: .vertical)
+                        .font(StyType.body).foregroundStyle(Sty.ink)
+                        .focused($focused).disabled(ctl.conflict)
+                        .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: StySize.space2) {
                     NoteCardsSection(store: coreCards(info.noteId, core.api), key: info.noteId)
                     if let file = info.file, file.canOpen {
@@ -624,11 +635,19 @@ struct PathStopView: View {
         .onChange(of: focused) { _, on in if !on { ctl.setComment(stop, comment) } }
     }
 
-    /// A narrow arrow down the side of the stop, to the stop before or after it.
+    private func stopTitle(_ e: SyncCore.PathEntry) -> some View {
+        Text(e.title).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(2)
+    }
+
+    @ViewBuilder private var stopFolder: some View {
+        if !info.folder.isEmpty && info.folder != "." { Text(info.folder).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1) }
+    }
+
+    /// An arrow beside the stop's name, to the stop before or after it.
     private func arrow(left: Bool, enabled: Bool, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {
             StyIcon(ic: .chevron, color: enabled ? Sty.ink : Sty.border, size: 20).rotationEffect(.degrees(left ? 180 : 0))
-                .frame(width: 28).frame(minHeight: 88).contentShape(Rectangle())
+                .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!enabled)
         .accessibilityLabel(left ? "Previous stop" : "Next stop")
