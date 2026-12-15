@@ -451,6 +451,8 @@ private struct AboutCard: View {
             Text("Styli \(appVersion)").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
             Note(text: "The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
             Text("Core \(CoreBridge.version)").font(StyType.body).foregroundStyle(Sty.ink).textSelection(.enabled)
+            Button("Replay tour") { TourState.shared.start(fromIntro: false) }
+                .buttonStyle(StyButtonStyle())
             VStack(spacing: 0) {
                 ForEach(LegalDoc.all) { d in
                     Rectangle().fill(Sty.border).frame(height: 1)

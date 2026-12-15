@@ -65,6 +65,12 @@ struct AppShell: View {
         shell
             .overlay { panel(inNote: false) }
             .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
+            .overlay {
+                TourOverlay(
+                    onSelectSection: { section = $0 },
+                    onStartPairing: { AppSettingsStore.shared.open(.sync); section = .settings }
+                )
+            }
             .environmentObject(model)
             .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
             .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { closeAll() } })) {
@@ -93,6 +99,14 @@ struct AppShell: View {
                 if UserDefaults.standard.bool(forKey: "styliPanel") { model.panelShown = true }
                 // The screenshots of the iPad's note screen open a sample notebook; a second late, so the notes folder is open first.
                 if UserDefaults.standard.bool(forKey: "styliNote") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.openSample() } }
+                if let root = model.lib?.root {
+                    TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
+                }
+            }
+            .onChange(of: model.version) {
+                if let root = model.lib?.root {
+                    TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
+                }
             }
             .onChange(of: core.changes) { model.coreChanged() } // the core changed notes (a pull): look at the folder again
             .onChange(of: core.api != nil) { _, open in if open { model.coreChanged() } } // the core's trash shows once it opens

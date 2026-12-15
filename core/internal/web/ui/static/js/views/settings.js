@@ -12,6 +12,7 @@ import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { changeAtriumCard } from "../atriummove.js";
 import { localAICard } from "../localai.js";
+import { startTour } from "../tour.js";
 import { markdownCard, shortcutsCard, nexusCard, storageCard, desktopCard, windowLockCard } from "./devicesettings.js";
 import { importCard } from "../importnotes.js";
 
@@ -416,6 +417,8 @@ function draw() {
       deviceMode, deviceDays),
 
     card("About", "How Styli treats your notes, how usable it is for everyone, and the open-source software it is built with.",
+      h("div", { class: "banner-actions", style: "margin-bottom: var(--space-2)" },
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => startTour({ fromIntro: false }) }, "Replay tour")),
       legalDoc("privacy", "Privacy policy"),
       legalDoc("accessibility", "Accessibility statement"),
       legalDoc("licences", "Open-source licences")))),

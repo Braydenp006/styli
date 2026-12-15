@@ -426,6 +426,7 @@ private fun AboutSettings() {
     }
     Note("The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
     Text(runCatching { app.styli.core.mobile.Mobile.version() }.getOrElse { "not available: ${it.message}" }, color = sty.ink, style = MaterialTheme.typography.titleMedium)
+    OutlinedButton({ TourState.start(fromIntro = false) }) { Text("Replay tour") }
     SettingsCard {
         LEGAL.forEachIndexed { i, (name, title) ->
             if (i > 0) HorizontalDivider(color = sty.border)

@@ -705,6 +705,14 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         drag.item?.let { d -> DragGhost(drag, d) }
         // The recording bar grown to the whole screen, over everything (it grows out of the bar and back into it).
         RecordingFullView(recordingBar)
+        // First-run interactive tour (100% ephemeral preview; never touches the vault).
+        androidx.compose.runtime.LaunchedEffect(lib.root) {
+            TourState.maybeOffer(context, lib.root.files.isEmpty() && lib.root.folders.isEmpty())
+        }
+        TourOverlay(
+            onSelectTab = { tab = it },
+            onStartPairing = { settings.section = SettingsSection.SYNC; tab = 4 },
+        )
     }
 
     coverFor?.let { f -> CoverPicker(f, covers) { coverFor = null } }

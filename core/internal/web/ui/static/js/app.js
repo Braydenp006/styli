@@ -65,6 +65,7 @@ if (inSetup) {
     window.addEventListener("styli:signed-out", () => showSignedOut(root), { once: true });
     onConfirmPassword(confirmPassword);
     await import("./shell.js");
+    import("./tour.js").then((m) => m.maybeOfferTour()).catch(() => {});
   } else {
     showSignedOut(root);
   }
