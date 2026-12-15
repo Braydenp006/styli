@@ -45,7 +45,7 @@ class StorageControls(val path: String, val isDefault: Boolean, val onChoose: ()
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
     PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
-    IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), ATRIUM("Atrium"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
+    IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), ATRIUM("Atrium"), NOTIFICATIONS("Notifications"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
 }
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right (on a phone: the groups in a row above). */
@@ -112,6 +112,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.STORAGE -> StorageSettings(storage, sync)
         SettingsSection.SYNC -> SyncSettings(sync, shown)
         SettingsSection.ATRIUM -> AtriumSettings(sync)
+        SettingsSection.NOTIFICATIONS -> SettingsCard { NotificationSettings() }
         SettingsSection.NEXUS -> SettingsCard { NexusSettings(s) }
         SettingsSection.ABOUT -> AboutSettings()
         SettingsSection.LATER -> SettingsCard { Note("Device, storage per notebook, pen and palm rejection, tool rail position and pairing.") }

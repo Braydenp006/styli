@@ -99,7 +99,7 @@ final class CoreBridge: ObservableObject {
     }
 
     /// The core's own folder: Application Support/core, never inside the notes folder (it holds this device's key).
-    private nonisolated static func configDir() throws -> URL {
+    nonisolated static func configDir() throws -> URL { // also read by Notify.check
         let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let dir = support.appendingPathComponent("core", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -115,6 +115,7 @@ final class CoreBridge: ObservableObject {
         close()
         folder = notes
         openError = nil
+        Notify.rememberNotes(notes)
         let name = String(UIDevice.current.name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.prefix(100))
         let device = name.trimmingCharacters(in: .whitespaces).isEmpty ? UIDevice.current.model : name
         let logger = self.logger, keeper = self.keeper, listener = self.listener

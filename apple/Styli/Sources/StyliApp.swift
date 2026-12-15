@@ -11,6 +11,7 @@ struct StyliApp: App {
     init() {
         // A phone's screen is narrow: "Fit to screen" leaves only a thin edge round the page.
         if UIDevice.current.userInterfaceIdiom == .phone { PageGeometry.MARGIN = 6 }
+        Notify.register()
     }
 
     var body: some Scene {
@@ -35,8 +36,8 @@ private struct Root: View {
             }
             .onChange(of: phase, initial: true) { _, p in
                 switch p {
-                case .active: core.start()
-                case .background: core.stop()
+                case .active: core.start(); Task.detached { Notify.check() }
+                case .background: core.stop(); Notify.schedule()
                 default: break
                 }
             }

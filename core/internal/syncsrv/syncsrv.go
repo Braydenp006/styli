@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"styli/core/internal/activity"
 	"styli/core/internal/devices"
 	"styli/core/internal/handover"
 	"styli/core/internal/pairing"
@@ -95,6 +96,8 @@ type Deps struct {
 	Settings *settings.Store
 	// Password, if set, is the atrium's password, which devices give first when the atrium asks for it.
 	Password Password
+	// Activity, if set, is the atrium's activity feed, which devices read to show notifications (see activity.go).
+	Activity *activity.Log
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
 	// Only tests set it, to stand in for an atrium that is newer or older.
 	Protocol int
@@ -172,6 +175,7 @@ func newHandler(d Deps) http.Handler {
 	s.recoverRoutes(mux)
 	s.windowRoutes(mux)
 	s.settingsRoutes(mux)
+	s.activityRoutes(mux)
 	s.handoverRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)

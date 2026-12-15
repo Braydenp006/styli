@@ -133,6 +133,7 @@ struct SettingsView: View {
                 case .storage: StorageCard()
                 case .sync: SyncCard()
                 case .atrium: AtriumSettingsView()
+                case .notifications: NotificationSettings().styCard()
                 case .nexus: NexusSettings().styCard()
                 case .about: AboutCard()
                 case .later: Note(text: "Device, storage per notebook, pen and palm rejection, tool rail position and pairing.").styCard()
@@ -1097,5 +1098,47 @@ private struct ConfirmAtriumForm: View {
                 .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
                 .stySoft(in: StyShape.md, sunk: true)
         }
+    }
+}
+
+/// Settings, Notifications: how they are sent, and a switch per kind (as NotificationSettings in Notifications.kt).
+private struct NotificationSettings: View {
+    @State private var tick = 0 // redraws after a switch changes the saved value
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Text("How it's sent").font(StyType.heading).foregroundStyle(Sty.ink)
+            way("Local", chosen: true, "This iPhone asks your atrium itself, when Styli opens and when iOS lets it refresh in the background.",
+                ["Nothing goes through Apple or anyone else; works on your own network with no internet", "No account or setup",
+                 "Can be late: iOS decides when the background refresh runs, and never after you swipe Styli away"])
+            way("Cloud", chosen: false, "Not available yet: it needs the Styli relay, which is still being built.",
+                ["Arrives within seconds, even with Styli closed", "The wake-up carries no text; the words come from your atrium",
+                 "Needs internet on the atrium"])
+            SubHeading(text: "What to tell you about")
+            Note(text: "Checked when Styli is open or refreshing.")
+            ForEach(Notify.KINDS, id: \.id) { k in
+                Toggle(isOn: Binding(get: { _ = tick; return Notify.isOn(k) }, set: { Notify.setOn(k, $0); tick += 1 })) {
+                    Text(k.title).font(StyType.ui).foregroundStyle(Sty.ink)
+                }
+                .tint(Sty.honey)
+                .padding(StySize.space3)
+                .stySoft(in: StyShape.md)
+            }
+        }
+    }
+
+    private func way(_ name: String, chosen: Bool, _ what: String, _ points: [String]) -> some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            HStack {
+                Text(name).font(StyType.ui).foregroundStyle(chosen ? Sty.ink : Sty.inkMuted)
+                Spacer()
+                if chosen { Text("In use").font(StyType.small).foregroundStyle(Sty.honeyText) }
+            }
+            Note(text: what)
+            ForEach(points, id: \.self) { Note(text: "• " + $0) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(StySize.space3)
+        .stySoft(in: StyShape.md, sunk: chosen)
     }
 }

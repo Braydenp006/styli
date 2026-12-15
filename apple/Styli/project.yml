@@ -69,6 +69,10 @@ targets:
         NSCameraUsageDescription: Styli takes a photo and puts it on the page when you choose Add, then Camera.
         UIBackgroundModes:
           - audio
+          - fetch
+        # The atrium check for notifications (Notifications.swift).
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.styli.notify
         # The notes folder (Documents/Tabularium) shows in the Files app as On My iPad, Styli.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

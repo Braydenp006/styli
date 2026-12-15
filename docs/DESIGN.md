@@ -10,7 +10,7 @@ Core goals:
 
 - Handwriting that feels like GoodNotes or Samsung Notes on an Android tablet.
 - Typed notes from iPhone, laptop and desktop.
-- Sync between trusted devices only, with one device chosen as the main atrium. No third-party cloud.
+- Sync between trusted devices only, with one device chosen as the main atrium. No third-party cloud for notes; the one exception is an opt-in wake-up relay for notifications, which never sees a note, a name or any text (decided 2026-12-15, `docs/NOTIFICATIONS.md`).
 - A local AI that converts handwriting and diagrams to text and organizes notes into topics, with the Nexus, an Obsidian-style graph of the links.
 - Portable output: standard Markdown files any editor can open.
 
@@ -512,7 +512,7 @@ The full plan, for review, is `docs/audire-and-nexus-paths-plan.md`. In short:
 ### Notifications
 
 - Every event (conversions, sync failures, conflicts, pairing requests, atrium warnings) goes to an activity feed on the atrium dashboard. A deleted page that comes back (changed elsewhere, or brought back by a restored backup) is listed as a **zombie file**.
-- Phone notifications are optional, chosen per event type. iPhone (home-screen web app) and Android push both pass through Apple's or Google's push services, so notification content stays minimal (no note text).
+- Notifications are optional, chosen per event kind on each device (Settings, Notifications), and real system notifications. **How it's sent** (decided 2026-12-15, plan in `docs/NOTIFICATIONS.md`): **local** (the default) has the device ask its atrium for new events (`/sync/v1/activity`) when it syncs, every 15 minutes on Android, on opening and on iOS's background refresh on the iPhone, so nothing leaves your network but it can be late; **cloud** (opt-in, not built yet) has the atrium send a text-free wake-up through a Styli relay to Apple's or Google's push service, and the device then fetches the events itself.
 
 ## Front end
 

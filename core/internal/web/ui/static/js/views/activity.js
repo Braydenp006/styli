@@ -4,7 +4,7 @@
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { relativeTime, fullDate } from "../time.js";
-import { atriumTabs, soonButton } from "../atriumparts.js";
+import { atriumTabs } from "../atriumparts.js";
 import { moveText } from "./notebook.js";
 
 const KINDS = [["all", "Everything"], ["maid", "Cleanup"], ["device", "Devices"], ["browser", "Browsers"], ["conflict", "Conflicts"], ["zombie", "Zombie files"], ["rollback", "Rollbacks"], ["failed", "Failed changes"], ["ai", "AI reading"]];
@@ -23,8 +23,7 @@ const movesCard = h("section", { class: "act-card", "aria-labelledby": "act-move
   moveList);
 export const element = h("section", { class: "trash-view" },
   h("header", { class: "fv-head" },
-    h("div", { class: "fv-titles" }, h("h1", { class: "view-title" }, "Atrium")),
-    h("div", { class: "fv-tools" }, soonButton("Phone notifications…"))),
+    h("div", { class: "fv-titles" }, h("h1", { class: "view-title" }, "Atrium"))),
   atriumTabs("activity"),
   h("p", { class: "view-sub" }, "What happened on this Atrium. Nothing here holds the text of your notes."),
   movesCard,

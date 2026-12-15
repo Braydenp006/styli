@@ -92,6 +92,7 @@ class SyncCore(private val context: Context, private val root: File, private val
             val c = Mobile.open(root.path, configDir.path, name, log, keeper)
             c.setChangeListener(object : ChangeListener { override fun onChanged() { changes.trySend(Unit) } })
             core = c
+            Notify.rememberRoot(context, root); Notify.schedule(context)
             refresh()
             true
         } catch (e: Exception) { openError = e.message ?: "could not open the sync core"; false }

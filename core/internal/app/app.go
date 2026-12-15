@@ -444,6 +444,7 @@ func Run(parent context.Context, cfg Config) error {
 		}
 		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair, Recovery: recovering, Handover: moving, HandoverSource: src}
 		deps.Settings = set
+		deps.Activity = feed
 		if brs != nil { // a nil *List in the interface would not be nil
 			deps.Password = brs
 		}

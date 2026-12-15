@@ -3,10 +3,12 @@ package syncdev
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 )
 
 // The atrium's settings, read and changed from this device (syncsrv, atriumsettings.go). Nothing is kept here or queued:
@@ -72,4 +74,17 @@ func (e *Engine) settingsCall(ctx context.Context, method, path string, body []b
 	}
 	defer res.Body.Close()
 	return io.ReadAll(io.LimitReader(res.Body, 256<<10))
+}
+
+// AtriumActivity is the atrium's activity feed after since ("" for the newest events), newest first:
+// {"events":[{"time","kind","text"}]}, asked at addrs in turn with tc. It needs no vault or engine, so a device's
+// background notification check can call it with the app closed (docs/NOTIFICATIONS.md).
+func AtriumActivity(ctx context.Context, tc *tls.Config, addrs []string, since string) ([]byte, error) {
+	if len(addrs) == 0 {
+		return nil, ErrUnreachable
+	}
+	c := newClient(tc, addrs[0])
+	c.given = addrs
+	e := &Engine{c: c}
+	return e.settingsCall(ctx, http.MethodGet, "/sync/v1/activity?since="+url.QueryEscape(since), nil)
 }
