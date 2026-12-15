@@ -287,7 +287,11 @@ private struct NexusChart: View {
         picked = i
         guard let v = view else { return }
         // The card docks on the right of a wide screen; on a narrow one it sits at the bottom, so the note stays in the middle.
-        fly(NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), (width == .regular ? CARD_DOCK : 0) - shift))
+        let isStop = pathsOpen && route?.at.contains(i) == true // a stop has no card docked on the right: it shows in the paths panel
+        var to = NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), (width == .regular && !isStop ? CARD_DOCK : 0) - shift)
+        // A stop on a phone: the note sits in the top third, above the paths sheet, with room for its cover beside it.
+        if width != .regular && isStop { to.y -= stage.height * 0.2 }
+        fly(to)
     }
 
     /// Shows stop `k` of the picked path: its note on the map with the stop's card, or why it has no spot.
@@ -296,7 +300,7 @@ private struct NexusChart: View {
         let at = r.at[k]
         if at < 0 { offMap = PathRules.offMapText(paths.entries.indices.contains(k) ? paths.entries[k].state : ""); return }
         pickedStop = k
-        if width != .regular { sheet = 0 } // the card takes the bottom of a phone; the sheet folds out of its way
+        if width != .regular && sheet == 0 { sheet = 1 } // the stop shows in the sheet
         focus(at)
     }
 
@@ -362,7 +366,16 @@ private struct NexusChart: View {
                 }
 
                 // The Paths section: a panel down the left of a wide screen, or a sheet along the bottom that folds, opens half way or stands tall.
-                if pathsOpen && !(width != .regular && picked >= 0) {
+                let stop = r == nil || picked < 0 ? -1 : (r!.at.indices.contains(pickedStop) && r!.at[pickedStop] == picked ? pickedStop : (r!.at.firstIndex(of: picked) ?? -1))
+                // A stop shows in the paths panel, with its cover floating beside its note on the map.
+                if stop >= 0, let v = view, let file = local?[m.ids[picked]] {
+                    let px = geo.size.width / 2 + v.x + m.x[picked] * v.scale, py = geo.size.height / 2 + v.y + m.y[picked] * v.scale
+                    StopCover(file: file)
+                        .position(x: min(max(px + 56, 52), geo.size.width - 52), y: min(max(py - 60, 76), geo.size.height - 76))
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+                if pathsOpen && !(width != .regular && picked >= 0 && stop < 0) {
                     VStack(spacing: 0) {
                         if !wide {
                             Button { withAnimation(.spring(duration: 0.3)) { sheet = (sheet + 1) % 3 } } label: {
@@ -374,12 +387,14 @@ private struct NexusChart: View {
                                 withAnimation(.spring(duration: 0.3)) { sheet = g.translation.height < 0 ? min(sheet + 1, 2) : max(sheet - 1, 0) }
                             })
                         }
-                        PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen) { showPaths(false) }
+                        PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen,
+                                   stop: stop < 0 ? nil : PathStopInfo(stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: local?[m.ids[picked]], looked: local != nil),
+                                   onLeaveStop: { picked = -1 }) { showPaths(false) }
                             .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
                             .frame(maxHeight: .infinity, alignment: .top)
                     }
                     .frame(width: wide ? PATH_PANEL : nil)
-                    .frame(height: wide ? nil : (sheet == 0 ? 104 : geo.size.height * (sheet == 1 ? 0.5 : 0.86)))
+                    .frame(height: wide ? nil : (sheet == 0 ? 104 : geo.size.height * (sheet == 1 ? 0.42 : 0.86)))
                     .clipShape(StyShape.lg)
                     .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
                     .padding(wide ? EdgeInsets(top: 72, leading: StySize.space4, bottom: StySize.space4, trailing: 0)
@@ -387,22 +402,14 @@ private struct NexusChart: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .topLeading : .bottom)
                 }
 
-                if picked >= 0 {
+                if picked >= 0 && stop < 0 {
                     let wideCard = width == .regular
-                    let stop = r == nil ? -1 : (r!.at.indices.contains(pickedStop) && r!.at[pickedStop] == picked ? pickedStop : (r!.at.firstIndex(of: picked) ?? -1))
                     let file = local?[m.ids[picked]]
-                    Group {
-                        if stop >= 0 {
-                            PathStopCard(ctl: paths, stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: file, looked: local != nil,
-                                         onStop: focusStop, onOpen: onOpen) { picked = -1 }
-                        } else {
-                            NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
-                                      onStartPath: { id in showPaths(true); paths.open(id) },
-                                      onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil) { picked = -1 }
-                        }
-                    }
+                    NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
+                              onStartPath: { id in showPaths(true); paths.open(id) },
+                              onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil) { picked = -1 }
                     .frame(width: wideCard ? 320 : nil)
-                    .frame(maxHeight: wideCard ? 640 : geo.size.height * (stop >= 0 ? 0.55 : 0.4))
+                    .frame(maxHeight: wideCard ? 640 : geo.size.height * 0.4)
                     .padding(StySize.space4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wideCard ? .topTrailing : .bottom)
                 }
@@ -651,19 +658,38 @@ private struct StartPathDialog: View {
 
 /// A note's cover, as the Tabularium shows it (a notebook's first page, a typed note's first lines), when this device has it
 /// (DESIGN.md, Nexus: the preview card). The Nexus card and a path stop's card show it.
+/// A stop's cover, floating on the map beside its note while the stop is picked: the Tabularium's cover of the note, small.
+private struct StopCover: View {
+    let file: LocalNote
+    @EnvironmentObject private var model: LibraryModel
+
+    var body: some View {
+        if let nf = NotePreview.libraryFile(file, model) {
+            CoverView(file: nf, width: 72, height: 96, refresh: model.version)
+                .padding(StySize.space1)
+                .stySurface(in: StyShape.md, depth: .card)
+        }
+    }
+}
+
 struct NotePreview: View {
     let file: LocalNote
     @EnvironmentObject private var model: LibraryModel
 
     var body: some View {
-        if let lib = model.lib,
-           let nf = lib.root.allFiles().first(where: { (lib.path($0.0) + [$0.1.name + "." + file.url.pathExtension]).joined(separator: "/") == file.rel })?.1 {
+        if let nf = Self.libraryFile(file, model) {
             CardFace(color: nil, file: nf, width: 120, sub: "", refresh: model.version).padding(.vertical, StySize.space1)
         } else if file.canOpen, let text = Self.firstLines(file.url) {
             Text(text).font(StyType.small).foregroundStyle(Sty.ink).lineLimit(6)
                 .padding(StySize.space3).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Sty.bg, in: StyShape.md).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
         }
+    }
+
+    /// The Tabularium's file for a note on this device, matched by its path.
+    static func libraryFile(_ file: LocalNote, _ model: LibraryModel) -> NoteFile? {
+        guard let lib = model.lib else { return nil }
+        return lib.root.allFiles().first(where: { (lib.path($0.0) + [$0.1.name + "." + file.url.pathExtension]).joined(separator: "/") == file.rel })?.1
     }
 
     /// The first few hundred characters of a Markdown file, without its front matter or heading marks.

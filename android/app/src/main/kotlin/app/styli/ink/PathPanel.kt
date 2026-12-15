@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import java.io.File
@@ -230,13 +232,19 @@ class PathController(private val context: Context, private val scope: CoroutineS
 }
 
 /**
+ * A stop of the picked path, as the map shows it: which stop it is, its note, and whether this device has that note yet.
+ */
+data class PathStopInfo(val stop: Int, val noteId: String, val folder: String, val file: NoteFile?, val looked: Boolean)
+
+/**
  * The Paths section of the Nexus: the list of paths and the suggested ones, or the picked path with its overview and its
- * stops. [route] says which stops have a spot on the map; tapping one of those flies the map to it ([onFocusStop]).
+ * stops. [route] says which stops have a spot on the map; tapping one of those flies the map to it ([onFocusStop]). While
+ * the map shows a stop ([stop]) the panel shows that stop on its own, and [onLeaveStop] goes back to the whole path.
  */
 @Composable
-fun PathsPanel(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, suggest: Boolean = true) {
+fun PathsPanel(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, suggest: Boolean = true, stop: PathStopInfo? = null, onLeaveStop: () -> Unit = {}) {
     Column(modifier) {
-        if (ctl.id == null) PathList(ctl, onClose, suggest) else PathView(ctl, route, onFocusStop, onOpen, onClose)
+        if (ctl.id == null) PathList(ctl, onClose, suggest) else PathView(ctl, route, onFocusStop, onOpen, onClose, stop, onLeaveStop)
     }
 }
 
@@ -361,12 +369,19 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit) {
+private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, stop: PathStopInfo?, onLeaveStop: () -> Unit) {
     val sty = LocalSty.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ ctl.open(null) }) { Text("All paths") }
-        Spacer(Modifier.weight(1f))
-        TextButton({ ctl.open(null); onClose() }) { Text("Close", color = sty.inkMuted) }
+        TextButton({ onLeaveStop(); ctl.open(null) }) { Text("All paths") }
+        var title by remember(ctl.id, ctl.title) { mutableStateOf(ctl.title) }
+        OutlinedTextField(
+            title, { title = it },
+            Modifier.weight(1f).semantics { contentDescription = "Title" }.onFocusChanged { if (!it.isFocused) ctl.commitTitle(title) },
+            readOnly = ctl.conflict, singleLine = true,
+            textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = DisplayFont, color = sty.ink, textAlign = TextAlign.Center),
+            placeholder = { Text("Title", color = sty.inkMuted) },
+        )
+        TextButton({ onLeaveStop(); ctl.open(null); onClose() }) { Text("Close", color = sty.inkMuted) }
     }
     if (ctl.failed.isNotEmpty()) {
         Text(ctl.failed, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
@@ -374,16 +389,11 @@ private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: 
         return
     }
     if (!ctl.ready) { Text("Loading…", Modifier.padding(top = StySize.space2), color = sty.inkMuted); return }
+    // A stop on the map takes the panel on its own; the map keeps the path's own page beside it.
+    if (stop != null && stop.stop in ctl.entries.indices) { PathStopView(ctl, stop, onFocusStop, onOpen, onLeaveStop); return }
     val lock = ctl.conflict
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { // scrolls on its own, so the stops can be long
-        var title by remember(ctl.id, ctl.title) { mutableStateOf(ctl.title) }
-        OutlinedTextField(
-            title, { title = it },
-            Modifier.fillMaxWidth().semantics { contentDescription = "Title" }.onFocusChanged { if (!it.isFocused) ctl.commitTitle(title) },
-            readOnly = lock, singleLine = true,
-            textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = DisplayFont, color = sty.ink),
-        )
         var description by remember(ctl.id, ctl.description) { mutableStateOf(ctl.description) }
         OutlinedTextField(
             description, { if (it.length <= 400) description = it },
@@ -578,45 +588,70 @@ private fun PathFindDialog(ctl: PathController, onDismiss: () -> Unit) {
 }
 
 /**
- * The card of a note that is a stop on the picked path: its page preview, its sticky notes and to-dos (they belong to the note,
- * so they show everywhere it does), what the path says about this stop, and the way to the stops either side.
+ * A stop on the map, shown in the Paths panel: its note's title, its sticky notes and to-dos (they belong to the note, so
+ * they show everywhere it does), what the path says about this stop, and the way to the stops either side. Its page preview
+ * floats on the map beside its note. A sideways swipe moves to the stop either side.
  */
 @Composable
-fun PathStopCard(
-    ctl: PathController, stop: Int, noteId: String, folder: String, file: NoteFile?, looked: Boolean, modifier: Modifier,
-    onStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit,
-) {
+fun PathStopView(ctl: PathController, info: PathStopInfo, onStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onOverview: () -> Unit) {
     val sty = LocalSty.current
-    val e = ctl.entries.getOrNull(stop) ?: return
+    val e = ctl.entries.getOrNull(info.stop) ?: return
+    val file = info.file
     Column(
-        modifier.background(sty.surface, RoundedCornerShape(StySize.radiusLg))
-            .border(1.dp, sty.borderStrong, RoundedCornerShape(StySize.radiusLg)).verticalScroll(rememberScrollState()).padding(StySize.space4),
-        verticalArrangement = Arrangement.spacedBy(StySize.space2),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).pointerInput(info.stop) {
+            var dx = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { dx = 0f },
+                onDragEnd = {
+                    val to = if (dx < -60.dp.toPx()) info.stop + 1 else if (dx > 60.dp.toPx()) info.stop - 1 else -1
+                    if (to in ctl.entries.indices) onStop(to)
+                },
+            ) { _, d -> dx += d }
+        },
+        verticalArrangement = Arrangement.spacedBy(StySize.space3),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Stop ${PathRules.roman(stop + 1)} of ${ctl.entries.size}", Modifier.weight(1f), color = sty.honeyText, style = MaterialTheme.typography.labelLarge)
-            TextButton(onClose) { Text("Close", color = sty.inkMuted) }
+            Text("Stop ${PathRules.roman(info.stop + 1)} of ${ctl.entries.size}", Modifier.weight(1f), color = sty.honeyText, style = MaterialTheme.typography.labelLarge)
+            TextButton(onOverview) { Text("Path overview", color = sty.inkMuted) }
         }
-        Text(e.title, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
-        if (folder.isNotEmpty() && folder != ".") Text(folder, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
-        if (file != null) Cover(file, 288.dp, 170.dp, Modifier)
-        if (e.id.isNotEmpty() && e.id == ctl.here) Text(
-            "You are here", Modifier.clip(StyShapes.Badge).background(sty.honeyTint).padding(horizontal = StySize.space2, vertical = 2.dp),
-            color = sty.honeyText, style = MaterialTheme.typography.labelMedium,
-        )
-        var comment by remember(e.path, e.id, e.comment) { mutableStateOf(e.comment) }
-        OutlinedTextField(
-            comment, { comment = it },
-            Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) ctl.setComment(stop, comment) },
-            readOnly = ctl.conflict, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
-            label = { Text("About this stop") },
-        )
-        NoteCardsSection(CoreCards(noteId), noteId)
-        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-            OutlinedButton({ onStop(stop - 1) }, enabled = stop > 0) { Text("Previous") }
-            OutlinedButton({ onStop(stop + 1) }, enabled = stop < ctl.entries.size - 1) { Text("Next") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StopArrow("Previous stop", info.stop > 0, mirrored = false) { onStop(info.stop - 1) }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                Text(e.title, color = sty.ink, fontFamily = DisplayFont, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
+                if (info.folder.isNotEmpty() && info.folder != ".") Text(info.folder, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                if (e.id.isNotEmpty() && e.id == ctl.here) Text(
+                    "You are here", Modifier.clip(StyShapes.Badge).background(sty.honeyTint).padding(horizontal = StySize.space2, vertical = 2.dp),
+                    color = sty.honeyText, style = MaterialTheme.typography.labelMedium,
+                )
+                var comment by remember(e.path, e.id, e.comment) { mutableStateOf(e.comment) }
+                OutlinedTextField(
+                    comment, { comment = it },
+                    Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) ctl.setComment(info.stop, comment) },
+                    readOnly = ctl.conflict, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink, textAlign = TextAlign.Center),
+                    label = { Text("About this stop") },
+                )
+            }
+            StopArrow("Next stop", info.stop < ctl.entries.size - 1, mirrored = true) { onStop(info.stop + 1) }
         }
+        NoteCardsSection(CoreCards(info.noteId), info.noteId)
         if (file != null) Button({ ctl.visited(e.id); onOpen(file) }) { Text("Go to this note") }
-        else Text(if (!looked) "Finding it on this device…" else "This note is not on this device.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        else Text(if (!info.looked) "Finding it on this device…" else "This note is not on this device.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        if (!ctl.conflict) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            OutlinedButton({ ctl.move(info.stop, info.stop - 1); onStop(info.stop - 1) }, enabled = info.stop > 0) { Text("Move up") }
+            OutlinedButton({ ctl.move(info.stop, info.stop + 1); onStop(info.stop + 1) }, enabled = info.stop < ctl.entries.size - 1) { Text("Move down") }
+        }
+    }
+}
+
+/** The way to the stop either side: a chevron, tall enough to find under a thumb, greyed when there is no stop that way. */
+@Composable
+private fun StopArrow(what: String, enabled: Boolean, mirrored: Boolean, onClick: () -> Unit) {
+    val sty = LocalSty.current
+    androidx.compose.foundation.layout.Box(
+        Modifier.width(28.dp).heightIn(min = 88.dp).clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { contentDescription = what },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("‹", modifier = if (mirrored) Modifier.graphicsLayer(scaleX = -1f) else Modifier, color = if (enabled) sty.ink else sty.inkMuted, style = MaterialTheme.typography.titleLarge)
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -326,15 +327,17 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     fun focus(i: Int) {
         picked = i
         val v = view ?: return
-        fly(NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), dock - shift))
+        val isStop = pathsOpen && route?.at?.contains(i) == true // a stop shows in the Paths panel, so nothing is docked over it
+        val to = NexusCamera.focusView(m.x[i], m.y[i], v.scale.coerceIn(1.6, 3.0), (if (isStop) 0.0 else dock) - shift)
+        fly(if (phone && isStop) to.copy(y = to.y - stage.second * 0.2) else to) // the stop's own page floats below the middle
     }
-    /** Shows stop [k] of the picked path: its note on the map with the stop's card, or why it has no spot. */
+    /** Shows stop [k] of the picked path: its note on the map with the stop in the Paths panel, or why it has no spot. */
     fun focusStop(k: Int) {
         val r = route ?: return
         val at = r.at.getOrNull(k) ?: return
         if (at < 0) { Toast.makeText(sensorContext, PathRules.offMapText(paths.entries.getOrNull(k)?.state.orEmpty()), Toast.LENGTH_SHORT).show(); return }
         pickedStop = k
-        if (phone) sheet = 0 // the card takes the bottom of a phone; the sheet folds out of its way
+        if (phone && sheet == 0) sheet = 1 // a folded sheet would hide the stop; half way shows it over the map
         focus(at)
     }
     // A path opened afresh: the map shows the whole of it.
@@ -477,13 +480,19 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 .padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink, style = MaterialTheme.typography.labelLarge)
         }
 
+        // Which stop of the picked path the picked note is, if any: the panel shows that stop, and the map its page beside it.
+        val stop = if (picked < 0) -1 else {
+            val r = route
+            if (r == null) -1 else if (r.at.getOrNull(pickedStop) == picked) pickedStop else r.at.indexOf(picked)
+        }
+
         // The Paths section: a panel down the left of a wide screen, or a sheet along the bottom that folds, opens half way or stands tall.
-        if (pathsOpen && !(phone && picked >= 0)) {
+        if (pathsOpen && !(phone && picked >= 0 && stop < 0)) {
             // It floats over the map, inset from the edges, with the card depth: folded, it still shows its heading and New path.
             val panelShape = RoundedCornerShape(StySize.radiusLg)
             val folded = 104.dp
             val panelHeight by androidx.compose.animation.core.animateDpAsState(
-                when (sheet) { 0 -> folded; 1 -> (stage.second * 0.5f).dp; else -> (stage.second * 0.86f).dp }, tween(220), label = "sheet",
+                when (sheet) { 0 -> folded; 1 -> (stage.second * 0.42f).dp; else -> (stage.second * 0.86f).dp }, tween(220), label = "sheet",
             )
             val panelModifier = if (wide) Modifier.align(Alignment.TopStart).padding(start = StySize.space4, top = 72.dp, bottom = StySize.space4).width(PATH_PANEL.dp).fillMaxHeight()
             else Modifier.align(Alignment.BottomCenter).padding(horizontal = StySize.space3).padding(bottom = StySize.space3).fillMaxWidth().height(panelHeight)
@@ -501,24 +510,29 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 ) { Box(Modifier.width(40.dp).height(5.dp).background(sty.borderStrong.copy(alpha = 0.5f), RoundedCornerShape(50))) }
                 PathsPanel(paths, route, ::focusStop, { f -> onOpen(f) }, { showPaths(false) },
                     Modifier.fillMaxSize().padding(horizontal = StySize.space4).padding(bottom = StySize.space3, top = if (wide) StySize.space3 else 0.dp),
-                    suggest = settings.pathSuggestions)
+                    suggest = settings.pathSuggestions,
+                    stop = if (stop < 0) null else PathStopInfo(stop, m.ids[picked], m.folders[picked], local?.get(m.ids[picked]), local != null),
+                    onLeaveStop = { picked = -1 })
             }
         }
 
         if (picked >= 0) {
-            val r = route
             val cardAt = Modifier.align(if (phone) Alignment.BottomCenter else Alignment.TopEnd).padding(StySize.space4)
-            val stop = if (r == null) -1 else if (r.at.getOrNull(pickedStop) == picked) pickedStop else r.at.indexOf(picked)
             val file = local?.get(m.ids[picked])
-            if (stop >= 0) PathStopCard(
-                paths, stop, m.ids[picked], m.folders[picked], file, local != null,
-                cardAt.then(if (phone) Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.55f).dp) else Modifier.width(320.dp).heightIn(max = 640.dp)),
-                ::focusStop, onOpen,
-            ) { picked = -1 }
-            else NexusCard(m, picked, file, local != null, root, cardAt, ::focus, onOpen,
+            if (stop < 0) NexusCard(m, picked, file, local != null, root, cardAt, ::focus, onOpen,
                 onStartPath = { id -> showPaths(true); paths.open(id) },
                 onAddToPath = if (paths.id != null && paths.ready && !paths.conflict) ({ paths.addNote(m.ids[picked], m.titles[picked], file) }) else null,
             ) { picked = -1 }
+            // A stop on the picked path: its page floats on the map beside its note, the panel says about the stop.
+            else if (file != null) view?.let { v ->
+                val x = (stage.first / 2 + v.x + m.x[picked] * v.scale + 18).coerceIn(8.0, stage.first - 88.0)
+                val y = (stage.second / 2 + v.y + m.y[picked] * v.scale - 130).coerceIn(8.0, stage.second - 112.0)
+                Cover(
+                    file, 72.dp, 96.dp,
+                    Modifier.align(Alignment.TopStart).offset(x = x.dp, y = y.dp)
+                        .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.border, RoundedCornerShape(StySize.radiusMd)).padding(4.dp),
+                )
+            }
         }
     }
 }

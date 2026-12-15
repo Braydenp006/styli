@@ -10,11 +10,24 @@ struct PathsPanel: View {
     var suggest = true // Nexus setting "Suggested paths"
     let onFocusStop: (Int) -> Void
     let onOpen: (LocalNote) -> Void
+    var stop: PathStopInfo? = nil // the stop picked on the map: the panel shows it in place of the path's overview
+    var onLeaveStop: () -> Void = {}
     let onClose: () -> Void
 
     var body: some View {
-        if ctl.id == nil { PathList(ctl: ctl, suggest: suggest, onClose: onClose) } else { PathDetail(ctl: ctl, route: route, onFocusStop: onFocusStop, onOpen: onOpen, onClose: onClose) }
+        if ctl.id == nil { PathList(ctl: ctl, suggest: suggest, onClose: onClose) } else {
+            PathDetail(ctl: ctl, route: route, stop: stop, onFocusStop: onFocusStop, onOpen: onOpen, onLeaveStop: onLeaveStop, onClose: onClose)
+        }
     }
+}
+
+/// The stop picked on the map, as the Nexus knows it: which stop, its note, and that note on this device.
+struct PathStopInfo {
+    let stop: Int
+    let noteId: String
+    let folder: String
+    let file: LocalNote?
+    let looked: Bool
 }
 
 private struct PathList: View {
@@ -169,8 +182,10 @@ private struct NewPathDialog: View {
 private struct PathDetail: View {
     @ObservedObject var ctl: PathController
     let route: PathRules.Route?
+    let stop: PathStopInfo?
     let onFocusStop: (Int) -> Void
     let onOpen: (LocalNote) -> Void
+    let onLeaveStop: () -> Void
     let onClose: () -> Void
     @State private var title = ""
     @State private var description = ""
@@ -181,16 +196,23 @@ private struct PathDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
-            HStack {
-                Button("All paths") { ctl.open(nil) }.buttonStyle(StyTextButtonStyle())
-                Spacer()
-                Button("Close") { ctl.open(nil); onClose() }.buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
+            // One row: back to the list, the path's name (tap to rename), Close.
+            HStack(spacing: StySize.space2) {
+                Button("All paths") { onLeaveStop(); ctl.open(nil) }.buttonStyle(StyTextButtonStyle())
+                TextField("Title", text: $title)
+                    .font(StyType.heading).foregroundStyle(Sty.ink).multilineTextAlignment(.center).lineLimit(1)
+                    .focused($field, equals: .title).disabled(ctl.conflict || !ctl.ready).submitLabel(.done)
+                    .onSubmit { field = nil }
+                    .accessibilityLabel("Path name")
+                Button("Close") { onLeaveStop(); ctl.open(nil); onClose() }.buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
             }
             if !ctl.failed.isEmpty {
                 Text(ctl.failed).font(StyType.body).foregroundStyle(Sty.inkMuted)
                 Button("Try again") { ctl.reload() }.buttonStyle(StyButtonStyle())
             } else if !ctl.ready {
                 Text("Loading…").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            } else if let stop, ctl.entries.indices.contains(stop.stop) {
+                PathStopView(ctl: ctl, info: stop, onStop: onFocusStop, onOpen: onOpen, onOverview: onLeaveStop)
             } else {
                 ScrollView { content } // scrolls on its own, so the stops can be long
             }
@@ -209,11 +231,6 @@ private struct PathDetail: View {
     private var content: some View {
         let lock = ctl.conflict
         return VStack(alignment: .leading, spacing: StySize.space2) {
-            TextField("Title", text: $title)
-                .font(StyType.heading).foregroundStyle(Sty.ink)
-                .focused($field, equals: .title).disabled(lock).submitLabel(.done)
-                .onSubmit { field = nil }
-                .accessibilityLabel("Title")
             TextField("What this path is for", text: $description, axis: .vertical)
                 .lineLimit(2...)
                 .font(StyType.body).foregroundStyle(Sty.ink)
@@ -448,58 +465,82 @@ private struct PathFindDialog: View {
     }
 }
 
-/// The card of a note that is a stop on the picked path: its page preview, its sticky notes and to-dos (they belong to the note,
-/// so they show everywhere it does), what the path says about this stop, and the way to the stops either side.
-struct PathStopCard: View {
+/// A stop, in the path's panel (DESIGN.md, Nexus paths, stop view): which stop it is, its description centred between narrow
+/// arrows to the stops either side (a sideways swipe does the same), and below, scrolling, the note's sticky notes and
+/// to-dos, the way into the note, and moving the stop up or down the path. The note's cover floats beside it on the map.
+struct PathStopView: View {
     @ObservedObject var ctl: PathController
-    let stop: Int
-    let noteId: String
-    let folder: String
-    let file: LocalNote?
-    let looked: Bool
+    let info: PathStopInfo
     let onStop: (Int) -> Void
     let onOpen: (LocalNote) -> Void
-    let onClose: () -> Void
+    let onOverview: () -> Void
     @EnvironmentObject private var core: CoreBridge
     @State private var comment = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        if ctl.entries.indices.contains(stop) {
-            let e = ctl.entries[stop]
-            ScrollView {
+        let stop = info.stop, e = ctl.entries[stop], last = ctl.entries.count - 1
+        ScrollView {
+            VStack(spacing: StySize.space3) {
+                HStack {
+                    Text("Stop \(PathRules.roman(stop + 1)) of \(ctl.entries.count)").font(StyType.ui).foregroundStyle(Sty.honeyText)
+                    Spacer()
+                    Button("Path overview", action: onOverview).buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
+                }
+                HStack(spacing: StySize.space2) {
+                    arrow(left: true, enabled: stop > 0) { onStop(stop - 1) }
+                    VStack(spacing: StySize.space2) {
+                        Text(e.title).font(StyType.heading).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
+                        if !info.folder.isEmpty && info.folder != "." { Text(info.folder).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+                        if !e.id.isEmpty && e.id == ctl.here { Chip(text: "You are here") }
+                        TextField("About this stop", text: $comment, axis: .vertical)
+                            .font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
+                            .focused($focused).disabled(ctl.conflict)
+                            .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    arrow(left: false, enabled: stop < last) { onStop(stop + 1) }
+                }
                 VStack(alignment: .leading, spacing: StySize.space2) {
-                    HStack {
-                        Text("Stop \(PathRules.roman(stop + 1)) of \(ctl.entries.count)").font(StyType.ui).foregroundStyle(Sty.honeyText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Close", action: onClose).buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
-                    }
-                    Text(e.title).font(StyType.heading).foregroundStyle(Sty.ink)
-                    if !folder.isEmpty && folder != "." { Text(folder).font(StyType.small).foregroundStyle(Sty.inkMuted) }
-                    if let file { NotePreview(file: file) }
-                    if !e.id.isEmpty && e.id == ctl.here { Chip(text: "You are here") }
-                    TextField("About this stop", text: $comment, axis: .vertical)
-                        .font(StyType.body).foregroundStyle(Sty.ink)
-                        .focused($focused).disabled(ctl.conflict)
-                        .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
-                    NoteCardsSection(store: coreCards(noteId, core.api), key: noteId)
-                    HStack(spacing: StySize.space2) {
-                        Button("Previous") { onStop(stop - 1) }.buttonStyle(StyButtonStyle()).disabled(stop <= 0)
-                        Button("Next") { onStop(stop + 1) }.buttonStyle(StyButtonStyle()).disabled(stop >= ctl.entries.count - 1)
-                    }
-                    if let file, file.canOpen {
+                    NoteCardsSection(store: coreCards(info.noteId, core.api), key: info.noteId)
+                    if let file = info.file, file.canOpen {
                         Button("Go to this note") { ctl.visited(e.id); onOpen(file) }.buttonStyle(StyButtonStyle(primary: true))
-                    } else if file == nil {
-                        Text(!looked ? "Finding it on this device…" : "This note is not on this device.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    } else if info.file == nil {
+                        Text(!info.looked ? "Finding it on this device…" : "This note is not on this device.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    }
+                    if !ctl.conflict {
+                        HStack(spacing: StySize.space2) {
+                            Button("Move up") { ctl.move(stop, stop - 1); onStop(stop - 1) }.buttonStyle(StyButtonStyle()).disabled(stop == 0)
+                            Button("Move down") { ctl.move(stop, stop + 1); onStop(stop + 1) }.buttonStyle(StyButtonStyle()).disabled(stop >= last)
+                        }
                     }
                 }
-                .padding(StySize.space4)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .stySurface(in: StyShape.lg, border: Sty.borderStrong)
-            .onAppear { comment = e.comment }
-            .onChange(of: stop) { _, s in if ctl.entries.indices.contains(s) { comment = ctl.entries[s].comment } }
-            .onChange(of: e.comment) { _, c in if !focused { comment = c } }
-            .onChange(of: focused) { _, on in if !on { ctl.setComment(stop, comment) } }
+            .padding(.vertical, StySize.space2)
         }
+        // A swipe that is mostly sideways goes to the next or previous stop; up and down still scroll.
+        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { g in
+            guard abs(g.translation.width) > 60, abs(g.translation.height) < abs(g.translation.width) / 2 else { return }
+            let to = g.translation.width < 0 ? stop + 1 : stop - 1
+            if ctl.entries.indices.contains(to) { onStop(to) }
+        })
+        .onAppear { comment = e.comment }
+        .onChange(of: stop) { old, s in
+            if focused { ctl.setComment(old, comment) }
+            if ctl.entries.indices.contains(s) { comment = ctl.entries[s].comment }
+        }
+        .onChange(of: e.comment) { _, c in if !focused { comment = c } }
+        .onChange(of: focused) { _, on in if !on { ctl.setComment(stop, comment) } }
+    }
+
+    /// A narrow arrow down the side of the stop, to the stop before or after it.
+    private func arrow(left: Bool, enabled: Bool, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            StyIcon(ic: .chevron, color: enabled ? Sty.ink : Sty.border, size: 20).rotationEffect(.degrees(left ? 180 : 0))
+                .frame(width: 28).frame(minHeight: 88).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled)
+        .accessibilityLabel(left ? "Previous stop" : "Next stop")
     }
 }

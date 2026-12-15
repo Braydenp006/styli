@@ -164,8 +164,9 @@ function create() {
   const legend = h("div", { class: "nexus-legend" });
   const label = h("div", { class: "nexus-label", "aria-live": "polite" }, h("span"));
   const card = h("aside", { class: "nexus-card", hidden: true, "aria-label": "Note preview" });
+  const stopFloat = h("div", { class: "nexus-stop-float", hidden: true, "aria-hidden": "true" });
   const arranging = h("p", { class: "nexus-arranging", hidden: true, role: "status" });
-  const stage = h("div", { class: "nexus-stage" }, canvas, arranging, label, tip, legend, card);
+  const stage = h("div", { class: "nexus-stage" }, canvas, arranging, label, tip, legend, card, stopFloat);
   const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
   const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, "Show as list");
@@ -179,6 +180,7 @@ function create() {
     urlChanged: (id) => pathUrl(id),
     onMap: (entry) => stopNode(entry) >= 0,
     close: () => closePaths(),
+    leaveStop: () => closeCard(),
   });
   const body = h("div", { class: "nexus-body" }, panel.element, stage);
   const element = h("section", { class: "nexus-view", "aria-labelledby": "nexus-title" },
@@ -789,6 +791,7 @@ function create() {
       const p = screen(state.nodes[focus].x, state.nodes[focus].y);
       label.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(Math.max(p.y - 56, 8))}px) translate(-50%, 0)`;
     }
+    if (!stopFloat.hidden) placeStopFloat(focus);
   }
 
   function moveTo(v) {
@@ -841,6 +844,8 @@ function create() {
     if (focus < 0) return;
     focus = -1;
     selected = -1;
+    stopFloat.hidden = true;
+    panel.hideStop();
     labelTopic = -1;
     label.classList.remove("is-on");
     card.classList.remove("is-on");
@@ -872,6 +877,8 @@ function create() {
 
   function showCard(i, stop = -1) {
     if (sel && (stop >= 0 || sel.stopAt.has(i))) return showStopCard(stop >= 0 ? stop : sel.stopAt.get(i), i);
+    stopFloat.hidden = true; // an ordinary note: no stop in the panel, no cover floating on the map
+    panel.hideStop();
     const mine = ++cardSeq;
     const nd = meta[i];
     const cover = h("div", { class: "sty-cover-page nexus-card-cover", "aria-hidden": "true" });
@@ -926,45 +933,41 @@ function create() {
     if (await panel.addNote({ id: nd.id, title: nd.title })) showCard(focus); // it is a stop now
   }
 
-  // Stop k of the selected path, on its note i (or -1 when it has no spot on the map): the page preview, which opens the
-  // note, its sticky notes and to-dos, Previous and Next along the path, and the note about this stop.
+  // Stop k of the selected path, on its note i (or -1 when it has no spot on the map): the paths panel shows the stop
+  // on its own, and the note's cover floats beside it on the map.
   function showStopCard(k, i) {
     const mine = ++cardSeq;
-    const entries = sel.path.entries;
-    const entry = entries[k];
+    const entry = sel.path.entries[k];
     const nd = i >= 0 ? meta[i] : { id: entry.id, title: entry.title, folder: "", kind: "note" };
     const onDevice = entry.state === "here";
-    const visit = () => panel.visited(k);
-    const cover = h(onDevice ? "a" : "div", {
-      class: "sty-cover-page nexus-card-cover nexus-stop-cover", "aria-hidden": "true", tabindex: "-1",
-      href: onDevice ? href.note(entry.id) : undefined, onclick: onDevice ? visit : undefined,
-    });
-    const lock = Boolean(sel.path.conflict);
-    const about = h("textarea", {
-      class: "sty-input", rows: 2, "aria-label": "About this stop on the path", placeholder: "About this stop", disabled: lock,
-      onchange: () => panel.setComment(k, about.value),
-    }, entry.comment || "");
-    const step = (to) => h("button", {
-      class: "sty-btn sty-btn--secondary", type: "button", disabled: to < 0 || to >= entries.length,
-      "aria-label": to < k ? "Previous stop" : "Next stop", onclick: () => focusStop(to),
-    }, to < k ? icon("back", 16) : null, to < k ? "Previous" : "Next", to > k ? h("span", { class: "nexus-step-next" }, icon("back", 16)) : null);
-    setChildren(card,
-      h("button", { class: "sty-icon-btn nexus-card-close", type: "button", "aria-label": "Close the preview", onclick: closeCard }, icon("close", 18)),
-      h("p", { class: "nexus-stop-number" }, h("span", { "aria-hidden": "true" }, roman(k + 1)), h("span", { class: "sr-only" }, `Stop ${k + 1} of ${entries.length}`)),
-      h("h2", { class: "nexus-card-title" }, entry.title),
-      nd.folder && nd.folder !== "." ? h("p", { class: "nexus-card-muted" }, nd.folder) : null,
-      onDevice ? cover : h("p", { class: "nexus-card-muted" }, entry.state === "not_here" ? "This note isn't on this device." : entry.state === "trash" ? "This note is in the trash." : "This note can't be found."),
-      onDevice ? createNoteCards(entry.id).element : null,
-      h("label", { class: "sty-field" }, h("span", {}, "About this stop"), about),
-      h("div", { class: "nexus-stop-steps" }, step(k - 1), step(k + 1)),
-      onDevice ? h("a", { class: "sty-btn sty-btn--primary nexus-card-go", href: href.note(entry.id), onclick: visit }, "Go to this note") : null);
-    reveal(mine);
-    if (onDevice) fillCover(cover, nd, mine);
+    card.classList.remove("is-on");
+    card.hidden = true;
+    panel.showStop(k, { folder: nd.folder || "", onDevice, cards: onDevice ? createNoteCards(entry.id).element : null });
+    if (!onDevice || i < 0) {
+      stopFloat.hidden = true;
+      return;
+    }
+    const cover = h("div", { class: "sty-cover-page nexus-stop-cover", "aria-hidden": "true" });
+    setChildren(stopFloat, cover);
+    stopFloat.hidden = false;
+    placeStopFloat(i);
+    fillCover(cover, nd, mine);
+  }
+
+  // The stop's cover, just beside its note, kept there while the camera moves.
+  function placeStopFloat(i) {
+    const p = screen(state.nodes[i].x, state.nodes[i].y);
+    stopFloat.style.transform = `translate(${Math.round(p.x + 18)}px, ${Math.round(Math.max(p.y - 130, 8))}px)`;
   }
 
   // The card's X: the map comes back round the note, or round the path.
   function closeCard() {
-    if (focus >= 0) return unfocus();
+    stopFloat.hidden = true;
+    if (focus >= 0) {
+      unfocus();
+      return;
+    }
+    panel.hideStop();
     cardSeq++;
     card.classList.remove("is-on");
     setTimeout(() => { if (focus < 0) card.hidden = true; }, calm() ? 0 : LABEL_MS);

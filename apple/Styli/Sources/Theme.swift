@@ -129,7 +129,9 @@ extension View {
             if sunk {
                 shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
             } else {
-                shape.fill(fill).shadow(color: StySoft.lit, radius: 4, x: -3, y: -3).shadow(color: StySoft.shade, radius: 5, x: 4, y: 4)
+                // Tighter than the token (-3 -3 8, 4 4 10): that one reaches about 9 pt, more than the usual 8 pt between buttons, so
+                // the next button or the view below covered part of it and it looked cut off.
+                shape.fill(fill).shadow(color: StySoft.lit, radius: 2.5, x: -2, y: -2).shadow(color: StySoft.shade, radius: 3, x: 2, y: 2.5)
             }
         }
     }

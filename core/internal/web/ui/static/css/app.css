@@ -824,6 +824,21 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .paths-stop-title { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .paths-stop-title:hover { text-decoration: underline; }
 .paths-stop-title:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
+.nexus-stop-float { position: absolute; z-index: 3; left: 0; top: 0; width: 88px; pointer-events: none; padding: var(--space-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
+.nexus-stop-float[hidden] { display: none; }
+.nexus-stop-float .nexus-stop-cover { height: 112px; font-size: 7px; line-height: 9px; overflow: hidden; }
+.nexus-stop-float img { width: 100%; height: 100%; object-fit: contain; }
+.paths-bar { display: flex; align-items: center; gap: var(--space-2); }
+.paths-bar-name { flex: 1; min-width: 0; text-align: center; }
+.paths-stop { display: flex; flex-direction: column; gap: var(--space-3); touch-action: pan-y; }
+.paths-stop-head { display: flex; align-items: center; justify-content: space-between; }
+.paths-stop-main { display: flex; align-items: center; gap: var(--space-2); }
+.paths-stop-middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); text-align: center; }
+.paths-stop-title { margin: 0; font: 400 20px/26px var(--font-display); }
+.paths-stop-arrow { width: 28px; min-height: 88px; border: 0; background: none; color: var(--ink); cursor: pointer; }
+.paths-stop-arrow:disabled { color: var(--border); cursor: default; }
+.paths-stop-arrow.is-next svg { transform: rotate(180deg); }
+.paths-stop-move { display: flex; gap: var(--space-2); }
 .paths-stops .sty-chip { align-self: flex-start; }
 .paths-grip { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; color: var(--ink-muted); cursor: grab; user-select: none; }
 .paths-stops > li.is-dragging { opacity: 0.5; }

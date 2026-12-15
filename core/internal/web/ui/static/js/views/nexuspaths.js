@@ -37,6 +37,7 @@ export function createPathsPanel(host) {
   let dropAfter = false;
   let focusAfterDraw = null;
   let listed = null; // the list's last answer, while it is shown
+  let stop = null; // a stop of the selected path shown on its own ({ k, folder, onDevice, cards }), while the map has it in front
   const notice = h("div", { class: "paths-notice" });
   const saveStatus = h("p", { class: "paths-status", role: "status", "aria-live": "polite" });
 
@@ -51,6 +52,7 @@ export function createPathsPanel(host) {
   async function showList() {
     const mine = ++seq;
     path = null;
+    stop = null;
     pathId = null;
     setAdding(false);
     host.selected(null);
@@ -155,6 +157,7 @@ export function createPathsPanel(host) {
     searchOpen = false;
     editingOverview = false;
     dragFrom = null;
+    stop = null;
     setAdding(false);
     setChildren(notice);
     saveStatus.textContent = "";
@@ -182,9 +185,14 @@ export function createPathsPanel(host) {
   }
 
   function backBar() {
+    const name = h("input", {
+      class: "sty-input paths-name paths-bar-name", id: "paths-name", type: "text", value: path?.title || "", disabled: locked(), "aria-label": "Path name",
+      onchange: () => { if (!path) return; path.title = name.value; save(); },
+    });
     return h("div", { class: "paths-bar" },
-      h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: showList }, icon("back", 18), "All paths"),
-      h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Clear the selected path", onclick: () => clear() }, icon("close", 18)));
+      h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => { host.leaveStop?.(); showList(); } }, icon("back", 18), "All paths"),
+      name,
+      h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Clear the selected path", onclick: () => { host.leaveStop?.(); clear(); } }, icon("close", 18)));
   }
 
   // Back to the list, and the map back to full colour.
@@ -198,10 +206,10 @@ export function createPathsPanel(host) {
   function draw() {
     if (!path) return;
     const lock = locked();
-    const titleInput = h("input", {
-      class: "sty-input paths-name", id: "paths-name", type: "text", value: path.title || "", disabled: lock, "aria-label": "Title",
-      onchange: () => { path.title = titleInput.value; save(); },
-    });
+    if (stop && path.entries[stop.k]) {
+      setChildren(body, backBar(), notice, stopView(lock));
+      return;
+    }
     const description = h("textarea", {
       class: "sty-input", id: "paths-description", rows: 2, maxlength: 400, disabled: lock, placeholder: "What this path is for",
       onchange: () => { path.description = description.value; save(); },
@@ -219,7 +227,6 @@ export function createPathsPanel(host) {
         h("span", { class: "grow" }, "This path was changed on two devices. Settle it in the note editor first."),
         h("a", { class: "sty-btn sty-btn--secondary", href: href.note(path.id) }, "Open in the editor")) : null,
       notice,
-      titleInput,
       description,
       saveStatus,
       path.entries.length ? overviewSection(lock) : null,
@@ -227,6 +234,65 @@ export function createPathsPanel(host) {
       path.entries.length ? list : h("p", { class: "paths-empty" }, "No stops yet. Tap notes on the map, or find one by name."),
       addSection(lock));
     restoreFocus();
+  }
+
+  // One stop of the selected path, on its own, while the map has its note in front: the arrows and a swipe move along
+  // the path, the note about the stop is written here.
+  function stopView(lock) {
+    const k = stop.k;
+    const entries = path.entries;
+    const entry = entries[k];
+    const about = h("textarea", {
+      class: "sty-input", rows: 2, "aria-label": "About this stop", placeholder: "About this stop", disabled: lock,
+      onchange: (ev) => setComment(k, ev.target.value),
+    }, entry.comment || "");
+    const el = h("div", { class: "paths-stop" },
+      h("div", { class: "paths-stop-head" },
+        h("p", { class: "nexus-stop-number" }, `Stop ${roman(k + 1)} of ${entries.length}`),
+        h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => host.leaveStop?.() }, "Path overview")),
+      h("div", { class: "paths-stop-main" },
+        h("button", {
+          class: "paths-stop-arrow", type: "button", "aria-label": "Previous stop", disabled: k === 0,
+          onclick: () => host.focusStop(k - 1),
+        }, icon("back", 18)),
+        h("div", { class: "paths-stop-middle" },
+          h("h3", { class: "paths-stop-title" }, entry.title),
+          stop.folder && stop.folder !== "." ? h("p", { class: "nexus-card-muted" }, stop.folder) : null,
+          about),
+        h("button", {
+          class: "paths-stop-arrow is-next", type: "button", "aria-label": "Next stop", disabled: k === entries.length - 1,
+          onclick: () => host.focusStop(k + 1),
+        }, icon("back", 18))),
+      stop.cards || null,
+      stop.onDevice
+        ? h("a", {
+          class: "sty-btn sty-btn--primary", href: href.note(entry.id),
+          onclick: () => { here().set(path.id, entry.id); draw(); },
+        }, "Go to this note")
+        : h("p", { class: "paths-empty" }, stateText(entry.state)),
+      lock ? null : h("div", { class: "paths-stop-move" },
+        h("button", {
+          class: "sty-btn sty-btn--secondary", type: "button", disabled: k === 0,
+          onclick: () => { move(k, k - 1, false); host.focusStop(k - 1); },
+        }, "Move up"),
+        h("button", {
+          class: "sty-btn sty-btn--secondary", type: "button", disabled: k === entries.length - 1,
+          onclick: () => { move(k, k + 1, false); host.focusStop(k + 1); },
+        }, "Move down")));
+    let down = null;
+    el.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY }; });
+    el.addEventListener("pointercancel", () => { down = null; });
+    el.addEventListener("pointerup", (ev) => {
+      if (!down) return;
+      const dx = ev.clientX - down.x;
+      const dy = ev.clientY - down.y;
+      down = null;
+      if (Math.abs(dx) > 60 && Math.abs(dy) < Math.abs(dx) / 2) {
+        const to = k + (dx < 0 ? 1 : -1);
+        if (path?.entries[to]) host.focusStop(to);
+      }
+    });
+    return el;
   }
 
   function stopRow(entry, i, lock) {
@@ -537,6 +603,16 @@ export function createPathsPanel(host) {
     path: () => path,
     adding: () => adding,
     setAdding,
+    // A stop was opened on the map: the panel shows it on its own, until the map lets it go.
+    showStop(k, info) {
+      stop = { k, ...info };
+      draw();
+    },
+    hideStop() {
+      if (!stop) return;
+      stop = null;
+      draw();
+    },
     // A stop was opened on the map: it becomes "You are here" and is marked in the list.
     visited(i) {
       if (!path?.entries[i]) return;

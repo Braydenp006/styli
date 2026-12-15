@@ -156,7 +156,7 @@ private struct InkScreen: View {
         // sits there; a toolbar at the side keeps its buttons above the home bar.
         .ignoresSafeArea(.container, edges: side != .bottom ? .bottom : [])
         let screen = VStack(spacing: 0) {
-            if !full { if let cover { coverHeader(cover) } else { header } }
+            if !full { Group { if let cover { coverHeader(cover) } else { header } }.zIndex(1) } // its buttons' shadows fall over the page, not under it
             Group {
                 switch side {
                 case .left: HStack(spacing: 0) { bar; page }
