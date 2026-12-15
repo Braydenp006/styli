@@ -59,7 +59,7 @@ Steps 1 to 5 were committed on 2026-12-10 (`a481283`). Built since, on 2026-12-1
 Still to do before this file's decisions move into `DESIGN.md` and the file goes:
 
 1. **The user tries the desktop app on Linux for a while,** as a device and as an atrium ("Become the atrium"). Untried on screen: the window size being kept, the error page when a second copy opens the same vault, setting the web password from the atrium's window, the setup wizard and the atrium lock.
-2. **Not checked:** the real `Origin` and `Sec-Fetch-Site` headers Wails sends (the guard accepts no Origin or the window's own); a burst of about a dozen `/api/activity` requests seen once; the editor copies the whole note on each keystroke (`tools/editor/src/editor.js`, `u.state.doc.toString()`).
+2. **Not checked:** the real `Origin` and `Sec-Fetch-Site` headers Wails sends (the guard accepts no Origin or the window's own); a burst of about a dozen `/api/activity` requests seen once (cause not found; since 2026-12-15 the toasts' poll keeps at least 2 s between looks, `MIN_GAP_MS` in `toasts.js`); the editor copies the whole note on each keystroke (`tools/editor/src/editor.js`, `u.state.doc.toString()`).
 3. **Windows and macOS** (phase 7 for the extras): desktop builds and icons, open at sign-in, and locking when the computer locks.
 4. **Then** move the decisions into `DESIGN.md` (How it is built, desktop app) and delete this file.
 

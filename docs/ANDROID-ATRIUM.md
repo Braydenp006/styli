@@ -1,71 +1,76 @@
-# Android as the atrium: plan (proposed 2026-12-10, answered; the plan must be rewritten for the answers before it is agreed)
+# Android as the atrium: plan (rewritten and agreed 2026-12-15)
 
-No code for atrium mode yet (only the backup fix below). Once agreed, the decisions move into `DESIGN.md` and this file goes.
+Step 3 is built. Once the rest is built, the decisions move into `DESIGN.md` and this file goes.
 
-## What the first version does
+## What changed since the first plan (2026-12-10)
 
-An Android phone or tablet holds the vault and serves your other devices: pairing, sync, history, trash, the web UI and the AI queue, the same core as on Linux.
+The first plan made the atrium device do nothing else. Your answers:
 
-**Atrium only (proposed).** A device set up as the atrium does not also work as a handwriting device. It shows one Atrium screen. Handwriting on the atrium itself would mean the Kotlin app and the Go core writing the same folder at once, which needs its own locking and merge design. Left for later.
+1. A tablet you write on can be the atrium. It stays the one Styli app: the app switches into atrium mode, with no second app and no "atrium only" device. We say plainly that a phone or tablet atrium has limits and a computer or server is the better home.
+2. The web UI for other devices (the iPhone browser) stays out of the first version.
+3. App backup stays off by default; Settings gets a switch to turn it on, with a warning.
 
-## How it fits together
+## The key finding: the hard part already exists
 
-| Part | Proposal |
+The first plan said writing on the atrium "needs its own locking and merge design". It mostly doesn't. On the tablet today the Kotlin app and the Go vault already write the same folder, and they already share a lock: the app is the vault's **Keeper** (`core/internal/vault/keeper.go`, `NotebookKeeper` in `core/mobile/core.go`). Before the vault changes a notebook's folder it asks the app; while the app has the notebook open, the vault gets `ErrInUse` and touches nothing. Hand-written pages reach the vault by the scan, as they do now.
+
+So in atrium mode the app keeps writing exactly as it does as a device. What changes is who else writes: instead of the device's sync pulling from an atrium, other devices push into this vault.
+
+## What has to change
+
+| Part | Change |
 | --- | --- |
-| Starting the core | `core/mobile` gets `StartAtrium` and `StopAtrium`, which run the existing `app.Run` |
-| Vault | `Documents/Tabularium`, so notes survive removing the app |
-| Key, settings, AI results | The app's private folder, outside the vault, as on Linux |
-| Search index | The app's cache folder, passed in (Android has no default Go can use) |
-| Pairing and admin | The existing web UI in a WebView, on 127.0.0.1 only, signed in with a one-time link from the core |
-| Staying alive | Foreground service with a permanent notification, type `specialUse`, plus a request to skip battery optimisation and a Wi-Fi lock |
-| After a reboot | Starts again by itself after the first unlock |
-| Being found | Android's own `NsdManager` announces `_styli._tcp` with the same two fields as today; the Go announcer is off |
-| AI | The reader setting points at a computer on your network. Pages wait while it is off |
+| One vault, not two | The atrium server (`app.Run`) today opens its own `vault.Vault`. On the tablet it must use the one `core/mobile` already holds, with the app as its Keeper. Two vault objects on one folder would each keep their own `.ids/` records and scans. `app.Config` gets the open vault (or the Keeper); `core/mobile` gets `StartAtrium` / `StopAtrium` that run `app.Run` with it. |
+| A push into an open notebook | Today the atrium answers `ErrInUse` with a 500 (`syncsrv.go` `failErr` has no case for it), and a 500 ends the pushing device's whole sync pass (`syncdev/engine.go` `groupErr`). The atrium must answer 409 `in_use`, so the device holds back only that notebook and tries again next pass. Its changes stay safe on the device meanwhile. This is a sync change: tests with a notebook held open, the push retried after release, and the device going offline in between. |
+| Waiting on release | When the app closes a notebook, `NotebookClosed` already wakes the vault (`Wake`). Devices pick up the change on their next pass; nothing new is needed unless the wait feels long, and then a "changes waiting" hint on the open notebook. |
+| The app's own sync | In atrium mode the device sync engine doesn't run (there is no atrium to sync with). Its notes are the atrium's notes. |
+| Becoming the atrium | First version: only from setup, before pairing, as the first plan said. Turning a paired tablet with notes into the atrium is the handover (`docs/ATRIUM-HANDOVER.md`), which already exists on the desktop; its Android screens come later. |
+| Staying alive | Foreground service with a permanent notification, type `specialUse` (Android 15 stops `dataSync` after 6 hours a day), a request to skip battery optimisation, a Wi-Fi lock, start again after the first unlock following a reboot. |
+| Being found | Android's `NsdManager` announces `_styli._tcp` with the same two fields as today; the Go announcer is off. |
+| Pairing and admin | Native screens (agreed 2026-12-15), not the WebView the first plan proposed: Settings, Atrium already exists on the tablet (`930f607`) for settings. Add pairing words and emoji and the device list there. No web sign-in needed on the tablet itself. |
+| AI | The reader setting points at a computer on the network. Pages wait while it is off. |
+| App backup | `allowBackup` is already off. Add the opt-in switch in Settings with the warning (the device key and, on an atrium, every note would go to the Google account). |
 
-`specialUse` rather than `dataSync`: Android 15 stops a `dataSync` service after 6 hours a day.
+## Saying the limits out loud
+
+Shown when atrium mode is chosen in setup, and in Settings, Atrium (wording agreed 2026-12-15):
+
+> It's recommended to use a computer as the atrium to get full functionality out of Styli. With a tablet as the atrium you miss out on:
+> - Syncing while this tablet is off, asleep for long or away from home: your other devices can't sync with each other then.
+> - The web UI, so no iPhone browser access and no admin from a browser.
+> - AI reading on the atrium itself: it needs a computer on your network to read handwriting, and pages wait while that computer is off.
+> - Steady background running: Android may pause Styli to save battery.
+> - Moving the atrium here from a tablet that already has notes (start with an empty tablet instead).
 
 ## Not in the first version
 
-- Web UI for other devices (the iPhone) over the network.
-- Handwriting on the atrium device. - if a tablet is the atrium it needs to be able to also be able to write, is your solution 2 seperate apps, one as the atrium and one as the styli app itself? I thnk that is clunky, it should just change the styli app itself if the tablet is granted atrium permissions
-- Turning a paired device that already has notes into the atrium. Setup offers atrium mode only before pairing, with an empty `Documents/Tabularium`.
-- Worker pull. A reader address already covers AI on a computer.
-- Moving an existing atrium to the phone (handover, its own plan).
+- The web UI for the iPhone browser over the network.
+- Turning a paired tablet that has notes into the atrium (the handover's Android screens).
+- Worker pull: it waits for this, and is planned after it.
 
 ## Steps
 
-| # | Step | Model |
+| # | Step | Who |
 | --- | --- | --- |
-| 1 | Spike: run the core as an atrium on the tablet with sample notes. Check that it starts, announces, pairs, and survives an hour with the screen off | Opus (keys, pairing) |
-| 2 | `StartAtrium` / `StopAtrium`, folders, tests | Opus (keys) |
-| 3 | Foreground service, notification, battery, reboot | Sonnet |
-| 4 | Announce with `NsdManager` | Sonnet |
-| 5 | Setup choice and Atrium screen with the WebView sign-in | Opus (login) |
-| 6 | Data tests on the tablet's own storage (it ignores case), killed mid-write | Opus |
-
-I would write these myself: `.handoff.json` keeps workers out of `core/mobile`.
+| 1 | Spike on the tablet with sample notes: the core as atrium, announce, pair a laptop, an hour with the screen off. Measures whether Samsung kills the service before anything is built on it. | Opus (keys, pairing) |
+| 2 | One vault: `app.Config` takes the open vault, `StartAtrium` / `StopAtrium`, folders (search index in the cache folder, key and settings in the private folder). Tests. | Opus |
+| 3 | 409 `in_use` for a push into a held notebook, device holds that group only. **Built 2026-12-15** (`syncsrv.go` `failErr`, test `syncdev/atriumkeeper_test.go`). | Opus (sync) |
+| 4 | Foreground service, notification, battery, reboot. | Worker, with a short brief |
+| 5 | `NsdManager` announce. | Worker |
+| 6 | Setup choice with the limits text; pairing and devices in Settings, Atrium. | Opus (pairing) |
+| 7 | Backup opt-in switch with the warning. | Worker |
+| 8 | Data tests on the tablet's own storage (it ignores case), killed mid-write, while writing on the open notebook. | Opus |
 
 ## Risks, none checked on a device yet
 
-1. **Android may stop the service anyway.** Samsung is known for it. Step 1 measures this before anything is built on it.
-2. **Go may not be able to list network interfaces on Android 11 and later** (a known Go limitation). That would break the announcer, and may mean the tablet's "find my atrium" has never worked by itself. Check on the tablet.
-3. **Outside edits** (a file manager changing a note) may not raise file events on shared storage. May need a timed rescan.
-4. **Removing the app deletes the atrium's key.** The notes stay, but every device has to pair again.
-
-## Found while planning: app backup is on
-
-`AndroidManifest.xml` does not set `android:allowBackup`, which means on. Android may copy the app's private folder, including this device's key, to the user's Google account. That is true of the tablet app today, and in atrium mode the AI's output would go too. The design says no third-party cloud. The fix is `android:allowBackup="false"` and a data extraction rule excluding device-to-device transfer. It should be done now, whatever happens to this plan.
-
-**Done (security audit, 2026-12-10):** `android:allowBackup="false"` and `dataExtractionRules` are set, so backup is off. **Not built:** the opt-in in Settings, with a warning, that answer 3 asks for.
+1. **Android may stop the service anyway.** Samsung is known for it. Step 1 measures this.
+2. **Go may not list network interfaces on Android 11 and later.** That is why the announce is Android's own.
+3. **Outside edits** (a file manager changing a note) may raise no file events on shared storage. May need a timed rescan.
+4. **Removing the app deletes the atrium's key.** The notes stay in `Documents/Tabularium`, but every device must pair again (or use recovery).
+5. **A notebook left open for hours** holds back other devices' changes to it for that long. Acceptable for one person; the hint in "Waiting on release" covers it.
 
 ## Questions
 
-1. Which device would be the atrium: a spare phone, or the tablet you write on? If the tablet, "atrium only" does not work for you and the plan changes a lot.
-2. Is it fine to keep the web UI for other devices (the iPhone) out of the first version?
-3. Fix the backup setting now?
-
-## Answers:
-
-1. yeah the tablet as the atrium would be a possibility, and your solutiuon does not work, we can do what I posed above, or we can openly say that having a tablet or mobile device as the atrium will have it's limitations and just push it as far as we can while making it known that a PC or server for it would be better
-2. yes thats fine
-3. yes have it off by default, but allow the users to turn it on in settings with our warning, some may want it 
+1. ~~Native or WebView?~~ Native (answered 2026-12-15).
+2. ~~Limits text?~~ Answered 2026-12-15, above.
+3. Step 1 needs the tablet on adb and a laptop to pair. Fine to do it the next time you're at the computer?

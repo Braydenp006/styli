@@ -35,6 +35,19 @@ func TestTabletCardsOnATypedNote(t *testing.T) {
 	}
 }
 
+// A note this device doesn't hold (a path stop only the atrium has) says so in words, not "vault: not found".
+func TestCardsOfANoteNotHere(t *testing.T) {
+	c, _ := pathTablet(t, map[string]string{"a.md": "# A\n"})
+	for _, err := range []error{
+		func() error { _, err := c.CardsJSON("NOTHERE"); return err }(),
+		func() error { _, err := c.PutCard("NOTHERE", `{"kind":"sticky","text":"x"}`, -1); return err }(),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "isn't on this device") {
+			t.Fatalf("got %v", err)
+		}
+	}
+}
+
 // For a notebook the app has open, the app edits the cards file's text itself.
 func TestEditCardsText(t *testing.T) {
 	text, err := EditCardsText("", `{"kind":"sticky","text":"Ask Dana"}`, -1, "")

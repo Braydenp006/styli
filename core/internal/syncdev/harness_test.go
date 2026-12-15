@@ -46,10 +46,13 @@ type atrium struct {
 func newAtrium(t *testing.T) *atrium { return newAtriumProtocol(t, 0) }
 
 // newAtriumProtocol is newAtrium reporting sync protocol p (0: the build's).
-func newAtriumProtocol(t *testing.T, p int) *atrium {
+func newAtriumProtocol(t *testing.T, p int) *atrium { t.Helper(); return newAtriumWith(t, p, nil) }
+
+// newAtriumWith is newAtriumProtocol with an app on the atrium itself (a tablet atrium), when k is not nil.
+func newAtriumWith(t *testing.T, p int, k vault.Keeper) *atrium {
 	t.Helper()
 	root := t.TempDir()
-	v := must(vault.Open(root))
+	v := must(vault.OpenWith(root, k))
 	v.SetNotebooks(notebooksOn)
 	v.SetHistoryWindow(0) // every save is its own version, so none can fold away unseen
 	devs := must(devices.Open(root))

@@ -108,6 +108,8 @@ func cardsPlain(err error) error {
 		return errors.New("this notebook is open; change its cards there")
 	case errors.Is(err, vault.ErrConflict):
 		return errors.New("this note changed meanwhile; try again")
+	case errors.Is(err, vault.ErrNotFound): // a path or Nexus card can name a note only the atrium holds
+		return errors.New("this note isn't on this device, so its sticky notes and to-dos can't be shown here")
 	}
 	return plain(err)
 }

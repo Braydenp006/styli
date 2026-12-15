@@ -3,7 +3,7 @@
 // and how long a toast stays. Run with `node --test`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newestEventTime, selectNewEvents, mergeToasts, toastDurationMs, KIND_LABELS } from "../ui/static/js/toasts.js";
+import { newestEventTime, selectNewEvents, mergeToasts, toastDurationMs, KIND_LABELS, pollDue, MIN_GAP_MS } from "../ui/static/js/toasts.js";
 
 const T1 = "2025-01-01T10:00:00Z";
 const T2 = "2025-01-01T11:00:00Z";
@@ -62,4 +62,12 @@ test("toastDurationMs gives conflicts and failed changes longer to be read", () 
 
 test("the kind labels are the ones the stack shows", () => {
   assert.deepEqual(KIND_LABELS, { ai: "AI reading", conflict: "Conflict", failed: "Failed change", rollback: "Rollback" });
+});
+
+test("pollDue lets the first look through and holds back looks that come too close together", () => {
+  assert.equal(pollDue(null, 1000), true);
+  assert.equal(pollDue(1000, 1000), false);
+  assert.equal(pollDue(1000, 1000 + MIN_GAP_MS - 1), false);
+  assert.equal(pollDue(1000, 1000 + MIN_GAP_MS), true);
+  assert.ok(MIN_GAP_MS < 5000, "the gap must stay under the 5 s poll, or ordinary ticks get skipped");
 });

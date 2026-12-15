@@ -656,6 +656,8 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 		fail(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, errBusy):
 		busy(w)
+	case errors.Is(err, vault.ErrInUse): // the app on a tablet atrium has the notebook open; the device tries again later
+		fail(w, http.StatusConflict, "in_use", "the notebook is open on the atrium")
 	default:
 		if errors.Is(err, io.ErrUnexpectedEOF) {
 			fail(w, http.StatusBadRequest, "bad_request", "the upload was cut short")

@@ -8,6 +8,10 @@ import { h } from "./dom.js";
 
 const POLL_MS = 5000;
 const MAX_VISIBLE = 4;
+// The least time between two looks. Timer ticks or visibility changes that
+// arrive in a rush (a dozen /api/activity requests were once seen at once in
+// the desktop window) then make one request, not one each.
+export const MIN_GAP_MS = 2000;
 
 export const KIND_LABELS = { ai: "AI reading", conflict: "Conflict", failed: "Failed change", rollback: "Rollback" };
 const TOAST_KINDS = new Set(["ai", "conflict", "failed", "rollback"]);
@@ -50,12 +54,18 @@ export function toastDurationMs(kind) {
   return kind === "conflict" || kind === "failed" ? 15000 : 8000;
 }
 
+// Whether enough time has passed since the last look to ask again.
+export function pollDue(lastAt, now) {
+  return lastAt == null || now - lastAt >= MIN_GAP_MS;
+}
+
 // ---- the stack itself ----
 
 let region = null;
 let pollTimer = null;
 let pollBusy = false;
 let pollSeq = 0;
+let lastPollAt = null;
 let lastSeen = null;
 let stopped = false;
 const pending = new Map(); // toast element -> its dismiss function
@@ -64,6 +74,7 @@ export function mountToasts() {
   if (region?.isConnected) return region;
   stopped = false;
   lastSeen = null;
+  lastPollAt = null;
   region = h("div", { class: "notifs", role: "region", "aria-label": "Notifications" });
   document.body.append(region);
   document.addEventListener("visibilitychange", onVisibility);
@@ -89,8 +100,9 @@ function onVisibility() {
 }
 
 async function poll() {
-  if (stopped || pollBusy) return;
+  if (stopped || pollBusy || !pollDue(lastPollAt, Date.now())) return;
   pollBusy = true;
+  lastPollAt = Date.now();
   const mine = ++pollSeq;
   try {
     const res = await api.get(lastSeen == null ? "/api/activity?limit=1" : "/api/activity?since=" + encodeURIComponent(lastSeen));
