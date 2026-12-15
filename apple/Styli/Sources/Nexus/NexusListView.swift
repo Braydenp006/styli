@@ -92,7 +92,7 @@ struct NexusListView: View {
 
     /// The note in the library, when this device has it: the same match the Nexus card's preview makes.
     private func noteFile(_ i: Int) -> NoteFile? {
-        guard let file = local?[m.ids[i]], let lib = model.lib else { return nil }
-        return lib.root.allFiles().first(where: { (lib.path($0.0) + [$0.1.name + "." + file.url.pathExtension]).joined(separator: "/") == file.rel })?.1
+        guard let file = local?[m.ids[i]] else { return nil }
+        return NotePreview.libraryFile(file, model)
     }
 }

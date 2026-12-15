@@ -14,6 +14,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
@@ -442,7 +447,6 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
     var error by remember { mutableStateOf<String?>(null) }
     var which by remember(id) { mutableIntStateOf(0) }
     var askReplace by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<String?>(null) } // the speaker key being named
     var naming by remember { mutableStateOf(false) } // the recording's own name
     var hasModel by remember { mutableStateOf(true) }
     LaunchedEffect(id, AudireLive.changes) {
@@ -459,15 +463,20 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
     }
     val n = note
     val rec = n?.recordings?.getOrNull(which)
-    TitleBar({
-        TextButton(onBack) { Text("Back") }
-        Text(rec?.listed?.title ?: "Recording", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }) {
-        if (rec != null) OutlinedButton({ naming = true }) { Text("Rename") }
-        if (rec != null) OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
-        if (n != null && n.recordings.any { it.cues.isNotEmpty() }) Button({ if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } }, enabled = !n.filling) {
-            Text(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out")
-        }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+    // The back arrow, and the name centred over the screen; a tap on the name renames the recording and its note (AudireView.swift).
+    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+        Text(
+            rec?.listed?.title ?: "Recording",
+            Modifier.align(Alignment.Center).padding(horizontal = 52.dp).clickable(enabled = rec != null) { naming = true },
+            color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Box(
+            Modifier.align(Alignment.CenterStart).size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
+                .semantics { contentDescription = "Back" },
+            contentAlignment = Alignment.Center,
+        ) { SvgIcon("M15 18l-6-6 6-6", sty.ink) }
     }
     if (askReplace) AlertDialog(
         onDismissRequest = { askReplace = false },
@@ -494,28 +503,52 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
         )
     }
     error?.let { Text(it, color = sty.danger) }
-    if (n == null) { Text("Reading the recording…", color = sty.inkMuted); return }
-    if (rec == null) { Text("This note has no recordings now.", color = sty.inkMuted); return }
+    val player = rec?.let { rememberPlayer(sync, id, it.listed) }
+    Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        if (n == null) Text("Reading the recording…", color = sty.inkMuted)
+        else if (rec == null) Text("This note has no recordings now.", color = sty.inkMuted)
+        else AudireNoteBody(sync, id, n, rec, player, hasModel, which, { which = it }) { f -> act(f) }
+    }
+    // The pill along the bottom, two rows: the player, then Open note and Fill out (Fill out keeps the room of its longest label).
+    if (n != null && rec != null) Column(
+        Modifier.fillMaxWidth().padding(bottom = StySize.space2).styGlass(androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).padding(StySize.space3),
+        verticalArrangement = Arrangement.spacedBy(StySize.space2),
+    ) {
+        player?.let { PlayerBar(it) } ?: Text(
+            when {
+                !rec.listed.hasAudio -> "The audio of this recording was removed. Its transcript stays."
+                rec.listed.lengthMs == 0L -> "The audio of this recording isn't on this device yet."
+                else -> "Reading the audio…"
+            },
+            Modifier.fillMaxWidth().heightIn(min = 44.dp), color = sty.inkMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.CenterHorizontally)) {
+            OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
+            if (n.recordings.any { it.cues.isNotEmpty() }) Button({ if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } }, enabled = !n.filling) {
+                ReservedLabel(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out", listOf("Fill out", "Filling out…", "Fill out again"))
+            }
+        }
+    }
+    }
+}
+
+/** A recording's transcript and its speakers, between the name and the player (a tap on a line plays from it). */
+@Composable
+private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: AudireRecording, player: Player?, hasModel: Boolean,
+                           which: Int, onWhich: (Int) -> Unit, act: (() -> Unit) -> Unit) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    var renaming by remember { mutableStateOf<String?>(null) } // the speaker key being named
     if (n.recordings.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         n.recordings.forEachIndexed { i, r ->
             val chosen = i == which
             Text(
                 "Recording ${i + 1} · ${Audire.clock(r.listed.lengthMs)}",
-                Modifier.clip(StyShapes.Crumb).background(if (chosen) sty.honeyTint else sty.surface).clickable { which = i }.padding(horizontal = StySize.space3, vertical = StySize.space1),
+                Modifier.clip(StyShapes.Crumb).background(if (chosen) sty.honeyTint else sty.surface).clickable { onWhich(i) }.padding(horizontal = StySize.space3, vertical = StySize.space1),
                 color = if (chosen) sty.honeyText else sty.inkMuted,
             )
         }
     }
-    val player = rememberPlayer(sync, id, rec.listed)
-    player?.let { PlayerBar(it) } ?: Text(
-        when {
-            !rec.listed.hasAudio -> "The audio of this recording was removed. Its transcript stays."
-            rec.listed.lengthMs == 0L -> "The audio of this recording isn't on this device yet."
-            else -> "Reading the audio…"
-        },
-        color = sty.inkMuted,
-    )
-
     val working = AudireLive.working[id]
     if (rec.cues.isEmpty()) {
         Text(working ?: "Not transcribed yet.", color = sty.inkMuted)
@@ -566,7 +599,15 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
                 Text(Audire.clock(c.startMs), Modifier.width(56.dp), color = sty.honeyText, style = MaterialTheme.typography.bodySmall)
                 Column(Modifier.weight(1f)) {
                     if (c.speaker.isNotEmpty()) Text(Audire.shownSpeaker(c.speaker, rec.names), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                    Text(c.text, color = sty.ink)
+                    // A tap on a word plays from that word; on the rest of the line, from the line's start.
+                    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+                    Text(
+                        if (i == playing && player?.playing == true) spoken(c.text, c.startMs, c.endMs, now, sty.honeyTint, sty.honeyText) else AnnotatedString(c.text),
+                        Modifier.pointerInput(c) {
+                            detectTapGestures { at -> layout?.let { player?.seek(wordMs(c.text, c.startMs, c.endMs, it.getOffsetForPosition(at)), play = true) } }
+                        },
+                        color = sty.ink, onTextLayout = { layout = it },
+                    )
                 }
             }
         }
@@ -613,10 +654,14 @@ private fun rememberPlayer(sync: SyncCore, id: String, r: AudireListed): Player?
 private fun PlayerBar(p: Player) {
     val sty = LocalSty.current
     Row(
-        Modifier.fillMaxWidth().styGlass(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(horizontal = StySize.space3, vertical = StySize.space2),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
     ) {
-        Button({ p.toggle() }) { Text(if (p.playing) "Pause" else "Play") }
+        Box(
+            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(sty.honey)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { p.toggle() }.semantics { contentDescription = if (p.playing) "Pause" else "Play" },
+            contentAlignment = Alignment.Center,
+        ) { SvgIcon(if (p.playing) "M7 5h3v14H7zM14 5h3v14h-3z" else "M8 5v14l11-7z", sty.onHoney) }
         Text(Audire.clock(p.positionMs), color = sty.inkMuted)
         var dragging by remember { mutableStateOf<Float?>(null) }
         Slider(
@@ -627,4 +672,29 @@ private fun PlayerBar(p: Player) {
         Text(Audire.clock(p.lengthMs), color = sty.inkMuted)
         TextButton({ p.nextSpeed() }) { Text(if (p.speed == 1f) "1×" else "${p.speed}×") }
     }
+}
+
+/**
+ * A line's text with the word being said marked. Only a line's start and end are known, so the word is found by how far
+ * through the line the audio is, spread over its letters (as AudireView.swift's spoken).
+ * shortcut: the word is estimated from the line's timing, not heard; use per-word times once the transcript keeps them.
+ */
+internal fun spoken(text: String, startMs: Long, endMs: Long, now: Long, back: Color, ink: Color): AnnotatedString {
+    val f = (now - startMs).toDouble() / maxOf(1L, endMs - startMs)
+    if (f < 0 || f > 1 || text.isEmpty()) return AnnotatedString(text)
+    val at = minOf(text.length - 1, (f * text.length).toInt())
+    var a = at; var b = at
+    while (a > 0 && !text[a - 1].isWhitespace()) a--
+    while (b < text.length && !text[b].isWhitespace()) b++
+    return buildAnnotatedString {
+        append(text)
+        if (a < b) addStyle(SpanStyle(background = back, color = ink), a, b)
+    }
+}
+
+/** When the word holding letter [at] of a line is said, estimated by its place in the line (as [spoken] marks it). */
+internal fun wordMs(text: String, startMs: Long, endMs: Long, at: Int): Long {
+    var a = at.coerceIn(0, maxOf(0, text.length - 1))
+    while (a > 0 && !text[a - 1].isWhitespace()) a--
+    return startMs + ((endMs - startMs).coerceAtLeast(1L) * a / maxOf(1, text.length))
 }

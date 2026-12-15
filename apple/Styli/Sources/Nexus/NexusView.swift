@@ -769,7 +769,12 @@ struct NotePreview: View {
     /// The Tabularium's file for a note on this device, matched by its path.
     static func libraryFile(_ file: LocalNote, _ model: LibraryModel) -> NoteFile? {
         guard let lib = model.lib else { return nil }
-        return lib.root.allFiles().first(where: { (lib.path($0.0) + [$0.1.name + "." + file.url.pathExtension]).joined(separator: "/") == file.rel })?.1
+        // Matched by where both are on disk, which holds however the names are spelled; then by the rebuilt path, as before.
+        let want = file.url.standardizedFileURL.resolvingSymlinksInPath().path
+        return lib.root.allFiles().first(where: { e in
+            if let d = LibraryModel.disk(e.1)?.standardizedFileURL.resolvingSymlinksInPath().path, d == want || d == want + "/" { return true }
+            return (lib.path(e.0) + [e.1.name + "." + file.url.pathExtension]).joined(separator: "/") == file.rel
+        })?.1
     }
 
     /// The first few hundred characters of a Markdown file, without its front matter or heading marks.
