@@ -34,11 +34,23 @@ class LibUi {
     var recentOpen by mutableStateOf(true)
     var selecting by mutableStateOf(false) // select mode: taps pick notes and folders instead of opening them
     val selected = androidx.compose.runtime.mutableStateListOf<Any>() // NoteFile or Folder
+    var notice by mutableStateOf<String?>(null) // bottom message card text
+    var undo by mutableStateOf<(() -> Unit)?>(null) // optional Undo action on the message card
+    var noticeId by mutableIntStateOf(0) // bumped on each message so the 8s timer resets even for identical text
     private var tick by mutableIntStateOf(0)
 
     fun startSelect(first: Any? = null) { selecting = true; selected.clear(); first?.let { selected.add(it) } }
     fun toggle(x: Any) { if (!selected.remove(x)) selected.add(x) }
     fun stopSelect() { selecting = false; selected.clear() }
+
+    /** Shows [text] on the bottom message card, with an optional Undo button. */
+    fun say(text: String, onUndo: (() -> Unit)? = null) {
+        notice = text
+        undo = onUndo
+        noticeId++
+    }
+
+    fun clearNotice() { notice = null; undo = null }
 
     /**
      * Runs changes to the library that touch the disk. If the disk refuses one, it says so in plain words and that change did
@@ -47,7 +59,7 @@ class LibUi {
     fun attempt(context: android.content.Context, what: String, block: () -> Unit): Boolean = try {
         block(); true
     } catch (e: java.io.IOException) {
-        android.widget.Toast.makeText(context, "Could not $what: ${e.message}", android.widget.Toast.LENGTH_LONG).show(); false
+        say("Could not $what: ${e.message}"); false
     } finally { changed() }
 
     /** Held while the disk and the library are being brought in line (a rescan, a delete), so two never interleave. */

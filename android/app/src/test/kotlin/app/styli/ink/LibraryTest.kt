@@ -32,6 +32,34 @@ class LibraryTest {
         assertThrows(IllegalArgumentException::class.java) { lib.newFile(f, "   ") }
     }
 
+    @Test fun takenIgnoresCaseAndSpaces() {
+        assertTrue(Library.taken(" work ", listOf("Ideas", "Work")))
+        assertFalse(Library.taken("Works", listOf("Work")))
+    }
+
+    @Test fun putBackUndoesAMoveUnlessItMovedSince() {
+        val a = lib.newFolder("A"); val b = lib.newFolder("B")
+        val file = lib.newFile(a, "Plan")
+        lib.newFile(b, "Plan")
+        lib.moveFile(a, file, b)
+        assertEquals("Plan 2", file.name)
+        assertTrue(lib.putBack(file, a, "Plan", b, "Plan 2"))
+        assertTrue(a.files.any { it === file }); assertEquals("Plan", file.name)
+        lib.moveFile(a, file, b)
+        lib.renameFile(b, file, "Other")
+        assertFalse(lib.putBack(file, a, "Plan", b, "Plan 2"))
+        assertTrue(b.files.any { it === file })
+    }
+
+    @Test fun putBackUndoesAFolderMove() {
+        val a = lib.newFolder("A"); val b = lib.newFolder("B")
+        val inner = lib.newFolder("Inner", parent = a)
+        assertTrue(lib.moveFolder(inner, b))
+        assertTrue(lib.putBack(inner, a, "Inner", b, "Inner"))
+        assertSame(a, inner.parent)
+        assertFalse(lib.putBack(inner, a, "Inner", b, "Inner"))
+    }
+
     @Test fun renameKeepsOwnNameFree() {
         val f = lib.newFolder("A")
         val a = lib.newFile(f, "One")

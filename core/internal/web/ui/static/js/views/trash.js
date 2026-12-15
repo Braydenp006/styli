@@ -179,14 +179,31 @@ function choose(t, e) {
   drawBulk();
 }
 
+async function undoRestore(list) {
+  let failed = 0;
+  for (const t of list) {
+    try {
+      await api.post(`/api/notes/${encodeURIComponent(t.id)}/${t.local_only ? "clear" : "trash"}`);
+    } catch { failed++; }
+  }
+  app.refreshFolders();
+  changed();
+  load();
+  if (failed) showToast("It has changed since, so it was left as it is.");
+}
+
 async function restoreSelected() {
   const chosen = items.filter((t) => picked.has(t.id));
+  const ok = [];
   let failed = 0;
   for (const t of chosen) {
-    try { await api.post(`/api/trash/${encodeURIComponent(t.id)}/restore`, {}); } catch { failed++; }
+    try { await api.post(`/api/trash/${encodeURIComponent(t.id)}/restore`, {}); ok.push(t); } catch { failed++; }
   }
   picked.clear();
-  showToast(failed ? `Restored ${chosen.length - failed} of ${chosen.length}. ${failed} couldn't go back (something with the same name is there), so restore those one at a time.` : `Restored ${chosen.length} ${chosen.length === 1 ? "item" : "items"}.`);
+  const msg = failed
+    ? `Restored ${chosen.length - failed} of ${chosen.length}. ${failed} couldn't go back (something with the same name is there), so restore those one at a time.`
+    : `Restored ${chosen.length} ${chosen.length === 1 ? "item" : "items"}.`;
+  showToast(msg, ok.length && !failed ? { actionLabel: "Undo", onAction: () => undoRestore(ok) } : {});
   app.refreshFolders();
   changed();
   load();
@@ -362,7 +379,7 @@ async function restoreElsewhere(t, title) {
 }
 
 function restored(t, title) {
-  showToast(`Restored “${title}”.`, { actionLabel: "Open", onAction: () => { location.hash = href.note(t.id); } });
+  showToast(`Restored “${title}”.`, { actionLabel: "Undo", onAction: () => undoRestore([t]) });
   app.refreshFolders();
   changed();
   load();

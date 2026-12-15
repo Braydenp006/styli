@@ -348,6 +348,31 @@ public final class Library {
         return true
     }
 
+    /// True if [name] (trimmed) is one of [names], in any case: most disks fold case, so "work" clashes with "Work".
+    /// The dialogs ask for another name rather than quietly making "Work 2".
+    public static func taken(_ name: String, _ names: [String]) -> Bool {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return names.contains { $0.lowercased() == n }
+    }
+
+    /// Undo of a move or rename: puts [file] back in [was] as [wasName], if it is still in [now] as [nowName], as the move
+    /// left it. False, and nothing changes, if it has moved or been renamed since (by a sync, say).
+    @discardableResult
+    public func putBack(_ file: NoteFile, was: Folder, _ wasName: String, now: Folder, _ nowName: String) throws -> Bool {
+        guard now.files.contains(where: { $0 === file }), file.name == nowName, contains(was) else { return false }
+        try moveFile(now, file, was)
+        if file.name != wasName { try renameFile(was, file, wasName) }
+        return true
+    }
+
+    /// The same for a folder.
+    @discardableResult
+    public func putBack(_ f: Folder, was: Folder, _ wasName: String, now: Folder, _ nowName: String) throws -> Bool {
+        guard f.parent === now, f.name == nowName, contains(f), contains(was), try moveFolder(f, was) else { return false }
+        if f.name != wasName { try renameFolder(f, wasName) }
+        return true
+    }
+
     /// Marks [file] as just opened (so it shows first in recents).
     public func open(_ file: NoteFile) { file.opened = clock() }
 

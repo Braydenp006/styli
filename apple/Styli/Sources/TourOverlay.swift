@@ -150,7 +150,7 @@ private let TOUR: [TourStep] = [
     ]),
     TourStep(id: "mesh", section: .settings, sample: false, title: "Beyond one device", points: [P(nil, MESH_TEXT)]),
     TourStep(id: "pair", section: .settings, sample: false, title: "Link your first device", points: [
-        P("settings.pair", "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
+        P(nil, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
     ]),
 ]
 
@@ -173,8 +173,11 @@ struct TourOverlay: View {
             let point = step.points[min(tour.sub, step.points.count - 1)]
             GeometryReader { g in
                 let origin = g.frame(in: .global).origin
+                let safe = TabBarSpots.safeInsets()
+                let topInset = max(g.safeAreaInsets.top, safe.top)
+                let bottomInset = max(g.safeAreaInsets.bottom, safe.bottom)
                 let found = point.target.flatMap { tour.frames[$0] ?? point.tap.flatMap(TabBarSpots.frame) }
-                    .map { $0.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -6, dy: -6) }
+                    .map { $0.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: point.tap != nil ? 0 : -6, dy: point.tap != nil ? 0 : -6) }
                     .flatMap { $0.intersects(CGRect(origin: .zero, size: g.size)) ? $0 : nil }
                 let hole = found ?? (point.target != nil && step.id != "mesh" ? lastHole : nil)
                 let cardOnTop = (hole?.midY ?? 0) > g.size.height * 0.55
@@ -183,21 +186,37 @@ struct TourOverlay: View {
                         Sty.bg
                         MeshChart().padding(.horizontal, StySize.space5)
                             .frame(maxWidth: 420).frame(maxHeight: .infinity, alignment: .top)
-                            .padding(.top, g.safeAreaInsets.top + StySize.space6)
+                            .padding(.top, topInset + StySize.space5)
                     } else {
                         // The dim, with a hole round what this point is about. It takes every touch, so the screen under
                         // the tour can't be changed.
                         Path { p in
                             p.addRect(CGRect(origin: .zero, size: g.size))
-                            if let hole { p.addRoundedRect(in: hole, cornerSize: CGSize(width: 14, height: 14)) }
+                            if let hole {
+                                if point.tap != nil {
+                                    let d = max(hole.width, hole.height) + 12
+                                    p.addEllipse(in: CGRect(x: hole.midX - d / 2, y: hole.midY - d / 2, width: d, height: d))
+                                } else {
+                                    p.addRoundedRect(in: hole, cornerSize: CGSize(width: 14, height: 14))
+                                }
+                            }
                         }
                         .fill(Color.black.opacity(step.id == "nexus" ? 0.15 : 0.5), style: FillStyle(eoFill: true))
                         .animation(styMotion(.spring(duration: 0.4)), value: hole)
                     }
                     if let hole {
-                        RoundedRectangle(cornerRadius: 14).stroke(Sty.honey, lineWidth: 2)
-                            .frame(width: hole.width, height: hole.height).position(x: hole.midX, y: hole.midY)
-                            .animation(styMotion(.spring(duration: 0.4)), value: hole)
+                        if point.tap != nil {
+                            // Highlight the tab icon itself with a soft honey glow rather than an outline box.
+                            let d = max(hole.width, hole.height) + 8
+                            Circle().fill(Sty.honey.opacity(0.28))
+                                .frame(width: d, height: d).position(x: hole.midX, y: hole.midY)
+                                .allowsHitTesting(false)
+                                .animation(styMotion(.spring(duration: 0.4)), value: hole)
+                        } else {
+                            RoundedRectangle(cornerRadius: 14).stroke(Sty.honey, lineWidth: 2)
+                                .frame(width: hole.width, height: hole.height).position(x: hole.midX, y: hole.midY)
+                                .animation(styMotion(.spring(duration: 0.4)), value: hole)
+                        }
                         if card != .zero {
                             HandTrail(from: trailStart(card, hole, cardOnTop), to: trailEnd(hole, cardOnTop))
                                 .trim(from: 0, to: drawn)
@@ -208,8 +227,8 @@ struct TourOverlay: View {
                         .background(GeometryReader { c in Color.clear.onAppear { card = c.frame(in: .named("tour")) }
                             .onChange(of: c.frame(in: .named("tour"))) { _, f in card = f } })
                         .padding(.horizontal, StySize.space4)
-                        .padding(.top, g.safeAreaInsets.top + StySize.space4)
-                        .padding(.bottom, g.safeAreaInsets.bottom + StySize.space4)
+                        .padding(.top, topInset + StySize.space3)
+                        .padding(.bottom, bottomInset + StySize.space4)
                         .frame(maxHeight: .infinity, alignment: step.id == "welcome" ? .center : (cardOnTop ? .top : .bottom))
                 }
                 .coordinateSpace(name: "tour")
@@ -217,7 +236,7 @@ struct TourOverlay: View {
                 // The screens under the tour take no touches, but for the tab a point asks for: taps there go through.
                 .contentShape(Path { p in
                     p.addRect(CGRect(origin: .zero, size: g.size))
-                    if point.tap != nil, let hole { p.addRect(hole) }
+                    if point.tap != nil, let hole { p.addRect(hole.insetBy(dx: -18, dy: -18)) }
                 }, eoFill: true)
                 .onTapGesture {}
                 .onChange(of: found) { _, f in if let f { lastHole = f } }
@@ -237,6 +256,7 @@ struct TourOverlay: View {
 
     private func enter(_ s: Int) {
         guard TOUR.indices.contains(s) else { return }
+        lastHole = nil
         if section != TOUR[s].section { onSelectSection(TOUR[s].section) }
         if TOUR[s].section == .settings { AppSettingsStore.shared.open(.sync) }
         drawTrail()
@@ -276,6 +296,10 @@ struct TourOverlay: View {
                 Spacer(minLength: StySize.space2)
                 Button(tour.step == 0 ? "Not now" : (last ? "Do it later" : "Skip")) { finish() }
                     .font(StyType.ui).foregroundStyle(Sty.inkMuted).frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
+                if tour.step > 0 {
+                    Button("Back") { back() }
+                        .font(StyType.ui).foregroundStyle(Sty.ink).frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
+                }
                 if point.tap == nil {
                     Button(tour.step == 0 ? "Take the tour" : (last ? "Pair a device" : "Next")) { next(step) }
                         .buttonStyle(StyButtonStyle(primary: true))
@@ -297,6 +321,16 @@ struct TourOverlay: View {
         withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step += 1 }
     }
 
+    private func back() {
+        if tour.sub > 0 { tour.sub -= 1; return }
+        guard tour.step > 0 else { return }
+        let prev = tour.step - 1
+        let pts = TOUR[prev].points
+        // Skip trailing tap-tab prompts when going backwards so the previous screen opens directly.
+        let targetSub = pts.lastIndex(where: { $0.tap == nil }) ?? 0
+        withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = targetSub; tour.step = prev }
+    }
+
     private func finish() {
         let pairing = tour.step == TOUR.count - 1
         tour.dismiss()
@@ -307,16 +341,37 @@ struct TourOverlay: View {
 /// Where a section's button is in the phone's tab bar. SwiftUI's TabView can't mark its own buttons, so they are found
 /// in the window's UIKit views; failing that, the bar is split evenly between the sections.
 @MainActor private enum TabBarSpots {
+    static func safeInsets() -> UIEdgeInsets {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
+    }
+
     static func frame(_ s: AppSection) -> CGRect? {
         guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
               let bar = find(window), let i = AppSection.allCases.firstIndex(of: s) else { return nil }
+        // First look for the exact UILabel matching the section's title inside the tab bar: its horizontal centre and
+        // the icon directly above it track the exact icon on every iPhone/iPad (including iOS 26 floating pill bars).
+        if let label = findLabel(bar, title: s.title) {
+            let lf = label.convert(label.bounds, to: nil)
+            if lf.width > 0 {
+                return CGRect(x: lf.midX - 20, y: lf.minY - 30, width: 40, height: 32)
+            }
+        }
         var buttons: [UIView] = []
         collect(bar, &buttons)
         buttons = buttons.filter { !$0.isHidden && $0.alpha > 0 && $0.bounds.width > 0 }
             .sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
-        if buttons.count == AppSection.allCases.count { return buttons[i].convert(buttons[i].bounds, to: nil) }
+        if buttons.count == AppSection.allCases.count {
+            let bf = buttons[i].convert(buttons[i].bounds, to: nil)
+            return CGRect(x: bf.midX - 20, y: bf.minY + 4, width: 40, height: 32)
+        }
         let f = bar.convert(bar.bounds, to: nil), w = f.width / CGFloat(AppSection.allCases.count)
-        return CGRect(x: f.minX + w * CGFloat(i), y: f.minY, width: w, height: min(f.height, 64))
+        return CGRect(x: f.minX + w * CGFloat(i) + (w - 40) / 2, y: f.minY + 6, width: 40, height: 32)
+    }
+
+    private static func findLabel(_ v: UIView, title: String) -> UILabel? {
+        if let l = v as? UILabel, !l.isHidden, l.text == title { return l }
+        for sub in v.subviews { if let found = findLabel(sub, title: title) { return found } }
+        return nil
     }
 
     private static func find(_ v: UIView) -> UITabBar? {

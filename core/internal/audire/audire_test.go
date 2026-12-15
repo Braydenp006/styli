@@ -2,6 +2,7 @@ package audire
 
 import (
 	"bytes"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -177,5 +178,20 @@ func TestDuration(t *testing.T) {
 		if _, err := Duration(bytes.NewReader(bad)); err == nil {
 			t.Fatal("no error")
 		}
+	}
+}
+
+func TestMakeFolderSaysWhenTaken(t *testing.T) {
+	root := t.TempDir()
+	if p, err := MakeFolder(root, "Meetings"); err != nil || p != "Audire/Meetings" {
+		t.Fatalf("first: %q %v", p, err)
+	}
+	for _, n := range []string{"Meetings", " meetings "} {
+		if _, err := MakeFolder(root, n); !errors.Is(err, ErrFolderExists) {
+			t.Fatalf("%q: want ErrFolderExists, got %v", n, err)
+		}
+	}
+	if _, err := MakeFolder(root, "Lectures"); err != nil {
+		t.Fatal(err)
 	}
 }

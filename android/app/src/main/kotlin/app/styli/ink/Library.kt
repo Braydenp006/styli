@@ -334,6 +334,33 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
         return true
     }
 
+    /**
+     * Undo of a move or rename: puts [file] back in [was] as [wasName], if it is still in [now] as [nowName], as the
+     * action left it. False, and nothing changes, if it has moved or been renamed since (by a sync, say).
+     */
+    fun putBack(file: NoteFile, was: Folder, wasName: String, now: Folder, nowName: String): Boolean {
+        if (now.files.none { it === file } || file.name != nowName || !contains(was)) return false
+        moveFile(now, file, was)
+        if (file.name != wasName) renameFile(was, file, wasName)
+        return true
+    }
+
+    /** The same for a folder. */
+    fun putBack(f: Folder, was: Folder, wasName: String, now: Folder, nowName: String): Boolean {
+        if (f.parent !== now || f.name != nowName || !contains(f) || !contains(was)) return false
+        if (!moveFolder(f, was)) return false
+        if (f.name != wasName) renameFolder(f, wasName)
+        return true
+    }
+
+    companion object {
+        /** True if [name] (trimmed) is one of [names], in any case: most disks fold case, so "work" clashes with "Work". */
+        fun taken(name: String, names: Collection<String>): Boolean {
+            val n = name.trim().lowercase()
+            return names.any { it.lowercase() == n }
+        }
+    }
+
     /** Marks [file] as just opened (so it shows first in recents). */
     fun open(file: NoteFile) { file.opened = clock() }
 

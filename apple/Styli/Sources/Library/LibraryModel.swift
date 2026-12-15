@@ -12,7 +12,9 @@ final class LibraryModel: ObservableObject {
     /// LibUi's change counter, published so the screens draw again after a change (LibUi itself is a plain class).
     @Published private(set) var version = 0
     /// A short message for the person (Android's Toast), shown by the screen and cleared after a while.
-    @Published var notice: String?
+    @Published var notice: String? { didSet { undo = nil } }
+    /// What the message's Undo button does; set with [say], cleared by any other message.
+    @Published private(set) var undo: (() -> Void)?
     /// The ink note that is open (its pages may still be on their way: then "Opening…" shows).
     @Published var open: NoteFile?
     /// The Markdown file that is open in the editor.
@@ -109,6 +111,47 @@ final class LibraryModel: ObservableObject {
         ui.changed()
         version = ui.version
         readPages()
+    }
+
+    /// Shows [text] with an Undo button that runs [undo].
+    func say(_ text: String, undo: @escaping () -> Void) { notice = text; self.undo = undo }
+
+    /// Restores [list] from the trash; when [offerUndo] is true, offers Undo to send the restored files back to the trash
+    /// (only if they are still in the folders restore put them in, under the same names).
+    func restore(_ list: [Trashed], offerUndo: Bool = false) {
+        guard let lib else { return }
+        let scope: DeleteScope = list.contains { $0.coreId != nil && !$0.stillOnAtrium } ? .everywhere : .thisDevice
+        Task { @MainActor in
+            let got = await trashWork { lock, onUI in try restoreItems(lib, list, lock, onUI: onUI) }
+            var folders: [Folder] = []
+            var why: String?
+            do { (folders, why) = try got.get() } catch { why = Self.message(error) }
+            var places: [String] = []
+            for f in folders { let p = lib.path(f).joined(separator: " / "); let w = p.isEmpty ? "Tabularium" : p; if !places.contains(w) { places.append(w) } }
+            let done = folders.isEmpty ? "" : (folders.count == 1 ? "Restored" : "Restored \(folders.count) files") + " to " + places.joined(separator: ", ") + "."
+            let msg = (done.isEmpty ? "" : done + (why == nil ? "" : " ")) + (why.map { "Could not bring back \($0)" } ?? "")
+            changed()
+            if offerUndo, why == nil, !folders.isEmpty {
+                let pairs = zip(list.map(\.file), folders).map { ($0, $1, $0.name) }
+                say(msg) { [weak self] in
+                    guard let self, let lib = self.lib else { return }
+                    let intact = pairs.allSatisfy { file, folder, name in
+                        folder.files.contains(where: { $0 === file }) && file.name == name
+                    }
+                    guard intact else { self.notice = "It has changed since, so it was left as it is."; return }
+                    let files = pairs.map(\.0)
+                    Task { @MainActor in
+                        let r = await self.trashWork { lock, onUI in try deleteItems(lib, files, scope, lock, onUI: onUI) }
+                        var err: String?
+                        do { err = try r.get() } catch { err = Self.message(error) }
+                        self.changed()
+                        if let err { self.notice = "Could not undo restore: \(err)" }
+                    }
+                }
+            } else if !msg.isEmpty {
+                notice = msg
+            }
+        }
     }
 
     /// LibUi.attempt: runs `body`, and says so in plain words if the disk refused (nothing then changed).

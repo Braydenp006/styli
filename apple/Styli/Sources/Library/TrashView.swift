@@ -89,19 +89,8 @@ struct TrashView: View {
     private func stop() { selecting = false; picked.removeAll() }
 
     private func restore(_ list: [Trashed]) {
-        guard let lib = model.lib else { return }
         stop()
-        Task { @MainActor in
-            let got = await model.trashWork { lock, onUI in try restoreItems(lib, list, lock, onUI: onUI) }
-            var folders: [Folder] = []
-            var why: String?
-            do { (folders, why) = try got.get() } catch { why = LibraryModel.message(error) }
-            var places: [String] = []
-            for f in folders { let p = lib.path(f).joined(separator: " / "); let w = p.isEmpty ? "Tabularium" : p; if !places.contains(w) { places.append(w) } }
-            let done = folders.isEmpty ? "" : (folders.count == 1 ? "Restored" : "Restored \(folders.count) files") + " to " + places.joined(separator: ", ") + ". "
-            model.notice = done + (why.map { "Could not bring back \($0)" } ?? "")
-            model.changed()
-        }
+        model.restore(list, offerUndo: true)
     }
 
     private func purgeDialog(_ list: [Trashed]) -> some View {

@@ -16,6 +16,9 @@ import (
 // ErrBadFolder: the folder name can't be used.
 var ErrBadFolder = errors.New("audire: that folder name can't be used")
 
+// ErrFolderExists: a folder with that name, in any case (most disks fold case), is already in Folder.
+var ErrFolderExists = errors.New("audire: that folder already exists")
+
 // FolderPath is the notes-folder path of a folder named name inside Folder ("" is Folder itself), after checking the
 // name: one part, no slashes, colons, < > " | ? *, no dot or space at either end.
 func FolderPath(name string) (string, error) {
@@ -35,12 +38,19 @@ func FolderPath(name string) (string, error) {
 	return Folder + "/" + name, nil
 }
 
-// MakeFolder makes folder name inside Folder in the notes folder at root, and answers its path. An existing folder is
-// fine. It stays on this device until a recording is moved into it: empty folders don't sync.
+// MakeFolder makes folder name inside Folder in the notes folder at root, and answers its path. ErrFolderExists if it
+// is there already. It stays on this device until a recording is moved into it: empty folders don't sync.
 func MakeFolder(root, name string) (string, error) {
 	p, err := FolderPath(name)
 	if err != nil {
 		return "", err
+	}
+	if es, _ := os.ReadDir(filepath.Join(root, Folder)); es != nil {
+		for _, e := range es {
+			if strings.EqualFold(e.Name(), path.Base(p)) {
+				return "", ErrFolderExists
+			}
+		}
 	}
 	return p, os.MkdirAll(filepath.Join(root, filepath.FromSlash(p)), 0o755)
 }

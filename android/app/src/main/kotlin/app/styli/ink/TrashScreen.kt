@@ -46,13 +46,29 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
     fun stop() { selecting = false; picked.clear() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun restore(list: List<Trashed>) {
+        val deleteScope = if (list.any { it.coreId != null && !it.stillOnAtrium }) DeleteScope.EVERYWHERE else DeleteScope.THIS_DEVICE
         scope.launch {
             ui.working = true
             val (folders, why) = try { restoreItems(lib, list, ui.disk) } finally { ui.working = false }
             val where = folders.map { lib.path(it).joinToString(" / ").ifEmpty { "Tabularium" } }.distinct()
-            val done = if (folders.isEmpty()) "" else (if (folders.size == 1) "Restored" else "Restored ${folders.size} files") + " to " + where.joinToString(", ") + ". "
-            Toast.makeText(context, done + (why?.let { "Could not bring back $it" } ?: ""), Toast.LENGTH_LONG).show()
+            val done = if (folders.isEmpty()) "" else (if (folders.size == 1) "Restored" else "Restored ${folders.size} files") + " to " + where.joinToString(", ") + "."
+            val msg = (if (done.isEmpty()) "" else done + (if (why == null) "" else " ")) + (why?.let { "Could not bring back $it" } ?: "")
             stop(); ui.changed()
+            if (why == null && folders.isNotEmpty()) {
+                val pairs = list.map { it.file }.zip(folders).map { (file, folder) -> Triple(file, folder, file.name) }
+                ui.say(msg) {
+                    val intact = pairs.all { (file, folder, name) -> folder.files.any { it === file } && file.name == name }
+                    if (!intact) { ui.say("It has changed since, so it was left as it is."); return@say }
+                    scope.launch {
+                        ui.working = true
+                        val err = try { deleteItems(lib, pairs.map { it.first }, deleteScope, ui.disk) } finally { ui.working = false }
+                        ui.changed()
+                        if (err != null) ui.say("Could not undo restore: $err")
+                    }
+                }
+            } else if (msg.isNotEmpty()) {
+                ui.say(msg)
+            }
         }
     }
     androidx.activity.compose.BackHandler(selecting) { stop() }
@@ -108,7 +124,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
                     scope.launch {
                         ui.working = true
                         val why = try { purgeItems(lib, list, ui.disk) } finally { ui.working = false }
-                        if (why != null) Toast.makeText(context, "Could not delete for good: $why", Toast.LENGTH_LONG).show()
+                        if (why != null) ui.say("Could not delete for good: $why")
                         ui.changed()
                     }
                 }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete for good") }

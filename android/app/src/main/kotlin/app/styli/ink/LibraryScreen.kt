@@ -33,6 +33,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -193,7 +196,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     androidx.compose.runtime.LaunchedEffect(creating, action) { if (!creating && action == null) focus.clearFocus() }
 
     fun open(f: NoteFile) {
-        if (!f.hasPages && f.kind != FileKind.MARKDOWN) { Toast.makeText(context, "${kindLabel(f.kind)} files open here later", Toast.LENGTH_SHORT).show(); return }
+        if (!f.hasPages && f.kind != FileKind.MARKDOWN) { ui.say("${kindLabel(f.kind)} files open here later"); return }
         lib.open(f); onOpen(f)
         val ext = when (f.kind) { FileKind.INK -> ".ink"; FileKind.MARKDOWN -> ".md"; else -> null }
         val folder = lib.root.allFiles().firstOrNull { it.second === f }?.first
@@ -202,24 +205,68 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             Thread { sync.opened(rel) }.start()
         }
     }
-    fun moved(d: Dragged, to: Folder) {
-        ui.attempt(context, "move it") { if (!drop(lib, d, to)) Toast.makeText(context, "A folder cannot go inside itself", Toast.LENGTH_SHORT).show() }
+    fun placeName(f: Folder): String = lib.path(f).lastOrNull() ?: "Tabularium"
+    fun movedText(old: String, now: String, to: Folder): String =
+        if (old == now) "\"$old\" moved to ${placeName(to)}."
+        else "\"$old\" moved to ${placeName(to)} as \"$now\", since that name was taken there."
+    fun clash(n: String, names: Collection<String>): Boolean {
+        if (!Library.taken(n, names)) return false
+        ui.say("\"${n.trim()}\" already exists here. Try another name.")
+        return true
     }
-    /** Runs [one] for each item; any the disk refuses are left as they were and counted in one message. */
-    fun each(items: List<Any>, verb: String, one: (Any) -> Unit) {
-        var done = 0; var why: String? = null
-        for (x in items) try { one(x); done++ } catch (e: java.io.IOException) { why = e.message }
-        if (why != null) Toast.makeText(context, "$verb $done of ${items.size}. Could not do the rest: $why", Toast.LENGTH_LONG).show()
+    fun offerUndo(text: String, putBack: () -> Boolean) {
+        ui.say(text) {
+            ui.attempt(context, "undo it") {
+                if (!putBack()) ui.say("It has changed since, so it was left as it is.")
+            }
+        }
+    }
+    fun moved(d: Dragged, to: Folder) {
+        val file = d.file
+        val folder = d.folder
+        if (file != null && d.from != null && d.from !== to) {
+            val old = file.name
+            if (ui.attempt(context, "move it") { lib.moveFile(d.from, file, to) }) {
+                val now = file.name
+                offerUndo(movedText(old, now, to)) { lib.putBack(file, d.from, old, to, now) }
+            }
+        } else if (folder != null) {
+            val from = folder.parent
+            val old = folder.name
+            var ok = false
+            ui.attempt(context, "move it") { ok = lib.moveFolder(folder, to); if (!ok) ui.say("A folder cannot go inside itself") }
+            if (ok && from != null && from !== to) {
+                val now = folder.name
+                offerUndo(movedText(old, now, to)) { lib.putBack(folder, from, old, to, now) }
+            }
+        }
     }
     fun parentOf(f: NoteFile): Folder? = lib.root.allFiles().firstOrNull { it.second === f }?.first
     val cscope = androidx.compose.runtime.rememberCoroutineScope()
+    fun restoreFromTrash(list: List<Trashed>) {
+        cscope.launch {
+            ui.working = true
+            val (folders, why) = try { restoreItems(lib, list, ui.disk) } finally { ui.working = false }
+            val where = folders.map { lib.path(it).joinToString(" / ").ifEmpty { "Tabularium" } }.distinct()
+            val done = if (folders.isEmpty()) "" else (if (folders.size == 1) "Restored" else "Restored ${folders.size} files") + " to " + where.joinToString(", ") + "."
+            val msg = (if (done.isEmpty()) "" else done + (if (why == null) "" else " ")) + (why?.let { "Could not bring back $it" } ?: "")
+            if (msg.isNotEmpty()) ui.say(msg)
+            ui.changed()
+        }
+    }
     fun delete(items: List<Any>, scope: DeleteScope) {
+        val files = items.flatMap { x -> (x as? NoteFile)?.let { listOf(it) } ?: ((x as? Folder)?.allFiles()?.map { it.second } ?: emptyList()) }
+        val firstName = (items.firstOrNull() as? NoteFile)?.name ?: (items.firstOrNull() as? Folder)?.name ?: ""
         cscope.launch {
             ui.working = true
             val why = try { deleteItems(lib, items, scope, ui.disk) } finally { ui.working = false }
-            if (why != null) Toast.makeText(context, "Not everything was deleted. $why", Toast.LENGTH_LONG).show()
             if (ui.selecting) ui.stopSelect()
             ui.changed()
+            if (why != null) { ui.say("Not everything was deleted. $why"); return@launch }
+            val what = if (items.size == 1) "\"$firstName\"" else "${items.size} items"
+            val text = if (scope == DeleteScope.EVERYWHERE) "Moved $what to the trash everywhere." else "Moved $what to the trash on this device."
+            val trashed = lib.trash.filter { t -> files.any { it === t.file } }
+            if (trashed.isEmpty()) ui.say(text) else ui.say(text) { restoreFromTrash(trashed) }
         }
     }
     if (ui.working) AlertDialog(onDismissRequest = {}, title = { Text("One moment…") }, text = { androidx.compose.material3.LinearProgressIndicator() }, confirmButton = {})
@@ -718,6 +765,42 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             onSelectTab = { tab = it },
             onSettingsSync = { settings.section = SettingsSection.SYNC; tab = 4 },
         )
+        // Bottom message card (8 seconds, screen-reader announced, with optional Undo action).
+        val msg = ui.notice
+        val onUndo = ui.undo
+        androidx.compose.runtime.LaunchedEffect(ui.noticeId) {
+            if (ui.notice != null) {
+                kotlinx.coroutines.delay(8000)
+                ui.clearNotice()
+            }
+        }
+        val calm = StyA11y.calm(context)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = msg != null,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp, start = StySize.space4, end = StySize.space4),
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (calm) 0 else 160)),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(if (calm) 0 else 140)),
+        ) {
+            if (msg != null) {
+                Row(
+                    Modifier
+                        .widthIn(max = 560.dp)
+                        .styDepth(Depth.Card, StyShapes.Md)
+                        .clip(StyShapes.Md)
+                        .background(sty.surface)
+                        .border(1.dp, sty.edge, StyShapes.Md)
+                        .padding(horizontal = StySize.space4, vertical = StySize.space3)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+                ) {
+                    Text(msg, Modifier.weight(1f, fill = false), color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+                    if (onUndo != null) {
+                        TextButton({ ui.clearNotice(); onUndo() }) { Text("Undo", color = sty.honeyText) }
+                    }
+                }
+            }
+        }
     }
 
     coverFor?.let { f -> CoverPicker(f, covers) { coverFor = null } }
@@ -728,32 +811,108 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     }
 
     if (creating) NewFileDialog(lib, here, settings, onDismiss = { creating = false }) { name, folder, look ->
+        if (clash(name, folder.files.map { it.name })) return@NewFileDialog
         creating = false
         ui.attempt(context, "make the note") { open(lib.newFile(folder, name, look)) }
     }
 
     when (val a = action) {
-        is Action.RenameFile -> NameDialog("Rename file", a.file.name, { action = null }) { action = null; ui.attempt(context, "rename it") { lib.renameFile(a.folder, a.file, it) } }
-        is Action.RenameFolder -> NameDialog("Rename folder", a.folder.name, { action = null }) { action = null; ui.attempt(context, "rename it") { lib.renameFolder(a.folder, it) } }
-        is Action.MoveFile -> MoveDialog(lib, null, { action = null }) { action = null; ui.attempt(context, "move it") { lib.moveFile(a.folder, a.file, it) } }
-        is Action.MoveFolder -> MoveDialog(lib, a.folder, { action = null }) { action = null; ui.attempt(context, "move it") { lib.moveFolder(a.folder, it) } }
+        is Action.RenameFile -> NameDialog("Rename file", a.file.name, { action = null }) { n ->
+            if (clash(n, a.folder.files.filter { it !== a.file }.map { it.name })) return@NameDialog
+            action = null
+            val old = a.file.name
+            if (ui.attempt(context, "rename it") { lib.renameFile(a.folder, a.file, n) } && a.file.name != old) {
+                val now = a.file.name
+                offerUndo("Renamed \"$old\" to \"$now\".") { lib.putBack(a.file, a.folder, old, a.folder, now) }
+            }
+        }
+        is Action.RenameFolder -> NameDialog("Rename folder", a.folder.name, { action = null }) { n ->
+            if (clash(n, (a.folder.parent?.folders ?: emptyList()).filter { it !== a.folder }.map { it.name })) return@NameDialog
+            action = null
+            val old = a.folder.name
+            val parent = a.folder.parent
+            if (ui.attempt(context, "rename it") { lib.renameFolder(a.folder, n) } && a.folder.name != old && parent != null) {
+                val now = a.folder.name
+                offerUndo("Renamed \"$old\" to \"$now\".") { lib.putBack(a.folder, parent, old, parent, now) }
+            }
+        }
+        is Action.MoveFile -> MoveDialog(lib, null, { action = null }) { to ->
+            action = null
+            val old = a.file.name
+            if (ui.attempt(context, "move it") { lib.moveFile(a.folder, a.file, to) } && to !== a.folder) {
+                val now = a.file.name
+                offerUndo(movedText(old, now, to)) { lib.putBack(a.file, a.folder, old, to, now) }
+            }
+        }
+        is Action.MoveFolder -> MoveDialog(lib, a.folder, { action = null }) { to ->
+            action = null
+            val from = a.folder.parent
+            val old = a.folder.name
+            var ok = false
+            ui.attempt(context, "move it") { ok = lib.moveFolder(a.folder, to); if (!ok) ui.say("A folder cannot go inside itself") }
+            if (ok && from != null && from !== to) {
+                val now = a.folder.name
+                offerUndo(movedText(old, now, to)) { lib.putBack(a.folder, from, old, to, now) }
+            }
+        }
         is Action.DeleteFile -> DeleteDialog("Delete \"${a.file.name}\"?", sync.status.paired, sync.status.notebooks, listOf(a.file), { action = null }) { action = null; delete(listOf(a.file), it) }
         is Action.DeleteFolder -> DeleteDialog(
             "Delete the folder \"${a.folder.name}\" and everything in it (${a.folder.allFiles().size} file(s))?", sync.status.paired, sync.status.notebooks, listOf(a.folder), { action = null },
         ) { action = null; delete(listOf(a.folder), it) }
         is Action.ColourFolder -> AlertDialog(
             onDismissRequest = { action = null }, title = { Text("Colour for \"${a.folder.name}\"") },
-            text = { Swatches(a.folder.color) { a.folder.color = it; action = null; ui.changed() } },
+            text = {
+                Swatches(a.folder.color) { c ->
+                    val old = a.folder.color
+                    a.folder.color = c; action = null; ui.changed()
+                    if (old != c) offerUndo("Changed the colour of \"${a.folder.name}\".") {
+                        if (a.folder.color != c) false else { a.folder.color = old; true }
+                    }
+                }
+            },
             confirmButton = {}, dismissButton = { TextButton({ action = null }) { Text("Cancel") } },
         )
-        is Action.NewFolder -> NewFolderDialog({ action = null }) { name, color -> action = null; ui.attempt(context, "make the folder") { lib.newFolder(name, color, a.parent) } }
+        is Action.NewFolder -> NewFolderDialog({ action = null }) { name, color ->
+            if (clash(name, a.parent.folders.map { it.name })) return@NewFolderDialog
+            action = null; ui.attempt(context, "make the folder") { lib.newFolder(name, color, a.parent) }
+        }
         Action.ViewOptions -> ViewOptionsDialog(ui) { action = null }
         Action.MoveSelected -> MoveDialog(lib, null, { action = null }) { to ->
             val items = ui.selected.toList()
-            var refused = 0
-            each(items, "Moved") { x -> if (x is NoteFile) parentOf(x)?.let { lib.moveFile(it, x, to) } else if (!lib.moveFolder(x as Folder, to)) refused++ }
-            if (refused > 0) Toast.makeText(context, "A folder cannot go inside itself", Toast.LENGTH_SHORT).show()
+            var done = 0; var refused = 0; var why: String? = null
+            val back = mutableListOf<() -> Boolean>()
+            for (x in items) {
+                try {
+                    if (x is NoteFile) {
+                        val from = parentOf(x)
+                        if (from != null && from !== to) {
+                            val old = x.name
+                            lib.moveFile(from, x, to)
+                            val now = x.name
+                            back.add { lib.putBack(x, from, old, to, now) }
+                        }
+                    } else if (x is Folder) {
+                        val from = x.parent
+                        val old = x.name
+                        if (!lib.moveFolder(x, to)) refused++
+                        else if (from != null && from !== to) {
+                            val now = x.name
+                            back.add { lib.putBack(x, from, old, to, now) }
+                        }
+                    }
+                    done++
+                } catch (e: java.io.IOException) { why = e.message }
+            }
             action = null; ui.stopSelect(); ui.changed()
+            when {
+                why != null -> ui.say("Moved $done of ${items.size}. Could not do the rest: $why")
+                refused > 0 -> ui.say("A folder cannot go inside itself")
+                back.isNotEmpty() -> offerUndo("Moved ${if (back.size == 1) "1 item" else "${back.size} items"} to ${placeName(to)}.") {
+                    var all = true
+                    for (b in back.asReversed()) if (!b()) all = false
+                    all
+                }
+            }
         }
         Action.DeleteSelected -> DeleteDialog("Delete ${ui.selected.size} selected item(s)?", sync.status.paired, sync.status.notebooks, ui.selected.toList(), { action = null }) {
             val items = ui.selected.toList()

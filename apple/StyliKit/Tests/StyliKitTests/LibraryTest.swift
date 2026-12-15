@@ -28,6 +28,34 @@ final class LibraryTest: XCTestCase {
         XCTAssertThrowsError(try lib.newFile(f, "   ")) { XCTAssertTrue(isIllegal($0)) }
     }
 
+    func testTakenIgnoresCaseAndSpaces() {
+        XCTAssertTrue(Library.taken(" work ", ["Ideas", "Work"]))
+        XCTAssertFalse(Library.taken("Works", ["Work"]))
+    }
+
+    func testPutBackUndoesAMoveUnlessItMovedSince() throws {
+        let a = try lib.newFolder("A"), b = try lib.newFolder("B")
+        let file = try lib.newFile(a, "Plan")
+        _ = try lib.newFile(b, "Plan")
+        try lib.moveFile(a, file, b)
+        XCTAssertEqual("Plan 2", file.name)
+        XCTAssertTrue(try lib.putBack(file, was: a, "Plan", now: b, "Plan 2"))
+        XCTAssertTrue(a.files.contains { $0 === file }); XCTAssertEqual("Plan", file.name)
+        try lib.moveFile(a, file, b) // moved again, then renamed: the old undo must not act
+        try lib.renameFile(b, file, "Other")
+        XCTAssertFalse(try lib.putBack(file, was: a, "Plan", now: b, "Plan 2"))
+        XCTAssertTrue(b.files.contains { $0 === file })
+    }
+
+    func testPutBackUndoesAFolderMove() throws {
+        let a = try lib.newFolder("A"), b = try lib.newFolder("B")
+        let inner = try lib.newFolder("Inner", parent: a)
+        XCTAssertTrue(try lib.moveFolder(inner, b))
+        XCTAssertTrue(try lib.putBack(inner, was: a, "Inner", now: b, "Inner"))
+        XCTAssertTrue(inner.parent === a)
+        XCTAssertFalse(try lib.putBack(inner, was: a, "Inner", now: b, "Inner")) // already back
+    }
+
     func testRenameKeepsOwnNameFree() throws {
         let f = try lib.newFolder("A")
         let a = try lib.newFile(f, "One")

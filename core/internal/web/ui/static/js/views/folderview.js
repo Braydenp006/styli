@@ -14,6 +14,7 @@ import { noteFileName, folderPath } from "../names.js";
 import { showMenu, closeMenu } from "../menu.js";
 import { prefs } from "../prefs.js";
 import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
+import { showToast } from "../toast.js";
 import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName, newNoteFolder } from "../folders.js";
 import { loadPdfjs } from "./notebook.js";
 import { thumbKey, getThumb, putThumb } from "../thumbcache.js";
@@ -562,24 +563,68 @@ export function createFolderView(host) {
   }
   host.drop = acceptDrops;
 
+  async function undoMoves(moved, to) {
+    let changed = false;
+    const failed = [];
+    for (const m of moved) {
+      try {
+        const cur = await api.get(`/api/notes/${encodeURIComponent(m.id)}`);
+        if (dirname(cur.path || "") !== to) { changed = true; continue; }
+        await api.post(`/api/notes/${encodeURIComponent(m.id)}/move`, { folder: m.from });
+      } catch (err) {
+        failed.push(err instanceof ApiError ? err.message : "Couldn't undo move.");
+      }
+    }
+    await load();
+    host.refreshFolders();
+    if (failed.length) showToast(failed[0]);
+    else if (changed) showToast("It has changed since, so it was left as it is.");
+  }
+
   async function moveInto(ids, path) {
     const failed = [];
+    const moved = [];
     for (const id of ids) {
-      try { await api.post(`/api/notes/${encodeURIComponent(id)}/move`, { folder: path }); } catch (err) { failed.push(err instanceof ApiError ? err.message : "Couldn't move it."); }
+      const note = all.find((n) => n.id === id);
+      const from = note ? dirname(note.path) : folder;
+      const title = note ? (note.title || basename(note.path)) : "Note";
+      try {
+        await api.post(`/api/notes/${encodeURIComponent(id)}/move`, { folder: path });
+        if (from !== path) moved.push({ id, from, title });
+      } catch (err) { failed.push(err instanceof ApiError ? err.message : "Couldn't move it."); }
     }
     picked.clear();
     await load();
     host.refreshFolders();
     if (failed.length) openDialog({ title: "Some notes didn't move", description: failed[0], submitLabel: "OK", onSubmit: async () => {} });
+    else if (moved.length) {
+      const where = path || "Top level";
+      const msg = moved.length === 1 ? `“${moved[0].title}” moved to ${where}.` : `Moved ${moved.length} notes to ${where}.`;
+      showToast(msg, { actionLabel: "Undo", onAction: () => undoMoves(moved, path) });
+    }
   }
 
   // ---- actions on notes ----
   async function moveNotes(notes) {
     const first = notes[0];
-    const folderChosen = await moveNoteDialog({ id: first.id, here: dirname(first.path), folders: host.folders() });
+    const fromFirst = dirname(first.path);
+    const titleFirst = first.title || basename(first.path);
+    const folderChosen = await moveNoteDialog({ id: first.id, here: fromFirst, folders: host.folders() });
     if (folderChosen === null) return;
-    if (notes.length > 1) await moveInto(notes.slice(1).map((n) => n.id), folderChosen); else { picked.clear(); await load(); }
-    host.refreshFolders();
+    if (notes.length > 1) {
+      await moveInto(notes.slice(1).map((n) => n.id), folderChosen);
+    } else {
+      picked.clear();
+      await load();
+      host.refreshFolders();
+      if (fromFirst !== folderChosen) {
+        const where = folderChosen || "Top level";
+        showToast(`“${titleFirst}” moved to ${where}.`, {
+          actionLabel: "Undo",
+          onAction: () => undoMoves([{ id: first.id, from: fromFirst, title: titleFirst }], folderChosen),
+        });
+      }
+    }
   }
 
   // One confirmation per note, so what each delete does is always spelled out.

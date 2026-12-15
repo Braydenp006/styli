@@ -77,10 +77,10 @@ struct AppShell: View {
             // While a tour step shows the sample, the sections are given it in place of the notes folder.
             .environmentObject(tour.shown?.library ?? model)
             .environment(\.tourFeed, tour.shown)
-            .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
+            .overlay(alignment: .bottom) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
             .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { closeAll() } })) {
                 cover.overlay { panel(inNote: true) }.environmentObject(model).environmentObject(core)
-                    .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
+                    .overlay(alignment: .bottom) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
             }
             .onChange(of: folder.url, initial: true) { _, url in model.use(url) }
             // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
@@ -226,18 +226,22 @@ struct AppShell: View {
     }
 }
 
-/// A short message at the bottom (Android's Toast), gone after a few seconds.
+/// A short message at the bottom, with an Undo button when the action can be undone, gone after eight seconds.
 private struct Toast: View {
     let text: String?
+    var undo: (() -> Void)? = nil
     let onGone: () -> Void
 
     var body: some View {
         if let text {
-            Text(text).font(StyType.ui).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
+            HStack(spacing: StySize.space3) {
+                Text(text).font(StyType.ui).foregroundStyle(Sty.ink).multilineTextAlignment(.leading)
+                if let undo { Button("Undo") { onGone(); undo() }.buttonStyle(StyTextButtonStyle()) }
+            }
                 .padding(.horizontal, StySize.space4).padding(.vertical, StySize.space3)
                 .stySurface(in: StyShape.md, depth: .card)
                 .padding(StySize.space6).frame(maxWidth: 560)
-                .task(id: text) { try? await Task.sleep(for: .seconds(4)); onGone() }
+                .task(id: text) { try? await Task.sleep(for: .seconds(8)); onGone() }
                 .accessibilityAddTraits(.isStaticText)
                 .onAppear { UIAccessibility.post(notification: .announcement, argument: text) }
         }

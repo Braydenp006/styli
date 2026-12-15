@@ -58,7 +58,7 @@ struct AudireView: View {
         .overlay(alignment: .bottom) {
             if let t = toast {
                 Text(t).font(StyType.ui).foregroundStyle(Sty.ink).padding(StySize.space3).stySurface(in: StyShape.md).padding(StySize.space6)
-                    .task(id: t) { try? await Task.sleep(for: .seconds(4)); toast = nil }
+                    .task(id: t) { try? await Task.sleep(for: .seconds(8)); toast = nil }
             }
         }
         .alert("New folder", isPresented: $naming) {

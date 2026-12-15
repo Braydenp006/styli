@@ -209,7 +209,7 @@ private val TOUR = listOf(
         p(null, "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between."),
     )),
     TourStep("pair", 4, false, "Link your first device", listOf(
-        p("settings.pair", "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
+        p(null, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
     )),
 )
 
@@ -235,6 +235,7 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
     val drawn = remember { Animatable(0f) } // how much of the trail is drawn
 
     LaunchedEffect(index) {
+        lastTarget = null
         if (step.tab == 4) onSettingsSync() else onSelectTab(step.tab)
     }
     LaunchedEffect(index, TourState.sub) {
@@ -250,6 +251,17 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
             TourState.sub < step.points.lastIndex -> TourState.sub += 1
             index == TOUR.lastIndex -> { TourState.dismiss(context); onSettingsSync() }
             else -> { TourState.sub = 0; TourState.step = index + 1 }
+        }
+    }
+    val goBack: () -> Unit = { // the previous point, or the last non-tap point of the previous step
+        when {
+            TourState.sub > 0 -> TourState.sub -= 1
+            index > 0 -> {
+                val prev = index - 1
+                val pts = TOUR[prev].points
+                TourState.sub = pts.indexOfLast { it.tap == null }.coerceAtLeast(0)
+                TourState.step = prev
+            }
         }
     }
     val hole by animateRectAsState(target ?: Rect.Zero, tween(if (reduced) 0 else 350), label = "the tour's spotlight")
@@ -282,9 +294,15 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
             val dim = Color.Black.copy(alpha = if (step.id == "nexus") 0.15f else 0.5f)
             Canvas(Modifier.fillMaxSize()) {
                 if (target == null) { drawRect(dim); return@Canvas }
-                val r = CornerRadius(14 * d)
-                clipPath(Path().apply { addRoundRect(RoundRect(hole, r)) }, ClipOp.Difference) { drawRect(dim) }
-                drawRoundRect(sty.honey, hole.topLeft, hole.size, r, style = Stroke(2 * d))
+                if (point.tap != null) {
+                    val radius = max(hole.width, hole.height) * 0.45f + 6 * d
+                    clipPath(Path().apply { addOval(Rect(hole.center - Offset(radius, radius), androidx.compose.ui.geometry.Size(radius * 2, radius * 2))) }, ClipOp.Difference) { drawRect(dim) }
+                    drawCircle(sty.honey.copy(alpha = 0.28f), radius = radius, center = hole.center)
+                } else {
+                    val r = CornerRadius(14 * d)
+                    clipPath(Path().apply { addRoundRect(RoundRect(hole, r)) }, ClipOp.Difference) { drawRect(dim) }
+                    drawRoundRect(sty.honey, hole.topLeft, hole.size, r, style = Stroke(2 * d))
+                }
                 if (card != Rect.Zero) {
                     val from = Offset(hole.center.x.coerceIn(card.left + 40 * d, card.right - 40 * d), if (cardOnTop) card.bottom + 6 * d else card.top - 6 * d)
                     val to = Offset(hole.center.x, if (cardOnTop) hole.top - 6 * d else hole.bottom + 6 * d)
@@ -318,6 +336,7 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
                     TourState.dismiss(context)
                     if (!last) onSelectTab(0)
                 }) { Text(if (index == 0) "Not now" else if (last) "Do it later" else "Skip", color = sty.inkMuted) }
+                if (index > 0) TextButton(goBack) { Text("Back", color = sty.ink) }
                 if (point.tap == null) Button(goOn) { Text(if (index == 0) "Take the tour" else if (last) "Pair a device" else "Next") }
             }
         }

@@ -620,14 +620,24 @@ private struct NexusChart: View {
             c.stroke(shape(mx + m.x[picked] * s, my + m.y[picked] * s, r, m.notebook[picked]), with: .color(honey), lineWidth: 2)
         }
 
-        // The reveal: each constellation's name above it while it comes out, as on a star chart.
+        // The reveal: each constellation's name centred right above its own dots, as on a star chart.
         if let rv {
             for r in prep.rings {
                 let a = ((rv - turn(r.topic) - 0.9) / 0.3).coerceIn(0, 1) * ((turn(r.topic) + 2.9 - rv) / 0.5).coerceIn(0, 1)
                 if a <= 0 { continue }
+                var minX = Double.greatestFiniteMagnitude, maxX = -Double.greatestFiniteMagnitude
+                var minY = Double.greatestFiniteMagnitude
+                for i in 0..<m.size where m.topic[i] == r.topic {
+                    if m.x[i] < minX { minX = m.x[i] }
+                    if m.x[i] > maxX { maxX = m.x[i] }
+                    if m.y[i] < minY { minY = m.y[i] }
+                }
+                guard minX < maxX else { continue }
+                let cx = mx + (minX + maxX) * 0.5 * s
+                let topY = my + minY * s - 8
                 let name = m.topicName[r.topic].uppercased().map(String.init).joined(separator: "\u{200A}") // spaced out, as carved
                 c.draw(Text(name).font(.custom("Marcellus", size: 15)).foregroundColor(topicColour[r.topic].opacity(a)),
-                       at: CGPoint(x: ox + r.x * s, y: oy + (r.y - r.reach) * s - 12), anchor: .bottom)
+                       at: CGPoint(x: cx, y: topY), anchor: .bottom)
             }
         }
 

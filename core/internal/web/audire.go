@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"styli/core/internal/aiqueue"
@@ -78,6 +80,9 @@ func (s *server) newAudireFolder(w http.ResponseWriter, r *http.Request) {
 	p, err := audire.MakeFolder(s.Vault.Root(), req.Name)
 	if errors.Is(err, audire.ErrBadFolder) {
 		fail(w, http.StatusBadRequest, "bad_name", "That name can't be used: leave out slashes, colons, < > \" | ? * and a dot at the start or end.")
+		return
+	} else if errors.Is(err, audire.ErrFolderExists) {
+		fail(w, http.StatusConflict, "exists", fmt.Sprintf("%q already exists. Try another name.", strings.TrimSpace(req.Name)))
 		return
 	} else if err != nil {
 		s.failErr(w, err)

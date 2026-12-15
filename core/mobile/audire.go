@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"styli/core/internal/aiqueue"
@@ -45,6 +47,9 @@ func (c *Core) MakeAudireFolder(name string) (string, error) {
 	p, err := audire.MakeFolder(c.v.Root(), name)
 	if errors.Is(err, audire.ErrBadFolder) {
 		return "", errors.New("that name can't be used: leave out slashes, colons, < > \" | ? * and a dot at the start or end")
+	}
+	if errors.Is(err, audire.ErrFolderExists) {
+		return "", fmt.Errorf("%q already exists. Try another name", strings.TrimSpace(name))
 	}
 	return p, err
 }

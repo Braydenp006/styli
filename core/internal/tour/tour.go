@@ -99,6 +99,7 @@ type Map struct {
 // A constellation: a topic's shape on the chart. Topics come in the order the tour reveals them, from the middle out.
 type shape struct {
 	name   string
+	tone   float64  // palette position (0..1): related topics share nearby tones
 	words  []string // note titles are made from these
 	kind   string   // disc, arc or knot
 	cx, cy float64  // centre
@@ -108,21 +109,27 @@ type shape struct {
 	width  float64  // arc: how wide the band of notes is
 }
 
+// Grouped by colour family so similar topics look related on the map:
+//   0.00–0.15 Study & writing (Thesis, Reading, History, Languages)
+//   0.25–0.33 Work & planning (Meetings, Finance)
+//   0.48–0.60 Home & daily life (Home, Recipes, Garden)
+//   0.74–0.82 Outdoors & health (Fitness, Travel)
+//   0.90–1.00 Science & arts (Biology, Astronomy, Music)
 var shapes = []shape{
-	{name: "Thesis", words: []string{"Chapter draft", "Argument", "Sources", "Outline", "Feedback"}, kind: "disc", cx: 60, cy: -30, n: 220, r: 70},
-	{name: "Biology", words: []string{"Cell membranes", "Enzymes", "Lab report", "Genetics", "Lecture"}, kind: "arc", cx: 40, cy: -40, n: 150, r: 175, a0: 3.4, a1: 6.6, width: 14},
-	{name: "Reading", words: []string{"Book notes", "Quotes", "Reading list", "Review"}, kind: "disc", cx: -150, cy: 100, n: 110, r: 50},
-	{name: "Meetings", words: []string{"Standup", "Planning", "Retro", "One to one", "Kickoff"}, kind: "arc", cx: 10, cy: 40, n: 170, r: 260, a0: 0.3, a1: 3.0, width: 16},
-	{name: "Garden", words: []string{"Planting plan", "Seeds", "Compost", "Harvest"}, kind: "disc", cx: -120, cy: -180, n: 70, r: 38},
-	{name: "Recipes", words: []string{"Bread", "Soup", "Pasta", "Pickles"}, kind: "knot", cx: -60, cy: -310, n: 40, r: 30},
-	{name: "Travel", words: []string{"Lisbon", "Packing", "Itinerary", "Train times"}, kind: "arc", cx: 300, cy: -60, n: 110, r: 90, a0: 3.6, a1: 7.4, width: 12},
-	{name: "Music", words: []string{"Scales", "Chord charts", "Set list"}, kind: "knot", cx: 180, cy: 190, n: 40, r: 32},
-	{name: "Fitness", words: []string{"Run log", "Workout", "Stretches"}, kind: "knot", cx: -300, cy: 140, n: 50, r: 34},
-	{name: "History", words: []string{"Rome", "Timeline", "Essay", "Primary sources"}, kind: "arc", cx: -230, cy: -20, n: 140, r: 120, a0: 1.7, a1: 4.6, width: 14},
-	{name: "Home", words: []string{"Bookshelf build", "Repairs", "Bills"}, kind: "knot", cx: 340, cy: 120, n: 60, r: 40},
-	{name: "Languages", words: []string{"Latin verbs", "Vocabulary", "Grammar"}, kind: "knot", cx: 120, cy: -300, n: 40, r: 30},
-	{name: "Finance", words: []string{"Budget", "Taxes", "Savings"}, kind: "knot", cx: -60, cy: 330, n: 45, r: 32},
-	{name: "Astronomy", words: []string{"Star chart", "Observing log", "Moons"}, kind: "knot", cx: 380, cy: -260, n: 30, r: 24},
+	{name: "Thesis", tone: 0.00, words: []string{"Chapter draft", "Argument", "Sources", "Outline", "Feedback"}, kind: "disc", cx: 50, cy: -20, n: 220, r: 68},
+	{name: "Biology", tone: 0.90, words: []string{"Cell membranes", "Enzymes", "Lab report", "Genetics", "Lecture"}, kind: "arc", cx: 40, cy: -40, n: 150, r: 200, a0: 3.4, a1: 6.5, width: 14},
+	{name: "Reading", tone: 0.06, words: []string{"Book notes", "Quotes", "Reading list", "Review"}, kind: "disc", cx: -155, cy: 105, n: 110, r: 48},
+	{name: "Meetings", tone: 0.25, words: []string{"Standup", "Planning", "Retro", "One to one", "Kickoff"}, kind: "arc", cx: 10, cy: 50, n: 170, r: 265, a0: 0.3, a1: 3.0, width: 16},
+	{name: "Garden", tone: 0.60, words: []string{"Planting plan", "Seeds", "Compost", "Harvest"}, kind: "disc", cx: -130, cy: -185, n: 70, r: 38},
+	{name: "Recipes", tone: 0.54, words: []string{"Bread", "Soup", "Pasta", "Pickles"}, kind: "knot", cx: -60, cy: -315, n: 40, r: 30},
+	{name: "Travel", tone: 0.80, words: []string{"Lisbon", "Packing", "Itinerary", "Train times"}, kind: "arc", cx: 315, cy: -35, n: 110, r: 85, a0: 3.6, a1: 7.2, width: 12},
+	{name: "Music", tone: 1.00, words: []string{"Scales", "Chord charts", "Set list"}, kind: "knot", cx: 175, cy: 205, n: 40, r: 32},
+	{name: "Fitness", tone: 0.74, words: []string{"Run log", "Workout", "Stretches"}, kind: "knot", cx: -305, cy: 145, n: 50, r: 34},
+	{name: "History", tone: 0.11, words: []string{"Rome", "Timeline", "Essay", "Primary sources"}, kind: "arc", cx: -235, cy: -20, n: 140, r: 120, a0: 1.7, a1: 4.6, width: 14},
+	{name: "Home", tone: 0.48, words: []string{"Bookshelf build", "Repairs", "Bills"}, kind: "knot", cx: 345, cy: 165, n: 60, r: 38},
+	{name: "Languages", tone: 0.15, words: []string{"Latin verbs", "Vocabulary", "Grammar"}, kind: "knot", cx: 125, cy: -305, n: 40, r: 30},
+	{name: "Finance", tone: 0.32, words: []string{"Budget", "Taxes", "Savings"}, kind: "knot", cx: -60, cy: 335, n: 45, r: 32},
+	{name: "Astronomy", tone: 0.96, words: []string{"Star chart", "Observing log", "Moons"}, kind: "knot", cx: 385, cy: -265, n: 30, r: 24},
 }
 
 // spread scales the shapes above out to the spacing a real map settles at, and loose opens up each constellation (and
@@ -140,7 +147,7 @@ func Nexus(seed int64) (Map, []int) {
 	golden := math.Pi * (3 - math.Sqrt(5))
 	first := make([]int, len(shapes)) // each topic's first note
 	for t, s := range shapes {
-		m.Topics = append(m.Topics, topic{Name: s.name, Tone: float64(t%5) / 4})
+		m.Topics = append(m.Topics, topic{Name: s.name, Tone: s.tone})
 		first[t] = len(m.Nodes)
 		for i := 0; i < s.n; i++ {
 			var x, y float64

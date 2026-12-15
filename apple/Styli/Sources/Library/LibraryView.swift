@@ -519,28 +519,65 @@ struct LibraryView: View {
         let close = { action = nil }
         switch a {
         case let .renameFile(folder, file):
-            NameDialog(title: "Rename file", start: file.name, onDismiss: close) { n in close(); model.attempt("rename it") { try lib.renameFile(folder, file, n) } }
+            NameDialog(title: "Rename file", start: file.name, onDismiss: close) { n in
+                if clash(n, folder.files.filter { $0 !== file }.map(\.name)) { return }
+                close()
+                let old = file.name
+                if model.attempt("rename it", { try lib.renameFile(folder, file, n) }), file.name != old {
+                    let now = file.name
+                    offerUndo("Renamed \"\(old)\" to \"\(now)\".") { try lib.putBack(file, was: folder, old, now: folder, now) }
+                }
+            }
         case let .renameFolder(f):
-            NameDialog(title: "Rename folder", start: f.name, onDismiss: close) { n in close(); model.attempt("rename it") { try lib.renameFolder(f, n) } }
+            NameDialog(title: "Rename folder", start: f.name, onDismiss: close) { n in
+                if clash(n, (f.parent?.folders ?? []).filter { $0 !== f }.map(\.name)) { return }
+                close()
+                let old = f.name
+                if model.attempt("rename it", { try lib.renameFolder(f, n) }), f.name != old, let p = f.parent {
+                    let now = f.name
+                    offerUndo("Renamed \"\(old)\" to \"\(now)\".") { try lib.putBack(f, was: p, old, now: p, now) }
+                }
+            }
         case let .moveFile(folder, file):
-            MoveDialog(lib: lib, exclude: nil, onDismiss: close) { to in close(); model.attempt("move it") { try lib.moveFile(folder, file, to) } }
+            MoveDialog(lib: lib, exclude: nil, onDismiss: close) { to in
+                close()
+                let old = file.name
+                if model.attempt("move it", { try lib.moveFile(folder, file, to) }), to !== folder {
+                    let now = file.name
+                    offerUndo(movedText(lib, old, now, to)) { try lib.putBack(file, was: folder, old, now: to, now) }
+                }
+            }
         case let .moveFolder(f):
             MoveDialog(lib: lib, exclude: f, onDismiss: close) { to in
                 close()
-                model.attempt("move it") { if try !lib.moveFolder(f, to) { model.notice = "A folder cannot go inside itself" } }
+                let (from, old) = (f.parent, f.name)
+                var moved = false
+                model.attempt("move it") { moved = try lib.moveFolder(f, to); if !moved { model.notice = "A folder cannot go inside itself" } }
+                if moved, let from, from !== to {
+                    let now = f.name
+                    offerUndo(movedText(lib, old, now, to)) { try lib.putBack(f, was: from, old, now: to, now) }
+                }
             }
         case .moveSelected:
             MoveDialog(lib: lib, exclude: nil, onDismiss: close) { to in close(); moveSelected(lib, to) }
         case let .colourFolder(f):
             DialogCard(title: "Colour for \"\(f.name)\"", onDismiss: close) {
-                Swatches(chosen: f.color) { c in f.color = c; close(); model.changed() }
+                Swatches(chosen: f.color) { c in
+                    let old = f.color
+                    f.color = c; close(); model.changed()
+                    if old != c { offerUndo("Changed the colour of \"\(f.name)\".") { guard f.color == c else { return false }; f.color = old; return true } }
+                }
             } buttons: { Button("Cancel", action: close).buttonStyle(StyButtonStyle()) }
         case let .newFolder(parent):
-            NewFolderDialog(onDismiss: close) { name, color in close(); model.attempt("make the folder") { try lib.newFolder(name, color, parent: parent) } }
+            NewFolderDialog(onDismiss: close) { name, color in
+                if clash(name, parent.folders.map(\.name)) { return }
+                close(); model.attempt("make the folder") { try lib.newFolder(name, color, parent: parent) }
+            }
         case .viewOptions:
             ViewOptionsDialog(ui: ui, onChange: { model.changed() }, onDone: close)
         case let .newFile(start):
             NewFileDialog(lib: lib, start: start, look: defaultLook(model.settings), onDismiss: close) { name, folder, look in
+                if clash(name, folder.files.map(\.name)) { return }
                 close()
                 var made: NoteFile?
                 model.attempt("make the note") { made = try lib.newFile(folder, name, look) }
@@ -566,14 +603,34 @@ struct LibraryView: View {
         let items = ui.selected
         var done = 0, refused = 0
         var why: String?
+        var back: [() throws -> Bool] = [] // undo of each one that moved
         for x in items {
             do {
-                if let f = x as? NoteFile { if let from = model.folder(of: f) { try lib.moveFile(from, f, to) } } else if let f = x as? Folder, try !lib.moveFolder(f, to) { refused += 1 }
+                if let f = x as? NoteFile {
+                    if let from = model.folder(of: f), from !== to {
+                        let old = f.name
+                        try lib.moveFile(from, f, to)
+                        let now = f.name
+                        back.append { try lib.putBack(f, was: from, old, now: to, now) }
+                    }
+                } else if let f = x as? Folder, let from = f.parent {
+                    let old = f.name
+                    if try !lib.moveFolder(f, to) { refused += 1 } else if from !== to {
+                        let now = f.name
+                        back.append { try lib.putBack(f, was: from, old, now: to, now) }
+                    }
+                }
                 done += 1
             } catch { why = LibraryModel.message(error) }
         }
-        if let why { model.notice = "Moved \(done) of \(items.count). Could not do the rest: \(why)" } else if refused > 0 { model.notice = "A folder cannot go inside itself" }
         ui.stopSelect(); model.changed()
+        if let why { model.notice = "Moved \(done) of \(items.count). Could not do the rest: \(why)" } else if refused > 0 { model.notice = "A folder cannot go inside itself" } else if !back.isEmpty {
+            offerUndo("Moved \(back.count == 1 ? "1 item" : "\(back.count) items") to \(placeName(lib, to)).") {
+                var all = true
+                for b in back.reversed() { if try !b() { all = false } }
+                return all
+            }
+        }
     }
 
     // MARK: Deleting (always says where it reaches; it goes to the trash first)
@@ -612,14 +669,43 @@ struct LibraryView: View {
     /// Nothing is cleared until the core has answered; a refusal leaves the rest as it was and says why.
     private func delete(_ items: [Any], _ scope: DeleteScope) {
         guard let lib = model.lib else { return }
+        let files = items.flatMap { x -> [NoteFile] in (x as? NoteFile).map { [$0] } ?? ((x as? Folder)?.allFiles().map { $0.1 } ?? []) }
+        let name = (items.first as? NoteFile)?.name ?? (items.first as? Folder)?.name ?? ""
         Task { @MainActor in
             let got = await model.trashWork { lock, onUI in try deleteItems(lib, items, scope, lock, onUI: onUI) }
             let why: String?
             do { why = try got.get() } catch { why = LibraryModel.message(error) }
-            if let why { model.notice = "Not everything was deleted. \(why)" }
             if ui.selecting { ui.stopSelect() }
             model.changed()
+            if let why { model.notice = "Not everything was deleted. \(why)"; return }
+            let what = items.count == 1 ? "\"\(name)\"" : "\(items.count) items"
+            let text = scope == .everywhere ? "Moved \(what) to the trash everywhere." : "Moved \(what) to the trash on this device."
+            let trashed = lib.trash.filter { t in files.contains { $0 === t.file } }
+            if trashed.isEmpty { model.notice = text } else { model.say(text) { model.restore(trashed) } }
         }
+    }
+
+    // MARK: Undo
+
+    /// Says "\"name\" already exists here" and answers true if [n] is one of [names] (the dialog then stays open).
+    private func clash(_ n: String, _ names: [String]) -> Bool {
+        guard Library.taken(n, names) else { return false }
+        model.notice = "\"\(n.trimmingCharacters(in: .whitespacesAndNewlines))\" already exists here. Try another name."
+        return true
+    }
+
+    /// Shows [text] with Undo, which runs [putBack]; that answers false when the thing has changed since, and then nothing is undone.
+    private func offerUndo(_ text: String, _ putBack: @escaping () throws -> Bool) {
+        model.say(text) {
+            model.attempt("undo it") { if try !putBack() { model.notice = "It has changed since, so it was left as it is." } }
+        }
+    }
+
+    private func placeName(_ lib: Library, _ f: Folder) -> String { lib.path(f).last ?? "Tabularium" }
+
+    /// "\"Plan\" moved to Ideas.", saying so when a clash gave it a new name.
+    private func movedText(_ lib: Library, _ old: String, _ now: String, _ to: Folder) -> String {
+        old == now ? "\"\(old)\" moved to \(placeName(lib, to))." : "\"\(old)\" moved to \(placeName(lib, to)) as \"\(now)\", since that name was taken there."
     }
 
     /// Changes LibUi (a plain class) and draws again.

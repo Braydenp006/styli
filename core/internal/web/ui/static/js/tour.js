@@ -46,7 +46,7 @@ const STEPS = [
   ] },
   { id: "mesh", route: "#/settings", sample: false, title: "Beyond one device", points: [[null, MESH_TEXT]] },
   { id: "pair", route: "#/settings", sample: false, title: "Link your first device", points: [
-    ["button[data-title='Devices']", "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."],
+    [null, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."],
   ] },
 ];
 
@@ -124,9 +124,10 @@ function setShim(on) {
   document.dispatchEvent(new CustomEvent("styli:tour", { detail: { reload: true } }));
 }
 
-function go(i) {
+function go(i, atEnd = false) {
   step = i;
   sub = 0;
+  lastHole = null;
   const st = STEPS[i];
   setShim(st.sample);
   if (location.hash !== st.route) location.hash = st.route;
@@ -137,6 +138,12 @@ function go(i) {
   const ready = () => {
     if (!layer || step !== i) return;
     if (performance.now() < until && wanted.length && !wanted.some(([sel]) => find(sel))) { requestAnimationFrame(ready); return; }
+    if (atEnd) {
+      const pts = points();
+      let lastNonTap = pts.length - 1;
+      while (lastNonTap > 0 && pts[lastNonTap][2]) lastNonTap--;
+      sub = lastNonTap;
+    }
     render();
   };
   ready();
@@ -159,6 +166,11 @@ function next() {
   go(step + 1);
 }
 
+function back() {
+  if (sub > 0) { sub--; render(); return; }
+  if (step > 0) go(step - 1, true);
+}
+
 function onKey(e) {
   if (!active) return;
   if (e.key === "Escape") { e.preventDefault(); end(); return; }
@@ -176,20 +188,21 @@ function render() {
   const last = step === STEPS.length - 1;
   const count = STEPS.length - 1; // the welcome is not counted
   const skip = h("button", { class: "sty-btn sty-btn--ghost tour-skip", type: "button", onclick: () => end() }, step === 0 ? "Not now" : last ? "Do it later" : "Skip");
-  const go = pts[sub][2] ? null : h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: next }, step === 0 ? "Take the tour" : last ? "Pair a device" : "Next");
+  const prev = step > 0 ? h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: back }, "Back") : null;
+  const goBtn = pts[sub][2] ? null : h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: next }, step === 0 ? "Take the tour" : last ? "Pair a device" : "Next");
   const card = h("div", { class: "tour-card" },
     step > 0 ? h("div", { class: "tour-count" }, `${roman(step)} of ${roman(count)}`) : null,
     h("h2", { class: "tour-title", id: "tour-title" }, st.title),
     h("p", { class: "tour-body" }, text),
     h("div", { class: "tour-actions" },
       ...(step > 0 ? STEPS.slice(1).map((_, k) => h("span", { class: "tour-dot" + (k + 1 === step ? " is-on" : k + 1 < step ? " is-done" : "") })) : []),
-      skip, go));
+      skip, prev, goBtn));
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "tour-svg");
   svg.setAttribute("aria-hidden", "true");
   layer.classList.toggle("is-light", Boolean(st.light));
   layer.replaceChildren(...(st.id === "mesh" ? [meshPage()] : [svg]), card);
-  (go || skip).focus({ preventScroll: true });
+  (goBtn || prev || skip).focus({ preventScroll: true });
   place();
 }
 
@@ -197,14 +210,16 @@ function render() {
 function place() {
   if (!layer) return;
   const st = STEPS[step];
-  const [sel] = points()[sub];
+  const [sel, , isTab] = points()[sub];
   const card = layer.querySelector(".tour-card");
   const svg = layer.querySelector(".tour-svg");
   const W = window.innerWidth, H = window.innerHeight;
   const el = sel && find(sel);
-  let r = el?.getBoundingClientRect();
+  const targetEl = (isTab && el?.querySelector("svg")) || el;
+  let r = targetEl?.getBoundingClientRect();
   if (r && (r.width === 0 || r.bottom < 0 || r.top > H)) r = null;
-  const found = r && { x: r.left - 6, y: r.top - 6, w: r.width + 12, h: Math.min(r.height + 12, H * 0.6) };
+  const pad = isTab ? 8 : 6;
+  const found = r && { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: Math.min(r.height + pad * 2, H * 0.6) };
   if (found) lastHole = found;
   const hole = found || (sel && st.id !== "mesh" ? lastHole : null);
   const top = hole && hole.y + hole.h / 2 > H * 0.55;
@@ -213,7 +228,10 @@ function place() {
   card.classList.toggle("at-bottom", !top && !(step === 0 || (!hole && st.id !== "mesh" && st.id !== "nexus")));
   if (!svg) return;
   const rr = (x, y, w, hh) => `M${x + 14} ${y}H${x + w - 14}Q${x + w} ${y} ${x + w} ${y + 14}V${y + hh - 14}Q${x + w} ${y + hh} ${x + w - 14} ${y + hh}H${x + 14}Q${x} ${y + hh} ${x} ${y + hh - 14}V${y + 14}Q${x} ${y} ${x + 14} ${y}Z`;
-  const parts = [`<path class="tour-dim" fill-rule="evenodd" d="M0 0H${W}V${H}H0Z${hole ? rr(hole.x, hole.y, hole.w, hole.h) : ""}"/>`];
+  const circ = (cx, cy, rad) => `M${cx - rad} ${cy}a${rad} ${rad} 0 1 0 ${rad * 2} 0a${rad} ${rad} 0 1 0 ${-rad * 2} 0Z`;
+  const rad = hole ? Math.max(hole.w, hole.h) / 2 + 4 : 0;
+  const cutout = !hole ? "" : isTab ? circ(hole.x + hole.w / 2, hole.y + hole.h / 2, rad) : rr(hole.x, hole.y, hole.w, hole.h);
+  const parts = [`<path class="tour-dim" fill-rule="evenodd" d="M0 0H${W}V${H}H0Z${cutout}"/>`];
   if (hole) {
     const c = card.getBoundingClientRect();
     const from = { x: Math.min(Math.max(hole.x + hole.w / 2, c.left + 40), c.right - 40), y: top ? c.bottom + 6 : c.top - 6 };
@@ -221,7 +239,11 @@ function place() {
     const key = `${step}-${sub}`;
     const fresh = drawnFor !== key && !calm();
     drawnFor = key;
-    parts.push(`<path class="tour-ring" d="${rr(hole.x, hole.y, hole.w, hole.h)}"/>`);
+    if (isTab) {
+      parts.push(`<circle cx="${hole.x + hole.w / 2}" cy="${hole.y + hole.h / 2}" r="${rad}" fill="var(--honey)" fill-opacity="0.26"/>`);
+    } else {
+      parts.push(`<path class="tour-ring" d="${rr(hole.x, hole.y, hole.w, hole.h)}"/>`);
+    }
     parts.push(`<path class="tour-trail${fresh ? " is-drawing" : ""}" pathLength="1" d="${handTrail(from, to)}"/>`);
     if (!fresh) { // keep a trail that is still drawing in as it is
       const old = svg.querySelector(".tour-trail");
