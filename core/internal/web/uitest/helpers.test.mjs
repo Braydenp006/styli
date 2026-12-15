@@ -336,7 +336,8 @@ test("toForm reads the device's own trash retention", () => {
 test("an unchanged form turns back into the same settings", () => {
   const s = stored();
   const out = toSettings(toForm(s));
-  assert.deepEqual(out.hub, s.hub);
+  // The two switches are always sent, false when off: the atrium keeps a field left out, so leaving one out could never turn it off.
+  assert.deepEqual(out.hub, { ...s.hub, signin_per_address: false, devices_need_password: false });
   assert.deepEqual(out.device, { name: "", trash_retention_days: null });
 });
 
@@ -389,14 +390,20 @@ test("the time check needs a server only while it is on", () => {
   }
 });
 
-test("the per-address sign-in count is off unless set, and kept when it is", () => {
+test("the per-address sign-in count and the devices' password are off unless set, and sent either way", () => {
   assert.equal(toForm(stored()).signInPerAddress, false);
-  assert.equal("signin_per_address" in toSettings(toForm(stored())).hub, false);
+  assert.equal(toSettings(toForm(stored())).hub.signin_per_address, false);
+  assert.equal(toSettings(toForm(stored())).hub.devices_need_password, false);
   const on = stored();
   on.hub.signin_per_address = true;
+  on.hub.devices_need_password = true;
   assert.equal(toForm(on).signInPerAddress, true);
+  assert.equal(toForm(on).devicesNeedPassword, true);
   assert.equal(toSettings(toForm(on)).hub.signin_per_address, true);
-  assert.equal("signin_per_address" in toSettings({ ...toForm(on), signInPerAddress: false }).hub, false);
+  assert.equal(toSettings(toForm(on)).hub.devices_need_password, true);
+  // Turning one off sends false, so the atrium turns it off rather than keeping what it had.
+  assert.equal(toSettings({ ...toForm(on), signInPerAddress: false }).hub.signin_per_address, false);
+  assert.equal(toSettings({ ...toForm(on), devicesNeedPassword: false }).hub.devices_need_password, false);
 });
 
 test("device trash retention: the atrium's, a number of days, or forever", () => {
