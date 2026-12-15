@@ -548,7 +548,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     val fabs: @Composable () -> Unit = {
                         Box {
                             Box(
-                                Modifier.size(60.dp).tourTarget("tab.add").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).clickable { plusOpen = true },
+                                Modifier.size(60.dp).tourTarget("tab.add").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab).clickable { plusOpen = true },
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.PLUS, sty.ink, 28.dp) }
                             DropdownMenu(plusOpen, { plusOpen = false }) {
@@ -563,7 +563,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             // On a phone the honey button is the quick note in Markdown (typing is what a phone is for), and
                             // the new handwritten note is the glass one, as on the iPhone.
                             Box(
-                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
+                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
                                     .semantics { contentDescription = "New handwritten note" }
                                     .clickable { creating = true },
                                 contentAlignment = Alignment.Center,
@@ -578,7 +578,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         } else {
                             // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                             Box(
-                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
+                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
                                     .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
                                     // Inside a folder: a handwritten note there, named by the time (ink has no title line to name it),
                                     // but not a quick note, so the AI does not file it.
@@ -608,7 +608,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 Row(Modifier.align(Alignment.BottomStart).padding(start = if (phone) StySize.space4 else StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                     // The arrow opens and closes the folder panel (same look as the plus; it points back while the panel is open).
                     Box(
-                        Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
+                        Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
                             .clickable { ui.panelOpen = !ui.panelOpen },
                         contentAlignment = Alignment.Center,
                     ) { Box(Modifier.rotate(if (ui.panelOpen) 180f else 0f)) { StyIcon(Ic.CHEVRON, sty.ink, 28.dp) } }

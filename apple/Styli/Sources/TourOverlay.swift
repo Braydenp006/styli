@@ -282,7 +282,7 @@ struct TourOverlay: View {
 }
 
 /// A trail that looks drawn by hand: a gentle curve with a slight, steady wobble, as the tour's mesh chart.
-private struct HandTrail: Shape {
+private struct HandTrail: SwiftUI.Shape {
     let from: CGPoint
     let to: CGPoint
 
