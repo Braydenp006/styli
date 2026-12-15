@@ -426,27 +426,38 @@ struct LibraryView: View {
     // MARK: Dragging onto a folder
 
     /// Picks up a note or folder: press and hold, then drag it onto a folder (a tile, a crumb or Back) to move it there.
-    /// The drag carries a one-off token, so text dragged in from another app moves nothing.
-    fileprivate func lift(_ item: AnyObject) -> String {
-        let token = "styli-library:" + UUID().uuidString
-        dragging = (token, item)
-        return token
-    }
+    /// Uses a deterministic token from the item's identity (no @State mutation during view evaluation), so text dragged
+    /// from another app moves nothing and re-renders during drag never lose the picked-up item.
+    fileprivate func lift(_ file: NoteFile) -> String { "styli-file:\(UInt(bitPattern: ObjectIdentifier(file)))" }
+    fileprivate func lift(_ folder: Folder) -> String { "styli-folder:\(UInt(bitPattern: ObjectIdentifier(folder)))" }
 
-    /// What was picked up, dropped on [to]: moved there, as the Move to folder dialog does.
+    /// What was picked up, dropped on [to]: moved there, as the Move to folder dialog does, with Undo.
     fileprivate func drop(_ tokens: [String], into to: Folder) -> Bool {
         dropOver = nil
-        guard let lib = model.lib, let d = dragging, tokens.first == d.token, !ui.selecting else { return false }
-        dragging = nil
-        if let f = d.item as? NoteFile {
-            guard let from = model.folder(of: f), from !== to else { return false }
-            return model.attempt("move it") { try lib.moveFile(from, f, to) }
+        guard let lib = model.lib, let tok = tokens.first, !ui.selecting else { return false }
+        if tok.hasPrefix("styli-file:"), let bits = UInt(tok.dropFirst("styli-file:".count)),
+           let (from, f) = lib.root.allFiles().first(where: { UInt(bitPattern: ObjectIdentifier($0.1)) == bits }),
+           from !== to {
+            let old = f.name
+            let ok = model.attempt("move it") { try lib.moveFile(from, f, to) }
+            if ok {
+                let now = f.name
+                offerUndo(movedText(lib, old, now, to)) { try lib.putBack(f, was: from, old, now: to, now) }
+            }
+            return ok
         }
-        if let f = d.item as? Folder {
-            guard f !== to, f.parent !== to else { return false }
+        if tok.hasPrefix("styli-folder:"), let bits = UInt(tok.dropFirst("styli-folder:".count)),
+           let f = lib.root.allFolders().first(where: { UInt(bitPattern: ObjectIdentifier($0)) == bits }),
+           let from = f.parent, f !== to, from !== to {
+            let old = f.name
             var moved = false
             _ = model.attempt("move it") { moved = try lib.moveFolder(f, to) }
-            if !moved && model.notice == nil { model.notice = "A folder cannot go inside itself" }
+            if moved {
+                let now = f.name
+                offerUndo(movedText(lib, old, now, to)) { try lib.putBack(f, was: from, old, now: to, now) }
+            } else if model.notice == nil {
+                model.notice = "A folder cannot go inside itself"
+            }
             return moved
         }
         return false

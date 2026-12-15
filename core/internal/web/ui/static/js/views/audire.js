@@ -238,8 +238,23 @@ async function move(r) {
     onSubmit: () => api.post(`/api/notes/${encodeURIComponent(r.note)}/move`, { folder: pick.value }),
   });
   if (ok) {
+    const dest = pick.value;
+    const fromFolder = here || "Audire";
+    const toLabel = dest === "Audire" ? "Audire" : folderName(dest);
     document.dispatchEvent(new CustomEvent("audire-changed"));
     load();
+    showToast(`“${r.title}” moved to ${toLabel}.`, {
+      actionLabel: "Undo",
+      onAction: async () => {
+        try {
+          await api.post(`/api/notes/${encodeURIComponent(r.note)}/move`, { folder: fromFolder });
+          document.dispatchEvent(new CustomEvent("audire-changed"));
+          load();
+        } catch (err) {
+          showToast(err instanceof ApiError ? err.message : "Couldn't undo move.");
+        }
+      },
+    });
   }
 }
 

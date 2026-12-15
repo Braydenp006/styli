@@ -193,30 +193,18 @@ struct TourOverlay: View {
                         Path { p in
                             p.addRect(CGRect(origin: .zero, size: g.size))
                             if let hole {
-                                if point.tap != nil {
-                                    let d = max(hole.width, hole.height) + 12
-                                    p.addEllipse(in: CGRect(x: hole.midX - d / 2, y: hole.midY - d / 2, width: d, height: d))
-                                } else {
-                                    p.addRoundedRect(in: hole, cornerSize: CGSize(width: 14, height: 14))
-                                }
+                                let r: CGFloat = point.tap != nil ? 12 : 14
+                                p.addRoundedRect(in: hole, cornerSize: CGSize(width: r, height: r))
                             }
                         }
                         .fill(Color.black.opacity(step.id == "nexus" ? 0.15 : 0.5), style: FillStyle(eoFill: true))
                         .animation(styMotion(.spring(duration: 0.4)), value: hole)
                     }
                     if let hole {
-                        if point.tap != nil {
-                            // Highlight the tab icon itself with a soft honey glow rather than an outline box.
-                            let d = max(hole.width, hole.height) + 8
-                            Circle().fill(Sty.honey.opacity(0.28))
-                                .frame(width: d, height: d).position(x: hole.midX, y: hole.midY)
-                                .allowsHitTesting(false)
-                                .animation(styMotion(.spring(duration: 0.4)), value: hole)
-                        } else {
-                            RoundedRectangle(cornerRadius: 14).stroke(Sty.honey, lineWidth: 2)
-                                .frame(width: hole.width, height: hole.height).position(x: hole.midX, y: hole.midY)
-                                .animation(styMotion(.spring(duration: 0.4)), value: hole)
-                        }
+                        RoundedRectangle(cornerRadius: point.tap != nil ? 12 : 14, style: .continuous).stroke(Sty.honey, lineWidth: 2)
+                            .frame(width: hole.width, height: hole.height).position(x: hole.midX, y: hole.midY)
+                            .allowsHitTesting(false)
+                            .animation(styMotion(.spring(duration: 0.4)), value: hole)
                         if card != .zero {
                             HandTrail(from: trailStart(card, hole, cardOnTop), to: trailEnd(hole, cardOnTop))
                                 .trim(from: 0, to: drawn)

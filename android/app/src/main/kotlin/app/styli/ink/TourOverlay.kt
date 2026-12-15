@@ -294,15 +294,13 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
             val dim = Color.Black.copy(alpha = if (step.id == "nexus") 0.15f else 0.5f)
             Canvas(Modifier.fillMaxSize()) {
                 if (target == null) { drawRect(dim); return@Canvas }
-                if (point.tap != null) {
-                    val radius = max(hole.width, hole.height) * 0.45f + 6 * d
-                    clipPath(Path().apply { addOval(Rect(hole.center - Offset(radius, radius), androidx.compose.ui.geometry.Size(radius * 2, radius * 2))) }, ClipOp.Difference) { drawRect(dim) }
-                    drawCircle(sty.honey.copy(alpha = 0.28f), radius = radius, center = hole.center)
-                } else {
-                    val r = CornerRadius(14 * d)
-                    clipPath(Path().apply { addRoundRect(RoundRect(hole, r)) }, ClipOp.Difference) { drawRect(dim) }
-                    drawRoundRect(sty.honey, hole.topLeft, hole.size, r, style = Stroke(2 * d))
-                }
+                val r = CornerRadius((if (point.tap != null) 12 else 14) * d)
+                val box = if (point.tap != null) {
+                    val side = min(hole.width, hole.height).coerceAtLeast(36 * d)
+                    Rect(hole.center - Offset(side / 2, side / 2), androidx.compose.ui.geometry.Size(side, side))
+                } else hole
+                clipPath(Path().apply { addRoundRect(RoundRect(box, r)) }, ClipOp.Difference) { drawRect(dim) }
+                drawRoundRect(sty.honey, box.topLeft, box.size, r, style = Stroke(2 * d))
                 if (card != Rect.Zero) {
                     val from = Offset(hole.center.x.coerceIn(card.left + 40 * d, card.right - 40 * d), if (cardOnTop) card.bottom + 6 * d else card.top - 6 * d)
                     val to = Offset(hole.center.x, if (cardOnTop) hole.top - 6 * d else hole.bottom + 6 * d)

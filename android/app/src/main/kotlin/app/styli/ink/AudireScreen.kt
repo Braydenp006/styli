@@ -90,16 +90,19 @@ private val RECORD_RED = Color(0xFFD64545)
 
 /** The Audire tab. [onOpen] opens a note by its path in the notes folder. */
 @Composable
-fun AudireScreen(sync: SyncCore, onOpen: (String) -> Unit) {
+fun AudireScreen(sync: SyncCore, ui: LibUi? = null, onOpen: (String) -> Unit) {
     var open by remember { mutableStateOf<String?>(null) } // the note whose recordings show
     androidx.activity.compose.BackHandler(open != null) { open = null }
     val context = LocalContext.current
     LaunchedEffect(AudireLive.problem) {
-        AudireLive.problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); AudireLive.problem = null }
+        AudireLive.problem?.let {
+            if (ui != null) ui.say(it) else Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            AudireLive.problem = null
+        }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(StySize.space4)) {
         val id = open
-        if (id == null) AudireList(sync, onShow = { open = it }) else AudireNoteView(sync, id, onBack = { open = null }, onOpen = onOpen)
+        if (id == null) AudireList(sync, ui, onShow = { open = it }) else AudireNoteView(sync, id, onBack = { open = null }, onOpen = onOpen)
     }
 }
 
@@ -143,7 +146,7 @@ fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.ge
 /** Every recording in the notes, newest first, with Record and Audire's settings. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
+private fun AudireList(sync: SyncCore, ui: LibUi?, onShow: (String) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -244,9 +247,31 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
         Modifier.clip(StyShapes.Md).background(sty.honeyTint).padding(StySize.space3).fillMaxWidth(), color = sty.honeyText,
     )
     error?.let { Text(it, color = sty.danger) }
+    fun say(text: String, onUndo: (() -> Unit)? = null) {
+        if (ui != null) ui.say(text, onUndo) else Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    }
     fun act(what: String, f: () -> Unit) = scope.launch {
-        withContext(Dispatchers.IO) { runCatching(f) }.onFailure { Toast.makeText(context, "$what ${it.message ?: ""}".trim(), Toast.LENGTH_LONG).show() }
+        withContext(Dispatchers.IO) { runCatching(f) }.onFailure { say("$what ${it.message ?: ""}".trim()) }
         reread++
+    }
+    fun moveRecording(r: AudireListed, to: String) {
+        val prev = Audire.folderOf(r, folders)
+        val fromFolder = prev.ifEmpty { "Audire" }
+        val toLabel = if (to == "Audire") "Audire" else Audire.folderName(to)
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { sync.moveNote(r.note, to) } }
+            reread++
+            res.onFailure { say("That recording couldn't be moved. ${it.message ?: ""}".trim()) }
+                .onSuccess {
+                    say("\"${r.title}\" moved to $toLabel.") {
+                        scope.launch {
+                            val undoRes = withContext(Dispatchers.IO) { runCatching { sync.moveNote(r.note, fromFolder) } }
+                            reread++
+                            undoRes.onFailure { say("Could not undo move. ${it.message ?: ""}".trim()) }
+                        }
+                    }
+                }
+        }
     }
     if (naming) {
         var name by remember { mutableStateOf("") }
@@ -266,9 +291,9 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
             text = {
                 Column {
                     Text("Its audio and transcript move with \"${r.title}\".", color = sty.inkMuted)
-                    if (here.isNotEmpty()) androidx.compose.material3.TextButton({ moving = null; act("That recording couldn't be moved.") { sync.moveNote(r.note, "Audire") } }) { Text("Audire (no folder)") }
+                    if (here.isNotEmpty()) androidx.compose.material3.TextButton({ moving = null; moveRecording(r, "Audire") }) { Text("Audire (no folder)") }
                     folders.filter { it != here }.forEach { f ->
-                        androidx.compose.material3.TextButton({ moving = null; act("That recording couldn't be moved.") { sync.moveNote(r.note, f) } }) { Text(Audire.folderName(f)) }
+                        androidx.compose.material3.TextButton({ moving = null; moveRecording(r, f) }) { Text(Audire.folderName(f)) }
                     }
                 }
             },
@@ -396,7 +421,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
                                             dragged = null
                                             val here = Audire.folderOf(r, folders).ifEmpty { "Audire" }
                                             if (travel < 24f) moving = r // held and let go without moving: the Move dialog, as before
-                                            else if (to != null && to != here) act("That recording couldn't be moved.") { sync.moveNote(r.note, to) }
+                                            else if (to != null && to != here) moveRecording(r, to)
                                         },
                                         onDragCancel = { dragged = null },
                                     )

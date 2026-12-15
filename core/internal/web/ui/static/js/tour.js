@@ -131,6 +131,8 @@ function go(i, atEnd = false) {
   const st = STEPS[i];
   setShim(st.sample);
   if (location.hash !== st.route) location.hash = st.route;
+  window.scrollTo(0, 0);
+  document.querySelectorAll(".page, .folderview, .audire-page, .trash-view").forEach((el) => { el.scrollTop = 0; });
   // The card changes once the new screen has drawn the parts it points at (or after a moment, for a part that is not
   // there), so it doesn't flash a stand-in first.
   const until = performance.now() + 700;
@@ -227,10 +229,9 @@ function place() {
   card.classList.toggle("at-top", Boolean(top));
   card.classList.toggle("at-bottom", !top && !(step === 0 || (!hole && st.id !== "mesh" && st.id !== "nexus")));
   if (!svg) return;
-  const rr = (x, y, w, hh) => `M${x + 14} ${y}H${x + w - 14}Q${x + w} ${y} ${x + w} ${y + 14}V${y + hh - 14}Q${x + w} ${y + hh} ${x + w - 14} ${y + hh}H${x + 14}Q${x} ${y + hh} ${x} ${y + hh - 14}V${y + 14}Q${x} ${y} ${x + 14} ${y}Z`;
-  const circ = (cx, cy, rad) => `M${cx - rad} ${cy}a${rad} ${rad} 0 1 0 ${rad * 2} 0a${rad} ${rad} 0 1 0 ${-rad * 2} 0Z`;
-  const rad = hole ? Math.max(hole.w, hole.h) / 2 + 4 : 0;
-  const cutout = !hole ? "" : isTab ? circ(hole.x + hole.w / 2, hole.y + hole.h / 2, rad) : rr(hole.x, hole.y, hole.w, hole.h);
+  const rr = (x, y, w, hh, rad = 14) => `M${x + rad} ${y}H${x + w - rad}Q${x + w} ${y} ${x + w} ${y + rad}V${y + hh - rad}Q${x + w} ${y + hh} ${x + w - rad} ${y + hh}H${x + rad}Q${x} ${y + hh} ${x} ${y + hh - rad}V${y + rad}Q${x} ${y} ${x + rad} ${y}Z`;
+  const rCorner = isTab ? 10 : 14;
+  const cutout = !hole ? "" : rr(hole.x, hole.y, hole.w, hole.h, rCorner);
   const parts = [`<path class="tour-dim" fill-rule="evenodd" d="M0 0H${W}V${H}H0Z${cutout}"/>`];
   if (hole) {
     const c = card.getBoundingClientRect();
@@ -239,11 +240,7 @@ function place() {
     const key = `${step}-${sub}`;
     const fresh = drawnFor !== key && !calm();
     drawnFor = key;
-    if (isTab) {
-      parts.push(`<circle cx="${hole.x + hole.w / 2}" cy="${hole.y + hole.h / 2}" r="${rad}" fill="var(--honey)" fill-opacity="0.26"/>`);
-    } else {
-      parts.push(`<path class="tour-ring" d="${rr(hole.x, hole.y, hole.w, hole.h)}"/>`);
-    }
+    parts.push(`<path class="tour-ring" d="${rr(hole.x, hole.y, hole.w, hole.h, rCorner)}"/>`);
     parts.push(`<path class="tour-trail${fresh ? " is-drawing" : ""}" pathLength="1" d="${handTrail(from, to)}"/>`);
     if (!fresh) { // keep a trail that is still drawing in as it is
       const old = svg.querySelector(".tour-trail");

@@ -10,6 +10,7 @@ import UIKit
 /// Fill out. Apple's speech recognizer comes with the system, so there is no speech model to download here.
 struct AudireView: View {
     @EnvironmentObject private var core: CoreBridge
+    @EnvironmentObject private var model: LibraryModel
     @Environment(\.tourFeed) private var tour // the first-run tour's sample recordings, shown in place of this device's
     @EnvironmentObject private var folder: NotesFolder
     @ObservedObject private var rec = AudireRecorder.shared
@@ -21,7 +22,6 @@ struct AudireView: View {
     @State private var error: String?
     @State private var showing: String? // the note whose recordings show
     @State private var opening: LocalNote?
-    @State private var toast: String?
     @State private var folders: [String] = [] // "Audire/Work": folders inside the Audire folder
     @State private var inFolder: String? // the folder whose recordings show; nil is the root Audire folder
     @State private var audireOpen = false // only the root Audire folder shows by default; subfolders open accordion-style
@@ -47,18 +47,17 @@ struct AudireView: View {
         .task(id: "\(rec.changes)-\(core.api != nil)-\(tour != nil)") {
             while !Task.isCancelled { await read(); try? await Task.sleep(for: .seconds(4)) }
         }
-        .onChange(of: rec.problem) { _, p in if let p { toast = p; rec.problem = nil } }
+        .onChange(of: rec.problem) { _, p in if let p { model.notice = p; rec.problem = nil } }
         .alert("Let people know you're recording", isPresented: $notice) {
             Button("Record") { Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await rec.start(core) } }
-            Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; toast = "Copied: \(Audire.chatLine)" }
+            Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; model.notice = "Copied: \(Audire.chatLine)" }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Recording people may need their permission, and the rules differ by place: in some, everyone in the conversation has to agree. Styli keeps your recordings on your own devices.")
         }
-        .overlay(alignment: .bottom) {
-            if let t = toast {
-                Text(t).font(StyType.ui).foregroundStyle(Sty.ink).padding(StySize.space3).stySurface(in: StyShape.md).padding(StySize.space6)
-                    .task(id: t) { try? await Task.sleep(for: .seconds(8)); toast = nil }
+        .overlay {
+            if let r = moving {
+                audireMoveDialog(r)
             }
         }
         .alert("New folder", isPresented: $naming) {
@@ -66,12 +65,6 @@ struct AudireView: View {
             Button("Make folder") { makeFolder() }
             Button("Cancel", role: .cancel) {}
         } message: { Text("A folder inside Audire. It syncs like any other folder.") }
-        .confirmationDialog("Move to a folder", isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), titleVisibility: .visible, presenting: moving) { r in
-            let here = Audire.folderOf(r, folders)
-            if !here.isEmpty { Button("Audire (no folder)") { move(r, "Audire") } }
-            ForEach(folders.filter { $0 != here }, id: \.self) { f in Button(Audire.folderName(f)) { move(r, f) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { r in Text("Its audio and transcript move with \"\(r.title)\".") }
         .alert("Delete \"\(deleting?.title ?? "")\" everywhere?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { r in
             Button("Delete everywhere", role: .destructive) { delete(r) }
             Button("Cancel", role: .cancel) {}
@@ -81,26 +74,86 @@ struct AudireView: View {
         .opensNote($opening, root: folder.url, core: core)
     }
 
+    private func audireMoveDialog(_ r: AudireListed) -> some View {
+        let here = Audire.folderOf(r, folders)
+        let close = { moving = nil }
+        return DialogCard(title: "Move to folder", onDismiss: close) {
+            Text("Its audio and transcript move with \"\(r.title)\".").font(StyType.small).foregroundStyle(Sty.inkMuted)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !here.isEmpty {
+                        Button { move(r, "Audire") } label: {
+                            HStack(spacing: StySize.space2) {
+                                FolderIcon(color: Sty.honey).frame(width: 22, height: 17)
+                                Text("Audire").font(StyType.body).foregroundStyle(Sty.ink)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ForEach(folders.filter { $0 != here }, id: \.self) { f in
+                        Button { move(r, f) } label: {
+                            HStack(spacing: StySize.space2) {
+                                FolderIcon(color: Sty.borderStrong).frame(width: 22, height: 17)
+                                Text(Audire.folderName(f)).font(StyType.body).foregroundStyle(Sty.ink)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.leading, here.isEmpty ? 0 : 18)
+                            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxHeight: 280)
+        } buttons: {
+            Button("Cancel", action: close).buttonStyle(StyButtonStyle())
+        }
+    }
+
     private func makeFolder() {
         let name = folderName.trimmingCharacters(in: .whitespaces)
         folderName = ""
         guard !name.isEmpty else { return }
         Task {
-            do { _ = try await core.call { try $0.makeAudireFolder(name) }; await read() } catch { toast = whyText(error, "That folder couldn't be made") }
+            do { _ = try await core.call { try $0.makeAudireFolder(name) }; await read() } catch { model.notice = whyText(error, "That folder couldn't be made") }
         }
     }
 
     private func move(_ r: AudireListed, _ to: String) {
         moving = nil
+        let prev = Audire.folderOf(r, folders)
+        let fromFolder = prev.isEmpty ? "Audire" : prev
+        let toLabel = to == "Audire" ? "Audire" : Audire.folderName(to)
         Task {
-            do { _ = try await core.call { try $0.moveNote(r.note, folder: to) }; core.coreDidChange(); await read() } catch { toast = whyText(error, "That recording couldn't be moved") }
+            do {
+                _ = try await core.call { try $0.moveNote(r.note, folder: to) }
+                core.coreDidChange()
+                await read()
+                model.say("\"\(r.title)\" moved to \(toLabel).") {
+                    Task {
+                        do {
+                            _ = try await core.call { try $0.moveNote(r.note, folder: fromFolder) }
+                            core.coreDidChange()
+                            await read()
+                        } catch {
+                            model.notice = whyText(error, "Could not undo move")
+                        }
+                    }
+                }
+            } catch {
+                model.notice = whyText(error, "That recording couldn't be moved")
+            }
         }
     }
 
     private func delete(_ r: AudireListed) {
         deleting = nil
         Task {
-            do { try await core.call { try $0.deleteEverywhere(r.note) }; core.coreDidChange(); await read() } catch { toast = whyText(error, "That recording couldn't be deleted") }
+            do { try await core.call { try $0.deleteEverywhere(r.note) }; core.coreDidChange(); await read() } catch { model.notice = whyText(error, "That recording couldn't be deleted") }
         }
     }
 
@@ -143,7 +196,7 @@ struct AudireView: View {
             }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in
                 tapOnly = !on
-                Task { do { try await core.call { try $0.setAudireTapOnly(!on) } } catch { toast = whyText(error, "That didn't change") } }
+                Task { do { try await core.call { try $0.setAudireTapOnly(!on) } } catch { model.notice = whyText(error, "That didn't change") } }
             })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Fill out notes by themselves").font(StyType.ui).foregroundStyle(Sty.ink)

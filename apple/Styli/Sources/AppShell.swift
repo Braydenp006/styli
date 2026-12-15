@@ -77,10 +77,10 @@ struct AppShell: View {
             // While a tour step shows the sample, the sections are given it in place of the notes folder.
             .environmentObject(tour.shown?.library ?? model)
             .environment(\.tourFeed, tour.shown)
-            .overlay(alignment: .bottom) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
+            .overlay(alignment: .top) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
             .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { closeAll() } })) {
                 cover.overlay { panel(inNote: true) }.environmentObject(model).environmentObject(core)
-                    .overlay(alignment: .bottom) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
+                    .overlay(alignment: .top) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
             }
             .onChange(of: folder.url, initial: true) { _, url in model.use(url) }
             // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
@@ -112,6 +112,9 @@ struct AppShell: View {
                 if let root = model.lib?.root {
                     TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
                 }
+            }
+            .onChange(of: tour.active) { _, on in
+                if on { model.ui.openFolder = nil; model.changed() }
             }
             .onChange(of: core.changes) { model.coreChanged() } // the core changed notes (a pull): look at the folder again
             .onChange(of: core.api != nil) { _, open in if open { model.coreChanged() } } // the core's trash shows once it opens
@@ -147,11 +150,11 @@ struct AppShell: View {
 
     @ViewBuilder private func page(_ s: AppSection) -> some View {
         switch s {
-        case .tabularium: LibraryView()
-        case .trash: TrashView { AppSettingsStore.shared.open(.trash); section = .settings }
+        case .tabularium: LibraryView().id(tour.active ? "tour-tab" : "live-tab")
+        case .trash: TrashView { AppSettingsStore.shared.open(.trash); section = .settings }.id(tour.active ? "tour-trash" : "live-trash")
         case .settings: SettingsView()
         case .nexus: NexusView()
-        case .audire: AudireView()
+        case .audire: AudireView().id(tour.active ? "tour-audire" : "live-audire")
         }
     }
 
@@ -226,11 +229,12 @@ struct AppShell: View {
     }
 }
 
-/// A short message at the bottom, with an Undo button when the action can be undone, gone after eight seconds.
+/// A short message at the top of the screen, with an optional Undo button; swipe up to dismiss, or it clears after 8 seconds.
 private struct Toast: View {
     let text: String?
     var undo: (() -> Void)? = nil
     let onGone: () -> Void
+    @State private var dragY: CGFloat = 0
 
     var body: some View {
         if let text {
@@ -240,8 +244,21 @@ private struct Toast: View {
             }
                 .padding(.horizontal, StySize.space4).padding(.vertical, StySize.space3)
                 .stySurface(in: StyShape.md, depth: .card)
-                .padding(StySize.space6).frame(maxWidth: 560)
-                .task(id: text) { try? await Task.sleep(for: .seconds(8)); onGone() }
+                .padding(.top, StySize.space2).padding(.horizontal, StySize.space4).frame(maxWidth: 560)
+                .offset(y: min(dragY, 0))
+                .gesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { v in if v.translation.height < 0 { dragY = v.translation.height } }
+                        .onEnded { v in
+                            if v.translation.height < -24 || v.predictedEndTranslation.height < -60 {
+                                dragY = 0; onGone()
+                            } else {
+                                withAnimation(styMotion(.spring(duration: 0.25))) { dragY = 0 }
+                            }
+                        }
+                )
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .task(id: text) { dragY = 0; try? await Task.sleep(for: .seconds(8)); onGone() }
                 .accessibilityAddTraits(.isStaticText)
                 .onAppear { UIAccessibility.post(notification: .announcement, argument: text) }
         }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -432,7 +433,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     var settingsKept by remember { mutableStateOf(false) }
                     if (tab == 4 && !settingsKept) settingsKept = true
                     if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
-                    if (tab == 2) Column(Modifier.fillMaxSize()) { AudireScreen(sync, onOpen = { path -> openWhenHere = path; tab = 0 }) }
+                    if (tab == 2) Column(Modifier.fillMaxSize()) { AudireScreen(sync, ui, onOpen = { path -> openWhenHere = path; tab = 0 }) }
                     if (tab == 3) Column(Modifier.fillMaxSize()) {
                         TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                     }
@@ -495,15 +496,18 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         }
                         // A lazy grid: only the cards and covers on screen are composed. The two accordion bodies
                         // stay as one cell each so their fold animation is unchanged; the big lists below are lazy.
+                        val gridState = @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) androidx.compose.foundation.lazy.grid.rememberLazyGridState(
+                            cacheWindow = remember { androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) },
+                        )
+                        LaunchedEffect(TourState.active, TourState.step) {
+                            if (TourState.active) {
+                                ui.openFolder = null
+                                gridState.scrollToItem(0)
+                            }
+                        }
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize, phone, screenDp), folderWidth(ui.folderSize, phone, screenDp))),
-                            // A screen's height of cards is kept built above and below the view (and built ahead while idle), so a hard
-                            // fling shows cards that already exist instead of building a whole section in one frame. It is a share of the
-                            // screen, so it holds the same number of cards however big the vault grows.
-                            // shortcut: an experimental API in Compose foundation 1.12; from 1.13 it is the grid's own cacheWindow parameter.
-                            state = @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) androidx.compose.foundation.lazy.grid.rememberLazyGridState(
-                                cacheWindow = remember { androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) },
-                            ),
+                            state = gridState,
                             modifier = Modifier.weight(1f).fillMaxWidth().then(Modifier.pointerInput(inFolder, ui.selecting) {
                                 // In a folder, a swipe from left to right goes up one level, as Back does. Holding a card still drags it (that
                                 // waits for a long press), and an up or down swipe still scrolls: this only takes a move that starts sideways.
@@ -765,9 +769,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             onSelectTab = { tab = it },
             onSettingsSync = { settings.section = SettingsSection.SYNC; tab = 4 },
         )
-        // Bottom message card (8 seconds, screen-reader announced, with optional Undo action).
+        // Top message card (8 seconds, screen-reader announced, swipe up to dismiss, with optional Undo action).
         val msg = ui.notice
         val onUndo = ui.undo
+        var noticeDragY by remember(ui.noticeId) { mutableStateOf(0f) }
         androidx.compose.runtime.LaunchedEffect(ui.noticeId) {
             if (ui.notice != null) {
                 kotlinx.coroutines.delay(8000)
@@ -777,7 +782,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         val calm = StyA11y.calm(context)
         androidx.compose.animation.AnimatedVisibility(
             visible = msg != null,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp, start = StySize.space4, end = StySize.space4),
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = StySize.space2, start = StySize.space4, end = StySize.space4),
             enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (calm) 0 else 160)),
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(if (calm) 0 else 140)),
         ) {
@@ -785,6 +790,18 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 Row(
                     Modifier
                         .widthIn(max = 560.dp)
+                        .graphicsLayer { translationY = noticeDragY.coerceAtMost(0f) }
+                        .pointerInput(ui.noticeId) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (noticeDragY < -28f) ui.clearNotice()
+                                    noticeDragY = 0f
+                                },
+                                onDragCancel = { noticeDragY = 0f },
+                            ) { _, dy ->
+                                if (dy < 0f || noticeDragY < 0f) noticeDragY = (noticeDragY + dy).coerceAtMost(0f)
+                            }
+                        }
                         .styDepth(Depth.Card, StyShapes.Md)
                         .clip(StyShapes.Md)
                         .background(sty.surface)
