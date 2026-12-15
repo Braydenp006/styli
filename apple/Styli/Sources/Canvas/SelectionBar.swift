@@ -63,7 +63,9 @@ struct SelectionBar: View {
                         if info.table { chip("table", "Table", Icons24.TABLE) }
                         if info.table { OptionChip(label: "Table data", icon: Icons24.TABLE, chosen: false) { controller.with { $0.editTableData() } } }
                         if info.chart { OptionChip(label: "Edit chart", icon: Icons24.CHART, chosen: false) { controller.with { _ = $0.editChart() } } }
-                        // shortcut: "Save clip" (the clip shelf) and the crop buttons are not ported yet.
+                        if !info.onlyHighlights { OptionChip(label: "Save clip", icon: Icons24.CLIPBOARD, chosen: false) { rail.saveClip() } }
+                        if info.picture { OptionChip(label: "Crop", icon: "M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14", chosen: false) { controller.with { _ = $0.toggleCrop() } } }
+                        if info.cropped { OptionChip(label: "Reset crop", icon: "M3 12a9 9 0 109-9 9 9 0 00-6.7 3L3 8M3 3v5h5", chosen: false) { controller.with { _ = $0.resetCrop() } } }
                     }
                     .padding(6)
                 }

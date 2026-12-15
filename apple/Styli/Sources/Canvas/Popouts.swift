@@ -289,6 +289,7 @@ struct InkPopout<Extra: View>: View {
     let presets: [Int]
     let maxWidth: Int
     let onWidth: (Int) -> Void
+    var onEyedropper: (() -> Void)? = nil // the colour picker's Eyedropper chip
     @ViewBuilder var extra: () -> Extra
 
     var body: some View {
@@ -298,7 +299,7 @@ struct InkPopout<Extra: View>: View {
                 .padding(.horizontal, 12)
             extra()
             PopHeading("Colour")
-            InkColorPicker(color: color, onChange: onColor)
+            InkColorPicker(color: color, onChange: onColor, onEyedropper: onEyedropper)
             PopHeading("Saved colours")
             SavedColours(saved: $saved, current: color, onPick: onColor)
             PopHeading("Width")

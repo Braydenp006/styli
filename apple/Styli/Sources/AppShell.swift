@@ -63,7 +63,7 @@ struct AppShell: View {
             .overlay { panel(inNote: false) }
             .environmentObject(model)
             .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
-            .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil }, set: { if !$0 { closeAll() } })) {
+            .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { closeAll() } })) {
                 cover.overlay { panel(inNote: true) }.environmentObject(model).environmentObject(core)
                     .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
             }
@@ -132,7 +132,9 @@ struct AppShell: View {
 
     /// What shows over the sections: the conflict screen, the Markdown editor, or the open note.
     @ViewBuilder private var cover: some View {
-        if let f = model.settling {
+        if let f = model.editingCover {
+            CoverEditor(note: f).id(ObjectIdentifier(f))
+        } else if let f = model.settling {
             ClashView(note: f) { model.settling = nil }
         } else if let f = model.markdown, let url = Self.markdownFile(f), let root = model.root {
             // .id: a file opened from the folder panel replaces this one, so the editor starts again on it.
@@ -175,6 +177,7 @@ struct AppShell: View {
     }
 
     private func closeAll() {
+        model.editingCover = nil
         model.settling = nil
         model.markdown = nil
         model.closeNote()

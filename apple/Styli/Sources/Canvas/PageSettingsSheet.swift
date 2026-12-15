@@ -20,6 +20,8 @@ struct PageSettingsSheet: View {
     let onChange: (PageChoice, Bool) -> Void
     let onUseForNew: (PageChoice) -> Void
     let onDismiss: () -> Void
+    var coverMode = false // the cover editor: a cover keeps its size, so only its paper and colour change
+    var onEyedropper: (() -> Void)? = nil // picks the page colour from what is drawn
     @State private var all = false
     @State private var savedNote = false
     @State private var picking = false
@@ -30,10 +32,12 @@ struct PageSettingsSheet: View {
         DialogCard(title: "Page settings", onDismiss: onDismiss) {
             content
         } buttons: {
-            Button("Use for new notes") {
-                onUseForNew(choice)
-                savedNote = true
-            }.buttonStyle(StyButtonStyle())
+            if !coverMode {
+                Button("Use for new notes") {
+                    onUseForNew(choice)
+                    savedNote = true
+                }.buttonStyle(StyButtonStyle())
+            }
             Button("Done", action: onDismiss).buttonStyle(StyButtonStyle(primary: true))
         }
     }
@@ -41,8 +45,10 @@ struct PageSettingsSheet: View {
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Chips(label: "Pages", options: ["Fixed pages", "Infinite canvas"], chosen: choice.infinite ? 1 : 0) { i in
-                    set { $0.infinite = i == 1 }
+                if !coverMode {
+                    Chips(label: "Pages", options: ["Fixed pages", "Infinite canvas"], chosen: choice.infinite ? 1 : 0) { i in
+                        set { $0.infinite = i == 1 }
+                    }
                 }
 
                 Text("Paper style").font(StyType.caption).foregroundStyle(Sty.inkMuted)
@@ -54,7 +60,7 @@ struct PageSettingsSheet: View {
                     }
                 }
 
-                if !choice.infinite {
+                if !choice.infinite && !coverMode {
                     Chips(label: "Paper size",
                           options: PageSizes.Paper.allCases.map(\.label),
                           chosen: choice.paper.flatMap { PageSizes.Paper.allCases.firstIndex(of: $0) } ?? -1) { i in
@@ -86,13 +92,15 @@ struct PageSettingsSheet: View {
 
                 if picking {
                     let current = choice.color == 0 ? Paper.fill(0, dark) : choice.color
-                    InkColorPicker(color: current) { c in set { $0.color = c | 0xFF00_0000 } }
+                    InkColorPicker(color: current, onChange: { c in set { $0.color = c | 0xFF00_0000 } }, onEyedropper: onEyedropper)
                     SavedColours(saved: $saved, current: current) { c in set { $0.color = c | 0xFF00_0000 } }
                 }
 
-                Chips(label: "Apply to", options: ["This page", "All pages"], chosen: all ? 1 : 0) { i in
-                    all = i == 1
-                    if all { onChange(choice, true) }
+                if !coverMode {
+                    Chips(label: "Apply to", options: ["This page", "All pages"], chosen: all ? 1 : 0) { i in
+                        all = i == 1
+                        if all { onChange(choice, true) }
+                    }
                 }
 
                 if savedNote {

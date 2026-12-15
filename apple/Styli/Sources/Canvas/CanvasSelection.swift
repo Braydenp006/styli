@@ -12,6 +12,7 @@ extension InkCanvasView {
         let onlyHighlights: Bool // and nothing else is
         /// One connector on its own: its route and heads, and whether it has bend points (nil and false otherwise).
         let route: Route?, fromHead: Arrowhead?, toHead: Arrowhead?, hasVia: Bool
+        let cropped: Bool // the one picture selected shows only part of its file
     }
 
     /// Nil when nothing is selected or it is being dragged.
@@ -30,7 +31,8 @@ extension InkCanvasView {
             connector: model.connectors.contains { selection.contains($0.id) },
             cell: lineTable() != nil && cellSel != nil,
             highlight: model.highlights.contains { selection.contains($0.id) }, onlyHighlights: onlyHighlights(),
-            route: alone?.route, fromHead: alone?.fromHead, toHead: alone?.toHead, hasVia: !(alone?.via.isEmpty ?? true)
+            route: alone?.route, fromHead: alone?.fromHead, toHead: alone?.toHead, hasVia: !(alone?.via.isEmpty ?? true),
+            cropped: one.flatMap { model.pictureOf($0) }?.isCropped == true
         )
     }
 

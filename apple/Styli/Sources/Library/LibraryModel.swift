@@ -39,6 +39,15 @@ final class LibraryModel: ObservableObject {
     private var timer: Timer?
     private var told: [String] = []
     private var lastSettings = ""
+    /// The saved clips, one shelf for every note, so a clip made in one can be put down in another (written with the settings).
+    private(set) var clips = ClipShelf()
+    private var lastClips = 0
+    /// The saved cover designs (written with the settings, as the clips are).
+    private(set) var covers = CoverShelf()
+    private var lastCovers = 0
+    /// The note whose cover menu is up, and the note whose cover is being drawn (CoverUi.kt, MainActivity.kt's CoverEditor).
+    @Published var coverFor: NoteFile?
+    @Published var editingCover: NoteFile?
     private var stopped = false
     private var copying: [ObjectIdentifier: Bool] = [:] // PDF notes whose PDF is still being copied in: they do not open yet
     var onWritten: () -> Void = {} // something was written: have the core look at the folder
@@ -60,6 +69,8 @@ final class LibraryModel: ObservableObject {
         let l = v.load(pages: false) // the ink of each note is read in the background, below
         if let s = v.readSettings() { settings.restore(s) }
         lastSettings = MiniJson.write(settings.snapshot())
+        clips = v.loadClips(); lastClips = clips.version
+        covers = v.loadCovers(); lastCovers = covers.version
         vault = v; lib = l
         changed()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in Task { @MainActor in self?.autosave() } }
@@ -131,6 +142,12 @@ final class LibraryModel: ObservableObject {
         var made: NoteFile?
         guard attempt("make the sample", { made = try lib.newFile(lib.root, "Sample notebook", NewFileLook(template: .lined)) }), let file = made else { return }
         show(file)
+    }
+
+    /// What the cover menu needs: the designs, the folder, and a way to open the cover editor on a note.
+    func coverControls() -> CoverControls? {
+        guard let vault else { return nil }
+        return CoverControls(covers, vault) { [weak self] f in self?.editingCover = f }
     }
 
     /// Saves the open note now (Convert now saves it before the reader is asked): what went wrong, empty when it is on disk.
@@ -240,7 +257,7 @@ final class LibraryModel: ObservableObject {
 
     /// Makes a note in `folder` from the PDF at `url` (picked with the document picker): a page for each of its pages first,
     /// then the file copied in off the main thread. Anything that goes wrong leaves nothing behind.
-    func importPdf(_ url: URL, into folder: Folder) {
+    func importPdf(_ url: URL, into folder: Folder, preset: String? = nil) {
         guard let vault, let lib else { return }
         notice = "Adding the PDF…" // reading a big one takes a moment
         Task { @MainActor [weak self] in
@@ -252,7 +269,7 @@ final class LibraryModel: ObservableObject {
             guard let sizes, !sizes.isEmpty else { self.notice = "That file could not be read as a PDF (it may be damaged or protected by a password)"; return }
             let base = url.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespaces)
             var made: NoteFile?
-            guard self.attempt("add it", { made = try lib.newPdf(folder, base.isEmpty ? "PDF" : base, sizes) }), let file = made else { return }
+            guard self.attempt("add it", { made = try lib.newPdf(folder, base.isEmpty ? "PDF" : base, sizes, preset: preset) }), let file = made else { return }
             self.copying[ObjectIdentifier(file)] = true
             let copied = await Task.detached { () -> Result<Void, Error> in
                 guard let input = InputStream(url: url) else { return .failure(ModelError.io("could not open it")) }
@@ -277,6 +294,8 @@ final class LibraryModel: ObservableObject {
         guard let vault, let lib else { return }
         let now = MiniJson.write(settings.snapshot())
         if now != lastSettings { try? vault.writeSettings(settings.snapshot()); lastSettings = now }
+        if clips.version != lastClips { try? vault.saveClips(clips); lastClips = clips.version }
+        if covers.version != lastCovers { try? vault.saveCovers(covers); lastCovers = covers.version }
         guard let failed = vault.autosave(lib, open) else { return }
         if !failed.isEmpty && failed != told { notice = "Not saved: " + failed[0] }
         told = failed
@@ -288,6 +307,8 @@ final class LibraryModel: ObservableObject {
         guard let vault, let lib else { return }
         vault.save(lib)
         try? vault.writeSettings(settings.snapshot())
+        if clips.version != lastClips { try? vault.saveClips(clips); lastClips = clips.version }
+        if covers.version != lastCovers { try? vault.saveCovers(covers); lastCovers = covers.version }
         stopped = true
         vault.baseline = nil
         DispatchQueue.global(qos: .utility).async { vault.mark() }

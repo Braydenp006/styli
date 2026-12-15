@@ -109,11 +109,17 @@ private struct InkScreen: View {
     @State private var converted: String? // the text the reader wrote, read while the sheet is open
     @State private var highlights: [HighlightRow] = []
 
-    init(file: NoteFile, notebook: Notebook, settings: AppSettings, onBack: @escaping () -> Void) {
+    let cover: CoverEdit? // set when this is the cover editor: the page is the note's cover
+    @State private var coverName: String? // naming a cover design to save (the cover editor only)
+
+    init(file: NoteFile, notebook: Notebook, settings: AppSettings, cover: CoverEdit? = nil, onBack: @escaping () -> Void) {
         self.file = file
         self.notebook = notebook
+        self.cover = cover
         self.onBack = onBack
-        _rail = StateObject(wrappedValue: RailState(settings: settings, file: file))
+        let r = RailState(settings: settings, file: file)
+        r.noPictures = cover != nil
+        _rail = StateObject(wrappedValue: r)
     }
 
     private var side: RailSide {
@@ -133,7 +139,7 @@ private struct InkScreen: View {
             canvas.overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
                     ZoomPill(controller: rail.controller)
-                    if width != .compact {
+                    if width != .compact && cover == nil { // the cover editor has one page and nothing to convert
                         PageBar(controller: rail.controller)
                         ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: cards != nil,
                                        onOpenNote: { if let r = related { Task.detached { r.load() } } },
@@ -144,7 +150,7 @@ private struct InkScreen: View {
             }
         }
         let screen = VStack(spacing: 0) {
-            if width != .compact && !full { header }
+            if width != .compact && !full { if let cover { coverHeader(cover) } else { header } }
             Group {
                 if full { canvas } else {
                 switch side {
@@ -204,6 +210,16 @@ private struct InkScreen: View {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
+        .alert("Clip name", isPresented: Binding(get: { rail.naming != nil }, set: { if !$0 { rail.naming = nil } })) {
+            TextField("Name", text: $rail.nameText)
+            Button("Cancel", role: .cancel) { rail.naming = nil }
+            Button("Save") { if let c = rail.naming { rail.shelf?.rename(c, rail.nameText) }; rail.naming = nil }
+        }
+        .alert("Save as a cover design", isPresented: Binding(get: { coverName != nil }, set: { if !$0 { coverName = nil } })) {
+            TextField("Name", text: Binding(get: { coverName ?? "" }, set: { coverName = $0 }))
+            Button("Cancel", role: .cancel) { coverName = nil }
+            Button("Save") { if let n = coverName { _ = cover?.controls.shelf.add(n, notebook.current) }; coverName = nil }
+        }
         .styDialog(isPresented: $rail.pageSettings) {
             if let c = rail.controller.pageChoice() {
                 PageSettingsSheet(choice: c, dark: rail.controller.darkPage, saved: rail.list(\.penSaved),
@@ -216,7 +232,18 @@ private struct InkScreen: View {
                                       s.newColor = Int(c.color)
                                       rail.bump()
                                   },
-                                  onDismiss: { rail.pageSettings = false })
+                                  onDismiss: { rail.pageSettings = false },
+                                  coverMode: cover != nil,
+                                  onEyedropper: {
+                                      // As the tablet: the dialog closes, the next touch picks the colour, and the page gets it.
+                                      rail.pageSettings = false
+                                      rail.eyedrop { c in
+                                          guard var ch = rail.controller.pageChoice() else { return }
+                                          ch.color = c
+                                          rail.controller.applyPage(ch, all: false)
+                                          rail.pageSettings = true // back to the dialog, as on the tablet
+                                      }
+                                  })
             }
         }
         .styDialog(isPresented: $rail.tableDialog) {
@@ -262,11 +289,13 @@ private struct InkScreen: View {
         // The reader's progress on this notebook, followed while it is open (ConvertController.poll), off the main thread:
         // it asks the atrium, which can be slow.
         .task {
+            if cover != nil { return } // a cover is not converted, synced on its own or related to anything
             let api = core.api, m = model, f = file
             let c = ConvertController(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) },
                                       save: { DispatchQueue.main.sync { MainActor.assumeIsolated { m.saveOpen() } } },
                                       notice: { msg in DispatchQueue.main.async { m.notice = msg } })
             convert = c
+            rail.shelf = m.clips; rail.controller.with { $0.shelf = m.clips } // one shelf for every note
             cards = FolderCards(folder: { LibraryModel.disk(f) }, written: { DispatchQueue.main.async { m.onWritten() } })
             let r = RelatedController<NoteFile>(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) },
                                                 files: { DispatchQueue.main.sync { MainActor.assumeIsolated { m.lib?.root.allFiles().map { $0.1 } ?? [] } } },
@@ -347,6 +376,28 @@ private struct InkScreen: View {
                           onConvert: { runConvert { $0.convertNow() } }, onConvertBlocked: { model.notice = $0 }) { noteMenu }
     }
 
+    /// The cover editor's bar (ToolRail.kt's CoverHeaderActions): what is being drawn, Save as template, Full screen, Done
+    /// (the one honey button) and the menu with the page settings.
+    private func coverHeader(_ c: CoverEdit) -> some View {
+        HStack(spacing: 8) {
+            IconBtn("Back to the Tabularium", MoreIcons.back) { onBack() }
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Cover of \(c.note.name)").font(.custom("Georgia", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
+                Text("Everything you draw is saved as you go").font(StyType.caption).foregroundStyle(Sty.inkMuted).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Save as template") { coverName = "" }.buttonStyle(StyButtonStyle())
+            IconBtn("Full screen", "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7") { rail.open = nil; full = true }
+            Button("Done") { onBack() }.buttonStyle(StyButtonStyle(primary: true))
+            noteMenu
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 60)
+        .frame(maxWidth: .infinity)
+        .background(Sty.surface)
+        .overlay(alignment: .bottom) { Rectangle().fill(Sty.border).frame(height: 1) }
+    }
+
     /// Presses Convert now or Cancel off the main thread: both ask the atrium.
     private func runConvert(_ work: @escaping (ConvertController) -> Void) {
         guard let c = convert else { return }
@@ -356,6 +407,7 @@ private struct InkScreen: View {
     /// The note's menu (ToolRail.kt's page menu): export it as a PDF, or choose the pages to export.
     private var noteMenu: some View {
         Menu {
+            if cover != nil { Button("Page settings...") { rail.open = nil; rail.pageSettings = true } } else {
             Button("Insert a blank page after this one") { rail.controller.insertPageAfter() }
             Button("Page settings...") { rail.open = nil; rail.pageSettings = true }
             Menu("Scrolling") {
@@ -368,6 +420,7 @@ private struct InkScreen: View {
                 rail.open = nil
                 if rail.controller.canChoosePages { rail.controller.startChoosingPages() }
                 else { exportError = "Pages can be chosen only in a note of two or more pages, and not on a canvas" }
+            }
             }
         } label: {
             SvgIcon(d: MoreIcons.more).frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
@@ -409,7 +462,6 @@ private struct InkScreen: View {
                     .onTapGesture { rail.open = nil }
                     .accessibilityHidden(true)
                 card(which, maxHeight: min(760, page.height - 2 * pad), maxWidth: page.width - 2 * pad)
-                    .background { GeometryReader { p in Color.clear.onAppear { popSize = p.size }.onChange(of: p.size) { _, s in popSize = s } } }
                     .offset(x: x, y: y)
                     .opacity(popSize == .zero ? 0 : 1) // placed once its size is known
             }
@@ -421,13 +473,16 @@ private struct InkScreen: View {
         let body = RailPopout(which: which, rail: rail, controller: rail.controller)
             .padding(.top, 12).padding(.bottom, 8)
             .modifier(PopoutWidth(fixed: popoutWidth(which).map { min($0, maxWidth) }, most: min(340, maxWidth)))
+        // A frame with a max height takes all the room offered, so the card (its surface and the size the placing reads)
+        // is inside it: a short popout stays as tall as what it holds, a long one scrolls.
         return ViewThatFits(in: .vertical) {
-            body.fixedSize(horizontal: false, vertical: true) // its own height when it fits: a short popout stays short
+            body
             ScrollView { body }
         }
-        .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: true, vertical: false)
         .stySurface(in: StyShape.lg, depth: .card)
+        .background { GeometryReader { p in Color.clear.onAppear { popSize = p.size }.onChange(of: p.size) { _, s in popSize = s } } }
+        .frame(maxHeight: maxHeight, alignment: .top)
         .id(which) // a new popout starts at its top
     }
 }
@@ -481,5 +536,46 @@ private struct PopoutWidth: ViewModifier {
 
     func body(content: Content) -> some View {
         if let fixed { content.frame(width: fixed) } else { content.frame(minWidth: min(240, most), maxWidth: most) }
+    }
+}
+
+/// The page editor on `note`'s cover (a page of its own, 3:4), saved to the note about once a second while it changes and
+/// on the way out (MainActivity.kt's CoverEditor).
+struct CoverEditor: View {
+    let note: NoteFile
+    @EnvironmentObject private var model: LibraryModel
+    @State private var page: PageModel
+    @State private var stand: NoteFile // the editor shows a note: this one holds just the cover page
+
+    init(note: NoteFile) {
+        self.note = note
+        let p = note.cover ?? CoverPage.blank()
+        _page = State(initialValue: p)
+        _stand = State(initialValue: NoteFile("Cover", .ink, Notebook(p), 0, 0))
+    }
+
+    var body: some View {
+        Group {
+            if let nb = stand.notebook {
+                InkScreen(file: stand, notebook: nb, settings: model.settings, cover: model.coverControls().map { CoverEdit(note, $0) }) {
+                    save()
+                    model.editingCover = nil
+                    model.changed() // the Tabularium shows the new cover
+                }
+            }
+        }
+        .task {
+            var seen = page.revision
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                if page.revision != seen { seen = page.revision; save() }
+            }
+        }
+        .onDisappear { save() }
+    }
+
+    private func save() {
+        guard let vault = model.vault else { return }
+        do { try vault.writeCover(note, page) } catch { model.notice = "The cover was not saved: \(error.localizedDescription)" }
     }
 }

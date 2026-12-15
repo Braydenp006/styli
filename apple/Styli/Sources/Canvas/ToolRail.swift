@@ -101,6 +101,10 @@ final class RailState: ObservableObject {
     @Published var endHead = Arrowhead.filled
     @Published var tableDialog = false
     @Published var pageSettings = false // the page settings window, from the note menu
+    var shelf: ClipShelf? // the saved clips (LibraryModel's), given to the canvas
+    var noPictures = false // the cover editor: a cover is one file on its own, so no pictures go on it
+    @Published var naming: Clip? // a clip being named, just saved or to rename
+    @Published var nameText = ""
 
     let settings: AppSettings
     let controller: CanvasController
@@ -162,6 +166,19 @@ final class RailState: ObservableObject {
         }
     }
 
+    /// Saves the selection as a clip, then asks for its name (MainActivity.kt's "Save clip").
+    func saveClip() {
+        var made: Clip?
+        controller.with { made = $0.saveSelection() }
+        if let c = made { naming = c; nameText = c.name }
+    }
+
+    /// The Eyedropper chip: the popout closes and the next touch on the page picks a colour for `take`.
+    func eyedrop(_ take: @escaping (UInt32) -> Void) {
+        open = nil
+        controller.with { $0.startEyedropper(take) }
+    }
+
     func setInk(_ highlight: Bool, _ argb: UInt32) {
         if highlight {
             hlInk = (argb & 0xFF_FFFF) | 0x9900_0000 // see-through, so the writing shows
@@ -202,6 +219,8 @@ final class RailState: ObservableObject {
     /// Gives a canvas the Settings (AppSettings.kt's applyTo): penmanship, outline, the pens a note opens with, where it was left.
     func setUp(_ c: InkCanvasView, _ file: NoteFile) {
         let s = settings
+        if let shelf { c.shelf = shelf }
+        c.allowPictures = !noPictures
         c.penmanship = s.penmanship()
         c.solidOutline = s.solid
         c.scrollMode = s.gridScroll ? .grid : .seamless
@@ -317,10 +336,12 @@ struct ToolRail: View {
                     button(key, d.label, d.icon, chosen: rail.open == key || ([.table, .shape, .bucket, .connector, .chart, .laser] as [InkCanvasView.Tool]).contains(tool)) { rail.open = rail.open == key ? nil : key }
                 case "assist":
                     button(key, d.label, d.icon, chosen: rail.open == key) { rail.open = rail.open == key ? nil : key }
+                case "clip":
+                    button(key, d.label, d.icon, chosen: rail.open == key) { rail.open = rail.open == key ? nil : key }
                 case "ruler":
                     button(key, d.label, d.icon, chosen: rail.open == key || controller.rulerShown) { rail.open = rail.open == key ? nil : key }
                 default:
-                    // shortcut: "image" and "clip" need the photo picker and the clip shelf, which the Swift canvas has not got yet.
+                    // shortcut: "image" needs the photo picker on the rail (Add in the header has it), not ported yet.
                     EmptyView()
                 }
             }
@@ -349,21 +370,21 @@ struct RailPopout: View {
             switch which {
             case "pen":
                 InkPopout(types: [.pen, .dotted], tool: tool, onTool: rail.choose, color: rail.ink, onColor: { rail.setInk(false, $0) }, saved: rail.list(\.penSaved),
-                          width: rail.penW, presets: [15, 25, 40, 80, 160], maxWidth: 400, onWidth: penWidth) { EmptyView() }
+                          width: rail.penW, presets: [15, 25, 40, 80, 160], maxWidth: 400, onWidth: penWidth, onEyedropper: { rail.eyedrop { rail.setInk(false, $0) } }) { EmptyView() }
             case "line":
                 InkPopout(types: [.line, .lineDotted], tool: tool, onTool: rail.choose, color: rail.ink, onColor: { rail.setInk(false, $0) }, saved: rail.list(\.penSaved),
-                          width: rail.penW, presets: [15, 25, 40, 80, 160], maxWidth: 400, onWidth: penWidth) { angleRow }
+                          width: rail.penW, presets: [15, 25, 40, 80, 160], maxWidth: 400, onWidth: penWidth, onEyedropper: { rail.eyedrop { rail.setInk(false, $0) } }) { angleRow }
             case "highlighter":
                 // shortcut: "Snap to PDF text" is left out: the Swift canvas has no PDF text yet.
                 InkPopout(types: [.highlighter, .lineHighlighter], tool: tool, onTool: rail.choose, color: rail.hlInk, onColor: { rail.setInk(true, $0) }, saved: rail.list(\.highSaved),
-                          width: rail.hlW, presets: [300, 400, 600, 1000], maxWidth: 1200, onWidth: { w in rail.hlW = w; controller.with { $0.highlighterWidth = w } }) {
+                          width: rail.hlW, presets: [300, 400, 600, 1000], maxWidth: 1200, onWidth: { w in rail.hlW = w; controller.with { $0.highlighterWidth = w } }, onEyedropper: { rail.eyedrop { rail.setInk(true, $0) } }) {
                     if tool == .lineHighlighter { angleRow }
                 }
             case "ink0", "ink1", "ink2":
                 let i = Int(which.dropFirst(3)) ?? 0
                 VStack(alignment: .leading, spacing: 0) {
                     PopHeading("Colour of this swatch")
-                    InkColorPicker(color: s.inkSlots[i]) { slot(i, $0) }
+                    InkColorPicker(color: s.inkSlots[i], onChange: { slot(i, $0) }, onEyedropper: { rail.eyedrop { slot(i, $0) } })
                     PopHeading("Saved colours")
                     SavedColours(saved: rail.list(\.penSaved), current: s.inkSlots[i]) { slot(i, $0) }
                 }
@@ -381,6 +402,12 @@ struct RailPopout: View {
                 PopRow(text: "Solid", chosen: s.solid) { outline(true) }
                 options(tool)
                 Text("Settings for what you select show in a bar under it.").font(.system(size: 12)).foregroundStyle(Sty.inkMuted).padding(.horizontal, 16).padding(.vertical, 8)
+            case "clip":
+                ClipMenu(shelf: rail.shelf ?? ClipShelf(), thumb: { sha in controller.read { $0.pictureThumb(sha) } ?? nil },
+                         onSave: { rail.saveClip() },
+                         onPlace: { c in rail.choose(.lasso); controller.with { $0.placeClip(c) } }, // the next tap on the page puts it there
+                         onRename: { c in rail.naming = c; rail.nameText = c.name },
+                         onClose: { rail.open = nil })
             case "more":
                 // Only the tools that are not already on the sidebar.
                 let onRail = Set(s.sidebar.flatMap { TOOL_GROUPS[$0] ?? [] })

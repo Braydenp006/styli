@@ -41,6 +41,7 @@ struct LibraryView: View {
     // The plus button's pop-out (new folder, new Markdown file), the same glass card. CI opens it with -styliAdd YES.
     @State private var addOpen = UserDefaults.standard.bool(forKey: "styliAdd")
     @State private var pickingPdf = false // Add a PDF: the document picker is up
+    @State private var pdfChoice: PdfChoice? // the PDFs picked, waiting for the person to choose a preset
     @State private var pdfInto: Folder? // the folder it adds to (kept apart, as the picker clears pickingPdf before it answers)
     @State private var dragging: (token: String, item: AnyObject)? // a note or folder being dragged onto a folder
     @State private var dropOver: ObjectIdentifier? // the folder it is over
@@ -94,11 +95,35 @@ struct LibraryView: View {
             FolderArrowButton(size: 60).padding(.leading, compact ? StySize.space4 : StySize.space6).padding(.bottom, StySize.space4)
         }
         .overlayPreferenceValue(AddAnchor.self) { a in GeometryReader { g in if addOpen, let a { addPopout(g[a], g, here) } } }
+        // A note's cover menu (Cover... on a note): its own cover, the saved designs, a new cover.
+        .background {
+            if let f = model.coverFor, let c = model.coverControls() {
+                CoverPicker(file: f, c: c) { model.coverFor = nil; model.changed() }.id(ObjectIdentifier(f))
+            }
+        }
         .fileImporter(isPresented: $pickingPdf, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
             let into = pdfInto ?? lib.root
             switch result {
-            case .success(let urls): for u in urls { model.importPdf(u, into: into) }
+            case .success(let urls):
+                // With the atrium's PDF presets the person first chooses one (which kind, and where it goes), as on the tablet.
+                let api = core.api
+                Task {
+                    let presets = await Task.detached { api?.pdfPresets() ?? [] }.value
+                    if presets.isEmpty { for u in urls { model.importPdf(u, into: into) } } else { pdfChoice = PdfChoice(urls: urls, into: into, presets: presets) }
+                }
             case .failure(let e): model.notice = e.localizedDescription
+            }
+        }
+        .styDialog(isPresented: Binding(get: { pdfChoice != nil }, set: { if !$0 { pdfChoice = nil } })) {
+            if let c = pdfChoice {
+                PdfPresetDialog(presets: c.presets, onChoose: { p in
+                    pdfChoice = nil
+                    var target = c.into
+                    if !p.folder.isEmpty {
+                        do { target = try lib.folderAtPath(p.folder); model.changed() } catch { model.notice = "The folder \(p.folder) could not be made: \(error.localizedDescription)" }
+                    }
+                    for u in c.urls { model.importPdf(u, into: target, preset: p.id) }
+                }, onDismiss: { pdfChoice = nil })
             }
         }
         .overlayPreferenceValue(MenuAnchor.self) { a in GeometryReader { g in if menuOpen, let a { menuPopout(g[a], g) } } }
@@ -362,6 +387,7 @@ struct LibraryView: View {
                     if file.contested && !file.missing { Button("Settle conflict") { model.settling = file } }
                     Button("Select") { set { ui.startSelect(file) } }
                     Button(file.pinned ? "Unpin" : "Pin") { set { model.lib?.setPinned(file, !file.pinned) } }
+                    if file.hasPages { Button("Cover...") { model.coverFor = file } }
                     Button("Rename") { action = .renameFile(folder, file) }
                     Button("Move to folder") { action = .moveFile(folder, file) }
                     Button("Delete", role: .destructive) { action = .deleteFile(folder, file) }
@@ -640,4 +666,11 @@ private extension View {
     func dropTarget(_ lib: LibraryView, _ folder: Folder) -> some View {
         dropDestination(for: String.self) { tokens, _ in lib.drop(tokens, into: folder) } isTargeted: { lib.hover(folder, $0) }
     }
+}
+
+/// PDFs picked in the library, waiting for "Add the PDF as".
+struct PdfChoice {
+    let urls: [URL]
+    let into: Folder
+    let presets: [PdfPreset]
 }
