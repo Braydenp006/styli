@@ -27,6 +27,7 @@ import (
 	"styli/core/internal/browsers"
 	"styli/core/internal/devices"
 	"styli/core/internal/handover"
+	"styli/core/internal/legal"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/recorder"
@@ -157,6 +158,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.staticRoutes(mux)
 
 	s.audireRoutes(mux)
+	mux.HandleFunc("GET /api/legal/{name}", getLegal)
 	mux.HandleFunc("GET /api/notes", s.listNotes)
 	mux.HandleFunc("GET /api/paths", s.listPaths)
 	mux.HandleFunc("GET /api/paths/suggested", s.suggestedPaths)
@@ -508,4 +510,15 @@ func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
 	}
 	s.OpenURL(u.String())
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// getLegal serves one of the documents under Settings, About (privacy, accessibility, licences) as plain text.
+func getLegal(w http.ResponseWriter, r *http.Request) {
+	text := legal.Text(r.PathValue("name"))
+	if text == "" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, text)
 }

@@ -83,7 +83,7 @@ private struct ClipTile: View {
                 .frame(width: 76, height: 76)
                 .background(Sty.bg, in: StyShape.md)
                 .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
-            Text(c.name).font(.system(size: 11)).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, 4)
+            Text(c.name).font(StyType.caption).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, 4)
         }
         .padding(6)
         .background(chosen ? Sty.honeyTint : Color.clear, in: StyShape.md)

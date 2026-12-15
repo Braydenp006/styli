@@ -14,6 +14,8 @@ a:focus-visible, button:focus-visible, summary:focus-visible, textarea:focus-vis
 }
 ::selection { background: var(--honey-tint); }
 h1, h2, h3 { margin: 0; }
+.skip-link { position: absolute; left: var(--space-3); top: var(--space-3); z-index: 1000; padding: var(--space-2) var(--space-4); background: var(--surface); color: var(--honey-text); border: 1px solid var(--border-strong); border-radius: var(--radius-md); transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip-link { position: absolute; left: var(--space-3); top: -100px; z-index: 10; padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
 .skip-link:focus { top: var(--space-3); }
@@ -335,6 +337,10 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 .settings-card .sty-field > label { font: 500 13px/18px var(--font-sans); }
 .settings-card .sty-input.narrow { width: 120px; }
 .settings-card select.sty-input { padding-right: var(--space-3); }
+.settings-card details.legal { border-top: 1px solid var(--border); padding: var(--space-3) 0; }
+.settings-card details.legal summary { cursor: pointer; font: 500 14px/20px var(--font-sans); color: var(--honey-text); }
+.legal-doc p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); margin: var(--space-2) 0; }
+.legal-doc h3 { margin-top: var(--space-4); }
 .input-row { display: flex; align-items: center; gap: var(--space-2); }
 .input-suffix { color: var(--ink-muted); font-size: 14px; }
 .field-row { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-end; }

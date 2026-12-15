@@ -61,6 +61,10 @@ final class CoreBridge: ObservableObject {
 
     /// The core's version, for Settings, About.
     nonisolated static var version: String { MobileVersion() }
+    /// A document under Settings, About: "privacy", "accessibility" or "licences".
+    nonisolated static func legal(_ name: String) -> String { MobileLegal(name) }
+    /// What VoiceOver says for page n of count of a handwritten note, from its converted Markdown.
+    nonisolated static func pageDescription(_ md: String, _ n: Int, _ count: Int) -> String { MobilePageDescription(md, n, count) }
 
     /// The core's Mobile.importNotes (ImportNotes.kt): brings in the file copied to `path` (a Notability .note, a Samsung
     /// Notes .sdocx, or a .zip of them; `name` is its own name) as notebooks in `notesDir`/Imported, and answers JSON. It

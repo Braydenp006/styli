@@ -401,7 +401,7 @@ struct RailPopout: View {
                 PopRow(text: "Dashed", chosen: !s.solid) { outline(false) }
                 PopRow(text: "Solid", chosen: s.solid) { outline(true) }
                 options(tool)
-                Text("Settings for what you select show in a bar under it.").font(.system(size: 12)).foregroundStyle(Sty.inkMuted).padding(.horizontal, 16).padding(.vertical, 8)
+                Text("Settings for what you select show in a bar under it.").font(StyType.caption).foregroundStyle(Sty.inkMuted).padding(.horizontal, 16).padding(.vertical, 8)
             case "clip":
                 ClipMenu(shelf: rail.shelf ?? ClipShelf(), thumb: { sha in controller.read { $0.pictureThumb(sha) } ?? nil },
                          onSave: { rail.saveClip() },
@@ -413,7 +413,7 @@ struct RailPopout: View {
                 let onRail = Set(s.sidebar.flatMap { TOOL_GROUPS[$0] ?? [] })
                 let rest = InkCanvasView.Tool.allTools.filter { !onRail.contains($0) }
                 PopHeading("Other tools")
-                if rest.isEmpty { Text("Every tool is on the sidebar.").font(.system(size: 13)).foregroundStyle(Sty.inkMuted).padding(.horizontal, 16).padding(.vertical, 8) }
+                if rest.isEmpty { Text("Every tool is on the sidebar.").font(StyType.small).foregroundStyle(Sty.inkMuted).padding(.horizontal, 16).padding(.vertical, 8) }
                 ForEach(Array(stride(from: 0, to: rest.count, by: 4)), id: \.self) { start in
                     HStack(spacing: 2) {
                         ForEach(rest[start..<min(start + 4, rest.count)], id: \.self) { t in

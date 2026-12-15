@@ -147,7 +147,7 @@ struct SelectionBar: View {
             }
             .padding(.horizontal, 8)
             if !info.cell {
-                Text("Tap a cell with the pen to choose which row and column to delete.").font(.system(size: 12)).foregroundStyle(Sty.inkMuted).padding(.horizontal, 16)
+                Text("Tap a cell with the pen to choose which row and column to delete.").font(StyType.caption).foregroundStyle(Sty.inkMuted).padding(.horizontal, 16)
             }
             PopRow(text: "Line weight: \(Self.weights[tLine])") {
                 tLine = (tLine + 1) % 4
@@ -167,8 +167,8 @@ struct SelectionBar: View {
             HStack(spacing: 12) {
                 SvgIcon(d: icon(now), size: 22)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(label).font(.system(size: 12)).foregroundStyle(Sty.inkMuted)
-                    Text(name(now)).font(.system(size: 14)).foregroundStyle(Sty.ink)
+                    Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
+                    Text(name(now)).font(StyType.ui).foregroundStyle(Sty.ink)
                 }
                 Spacer(minLength: 0)
             }

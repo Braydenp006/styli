@@ -769,6 +769,17 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         }
     }
 
+    // What a screen reader says for the canvas: the page on show and the text the reader made of it. pageMoves counts page changes.
+    var pageMoves by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(file, pageMoves, canvas) {
+        val c = canvas ?: return@LaunchedEffect
+        val md = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ConvertState.markdownOf(file.disk)?.takeIf { it.isFile }?.let { runCatching { MarkdownDoc.read(it) }.getOrNull() }
+        }.orEmpty()
+        val grid = c.notebook.pages.sortedWith(compareBy({ it.page.row }, { it.page.col })) // the reader numbers pages in grid order
+        c.contentDescription = app.styli.core.mobile.Mobile.pageDescription(md, (grid.indexOf(c.notebook.current) + 1).toLong(), grid.size.toLong())
+    }
+
     // The camera: the phone's own camera app takes the photo into a file made for it, which is read and then deleted.
     var photoUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
@@ -820,6 +831,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     it.onModelChanged = { chartEdit?.let { (c, isNew) -> if (!isNew) chartLive = canvas?.chartNow(c.id) } }
                     it.onTableEdit = { t -> tableEdit = t }
                     it.onPageChanged = {
+                        pageMoves++
                         // The page buttons show the page that is now current.
                         val p = it.page
                         infinite = p.infinite; template = p.template; paper = PageSizes.paperOf(p); pageColor = p.color; landscape = PageSizes.isLandscape(p)

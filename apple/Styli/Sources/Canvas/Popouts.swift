@@ -17,7 +17,7 @@ struct OptionChip: View {
         Button(action: action) {
             VStack(spacing: 2) {
                 if let icon { SvgIcon(d: icon, size: 24) }
-                Text(label).font(.system(size: 11)).foregroundStyle(chosen ? Sty.ink : Sty.inkMuted).lineLimit(1)
+                Text(label).font(StyType.caption).foregroundStyle(chosen ? Sty.ink : Sty.inkMuted).lineLimit(1)
             }
             .frame(width: 64).padding(.vertical, 6).padding(.horizontal, 4)
             .background(chosen ? Sty.honeyTint : .clear, in: StyShape.md).contentShape(StyShape.md)
@@ -39,7 +39,7 @@ struct CheckRow: View {
                 RoundedRectangle(cornerRadius: StySize.radiusSm).fill(checked ? Sty.honey : .clear).frame(width: 22, height: 22)
                     .overlay { RoundedRectangle(cornerRadius: StySize.radiusSm).strokeBorder(checked ? Sty.honeyText : Sty.borderStrong, lineWidth: 1.5) }
                     .overlay { if checked { SvgIcon(d: "M20 6L9 17l-5-5", color: Sty.onHoney, size: 16) } }
-                Text(label).font(.system(size: 14)).foregroundStyle(Sty.ink)
+                Text(label).font(StyType.ui).foregroundStyle(Sty.ink)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).frame(minHeight: 44).contentShape(StyShape.md)
@@ -54,7 +54,7 @@ struct PopHeading: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(Sty.inkMuted)
+        Text(text).font(StyType.caption).foregroundStyle(Sty.inkMuted)
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
     }
 }
@@ -67,7 +67,7 @@ struct PopRow: View {
 
     var body: some View {
         Button(action: action) {
-            Text(text).font(.system(size: 14)).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            Text(text).font(StyType.ui).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 12).background(chosen ? Sty.honeyTint : .clear, in: StyShape.md).contentShape(StyShape.md)
         }
         .buttonStyle(.plain).padding(.horizontal, 8)
@@ -144,7 +144,7 @@ struct InkColorPicker: View {
             .accessibilityLabel("Hue")
             HStack(spacing: 8) {
                 Dot(color: color, chosen: false, size: 28)
-                Text(String(format: "#%06X", color & 0xFF_FFFF)).font(.system(size: 12)).foregroundStyle(Sty.inkMuted)
+                Text(String(format: "#%06X", color & 0xFF_FFFF)).font(StyType.caption).foregroundStyle(Sty.inkMuted)
                 Spacer(minLength: 0)
                 if let onEyedropper { OptionChip(label: "Eyedropper", icon: Icons24.LASER, chosen: false) { onEyedropper() } }
             }
@@ -171,7 +171,7 @@ struct SavedColours: View {
         let plus = saved.count < MAX_SAVED && !saved.contains { $0 | 0xFF00_0000 == cur }
         let cells: [UInt32?] = saved.map { Optional($0) } + (plus ? [nil] : [])
         VStack(alignment: .leading, spacing: 6) {
-            if saved.isEmpty { Text("Tap + to keep this colour here. Hold a saved colour to remove it.").font(.system(size: 12)).foregroundStyle(Sty.inkMuted) }
+            if saved.isEmpty { Text("Tap + to keep this colour here. Hold a saved colour to remove it.").font(StyType.caption).foregroundStyle(Sty.inkMuted) }
             ForEach(Array(stride(from: 0, to: cells.count, by: 7)), id: \.self) { start in
                 HStack(spacing: 6) {
                     ForEach(start..<min(start + 7, cells.count), id: \.self) { i in
@@ -225,7 +225,7 @@ struct WidthPicker: View {
                 Button { onChange(w) } label: {
                     HStack(spacing: 12) {
                         StrokeSample(units: w, color: color).frame(height: 40)
-                        Text(String(format: "%.2g mm", Double(w) / 100)).font(.system(size: 12)).foregroundStyle(Sty.inkMuted).frame(width: 52, alignment: .leading)
+                        Text(String(format: "%.2g mm", Double(w) / 100)).font(StyType.caption).foregroundStyle(Sty.inkMuted).frame(width: 52, alignment: .leading)
                     }
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .background(w == width ? Sty.honeyTint : .clear, in: StyShape.md).contentShape(StyShape.md)
@@ -268,7 +268,7 @@ struct ShapeTile: View {
                     ctx.stroke(p, with: .color(Sty.ink), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                 }
                 .frame(width: 32, height: 32)
-                Text(name.prefix(1).uppercased() + name.dropFirst()).font(.system(size: 11)).foregroundStyle(chosen ? Sty.ink : Sty.inkMuted).lineLimit(1)
+                Text(name.prefix(1).uppercased() + name.dropFirst()).font(StyType.caption).foregroundStyle(chosen ? Sty.ink : Sty.inkMuted).lineLimit(1)
             }
             .frame(width: 72).padding(.vertical, 6)
             .background(chosen ? Sty.honeyTint : .clear, in: StyShape.md).contentShape(StyShape.md)
@@ -356,7 +356,7 @@ struct TableSizeSheet: View {
 
     var body: some View {
         DialogCard(title: "Table", onDismiss: onDone) {
-            Text("Pick how many, then drag on the page to draw it.").font(.system(size: 13)).foregroundStyle(Sty.inkMuted)
+            Text("Pick how many, then drag on the page to draw it.").font(StyType.small).foregroundStyle(Sty.inkMuted)
             HStack(spacing: 24) {
                 wheel("Rows", $rows)
                 wheel("Columns", $cols)
@@ -369,7 +369,7 @@ struct TableSizeSheet: View {
 
     private func wheel(_ label: String, _ value: Binding<Int>) -> some View {
         VStack(spacing: 4) {
-            Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(Sty.inkMuted)
+            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted)
             Picker(label, selection: value) { ForEach(1...Table.MAX_LINES, id: \.self) { Text("\($0)").tag($0) } }
                 .pickerStyle(.wheel).frame(width: 96, height: 132).clipped()
         }

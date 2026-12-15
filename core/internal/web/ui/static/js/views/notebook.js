@@ -197,7 +197,7 @@ export function notebookView(note) {
       const body = p.error
         ? h("div", { class: "nb-broken", style: `aspect-ratio: ${p.width} / ${p.height}` }, p.error)
         : h("img", {
-          class: "nb-page", loading: "lazy", decoding: "async", alt: `Page ${i + 1}, handwritten`,
+          class: "nb-page", loading: "lazy", decoding: "async", alt: p.text ? `Page ${i + 1} of ${res.pages.length}: ${p.text}` : `Page ${i + 1} of ${res.pages.length}, handwritten, not turned into text yet`,
           width: Math.round(p.width / 10), height: Math.round(p.height / 10),
           src: `${base}/pages/${p.index}?v=${p.version.slice(0, 16)}${darkNow() ? "&dark=1" : ""}${behind ? "&behind=1" : ""}`,
         });

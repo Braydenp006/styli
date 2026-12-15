@@ -1,0 +1,11 @@
+{
+  "name": "styli-a11y",
+  "private": true,
+  "type": "module",
+  "description": "The web UI's accessibility check (axe-core in Playwright); see check.mjs",
+  "scripts": { "check": "node check.mjs" },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "playwright": "^1.55.0"
+  }
+}

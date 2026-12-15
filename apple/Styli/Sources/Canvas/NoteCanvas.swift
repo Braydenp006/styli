@@ -36,6 +36,12 @@ final class CanvasController: ObservableObject {
 
     init(tool: InkCanvasView.Tool = .pen) { self.tool = tool }
 
+    /// What VoiceOver says for the canvas (the page on show and its converted text).
+    func describe(_ label: String) {
+        view?.isAccessibilityElement = true
+        view?.accessibilityLabel = label
+    }
+
     func undo() { view?.undo(); refresh() }
     func redo() { view?.redo(); refresh() }
 

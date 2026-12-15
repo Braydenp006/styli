@@ -79,6 +79,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
 import android.graphics.DashPathEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -413,6 +414,11 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize().clipToBounds()
+                // TalkBack says the picked note as it is picked (the card it opens is not where TalkBack is).
+                .semantics {
+                    contentDescription = if (picked in 0 until m.size) "Nexus map, ${m.titles[picked]} picked, ${m.links[picked].size} links" else "Nexus map"
+                    liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                }
                 .pointerInput(m) {
                     detectTransformGestures { c, pan, zoom, _ ->
                         val v = view ?: return@detectTransformGestures

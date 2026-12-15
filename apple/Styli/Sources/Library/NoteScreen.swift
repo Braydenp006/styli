@@ -107,6 +107,7 @@ private struct InkScreen: View {
     @State private var versions: VersionsController?
     @State private var aiFlags: AiFlagsController?
     @State private var converted: String? // the text the reader wrote, read while the sheet is open
+    @State private var spoken: (Int, ConvertState.Stamp?)? // the page and file VoiceOver's description was made from
     @State private var highlights: [HighlightRow] = []
 
     let cover: CoverEdit? // set when this is the cover editor: the page is the note's cover
@@ -205,6 +206,17 @@ private struct InkScreen: View {
         .task {
             while !Task.isCancelled {
                 if sheet != .closed, let dir = LibraryModel.disk(file) { converted = await Task.detached { ConvertState.readText(dir) }.value }
+                // VoiceOver's description of the canvas: the page on show (numbered in grid order, as the reader does) and its text.
+                if let dir = LibraryModel.disk(file) {
+                    let grid = notebook.pages.sorted { ($0.page.row, $0.page.col) < ($1.page.row, $1.page.col) }
+                    let n = (grid.firstIndex { $0 === notebook.current } ?? 0) + 1
+                    let f = ConvertState.markdownOf(dir), stamp = ConvertState.stampOf(f)
+                    if spoken?.0 != n || spoken?.1 != stamp {
+                        spoken = (n, stamp)
+                        let md = await Task.detached { f.flatMap { try? MarkdownDoc.read($0) } ?? "" }.value
+                        rail.controller.describe(CoreBridge.pageDescription(md, n, grid.count))
+                    }
+                }
                 let h = rail.controller.read { $0.highlightList() } ?? []
                 if h != highlights { highlights = h }
                 try? await Task.sleep(for: .seconds(2))

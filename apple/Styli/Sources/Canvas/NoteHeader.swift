@@ -148,7 +148,7 @@ struct AddCard: View {
                 SvgIcon(d: path)
                     .frame(width: 22, height: 22)
                 Text(label)
-                    .font(.system(size: 14))
+                    .font(StyType.ui)
                     .foregroundStyle(Sty.ink)
             }
             .frame(minHeight: 48)

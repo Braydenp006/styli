@@ -28,6 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -397,11 +401,54 @@ fun relativeTimeText(rfc3339: String): String = runCatching {
     when { m < 1 -> "just now"; m < 60 -> "$m min ago"; m < 1440 -> "${m / 60} h ago"; else -> "${m / 1440} days ago" }
 }.getOrDefault(rfc3339)
 
+private val LEGAL = listOf("privacy" to "Privacy policy", "accessibility" to "Accessibility statement", "licences" to "Open-source licences")
+
 @Composable
 private fun AboutSettings() {
     val sty = LocalSty.current
+    var doc by rememberSaveable { mutableStateOf<String?>(null) } // a document opened in place of About
+    val open = doc
+    if (open != null) {
+        androidx.activity.compose.BackHandler { doc = null }
+        Row(
+            Modifier.heightIn(min = StySize.touch).clickable(role = androidx.compose.ui.semantics.Role.Button) { doc = null }.padding(end = StySize.space3),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SvgIcon(Icons24.BACK, sty.honeyText)
+            Text("About", color = sty.honeyText, style = MaterialTheme.typography.titleMedium)
+        }
+        LegalText(open)
+        return
+    }
     Note("The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
     Text(runCatching { app.styli.core.mobile.Mobile.version() }.getOrElse { "not available: ${it.message}" }, color = sty.ink, style = MaterialTheme.typography.titleMedium)
+    SettingsCard {
+        LEGAL.forEachIndexed { i, (name, title) ->
+            if (i > 0) HorizontalDivider(color = sty.border)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = StySize.touch).clickable(role = androidx.compose.ui.semantics.Role.Button) { doc = name },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.bodyLarge)
+                StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp)
+            }
+        }
+    }
+}
+
+/** A document from the core (Mobile.legal): its first paragraph is the title, "# " and "## " lines are headings, blank lines part paragraphs. */
+@Composable
+private fun LegalText(name: String) {
+    val sty = LocalSty.current
+    val paras = remember(name) { runCatching { app.styli.core.mobile.Mobile.legal(name) }.getOrDefault("").split(Regex("\n{2,}")) }
+    paras.forEachIndexed { i, p ->
+        val heading = Regex("^#{1,2} (.*)$").find(p)?.groupValues?.get(1)
+        when {
+            i == 0 -> Text(heading ?: p, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
+            heading != null -> Text(heading, Modifier.padding(top = StySize.space3), color = sty.ink, style = MaterialTheme.typography.titleMedium)
+            else -> Text(p, color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 /** A line of explanation. [special] makes it honey, like the important settings it sits above. */

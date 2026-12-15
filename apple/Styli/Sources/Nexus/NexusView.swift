@@ -368,6 +368,7 @@ private struct NexusChart: View {
                     .gesture(gestures)
                     .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location) })
                     .accessibilityLabel("Nexus map")
+                    .accessibilityValue(picked >= 0 ? "\(m.titles[picked]) picked, \(m.links[picked].count) links" : "")
 
                 // The picked note's topic, named at the top.
                 let name = picked >= 0 && m.topic[picked] >= 0 ? m.topicName[m.topic[picked]] : ""
@@ -449,6 +450,8 @@ private struct NexusChart: View {
         .clipped()
         .onAppear { prep = NexusPrep(m) }
         .onChange(of: shown, initial: true) { _, on in if on { tilt.start() } else { tilt.stop() } }
+        // A picked note is said aloud, as the card it opens is not where VoiceOver is.
+        .onChange(of: picked) { _, i in if i >= 0 && i < m.size { AccessibilityNotification.Announcement("\(m.titles[i]), picked").post() } }
         .onChange(of: showing) { _, i in if let i, i >= 0, i < m.size { focus(i); showing = nil } }
         .onDisappear { tilt.stop() }
         .onChange(of: paths.opened) { _, n in if n > 0 { fitPath() } }

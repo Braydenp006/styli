@@ -405,7 +405,12 @@ function draw() {
 
     card("This device", null,
       field({ key: "deviceName", label: "Device name", help: "How this device is shown in the Atrium." }),
-      deviceMode, deviceDays))),
+      deviceMode, deviceDays),
+
+    card("About", "How Styli treats your notes, how usable it is for everyone, and the open-source software it is built with.",
+      legalDoc("privacy", "Privacy policy"),
+      legalDoc("accessibility", "Accessibility statement"),
+      legalDoc("licences", "Open-source licences")))),
     bar);
   drawPresets();
   drawAIStatus();
@@ -413,6 +418,34 @@ function draw() {
   if (section === "pair") pairNow();
   observePane();
   syncDeviceDays();
+}
+
+// legalDoc is one of the documents under About, fetched from the core the first
+// time it is opened. "# " and "## " lines are headings (the first, the title,
+// is the summary already), and blank lines part paragraphs.
+function legalDoc(name, label) {
+  const body = h("div", { class: "legal-doc" });
+  let asked = false;
+  return h("details", {
+    class: "legal",
+    ontoggle: async (e) => {
+      if (!e.currentTarget.open || asked) return;
+      asked = true;
+      setChildren(body, h("p", { class: "hint" }, "Loading…"));
+      try {
+        const r = await fetch(`/api/legal/${name}`);
+        if (!r.ok) throw new Error(`${r.status}`);
+        const paras = (await r.text()).split(/\n{2,}/).slice(1);
+        setChildren(body, paras.map((p) => {
+          const m = /^(#{1,2}) (.*)$/.exec(p);
+          return m ? h("h3", {}, m[2]) : h("p", {}, p);
+        }));
+      } catch {
+        asked = false;
+        setChildren(body, h("p", { class: "hint" }, "This could not be loaded. Close it and open it again to try once more."));
+      }
+    },
+  }, h("summary", {}, label), body);
 }
 
 // pairNow opens the Devices section and has it start a pairing (File, Pair
@@ -443,7 +476,8 @@ function buildNav() {
   const cards = [...element.querySelectorAll(".settings-card")];
   const btn = (c) => h("button", { class: "settings-navbtn", type: "button", "data-title": groupTitle(c), onclick: () => showGroup(c) }, groupTitle(c));
   const group = (label, list) => h("div", { class: "settings-navgroup" }, h("h3", {}, label), list.map(btn));
-  setChildren(nav, group("On this device", cards.filter((c) => DEVICE_GROUPS.has(groupTitle(c)))), group("Atrium", cards.filter((c) => !DEVICE_GROUPS.has(groupTitle(c)))));
+  const about = (c) => groupTitle(c) === "About";
+  setChildren(nav, group("On this device", cards.filter((c) => DEVICE_GROUPS.has(groupTitle(c)))), group("Atrium", cards.filter((c) => !DEVICE_GROUPS.has(groupTitle(c)) && !about(c))), group("Styli", cards.filter(about)));
   const want = section === "keys" ? "Keyboard shortcuts" : section === "pair" ? "Devices" : activeGroup;
   showGroup(cards.find((c) => groupTitle(c) === want) || cards[0]);
   // A card that takes itself away (Browsers, on a device) also leaves the list.

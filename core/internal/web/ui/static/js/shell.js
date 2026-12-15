@@ -126,7 +126,9 @@ menubar = createMenuBar({
 const syncJump = () => { menubar.refreshJump(bindingOf("nav.quickOpen")); menubar.refreshQuick(bindingOf("file.quickNote")); };
 onBindingsChange(syncJump);
 syncJump();
-setChildren(app, menubar.element, moveLineElement(), shell); // the line says when the atrium moves
+// The first thing Tab reaches: past the menu bar and the tabs, straight to the page (focus, not the address: the address is the route).
+const skip = h("a", { class: "skip-link", href: "#", onclick: (e) => { e.preventDefault(); main.focus(); } }, "Skip to content");
+setChildren(app, skip, menubar.element, moveLineElement(), shell); // the line says when the atrium moves
 
 // Dropping notes on the Trash tab asks to delete them (the dialog still asks, so a slip loses nothing).
 const trashTab = tabEls.get("trash");

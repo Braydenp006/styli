@@ -200,3 +200,35 @@ func tame(md string) string {
 // myers is the merge's diff: the library's default (a longest common subsequence) grows with the square of the note's
 // length and more on repeated lines; an 8000-line note took seconds, against milliseconds this way.
 var myers = diff3.MergeOptions{Algorithm: diff3.DiffAlgorithmMyers, ExcludeFalseConflicts: true}
+
+// PageText is page n's text (1 = the first page, in grid order) in a notebook's Markdown: what follows its marker, up to
+// the next, with any other styli markers taken out. "" when the page has no text, or the note has no marker for it.
+func PageText(note string, n int) string {
+	at := markerRe.FindAllStringSubmatchIndex(note, -1)
+	for i, m := range at {
+		if num, _ := strconv.Atoi(note[m[2]:m[3]]); num != n {
+			continue
+		}
+		end := len(note)
+		if i+1 < len(at) {
+			end = at[i+1][0]
+		}
+		return strings.TrimSpace(otherMarkerRe.ReplaceAllString(note[m[1]:end], ""))
+	}
+	return ""
+}
+
+var otherMarkerRe = regexp.MustCompile(`(?m)^[ \t]*<!-- styli:[^>]*-->[ \t]*(?:\n|$)`)
+
+// PageDescription is what a screen reader says for page n of count of a handwritten note: its converted text, or that it
+// has none yet.
+func PageDescription(note string, n, count int) string {
+	head := "Handwritten page"
+	if count > 1 {
+		head = fmt.Sprintf("Page %d of %d", n, count)
+	}
+	if t := PageText(note, n); t != "" {
+		return head + ": " + t
+	}
+	return head + ", not turned into text yet"
+}

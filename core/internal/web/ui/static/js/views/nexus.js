@@ -165,8 +165,9 @@ function create() {
   const label = h("div", { class: "nexus-label", "aria-live": "polite" }, h("span"));
   const card = h("aside", { class: "nexus-card", hidden: true, "aria-label": "Note preview" });
   const stopFloat = h("div", { class: "nexus-stop-float", hidden: true, "aria-hidden": "true" });
+  const said = h("p", { class: "sr-only", role: "status" }); // the picked note, for a screen reader
   const arranging = h("p", { class: "nexus-arranging", hidden: true, role: "status" });
-  const stage = h("div", { class: "nexus-stage" }, canvas, arranging, label, tip, legend, card, stopFloat);
+  const stage = h("div", { class: "nexus-stage" }, canvas, said, arranging, label, tip, legend, card, stopFloat);
   const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
   const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, "Show as list");
@@ -881,6 +882,8 @@ function create() {
     panel.hideStop();
     const mine = ++cardSeq;
     const nd = meta[i];
+    const links = new Set(adj[i]).size;
+    said.textContent = `${nd.title}, picked. ${links} linked ${links === 1 ? "note" : "notes"}.`;
     const cover = h("div", { class: "sty-cover-page nexus-card-cover", "aria-hidden": "true" });
     const near = [...new Set(adj[i])].slice(0, 6);
     const reasonOf = (j) => {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/ink"
 	"styli/core/internal/inkdraw"
 	"styli/core/internal/vault"
@@ -118,6 +119,20 @@ func (s *server) pageLogs(g vault.Group, withInk bool) ([]nbPage, error) {
 	return out, nil
 }
 
+// noteText is the notebook's converted Markdown (its file at index, -1 if it has none), or "" if it cannot be read.
+func (s *server) noteText(id string, index int) string {
+	if index < 0 {
+		return ""
+	}
+	f, _, err := s.Vault.OpenFile(id, index)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, 4<<20)) // alt text only: a longer note is cut, not refused
+	return string(b)
+}
+
 func (s *server) readPage(id string, index int) (*ink.Page, error) {
 	f, _, err := s.Vault.OpenFile(id, index)
 	if err != nil {
@@ -181,6 +196,8 @@ type nbPageDTO struct {
 	// SourceVersion is that PDF's version, so the web UI knows when a thumbnail it kept of the PDF page is out of date.
 	SourceVersion string `json:"source_version,omitempty"`
 	Error         string `json:"error,omitempty"`
+	// Text is the page's converted text, if the reader has turned it into text: the page picture's alt text.
+	Text string `json:"text,omitempty"`
 }
 
 // listPages: GET /api/notes/{id}/pages
@@ -196,16 +213,19 @@ func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]nbPageDTO, 0, len(pages))
-	pdf, cover := -1, -1
+	pdf, cover, md := -1, -1, -1
 	for i, f := range g.Files {
 		switch g.Name(f) {
 		case "source.pdf":
 			pdf = i
 		case vault.Cover:
 			cover = i
+		case vault.NoteMD:
+			md = i
 		}
 	}
-	for _, p := range pages {
+	note := s.noteText(g.ID, md)
+	for n, p := range pages {
 		d := nbPageDTO{Index: p.index, Name: p.name, Width: p.width, Height: p.height, Version: g.Files[p.index].Version, PdfPage: p.pdfPage, Source: p.source}
 		if p.source >= 0 && p.source < len(g.Files) {
 			d.SourceVersion = g.Files[p.source].Version
@@ -213,6 +233,7 @@ func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
 		if p.err != nil {
 			d.Error = "This page could not be read."
 		}
+		d.Text = aiqueue.PageText(note, n+1) // the pages are listed in grid order, as the reader numbers them
 		out = append(out, d)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"pages": out, "pdf": pdf, "cover": cover, "conflict": g.Conflict})

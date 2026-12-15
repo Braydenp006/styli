@@ -431,16 +431,69 @@ private struct Note: View {
     var body: some View { Text(text).font(StyType.body).foregroundStyle(special ? Sty.honeyText : Sty.inkMuted).fixedSize(horizontal: false, vertical: true) }
 }
 
+/// One of the documents under About, kept in the core (Mobile.legal) so every app shows the same words.
+private struct LegalDoc: Identifiable {
+    let id: String // "privacy", "accessibility" or "licences"
+    let title: String
+    static let all = [LegalDoc(id: "privacy", title: "Privacy policy"), LegalDoc(id: "accessibility", title: "Accessibility statement"), LegalDoc(id: "licences", title: "Open-source licences")]
+}
+
 private struct AboutCard: View {
     private var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+    @State private var doc: LegalDoc?
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
             Text("Styli \(appVersion)").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
             Note(text: "The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
             Text("Core \(CoreBridge.version)").font(StyType.body).foregroundStyle(Sty.ink).textSelection(.enabled)
+            VStack(spacing: 0) {
+                ForEach(LegalDoc.all) { d in
+                    Rectangle().fill(Sty.border).frame(height: 1)
+                    Button { doc = d } label: {
+                        HStack {
+                            Text(d.title).font(StyType.body).foregroundStyle(Sty.ink)
+                            Spacer(minLength: 0)
+                            StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18)
+                        }
+                        .frame(minHeight: StySize.touch).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
         .styCard()
+        .sheet(item: $doc) { d in LegalView(doc: d) { doc = nil } }
+    }
+}
+
+/// A document from the core: its first paragraph is the title (shown in the bar), "# " and "## " lines are headings,
+/// blank lines part paragraphs. Lazy, as the licences run to hundreds of paragraphs.
+private struct LegalView: View {
+    let doc: LegalDoc
+    let onDone: () -> Void
+
+    var body: some View {
+        let paras = Array(CoreBridge.legal(doc.id).components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.dropFirst())
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: StySize.space2) {
+                    ForEach(Array(paras.enumerated()), id: \.offset) { _, p in
+                        if p.hasPrefix("# ") || p.hasPrefix("## ") {
+                            Text(p.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)).font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+                                .padding(.top, StySize.space3).accessibilityAddTraits(.isHeader)
+                        } else {
+                            Text(p).font(StyType.body).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(StySize.space4)
+            }
+            .background(Sty.bg.ignoresSafeArea())
+            .navigationTitle(doc.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+        }
+        .tint(Sty.honeyText)
     }
 }
 
