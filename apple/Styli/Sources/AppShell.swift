@@ -163,16 +163,13 @@ struct AppShell: View {
     /// The folder panel, sliding in from the left over the Tabularium or the open note. Going to a folder leaves the
     /// note for the Tabularium; opening a file leaves the note that was open first.
     @ViewBuilder private func panel(inNote: Bool) -> some View {
-        let shown = model.panelShown && inNote == (model.open != nil || model.markdown != nil || model.settling != nil)
+        let here = inNote == (model.open != nil || model.markdown != nil || model.settling != nil)
+        let shown = model.panelShown && here
         ZStack {
             if shown { folderPanel(inNote: inNote).transition(.move(edge: .leading)).zIndex(0) }
-            // The arrow stays put over the sliding panel: it shows at once, and goes only once the panel has slid away,
-            // uncovering the closed arrow on the same spot.
-            if shown {
-                PanelArrow(inNote: inNote)
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.linear(duration: 0.01).delay(0.25))))
-                    .zIndex(1) // a fixed order: without it SwiftUI may draw a view on its way out under the sliding panel
-            }
+            // The arrow stays put over the sliding panel and turns the moment it is tapped (PanelArrow), uncovering the
+            // closed arrow on the same spot once the panel has slid away.
+            if here { PanelArrow(inNote: inNote, open: shown).zIndex(1) }
         }
     }
 

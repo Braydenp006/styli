@@ -138,11 +138,14 @@ private struct InkScreen: View {
         let page = GeometryReader { g in
             canvas.overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
-                    // A phone: the folder panel's arrow in the bottom left corner, on top of the page bar and the sheet, never under them.
-                    ZStack(alignment: .bottomLeading) {
-                        ZoomPill(controller: rail.controller).frame(maxWidth: .infinity)
+                    // A phone: the folder panel's arrow in the bottom left corner, on top of the page bar and the sheet, never under them;
+                    // the zoom bar beside it. The row fills the width, so the arrow stays in the corner while the zoom bar is hidden.
+                    HStack(alignment: .bottom, spacing: 0) {
                         if width == .compact && !full { FolderArrowButton().padding(StySize.space3) }
+                        ZoomPill(controller: rail.controller, onFull: full ? nil : { rail.open = nil; addOpen = false; full = true })
+                            .frame(maxWidth: .infinity)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if cover == nil && !full { // the cover editor has one page and nothing to convert; full screen is the page and its tools
                         PageBar(controller: rail.controller)
                         ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: cards != nil,
@@ -151,6 +154,8 @@ private struct InkScreen: View {
                                        note: { noteView }, screenHeight: g.size.height, bottomInset: g.safeAreaInsets.bottom)
                     }
                 }
+                // One piece: the sheet, the page bar and the zoom bar and arrow on top move together, never one after the other.
+                .animation(.spring(duration: 0.3), value: sheet)
             }
         }
         // The page and its sheet reach the bottom edge (the sheet keeps its text clear of the home bar), unless the toolbar

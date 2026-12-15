@@ -69,18 +69,26 @@ struct CardFace: View {
 
 /// A folder tile: coloured icon, name, file count.
 struct FolderFace: View {
-    let folder: Folder
     let width: CGFloat
     var picked: Bool? = nil
+    // Copies, not the folder: it is changed in place, so SwiftUI would see the same folder and never redraw a new colour.
+    private let color: UInt32?
+    private let pinned: Bool
+    private let name: String
+    private let total: Int
+
+    init(folder: Folder, width: CGFloat, picked: Bool? = nil) {
+        self.width = width; self.picked = picked
+        color = folder.color; pinned = folder.pinned; name = folder.name; total = folder.allFiles().count
+    }
 
     var body: some View {
-        let total = folder.allFiles().count
         VStack(spacing: 0) {
             ZStack(alignment: .topTrailing) {
-                FolderIcon(color: folder.color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: width * 0.73, height: width * 0.59)
-                if folder.pinned { PinBadge() }
+                FolderIcon(color: color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: width * 0.73, height: width * 0.59)
+                if pinned { PinBadge() }
             }
-            Text(folder.name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
+            Text(name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
             Text(total == 1 ? "1 file" : "\(total) files").font(StyType.small).foregroundStyle(Sty.inkMuted)
         }
         .padding(.horizontal, cardInset(width)).padding(.bottom, cardInset(width)).padding(.top, picked != nil ? StySize.space6 : cardInset(width))

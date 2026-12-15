@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -124,7 +125,7 @@ fun RecordingBar(modifier: Modifier = Modifier) {
                 )
                 Box(Modifier.fillMaxHeight().fillMaxWidth(level).background(sty.honey))
             }
-            OutlinedButton({ AudireService.pause(context, !AudireLive.paused) }) { Text(if (AudireLive.paused) "Resume" else "Pause", maxLines = 1, softWrap = false) }
+            OutlinedButton({ AudireService.pause(context, !AudireLive.paused) }) { SteadyText(if (AudireLive.paused) "Resume" else "Pause", listOf("Resume", "Pause")) }
             Button({ AudireService.stop(context) }) { Text("Stop", maxLines = 1, softWrap = false) }
         }
         if (AudireLive.liveText.isNotEmpty()) {
@@ -191,7 +192,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
     TitleBar({
         Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
     }) {
-        OutlinedButton({ showSettings = !showSettings }) { Text(if (showSettings) "Done" else "Settings") }
+        OutlinedButton({ showSettings = !showSettings }) { SteadyText(if (showSettings) "Done" else "Settings", listOf("Done", "Settings")) }
         Button({ if (speech?.noticeSeen == false) notice = true else record() }, enabled = AudireLive.note == null) { Text("Record") }
     }
     if (notice) AlertDialog(
@@ -305,12 +306,25 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
                 items(shown, key = { it.note + "/" + it.audio }) { r ->
                     val origin = remember { floatArrayOf(0f, 0f) }
                     val lifted = dragged === r
+                    // Lifting and letting go spring (Apple's feel, as the iPhone's system drag): it grows, and goes back to its place, smoothly.
+                    val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f), label = "lift")
+                    val lastOff = remember { floatArrayOf(0f, 0f) }
+                    val home = remember { androidx.compose.animation.core.Animatable(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset.VectorConverter) }
+                    LaunchedEffect(lifted) {
+                        if (!lifted && (lastOff[0] != 0f || lastOff[1] != 0f)) {
+                            home.snapTo(androidx.compose.ui.geometry.Offset(lastOff[0], lastOff[1])); lastOff[0] = 0f; lastOff[1] = 0f
+                            home.animateTo(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
+                        }
+                    }
                     SwipeToDelete(onDelete = { deleting = r }) {
                         Row(
-                            Modifier.fillMaxWidth().zIndex(if (lifted) 1f else 0f)
+                            Modifier.fillMaxWidth().zIndex(if (lifted || home.isRunning) 1f else 0f)
                                 .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y }
                                 // Picked up, the row follows the finger, a little larger, until it is let go over a folder.
-                                .graphicsLayer { if (lifted) { translationX = dragAt.x - dragFrom.x; translationY = dragAt.y - dragFrom.y; scaleX = 1.03f; scaleY = 1.03f } }
+                                .graphicsLayer {
+                                    val o = if (lifted) dragAt - dragFrom else home.value
+                                    translationX = o.x; translationY = o.y; scaleX = 1f + 0.03f * lift; scaleY = scaleX
+                                }
                                 .styDepth(if (lifted) Depth.Card else Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
                                 .semantics {
                                     onClick("Open") { onShow(r.note); true }
@@ -324,7 +338,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
                                             travel = 0f
                                             dragFrom = androidx.compose.ui.geometry.Offset(origin[0], origin[1]) + off; dragAt = dragFrom; dragged = r
                                         },
-                                        onDrag = { change, amount -> change.consume(); dragAt += amount; travel += amount.getDistance() },
+                                        onDrag = { change, amount -> change.consume(); dragAt += amount; travel += amount.getDistance(); (dragAt - dragFrom).let { lastOff[0] = it.x; lastOff[1] = it.y } },
                                         onDragEnd = {
                                             val to = targets.entries.firstOrNull { e -> e.value.contains(dragAt) }?.key
                                             dragged = null

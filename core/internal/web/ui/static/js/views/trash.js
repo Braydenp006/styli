@@ -67,6 +67,8 @@ async function load() {
     if (seq !== loadSeq) return;
     status.textContent = "";
     emptyBtn.hidden = true;
+    list.removeAttribute("role"); // a message, not rows: not a grid while it shows
+    list.removeAttribute("aria-multiselectable");
     setChildren(list, errorBanner(err, load));
   }
 }
@@ -88,11 +90,15 @@ function draw() {
   setChildren(coverBox, notes.map(coverCard));
   loadCovers(notes);
   if (items.length === 0) {
+    list.removeAttribute("role"); // a message, not rows: not a grid while it shows
+    list.removeAttribute("aria-multiselectable");
     setChildren(list, h("div", { class: "empty" }, h("h2", {}, "The trash is empty"), h("p", {}, "Notes you move to the trash show up here, so you can bring them back.")));
     drawBulk();
     return;
   }
   const col = (key, label) => h("button", { class: "fv-colhead", type: "button", "aria-pressed": String(sortBy === key), onclick: () => { sortBy = key; draw(); } }, label);
+  list.setAttribute("role", "grid"); // rows again: a grid holds only those
+  list.setAttribute("aria-multiselectable", "true");
   setChildren(list,
     h("div", { class: "fv-row tr-row fv-row--head", role: "row" },
       h("span", { role: "columnheader" }, col("name", "Name")), h("span", { role: "columnheader", class: "fv-where" }, "Was in"),

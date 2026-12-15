@@ -341,6 +341,8 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     var stage by remember { mutableStateOf(0f to 0f) } // the stage in dp
     var view by remember { mutableStateOf<NexusView?>(null) }
     var picked by remember { mutableIntStateOf(-1) }
+    // Opening Paths puts its card in place of the picked note's, rather than one over the other (or, on a phone, hidden by it).
+    LaunchedEffect(pathsOpen) { if (pathsOpen) picked = -1 }
     var flight by remember { mutableStateOf<Job?>(null) }
     val phone = isPhone()
     val dock = if (phone) 0.0 else CARD_DOCK // a phone's card is along the bottom, so the picked note stays in the middle

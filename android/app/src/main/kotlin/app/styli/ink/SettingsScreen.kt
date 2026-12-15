@@ -295,7 +295,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         MissingNotes(sync)
         PairOtherSettings(sync, shown)
         AtriumMoveSettings(sync, shown)
-        Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.syncNow() }?.let { Toast.makeText(context, "Could not sync: $it", Toast.LENGTH_LONG).show() } } }, enabled = !sync.syncing) { Text(if (sync.syncing) "Syncing…" else "Sync now") }
+        Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.syncNow() }?.let { Toast.makeText(context, "Could not sync: $it", Toast.LENGTH_LONG).show() } } }, enabled = !sync.syncing) { SteadyText(if (sync.syncing) "Syncing…" else "Sync now", listOf("Syncing…", "Sync now")) }
         Note("The tablet syncs while the app is open.")
         return
     }

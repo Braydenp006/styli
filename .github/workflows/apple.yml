@@ -20,6 +20,10 @@ on:
         description: "Also sign the app and send it to TestFlight (needs the App Store Connect secrets, see docs/APPLE.md)"
         type: boolean
         default: false
+      external:
+        description: "Also give it to the external testers (they get an email for each build; pushes reach only the internal group)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -145,8 +149,8 @@ jobs:
           xcodebuild -exportArchive -archivePath build/Styli.xcarchive -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
             -exportPath build/export "${auth[@]}"
 
-      # Waits for App Store Connect to process the build, then gives it to every tester group (and to Beta App Review for
-      # the external ones), so it reaches every tester's phone with nothing done by hand.
+      # Waits for App Store Connect to process the build, then gives it to the internal tester group. The external groups
+      # (and Beta App Review) only when the run was started by hand with "external" ticked, so they are not emailed each push.
       - name: Give the build to the testers
         if: steps.testflight.outcome == 'success'
         env:
@@ -155,7 +159,7 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
-          python3 apple/tools/testflight_distribute.py ${{ github.run_number }}
+          python3 apple/tools/testflight_distribute.py ${{ github.run_number }} ${{ inputs.external && '--external' || '' }}
 
       # Opens the app on an iPad and an iPhone simulator, checks it is still running after 20 seconds, and prints a small
       # picture of each screen into the log (between STYLI-SHOT lines, as base64 JPEG), so the app can be seen without a Mac.

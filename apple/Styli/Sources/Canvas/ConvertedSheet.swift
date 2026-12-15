@@ -54,7 +54,7 @@ struct ConvertedSheet<Note: View>: View {
         .background(Sty.surface, in: shape)
         .overlay(shape.stroke(Sty.border, lineWidth: 1))
         .styDepth(.card, in: shape)
-        .animation(.easeOut(duration: 0.22), value: height)
+        // Its height animates with what sits on it (the page bar, the zoom bar, the folders arrow): see NoteScreen.
     }
 
     private var bar: some View {
@@ -71,23 +71,15 @@ struct ConvertedSheet<Note: View>: View {
                     .foregroundStyle(Sty.ink)
                 Spacer(minLength: 8)
                 if !highlights.isEmpty {
-                    Button(listing ? "Converted text" : "Highlights (\(highlights.count))") {
-                        if listing {
-                            list = 0
-                        } else {
-                            show(1)
-                        }
+                    let hl = "Highlights (\(highlights.count))"
+                    Button { if listing { list = 0 } else { show(1) } } label: {
+                        SteadyText(listing ? "Converted text" : hl, all: ["Converted text", hl])
                     }
                     .buttonStyle(StyButtonStyle())
                 }
                 if hasNote {
-                    Button(noting ? "Converted text" : "Note") {
-                        if noting {
-                            list = 0
-                        } else {
-                            onOpenNote()
-                            show(2, tall: true)
-                        }
+                    Button { if noting { list = 0 } else { onOpenNote(); show(2, tall: true) } } label: {
+                        SteadyText(noting ? "Converted text" : "Note", all: ["Converted text", "Note"])
                     }
                     .buttonStyle(StyButtonStyle())
                 }
@@ -103,7 +95,8 @@ struct ConvertedSheet<Note: View>: View {
     }
 
     private var drag: some Gesture {
-        DragGesture(minimumDistance: 4)
+        // Measured on the screen: the bar moves with the sheet, so measured on itself the finger seems to move less (the stutter).
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .onChanged { value in
                 dragDp = min(
                     max(dp(height) - value.translation.height, CGFloat(SheetState.CLOSED_DP)),
@@ -112,8 +105,8 @@ struct ConvertedSheet<Note: View>: View {
             }
             .onEnded { value in
                 let at = dragDp ?? dp(height)
-                dragDp = nil
-                height = SheetState.settle(Float(at), Float(-value.velocity.height), Float(screenHeight))
+                let next = SheetState.settle(Float(at), Float(-value.velocity.height), Float(screenHeight))
+                withAnimation(.spring(duration: 0.3)) { dragDp = nil; height = next } // glides on from where the finger let go
             }
     }
 

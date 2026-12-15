@@ -198,7 +198,9 @@ function drawPanes() {
 }
 
 // ---- the tab strip ----
-const strip = h("div", { class: "tabstrip", role: "tablist", "aria-label": "Open notes", hidden: true });
+// The tabs are a tablist of their own (one may hold only tabs); New note and Close split follow it in the strip.
+const tabList = h("div", { class: "tabstrip-tabs", role: "tablist", "aria-label": "Open notes" });
+const strip = h("div", { class: "tabstrip", hidden: true }, tabList);
 const titleOf = (id) => (isPage(id) ? PAGES[id].title : prefs.get().titles[id] || "Note");
 
 const TAB_TYPE = "application/x-styli-tab";
@@ -243,7 +245,8 @@ function makeTab(id) {
       { label: "Close others", disabled: tabs.length < 2, onSelect: async () => { for (const other of tabs.filter((x) => x !== id)) if (!(await closeTab(other, { stay: true }))) break; } },
     ], { x: e.clientX, y: e.clientY });
   });
-  const close = h("button", { class: "tab-close", type: "button", onclick: () => closeTab(id) }, icon("close", 14));
+  // For the pointer only: a tablist may hold only tabs, so keyboards and screen readers close a tab with Ctrl+W or its menu.
+  const close = h("button", { class: "tab-close", type: "button", tabindex: "-1", "aria-hidden": "true", onclick: () => closeTab(id) }, icon("close", 14));
   const el = h("div", { class: "tab", draggable: "true", "data-tab": id }, main, close);
   el.addEventListener("dragstart", (e) => {
     e.dataTransfer.setData(TAB_TYPE, id);
@@ -326,8 +329,8 @@ function drawTabs() {
       setChildren(main, dirty ? h("span", { class: "tab-dot", title: "Not saved yet" }) : null, side ? icon("panel", 14) : null, h("span", { class: "tab-title" }, label));
     }
     el.lastChild.setAttribute("aria-label", `Close ${label}`);
-    const wantAfter = prev ? prev.nextSibling : strip.firstChild;
-    if (el !== wantAfter || el.parentNode !== strip) strip.insertBefore(el, wantAfter);
+    const wantAfter = prev ? prev.nextSibling : tabList.firstChild;
+    if (el !== wantAfter || el.parentNode !== tabList) tabList.insertBefore(el, wantAfter);
     if (fresh && animate) {
       el.style.overflow = "hidden";
       el.animate([{ maxWidth: "0px", opacity: 0 }, { maxWidth: "220px", opacity: 1 }], { duration: 190, easing: "ease-out" }).finished.then(() => { el.style.overflow = ""; }, () => { el.style.overflow = ""; });
@@ -335,9 +338,7 @@ function drawTabs() {
     prev = el;
   }
   // The new-tab and split buttons stay at the end.
-  let tail = prev ? prev.nextSibling : strip.firstChild;
-  while (tail && tail.classList?.contains("tab") && !tabEls.has(tail.dataset.tab)) tail = tail.nextSibling; // skip tabs still shrinking away
-  strip.insertBefore(plus, tail);
+  if (plus.parentNode !== strip) tabList.after(plus);
   if (sideId && wide()) strip.append(splitBtn); else splitBtn.remove();
 
   // Tabs that moved slide from where they were.

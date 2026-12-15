@@ -32,6 +32,7 @@ h1, h2, h3 { margin: 0; }
 .tabbar .brand { display: none; }
 .main { flex: 1 1 auto; min-width: 0; padding: var(--space-5) var(--space-4) 96px; display: flex; flex-direction: column; gap: var(--space-4); }
 .menubar { display: none; }
+.menubar-menus { display: flex; align-items: center; gap: 2px; }
 @media (min-width: 900px) {
   .shell { flex-direction: row; }
   .menubar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 2px; height: var(--bar-h); padding: 0 var(--space-3); background: var(--sidebar); border-bottom: 1px solid var(--border); --wails-draggable: drag; user-select: none; }
@@ -165,6 +166,7 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 .note-panes.is-split .note-head > .sty-icon-btn { display: none; }
 .note-panes.is-split .note-head .crumbs { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
 .note-panes.is-split .note-head { gap: var(--space-2); }
+.tabstrip-tabs { display: contents; } /* the tabs lay out as the strip's own items */
 .tabstrip { position: sticky; top: var(--bar-h); z-index: 6; display: flex; align-items: flex-end; gap: 2px; padding: var(--space-2) var(--space-3) 0; background: var(--sidebar); border-bottom: 1px solid var(--border); overflow-x: auto; }
 .tab { display: flex; align-items: center; max-width: 220px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; color: var(--ink-muted); }
 .tab:hover { background: var(--honey-tint); color: var(--ink); }

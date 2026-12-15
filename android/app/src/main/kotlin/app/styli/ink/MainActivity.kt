@@ -689,6 +689,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     var sheet by remember { mutableStateOf(SheetHeight.CLOSED) } // the converted text under the page
     val sheetOpen = sheet != SheetHeight.CLOSED
     var full by remember { mutableStateOf(false) } // full screen: only the page, and a button to come back
+    val sheetShown = remember { androidx.compose.runtime.mutableFloatStateOf(SheetState.CLOSED_DP) } // the converted-text sheet's height as drawn (the zoom pill rides on it)
     var ink by remember { mutableStateOf(settings.penColor) }
     var hlInk by remember { mutableStateOf(settings.highlighterColor) }
     var penW by remember { mutableStateOf(settings.penWidth) }
@@ -1309,7 +1310,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 PageBarHost(pagesState, hereState, infinite, canvas)
                 ConvertedSheet(sheet, { sheet = it }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) },
                     onDismissRelated = { related.dismiss(it) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } }, ai = aiFlags,
-                    versions = versions, cards = noteCards, cardsKey = file, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }) { canvas?.showPage(it.page) }
+                    versions = versions, cards = noteCards, cardsKey = file, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+                    onShown = { sheetShown.floatValue = it }) { canvas?.showPage(it.page) }
             }
         }
         // Adding things (a picture, a photo), from the plus button in the header.
@@ -1385,7 +1387,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
         }
         androidx.compose.runtime.DisposableEffect(canvas) { onDispose { canvas?.let(::keep) } }
-        ZoomPill(zoomState, full, SheetState.dp(sheet, androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat()) + (if (phone && !full) PHONE_BAR_DP else 0f), { canvas?.fitToScreen() }, { canvas?.overview() })
+        ZoomPill(zoomState, full, { sheetShown.floatValue + (if (phone && !full) PHONE_BAR_DP else 0f) }, { canvas?.fitToScreen() }, { canvas?.overview() }, { open = null; full = true })
         if (full) Surface(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp), shape = StyShapes.Md,
             color = LocalSty.current.surface, shadowElevation = 4.dp, border = androidx.compose.foundation.BorderStroke(1.dp, LocalSty.current.border),
@@ -1668,7 +1670,7 @@ private fun ClipTile(c: Clip, thumb: (String) -> android.graphics.Bitmap?, chose
  * changes and a moment after, and stays while it is not 100. Its own composable, so the zoom changing every frame redoes only this.
  */
 @Composable
-private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntState, full: Boolean, sheetDp: Float, onFit: () -> Unit, onOverview: () -> Unit) {
+private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntState, full: Boolean, sheetDp: () -> Float, onFit: () -> Unit, onOverview: () -> Unit, onFull: () -> Unit) {
     val zoom = zoomState.intValue
     var shown by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf(true) }
@@ -1680,29 +1682,32 @@ private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntStat
     }
     if (shown || zoom != 100) {
         Surface(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).padding(bottom = if (full) 0.dp else (sheetDp + 52).dp),
-            shape = RoundedCornerShape(50), color = LocalSty.current.surface.copy(alpha = 0.88f), shadowElevation = 4.dp,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).padding(bottom = if (full) 0.dp else (sheetDp() + 52).dp),
+            shape = StyShapes.Crumb, color = LocalSty.current.surface.copy(alpha = 0.88f), shadowElevation = 4.dp,
         ) {
-            // A capsule with capsule buttons inside it (the iPhone's is liquid glass, ZoomPill in PageBar.swift).
+            // Rounded-square corners with buttons rounded to match (the iPhone's is liquid glass, ZoomPill in PageBar.swift).
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("$zoom%", Modifier.padding(end = 4.dp))
                 ZoomPillButton("Fit to screen", onFit)
                 ZoomPillButton("Overview", onOverview)
+                if (!full) ZoomPillButton("Full screen", onFull)
             }
         }
     }
 }
 
-/** A button in the zoom pill: a capsule of its own, so it matches the pill's shape. */
+/** A button in the zoom pill, rounded like the pill (14 less the 4 around it) so the corners run in step. */
 @Composable
 private fun ZoomPillButton(text: String, onClick: () -> Unit) {
     val sty = LocalSty.current
     Box(
-        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50)).background(sty.surface.copy(alpha = 0.55f))
+        Modifier.heightIn(min = 36.dp).clip(ZoomButtonShape).background(sty.surface.copy(alpha = 0.55f))
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = sty.ink, style = MaterialTheme.typography.labelLarge) }
 }
+
+private val ZoomButtonShape = SquircleShape(10.dp)
 
 /** How tall a phone's tool bar is (a 44 dp button, 8 dp above and below, and its line), so the zoom pill sits above it. */
 private const val PHONE_BAR_DP = 61f

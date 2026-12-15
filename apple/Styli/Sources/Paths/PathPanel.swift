@@ -191,7 +191,7 @@ private struct NewPathDialog: View {
             VStack(alignment: .leading, spacing: StySize.space3) {
                 Text("Next, tap notes on the map to add them in the order you tap.").font(StyType.small).foregroundStyle(Sty.inkMuted)
                 TextField("Title", text: $name).textFieldStyle(.roundedBorder).font(StyType.body).focused($focused)
-                Button(making ? "Creating…" : "Create path") { create() }
+                Button { create() } label: { SteadyText(making ? "Creating…" : "Create path", all: ["Creating…", "Create path"]) }
                     .buttonStyle(StyButtonStyle(primary: true))
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || making)
                 Spacer()

@@ -18,6 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -84,3 +86,15 @@ fun TextButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: Shape = StyShapes.Md,
     colors: ButtonColors = ButtonDefaults.textButtonColors(), content: @Composable RowScope.() -> Unit,
 ) = androidx.compose.material3.TextButton(onClick, modifier, enabled, shape, colors, content = content)
+
+/**
+ * A button's words that change (Pause and Resume): it keeps the width of the longest of them, so the button and what sits
+ * beside it never shift when the words change (SteadyText in Theme.swift).
+ */
+@Composable
+fun SteadyText(text: String, all: List<String>, color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified) {
+    androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+        all.forEach { androidx.compose.material3.Text(it, Modifier.alpha(0f).clearAndSetSemantics {}, color = color, fontSize = fontSize, maxLines = 1, softWrap = false) }
+        androidx.compose.material3.Text(text, color = color, fontSize = fontSize, maxLines = 1, softWrap = false)
+    }
+}

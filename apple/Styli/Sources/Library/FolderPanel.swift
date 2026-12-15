@@ -134,11 +134,12 @@ struct FolderArrowButton: View {
     @EnvironmentObject private var model: LibraryModel
     var size: CGFloat = 44
     var back = false
+    var turned: Bool? = nil // the panel's arrow: which way the chevron points, turning the moment the panel is told to move
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 14 / 44, style: .continuous)
         Button { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = !back } } label: {
-            StyIcon(ic: .chevron, size: size / 2).rotationEffect(.degrees(back ? 180 : 0))
+            StyIcon(ic: .chevron, size: size / 2).rotationEffect(.degrees(turned ?? back ? 180 : 0))
                 .frame(width: size, height: size)
                 .background(Sty.honeyTint, in: shape)
                 .background(Sty.bg.opacity(0.7), in: shape)
@@ -165,19 +166,23 @@ struct FolderArrowButton: View {
 struct PanelArrow: View {
     @EnvironmentObject private var model: LibraryModel
     let inNote: Bool
+    let open: Bool
 
     var body: some View {
         let size: CGFloat = inNote ? 44 : 60
         GeometryReader { g in
             if let r = model.arrowFrames[size] {
                 let me = g.frame(in: .global)
-                FolderArrowButton(size: size, back: true).position(x: r.midX - me.minX, y: r.midY - me.minY)
+                FolderArrowButton(size: size, back: true, turned: open).position(x: r.midX - me.minX, y: r.midY - me.minY)
             } else {
-                FolderArrowButton(size: size, back: true)
+                FolderArrowButton(size: size, back: true, turned: open)
                     .padding(.leading, inNote ? StySize.space3 : StySize.space4).padding(.bottom, StySize.space4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
         .ignoresSafeArea()
+        .allowsHitTesting(open)
+        // Closing, it turns round at once over the closed arrow's spot, then goes once the panel has slid away.
+        .animation(open ? nil : .linear(duration: 0.01).delay(0.3)) { $0.opacity(open ? 1 : 0) } // only the fade waits, not the turn
     }
 }

@@ -168,7 +168,7 @@ fun ImportFolderSection(storage: StorageControls) {
     Note("Obsidian and Logseq vaults, Markdown exports and folders of Notability or Samsung Notes files. Your folders are only read: nothing in them is changed.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
         Button({ pick.launch(null) }) { Text("Choose a folder") }
-        Button({ scan(android.os.Environment.getExternalStorageDirectory().path) }, enabled = !looking) { Text(if (looking) "Looking…" else "Find notes on this tablet") }
+        Button({ scan(android.os.Environment.getExternalStorageDirectory().path) }, enabled = !looking) { SteadyText(if (looking) "Looking…" else "Find notes on this tablet", listOf("Looking…", "Find notes on this tablet")) }
     }
     if (problem.isNotEmpty()) Note(problem)
     val rows = found

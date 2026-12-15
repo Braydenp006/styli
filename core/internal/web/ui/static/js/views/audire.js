@@ -65,6 +65,7 @@ async function load() {
   } catch (err) {
     if (seq !== loadSeq) return;
     status.textContent = "";
+    list.removeAttribute("role"); // a message, not rows: not a list while it shows
     setChildren(list, h("div", { class: "banner banner--danger", role: "alert" },
       h("span", { class: "grow" }, err instanceof ApiError ? err.message : "Something went wrong."),
       h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: load }, "Try again")));
@@ -91,12 +92,14 @@ function drawList() {
   })));
   const shown = recs.filter((r) => folderOf(r) === inFolder);
   if (!shown.length) {
+    list.removeAttribute("role"); // a message, not rows: not a list while it shows
     setChildren(list, h("p", { class: "list-empty" }, inFolder ? "No recordings in this folder yet. Use Move on a recording to put it here."
       : recs.length ? "Every recording is in a folder." : canRecordHere()
         ? "No recordings yet. Press Record before a meeting, a lecture or a call, and jot notes as you would anyway. Afterwards Styli writes down what was said and fills out your notes from it."
         : "No recordings yet."));
     return;
   }
+  list.setAttribute("role", "list"); // rows again: a list holds only those
   setChildren(list, ...shown.map(row));
 }
 

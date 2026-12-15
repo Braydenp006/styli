@@ -27,6 +27,23 @@ jobs:
       - run: make test-full
       - run: make cross
 
+  # The web UI's accessibility check: axe-core on the main pages of a throwaway atrium (tools/a11y).
+  web-a11y:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - run: make build
+      - run: npm ci && npx playwright install --with-deps chromium && node check.mjs
+        working-directory: tools/a11y
+
   # The programs that ship with the desktop app, and the real styli-audio against the core.
   desktop-audio:
     runs-on: ubuntu-latest

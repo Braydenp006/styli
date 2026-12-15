@@ -2,10 +2,11 @@
 """Hands a build just uploaded to TestFlight to every tester group (see docs/APPLE.md, TestFlight).
 
 Run by the Apple workflow after the upload, with the App Store Connect API key in the environment
-(ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) and the build number as the only argument. It waits for App Store Connect
+(ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) and the build number as the first argument (add --external to give it to the external groups too). It waits for App Store Connect
 to finish processing the build, gives it the export compliance answer the person gave for the builds before it (it
-never answers on its own: with no earlier answer it stops and says so), adds it to every beta group, and submits it
-to Beta App Review when there is an external group. Needs PyJWT and cryptography (pip install pyjwt cryptography).
+never answers on its own: with no earlier answer it stops and says so), adds it to every internal beta group, and,
+only with --external, to the external groups too, submitting it to Beta App Review for them. External testers are
+emailed for each build they get, so they get one only when the person asks. Needs PyJWT and cryptography (pip install pyjwt cryptography).
 """
 import json
 import os
@@ -51,6 +52,7 @@ def must(method, path, body=None):
 
 def main():
     number = sys.argv[1]
+    give_external = "--external" in sys.argv[2:]
     apps = must("GET", f"/apps?filter[bundleId]={BUNDLE}")["data"]
     if not apps:
         sys.exit(f"no app with the bundle ID {BUNDLE} in App Store Connect")
@@ -85,6 +87,9 @@ def main():
     external = False
     for g in groups:
         name, internal = g["attributes"].get("name"), g["attributes"].get("isInternalGroup")
+        if not internal and not give_external:
+            print(f"external group {name}: not given this build (run the Apple workflow by hand with the external box ticked)")
+            continue
         status, out = call("POST", f"/betaGroups/{g['id']}/relationships/builds", {"data": [{"type": "builds", "id": bid}]})
         if status < 300:
             print(f"added to {'internal' if internal else 'external'} group {name}")

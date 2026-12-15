@@ -44,7 +44,8 @@ export function createFolderTree(host) {
   const noteRows = (folder, depth) => notesIn(folder).map((n) => row({ key: "n:" + n.id, label: n.title || basename(n.path), to: href.note(n.id), depth, ic: "newnote", active: current.note === n.id }));
 
   function group(key, label, isOpen, onToggle, children) {
-    const li = h("li", { role: "none", class: "ftree-group" });
+    // The group is the tree item (a tree may hold only those): it holds its heading button and its own group of rows.
+    const li = h("li", { role: "treeitem", class: "ftree-group", "aria-level": "1", "aria-expanded": String(isOpen) });
     const btn = h("button", { class: "ftree-group-head", type: "button", "aria-expanded": String(isOpen) }, icon("chevron", 14), label);
     btn.addEventListener("click", () => { onToggle(!isOpen); draw(); });
     li.append(btn);

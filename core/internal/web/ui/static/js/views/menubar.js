@@ -17,7 +17,7 @@ export function commandItem(id, extra = {}) {
 // menus: [{ label, items: () => [...] }]
 export function createMenuBar({ menus, openPalette, quickNote }) {
   const buttons = menus.map((m) => {
-    const b = h("button", { class: "menubar-btn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false" }, m.label);
+    const b = h("button", { class: "menubar-btn", type: "button", role: "menuitem", "aria-haspopup": "menu", "aria-expanded": "false" }, m.label);
     const open = () => {
       b.setAttribute("aria-expanded", "true");
       const r = b.getBoundingClientRect();
@@ -33,8 +33,10 @@ export function createMenuBar({ menus, openPalette, quickNote }) {
     icon("search", 14), h("span", {}, "Search or jump to…"));
   const quick = h("button", { class: "menubar-btn menubar-quick", type: "button", onclick: quickNote, title: "Quick note" },
     icon("edit", 14), h("span", {}, "Quick note"));
-  const el = h("div", { class: "menubar", role: "menubar", "aria-label": "Application menu" },
-    h("img", { class: "menubar-logo", src: "/static/img/styli-mark-light-bg.svg", alt: "", width: "20", height: "20" }), ...buttons, title, quick, jump);
+  // Only the menus are the menu bar (a menubar may hold only menu items); the title, Quick note and search sit beside it.
+  const el = h("div", { class: "menubar" },
+    h("img", { class: "menubar-logo", src: "/static/img/styli-mark-light-bg.svg", alt: "", width: "20", height: "20" }),
+    h("div", { class: "menubar-menus", role: "menubar", "aria-label": "Application menu" }, ...buttons), title, quick, jump);
   // The title follows the page's: the note or folder you are on.
   const tag = document.querySelector("title");
   const sync = () => { title.textContent = document.title.replace(/ — Styli$/, "") || "Styli"; };

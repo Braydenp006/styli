@@ -24,7 +24,7 @@ struct RecordingDock: View {
                     }
                     .frame(height: 8)
                     .accessibilityHidden(true)
-                    Button(rec.paused ? "Resume" : "Pause") { rec.pause(!rec.paused) }.buttonStyle(StyButtonStyle()).lineLimit(1).fixedSize()
+                    Button { rec.pause(!rec.paused) } label: { SteadyText(rec.paused ? "Resume" : "Pause", all: ["Resume", "Pause"]) }.buttonStyle(StyButtonStyle()).lineLimit(1).fixedSize()
                     Button("Stop") { rec.stop(core) }.buttonStyle(StyButtonStyle(primary: true)).lineLimit(1).fixedSize()
                 }
                 if !rec.liveText.isEmpty {

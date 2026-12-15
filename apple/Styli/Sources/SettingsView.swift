@@ -282,8 +282,9 @@ private struct ToolbarPreview: View {
             Text("Example").font(StyType.caption).foregroundStyle(Sty.inkMuted)
             Group {
                 switch side {
-                case .left: HStack(spacing: 0) { rail; paper.frame(width: 72) }
-                case .right: HStack(spacing: 0) { paper.frame(width: 72); rail }
+                // Its lines are wider than the strip: cut to it, or they spill over the rail.
+                case .left: HStack(spacing: 0) { rail; paper.frame(width: 72, alignment: .leading).clipped() }
+                case .right: HStack(spacing: 0) { paper.frame(width: 72, alignment: .leading).clipped(); rail }
                 case .top: VStack(spacing: 0) { rail; paper.frame(height: 96) }
                 case .bottom: VStack(spacing: 0) { paper.frame(height: 96); rail }
                 }
@@ -684,9 +685,7 @@ private struct SyncCard: View {
                 }
                 if let setupError { Text("Could not save what this device keeps: \(setupError)").font(StyType.small).foregroundStyle(Sty.danger) }
                 if let syncError { Text("Could not sync: \(syncError)").font(StyType.small).foregroundStyle(Sty.danger) }
-                Button(core.syncing ? "Syncing…" : "Sync now") {
-                    Task { syncError = await core.syncNow() }
-                }
+                Button { Task { syncError = await core.syncNow() } } label: { SteadyText(core.syncing ? "Syncing…" : "Sync now", all: ["Syncing…", "Sync now"]) }
                 .buttonStyle(StyButtonStyle(primary: true))
                 .disabled(core.syncing)
                 Note(text: "This device syncs while the app is open.")
@@ -896,7 +895,7 @@ private struct PairForm: View {
             field("Atrium address (for example 192.168.2.178:7879)", Binding(get: { addr }, set: { addr = $0.trimmingCharacters(in: .whitespacesAndNewlines); typed = true }))
                 .keyboardType(.URL)
             FlowRow(spacing: StySize.space3) {
-                Button(core.searching ? "Looking on this network…" : "Look again") { Task { await look() } }
+                Button { Task { await look() } } label: { SteadyText(core.searching ? "Looking on this network…" : "Look again", all: ["Looking on this network…", "Look again"]) }
                     .buttonStyle(StyButtonStyle()).disabled(core.searching)
                 ForEach(Array(core.found.enumerated()), id: \.offset) { _, f in
                     Button("\(f.0) at \(f.1)") { addr = f.1; typed = false }.buttonStyle(StyButtonStyle())
@@ -1037,7 +1036,7 @@ private struct ConfirmAtriumForm: View {
             field("New atrium's address (for example 192.168.2.178:7879)", Binding(get: { addr }, set: { addr = $0.trimmingCharacters(in: .whitespacesAndNewlines); typed = true }))
                 .keyboardType(.URL)
             FlowRow(spacing: StySize.space3) {
-                Button(core.searching ? "Looking on this network…" : "Look again") { Task { await look() } }
+                Button { Task { await look() } } label: { SteadyText(core.searching ? "Looking on this network…" : "Look again", all: ["Looking on this network…", "Look again"]) }
                     .buttonStyle(StyButtonStyle()).disabled(core.searching)
                 ForEach(Array(core.found.enumerated()), id: \.offset) { _, f in
                     Button("\(f.0) at \(f.1)") { addr = f.1; typed = false }.buttonStyle(StyButtonStyle())

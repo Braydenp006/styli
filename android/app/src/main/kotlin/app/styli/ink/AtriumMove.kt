@@ -120,7 +120,7 @@ private fun ConfirmAtriumForm(sync: SyncCore, shown: Boolean, onClose: () -> Uni
     OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("New atrium's address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton({ scope.launch { withContext(Dispatchers.IO) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
-            enabled = !sync.searching) { Text(if (sync.searching) "Looking on this network…" else "Look again") }
+            enabled = !sync.searching) { SteadyText(if (sync.searching) "Looking on this network…" else "Look again", listOf("Looking on this network…", "Look again")) }
         sync.found.forEach { (name, a) -> OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
     }
     // A one-time secret, as when pairing: no autocorrect, and a password-type field so the keyboard does not learn it.

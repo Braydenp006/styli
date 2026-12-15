@@ -392,7 +392,7 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean,
                             Toast.makeText(context, e.message ?: "This path could not be made.", Toast.LENGTH_LONG).show()
                         } finally { making = false }
                     }
-                }, enabled = name.isNotBlank() && !making) { Text(if (making) "Creating…" else "Create path") }
+                }, enabled = name.isNotBlank() && !making) { SteadyText(if (making) "Creating…" else "Create path", listOf("Creating…", "Create path")) }
             },
             dismissButton = { TextButton({ naming = false }, enabled = !making) { Text("Cancel") } },
         )

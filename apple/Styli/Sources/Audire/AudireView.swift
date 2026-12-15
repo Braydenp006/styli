@@ -176,7 +176,19 @@ struct AudireView: View {
                 }
                 ForEach(shown) { r in
                     Button { showing = r.note } label: { row(r) }.buttonStyle(.plain)
-                        .draggable(r.note)
+                        // Lifted, the card keeps its own rounded shape (not the list row's rectangle), and what is dragged
+                        // is a small card with the title: Apple's look for a dragged item, as the Tabularium's cards.
+                        .contentShape(.contextMenuPreview, StyShape.md)
+                        .contentShape(.dragPreview, StyShape.md)
+                        .draggable(r.note) {
+                            HStack(spacing: StySize.space2) {
+                                Image(systemName: "mic").foregroundStyle(Sty.inkMuted)
+                                Text(r.title).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)
+                            }
+                            .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
+                            .frame(maxWidth: 260)
+                            .background(Sty.surface, in: StyShape.md)
+                        }
                         .listRowInsets(EdgeInsets(top: StySize.space1, leading: 0, bottom: StySize.space1, trailing: 0))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {

@@ -73,6 +73,23 @@ enum StyType {
 
 // MARK: Shared pieces built only from the tokens (the Kotlin app's Buttons.kt and card styling, in small).
 
+/// A button's words that change (Pause and Resume): it keeps the width of the longest of them, so the button and what
+/// sits beside it never shift when the words change.
+struct SteadyText: View {
+    let text: String
+    let all: [String]
+    init(_ text: String, all: [String]) { self.text = text; self.all = all }
+
+    var body: some View {
+        ZStack {
+            ForEach(all, id: \.self) { Text($0).hidden() }
+            Text(text)
+        }
+        .lineLimit(1).fixedSize()
+        .accessibilityElement(children: .ignore).accessibilityLabel(text)
+    }
+}
+
 /// A button: `primary` is the honey one (at most one per screen), otherwise a bordered one on `surface`. Both have depth
 /// (DESIGN-SYSTEM.md, Visual foundations): a face lit from above, the raised shadow and a light top edge, so a button
 /// reads as something to press; pressing lowers it into the page.

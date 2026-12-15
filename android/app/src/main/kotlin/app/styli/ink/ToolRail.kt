@@ -302,7 +302,7 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
  * and to-dos ([cards]), the related notes the atrium's AI found ([related]), its versions, then the AI switches ([ai]).
  */
 @Composable
-fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, cards: CardStore? = null, cardsKey: Any? = null, onNotice: (String) -> Unit = {}, onGo: (HighlightRow) -> Unit) {
+fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, cards: CardStore? = null, cardsKey: Any? = null, onNotice: (String) -> Unit = {}, onShown: (Float) -> Unit = {}, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
     var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the note (sticky notes and to-dos, related notes, versions, AI switches)
     val rel = related?.takeIf { it !is RelatedUi.None }
@@ -319,6 +319,7 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
     val moved = remember { androidx.compose.animation.core.Animatable(SheetState.dp(height, screenDp)) } // glides to each new height
     LaunchedEffect(height, screenDp) { moved.animateTo(SheetState.dp(height, screenDp), androidx.compose.animation.core.tween(220)) }
     val shownDp = dragDp ?: moved.value
+    androidx.compose.runtime.SideEffect { onShown(shownDp) } // the height as drawn, every frame, so what floats above it moves with it
     val drag = androidx.compose.foundation.gestures.rememberDraggableState { px ->
         dragDp = ((dragDp ?: SheetState.dp(height, screenDp)) - px / density).coerceIn(SheetState.CLOSED_DP, SheetState.dp(SheetHeight.TALL, screenDp))
     }
@@ -345,10 +346,10 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
                     Text(if (noting) "Note" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     if (highlights.isNotEmpty()) TextButton({ if (listing) list = 0 else show(1) }) {
-                        Text(if (listing) "Converted text" else "Highlights (${highlights.size})", color = sty.ink, fontSize = 14.sp)
+                        SteadyText(if (listing) "Converted text" else "Highlights (${highlights.size})", listOf("Converted text", "Highlights (${highlights.size})"), sty.ink, 14.sp)
                     }
                     if (hasNote) TextButton({ if (noting) list = 0 else { ai?.load(); versions?.load(); show(2, tall = true) } }) {
-                        Text(if (noting) "Converted text" else "Note", color = sty.ink, fontSize = 14.sp)
+                        SteadyText(if (noting) "Converted text" else "Note", listOf("Converted text", "Note"), sty.ink, 14.sp)
                     }
                     val up = !open
                     IconBtn(if (up) "Open converted text" else "Fold converted text", onClick = { onHeight(SheetState.next(height)) }) {

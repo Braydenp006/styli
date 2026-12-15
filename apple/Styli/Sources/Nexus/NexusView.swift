@@ -453,6 +453,8 @@ private struct NexusChart: View {
         // A picked note is said aloud, as the card it opens is not where VoiceOver is.
         .onChange(of: picked) { _, i in if i >= 0 && i < m.size { AccessibilityNotification.Announcement("\(m.titles[i]), picked").post() } }
         .onChange(of: showing) { _, i in if let i, i >= 0, i < m.size { focus(i); showing = nil } }
+        // Opening Paths puts its card in place of the picked note's, rather than one over the other.
+        .onChange(of: pathsOpen) { _, open in if open { withAnimation(.spring(duration: 0.3)) { picked = -1 } } }
         .onDisappear { tilt.stop() }
         .onChange(of: paths.opened) { _, n in if n > 0 { fitPath() } }
         .notice($offMap)

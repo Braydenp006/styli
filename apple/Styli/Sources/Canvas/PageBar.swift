@@ -75,6 +75,7 @@ struct PageBar: View {
 /// It shows when the zoom is changed, and stays while the page is not at 100%.
 struct ZoomPill: View {
     @ObservedObject var controller: CanvasController
+    var onFull: (() -> Void)? = nil // full screen, offered while zoomed; nil when already full screen
     @State private var shown = false
     @State private var first = true
     @State private var hide: Task<Void, Never>?
@@ -82,14 +83,8 @@ struct ZoomPill: View {
     var body: some View {
         Group {
             if shown || controller.zoom != 100 {
-                // Liquid glass, with capsule buttons inside the capsule, as the other floating controls.
-                HStack(spacing: 4) {
-                    Text("\(controller.zoom)%").font(StyType.ui).foregroundStyle(Sty.ink).monospacedDigit().padding(.trailing, 4)
-                    pill("Fit to screen") { controller.fitToScreen() }
-                    pill("Overview") { controller.overview() }
-                }
-                .padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 4)
-                .styGlass(in: Capsule())
+                // Liquid glass with rounded-square corners, like the folders arrow; the labels shorten on a narrow page.
+                ViewThatFits(in: .horizontal) { bar(fit: "Fit to screen", all: "Overview"); bar(fit: "Fit", all: "All") }
             }
         }
         .padding(16)
@@ -105,14 +100,34 @@ struct ZoomPill: View {
         }
     }
 
-    /// A button in the pill: a capsule of its own, so it matches the pill's shape.
-    private func pill(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(StyType.ui).foregroundStyle(Sty.ink)
-                .padding(.horizontal, StySize.space3).frame(minHeight: 36)
-                .background(Sty.surface.opacity(0.55), in: Capsule())
-                .contentShape(Capsule())
+    private static let outer = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    private static let inner = RoundedRectangle(cornerRadius: 10, style: .continuous) // 14 less the 4 around it
+
+    private func bar(fit: String, all: String) -> some View {
+        HStack(spacing: 4) {
+            Text("\(controller.zoom)%").font(StyType.ui).foregroundStyle(Sty.ink).monospacedDigit().padding(.trailing, 4).fixedSize()
+            pill(fit, label: "Fit to screen") { controller.fitToScreen() }
+            pill(all, label: "Overview") { controller.overview() }
+            if let onFull {
+                Button(action: onFull) {
+                    SvgIcon(d: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7").frame(width: 36, height: 36)
+                        .background(Sty.surface.opacity(0.55), in: Self.inner).contentShape(Self.inner)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Full screen")
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 4)
+        .styGlass(in: Self.outer)
+    }
+
+    /// A button in the bar, rounded like the bar so the two corners run in step.
+    private func pill(_ title: String, label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(StyType.ui).foregroundStyle(Sty.ink).fixedSize()
+                .padding(.horizontal, StySize.space3).frame(minHeight: 36)
+                .background(Sty.surface.opacity(0.55), in: Self.inner)
+                .contentShape(Self.inner)
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
     }
 }
