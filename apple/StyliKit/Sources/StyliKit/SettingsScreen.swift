@@ -15,7 +15,7 @@ public func relativeTimeText(_ rfc3339: String) -> String {
 
 /// The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. (From SettingsScreen.kt.)
 public enum SettingsSection: CaseIterable {
-    case penmanship, pages, sidebar, trash, `import`, storage, sync, atrium, localAI, notifications, nexus, about, later // selection is in penmanship (2026-12-13)
+    case penmanship, pages, sidebar, trash, `import`, storage, sync, atrium, localAI, notifications, nexus, accessibility, about, later // selection is in penmanship (2026-12-13)
 
     /// The sections shown. On-device AI is hidden until the in-app llama.cpp and voice models are bundled (2026-12-15).
     public static var shown: [SettingsSection] { allCases.filter { $0 != .localAI } }
@@ -24,7 +24,7 @@ public enum SettingsSection: CaseIterable {
         switch self {
         case .penmanship: return "Penmanship"; case .pages: return "Pages and scrolling"; case .sidebar: return "Toolbar"
         case .trash: return "Trash"; case .import: return "Import notes"; case .storage: return "Storage"; case .sync: return "Sync"; case .atrium: return "Atrium"; case .localAI: return "On-device AI"; case .notifications: return "Notifications"
-        case .nexus: return "Nexus"; case .about: return "About"; case .later: return "Coming later"
+        case .nexus: return "Nexus"; case .accessibility: return "Accessibility"; case .about: return "About"; case .later: return "Coming later"
         }
     }
 }

@@ -4,6 +4,7 @@
 // (initLayout, stepLayout, fitView, findTopics, topicName), covered by
 // uitest/nexus.test.mjs; everything below is the canvas around them: hover,
 // drag, pan, zoom, keyboard, a list for screen readers.
+import { calm } from "../a11y.js";
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { href } from "../router.js";
@@ -132,12 +133,14 @@ const savedNote = (when) => `Saved map from ${relativeTime(when)}. The atrium ca
 const awayNote = (synced) => synced
   ? `Last synced with the atrium ${relativeTime(synced)}. The atrium can't be reached, so the map shows once it's back.`
   : "No map from the atrium yet. The atrium can't be reached, so the map shows once it's back.";
-const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const DOT = (deg) => 6 + Math.min(deg, 12) * 0.5; // 6 to 12 px by how connected a note is
 const shortTitle = (t) => (t.length > 22 ? t.slice(0, 21) + "…" : t);
 
 const HUB_LINKS = 5; // a node this linked always shows its title once zoomed in
-const REVEAL_GAP = 0.45; // the tour's reveal: seconds between one topic starting to gather and the next
+const REVEAL_GAP = 0.45; // the tour's reveal: seconds between one constellation starting and the next, round the chart
+const REVEAL_END = 3.4; // and how long the last one takes, its name included
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const HUB_ZOOM = 1.5;
 const TIP_TOPICS = 3; // how many of the AI's reasons the tooltip lists
 const TOPIC_CUT = 60; // how much of each reason fits in the tooltip
@@ -239,7 +242,7 @@ function create() {
   let fadeAt = 0;
   let touched = false; // the user has dragged, panned or zoomed since the map was laid out
   let fitDue = false; // it settled while off screen: fit it when it shows
-  let revealFrom = 0; // the tour's reveal: when it started (performance.now()), or 0
+  let starReveal = null; // the tour's reveal while it runs: { from, turn (per topic), born (per note), centre (per topic), end }
   let sel = null; // the selected path: { path, at: a node per stop or -1, route, on: Set of its nodes, stopAt: Map node -> stop }
   let adding = false; // tap-to-add: a tap on a note adds it to the selected path
   let nodeOf = new Map(); // note id -> node index
@@ -292,18 +295,17 @@ function create() {
     g.scale(zoom, zoom);
     const dx = (i) => (lean[i] ? lean[i].x / zoom : 0); // the lean is in screen pixels
     const dy = (i) => (lean[i] ? lean[i].y / zoom : 0);
-    // The tour's reveal: each topic's notes gather from its centre in turn, their links drawing in with them.
-    const rt = revealFrom ? (performance.now() - revealFrom) / 1000 : -1;
-    if (rt > members.length * REVEAL_GAP + 1.3) revealFrom = 0;
-    else if (rt >= 0) requestDraw();
-    const centre = rt >= 0 ? members.map((m) => m && m.length ? [m.reduce((s, i) => s + state.nodes[i].x, 0) / m.length, m.reduce((s, i) => s + state.nodes[i].y, 0) / m.length] : [0, 0]) : null;
-    const V = (i) => {
-      if (!centre) return 1;
-      const v = Math.min(1, Math.max(0, (rt - (topics[i] >= 0 ? topics[i] : members.length) * REVEAL_GAP - (0.35 * (i % 97)) / 97) / 0.8));
-      return 1 - (1 - v) ** 3;
-    };
-    const X = (i) => (centre && topics[i] >= 0 ? centre[topics[i]][0] + (state.nodes[i].x - centre[topics[i]][0]) * V(i) : state.nodes[i].x) + dx(i);
-    const Y = (i) => (centre && topics[i] >= 0 ? centre[topics[i]][1] + (state.nodes[i].y - centre[topics[i]][1]) * V(i) : state.nodes[i].y) + dy(i);
+    // The tour's reveal, after the old star charts: the constellations come out one by one round the chart. In each, the
+    // brightest stars flare in first, then the rest; then its lines are traced star to star, and its name shows in Roman
+    // capitals for a moment.
+    let R = starReveal;
+    const rt = R ? (performance.now() - R.from) / 1000 : -1;
+    if (R && rt > R.end) { starReveal = null; R = null; } else if (R) requestDraw();
+    const V = (i) => (R ? clamp01((rt - R.born[i]) / 0.35) : 1);
+    const flare = (v) => (v <= 0 ? 0 : v >= 1 ? 1 : Math.min(1, v * 3) * (1 + 0.8 * Math.sin(Math.PI * v)));
+    const drift = (i) => 1 + 0.15 * (1 - V(i)) ** 3; // a star drifts in a little from further out
+    const X = (i) => (R && topics[i] >= 0 ? R.centre[topics[i]][0] + (state.nodes[i].x - R.centre[topics[i]][0]) * drift(i) : state.nodes[i].x) + dx(i);
+    const Y = (i) => (R && topics[i] >= 0 ? R.centre[topics[i]][1] + (state.nodes[i].y - R.centre[topics[i]][1]) * drift(i) : state.nodes[i].y) + dy(i);
     // A dense map: smaller dots and fainter links, so the links weave together instead of turning into a blot.
     // shortcut: every note and link is drawn on every frame; past a few thousand notes skip what is off screen.
     const many = Math.min(1, Math.max(0, (meta.length - 150) / 850)); // 0 up to 150 notes, 1 from 1,000
@@ -324,8 +326,9 @@ function create() {
     for (let i = 0; i < state.edges.length; i++) {
       const e = state.edges[i];
       if (hidden && (hidden.has(e.a) || hidden.has(e.b))) continue; // a new note still being placed
-      let alpha = (0.12 + 0.68 * e.score) * (1 - 0.6 * many) * (fading && (fading.has(e.a) || fading.has(e.b)) ? fadeK : 1) * (centre ? Math.min(V(e.a), V(e.b)) : 1);
-      if (alpha <= 0) continue;
+      let alpha = (0.12 + 0.68 * e.score) * (1 - 0.6 * many) * (fading && (fading.has(e.a) || fading.has(e.b)) ? fadeK : 1);
+      const traced = R ? clamp01((rt - Math.max(R.born[e.a], R.born[e.b]) - 0.25) / 0.45) : 1; // how much of the line is drawn
+      if (alpha <= 0 || traced <= 0) continue;
       if (pathFade) {
         if (!(sel.on.has(e.a) && sel.on.has(e.b))) alpha *= offPath;
       } else if (near) {
@@ -336,16 +339,19 @@ function create() {
         continue;
       }
       const key = Math.round(alpha * 20) / 20;
-      (batches.get(key) || batches.set(key, []).get(key)).push(e);
+      (batches.get(key) || batches.set(key, []).get(key)).push([e, traced]);
     }
-    const line = (e) => {
-      g.moveTo(X(e.a), Y(e.a));
-      g.lineTo(X(e.b), Y(e.b));
+    const line = (e, traced = 1) => { // traced from the star that came out first towards the other
+      let a = e.a;
+      let b = e.b;
+      if (R && R.born[b] < R.born[a]) [a, b] = [b, a];
+      g.moveTo(X(a), Y(a));
+      g.lineTo(X(a) + (X(b) - X(a)) * traced, Y(a) + (Y(b) - Y(a)) * traced);
     };
     for (const [alpha, list] of batches) {
       g.strokeStyle = rgba(c.ink, alpha);
       g.beginPath();
-      for (const e of list) line(e);
+      for (const [e, traced] of list) line(e, traced);
       g.stroke();
     }
     for (const [i, alpha] of lit) {
@@ -375,7 +381,7 @@ function create() {
     const selScale = dotScale + (Math.max(SEL_GROW * dotScale, 1.5) - dotScale) * (1 - (1 - grown) ** 3); // at least full size on a dense map
     if (selected >= 0 && grown < 1) requestDraw();
     const size = (i) => (DOT(adj[i].length) * (i === selected ? selScale : dotScale)) / zoom;
-    const dot = (i) => [X(i), Y(i), size(i) * V(i), meta[i].kind === "notebook"];
+    const dot = (i) => [X(i), Y(i), size(i) * flare(V(i)), meta[i].kind === "notebook"];
     for (const [key, list] of fills) {
       g.globalAlpha = key.endsWith("|f") ? faded : 1;
       g.fillStyle = key.replace("|f", "");
@@ -399,6 +405,26 @@ function create() {
       g.stroke();
     }
     g.globalAlpha = 1;
+
+    // The reveal: each constellation's name above it while it comes out, as on a star chart.
+    if (R) {
+      g.font = `${15 / zoom}px ${c.display}`;
+      g.textAlign = "center";
+      g.textBaseline = "bottom";
+      members.forEach((m, t) => {
+        if (!m || m.length < 2) return;
+        const a = clamp01((rt - R.turn[t] - 0.9) / 0.3) * clamp01((R.turn[t] + 2.9 - rt) / 0.5);
+        if (a <= 0) return;
+        const [cx, cy] = R.centre[t];
+        const reach = m.reduce((r, i) => Math.max(r, Math.hypot(state.nodes[i].x - cx, state.nodes[i].y - cy)), 0);
+        g.fillStyle = rgba(c.topic[t], a);
+        // The sample's notes sit in folders named for their topics: the name most of this one's notes share.
+        const by = new Map();
+        for (const i of m) by.set(meta[i].folder, (by.get(meta[i].folder) || 0) + 1);
+        const name = [...by].sort((p, q) => q[1] - p[1])[0][0] || topicLabel(t);
+        g.fillText(name.toUpperCase().split("").join("\u200A"), cx, cy - reach - 12 / zoom); // spaced out, as carved
+      });
+    }
 
     // Titles on the canvas only for the node picked with the keyboard (its
     // folder beside it, muted) and for hubs once zoomed in past HUB_ZOOM.
@@ -602,8 +628,9 @@ function create() {
     // Past a dozen topics the rings pile up into clutter: then only the ring of the note in focus.
     const crowded = members.filter((m) => m && m.length >= 2).length > 12;
     const only = focus >= 0 ? topics[focus] : hoverNode >= 0 ? topics[hoverNode] : -1;
+    const rt = starReveal ? (performance.now() - starReveal.from) / 1000 : -1; // the tour's reveal: a ring once its constellation is out
     members.forEach((m, t) => {
-      if (m.length < 2 || (crowded && t !== only)) return;
+      if (m.length < 2 || (crowded && t !== only) || (starReveal && rt < starReveal.turn[t] + 1.2)) return;
       const cx = m.reduce((sum, i) => sum + state.nodes[i].x, 0) / m.length;
       const cy = m.reduce((sum, i) => sum + state.nodes[i].y, 0) / m.length;
       const reach = Math.max(...m.map((i) => Math.hypot(state.nodes[i].x - cx, state.nodes[i].y - cy)));
@@ -1160,12 +1187,27 @@ function create() {
   // The first-run tour (tour.js): its made-up map builds itself topic by topic, or shows the sample path.
   function applyTour() {
     const t = tourNexus();
-    revealFrom = t?.reveal && !calm() ? performance.now() : 0;
+    starReveal = t?.reveal && !calm() && state ? planReveal() : null;
     if (t?.path) pathSelected({ id: "tour", title: "Sample path", entries: t.path.map((id) => ({ id, state: "" })) });
     else if (sel?.path?.id === "tour") pathSelected(null);
     requestDraw();
   }
   document.addEventListener("styli:tour", (e) => { if (e.detail?.reload) load(); else applyTour(); });
+
+  // The order of the reveal: each topic's turn as they lie round the chart from the top, clockwise (a sweep across the
+  // sky), and when each note comes out after it: the best-linked first, as a constellation's brightest stars.
+  function planReveal() {
+    const centre = members.map((m) => (m && m.length ? [m.reduce((s, i) => s + state.nodes[i].x, 0) / m.length, m.reduce((s, i) => s + state.nodes[i].y, 0) / m.length] : [0, 0]));
+    const angle = centre.map(([x, y]) => { const a = Math.atan2(x, -y); return a < 0 ? a + 2 * Math.PI : a; });
+    const turn = new Array(angle.length);
+    angle.map((_, t) => t).sort((p, q) => angle[p] - angle[q]).forEach((t, k) => { turn[t] = 0.6 + k * REVEAL_GAP; });
+    const most = members.map((m) => (m || []).reduce((top, i) => Math.max(top, adj[i].length), 1));
+    const born = state.nodes.map((_, i) => {
+      const t = topics[i];
+      return (t >= 0 ? turn[t] + 0.5 * (1 - adj[i].length / most[t]) : 0.6 + members.length * REVEAL_GAP) + (0.15 * ((i * 7919) % 101)) / 101;
+    });
+    return { from: performance.now(), turn, born, centre, end: 0.6 + members.length * REVEAL_GAP + REVEAL_END };
+  }
 
   // ---- loading ----
 

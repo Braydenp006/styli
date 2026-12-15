@@ -12,7 +12,7 @@ import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { changeAtriumCard } from "../atriummove.js";
 import { startTour } from "../tour.js";
-import { markdownCard, shortcutsCard, nexusCard, storageCard, desktopCard, windowLockCard } from "./devicesettings.js";
+import { markdownCard, shortcutsCard, nexusCard, accessibilityCard, storageCard, desktopCard, windowLockCard } from "./devicesettings.js";
 import { importCard } from "../importnotes.js";
 
 const AI_POLL_MS = 2000;
@@ -366,6 +366,7 @@ function draw() {
     markdownCard(),
     shortcutsCard(),
     nexusCard(),
+    accessibilityCard(),
     storageCard(api),
     desktopCard(api),
     windowLockCard(api),
@@ -493,7 +494,7 @@ function showAtriumAway() {
 
 // ---- the list of sections: one is shown at a time ----
 let activeGroup = null; // the title of the section on show, kept while the form is redrawn
-const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Storage", "Desktop app", "Atrium lock", "Import notes", "This device"]);
+const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Accessibility", "Storage", "Desktop app", "Atrium lock", "Import notes", "This device"]);
 const groupTitle = (c) => c.querySelector("h2").textContent;
 
 function showGroup(card) {

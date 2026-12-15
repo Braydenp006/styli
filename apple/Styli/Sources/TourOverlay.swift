@@ -103,7 +103,9 @@ extension View {
 
 // MARK: The steps
 
-private struct TourPoint { let target: String?; let text: String }
+/// A point of a step: what it spotlights and says. A point with `tap` asks the person to tap that section in the tab bar
+/// (or the rail), and the tour goes on when they do: they learn the way round as they go.
+private struct TourPoint { let target: String?; let text: String; var tap: AppSection? = nil }
 
 private struct TourStep {
     let id: String
@@ -114,6 +116,7 @@ private struct TourStep {
 }
 
 private func P(_ target: String?, _ text: String) -> TourPoint { TourPoint(target: target, text: text) }
+private func Tap(_ s: AppSection, _ text: String) -> TourPoint { TourPoint(target: "bar.\(s.rawValue)", text: text, tap: s) }
 
 private let MESH_TEXT = "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between."
 
@@ -127,19 +130,23 @@ private let TOUR: [TourStep] = [
         P("tab.recent", "The notes you opened last stay at hand."),
         P("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
         P("tab.add", "Make a new folder or note here."),
+        Tap(.nexus, "Now tap Nexus to see how your notes link together."),
     ]),
     TourStep(id: "nexus", section: .nexus, sample: true, title: "Your Nexus", points: [
         P(nil, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."),
     ]),
     TourStep(id: "paths", section: .nexus, sample: true, title: "Paths", points: [
         P("nexus.paths", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."),
+        Tap(.audire, "Next, tap Audire for your recordings."),
     ]),
     TourStep(id: "audire", section: .audire, sample: true, title: "Audire", points: [
         P("audire.record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."),
         P("audire.list", "Each recording keeps its audio and its transcript, with who said what."),
+        Tap(.trash, "Tap Trash to see where deleted notes go."),
     ]),
     TourStep(id: "trash", section: .trash, sample: true, title: "Trash", points: [
         P("trash.items", "Deleted notes wait here first, so nothing is lost by accident. Restore them, or delete them for good from this device or everywhere."),
+        Tap(.settings, "Last, tap Settings: your other devices."),
     ]),
     TourStep(id: "mesh", section: .settings, sample: false, title: "Beyond one device", points: [P(nil, MESH_TEXT)]),
     TourStep(id: "pair", section: .settings, sample: false, title: "Link your first device", points: [
@@ -151,12 +158,14 @@ private let TOUR: [TourStep] = [
 
 struct TourOverlay: View {
     @ObservedObject private var tour = TourState.shared
+    let section: AppSection // the section shown: a tap on the one a point asks for moves the tour on
     let onSelectSection: (AppSection) -> Void
     var onStartPairing: () -> Void = {}
     @State private var card = CGRect.zero
     @State private var drawn: CGFloat = 0 // how much of the trail is drawn
+    @State private var lastHole: CGRect? // kept while the next part is not measured yet, so the spotlight never blinks off
 
-    private var reduced: Bool { UIAccessibility.isReduceMotionEnabled }
+    private var reduced: Bool { StyA11y.calm }
 
     var body: some View {
         if tour.active, TOUR.indices.contains(tour.step) {
@@ -164,9 +173,10 @@ struct TourOverlay: View {
             let point = step.points[min(tour.sub, step.points.count - 1)]
             GeometryReader { g in
                 let origin = g.frame(in: .global).origin
-                let hole = point.target.flatMap { tour.frames[$0] }
+                let found = point.target.flatMap { tour.frames[$0] ?? point.tap.flatMap(TabBarSpots.frame) }
                     .map { $0.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -6, dy: -6) }
                     .flatMap { $0.intersects(CGRect(origin: .zero, size: g.size)) ? $0 : nil }
+                let hole = found ?? (point.target != nil && step.id != "mesh" ? lastHole : nil)
                 let cardOnTop = (hole?.midY ?? 0) > g.size.height * 0.55
                 ZStack {
                     if step.id == "mesh" {
@@ -203,19 +213,31 @@ struct TourOverlay: View {
                         .frame(maxHeight: .infinity, alignment: step.id == "welcome" ? .center : (cardOnTop ? .top : .bottom))
                 }
                 .coordinateSpace(name: "tour")
-                .contentShape(Rectangle())
-                .onTapGesture {} // the screens under the tour take no touches
+                .animation(styMotion(.spring(duration: 0.4)), value: cardOnTop)
+                // The screens under the tour take no touches, but for the tab a point asks for: taps there go through.
+                .contentShape(Path { p in
+                    p.addRect(CGRect(origin: .zero, size: g.size))
+                    if point.tap != nil, let hole { p.addRect(hole) }
+                }, eoFill: true)
+                .onTapGesture {}
+                .onChange(of: found) { _, f in if let f { lastHole = f } }
+                .onAppear { if let found { lastHole = found } }
             }
             .ignoresSafeArea()
             .transition(.opacity)
             .onChange(of: tour.step, initial: true) { _, s in enter(s) }
             .onChange(of: tour.sub) { _, _ in drawTrail() }
+            .onChange(of: section) { _, s in
+                guard TOUR.indices.contains(tour.step) else { return }
+                let st = TOUR[tour.step]
+                if st.points[min(tour.sub, st.points.count - 1)].tap == s { withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step += 1 } }
+            }
         }
     }
 
     private func enter(_ s: Int) {
         guard TOUR.indices.contains(s) else { return }
-        onSelectSection(TOUR[s].section)
+        if section != TOUR[s].section { onSelectSection(TOUR[s].section) }
         if TOUR[s].section == .settings { AppSettingsStore.shared.open(.sync) }
         drawTrail()
     }
@@ -254,8 +276,10 @@ struct TourOverlay: View {
                 Spacer(minLength: StySize.space2)
                 Button(tour.step == 0 ? "Not now" : (last ? "Do it later" : "Skip")) { finish() }
                     .font(StyType.ui).foregroundStyle(Sty.inkMuted).frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
-                Button(tour.step == 0 ? "Take the tour" : (last ? "Pair a device" : "Next")) { next(step) }
-                    .buttonStyle(StyButtonStyle(primary: true))
+                if point.tap == nil {
+                    Button(tour.step == 0 ? "Take the tour" : (last ? "Pair a device" : "Next")) { next(step) }
+                        .buttonStyle(StyButtonStyle(primary: true))
+                }
             }
             .padding(.top, StySize.space2)
             .animation(styMotion(.spring(duration: 0.3)), value: tour.step)
@@ -263,8 +287,7 @@ struct TourOverlay: View {
         .padding(StySize.space5)
         .frame(maxWidth: 480, alignment: .leading)
         .stySurface(in: StyShape.lg, depth: .card)
-        .id("\(tour.step)-\(tour.sub)")
-        .transition(.opacity)
+        .animation(styMotion(.easeInOut(duration: 0.2)), value: "\(tour.step)-\(tour.sub)")
         .accessibilityElement(children: .contain)
     }
 
@@ -278,6 +301,35 @@ struct TourOverlay: View {
         let pairing = tour.step == TOUR.count - 1
         tour.dismiss()
         if !pairing { onSelectSection(.tabularium) }
+    }
+}
+
+/// Where a section's button is in the phone's tab bar. SwiftUI's TabView can't mark its own buttons, so they are found
+/// in the window's UIKit views; failing that, the bar is split evenly between the sections.
+@MainActor private enum TabBarSpots {
+    static func frame(_ s: AppSection) -> CGRect? {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+              let bar = find(window), let i = AppSection.allCases.firstIndex(of: s) else { return nil }
+        var buttons: [UIView] = []
+        collect(bar, &buttons)
+        buttons = buttons.filter { !$0.isHidden && $0.alpha > 0 && $0.bounds.width > 0 }
+            .sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+        if buttons.count == AppSection.allCases.count { return buttons[i].convert(buttons[i].bounds, to: nil) }
+        let f = bar.convert(bar.bounds, to: nil), w = f.width / CGFloat(AppSection.allCases.count)
+        return CGRect(x: f.minX + w * CGFloat(i), y: f.minY, width: w, height: min(f.height, 64))
+    }
+
+    private static func find(_ v: UIView) -> UITabBar? {
+        if let b = v as? UITabBar, !b.isHidden { return b }
+        for sub in v.subviews { if let b = find(sub) { return b } }
+        return nil
+    }
+
+    private static func collect(_ v: UIView, _ out: inout [UIView]) {
+        for sub in v.subviews {
+            let name = String(describing: type(of: sub))
+            if name.contains("TabBarButton") || name.contains("TabButton") { out.append(sub) } else { collect(sub, &out) }
+        }
     }
 }
 
@@ -313,7 +365,7 @@ private struct HandTrail: SwiftUI.Shape {
 private struct MeshChart: View {
     @Environment(\.colorScheme) private var scheme
     @State private var start = Date()
-    private var reduced: Bool { UIAccessibility.isReduceMotionEnabled }
+    private var reduced: Bool { StyA11y.calm }
 
     /// Each stroke with when it starts drawing (seconds) and whether it is a honey link.
     private static let strokes: [(Path, Double, Bool)] = {

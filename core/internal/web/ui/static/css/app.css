@@ -50,7 +50,7 @@ h1, h2, h3 { margin: 0; }
   .sty-tab { flex: 0 0 auto; min-height: 64px; }
   .main { padding: var(--space-6) var(--space-6) var(--space-7); }
 }
-@media (prefers-reduced-motion: reduce) { .sty-pill, .sty-menu-item--group svg, .sty-section-head svg, .nav-toggle svg { transition: none; } }
+:root.calm .sty-pill,:root.calm .sty-menu-item--group svg,:root.calm .sty-section-head svg,:root.calm .nav-toggle svg{transition: none;}
 .view-title { font: 400 32px/38px var(--font-display); }
 .view-sub { margin: 0; color: var(--ink-muted); font-size: 13px; line-height: 18px; }
 
@@ -139,7 +139,7 @@ body.is-dragging .ftree-row { cursor: copy; }
 .tour-dot.is-done { background: var(--border-strong); }
 .tour-dot.is-on { width: 18px; background: var(--honey); }
 .tour-actions .tour-skip { margin-left: auto; }
-@media (prefers-reduced-motion: reduce) { .sty-accordion, .sty-accordion.is-open { transition: none; } .tour-mesh .d, .tour-mesh .f, .tour-trail.is-drawing { animation: none; stroke-dashoffset: 0; opacity: 1; } }
+:root.calm .sty-accordion,:root.calm .sty-accordion.is-open{transition: none;} :root.calm .tour-mesh .d,:root.calm .tour-mesh .f,:root.calm .tour-trail.is-drawing{animation: none; stroke-dashoffset: 0; opacity: 1;}
 
 .folderview { flex: 1 1 auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 @media (min-width: 900px) { .folderview { padding: var(--space-5) var(--space-6); } }
@@ -171,7 +171,7 @@ body.is-dragging .ftree-row { cursor: copy; }
 .fv-drawer { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: min(440px, 92%); overflow-y: auto; transform: translateX(calc(100% + var(--space-4))); visibility: hidden; transition: transform .18s cubic-bezier(.2, .8, .2, 1), visibility 0s .18s; }
 .fv-drawer.is-open { transform: none; visibility: visible; transition: transform .18s cubic-bezier(.2, .8, .2, 1); }
 .fv-drawer .fv-list { box-shadow: var(--shadow-card); }
-@media (prefers-reduced-motion: reduce) { .fv-drawer, .fv-drawer.is-open { transition: none; } }
+:root.calm .fv-drawer,:root.calm .fv-drawer.is-open{transition: none;}
 .fv-covers .sty-cover-page { height: 104px; }
 .fv-covers .sty-cover-page.fv-cover-picture { padding: 0; }
 @media (max-width: 600px) {
@@ -286,7 +286,7 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 .notif-close:hover { background: var(--hover); opacity: 1; }
 .notif-close:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
 @keyframes notif-in { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .notif { animation: none; } }
+:root.calm .notif{animation: none;}
 @media (pointer: coarse) { .notif-close { width: 44px; height: 44px; } }
 
 /* Fingers need more room than a mouse pointer does. */
@@ -652,7 +652,7 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
 .folder-tree { transition: opacity .12s; }
 .tab { transition: background-color .12s, color .12s; }
 .tab-close { transition: opacity .12s, background-color .12s; }
-@media (prefers-reduced-motion: reduce) { .note-pane:not([hidden]) { animation: none; } }
+:root.calm .note-pane:not([hidden]){animation: none;}
 
 /* ---- Atrium pages: tab strip, flat list-style cards, coming-soon cards ---- */
 .atr-tabs { position: relative; display: flex; gap: var(--space-1); border-bottom: 1px solid var(--border); }
@@ -811,7 +811,7 @@ body.is-tab-dragging .vault[data-view="note"] .split-drop { display: flex; }
   .nexus-card { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 55%; transform: translateY(12px); }
   .nexus-card.is-on { transform: none; }
 }
-@media (prefers-reduced-motion: reduce) { .nexus-label > span, .nexus-card, .nexus-canvas { transition: none; } }
+:root.calm .nexus-label > span,:root.calm .nexus-card,:root.calm .nexus-canvas{transition: none;}
 .nexus-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .nexus-canvas:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
 .nexus-tip { position: absolute; z-index: 2; max-width: min(280px, 84%); padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--edge-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-card); font: 400 13px/18px var(--font-sans); color: var(--ink); pointer-events: none; }
@@ -945,7 +945,7 @@ a.nexus-stop-cover { display: flex; color: inherit; text-decoration: none; curso
   .paths-grab::before { content: ""; display: block; width: 36px; height: 4px; margin: 8px auto; border-radius: var(--radius-pill); background: var(--border-strong); }
   .paths-grab:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
 }
-@media (prefers-reduced-motion: reduce) { .paths-panel { transition: none; } }
+:root.calm .paths-panel{transition: none;}
 
 /* ---- a note's sticky notes and to-dos (views/notecards.js) ---- */
 .cards { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -983,12 +983,12 @@ a.nexus-stop-cover { display: flex; color: inherit; text-decoration: none; curso
 .palette-dots { display: flex; gap: 4px; }
 @container (min-width: 700px) { .settings-nav, .settings-navgroup { gap: 6px; } .settings-navbtn { min-height: 34px; } }
 .palette-dot { width: 14px; height: 14px; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px color-mix(in srgb, black 15%, transparent); }
-@media (prefers-reduced-motion: reduce) { .palette-opt, .palette-opt:hover { transition: none; transform: none; } }
+:root.calm .palette-opt,:root.calm .palette-opt:hover{transition: none; transform: none;}
 /* A card under the pointer rises a little to meet it. */
 .sty-cover { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
 .sty-cover:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); }
 body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
-@media (prefers-reduced-motion: reduce) { .sty-cover, .sty-cover:hover { transition: none; transform: none; } }
+:root.calm .sty-cover,:root.calm .sty-cover:hover{transition: none; transform: none;}
 
 /* Themed select boxes (js/selectmenu.js): the hidden select, and the button in its place. */
 .sty-select-native { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; }
@@ -1034,7 +1034,7 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .audire-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: audire-pulse 1.6s ease-in-out infinite; }
 .is-paused .audire-dot { animation: none; opacity: .5; }
 @keyframes audire-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .audire-dot { animation: none; } }
+:root.calm .audire-dot{animation: none;}
 .audire-settings { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .audire-settings .setting-check { display: flex; gap: var(--space-2); align-items: flex-start; }
 .audire-settings .setting-check > span { display: flex; flex-direction: column; }

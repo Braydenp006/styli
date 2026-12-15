@@ -91,6 +91,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.PI
 
 /** The atrium's Nexus map, as GET /sync/v1/nexus sends it (core/internal/syncsrv/nexus.go). Indices tie it together. */
 class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: Array<String>, val notebook: BooleanArray,
@@ -177,7 +179,8 @@ private sealed interface NexusLoad {
 private const val ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" // a magnifier with a minus
 private const val CARD_DOCK = 170.0 // half the card and its margin: a picked note sits in the middle of what is left
 private const val HUB_LINKS = 5
-private const val REVEAL_GAP = 0.45f // the tour's reveal: seconds between one topic starting to gather and the next
+private const val REVEAL_GAP = 0.45f // the tour's reveal: seconds between one constellation starting and the next, round the chart
+private const val REVEAL_END = 3.4f // and how long the last one takes, its name included
 private const val HUB_ZOOM = 1.5
 private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen, beside the map
 
@@ -282,13 +285,14 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                        paths: PathController, pathsOpen: Boolean, showPaths: (Boolean) -> Unit, modifier: Modifier, back: Boolean,
                        onlyTopic: Int? = null, showing: Int = -1, onShown: () -> Unit = {},
                        reveal: Boolean = false, tourRoute: PathRules.Route? = null) {
-    // The tour's reveal: seconds into it while it runs. Each topic's notes gather from its centre in turn, their links with them.
+    // The tour's reveal (as NexusView.swift): seconds into it while it runs.
     var revealAt by remember { mutableStateOf<Float?>(null) }
+    val revealContext = LocalContext.current
     LaunchedEffect(reveal) {
         revealAt = null
-        if (!reveal || !ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
+        if (!reveal || StyA11y.calm(revealContext)) return@LaunchedEffect
         val start = androidx.compose.runtime.withFrameMillis { it }
-        val end = m.topicName.size * REVEAL_GAP + 1.3f
+        val end = 0.6f + m.topicName.size * REVEAL_GAP + REVEAL_END
         while (true) {
             val t = androidx.compose.runtime.withFrameMillis { (it - start) / 1000f }
             if (t >= end) break
@@ -316,6 +320,21 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     val topicColour = remember(m, palette) { IntArray(m.tone.size) { NexusPalette.shade(palette, m.tone[it]) } }
     val specks = remember { NexusSky.speckField(7, 260, 1500.0) }
     // Each topic of two or more notes: its centre and reach, for its dotted ring.
+    // Each topic's turn in the reveal, in the order they lie round the chart from the top, clockwise (a sweep across the
+    // sky), and how long after its turn each note appears: the best-linked first, as a constellation's brightest stars.
+    val revealRank = remember(m) {
+        val angle = centres.map { (x, y) -> Math.atan2(x, -y).let { if (it < 0) it + 2 * Math.PI else it } }
+        FloatArray(angle.size).also { r -> angle.indices.sortedBy { angle[it] }.forEachIndexed { k, t -> r[t] = k.toFloat() } }
+    }
+    val revealDelay = remember(m) {
+        val most = IntArray(m.tone.size) { 1 }
+        for (i in 0 until m.size) if (m.topic[i] >= 0) most[m.topic[i]] = max(most[m.topic[i]], m.links[i].size)
+        FloatArray(m.size) { i ->
+            val top = if (m.topic[i] >= 0) most[m.topic[i]].toFloat() else 1f
+            0.5f * (1 - m.links[i].size / top) + 0.15f * ((i * 7919) % 101) / 101f
+        }
+    }
+    val revealFont = remember { androidx.core.content.res.ResourcesCompat.getFont(revealContext, R.font.marcellus_regular) ?: Typeface.SERIF }
     val rings = remember(m) {
         val members = Array(m.tone.size) { mutableListOf<Int>() }
         for (i in 0 until m.size) if (m.topic[i] >= 0) members[m.topic[i]].add(i)
@@ -489,17 +508,19 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         val c = cv.nativeCanvas
                         c.save(); c.scale(d, d)
                         // Past a dozen topics the rings pile up into clutter: then only the ring of the picked note's topic.
+                        // The tour's reveal, after the old star charts: the constellations come out one by one round the chart.
+                        // In each, the brightest stars flare in first, then the rest; then its lines are traced star to star,
+                        // and its name shows in Roman capitals for a moment.
                         val rv = revealAt
-                        fun vis(i: Int): Float {
-                            if (rv == null) return 1f
-                            val rank = if (m.topic[i] >= 0) m.topic[i] else m.topicName.size
-                            val v = ((rv - rank * REVEAL_GAP - 0.35f * (i % 97) / 97f) / 0.8f).coerceIn(0f, 1f)
-                            return 1 - (1 - v).pow(3)
-                        }
-                        fun spotX(i: Int): Float = if (rv == null || m.topic[i] < 0) m.x[i].toFloat() else (centres[m.topic[i]].first + (m.x[i] - centres[m.topic[i]].first) * vis(i)).toFloat()
-                        fun spotY(i: Int): Float = if (rv == null || m.topic[i] < 0) m.y[i].toFloat() else (centres[m.topic[i]].second + (m.y[i] - centres[m.topic[i]].second) * vis(i)).toFloat()
+                        fun turn(t: Int): Float = 0.6f + (if (t >= 0) revealRank[t] else revealRank.size.toFloat()) * REVEAL_GAP
+                        fun born(i: Int): Float = turn(m.topic[i]) + revealDelay[i]
+                        fun vis(i: Int): Float = if (rv == null) 1f else ((rv - born(i)) / 0.35f).coerceIn(0f, 1f)
+                        fun flare(v: Float): Float = if (v <= 0f) 0f else if (v >= 1f) 1f else min(1f, v * 3) * (1 + 0.8f * sin(PI.toFloat() * v))
+                        fun drift(i: Int): Double = 1 + 0.15 * (1 - vis(i)).pow(3).toDouble() // a star drifts in a little from further out
+                        fun spotX(i: Int): Float = if (rv == null || m.topic[i] < 0) m.x[i].toFloat() else (centres[m.topic[i]].first + (m.x[i] - centres[m.topic[i]].first) * drift(i)).toFloat()
+                        fun spotY(i: Int): Float = if (rv == null || m.topic[i] < 0) m.y[i].toFloat() else (centres[m.topic[i]].second + (m.y[i] - centres[m.topic[i]].second) * drift(i)).toFloat()
                         val only = if (picked >= 0) m.topic[picked] else -1
-                        val shown = rings.filter { (rings.size <= 12 || it.first == only) && (rv == null || rv >= it.first * REVEAL_GAP + 0.6f) }
+                        val shown = rings.filter { (rings.size <= 12 || it.first == only) && (rv == null || rv >= turn(it.first) + 1.2f) }
                             .map { (t, at, reach) -> NexusSky.Ring(ox + at.first.toFloat() * s, oy + at.second.toFloat() * s, ((reach + 28) * s).toFloat(), topicColour[t]) }
                         NexusSky.drawChart(c, w, h, paper, ink, dark, ox, oy, s, specks, shown, Typeface.SERIF)
                         c.save(); c.clipRect(12f, 12f, w - 12f, h - 12f) // the map stays inside the chart's frame
@@ -512,10 +533,14 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         val fade = if (on != null) faded else 1f
                         if (rv != null) {
                             val by = HashMap<Int, MutableList<Float>>()
-                            for (e in m.ea.indices) {
-                                val k = Math.round((0.12 + 0.68 * m.score[e]) * (1 - 0.6 * many) * min(vis(m.ea[e]), vis(m.eb[e])) * 20).toInt()
-                                if (k <= 0) continue
-                                by.getOrPut(k) { mutableListOf() }.apply { add(spotX(m.ea[e])); add(spotY(m.ea[e])); add(spotX(m.eb[e])); add(spotY(m.eb[e])) }
+                            for (e in m.ea.indices) { // traced from the star that came out first towards the other
+                                val first = born(m.ea[e]) <= born(m.eb[e])
+                                val a = if (first) m.ea[e] else m.eb[e]; val b = if (first) m.eb[e] else m.ea[e]
+                                val l = ((rv - born(b) - 0.25f) / 0.45f).coerceIn(0f, 1f)
+                                val k = Math.round((0.12 + 0.68 * m.score[e]) * (1 - 0.6 * many) * 20).toInt()
+                                if (l <= 0f || k <= 0) continue
+                                val ax = spotX(a); val ay = spotY(a)
+                                by.getOrPut(k) { mutableListOf() }.apply { add(ax); add(ay); add(ax + (spotX(b) - ax) * l); add(ay + (spotY(b) - ay) * l) }
                             }
                             for ((k, pts) in by) { paint.color = withAlpha(ink, k / 20f * fade); c.drawLines(pts.toFloatArray(), paint) }
                         } else for ((alpha, pts) in linkBatches) { paint.color = withAlpha(ink, alpha * fade); c.drawLines(pts, paint) }
@@ -538,7 +563,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         paint.style = Paint.Style.FILL
                         for (i in 0 until m.size) {
                             val x = mx + spotX(i) * s; val y = my + spotY(i) * s
-                            val rad = NexusMap.dot(m.links[i].size) * (if (i == picked) max(1.8f * dotScale, 1.5f) else dotScale) * vis(i)
+                            val rad = NexusMap.dot(m.links[i].size) * (if (i == picked) max(1.8f * dotScale, 1.5f) else dotScale) * flare(vis(i))
                             if (rad <= 0f) continue
                             if (x < -rad || y < -rad || x > w + rad || y > h + rad) continue
                             val colour = if (m.topic[i] >= 0) topicColour[m.topic[i]] else ink
@@ -555,6 +580,19 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                             val pr = NexusMap.dot(m.links[picked].size) * max(1.8f * dotScale, 1.5f)
                             paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = honeyText
                             shape(c, mx + m.x[picked].toFloat() * s, my + m.y[picked].toFloat() * s, pr, m.notebook[picked], paint, square)
+                        }
+
+                        // The reveal: each constellation's name above it while it comes out, as on a star chart.
+                        if (rv != null) {
+                            text.typeface = revealFont; text.textAlign = Paint.Align.CENTER
+                            val size = text.textSize; text.textSize = 15f; text.letterSpacing = 0.2f
+                            for ((t, at, reach) in rings) {
+                                val a = ((rv - turn(t) - 0.9f) / 0.3f).coerceIn(0f, 1f) * ((turn(t) + 2.9f - rv) / 0.5f).coerceIn(0f, 1f)
+                                if (a <= 0f) continue
+                                text.color = withAlpha(topicColour[t], a)
+                                c.drawText(m.topicName[t].uppercase(), ox + at.first.toFloat() * s, oy + ((at.second - reach) * s).toFloat() - 12, text)
+                            }
+                            text.textSize = size; text.letterSpacing = 0f; text.textAlign = Paint.Align.LEFT
                         }
 
                         // Titles only for the picked note (its folder beside it, muted), a picked path's stops, and hubs once zoomed in.

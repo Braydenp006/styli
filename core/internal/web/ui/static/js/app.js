@@ -1,6 +1,7 @@
 // The first thing the page runs: it decides between signing in and the app.
 // The atrium's web UI is for trusted browsers only; the page itself holds no
 // notes, so it loads for anyone and asks the atrium who this is first.
+import "./a11y.js"; // the outlines and motion settings, on <html> before anything draws
 import { api, onConfirmPassword } from "./api.js";
 import { openDialog } from "./dialogs.js";
 import { h } from "./dom.js";

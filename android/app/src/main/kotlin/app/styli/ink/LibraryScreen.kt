@@ -683,6 +683,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         }
                         Column(
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (phone) 0.dp else 6.dp, vertical = 4.dp)
+                                .tourTarget("bar.$i") // the tour asks for a tap here
                                 .clip(StyShapes.Lg)
                                 .onSizeChanged { rippleSize = it }
                                 .drawWithContent {

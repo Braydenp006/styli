@@ -17,7 +17,8 @@ private let CARD_DOCK: Double = 170 // half the card and its margin: a picked no
 private let HUB_LINKS = 5
 private let HUB_ZOOM = 1.5
 private let PATH_PANEL: Double = 340 // the Paths panel's width on a wide screen, beside the map
-private let REVEAL_GAP = 0.45 // the tour's reveal: seconds between one topic starting to gather and the next
+private let REVEAL_GAP = 0.45 // the tour's reveal: seconds between one constellation starting and the next, round the chart
+private let REVEAL_END = 3.4 // and how long the last one takes, its name included
 private let ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" // a magnifier with a minus
 
 /// The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
@@ -169,6 +170,10 @@ private struct NexusPrep {
     /// Each topic's centre: where the tour's reveal gathers its notes from.
     let centres: [(x: Double, y: Double)]
     let many: Double // how dense the map is, 0 to 1
+    /// The tour's reveal: each topic's turn, in the order they lie round the chart from the top, clockwise (a sweep across
+    /// the sky), and how long after its turn each note appears: the best-linked first, as the brightest stars of a constellation.
+    let revealRank: [Double]
+    let revealDelay: [Double]
     /// A link's strength as the alpha it is drawn with.
     func alpha(_ score: Double) -> Double { (0.12 + 0.68 * score) * (1 - 0.6 * many) }
     /// Each note's index on the map, by the atrium's id: where a path's stops are.
@@ -181,7 +186,18 @@ private struct NexusPrep {
     init(_ m: NexusMap) {
         var members = Array(repeating: [Int](), count: m.tone.count)
         for i in 0..<m.size where m.topic[i] >= 0 { members[m.topic[i]].append(i) }
-        centres = members.map { l in l.isEmpty ? (0, 0) : (l.map { m.x[$0] }.reduce(0, +) / Double(l.count), l.map { m.y[$0] }.reduce(0, +) / Double(l.count)) }
+        let centres = members.map { l in l.isEmpty ? (0.0, 0.0) : (l.map { m.x[$0] }.reduce(0, +) / Double(l.count), l.map { m.y[$0] }.reduce(0, +) / Double(l.count)) }
+        self.centres = centres.map { (x: $0.0, y: $0.1) }
+        let angle = centres.map { c -> Double in let a = atan2(c.0, -c.1); return a < 0 ? a + 2 * .pi : a }
+        var rank = Array(repeating: 0.0, count: angle.count)
+        for (k, t) in angle.indices.sorted(by: { angle[$0] < angle[$1] }).enumerated() { rank[t] = Double(k) }
+        revealRank = rank
+        var most = Array(repeating: 1, count: members.count)
+        for i in 0..<m.size where m.topic[i] >= 0 { most[m.topic[i]] = max(most[m.topic[i]], m.links[i].count) }
+        revealDelay = (0..<m.size).map { i in
+            let top = m.topic[i] >= 0 ? Double(most[m.topic[i]]) : 1
+            return 0.5 * (1 - Double(m.links[i].count) / top) + 0.15 * Double((i * 7919) % 101) / 101
+        }
         rings = members.enumerated().compactMap { t, list in
             if list.count < 2 { return nil }
             let cx = list.map { m.x[$0] }.reduce(0, +) / Double(list.count), cy = list.map { m.y[$0] }.reduce(0, +) / Double(list.count)
@@ -221,7 +237,7 @@ private final class TiltReader: ObservableObject {
     }
 
     func start() {
-        guard !UIAccessibility.isReduceMotionEnabled, motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
+        guard !StyA11y.calm, motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
         var base: (Float, Float)? // the reading with the tablet level
         var sx: Float = 0, sy: Float = 0
         motion.deviceMotionUpdateInterval = 1.0 / 16 // Android's SENSOR_DELAY_UI
@@ -484,8 +500,8 @@ private struct NexusChart: View {
         .onDisappear { tilt.stop() }
         .task(id: reveal) {
             revealAt = nil
-            guard reveal, !UIAccessibility.isReduceMotionEnabled else { return }
-            let start = Date(), end = Double(m.topicName.count) * REVEAL_GAP + 1.3
+            guard reveal, !StyA11y.calm else { return }
+            let start = Date(), end = 0.6 + Double(m.topicName.count) * REVEAL_GAP + REVEAL_END
             while !Task.isCancelled {
                 let t = Date().timeIntervalSince(start)
                 if t >= end { break }
@@ -513,23 +529,26 @@ private struct NexusChart: View {
         let ox = w / 2 + v.x, oy = h / 2 + v.y, s = v.scale
         let mx = ox + Double(tilt.tilt.0), my = oy + Double(tilt.tilt.1) // the chart stays put; the notes on it lean
 
-        // The tour's reveal: each topic's notes gather from its centre in turn, and their links draw in with them.
+        // The tour's reveal, after the old star charts: the constellations come out one by one round the chart. In each,
+        // the brightest stars flare in first, then the rest; then its lines are traced star to star, and its name shows in
+        // Roman capitals for a moment.
         let rv = revealAt
+        func turn(_ t: Int) -> Double { 0.6 + (t >= 0 ? prep.revealRank[t] : Double(prep.revealRank.count)) * REVEAL_GAP }
+        func born(_ i: Int) -> Double { turn(m.topic[i]) + prep.revealDelay[i] }
         func vis(_ i: Int) -> Double {
             guard let rv else { return 1 }
-            let rank = Double(m.topic[i] >= 0 ? m.topic[i] : m.topicName.count)
-            let v = ((rv - rank * REVEAL_GAP - 0.35 * Double(i % 97) / 97) / 0.8).coerceIn(0, 1)
-            return 1 - pow(1 - v, 3)
+            return ((rv - born(i)) / 0.35).coerceIn(0, 1)
         }
+        func flare(_ v: Double) -> Double { v <= 0 ? 0 : v >= 1 ? 1 : min(1, v * 3) * (1 + 0.8 * sin(.pi * v)) }
         func spot(_ i: Int) -> (x: Double, y: Double) {
             guard rv != nil, m.topic[i] >= 0 else { return (m.x[i], m.y[i]) }
-            let c = prep.centres[m.topic[i]], v = vis(i)
-            return (c.x + (m.x[i] - c.x) * v, c.y + (m.y[i] - c.y) * v)
+            let c = prep.centres[m.topic[i]], k = 1 + 0.15 * pow(1 - vis(i), 3) // drifts in a little from further out
+            return (c.x + (m.x[i] - c.x) * k, c.y + (m.y[i] - c.y) * k)
         }
 
         // Past a dozen topics the rings pile up into clutter: then only the ring of the picked note's topic.
         let only = picked >= 0 ? m.topic[picked] : -1
-        let rings = prep.rings.filter { (prep.rings.count <= 12 || $0.topic == only) && (rv == nil || rv! >= Double($0.topic) * REVEAL_GAP + 0.6) }
+        let rings = prep.rings.filter { (prep.rings.count <= 12 || $0.topic == only) && (rv == nil || rv! >= turn($0.topic) + 1.2) }
             .map { NexusSkyDraw.Ring(x: ox + $0.x * s, y: oy + $0.y * s, r: ($0.reach + 28) * s, color: topicColour[$0.topic]) }
         NexusSkyDraw.drawChart(g, w: w, h: h, paper: paper, line: ink, dark: dark, cx: ox, cy: oy, scale: s, specks: Self.specks, rings: rings)
 
@@ -545,12 +564,13 @@ private struct NexusChart: View {
         let fade = onPath != nil ? offPath : 1
         if rv != nil {
             var by: [Int: Path] = [:]
-            for e in m.ea.indices {
-                let v = min(vis(m.ea[e]), vis(m.eb[e]))
-                let k = Int((prep.alpha(m.score[e]) * v * 20).rounded())
-                if k <= 0 { continue }
-                let a = spot(m.ea[e]), b = spot(m.eb[e])
-                by[k, default: Path()].move(to: CGPoint(x: a.x, y: a.y)); by[k]!.addLine(to: CGPoint(x: b.x, y: b.y))
+            for e in m.ea.indices { // traced from the star that came out first towards the other
+                let (from, to) = born(m.ea[e]) <= born(m.eb[e]) ? (m.ea[e], m.eb[e]) : (m.eb[e], m.ea[e])
+                let l = ((rv! - born(to) - 0.25) / 0.45).coerceIn(0, 1)
+                let k = Int((prep.alpha(m.score[e]) * 20).rounded())
+                if l <= 0 || k <= 0 { continue }
+                let a = spot(from), b = spot(to)
+                by[k, default: Path()].move(to: CGPoint(x: a.x, y: a.y)); by[k]!.addLine(to: CGPoint(x: a.x + (b.x - a.x) * l, y: a.y + (b.y - a.y) * l))
             }
             for (k, path) in by { c.stroke(path.applying(toScreen), with: .color(ink.opacity(Double(k) / 20 * fade)), lineWidth: hair) }
         } else {
@@ -582,7 +602,7 @@ private struct NexusChart: View {
         for i in 0..<m.size {
             let p = spot(i)
             let x = mx + p.x * s, y = my + p.y * s
-            let r = CGFloat(NexusMap.dot(m.links[i].count)) * (i == picked ? pickedScale : dotScale) * CGFloat(vis(i))
+            let r = CGFloat(NexusMap.dot(m.links[i].count)) * (i == picked ? pickedScale : dotScale) * CGFloat(flare(vis(i)))
             if r <= 0 { continue }
             if x < -r || y < -r || x > w + r || y > h + r { continue }
             if let onPath, !onPath[i] { faded[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i])) }
@@ -598,6 +618,17 @@ private struct NexusChart: View {
         if picked >= 0 {
             let r = CGFloat(NexusMap.dot(m.links[picked].count)) * pickedScale
             c.stroke(shape(mx + m.x[picked] * s, my + m.y[picked] * s, r, m.notebook[picked]), with: .color(honey), lineWidth: 2)
+        }
+
+        // The reveal: each constellation's name above it while it comes out, as on a star chart.
+        if let rv {
+            for r in prep.rings {
+                let a = ((rv - turn(r.topic) - 0.9) / 0.3).coerceIn(0, 1) * ((turn(r.topic) + 2.9 - rv) / 0.5).coerceIn(0, 1)
+                if a <= 0 { continue }
+                let name = m.topicName[r.topic].uppercased().map(String.init).joined(separator: "\u{200A}") // spaced out, as carved
+                c.draw(Text(name).font(.custom("Marcellus", size: 15)).foregroundColor(topicColour[r.topic].opacity(a)),
+                       at: CGPoint(x: ox + r.x * s, y: oy + (r.y - r.reach) * s - 12), anchor: .bottom)
+            }
         }
 
         // Titles only for the picked note (its folder beside it, muted), a picked path's stops, and hubs once zoomed in.

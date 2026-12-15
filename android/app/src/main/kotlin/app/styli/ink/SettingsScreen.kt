@@ -45,7 +45,7 @@ class StorageControls(val path: String, val isDefault: Boolean, val onChoose: ()
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
     PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
-    IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), ATRIUM("Atrium"), LOCAL_AI("On-device AI"), NOTIFICATIONS("Notifications"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
+    IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), ATRIUM("Atrium"), LOCAL_AI("On-device AI"), NOTIFICATIONS("Notifications"), NEXUS("Nexus"), ACCESSIBILITY("Accessibility"), ABOUT("About"), LATER("Coming later"),
 }
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right (on a phone: the groups in a row above). */
@@ -116,6 +116,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.LOCAL_AI -> LocalAISettings(sync)
         SettingsSection.NOTIFICATIONS -> SettingsCard { NotificationSettings() }
         SettingsSection.NEXUS -> SettingsCard { NexusSettings(s) }
+        SettingsSection.ACCESSIBILITY -> SettingsCard { AccessibilitySettings() }
         SettingsSection.ABOUT -> AboutSettings()
         SettingsSection.LATER -> SettingsCard { for (line in COMING_LATER) Note(line) }
     }
@@ -160,6 +161,17 @@ private fun PageSettings(s: AppSettings) {
     Chips("Scrolling over pages", listOf("Grid (pull past the end to add a page)", "Seamless"), if (s.gridScroll) 0 else 1, special = true) { s.gridScroll = it == 0 }
     Chips("Scroll glide", AppSettings.LEVELS, s.scroll) { s.scroll = it }
     Chips("When a note opens", listOf("Where I left off", "At the top, fitted to the page"), if (s.startFit) 1 else 0) { s.startFit = it == 1 }
+}
+
+/** This device's own accessibility settings ([StyA11y]): each follows the system until set here. */
+@Composable
+private fun AccessibilitySettings() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Note("These follow your device's accessibility settings until you change them here. They are kept on this device only.")
+    val outlines = listOf("", "on", "off")
+    Chips("Outlines on buttons and fields", listOf("Match high contrast", "Always", "Never"), outlines.indexOf(StyA11y.outlines).coerceAtLeast(0)) { StyA11y.setOutlines(context, outlines[it]) }
+    val motion = listOf("", "reduce", "full")
+    Chips("Motion", listOf("Match Remove animations", "Reduce motion", "Full motion"), motion.indexOf(StyA11y.motion).coerceAtLeast(0)) { StyA11y.setMotion(context, motion[it]) }
 }
 
 @Composable

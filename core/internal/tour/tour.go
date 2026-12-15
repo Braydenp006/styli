@@ -110,7 +110,7 @@ type shape struct {
 
 var shapes = []shape{
 	{name: "Thesis", words: []string{"Chapter draft", "Argument", "Sources", "Outline", "Feedback"}, kind: "disc", cx: 60, cy: -30, n: 220, r: 70},
-	{name: "Biology", words: []string{"Cell membranes", "Enzymes", "Lab report", "Genetics", "Lecture"}, kind: "arc", cx: 40, cy: -40, n: 150, r: 150, a0: 3.4, a1: 6.6, width: 14},
+	{name: "Biology", words: []string{"Cell membranes", "Enzymes", "Lab report", "Genetics", "Lecture"}, kind: "arc", cx: 40, cy: -40, n: 150, r: 175, a0: 3.4, a1: 6.6, width: 14},
 	{name: "Reading", words: []string{"Book notes", "Quotes", "Reading list", "Review"}, kind: "disc", cx: -150, cy: 100, n: 110, r: 50},
 	{name: "Meetings", words: []string{"Standup", "Planning", "Retro", "One to one", "Kickoff"}, kind: "arc", cx: 10, cy: 40, n: 170, r: 260, a0: 0.3, a1: 3.0, width: 16},
 	{name: "Garden", words: []string{"Planting plan", "Seeds", "Compost", "Harvest"}, kind: "disc", cx: -120, cy: -180, n: 70, r: 38},
@@ -124,6 +124,13 @@ var shapes = []shape{
 	{name: "Finance", words: []string{"Budget", "Taxes", "Savings"}, kind: "knot", cx: -60, cy: 330, n: 45, r: 32},
 	{name: "Astronomy", words: []string{"Star chart", "Observing log", "Moons"}, kind: "knot", cx: 380, cy: -260, n: 30, r: 24},
 }
+
+// spread scales the shapes above out to the spacing a real map settles at, and loose opens up each constellation (and
+// widens each arc's band), so the notes sit apart at their usual small size rather than in solid blots.
+const (
+	spread = 2.6
+	loose  = 1.5
+)
 
 // Nexus makes the tour's map, the same for the same seed: about 1,300 notes in fourteen constellations of linked notes,
 // with a few links between constellations. It also gives a path of six stops across it, each leg a link on the map.
@@ -139,14 +146,14 @@ func Nexus(seed int64) (Map, []int) {
 			var x, y float64
 			switch s.kind {
 			case "disc": // a sunflower: evenly packed, densest in the middle
-				r := s.r * math.Sqrt(float64(i)/float64(s.n))
+				r := s.r * loose * math.Sqrt(float64(i)/float64(s.n))
 				x, y = s.cx+r*math.Cos(float64(i)*golden), s.cy+r*math.Sin(float64(i)*golden)
 			case "arc": // a band along part of a circle
 				a := s.a0 + (s.a1-s.a0)*float64(i)/float64(s.n)
-				rr := s.r + (rnd.Float64()-0.5)*s.width*2
+				rr := s.r + (rnd.Float64()-0.5)*s.width*2*loose
 				x, y = s.cx+rr*math.Cos(a), s.cy+rr*math.Sin(a)
 			default: // a loose knot
-				a, r := rnd.Float64()*2*math.Pi, s.r*math.Sqrt(rnd.Float64())
+				a, r := rnd.Float64()*2*math.Pi, s.r*loose*math.Sqrt(rnd.Float64())
 				x, y = s.cx+r*math.Cos(a), s.cy+r*math.Sin(a)
 			}
 			kind := "markdown"
@@ -156,30 +163,31 @@ func Nexus(seed int64) (Map, []int) {
 			m.Nodes = append(m.Nodes, node{
 				ID:     fmt.Sprintf("tour-%d", len(m.Nodes)),
 				Title:  fmt.Sprintf("%s %d", s.words[i%len(s.words)], i/len(s.words)+1),
-				Folder: s.name, Kind: kind, X: round(x), Y: round(y), Topic: t,
+				Folder: s.name, Kind: kind, X: round(x * spread), Y: round(y * spread), Topic: t,
 			})
 		}
 	}
 	link := func(a, b int, score float64) {
 		m.Edges = append(m.Edges, edge{A: a, B: b, Score: round(score), Reason: "Both are about " + m.Topics[m.Nodes[a].Topic].Name + "."})
 	}
-	// Within a constellation: each note to a few of its nearest (the neighbours on a sunflower are 1, 8, 13 and 21 apart; on an arc, the next few).
+	// Within a constellation: each note to one or two of its nearest (on a sunflower the neighbours are 1 and 13 apart; on
+	// an arc, the next ones), about three links a note, as on a real map, so the dots are the usual small size.
 	for t, s := range shapes {
 		f := first[t]
-		steps := []int{1, 2, 3}
+		steps := []int{1, 2}
 		if s.kind == "disc" {
-			steps = []int{1, 8, 13, 21}
+			steps = []int{1, 13}
 		}
 		for i := 0; i < s.n; i++ {
 			for _, d := range steps {
-				if i+d < s.n && (s.kind != "knot" || rnd.Float64() < 0.5) {
+				if i+d < s.n && (s.kind != "knot" || rnd.Float64() < 0.7) {
 					link(f+i, f+i+d, 0.3+0.6*rnd.Float64())
 				}
 			}
 		}
 	}
 	// Between constellations: a few long links.
-	for k := 0; k < 60; k++ {
+	for k := 0; k < 40; k++ {
 		a, b := rnd.Intn(len(m.Nodes)), rnd.Intn(len(m.Nodes))
 		if m.Nodes[a].Topic != m.Nodes[b].Topic {
 			link(a, b, 0.2+0.3*rnd.Float64())

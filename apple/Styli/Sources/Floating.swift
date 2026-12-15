@@ -66,7 +66,7 @@ private struct FloatingDialog<C: View>: View {
     let onCancel: () -> Void
     @ViewBuilder let content: () -> C
     @State private var on = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { StyA11y.calm }
 
     var body: some View {
         ZStack {

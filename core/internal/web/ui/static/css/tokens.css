@@ -46,7 +46,7 @@
   --shadow-raised: inset 0 1px 0 #FFFFFF99, 0 1px 2px #1E1B1714, 0 3px 8px #1E1B1712;
   --shadow-card: inset 0 1px 0 #FFFFFF99, 0 2px 5px #1E1B1717, 0 8px 24px #1E1B1721;
   --shadow-focal: inset 0 1px 0 #FFFFFF99, 0 4px 8px #1E1B1714, 0 24px 60px #1E1B1730;
-  --shadow-soft: 0 1px 2px #5A3C2024, 0 3px 8px #5A3C201A;
+  --shadow-soft: 0 1px 3px #5A3C2033, 0 4px 10px #5A3C2026;
   --shadow-sunk: inset 2px 2px 5px #5A3C2040, inset -2px -2px 5px #FFFFFFE8;
   --font-display: Marcellus, Georgia, serif;
   --font-sans: Inter, system-ui, sans-serif;
@@ -111,7 +111,7 @@
     --shadow-raised: inset 0 1px 0 #FFFFFF0F, 0 1px 2px #00000059, 0 3px 8px #00000040;
     --shadow-card: inset 0 1px 0 #FFFFFF14, 0 4px 12px #0000005E, 0 12px 30px #0000004A;
     --shadow-focal: inset 0 1px 0 #FFFFFF17, 0 10px 26px #00000073, 0 26px 64px #00000057;
-    --shadow-soft: 0 1px 2px #00000059, 0 3px 8px #00000038;
+    --shadow-soft: 0 1px 3px #00000073, 0 4px 10px #0000004D;
     --shadow-sunk: inset 2px 2px 6px #000000A6, inset -2px -2px 5px #FFFFFF12;
   }
 }

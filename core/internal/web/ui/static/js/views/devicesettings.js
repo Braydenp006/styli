@@ -1,6 +1,7 @@
 // The two parts of Settings that belong to this device only and take effect at
 // once (no Save button): how the Markdown editor behaves, and the keyboard
 // shortcuts. Neither is sent to the atrium.
+import { a11y, setA11y } from "../a11y.js";
 import { h, setChildren } from "../dom.js";
 import { STORAGE_CHOICES, storageChoiceOf, parseCacheGb } from "../settingsform.js";
 import { loadMdSettings, saveMdSettings, MD_DEFAULTS } from "../mdsettings.js";
@@ -92,6 +93,22 @@ export function nexusCard() {
     h("div", { class: "setting" }, h("p", { class: "sty-help" }, "Notes off a picked path"),
       h("div", { class: "chip-row", role: "radiogroup", "aria-label": "Notes off a picked path" }, fades)),
     h("p", { class: "hint" }, "The order of suggested paths is set by the atrium, under AI."));
+}
+
+// ---- accessibility ----
+// This browser's own outlines and motion settings (../a11y.js): each follows the system until set here.
+export function accessibilityCard() {
+  const row = (label, key, names, values) => {
+    const chips = names.map((name, i) => h("button", { class: "sty-chip", type: "button", role: "radio", "aria-checked": String(a11y()[key] === values[i]),
+      onclick: () => {
+        setA11y({ [key]: values[i] });
+        chips.forEach((b, k) => b.setAttribute("aria-checked", String(k === i)));
+      } }, name));
+    return h("div", { class: "setting" }, h("p", { class: "sty-help" }, label), h("div", { class: "chip-row", role: "radiogroup", "aria-label": label }, chips));
+  };
+  return card("Accessibility", "These follow your system's accessibility settings until you change them here. They are kept in this browser only.",
+    row("Outlines on buttons and fields", "outlines", ["Match more contrast", "Always", "Never"], ["", "on", "off"]),
+    row("Motion", "motion", ["Match reduce motion", "Reduce motion", "Full motion"], ["", "reduce", "full"]));
 }
 
 // ---- keyboard shortcuts ----

@@ -10,7 +10,7 @@ struct RecordingDock: View {
     var morphs = true // false on the tabs not shown: one bar only may take part in the morph
     @EnvironmentObject private var core: CoreBridge
     @ObservedObject private var rec = AudireRecorder.shared
-    @Environment(\.accessibilityReduceMotion) private var calm
+    private var calm: Bool { StyA11y.calm }
 
     static let glassID = "recordingGlass"
     /// The grow and shrink: a spring with a little give, like Liquid Glass; none when the system asks for less motion.

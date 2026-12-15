@@ -4,16 +4,19 @@
 // written. The tour's layer covers the screen, so it takes no clicks; it dims all but the part a step explains, rings it
 // in honey and draws a hand-drawn trail to it from the caption.
 
+import { calm } from "./a11y.js";
 import { api, answerFromTour } from "./api.js";
 import { h } from "./dom.js";
 
 const DONE = "styli.tour.done";
-const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const SVG = "http://www.w3.org/2000/svg";
 
 const MESH_TEXT = "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between.";
 
-// A point's target is a CSS selector; a point whose target isn't on the page is left out.
+// A point's target is a CSS selector; a point whose target isn't on the page is left out. A point with a third part asks
+// the person to open that section from the rail themselves (the tour goes on when they do), so they learn the way round.
+const open = (tab, text) => [`.sty-tab[data-tab='${tab}']`, text, tab];
 const STEPS = [
   { id: "welcome", route: "#/", sample: false, title: "Welcome to Styli", points: [
     [null, "A short tour of your notes, the Nexus, Audire and Trash. It uses sample notes, so nothing of yours changes."],
@@ -23,19 +26,23 @@ const STEPS = [
     [".ftree", "Folders keep related notes together, with folders inside them as deep as you like."],
     [".fv-list, .fv-grid", "Your notes, newest first. Open one to read or write in it."],
     ["main .sty-btn--primary", "Make a new note here."],
+    open("nexus", "Now open Nexus to see how your notes link together."),
   ] },
   { id: "nexus", route: "#/nexus", sample: true, light: true, title: "Your Nexus", points: [
     [null, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."],
   ] },
   { id: "paths", route: "#/nexus", sample: true, title: "Paths", points: [
     [".nexus-paths-btn", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."],
+    open("audire", "Next, open Audire for your recordings."),
   ] },
   { id: "audire", route: "#/audire", sample: true, title: "Audire", points: [
     [".audire-record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."],
     [".audire-list", "Each recording keeps its audio and its transcript, with who said what."],
+    open("trash", "Open Trash to see where deleted notes go."),
   ] },
   { id: "trash", route: "#/trash", sample: true, title: "Trash", points: [
     [".trash-list", "Deleted notes wait here first, so nothing is lost by accident. Restore them, or delete them for good from this device or everywhere."],
+    open("settings", "Last, open Settings: your other devices."),
   ] },
   { id: "mesh", route: "#/settings", sample: false, title: "Beyond one device", points: [[null, MESH_TEXT]] },
   { id: "pair", route: "#/settings", sample: false, title: "Link your first device", points: [
@@ -51,6 +58,7 @@ let shim = false; // the screens are reading the sample
 let layer = null;
 let ticker = 0;
 let drawnFor = ""; // the point the trail was last drawn in for
+let lastHole = null; // kept while the next part is not on screen yet, so the spotlight never blinks off
 
 export function isTourActive() { return active; }
 
@@ -82,6 +90,11 @@ export async function startTour({ fromIntro = false } = {}) {
   }
   active = true;
   layer = h("div", { class: "tour-layer", role: "dialog", "aria-modal": "true", "aria-labelledby": "tour-title" });
+  layer.addEventListener("click", (e) => { // a click on the section a point asks for opens it, and the tour goes on
+    const [sel, , tab] = points()[sub];
+    const r = tab && find(sel)?.getBoundingClientRect();
+    if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) go(step + 1);
+  });
   document.body.append(layer);
   document.addEventListener("keydown", onKey, true);
   ticker = setInterval(place, 250); // the screens load and lay out under the tour: follow them
@@ -117,8 +130,16 @@ function go(i) {
   const st = STEPS[i];
   setShim(st.sample);
   if (location.hash !== st.route) location.hash = st.route;
-  render();
-  setTimeout(render, 400); // once the screen has drawn: points whose part isn't there are left out
+  // The card changes once the new screen has drawn the parts it points at (or after a moment, for a part that is not
+  // there), so it doesn't flash a stand-in first.
+  const until = performance.now() + 700;
+  const wanted = st.points.filter(([sel, , tab]) => sel && !tab);
+  const ready = () => {
+    if (!layer || step !== i) return;
+    if (performance.now() < until && wanted.length && !wanted.some(([sel]) => find(sel))) { requestAnimationFrame(ready); return; }
+    render();
+  };
+  ready();
 }
 
 // The first element a selector names that is on screen now (a page may keep hidden copies).
@@ -155,7 +176,7 @@ function render() {
   const last = step === STEPS.length - 1;
   const count = STEPS.length - 1; // the welcome is not counted
   const skip = h("button", { class: "sty-btn sty-btn--ghost tour-skip", type: "button", onclick: () => end() }, step === 0 ? "Not now" : last ? "Do it later" : "Skip");
-  const go = h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: next }, step === 0 ? "Take the tour" : last ? "Pair a device" : "Next");
+  const go = pts[sub][2] ? null : h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: next }, step === 0 ? "Take the tour" : last ? "Pair a device" : "Next");
   const card = h("div", { class: "tour-card" },
     step > 0 ? h("div", { class: "tour-count" }, `${roman(step)} of ${roman(count)}`) : null,
     h("h2", { class: "tour-title", id: "tour-title" }, st.title),
@@ -168,7 +189,7 @@ function render() {
   svg.setAttribute("aria-hidden", "true");
   layer.classList.toggle("is-light", Boolean(st.light));
   layer.replaceChildren(...(st.id === "mesh" ? [meshPage()] : [svg]), card);
-  go.focus({ preventScroll: true });
+  (go || skip).focus({ preventScroll: true });
   place();
 }
 
@@ -183,7 +204,9 @@ function place() {
   const el = sel && find(sel);
   let r = el?.getBoundingClientRect();
   if (r && (r.width === 0 || r.bottom < 0 || r.top > H)) r = null;
-  const hole = r && { x: r.left - 6, y: r.top - 6, w: r.width + 12, h: Math.min(r.height + 12, H * 0.6) };
+  const found = r && { x: r.left - 6, y: r.top - 6, w: r.width + 12, h: Math.min(r.height + 12, H * 0.6) };
+  if (found) lastHole = found;
+  const hole = found || (sel && st.id !== "mesh" ? lastHole : null);
   const top = hole && hole.y + hole.h / 2 > H * 0.55;
   card.classList.toggle("at-middle", step === 0 || (!hole && st.id !== "mesh" && st.id !== "nexus"));
   card.classList.toggle("at-top", Boolean(top));

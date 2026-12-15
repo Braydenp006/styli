@@ -1,7 +1,6 @@
 package app.styli.ink
 
 import android.content.Context
-import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateRectAsState
@@ -170,9 +169,12 @@ fun Modifier.tourTarget(id: String): Modifier = onGloballyPositioned { TourState
 
 // The steps
 
-private class TourPoint(val target: String?, val text: String)
+/** A point of a step: what it spotlights and says. A point with [tap] asks the person to tap that tab, and the tour goes on
+ *  when they do: they learn the way round as they go. */
+private class TourPoint(val target: String?, val text: String, val tap: Int? = null)
 private class TourStep(val id: String, val tab: Int, val sample: Boolean, val title: String, val points: List<TourPoint>)
 private fun p(target: String?, text: String) = TourPoint(target, text)
+private fun tap(tab: Int, text: String) = TourPoint("bar.$tab", text, tab)
 
 // Tabs as LibraryScreen numbers them: 0 Tabularium, 1 Nexus, 2 Audire, 3 Trash, 4 Settings.
 private val TOUR = listOf(
@@ -185,19 +187,23 @@ private val TOUR = listOf(
         p("tab.recent", "The notes you opened last stay at hand."),
         p("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
         p("tab.add", "Make a new folder or note here, or bring in a PDF."),
+        tap(1, "Now tap Nexus to see how your notes link together."),
     )),
     TourStep("nexus", 1, true, "Your Nexus", listOf(
         p(null, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."),
     )),
     TourStep("paths", 1, true, "Paths", listOf(
         p("nexus.paths", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."),
+        tap(2, "Next, tap Audire for your recordings."),
     )),
     TourStep("audire", 2, true, "Audire", listOf(
         p("audire.record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."),
         p("audire.list", "Each recording keeps its audio and its transcript, with who said what."),
+        tap(3, "Tap Trash to see where deleted notes go."),
     )),
     TourStep("trash", 3, true, "Trash", listOf(
         p("trash.items", "Deleted notes wait here first, so nothing is lost by accident. Restore them, or delete them for good from this device or everywhere."),
+        tap(4, "Last, tap Settings: your other devices."),
     )),
     TourStep("mesh", 4, false, "Beyond one device", listOf(
         p(null, "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between."),
@@ -207,8 +213,7 @@ private val TOUR = listOf(
     )),
 )
 
-private fun isReducedMotion(context: Context): Boolean =
-    runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+private fun isReducedMotion(context: Context): Boolean = StyA11y.calm(context)
 
 // The tour's layer
 
@@ -226,6 +231,7 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(Rect.Zero) }
     var card by remember { mutableStateOf(Rect.Zero) }
+    var lastTarget by remember { mutableStateOf<Rect?>(null) } // kept while the next part is not measured yet, so the spotlight never blinks off
     val drawn = remember { Animatable(0f) } // how much of the trail is drawn
 
     LaunchedEffect(index) {
@@ -236,15 +242,38 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
         if (!reduced) { kotlinx.coroutines.delay(350); drawn.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
     }
 
-    val target = point.target?.let { TourState.frames[it] }?.translate(-origin)?.inflate(6 * d)?.takeIf { it.overlaps(size) }
+    val found = point.target?.let { TourState.frames[it] }?.translate(-origin)?.inflate(6 * d)?.takeIf { it.overlaps(size) }
+    if (found != null) lastTarget = found
+    val target = found ?: lastTarget?.takeIf { point.target != null && step.id != "mesh" }
+    val goOn: () -> Unit = { // the next point, or the next step
+        when {
+            TourState.sub < step.points.lastIndex -> TourState.sub += 1
+            index == TOUR.lastIndex -> { TourState.dismiss(context); onSettingsSync() }
+            else -> { TourState.sub = 0; TourState.step = index + 1 }
+        }
+    }
     val hole by animateRectAsState(target ?: Rect.Zero, tween(if (reduced) 0 else 350), label = "the tour's spotlight")
     val cardOnTop = target != null && target.center.y > size.height * 0.55f
 
     Box(
         Modifier.fillMaxSize()
             .onGloballyPositioned { val b = it.boundsInRoot(); origin = b.topLeft; size = Rect(Offset.Zero, b.size) }
-            // Every touch stops here, so the screen under the tour can't be changed.
-            .pointerInput(Unit) { awaitEachGesture { while (true) { val e = awaitPointerEvent(); e.changes.forEach { it.consume() }; if (e.changes.all { !it.pressed }) break } } },
+            // Every touch stops here, so the screen under the tour can't be changed; but a tap on the tab a point asks for
+            // opens that tab, and the tour goes on.
+            .pointerInput(point, target) {
+                awaitEachGesture {
+                    var at: Offset? = null
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        e.changes.forEach { if (at == null && it.pressed) at = it.position; it.consume() }
+                        if (e.changes.all { !it.pressed }) {
+                            val down = at; val up = e.changes.firstOrNull()?.position; val t = point.tap
+                            if (t != null && target != null && down != null && up != null && target.contains(down) && target.contains(up)) { onSelectTab(t); goOn() }
+                            break
+                        }
+                    }
+                }
+            },
     ) {
         if (step.id == "mesh") {
             Box(Modifier.fillMaxSize().background(sty.bg))
@@ -289,13 +318,7 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
                     TourState.dismiss(context)
                     if (!last) onSelectTab(0)
                 }) { Text(if (index == 0) "Not now" else if (last) "Do it later" else "Skip", color = sty.inkMuted) }
-                Button({
-                    when {
-                        TourState.sub < step.points.lastIndex -> TourState.sub++
-                        last -> { TourState.dismiss(context); onSettingsSync() }
-                        else -> { TourState.sub = 0; TourState.step = index + 1 }
-                    }
-                }) { Text(if (index == 0) "Take the tour" else if (last) "Pair a device" else "Next") }
+                if (point.tap == null) Button(goOn) { Text(if (index == 0) "Take the tour" else if (last) "Pair a device" else "Next") }
             }
         }
     }

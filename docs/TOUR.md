@@ -66,3 +66,10 @@ Reduced motion: no drawing-in or travelling trail; the ring and the card simply 
 - **Each iPhone round goes through CI and TestFlight,** so steps 2 and 3 take a few rounds. I'll check what I can in StyliKit's tests (the sample parses, the sample model has no vault) before each push.
 - **Nexus reveal:** the big map is generated with a saved layout, so it opens settled and only the reveal animates; the Nexus renderer needs a way to show one topic at a time, appearing in turn.
 
+## Final pass (2026-12-15)
+
+- Between sections the person taps the next tab themselves (Next is hidden on those points; only that tab takes the tap). The phone's system tab bar can't be marked, so its buttons are found in the window's UIKit views.
+- No flicker on Next: the spotlight keeps its last spot until the next part is measured, and the card no longer fades out and in.
+- The sample map is spread out (`spread`, `loose` in core/internal/tour) with about three links a note, so the dots draw at their usual size.
+- The Nexus reveal follows the old star charts: constellations in turn round the chart from the top, clockwise; in each the best-linked stars flare in first, then the rest drift in; lines are traced star to star; the constellation's name shows in Roman capitals (Marcellus), then fades.
+

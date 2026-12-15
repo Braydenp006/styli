@@ -1,7 +1,7 @@
 /* Styli components: plain CSS classes over tokens.css */
 /* Outlines show only with more contrast asked for (decided 2026-12-15): depth comes from the soft shadows. */
 :root{--edge:transparent;--edge-strong:transparent}
-@media (prefers-contrast: more){:root{--edge:var(--border);--edge-strong:var(--border-strong)}}
+:root.outlines{--edge:var(--border);--edge-strong:var(--border-strong)}
 .sty-btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:40px;padding:0 var(--space-4);border-radius:var(--radius-md);font:500 14px/20px var(--font-sans);border:1px solid transparent;cursor:pointer;background:none;color:var(--ink)}
 .sty-btn:focus-visible,.sty-input:focus-visible,.sty-nav-item:focus-visible,.sty-toggle input:focus-visible+span{outline:2px solid var(--honey-text);outline-offset:2px}
 .sty-btn--primary{background:var(--honey);color:var(--on-honey)}
@@ -94,7 +94,7 @@
 .sty-btn--primary:active,.sty-btn--secondary:active,.sty-btn--danger:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active,.sty-icon-btn[aria-pressed=true],.sty-filter[aria-pressed=true],.sty-filter[aria-checked=true]{box-shadow:var(--shadow-sunk);transform:translateY(1px)}
 .sty-btn--ghost:active{background:var(--honey-tint);transform:translateY(1px)}
 .sty-chip[role=radio],.sty-chip[aria-pressed]{border:1px solid var(--edge-strong);background:var(--raise);box-shadow:var(--shadow-soft);cursor:pointer;min-height:30px;padding:0 var(--space-3)}
-.sty-chip[aria-checked=true],.sty-chip[aria-pressed=true]{background:var(--honey-tint);border-color:var(--honey-text);color:var(--honey-text);box-shadow:var(--shadow-sunk)}
+.sty-chip[aria-checked=true],.sty-chip[aria-pressed=true]{background:var(--honey-tint);border-color:var(--edge-strong);color:var(--honey-text);box-shadow:var(--shadow-sunk)}
 .sty-toggle span{background:var(--raise);border-color:var(--border-strong);box-shadow:var(--shadow-sunk)}
 .sty-toggle span::after{background:var(--raise);box-shadow:var(--shadow-soft)}
 .sty-toggle input:checked+span::after{background:var(--surface)}
@@ -103,6 +103,6 @@
 @media (pointer:coarse){.sty-btn,.sty-input,.sty-nav-item,.sty-menu-item,.sty-filter,.sty-search,.sty-toggle{min-height:44px}.sty-icon-btn{width:44px;height:44px}.sty-chip[role=radio],.sty-chip[aria-pressed]{position:relative}.sty-chip[role=radio]::before,.sty-chip[aria-pressed]::before{content:"";position:absolute;inset:-7px 0}}
 
 /* Reduced motion: nothing slides, springs, scales or drifts; changes are instant (DESIGN-SYSTEM.md, motion). */
-@media (prefers-reduced-motion:reduce){*,::before,::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important;scroll-behavior:auto!important}.sty-btn:active,.sty-btn--ghost:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active,.sty-filter[aria-pressed=true],.sty-icon-btn[aria-pressed=true],.sty-filter[aria-checked=true]{transform:none}}
+:root.calm *,:root.calm ::before,:root.calm ::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important;scroll-behavior:auto!important}:root.calm .sty-btn:active,:root.calm .sty-btn--ghost:active,:root.calm .sty-icon-btn:active,:root.calm .sty-filter:active,:root.calm .sty-fab:active,:root.calm .sty-filter[aria-pressed=true],:root.calm .sty-icon-btn[aria-pressed=true],:root.calm .sty-filter[aria-checked=true]{transform:none}
 
 @supports (corner-shape: squircle){*,::before,::after{corner-shape:squircle}.sty-toggle span,.sty-toggle span::after{corner-shape:round}} /* every rounded box is a squircle; pills stay round */

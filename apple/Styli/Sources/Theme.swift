@@ -22,7 +22,7 @@ enum Sty {
     /// time that day), depth comes from the soft shadows, and the outline comes back for those who need the contrast.
     static func contrastOnly(_ c: Color) -> Color {
         let u = UIColor(c)
-        return Color(UIColor { $0.accessibilityContrast == .high ? u.resolvedColor(with: $0) : .clear })
+        return Color(UIColor { StyA11y.outlines($0) ? u.resolvedColor(with: $0) : .clear })
     }
     static let edge = contrastOnly(border)               // a card's or field's outline, with Increase Contrast only
     static let bg = token(0xF6F1E7, 0x1A1713)            // bg
@@ -59,7 +59,31 @@ enum StySize {
 
 /// Motion that follows Reduce Motion (DESIGN-SYSTEM.md, motion): with it on, nil, so the change is instant instead of a
 /// slide or a spring. Wrap every animation that moves something: `withAnimation(styMotion(.spring(duration: 0.3)))`.
-func styMotion(_ animation: Animation?) -> Animation? { UIAccessibility.isReduceMotionEnabled ? nil : animation }
+func styMotion(_ animation: Animation?) -> Animation? { StyA11y.calm ? nil : animation }
+
+/// The app's own accessibility settings (Settings, Accessibility), kept on this device. Each follows the system until set.
+enum StyA11y {
+    static let outlinesKey = "a11yOutlines" // "", "on" or "off"
+    static let motionKey = "a11yMotion" // "", "reduce" or "full"
+
+    /// Hairline outlines on buttons, fields and cards: with Increase Contrast, unless set here.
+    static func outlines(_ traits: UITraitCollection) -> Bool {
+        switch UserDefaults.standard.string(forKey: outlinesKey) {
+        case "on": return true
+        case "off": return false
+        default: return traits.accessibilityContrast == .high
+        }
+    }
+
+    /// Less motion: with the system's Reduce Motion, unless set here.
+    static var calm: Bool {
+        switch UserDefaults.standard.string(forKey: motionKey) {
+        case "reduce": return true
+        case "full": return false
+        default: return UIAccessibility.isReduceMotionEnabled
+        }
+    }
+}
 
 /// Squircles: `.continuous` is iOS's corner that eases into the edge (DESIGN-SYSTEM.md, Shape).
 enum StyShape {
@@ -144,8 +168,8 @@ enum StySheen {
 enum StySoft {
     private static func tone(_ light: UIColor, _ dark: UIColor) -> Color { Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
     private static let wood = UIColor(red: 0x5A / 255.0, green: 0x3C / 255.0, blue: 0x20 / 255.0, alpha: 1)
-    static let near = tone(wood.withAlphaComponent(0.14), UIColor(white: 0, alpha: 0.35))      // 0 1 2, #5A3C2024 / #00000059
-    static let far = tone(wood.withAlphaComponent(0.10), UIColor(white: 0, alpha: 0.22))       // 0 3 8, #5A3C201A / #00000038
+    static let near = tone(wood.withAlphaComponent(0.20), UIColor(white: 0, alpha: 0.45))      // 0 1 3, #5A3C2033 / #00000073
+    static let far = tone(wood.withAlphaComponent(0.15), UIColor(white: 0, alpha: 0.30))       // 0 4 10, #5A3C2026 / #0000004D
     static let sunkShade = tone(wood.withAlphaComponent(0.25), UIColor(white: 0, alpha: 0.65))
     static let sunkLit = tone(UIColor(white: 1, alpha: 0.91), UIColor(white: 1, alpha: 0.07))
 }
@@ -159,7 +183,7 @@ extension View {
             if sunk {
                 shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
             } else {
-                shape.fill(fill).shadow(color: StySoft.near, radius: 1, x: 0, y: 1).shadow(color: StySoft.far, radius: 4, x: 0, y: 3)
+                shape.fill(fill).shadow(color: StySoft.near, radius: 1.5, x: 0, y: 1).shadow(color: StySoft.far, radius: 5, x: 0, y: 4)
             }
         }
     }

@@ -1,5 +1,6 @@
 // Pieces shared by the Atrium pages (dashboard, conflicts): the tab strip under
 // the title, and the "Coming soon" cards for features that are not built yet.
+import { calm } from "./a11y.js";
 import { h } from "./dom.js";
 import { href } from "./router.js";
 
@@ -25,7 +26,7 @@ export function slideTabs(page, from, to) {
   ink.style.transform = place(target);
   nav.classList.add("has-ink");
   const old = at(from);
-  if (!old || from === to || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!old || from === to || calm()) return;
   const opts = { duration: 160, easing: "cubic-bezier(.2, .8, .2, 1)" };
   ink.animate([{ transform: place(old) }, { transform: place(target) }], opts);
   const dx = (ORDER.indexOf(to) > ORDER.indexOf(from) ? 1 : -1) * 32;

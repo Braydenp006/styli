@@ -136,6 +136,7 @@ struct SettingsView: View {
                 case .localAI: LocalAISettingsView()
                 case .notifications: NotificationSettings().styCard()
                 case .nexus: NexusSettings().styCard()
+                case .accessibility: AccessibilitySettings().styCard()
                 case .about: AboutCard()
                 case .later: // what is built in part but hidden, and what is planned (the tablet's list is COMING_LATER in SettingsScreen.kt)
                     VStack(alignment: .leading, spacing: StySize.space2) {
@@ -198,6 +199,22 @@ private struct PageSettings: View {
             Chips(label: "Scrolling over pages", options: ["Grid (pull past the end to add a page)", "Seamless"], chosen: s.gridScroll ? 0 : 1, special: true) { i in store.change { $0.gridScroll = i == 0 } }
             Chips(label: "Scroll glide", options: AppSettings.LEVELS, chosen: s.scroll) { i in store.change { $0.scroll = i } }
             Chips(label: "When a note opens", options: ["Where I left off", "At the top, fitted to the page"], chosen: s.startFit ? 1 : 0) { i in store.change { $0.startFit = i == 1 } }
+        }
+    }
+}
+
+/// This device's own accessibility settings (StyA11y): each follows the system until set here.
+private struct AccessibilitySettings: View {
+    @AppStorage(StyA11y.outlinesKey) private var outlines = ""
+    @AppStorage(StyA11y.motionKey) private var motion = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Note(text: "These follow your iPhone's accessibility settings until you change them here. They are kept on this device only.")
+            Chips(label: "Outlines on buttons and fields", options: ["Match Increase Contrast", "Always", "Never"],
+                  chosen: ["", "on", "off"].firstIndex(of: outlines) ?? 0) { i in outlines = ["", "on", "off"][i] }
+            Chips(label: "Motion", options: ["Match Reduce Motion", "Reduce motion", "Full motion"],
+                  chosen: ["", "reduce", "full"].firstIndex(of: motion) ?? 0) { i in motion = ["", "reduce", "full"][i] }
         }
     }
 }

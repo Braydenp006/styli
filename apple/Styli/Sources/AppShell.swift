@@ -61,13 +61,15 @@ struct AppShell: View {
     @Namespace private var recordingSpace // the recording bar grows into its full-screen view (RecordingDock, RecordingFullView)
     @ObservedObject private var rec = AudireRecorder.shared
     @ObservedObject private var tour = TourState.shared
+    @AppStorage(StyA11y.outlinesKey) private var outlines = "" // colours are read when drawn: a change draws the screens again
 
     var body: some View {
-        shell
+        shell.id(outlines)
             .overlay { panel(inNote: false) }
             .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
             .overlay {
                 TourOverlay(
+                    section: section,
                     onSelectSection: { section = $0 },
                     onStartPairing: { AppSettingsStore.shared.open(.sync); section = .settings }
                 )
@@ -262,6 +264,7 @@ private struct SectionRail: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(s.title)
                 .accessibilityAddTraits(on ? .isSelected : [])
+                .tourTarget("bar.\(s.rawValue)") // the tour asks for a tap here
             }
             Spacer(minLength: 0)
         }

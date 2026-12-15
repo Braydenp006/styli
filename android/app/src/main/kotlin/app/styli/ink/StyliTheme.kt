@@ -5,6 +5,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Typography
@@ -81,11 +83,50 @@ private fun highContrast(): Boolean {
     return level >= 0.5f || text
 }
 
+/** This device's own accessibility settings (Settings, Accessibility), kept in its preferences. Each follows the system until set. */
+object StyA11y {
+    private const val PREFS = "styli_a11y"
+    /** Outlines on buttons, fields and cards: "" with the system's high contrast, "on" or "off". */
+    var outlines by androidx.compose.runtime.mutableStateOf("")
+        private set
+    /** "" with the system's Remove animations, "reduce" or "full". */
+    var motion by androidx.compose.runtime.mutableStateOf("")
+        private set
+    private var loaded = false
+
+    fun load(context: android.content.Context) {
+        if (loaded) return
+        loaded = true
+        val p = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        outlines = p.getString("outlines", "") ?: ""
+        motion = p.getString("motion", "") ?: ""
+    }
+
+    fun setOutlines(context: android.content.Context, v: String) {
+        outlines = v
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString("outlines", v).apply()
+    }
+
+    fun setMotion(context: android.content.Context, v: String) {
+        motion = v
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString("motion", v).apply()
+    }
+
+    /** Less motion: when set here, or else when the system's animations are off. */
+    fun calm(context: android.content.Context): Boolean = when (motion) {
+        "reduce" -> true
+        "full" -> false
+        else -> runCatching { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+    }
+}
+
 /** Follows the system light or dark setting. */
 @Composable
 fun StyliTheme(content: @Composable () -> Unit) {
     val isDark = isSystemInDarkTheme()
-    val c = (if (isDark) StyDark else StyLight).withContrast(highContrast())
+    StyA11y.load(androidx.compose.ui.platform.LocalContext.current)
+    val system = highContrast()
+    val c = (if (isDark) StyDark else StyLight).withContrast(when (StyA11y.outlines) { "on" -> true; "off" -> false; else -> system })
     val scheme = (if (isDark) darkColorScheme() else lightColorScheme()).copy(
         primary = c.honey, onPrimary = c.onHoney, primaryContainer = c.honeyTint, onPrimaryContainer = c.ink,
         secondary = c.honey, onSecondary = c.onHoney, secondaryContainer = c.honeyTint, onSecondaryContainer = c.ink,

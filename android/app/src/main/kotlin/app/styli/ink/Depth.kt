@@ -113,8 +113,8 @@ fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): 
 /** Only the two outer shadows of soft depth, for something that draws its own face (a Material button). */
 fun Modifier.softShadow(shape: Shape, dark: Boolean): Modifier = drawBehind {
     val s = StySoft
-    offsetShadow(shape, 0f, 1f, 2f, if (dark) s.NEAR_DARK else s.NEAR_LIGHT)
-    offsetShadow(shape, 0f, 3f, 8f, if (dark) s.FAR_DARK else s.FAR_LIGHT)
+    offsetShadow(shape, 0f, 1f, 3f, if (dark) s.NEAR_DARK else s.NEAR_LIGHT)
+    offsetShadow(shape, 0f, 4f, 10f, if (dark) s.FAR_DARK else s.FAR_LIGHT)
 }
 
 /** The two inner shadows of shadow-sunk, drawn over a face that something else filled (a pressed Material button). */
@@ -126,8 +126,8 @@ fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.sunkOverlay(shape: S
 
 /** The colours of shadow-soft and shadow-sunk. CSS writes #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent. */
 internal object StySoft {
-    const val NEAR_LIGHT = 0x245A3C20L; const val NEAR_DARK = 0x59000000L // 0 1px 2px
-    const val FAR_LIGHT = 0x1A5A3C20L; const val FAR_DARK = 0x38000000L   // 0 3px 8px
+    const val NEAR_LIGHT = 0x335A3C20L; const val NEAR_DARK = 0x73000000L // 0 1px 3px
+    const val FAR_LIGHT = 0x265A3C20L; const val FAR_DARK = 0x4D000000L   // 0 4px 10px
     const val SUNK_SHADE_LIGHT = 0x405A3C20L; const val SUNK_SHADE_DARK = 0xA6000000L
     const val SUNK_LIT_LIGHT = 0xE8FFFFFFL; const val SUNK_LIT_DARK = 0x12FFFFFFL
 }

@@ -4,6 +4,7 @@
 // another one; a second note can be shown beside the first (split view).
 // The address says which note is in front (#/note/<id>); the tabs and the
 // split are remembered on this device.
+import { calm } from "../a11y.js";
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { icon } from "../icons.js";
@@ -205,7 +206,7 @@ const titleOf = (id) => (isPage(id) ? PAGES[id].title : prefs.get().titles[id] |
 
 const TAB_TYPE = "application/x-styli-tab";
 let dragging = false;
-const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const tabEls = new Map(); // key -> its <div class="tab">, kept between draws so tabs can slide, grow and shrink
 let tabsDrawn = false; // the first draw (restoring the tabs) does not animate
 const plus = h("button", { class: "tab-new", type: "button", "aria-label": "New note", title: "New note", onclick: () => workspace_.newNote() }, icon("plus", 16));

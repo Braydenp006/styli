@@ -9,7 +9,7 @@ struct RecordingFullView: View {
     let space: Namespace.ID
     @EnvironmentObject private var core: CoreBridge
     @ObservedObject private var rec = AudireRecorder.shared
-    @Environment(\.accessibilityReduceMotion) private var calm
+    private var calm: Bool { StyA11y.calm }
     @State private var drag: CGFloat = 0 // how far the view is pulled down
     @State private var shown = false // the contents fade in once the glass has started growing
     @State private var discarding = false
