@@ -31,9 +31,9 @@ final class AppSettingsStore: ObservableObject {
 }
 
 /// Settings (SettingsScreen.kt): the groups down the side on a wide screen (along the top on a narrow one), the chosen
-/// group's settings beside them. Left out, as they need what iOS does not have yet: the Trash count and "Empty the trash for
-/// good" (no trash list), what this device keeps and the missing notes (Storage, Sync: their core calls), and the
-/// rail's icons (SVG paths with no renderer here). Android's storage permission and folder picker have no place on iOS:
+/// group's settings beside them. Left out, as they need what iOS does not have yet: what this device keeps (Storage, Sync:
+/// its core calls), and the rail's icons (SVG paths with no renderer here). Android's storage
+/// permission and folder picker have no place on iOS:
 /// the Files picker in Storage stands in for the picker.
 struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var width
@@ -128,8 +128,7 @@ struct SettingsView: View {
                 case .penmanship: PenmanshipSettings().styCard()
                 case .pages: PageSettings().styCard()
                 case .sidebar: SidebarEditor()
-                case .trash:
-                    Note(text: "Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.").styCard()
+                case .trash: TrashCard()
                 case .import: ImportCard()
                 case .storage: StorageCard()
                 case .sync: SyncCard()
@@ -445,6 +444,34 @@ private struct AboutCard: View {
     }
 }
 
+/// The trash (SettingsScreen.kt's TrashSettings): how many files are in it, and emptying it for good.
+private struct TrashCard: View {
+    @EnvironmentObject private var model: LibraryModel
+
+    var body: some View {
+        _ = model.version
+        let count = model.lib?.trash.count ?? 0
+        return VStack(alignment: .leading, spacing: StySize.space3) {
+            Note(text: "Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.")
+            Text("\(count) file(s) in the trash").font(StyType.body).foregroundStyle(Sty.ink)
+            Button("Empty the trash for good", action: empty).buttonStyle(DangerButtonStyle()).disabled(count == 0)
+        }
+        .styCard()
+    }
+
+    private func empty() {
+        guard let lib = model.lib else { return }
+        let list = lib.trash
+        Task { @MainActor in
+            let got = await model.trashWork { lock, onUI in try purgeItems(lib, list, lock, onUI: onUI) }
+            let why: String?
+            do { why = try got.get() } catch { why = LibraryModel.message(error) }
+            if let why { model.notice = "Could not empty the trash: \(why)" }
+            model.changed()
+        }
+    }
+}
+
 /// Bringing notes over from another app (SettingsScreen.kt's ImportSettings; see NoteImport). The picker is the shell's.
 private struct ImportCard: View {
     @EnvironmentObject private var model: LibraryModel
@@ -588,6 +615,7 @@ private struct SyncCard: View {
                 .buttonStyle(StyButtonStyle(primary: true))
                 .disabled(core.syncing)
                 Note(text: "This device syncs while the app is open.")
+                MissingNotesSection()
                 PairOtherSection()
                 AtriumMoveSection()
             } else {
@@ -606,6 +634,59 @@ private struct SyncCard: View {
                 core.refresh()
                 try? await Task.sleep(for: .seconds(3))
             }
+        }
+    }
+}
+
+/// Notes whose files were all removed from the notes folder outside the app (MissingNotes.kt). Nothing is deleted on its
+/// own (DESIGN.md, "Deleted outside the app"): the person gets each one back from the atrium or deletes it everywhere.
+private struct MissingNotesSection: View {
+    @EnvironmentObject private var core: CoreBridge
+    @EnvironmentObject private var model: LibraryModel
+    @State private var missing: [MissingNote] = []
+    @State private var reload = 0
+    @State private var busy = false // one tap, one action
+    @State private var deleting: MissingNote?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            if !missing.isEmpty {
+                Text("Missing from this device").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+                Note(text: "These notes were removed from the notes folder outside the app. Nothing was deleted anywhere: get each one back from the atrium, or delete it everywhere.")
+                ForEach(missing, id: \.id) { m in
+                    Text(name(m)).font(StyType.body).foregroundStyle(Sty.ink)
+                    HStack(spacing: StySize.space3) {
+                        Button("Get it back from the atrium") { act(m, "\"\(name(m))\" is coming back from the atrium.") { try await core.getBack($0) } }
+                            .buttonStyle(StyButtonStyle())
+                        Button("Delete everywhere") { deleting = m }.buttonStyle(DangerButtonStyle())
+                    }
+                    .disabled(busy)
+                }
+            }
+        }
+        .task(id: "\(core.status.lastSync)|\(reload)") { missing = (try? await core.missing()) ?? [] }
+        .styDialog(isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            if let m = deleting {
+                let close = { deleting = nil }
+                DialogCard(title: "Delete everywhere?", onDismiss: close) {
+                    Text("\"\(name(m))\" goes to the trash on every device. If it was changed on another device since, that version is kept on the atrium.").font(StyType.body).foregroundStyle(Sty.ink)
+                } buttons: {
+                    Button("Cancel", action: close).buttonStyle(StyButtonStyle())
+                    Button("Delete everywhere") { close(); act(m, "\"\(name(m))\" was deleted everywhere.") { try await core.deleteMissing($0) } }
+                        .buttonStyle(DangerButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func name(_ m: MissingNote) -> String { m.paths.first ?? m.id }
+
+    private func act(_ m: MissingNote, _ done: String, _ what: @escaping (String) async throws -> Void) {
+        busy = true
+        Task { @MainActor in
+            do { try await what(m.id); model.notice = done } catch { model.notice = "Not done: \(LibraryModel.message(error))" }
+            busy = false
+            reload += 1
         }
     }
 }

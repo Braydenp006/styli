@@ -29,8 +29,7 @@ enum PairState: Equatable {
 
 /// This device's sync with its atrium, through the Go core inside the app (core/mobile), as SyncCore.kt. The core scans
 /// the notes folder and syncs it; this starts it when the app is in front and stops it when it is not, and keeps what the
-/// Settings screen shows. Everything that can block runs off the main thread. Pairing, trash, storage and the rest of
-/// SyncCore.kt come later, each with its own screen.
+/// Settings screen shows. Everything that can block runs off the main thread. Storage and the missing notes come later.
 @MainActor
 final class CoreBridge: ObservableObject {
     @Published private(set) var status = SyncStatus()
@@ -54,6 +53,8 @@ final class CoreBridge: ObservableObject {
     private var inFront = false // the app is in front, so a core that finishes opening starts at once
     /// The core's calls block (scans, network), so they run here, one at a time, never on the main thread.
     private let queue = DispatchQueue(label: "app.styli.core")
+    /// The core's trash, for the vault (StyliKit's CoreTrash): set on the vault whatever the core's state, it follows it.
+    let trash = CoreTrashBridge()
     private let logger = CoreLogger()
     private let keeper = CoreKeeper()
     private lazy var listener = CoreChangeListener { [weak self] in Task { @MainActor [weak self] in self?.changes += 1 } }
@@ -110,9 +111,9 @@ final class CoreBridge: ObservableObject {
     private func opened(_ result: Result<MobileCore, Error>, on notes: URL) {
         switch result {
         case .success(let c):
-            if folder == notes { core = c; refresh(); if inFront { start() } } else { queue.async { c.close() } } // the folder changed meanwhile
+            if folder == notes { core = c; trash.set(c, nil); refresh(); if inFront { start() } } else { queue.async { c.close() } } // the folder changed meanwhile
         case .failure(let e):
-            if folder == notes { folder = nil; openError = e.localizedDescription }
+            if folder == notes { folder = nil; openError = e.localizedDescription; trash.set(nil, e.localizedDescription) }
         }
     }
 
@@ -142,6 +143,25 @@ final class CoreBridge: ObservableObject {
     func call<T>(_ body: @escaping (MobileCore) throws -> T) async throws -> T {
         guard let c = core else { throw NSError(domain: "styli", code: 2, userInfo: [NSLocalizedDescriptionKey: openError ?? "sync is still starting; try again in a moment"]) }
         return try await withCheckedThrowingContinuation { k in queue.async { k.resume(with: Result { try body(c) }) } }
+    }
+
+    // ---- Missing notes (SyncCore.kt's missing, getBack, deleteMissing; see core/mobile/missing.go) ----
+
+    /// The notes whose files were all removed from the notes folder outside the app; empty when not paired.
+    func missing() async throws -> [MissingNote] {
+        try await call { c in c.paired() ? try parseMissing(try c.missingJSON()) : [] }
+    }
+
+    /// Brings a missing note back from the atrium, on the sync this starts. Throws the core's sentence when it cannot.
+    func getBack(_ id: String) async throws {
+        try await call { c in try c.getBack(id) }
+        coreDidChange()
+    }
+
+    /// Deletes a missing note everywhere (to the trash, as every delete). Throws the core's sentence when it cannot.
+    func deleteMissing(_ id: String) async throws {
+        try await call { c in try c.deleteMissing(id) }
+        coreDidChange()
     }
 
     /// The app changed notes through the core (a conflict settled): the Tabularium looks at the folder again.
@@ -307,6 +327,7 @@ final class CoreBridge: ObservableObject {
 
     func close() {
         folder = nil // a core still opening is closed when it arrives
+        trash.set(nil, nil)
         guard let c = core else { return }
         core = nil
         status = SyncStatus()

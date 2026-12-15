@@ -594,13 +594,17 @@ struct LibraryView: View {
         return "It goes to the trash on this device first, so you can bring it back. \"Delete everywhere\" is not available until this device is paired with an atrium."
     }
 
+    /// Nothing is cleared until the core has answered; a refusal leaves the rest as it was and says why.
     private func delete(_ items: [Any], _ scope: DeleteScope) {
         guard let lib = model.lib else { return }
-        let why: String?
-        do { why = try deleteItems(lib, items, scope, ui.disk) } catch { why = LibraryModel.message(error) }
-        if let why { model.notice = "Not everything was deleted. \(why)" }
-        if ui.selecting { ui.stopSelect() }
-        model.changed()
+        Task { @MainActor in
+            let got = await model.trashWork { lock, onUI in try deleteItems(lib, items, scope, lock, onUI: onUI) }
+            let why: String?
+            do { why = try got.get() } catch { why = LibraryModel.message(error) }
+            if let why { model.notice = "Not everything was deleted. \(why)" }
+            if ui.selecting { ui.stopSelect() }
+            model.changed()
+        }
     }
 
     /// Changes LibUi (a plain class) and draws again.

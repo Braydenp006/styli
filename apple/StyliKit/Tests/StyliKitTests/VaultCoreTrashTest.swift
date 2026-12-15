@@ -21,9 +21,11 @@ final class VaultCoreTrashTest: XCTestCase {
         var log: [String] = []
         var refuse: String?
         var onClear: () throws -> Void = {}
-        func idFor(_ rel: String) -> String? { known[rel] }
+        var starting = false // the core is not open yet
+        var onCall: () -> Void = {}
+        func idFor(_ rel: String) throws -> String? { onCall(); if starting { throw ModelError.io("sync is still starting; try again in a moment") }; return known[rel] }
         private func take(_ id: String) { let p = known.first { $0.value == id }!.key; let f = root.child(p); held[id] = (p, f.bytes); _ = f.delete() }
-        func deleteEverywhere(_ id: String) throws { take(id); log.append("everywhere \(id)") }
+        func deleteEverywhere(_ id: String) throws { onCall(); if let r = refuse { throw ModelError.io(r) }; take(id); log.append("everywhere \(id)") }
         func clearHere(_ id: String) throws { try onClear(); if let r = refuse { throw ModelError.io(r) }; take(id); log.append("clear \(id)") }
         func list() throws -> [CoreTrashed] {
             heldOrder.map { id in
@@ -155,6 +157,54 @@ final class VaultCoreTrashTest: XCTestCase {
         let ink = NoteFile("Ink", .ink, nil, 1, 1); f.files.append(ink)
         XCTAssertFalse(canDeleteEverywhere([f], false)); XCTAssertFalse(canDeleteEverywhere([ink], false))
         XCTAssertTrue(canDeleteEverywhere([f], true)); XCTAssertTrue(canDeleteEverywhere([ink], true))
+    }
+
+    func testTheCoresTrashListIsRead() throws {
+        let got = try parseCoreTrash("""
+            [{"id":"a1","name":"Pasta.md","path":"Food/Pasta.md","folder":"Food","deleted_at":"2026-12-01T10:00:00Z","local_only":true,"dir":""},
+             {"id":"b2","name":"Sketch.ink","folder":"","deleted_at":"2026-12-01T10:00:00.5Z","dir":".styli/trash/b2"},
+             {"id":"c3","name":"Odd.md"},
+             {"id":"d4","name":"Late.md","deleted_at":"2026-12-01T11:00:00.123456789+01:00"}]
+            """)
+        XCTAssertEqual(["a1", "b2", "c3", "d4"], got.map { $0.id })
+        XCTAssertEqual("Pasta.md", got[0].name); XCTAssertEqual("Food", got[0].folder); XCTAssertTrue(got[0].stillOnAtrium); XCTAssertNil(got[0].dir)
+        XCTAssertEqual(1_796_119_200_000, got[0].deletedAt); XCTAssertEqual(1_796_119_200_500, got[1].deletedAt)
+        XCTAssertFalse(got[1].stillOnAtrium); XCTAssertEqual(".styli/trash/b2", got[1].dir)
+        XCTAssertEqual("", got[2].folder); XCTAssertEqual(0, got[2].deletedAt) // missing: empty, and no time
+        XCTAssertEqual(1_796_119_200_123, got[3].deletedAt) // nanoseconds and an offset
+        XCTAssertTrue(try parseCoreTrash("[]").isEmpty)
+        XCTAssertThrowsError(try parseCoreTrash(#"[{"name":"No id.md"}]"#))
+        XCTAssertThrowsError(try parseCoreTrash("not json"))
+    }
+
+    func testTheMissingNotesListIsRead() throws {
+        let got = try parseMissing(#"[{"id":"m1","paths":["Food/Pasta.md","Food/Pasta.pdf"]},{"id":"m2","paths":null},{"id":"m3"}]"#)
+        XCTAssertEqual([MissingNote("m1", ["Food/Pasta.md", "Food/Pasta.pdf"]), MissingNote("m2", []), MissingNote("m3", [])], got)
+        XCTAssertTrue(try parseMissing("[]").isEmpty)
+        XCTAssertThrowsError(try parseMissing(#"[{"paths":["A.md"]}]"#))
+    }
+
+    func testACoreThatRefusesOrIsStillStartingChangesNothing() throws {
+        let (_, l, core) = setup()
+        let f = try l.newFolder("F"); let n = try l.addFile(f, "A", .markdown); file(dir, "F/A.md").writeText("x"); core.known["F/A.md"] = "id1"
+        core.refuse = "the atrium cannot be reached"
+        XCTAssertTrue(try del(l, [f], .everywhere)!.contains("cannot be reached"))
+        core.refuse = nil; core.starting = true
+        XCTAssertTrue(try del(l, [n])!.contains("still starting"))
+        XCTAssertEqual("x", file(dir, "F/A.md").text); XCTAssertTrue(f.files.contains { $0 === n } && l.root.folders.contains { $0 === f })
+        XCTAssertTrue(l.trash.isEmpty && core.held.isEmpty && core.log.isEmpty)
+    }
+
+    func testTheCoreIsAskedOutsideOnUIAndTheLibraryChangesInsideIt() throws {
+        let (_, l, core) = setup()
+        let n = try l.addFile(l.root, "A", .markdown); file(dir, "A.md").writeText("x"); core.known["A.md"] = "id1"
+        var inUI = false, askedInUI = false, uiRuns = 0
+        core.onCall = { if inUI { askedInUI = true } }
+        let onUI: OnUI = { body in inUI = true; uiRuns += 1; defer { inUI = false }; try body() }
+        XCTAssertNil(try deleteItems(l, [n], .everywhere, NSLock(), onUI: onUI))
+        XCTAssertFalse(askedInUI); XCTAssertEqual(2, uiRuns); XCTAssertEqual("id1", try l.trash.single.coreId)
+        XCTAssertNil(try restoreItems(l, l.trash, NSLock(), onUI: onUI).1)
+        XCTAssertTrue(l.root.files.contains { $0 === n } && l.trash.isEmpty)
     }
 
     private func del(_ l: Library, _ items: [Any], _ scope: DeleteScope = .thisDevice) throws -> String? { try deleteItems(l, items, scope, NSLock()) }

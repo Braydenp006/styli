@@ -51,6 +51,10 @@ final class LibraryModel: ObservableObject {
     private var stopped = false
     private var copying: [ObjectIdentifier: Bool] = [:] // PDF notes whose PDF is still being copied in: they do not open yet
     var onWritten: () -> Void = {} // something was written: have the core look at the folder
+    /// The sync core's trash (CoreBridge's), given to every vault this opens, as MainActivity does.
+    var coreTrash: CoreTrash? { didSet { vault?.coreTrash = coreTrash } }
+    private var trashBusy = 0 // deletes, restores and purges under way
+    private var trashEdits = 0 // bumped as each starts and ends, so a rescan that looked meanwhile looks again
 
     init() {
         // A phone starts with small folders and covers, so more fit on its narrow screen (View options still changes them).
@@ -66,6 +70,7 @@ final class LibraryModel: ObservableObject {
         guard let root else { return }
         self.root = root
         let v = Vault(root)
+        v.coreTrash = coreTrash
         let l = v.load(pages: false) // the ink of each note is read in the background, below
         if let s = v.readSettings() { settings.restore(s) }
         lastSettings = MiniJson.write(settings.snapshot())
@@ -101,7 +106,7 @@ final class LibraryModel: ObservableObject {
     }
 
     /// Kotlin's `e.message` for a StyliKit error.
-    static func message(_ e: Error) -> String {
+    nonisolated static func message(_ e: Error) -> String {
         switch e {
         case ModelError.io(let m), ModelError.illegalArgument(let m): return m
         default: return (e as NSError).localizedDescription
@@ -262,7 +267,7 @@ final class LibraryModel: ObservableObject {
                     try? await Task.sleep(for: .seconds(2.5))
                     guard let self, self.vault === vault else { return } // the folder changed meanwhile
                     let seen = await Task.detached { vault.look() }.value
-                    ui.disk.lock()
+                    if !ui.disk.try() { continue } // a delete is under way: look again in a moment (see OnUI)
                     let r = vault.rescan(lib, seen, nil)
                     ui.disk.unlock()
                     if r.changed { self.changed() }
@@ -342,20 +347,38 @@ final class LibraryModel: ObservableObject {
         rescan(foreground: false, tries: 0)
     }
 
+    /// Runs `work` (StyliKit's deleteItems, restoreItems or purgeItems, given the disk lock and OnUI) off the main thread,
+    /// as the core may take a while to answer; the library itself changes on the main thread. Back on it, returns the result.
+    func trashWork<T>(_ work: @escaping (NSLock, OnUI) throws -> T) async -> Result<T, Error> {
+        trashBusy += 1; trashEdits += 1
+        defer { trashBusy -= 1; trashEdits += 1 }
+        let disk = ui.disk
+        return await withCheckedContinuation { (k: CheckedContinuation<Result<T, Error>, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async { k.resume(returning: Result { try work(disk, { try DispatchQueue.main.sync(execute: $0) }) }) }
+        }
+    }
+
     /// The sync core changed notes while the app is open: follow them.
     func coreChanged() { rescan(foreground: true, tries: 0) }
 
     private func rescan(foreground: Bool, tries: Int) {
         guard let vault, let lib else { return }
+        let edits = trashEdits
         DispatchQueue.global(qos: .userInitiated).async {
             let seen = vault.look()
+            let trashed = try? vault.coreTrash?.list() // the core's trash, so a delete from another device shows; nil while it is not open
             Task { @MainActor [weak self] in
                 guard let self, self.vault === vault else { return }
-                self.ui.disk.lock()
+                // A delete holds the lock while it waits for the core and for this thread (see OnUI), and what was seen before
+                // it ended is out of date: look again in a moment.
+                guard self.trashBusy == 0, edits == self.trashEdits, self.ui.disk.try() else {
+                    try? await Task.sleep(for: .seconds(1)); self.rescan(foreground: foreground, tries: tries); return
+                }
                 if vault.afterCore(lib) { self.changed() } // the ink the core changed
                 let r = vault.rescan(lib, seen, self.open, foreground: foreground)
+                let moved = trashed.map { vault.applyCoreTrash(lib, $0) } == true
                 self.ui.disk.unlock()
-                if r.changed { self.changed() }
+                if r.changed || moved { self.changed() }
                 for (was, copy) in r.copies { self.notice = "\"\(was)\" was changed outside the app. Your newest ink is kept in \"\(copy)\"." }
                 for f in r.conflicts { self.notice = "\"\(f.name)\" was changed outside the app. Its newest ink is not saved, so it is left as the disk has it." }
                 if r.pending && tries < 3 { // a file was being written: look again once it has settled

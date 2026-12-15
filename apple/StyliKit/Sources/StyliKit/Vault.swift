@@ -653,7 +653,7 @@ public final class Vault {
 
         func prepareDelete(_ file: NoteFile, _ scope: DeleteScope) throws {
             let d = file.disk; let core = v.coreTrash
-            let id = core != nil && d != nil && d!.exists ? core!.idFor(v.rel(d!)) : nil
+            let id = core != nil && d != nil && d!.exists ? try core!.idFor(v.rel(d!)) : nil
             guard let id else { if scope == .everywhere { throw ModelError.io("it does not sync, so it can only be deleted from this device") }; return }
             if scope == .everywhere { try core!.deleteEverywhere(id) } else { try core!.clearHere(id) }
             v.synced { v.cleared[file] = id }
