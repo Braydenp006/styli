@@ -501,14 +501,14 @@ func TestZipOfNotes(t *testing.T) {
 	skipped := 0
 	for _, nb := range nbs {
 		titles = append(titles, nb.Title)
-		skipped += nb.Skipped["GoodNotes file"]
+		skipped += nb.Skipped["note file that couldn't be read"]
 	}
 	sort.Strings(titles)
 	if strings.Join(titles, ",") != "Biology week 2,Lecture" {
 		t.Errorf("titles %q", titles)
 	}
 	if skipped != 1 {
-		t.Errorf("the GoodNotes file should be counted as left out once, got %d", skipped)
+		t.Errorf("the damaged GoodNotes file should be counted as left out once, got %d", skipped)
 	}
 }
 

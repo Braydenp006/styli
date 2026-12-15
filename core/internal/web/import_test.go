@@ -1,6 +1,9 @@
 package web
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,5 +63,69 @@ func TestImportRefusals(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(e.root, "Imported")); len(entries) != 0 {
 		t.Errorf("a refused import should write nothing, got %d entries", len(entries))
+	}
+}
+
+func TestImportFolderRoutesAreWindowOnly(t *testing.T) {
+	e := newEnv(t) // the network handler, as a browser reaches it
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/api/import/scan"}, {"POST", "/api/import/detect"}, {"POST", "/api/import/folder"},
+	} {
+		if resp, _ := e.req(t, c.method, c.path, map[string]string{"path": "/"}); resp.StatusCode != 404 && resp.StatusCode != 405 {
+			t.Errorf("%s %s reachable from a browser: %d", c.method, c.path, resp.StatusCode)
+		}
+	}
+}
+
+func TestImportFolderInTheWindow(t *testing.T) {
+	e := newWindowEnv(t, "wails://wails")
+	vault.Settle = 0
+	src := filepath.Join(t.TempDir(), "Uni")
+	for rel, body := range map[string]string{".obsidian/a.json": "{}", "a.md": "[[b]]", "sub/b.md": "b"} {
+		p := filepath.Join(src, filepath.FromSlash(rel))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(body), 0o644)
+	}
+	win := func(path string, body any, want int) map[string]any {
+		resp, b := e.req(t, "POST", path, body, "Host", "wails")
+		var m map[string]any
+		if resp.StatusCode != want || json.Unmarshal(b, &m) != nil {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, b)
+		}
+		return m
+	}
+	found := win("/api/import/detect", map[string]string{"path": src}, 200)["found"].([]any)
+	if len(found) != 1 || found[0].(map[string]any)["app"] != "obsidian" {
+		t.Fatalf("found %v", found)
+	}
+	got := win("/api/import/folder", map[string]string{"path": src}, 201)
+	if got["folder"] != "Imported/Uni" || got["md_notes"].(float64) != 2 {
+		t.Fatalf("import %v", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(e.root, "Imported", "Uni", "a.md")); string(b) != "[b](sub/b.md)" {
+		t.Errorf("a.md: %q", b)
+	}
+	// The notes folder itself is refused.
+	if resp, _ := e.req(t, "POST", "/api/import/folder", map[string]string{"path": e.root}, "Host", "wails"); resp.StatusCode != 422 {
+		t.Errorf("notes folder: %d", resp.StatusCode)
+	}
+	if resp, _ := e.req(t, "POST", "/api/import/folder", map[string]string{"path": "relative/path"}, "Host", "wails"); resp.StatusCode != 400 {
+		t.Errorf("relative path: %d", resp.StatusCode)
+	}
+}
+
+func TestImportZippedVault(t *testing.T) {
+	e := newEnv(t)
+	vault.Settle = 0
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for n, b := range map[string]string{"Vault/a.md": "[[b]]", "Vault/b.md": "b"} {
+		w, _ := zw.Create(n)
+		w.Write([]byte(b))
+	}
+	zw.Close()
+	got := e.call(t, "POST", "/api/import", map[string]any{"name": "Vault.zip", "data": buf.Bytes()}, 201)
+	if got["folder"] != "Imported/Vault" || got["md_notes"].(float64) != 2 {
+		t.Fatalf("import %v", got)
 	}
 }

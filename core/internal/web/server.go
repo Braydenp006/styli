@@ -98,6 +98,8 @@ type Deps struct {
 	Window string
 	// OpenURL, with Window, opens a link from a note in the system browser.
 	OpenURL func(string)
+	// PickFolder, with Window, asks for a folder with the system's own dialog: "" if it was closed.
+	PickFolder func() (string, error)
 	// Background, with Window, is the desktop app's choice to keep running
 	// with its window closed and to open at sign-in, and its Quit Styli.
 	Background *background.Controller
@@ -268,6 +270,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/window/quit", s.quitApp)
 	}
 
+	if s.Window != "" {
+		s.importFolderRoutes(mux)
+	}
 	if s.Window != "" && s.Recorder != nil {
 		s.recorderRoutes(mux)
 	}

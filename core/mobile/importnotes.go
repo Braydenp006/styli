@@ -42,9 +42,9 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 	nbs, err := importer.Import(name, data)
 	switch {
 	case errors.Is(err, importer.ErrGoodNotes):
-		return "", errors.New("goodnotes: GoodNotes files can't be brought in yet.")
+		return "", errors.New("goodnotes: " + importer.ErrGoodNotes.Error())
 	case errors.Is(err, importer.ErrNotRecognised):
-		return "", errors.New("not_recognised: Styli can bring in Notability (.note) and Samsung Notes (.sdocx) files, or a .zip of them.")
+		return "", errors.New("not_recognised: Styli can bring in Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes) files, or a .zip of them.")
 	case err != nil:
 		return "", err
 	}
@@ -78,5 +78,50 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 		return "", firstErr
 	}
 	b, err := json.Marshal(map[string]any{"notes": out, "skipped": importer.SkippedLines(skipped)})
+	return string(b), err
+}
+
+// FindNoteFolders looks for other apps' note folders (Obsidian and Logseq
+// vaults, Markdown exports, folders of Notability or Samsung Notes files)
+// under root, depth folders down, never inside notesDir. Android passes its
+// shared storage with depth 3 to look on its own; iOS passes the folder the
+// person picked (while it holds its security scope). The answer is JSON:
+//
+//	{"found":[{"path":"/storage/emulated/0/Documents/Uni","name":"Uni","app":"obsidian","notes":120,"bytes":5400000,"can_import":true}]}
+//
+// app is obsidian, logseq, joplin, markdown, notability, samsung, goodnotes or
+// collanote; can_import false comes with why, a sentence to show.
+func FindNoteFolders(root string, depth int, notesDir string) (string, error) {
+	found := importer.Detect(map[string]int{root: depth}, notesDir)
+	if found == nil {
+		found = []importer.Found{}
+	}
+	b, err := json.Marshal(map[string]any{"found": found})
+	return string(b), err
+}
+
+// ImportNoteFolder copies the folder src into notesDir/Imported as a new
+// folder: Markdown notes with their [[links]] made relative links,
+// Notability and Samsung Notes files as notebooks, other files as they are.
+// src itself is only read. The answer is JSON:
+//
+//	{"folder":"Imported/Uni","md_notes":118,"notebooks":2,"files":40,"links_kept":3,"renamed":1,"skipped":["1 GoodNotes file"]}
+//
+// An error's text is a sentence to show; "refused:" starts it when the folder
+// is too big or holds the notes folder.
+func ImportNoteFolder(src, notesDir string) (string, error) {
+	final, rep, err := importer.ImportFolder(src, filepath.Join(notesDir, ImportFolder), notesDir, true)
+	switch {
+	case errors.Is(err, importer.ErrTooBig), errors.Is(err, importer.ErrInsideNotes):
+		return "", errors.New("refused: " + err.Error())
+	case errors.Is(err, importer.ErrNotRecognised):
+		return "", errors.New("not_recognised: There are no notes in that folder that Styli can bring in.")
+	case err != nil:
+		return "", err
+	}
+	b, err := json.Marshal(map[string]any{
+		"folder": ImportFolder + "/" + filepath.Base(final), "md_notes": rep.Notes, "notebooks": rep.Notebooks,
+		"files": rep.Files, "links_kept": rep.LinksKept, "renamed": rep.Renamed, "skipped": rep.SkippedLines(),
+	})
 	return string(b), err
 }

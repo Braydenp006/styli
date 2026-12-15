@@ -30,13 +30,14 @@ const (
 var (
 	// ErrNotRecognised means the file is not a note Styli can bring in.
 	ErrNotRecognised = errors.New("Styli can't read this kind of file")
-	// ErrGoodNotes means the file is a GoodNotes note, which Styli can't read
-	// yet: its format has no public description to build a reader from.
-	ErrGoodNotes = errors.New("GoodNotes files can't be brought in yet")
+	// ErrGoodNotes means a GoodNotes notebook could not be read: it is damaged,
+	// or made by a version laid out in a way Styli doesn't know yet (the
+	// format has no public description; see goodnotes.go).
+	ErrGoodNotes = errors.New("This GoodNotes notebook can't be read: it may come from a GoodNotes version Styli doesn't know yet. In GoodNotes, export it as PDF and bring that in.")
 )
 
 // Import reads one file the user picked: a Notability .note, a Samsung Notes
-// .sdocx, or a .zip holding any number of them. name is the file's own name,
+// .sdocx, a GoodNotes .goodnotes, or a .zip holding any number of them. name is the file's own name,
 // used for the note's title where the file itself has none. Every note found
 // comes back, each ready for Write.
 func Import(name string, data []byte) ([]*Notebook, error) {
@@ -45,11 +46,11 @@ func Import(name string, data []byte) ([]*Notebook, error) {
 
 func importFile(name string, data []byte, outer bool) ([]*Notebook, error) {
 	ext := strings.ToLower(path.Ext(name))
-	if ext == ".goodnotes" {
-		return nil, ErrGoodNotes
-	}
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
+		if ext == ".goodnotes" {
+			return nil, ErrGoodNotes
+		}
 		return nil, fmt.Errorf("%w: %s", ErrNotRecognised, name)
 	}
 	if zipHas(z, func(n string) bool { return n == "pageIdInfo.dat" }) {
@@ -62,23 +63,26 @@ func importFile(name string, data []byte, outer bool) ([]*Notebook, error) {
 	if zipHas(z, func(n string) bool { return path.Base(n) == "Session.plist" }) {
 		return readNotability(z)
 	}
+	if zipHas(z, func(n string) bool { return n == "index.notes.pb" || n == "index.events.pb" }) {
+		nb, err := readGoodNotes(z, name)
+		if err != nil {
+			return nil, err
+		}
+		return []*Notebook{nb}, nil
+	}
 	if !outer {
 		return nil, fmt.Errorf("%w: %s", ErrNotRecognised, name)
 	}
 	// A zip of notes, such as a whole Notability or Samsung Notes export.
 	var out []*Notebook
 	var firstErr error
-	goodnotes := 0
+	bad := 0
 	for _, f := range z.File {
 		inner := strings.ToLower(path.Ext(f.Name))
 		if strings.HasPrefix(path.Base(f.Name), "._") || strings.Contains(f.Name, "__MACOSX/") {
 			continue
 		}
-		if inner == ".goodnotes" {
-			goodnotes++
-			continue
-		}
-		if inner != ".note" && inner != ".sdocx" {
+		if inner != ".note" && inner != ".sdocx" && inner != ".goodnotes" {
 			continue
 		}
 		if len(out) >= maxInZip {
@@ -90,21 +94,21 @@ func importFile(name string, data []byte, outer bool) ([]*Notebook, error) {
 			nbs, err = importFile(path.Base(f.Name), b, false)
 			out = append(out, nbs...)
 		}
-		if err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("%s: %w", path.Base(f.Name), err)
+		if err != nil {
+			bad++
+			if firstErr == nil {
+				firstErr = fmt.Errorf("%s: %w", path.Base(f.Name), err)
+			}
 		}
 	}
 	if len(out) == 0 {
-		switch {
-		case firstErr != nil:
+		if firstErr != nil {
 			return nil, firstErr
-		case goodnotes > 0:
-			return nil, ErrGoodNotes
 		}
-		return nil, fmt.Errorf("%w: no Notability or Samsung Notes files in %s", ErrNotRecognised, name)
+		return nil, fmt.Errorf("%w: no Notability, Samsung Notes or GoodNotes files in %s", ErrNotRecognised, name)
 	}
-	if goodnotes > 0 && len(out) > 0 {
-		out[0].Skipped = addSkip(out[0].Skipped, "GoodNotes file", goodnotes)
+	if bad > 0 {
+		out[0].Skipped = addSkip(out[0].Skipped, "note file that couldn't be read", bad)
 	}
 	return out, nil
 }

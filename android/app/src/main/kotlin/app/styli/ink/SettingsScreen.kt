@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** What the Storage settings show and do (the folder picker lives with the app's start-up code). */
-class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit, val onImport: () -> Unit = {})
+class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit, val onImport: () -> Unit = {}, val notesDir: String = "", val onImportFolder: (String) -> Unit = {})
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
@@ -252,9 +252,10 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
 /** Bringing notes over from another app (see NoteImport). */
 @Composable
 private fun ImportSettings(storage: StorageControls) {
-    Note("Bring handwritten notes over from Notability (.note files) or Samsung Notes (.sdocx files), or a .zip of them. Each becomes a notebook in the ${NoteImport.FOLDER} folder, with its ink, text and pictures.")
+    Note("Bring handwritten notes over from Notability (.note files), Samsung Notes (.sdocx files) or GoodNotes (.goodnotes files), or a .zip of them. Each becomes a notebook in the ${NoteImport.FOLDER} folder, with its ink, text and pictures.")
     Button(storage.onImport) { Text("Choose files") }
-    Note("Audio recordings and anything else Styli can't show yet are left out, and the summary says what. GoodNotes files can't be imported yet.")
+    Note("Audio recordings and anything else Styli can't show yet are left out, and the summary says what. GoodNotes text boxes, shapes and pictures are not brought in yet, only the handwriting.")
+    ImportFolderSection(storage)
 }
 
 /** Pairing this device with an atrium, and what sync is doing once it is. */

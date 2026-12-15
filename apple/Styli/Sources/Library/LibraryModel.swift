@@ -279,6 +279,84 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    // MARK: Folders from other apps (the person picks a folder in Files; the core looks inside it)
+
+    /// The note folders found in the folder picked in Files, one line each (StyliKit's FolderImport).
+    @Published var foundFolders: [FoundFolder] = []
+    /// The folder picked in Files, whose security scope the found folders are inside.
+    private var pickedFolder: URL?
+
+    /// Looks in `url`, the folder picked in Files, for notes from other apps: Obsidian and Logseq vaults, Markdown
+    /// exports, and folders of Notability or Samsung Notes files. Apps cannot see other apps' folders on iOS, so the person
+    /// picks one and Styli looks inside it.
+    func findFolders(in url: URL) {
+        guard let root else { return }
+        pickedFolder = url
+        notice = "Looking for notes…"
+        Task { @MainActor [weak self] in
+            let got = await Task.detached { () -> Result<[FoundFolder], Error> in
+                // A picked folder is readable only inside its security scope.
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return Result { FolderImport.parseFound(try CoreBridge.findNoteFolders(url.path, 3, root.path)) }
+            }.value
+            guard let self else { return }
+            switch got {
+            case .success(let found):
+                self.foundFolders = found
+                self.notice = found.isEmpty ? "Styli found no notes from other apps there." : nil
+            case .failure(let e):
+                self.foundFolders = []
+                self.notice = "Could not look in that folder: \(e.localizedDescription)"
+            }
+        }
+    }
+
+    /// Brings in the note folder `f` found by findFolders, then shows the new notes in the library and says what came of it.
+    func importFolder(_ f: FoundFolder) {
+        guard let root, let vault, let lib, let picked = pickedFolder else { return }
+        let ui = self.ui, wrote = onWritten
+        notice = "Bringing in \(f.name)…"
+        Task { @MainActor [weak self] in
+            let got = await Task.detached { () -> Result<String, Error> in
+                // The found folder is inside the one picked in Files, so its security scope is that folder's.
+                let scoped = picked.startAccessingSecurityScopedResource()
+                defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
+                return Result { try CoreBridge.importNoteFolder(f.path, root.path) }
+            }.value
+            guard let self, self.vault === vault else { return } // the folder changed meanwhile
+            switch got {
+            case .success(let json):
+                let report = FolderImport.parseReport(json)
+                wrote() // the core looks at the folder too
+                var tries = 0
+                while true { // the files were just written: they count as settled only after a moment (see Vault.settleMs)
+                    try? await Task.sleep(for: .seconds(2.5))
+                    guard self.vault === vault else { return } // the folder changed meanwhile
+                    let seen = await Task.detached { vault.look() }.value
+                    if !ui.disk.try() { continue } // a delete is under way: look again in a moment (see OnUI)
+                    let r = vault.rescan(lib, seen, nil)
+                    ui.disk.unlock()
+                    if r.changed { self.changed() }
+                    tries += 1
+                    if !r.pending || tries > 3 { break }
+                }
+                self.notice = report.map(FolderImport.summary) ?? "The notes were brought in."
+            case .failure(let e):
+                self.notice = Self.refusal(e)
+            }
+        }
+    }
+
+    /// The core's sentence for a refused folder import, without the code it starts with.
+    nonisolated static func refusal(_ e: Error) -> String {
+        let m = e.localizedDescription
+        for code in ["refused: ", "not_recognised: "] where m.hasPrefix(code) {
+            return String(m.dropFirst(code.count))
+        }
+        return m
+    }
+
     // MARK: Add a PDF (MainActivity.kt's importPdf)
 
     /// Makes a note in `folder` from the PDF at `url` (picked with the document picker): a page for each of its pages first,

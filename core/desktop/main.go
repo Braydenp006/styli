@@ -108,6 +108,13 @@ func run(vault string, hidden, clearPassword bool) error {
 			wruntime.BrowserOpenURL(*c, u)
 		}
 	}
+	pickFolder := func() (string, error) {
+		c := wctx.Load()
+		if c == nil {
+			return "", errors.New("the window isn't up")
+		}
+		return wruntime.OpenDirectoryDialog(*c, wruntime.OpenDialogOptions{Title: "Choose a folder of notes"})
+	}
 	// quitting is set before the app closes on purpose (Quit Styli, or the
 	// core failing), so closing the window then really quits, never hides.
 	var quitting atomic.Bool
@@ -168,7 +175,7 @@ func run(vault string, hidden, clearPassword bool) error {
 					case ready <- struct{}{}:
 					default:
 					}
-				}, WindowOrigin: windowOrigin(), OpenURL: openURL,
+				}, WindowOrigin: windowOrigin(), OpenURL: openURL, PickFolder: pickFolder,
 				Background: bg, WindowLock: lock, SystemLockSupported: systemlock.Supported, ClearPassword: clearPassword,
 				// The atrium moved to this computer: it is the atrium from now on.
 				BecameAtrium: func() error { return saveRole("atrium") },

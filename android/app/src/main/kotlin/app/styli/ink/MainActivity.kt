@@ -298,7 +298,7 @@ private fun Root() {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { Storage.markImportOffered(context); offerImport = false },
             title = { Text("Bring notes over from another app?") },
-            text = { Text("Styli can import handwritten notes from Notability (.note) and Samsung Notes (.sdocx), or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
+            text = { Text("Styli can import handwritten notes from Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes), or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
             confirmButton = { Button({ Storage.markImportOffered(context); offerImport = false; chooseNotes() }) { Text("Choose files") } },
             dismissButton = { TextButton({ Storage.markImportOffered(context); offerImport = false }) { Text("Not now") } },
         )
@@ -395,7 +395,8 @@ private fun Root() {
         Box(Modifier.shownOnlyIf(libraryShown).graphicsLayer { scaleX = libraryScale; scaleY = libraryScale }) {
         LibraryScreen(
             library, ui, settings,
-            StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }, ::chooseNotes),
+            StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }, ::chooseNotes, root.path,
+                { p -> pdfScope.launch { importFolder(context, vault, library, ui, p) } }),
             { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
             { folder -> mdFolder = folder; pickMarkdown.launch(arrayOf("text/markdown", "text/plain", "text/x-markdown", "application/octet-stream")) },
             { f -> requestExport(f) },

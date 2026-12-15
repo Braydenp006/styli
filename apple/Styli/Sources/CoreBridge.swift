@@ -73,6 +73,27 @@ final class CoreBridge: ObservableObject {
         return json
     }
 
+    /// The core's Mobile.findNoteFolders (ImportNotes.kt): looks inside `root`, down `depth` levels, for folders of notes
+    /// from other apps that could come into `notesDir`/Imported, and answers JSON. Apps cannot see each other's folders on
+    /// iOS, so the person picks one in Files and this looks inside it. Needs no open core, so it works before pairing.
+    /// Blocks: StyliKit's FolderImport calls it off the main thread. Throws the core's sentence to show.
+    nonisolated static func findNoteFolders(_ root: String, _ depth: Int, _ notesDir: String) throws -> String {
+        var err: NSError?
+        let json = MobileFindNoteFolders(root, depth, notesDir, &err) // a C function: the error comes back through the pointer
+        if let err { throw err }
+        return json
+    }
+
+    /// The core's Mobile.importNoteFolder (ImportNotes.kt): brings in `src`, a note folder found by findNoteFolders inside
+    /// the folder picked in Files, as notebooks in `notesDir`/Imported, and answers JSON. Apps cannot see each other's
+    /// folders on iOS, so the person picks one in Files. Needs no open core. Blocks. Throws the core's sentence to show.
+    nonisolated static func importNoteFolder(_ src: String, _ notesDir: String) throws -> String {
+        var err: NSError?
+        let json = MobileImportNoteFolder(src, notesDir, &err) // a C function: the error comes back through the pointer
+        if let err { throw err }
+        return json
+    }
+
     /// The core's own folder: Application Support/core, never inside the notes folder (it holds this device's key).
     private nonisolated static func configDir() throws -> URL {
         let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

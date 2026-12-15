@@ -27,3 +27,7 @@ core/graphify-out
 # Android signing keys: never committed (the upload key lives in GitHub secrets, see docs/ANDROID-PLAY.md)
 *.jks
 *.keystore
+
+# Built apps (CI makes them; a signed build must not end up in this public repo)
+*.ipa
+*.apk

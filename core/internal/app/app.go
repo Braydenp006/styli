@@ -86,7 +86,8 @@ type Config struct {
 	// network, for its phones.
 	Window       func(http.Handler)
 	WindowOrigin string
-	OpenURL      func(string) // opens a link from a note in the system browser (the window only)
+	OpenURL      func(string)           // opens a link from a note in the system browser (the window only)
+	PickFolder   func() (string, error) // asks for a folder with the system's own dialog ("" if closed; the window only)
 	// Background, with Window, is the desktop app's keep-running and
 	// open-at-sign-in choices and its Quit Styli (see web.Deps.Background).
 	Background *background.Controller
@@ -586,7 +587,7 @@ func Run(parent context.Context, cfg Config) error {
 	}
 	if cfg.Window != nil {
 		d := deps
-		d.Window, d.OpenURL, d.Background = cfg.WindowOrigin, cfg.OpenURL, cfg.Background
+		d.Window, d.OpenURL, d.Background, d.PickFolder = cfg.WindowOrigin, cfg.OpenURL, cfg.Background, cfg.PickFolder
 		if brs != nil { // the lock is the atrium's alone: a device has no password
 			d.WindowLock, d.SystemLockSupported = cfg.WindowLock, cfg.SystemLockSupported
 		}

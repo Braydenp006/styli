@@ -593,7 +593,39 @@ extension InkCanvasView {
         ctx.addLine(to: CGPoint(x: sx(Double(lineEnd.0)), y: sy(Double(lineEnd.1))))
         ctx.strokePath()
         ctx.restoreGState()
-        // shortcut: the angle readout (drawAngle) is not ported.
+        if lineAngle { drawAngle(ctx, sx(Double(lineStartX)), sy(Double(lineStartY)), sx(Double(lineEnd.0)), sy(Double(lineEnd.1))) }
+    }
+
+    /// The angle between the line being drawn and the level, with its readout.
+    func drawAngle(_ ctx: CGContext, _ sx: CGFloat, _ sy: CGFloat, _ ex: CGFloat, _ ey: CGFloat) {
+        let len = hypot(ex - sx, ey - sy)
+        if len < 16 { return }
+        let deg = LineGeometry.angleDeg(Float(sx), Float(sy), Float(ex), Float(ey))
+        let r = min(70, len * 0.6)
+        ctx.saveGState()
+        ctx.setStrokeColor(cgColor(Self.dragColor))
+        ctx.setLineWidth(max(1.5 * Self.PX, 2))
+        ctx.move(to: CGPoint(x: sx, y: sy))
+        ctx.addLine(to: CGPoint(x: sx + max(r * 1.5, 60), y: sy))
+        ctx.strokePath()
+        ctx.setLineWidth(3)
+        let arc = UIBezierPath(arcCenter: CGPoint(x: sx, y: sy), radius: r, startAngle: 0,
+                               endAngle: -CGFloat(deg) * .pi / 180, clockwise: false)
+        ctx.addPath(arc.cgPath)
+        ctx.strokePath()
+        let text = NSAttributedString(string: LineGeometry.angleLabel(deg),
+                                      attributes: [.font: UIFont.systemFont(ofSize: 17), .foregroundColor: UIColor.white])
+        let size = text.size()
+        let w = size.width + 28
+        let cx = min(max(ex + 24 + w / 2, w / 2 + 8), bounds.width - w / 2 - 8)
+        let cy = max(ey - 36, 40)
+        ctx.setFillColor(cgColor(0xE632_2B3A))
+        ctx.addPath(UIBezierPath(roundedRect: CGRect(x: cx - w / 2, y: cy - 28, width: w, height: 50), cornerRadius: 25).cgPath)
+        ctx.fillPath()
+        UIGraphicsPushContext(ctx)
+        text.draw(at: CGPoint(x: cx - size.width / 2, y: cy - size.height / 2))
+        UIGraphicsPopContext()
+        ctx.restoreGState()
     }
 
     /// The dots as the pen draws them, on the screen.

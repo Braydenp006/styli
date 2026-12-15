@@ -408,8 +408,7 @@ extension InkCanvasView {
                 if tap {
                     if !cancelled, let cell = lineTable()?.cellAt(Float(dragStartX), Float(dragStartY)) { cellSel = cell }
                 } else if let m = moved {
-                    // shortcut: Android carries a selection dropped mostly over another page onto that page (moveToOtherPage); not ported.
-                    _ = model.transform(selection, m)
+                    if drag != .move || !moveToOtherPage(m) { _ = model.transform(selection, m) }
                 }
             }
             loop.removeAll()
@@ -424,6 +423,29 @@ extension InkCanvasView {
             lassoing = false
             changed(true)
         }
+    }
+
+    /// Carries a selection dragged mostly over another page onto that page. The copy is made first and the selection
+    /// taken off its own page only after it worked, so a failed copy cannot lose it.
+    private func moveToOtherPage(_ m: Affine) -> Bool {
+        guard let l = layout else { return false }
+        let src = model
+        let boxes = src.order.filter { selection.contains($0) }.compactMap { self.boxOf($0) }
+        if boxes.isEmpty { return false }
+        let left = boxes.map { $0.l }.min()!
+        let top = boxes.map { $0.t }.min()!
+        let (ox, oy) = l.origin(src)
+        let cx = ox + (left + boxes.map { $0.r }.max()!) / 2 + m.e
+        let cy = oy + (top + boxes.map { $0.b }.max()!) / 2 + m.f
+        guard let dst = l.pageAt(cx, cy), dst !== src else { return false }
+        guard let clip = Clip.of("", src, selection, { self.boxOf($0) }) else { return false }
+        let (dx, dy) = l.origin(dst)
+        let ids = dst.paste(clip, Float(ox + left + m.e - dx), Float(oy + top + m.f - dy))
+        if ids.isEmpty { return false }
+        _ = src.delete(selection)
+        becomeWork(dst)
+        selection.formUnion(ids)
+        return true
     }
 
     // ---- The lasso's drawing: the loop, the frame and its handles ----

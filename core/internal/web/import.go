@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"styli/core/internal/importer"
@@ -49,6 +50,11 @@ func (s *server) importNotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := filepath.Base(strings.ReplaceAll(req.Name, "\\", "/"))
+	if importer.IsMarkdownZip(req.Data) { // a zipped vault or Markdown export: brought in as a folder
+		final, rep, err := importer.ImportZipTree(name, req.Data, filepath.Join(s.Vault.Root(), ImportFolder), s.Vault.Notebooks())
+		s.treeImported(w, name, final, rep, err)
+		return
+	}
 	if !s.Vault.Notebooks() {
 		fail(w, http.StatusConflict, "no_notebooks", "This atrium doesn't keep handwritten notebooks, so notes can't be brought in here.")
 		return
@@ -58,9 +64,9 @@ func (s *server) importNotes(w http.ResponseWriter, r *http.Request) {
 		code, msg := "unreadable", sentence(err.Error())
 		switch {
 		case errors.Is(err, importer.ErrGoodNotes):
-			code, msg = "goodnotes", "GoodNotes files can't be brought in yet."
+			code, msg = "goodnotes", importer.ErrGoodNotes.Error()
 		case errors.Is(err, importer.ErrNotRecognised):
-			code, msg = "not_recognised", "Styli can bring in Notability (.note) and Samsung Notes (.sdocx) files, or a .zip of them."
+			code, msg = "not_recognised", "Styli can bring in Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes) files, or a .zip of them."
 		}
 		fail(w, http.StatusUnprocessableEntity, code, msg)
 		return
@@ -93,17 +99,7 @@ func (s *server) importNotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Make the new notebooks notes now, rather than at the next scan. A file
-	// too fresh to read is picked up by the scan that follows.
-	if changes, _, err := s.Vault.Rescan(); err != nil {
-		s.Logf("web: import scan: %v", err)
-	} else {
-		for _, c := range changes {
-			if c.Kind != vault.WentMissing {
-				s.reindex(c.ID)
-			}
-		}
-	}
+	s.adoptImported()
 	if gs, err := s.Vault.List(); err == nil {
 		byDir := map[string]string{}
 		for _, g := range gs {
@@ -119,4 +115,122 @@ func (s *server) importNotes(w http.ResponseWriter, r *http.Request) {
 		"notes":   out,
 		"skipped": importer.SkippedLines(skipped),
 	})
+}
+
+// adoptImported makes what an import wrote notes now, rather than at the next
+// scan. A file too fresh to read is picked up by the scan that follows.
+func (s *server) adoptImported() {
+	changes, _, err := s.Vault.Rescan()
+	if err != nil {
+		s.Logf("web: import scan: %v", err)
+		return
+	}
+	for _, c := range changes {
+		if c.Kind != vault.WentMissing {
+			s.reindex(c.ID)
+		}
+	}
+}
+
+// treeImported answers for a whole folder brought in (ImportTree's result).
+func (s *server) treeImported(w http.ResponseWriter, name, final string, rep *importer.TreeReport, err error) {
+	switch {
+	case errors.Is(err, importer.ErrTooBig), errors.Is(err, importer.ErrInsideNotes):
+		fail(w, http.StatusUnprocessableEntity, "refused", err.Error())
+		return
+	case errors.Is(err, importer.ErrNotRecognised):
+		fail(w, http.StatusUnprocessableEntity, "not_recognised", "There are no notes in "+name+" that Styli can bring in.")
+		return
+	case err != nil:
+		s.Logf("web: import %s: %v", name, err)
+		fail(w, http.StatusInternalServerError, "internal", "The notes couldn't be saved. Try again.")
+		return
+	}
+	s.adoptImported()
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"folder":     ImportFolder + "/" + filepath.Base(final),
+		"notes":      []importedNote{},
+		"md_notes":   rep.Notes,
+		"notebooks":  rep.Notebooks,
+		"files":      rep.Files,
+		"links_kept": rep.LinksKept,
+		"renamed":    rep.Renamed,
+		"skipped":    rep.SkippedLines(),
+	})
+}
+
+// Folders on this computer (the desktop window only, see importFolderRoutes):
+// a browser elsewhere must never make the atrium look through its disk.
+func (s *server) importFolderRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/import/scan", s.importScan)
+	mux.HandleFunc("POST /api/import/detect", s.importDetect)
+	mux.HandleFunc("POST /api/import/folder", s.importFolder)
+	mux.HandleFunc("POST /api/import/pick", s.importPick)
+}
+
+// importPick asks for a folder with the system's own dialog. path is "" when it was closed.
+func (s *server) importPick(w http.ResponseWriter, r *http.Request) {
+	if s.PickFolder == nil {
+		fail(w, http.StatusNotFound, "no_dialog", "This window can't show a folder dialog.")
+		return
+	}
+	p, err := s.PickFolder()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"path": p})
+}
+
+// importScan looks for other apps' note folders in the usual places on this computer.
+func (s *server) importScan(w http.ResponseWriter, r *http.Request) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"found": nonNil(importer.Detect(importer.KnownRoots(home, runtime.GOOS), s.Vault.Root()))})
+}
+
+func readFolderReq(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || !filepath.IsAbs(req.Path) {
+		fail(w, http.StatusBadRequest, "bad_request", "Pick a folder on this computer.")
+		return "", false
+	}
+	return filepath.Clean(req.Path), true
+}
+
+// importDetect says what note folders are in the folder the person picked (it, or ones inside it).
+func (s *server) importDetect(w http.ResponseWriter, r *http.Request) {
+	p, ok := readFolderReq(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"found": nonNil(importer.Detect(map[string]int{p: 3}, s.Vault.Root()))})
+}
+
+// importFolder copies one folder into Imported. The folder itself is only read.
+func (s *server) importFolder(w http.ResponseWriter, r *http.Request) {
+	p, ok := readFolderReq(w, r)
+	if !ok {
+		return
+	}
+	final, rep, err := importer.ImportFolder(p, filepath.Join(s.Vault.Root(), ImportFolder), s.Vault.Root(), s.Vault.Notebooks())
+	if errors.Is(err, os.ErrNotExist) {
+		fail(w, http.StatusNotFound, "not_found", "That folder isn't there any more.")
+		return
+	}
+	s.treeImported(w, filepath.Base(p), final, rep, err)
+}
+
+func nonNil(f []importer.Found) []importer.Found {
+	if f == nil {
+		return []importer.Found{}
+	}
+	return f
 }

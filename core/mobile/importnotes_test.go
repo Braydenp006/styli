@@ -33,3 +33,21 @@ func TestImportNotes(t *testing.T) {
 		t.Errorf("text: %v", err)
 	}
 }
+
+func TestImportNoteFolder(t *testing.T) {
+	notes := t.TempDir()
+	src := filepath.Join(t.TempDir(), "Uni")
+	os.MkdirAll(filepath.Join(src, ".obsidian"), 0o755)
+	os.WriteFile(filepath.Join(src, "a.md"), []byte("[[a]]"), 0o644)
+	js, err := FindNoteFolders(filepath.Dir(src), 2, notes)
+	if err != nil || !strings.Contains(js, `"app":"obsidian"`) {
+		t.Fatalf("find: %s %v", js, err)
+	}
+	js, err = ImportNoteFolder(src, notes)
+	if err != nil || !strings.Contains(js, `"folder":"Imported/Uni"`) {
+		t.Fatalf("import: %s %v", js, err)
+	}
+	if _, err := ImportNoteFolder(notes, notes); err == nil || !strings.HasPrefix(err.Error(), "refused: ") {
+		t.Errorf("notes folder: %v", err)
+	}
+}

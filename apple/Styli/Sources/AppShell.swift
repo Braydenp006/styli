@@ -82,7 +82,7 @@ struct AppShell: View {
                 Button("Choose files") { Storage.markImportOffered(); offerImport = false; model.pickingNotes = true }
                 Button("Not now", role: .cancel) { Storage.markImportOffered(); offerImport = false }
             } message: {
-                Text("Styli can import handwritten notes from Notability (.note) and Samsung Notes (.sdocx), or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
+                Text("Styli can import handwritten notes from Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes), or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
             }
             .onAppear {
                 let c = core; model.onWritten = { [weak c] in c?.rescan() }
