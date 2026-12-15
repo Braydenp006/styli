@@ -86,10 +86,23 @@ func (c *Core) AudireSettingsJSON() (string, error) {
 }
 
 // SetAudireTapOnly is Settings, Audire, "Fill out notes": "Only when I tap" (true) or "When the transcript is done".
+// It is an atrium setting, so it is changed on the atrium (SetAtriumSettings); an error says it wasn't. A device not
+// paired yet has no atrium, and keeps it itself.
 func (c *Core) SetAudireTapOnly(tapOnly bool) error {
-	h := c.set.Hub()
-	h.AI.AudireTapOnly = tapOnly
-	return c.set.SetHub(h)
+	c.mu.Lock()
+	paired := c.engine != nil
+	c.mu.Unlock()
+	if !paired {
+		h := c.set.Hub()
+		h.AI.AudireTapOnly = tapOnly
+		return c.set.SetHub(h)
+	}
+	b, _ := json.Marshal(map[string]any{"ai": map[string]bool{"audire_tap_only": tapOnly}})
+	out, err := c.SetAtriumSettings(string(b))
+	if err == nil && out == `{"need_password":true}` {
+		err = errors.New("the atrium asks for its password before its settings change: change this in Settings, Atrium")
+	}
+	return err
 }
 
 // SetAudireReader is Settings, AI, Audire, "Fill out notes on": this device's reader (here, with server and model) or

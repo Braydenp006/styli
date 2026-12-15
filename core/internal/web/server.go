@@ -122,6 +122,7 @@ type server struct {
 	shapes shapeCache // page sizes by page log version, for page lists
 
 	filling sync.Map // note IDs being filled out now (see audire.go)
+	seen    seenHub  // the atrium's settings as a device's page last read them (atriumsettings.go)
 }
 
 // New returns the API handler.
@@ -258,7 +259,11 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/signin", s.signin)
 	mux.HandleFunc("POST /api/signout", s.signout)
 	mux.HandleFunc("POST /api/password", s.setPassword)
-	mux.HandleFunc("POST /api/confirm", s.confirmPassword)
+	if s.Sync != nil {
+		mux.HandleFunc("POST /api/confirm", s.confirmAtrium) // the atrium's password, for its settings
+	} else {
+		mux.HandleFunc("POST /api/confirm", s.confirmPassword)
+	}
 	mux.HandleFunc("GET /api/browsers", s.listBrowsers)
 	mux.HandleFunc("POST /api/browsers/links", s.admin(s.newBrowserLink))
 	mux.HandleFunc("POST /api/browsers/{id}/remove", s.admin(s.removeBrowser))
@@ -290,9 +295,14 @@ func (s *server) routes(mux *http.ServeMux) {
 	}
 
 	mux.HandleFunc("GET /api/settings", s.getSettings)
-	mux.HandleFunc("PUT /api/settings/hub", s.admin(s.putHub))
+	if s.Sync != nil { // a device: the Atrium sections are the atrium's own settings (atriumsettings.go)
+		mux.HandleFunc("PUT /api/settings/hub", s.admin(s.putAtriumHub))
+		mux.HandleFunc("PUT /api/settings/reader-key", s.admin(s.putAtriumReaderKey))
+	} else {
+		mux.HandleFunc("PUT /api/settings/hub", s.admin(s.putHub))
+		mux.HandleFunc("PUT /api/settings/reader-key", s.admin(s.putReaderKey))
+	}
 	mux.HandleFunc("PUT /api/settings/device", s.admin(s.putDevice))
-	mux.HandleFunc("PUT /api/settings/reader-key", s.admin(s.putReaderKey))
 }
 
 // guard applies the rules every request must pass, then sets the security

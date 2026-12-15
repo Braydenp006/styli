@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"styli/core/internal/settings"
 	"testing"
 	"time"
 
@@ -46,7 +47,11 @@ func startAtrium(t *testing.T) *atrium {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := syncsrv.Deps{Vault: v, Logf: t.Logf, Pairing: p}
+	set, err := settings.Open(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := syncsrv.Deps{Vault: v, Logf: t.Logf, Pairing: p, Settings: set}
 	if atriumAI != nil {
 		deps.Converter = atriumAI(v)
 	}

@@ -57,3 +57,13 @@ test("describeLinkNow lets the button be used when the switch is on and nothing 
   assert.deepEqual(describeLinkNow({ linkerOn: true, linking: false }), { disabled: false, reason: "" });
   assert.deepEqual(describeLinkNow(), { disabled: true, reason: "Turn on “Find related notes” above to use this." });
 });
+
+test("both web-only switches are sent off as well as on, so switching them off sticks", async () => {
+  const { toForm, toSettings } = await import("../ui/static/js/settingsform.js");
+  const s = { hub: { name: "", history: { on: true, window_minutes: 5, max_versions: 0, max_age_days: 0, per_period: 0 }, trash_retention_days: 30, time_check: { on: false }, signin_per_address: true, devices_need_password: true, ai: {} }, device: { name: "Laptop" }, trash_retention_days: 30 };
+  const f = toForm(s);
+  assert.equal(f.devicesNeedPassword, true);
+  const out = toSettings({ ...f, signInPerAddress: false, devicesNeedPassword: false });
+  assert.equal(out.hub.signin_per_address, false);
+  assert.equal(out.hub.devices_need_password, false);
+});

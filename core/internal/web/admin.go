@@ -358,6 +358,10 @@ func (s *server) settingsJSON() map[string]any {
 }
 
 func (s *server) getSettings(w http.ResponseWriter, r *http.Request) {
+	if s.Sync != nil {
+		writeJSON(w, http.StatusOK, s.deviceSettingsJSON())
+		return
+	}
 	writeJSON(w, http.StatusOK, s.settingsJSON())
 }
 
@@ -365,8 +369,14 @@ func (s *server) getSettings(w http.ResponseWriter, r *http.Request) {
 // to send the fields it changes.
 func (s *server) putHub(w http.ResponseWriter, r *http.Request) {
 	h := s.Settings.Hub()
+	was := h.DevicesNeedPassword
 	if err := readJSON(w, r, &h); err != nil {
 		s.failErr(w, err)
+		return
+	}
+	// Only checked when it is turned on, so a removed password never blocks saving the rest.
+	if h.DevicesNeedPassword && !was && (s.Browsers == nil || !s.Browsers.HasPassword()) {
+		fail(w, http.StatusBadRequest, "no_password", "Set the atrium's password under Browsers first, then devices can be asked for it.")
 		return
 	}
 	if err := s.Settings.SetHub(h); err != nil {

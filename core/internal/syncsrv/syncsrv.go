@@ -91,6 +91,10 @@ type Deps struct {
 	Presets func() ([]settings.PDFPreset, string)
 	// WindowLock, if set, is the atrium's desktop window lock (see window.go).
 	WindowLock WindowLock
+	// Settings, if set, are the atrium's settings, which paired devices may read and change (see atriumsettings.go).
+	Settings *settings.Store
+	// Password, if set, is the atrium's password, which devices give first when the atrium asks for it.
+	Password Password
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
 	// Only tests set it, to stand in for an atrium that is newer or older.
 	Protocol int
@@ -98,7 +102,8 @@ type Deps struct {
 
 type server struct {
 	Deps
-	staged *staged
+	staged    *staged
+	confirmed confirms // devices that gave the atrium's password lately (atriumsettings.go)
 }
 
 func (s *server) protocol() int {
@@ -166,6 +171,7 @@ func newHandler(d Deps) http.Handler {
 	s.searchRoutes(mux)
 	s.recoverRoutes(mux)
 	s.windowRoutes(mux)
+	s.settingsRoutes(mux)
 	s.handoverRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)

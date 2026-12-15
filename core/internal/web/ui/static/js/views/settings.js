@@ -20,6 +20,7 @@ let saved = null; // the form values as the atrium has them
 let form = null; // the form values as they are on screen
 let fields = {}; // form key -> its input
 let seq = 0;
+let place = { device: false, offline: false }; // a device's page (the desktop app), and whether its atrium is away
 let nextId = 0;
 
 let aiCard = null;
@@ -82,6 +83,7 @@ export async function show(route) {
     const s = await api.get("/api/settings");
     if (mine !== seq) return;
     readerKeys = s.reader_keys || {};
+    place = { device: !!s.is_device, offline: !!s.atrium_offline };
     saved = toForm(s);
     form = { ...saved };
     draw();
@@ -395,9 +397,13 @@ function draw() {
 
     aiCard,
 
-    card("Sign-in attempts", "After 10 wrong links or passwords in a minute, the atrium waits a minute before taking more. This only matters when the atrium is open to a network others use.",
+    // Who may reach the atrium is decided on its own page only, never from a device.
+    place.device ? null : card("Sign-in attempts", "After 10 wrong links or passwords in a minute, the atrium waits a minute before taking more. This only matters when the atrium is open to a network others use.",
       toggle({ key: "signInPerAddress", label: "Count wrong tries for each network address",
         help: "Wrong tries from one address then make only that address wait, instead of every browser. Leave this off if the atrium sits behind a reverse proxy: every browser then has the proxy's address." })),
+    place.device ? null : card("Changes from devices", "Paired phones, tablets and laptops can change the settings under Atrium.",
+      toggle({ key: "devicesNeedPassword", label: "Ask for the atrium's password first",
+        help: "A device then asks for the password before its first change, and again after 10 minutes. Set a password under Browsers first." })),
 
     browsersCard(),
     pairingCard(),
@@ -415,6 +421,7 @@ function draw() {
   drawPresets();
   drawAIStatus();
   buildNav();
+  if (place.offline) showAtriumAway();
   if (section === "pair") pairNow();
   observePane();
   syncDeviceDays();
@@ -458,6 +465,16 @@ function pairNow() {
   if (!card) return;
   showGroup(card);
   card.dispatchEvent(new CustomEvent("pair-now"));
+}
+
+// On a device whose atrium can't be reached, the Atrium sections show the settings this device last heard, and can't be
+// changed: a change is never kept to send later, where it could land over a newer one.
+function showAtriumAway() {
+  setChildren(notice, h("p", { class: "hint" }, "Can't reach your atrium. The Atrium sections show the settings this device last heard; connect to change them."));
+  for (const c of element.querySelectorAll(".settings-card")) {
+    if (DEVICE_GROUPS.has(groupTitle(c)) || groupTitle(c) === "About") continue;
+    for (const el of c.querySelectorAll("input, select, textarea, button")) el.disabled = true;
+  }
 }
 
 // ---- the list of sections: one is shown at a time ----

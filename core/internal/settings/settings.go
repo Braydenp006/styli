@@ -209,6 +209,10 @@ type Hub struct {
 	// one address no longer stop everyone else for a minute. Off by default: behind a reverse proxy every browser
 	// comes from the proxy's address, and the shared count is then the same as before.
 	SignInPerAddress bool `json:"signin_per_address,omitempty"`
+	// DevicesNeedPassword makes a paired device give the atrium's password before it changes these settings (it then
+	// stays trusted for a while, as a browser does). Off by default; only the atrium's web page changes it, never a device,
+	// and it can only be on while the atrium has a password (the web page checks that).
+	DevicesNeedPassword bool `json:"devices_need_password,omitempty"`
 }
 
 // Device is this device's own settings.

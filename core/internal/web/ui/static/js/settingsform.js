@@ -111,6 +111,7 @@ export function toForm(s) {
     trashDays: String(h.trash_retention_days),
     timeOn: h.time_check.on,
     signInPerAddress: h.signin_per_address === true,
+    devicesNeedPassword: h.devices_need_password === true,
     timeServer: h.time_check.server || DEFAULT_TIME_SERVER,
     aiServer: conv.server || "",
     aiModel: conv.model || "",
@@ -242,7 +243,10 @@ export function toSettings(f) {
       },
       trash_retention_days: trashDays,
       time_check: { on: f.timeOn, server },
-      ...(f.signInPerAddress === true ? { signin_per_address: true } : {}), // off is stored by leaving it out
+      // Sent as false too: the atrium keeps any field left out, so leaving it out could never switch it off. A device's
+      // page sends them unchanged, and its core sends on only what changed (web/atriumsettings.go).
+      signin_per_address: f.signInPerAddress === true,
+      devices_need_password: f.devicesNeedPassword === true,
       ai: {
         ...(f.aiRest || {}),
         ...(aiProfile ? { default_profile: aiProfile } : {}),

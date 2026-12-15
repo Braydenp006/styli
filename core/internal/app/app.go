@@ -382,6 +382,25 @@ func Run(parent context.Context, cfg Config) error {
 
 	// The sync API, for paired devices only (mutual TLS with pinned keys). It
 	// may face the network; the web UI below stays on this machine.
+	// The atrium's web UI is for trusted browsers only (see browsers); devices give its password too, when the atrium
+	// asks for it before they change its settings (syncsrv, atriumsettings.go). A
+	// device's page is for that machine alone, until the desktop app replaces it.
+	var brs *browsers.List
+	if engine == nil {
+		if brs, err = browsers.Open(cfg.Vault); err != nil {
+			return err
+		}
+		if cfg.ClearPassword {
+			if err := brs.ClearPassword(); err != nil {
+				return err
+			}
+			cfg.Logf("the web password was removed; set a new one in Settings, Browsers")
+		}
+		if cfg.Window != nil && cfg.WindowLock != nil {
+			cfg.WindowLock.Use(windowPassword{brs})
+		}
+	}
+
 	syncErr := make(chan error, 1)
 	var pair *pairing.Atrium
 	var devList *devices.List
@@ -424,6 +443,10 @@ func Run(parent context.Context, cfg Config) error {
 			cfg.Logf("handover: this atrium carries on from %s", key.ID)
 		}
 		deps := syncsrv.Deps{Vault: v, Store: st, Logf: cfg.Logf, Version: cfg.Version, Observe: feed.Add, Pairing: pair, Recovery: recovering, Handover: moving, HandoverSource: src}
+		deps.Settings = set
+		if brs != nil { // a nil *List in the interface would not be nil
+			deps.Password = brs
+		}
 		if cfg.Window != nil && cfg.WindowLock != nil { // a nil *Lock in the interface would not be nil
 			deps.WindowLock = cfg.WindowLock
 		}
@@ -518,24 +541,6 @@ func Run(parent context.Context, cfg Config) error {
 	}
 	if webTLS != nil {
 		webTLS.MinVersion = tls.VersionTLS12
-	}
-
-	// The atrium's web UI is for trusted browsers only (see browsers). A
-	// device's page is for that machine alone, until the desktop app replaces it.
-	var brs *browsers.List
-	if engine == nil {
-		if brs, err = browsers.Open(cfg.Vault); err != nil {
-			return err
-		}
-		if cfg.ClearPassword {
-			if err := brs.ClearPassword(); err != nil {
-				return err
-			}
-			cfg.Logf("the web password was removed; set a new one in Settings, Browsers")
-		}
-		if cfg.Window != nil && cfg.WindowLock != nil {
-			cfg.WindowLock.Use(windowPassword{brs})
-		}
 	}
 
 	var mv web.Mover
