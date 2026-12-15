@@ -21,7 +21,13 @@ struct NoteHeader<Menu: View>: View {
     let onFull: () -> Void
     let onConvert: () -> Void
     let onConvertBlocked: (String) -> Void
+    /// A phone (ToolRail.kt's isPhone): the name, Add, Convert now and the menu; the status takes the subtitle's line,
+    /// Full screen is in the menu, and the lock that is not built yet is left out.
+    var phone = false
+    var onRename: (() -> Void)? = nil // a tap on the name renames the note
     @ViewBuilder let menu: () -> Menu
+
+    private var shownSubtitle: String { phone && status != nil ? status! : subtitle }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -32,25 +38,29 @@ struct NoteHeader<Menu: View>: View {
                     .font(.custom("Georgia", size: 17, relativeTo: .headline))
                     .foregroundStyle(Sty.ink)
                     .lineLimit(1)
-                if !subtitle.isEmpty { Text(subtitle)
+                if !shownSubtitle.isEmpty { Text(shownSubtitle)
                     .font(StyType.caption)
                     .foregroundStyle(Sty.inkMuted)
                     .lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { onRename?() }
+            .accessibilityAddTraits(onRename == nil ? [] : .isButton)
+            .accessibilityHint(onRename == nil ? "" : "Renames the note")
 
-            if let status {
+            if let status, !phone {
                 Text(status)
                     .font(StyType.caption)
                     .fontWeight(.medium)
                     .foregroundStyle(Sty.inkMuted)
             }
 
-            IconBtn("Lock: the AI won't change this note (not built yet)", Icons24.LOCK, enabled: false) {}
+            if !phone { IconBtn("Lock: the AI won't change this note (not built yet)", Icons24.LOCK, enabled: false) {} }
 
             IconBtn("Add an image or a photo", NoteHeaderIcons.plus, action: onAdd)
 
-            IconBtn("Full screen", NoteHeaderIcons.full, action: onFull)
+            if !phone { IconBtn("Full screen", NoteHeaderIcons.full, action: onFull) }
 
             Button("Convert now") {
                 if let why = convertWhyNot {
@@ -65,7 +75,7 @@ struct NoteHeader<Menu: View>: View {
 
             menu()
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, phone ? 4 : 12)
         .frame(height: 60)
         .frame(maxWidth: .infinity)
         .background(Sty.surface)

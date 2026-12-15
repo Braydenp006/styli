@@ -111,6 +111,7 @@ private struct InkScreen: View {
 
     let cover: CoverEdit? // set when this is the cover editor: the page is the note's cover
     @State private var coverName: String? // naming a cover design to save (the cover editor only)
+    @State private var renaming: String? // the new name being typed, after a tap on the note's name
 
     init(file: NoteFile, notebook: Notebook, settings: AppSettings, cover: CoverEdit? = nil, onBack: @escaping () -> Void) {
         self.file = file
@@ -130,7 +131,7 @@ private struct InkScreen: View {
         let canvas = NoteCanvas(notebook: notebook, controller: rail.controller)
             .anchorPreference(key: RailAnchors.self, value: .bounds) { ["canvas": $0] }
             // A phone: the folder panel's arrow in the page's bottom left corner, just above the tool bar.
-            .overlay(alignment: .bottomLeading) { if width == .compact { FolderArrowButton().padding(StySize.space3) } }
+            .overlay(alignment: .bottomLeading) { if width == .compact && !full { FolderArrowButton().padding(StySize.space3).padding(.bottom, 64) } } // above the sheet's bar
             .overlay { SelectionBar(rail: rail, controller: rail.controller) }
         let bar = ToolRail(rail: rail, controller: rail.controller, side: side)
         // The page with its page bar underneath and the zoom pill over its bottom (a phone has no page bar).
@@ -139,7 +140,7 @@ private struct InkScreen: View {
             canvas.overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
                     ZoomPill(controller: rail.controller)
-                    if width != .compact && cover == nil { // the cover editor has one page and nothing to convert
+                    if cover == nil && !full { // the cover editor has one page and nothing to convert; full screen is the page and its tools
                         PageBar(controller: rail.controller)
                         ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: cards != nil,
                                        onOpenNote: { if let r = related { Task.detached { r.load() } } },
@@ -149,31 +150,26 @@ private struct InkScreen: View {
                 }
             }
         }
+        // The page and its sheet reach the bottom edge (the sheet keeps its text clear of the home bar), unless the toolbar
+        // sits there; a toolbar at the side keeps its buttons above the home bar.
+        .ignoresSafeArea(.container, edges: side != .bottom ? .bottom : [])
         let screen = VStack(spacing: 0) {
-            if width != .compact && !full { if let cover { coverHeader(cover) } else { header } }
+            if !full { if let cover { coverHeader(cover) } else { header } }
             Group {
-                if full { canvas } else {
                 switch side {
                 case .left: HStack(spacing: 0) { bar; page }
                 case .right: HStack(spacing: 0) { page; bar }
                 case .top: VStack(spacing: 0) { bar; page }
                 case .bottom: VStack(spacing: 0) { page; bar }
                 }
-                }
             }
-            // A phone with the toolbar on top: it goes under the floating back button and name.
-            .padding(.top, width == .compact && side == .top && !full ? StySize.touch + StySize.space3 : 0)
-            // On an iPad the page and its sheet reach the bottom edge (the sheet keeps its text clear of the home bar),
-            // unless the toolbar sits there.
-            .ignoresSafeArea(.container, edges: width != .compact && (side != .bottom || full) ? .bottom : [])
             .overlayPreferenceValue(RailAnchors.self) { anchors in
                 GeometryReader { g in popout(anchors, g) }
             }
         }
-        .overlay(alignment: .top) { if width == .compact && !full { floatingHeader } } // a phone: glass buttons over the page
         // Over the page, under the header, while the reader converts this notebook; drawing stays possible around it.
         .overlay(alignment: .top) {
-            if let c = convert?.conv, c.converting, !full, width != .compact {
+            if let c = convert?.conv, c.converting, !full {
                 ConvertBar(c: c, canCancel: !(convert?.busy ?? true)) { runConvert { $0.cancel() } }
                     .padding(.top, 60 + StySize.space2).padding(.horizontal, StySize.space2)
             }
@@ -193,7 +189,7 @@ private struct InkScreen: View {
             }
         }
         .overlay(alignment: .top) {
-            ChooseBar(controller: rail.controller) { export($0) }.padding(.top, width == .compact ? StySize.touch + StySize.space3 : 60)
+            ChooseBar(controller: rail.controller) { export($0) }.padding(.top, full ? StySize.space3 : 60)
         }
         .sheet(item: $exported) { e in ShareSheet(items: [e.url]) }
         .modifier(DataWindows(controller: rail.controller))
@@ -214,6 +210,14 @@ private struct InkScreen: View {
             TextField("Name", text: $rail.nameText)
             Button("Cancel", role: .cancel) { rail.naming = nil }
             Button("Save") { if let c = rail.naming { rail.shelf?.rename(c, rail.nameText) }; rail.naming = nil }
+        }
+        .alert("Rename note", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: Binding(get: { renaming ?? "" }, set: { renaming = $0 }))
+            Button("Cancel", role: .cancel) { renaming = nil }
+            Button("Rename") {
+                let n = renaming ?? ""; renaming = nil
+                if !n.trimmingCharacters(in: .whitespaces).isEmpty && n != file.name { rail.keep(file); model.renameNote(file, n) }
+            }
         }
         .alert("Save as a cover design", isPresented: Binding(get: { coverName != nil }, set: { if !$0 { coverName = nil } })) {
             TextField("Name", text: Binding(get: { coverName ?? "" }, set: { coverName = $0 }))
@@ -319,18 +323,6 @@ private struct InkScreen: View {
         Binding(get: { rail.tCols }, set: { n in rail.tCols = n; rail.controller.with { $0.tableCols = n } })
     }
 
-    /// A phone's header (DESIGN.md, iPhone layout): back, the name and the folder panel, floating in glass over the page.
-    private var floatingHeader: some View {
-        HStack(spacing: StySize.space2) {
-            IconBtn("Back to the Tabularium", MoreIcons.back) { rail.keep(file); onBack() }.styGlass(in: Circle())
-            Text(file.name).font(.custom("Georgia", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
-                .padding(.horizontal, StySize.space3).frame(height: StySize.touch).styGlass(in: Capsule())
-            Spacer(minLength: 0)
-            noteMenu.styGlass(in: Circle())
-        }
-        .padding(.horizontal, StySize.space3).padding(.top, StySize.space2)
-    }
-
     /// The sheet's "Note" view (ToolRail.kt): a version being read takes its place; otherwise each part that works here, under its heading.
     @ViewBuilder private var noteView: some View {
         let paired = core.api?.paired() ?? false
@@ -373,7 +365,8 @@ private struct InkScreen: View {
         let why = ConvertState.whyNot(paired: core.api?.paired() ?? false, c: c, pdf: file.kind == .pdf, busy: convert?.busy ?? true)
         return NoteHeader(title: file.name, subtitle: "", status: ConvertState.headerStatus(c), convertWhyNot: why,
                           onBack: { rail.keep(file); onBack() }, onAdd: { addOpen.toggle() }, onFull: { rail.open = nil; addOpen = false; full = true },
-                          onConvert: { runConvert { $0.convertNow() } }, onConvertBlocked: { model.notice = $0 }) { noteMenu }
+                          onConvert: { runConvert { $0.convertNow() } }, onConvertBlocked: { model.notice = $0 },
+                          phone: width == .compact, onRename: { renaming = file.name }) { noteMenu }
     }
 
     /// The cover editor's bar (ToolRail.kt's CoverHeaderActions): what is being drawn, Save as template, Full screen, Done
@@ -387,7 +380,7 @@ private struct InkScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button("Save as template") { coverName = "" }.buttonStyle(StyButtonStyle())
-            IconBtn("Full screen", "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7") { rail.open = nil; full = true }
+            if width != .compact { IconBtn("Full screen", "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7") { rail.open = nil; full = true } }
             Button("Done") { onBack() }.buttonStyle(StyButtonStyle(primary: true))
             noteMenu
         }
@@ -407,6 +400,7 @@ private struct InkScreen: View {
     /// The note's menu (ToolRail.kt's page menu): export it as a PDF, or choose the pages to export.
     private var noteMenu: some View {
         Menu {
+            if width == .compact { Button("Full screen") { rail.open = nil; addOpen = false; full = true } } // a phone's header has no room for it
             if cover != nil { Button("Page settings...") { rail.open = nil; rail.pageSettings = true } } else {
             Button("Insert a blank page after this one") { rail.controller.insertPageAfter() }
             Button("Page settings...") { rail.open = nil; rail.pageSettings = true }

@@ -47,7 +47,11 @@ const foldersBtn = typeof Styli.folders === "function"
   : null;
 document.getElementById("bar").append(
   h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Close and go back", onclick: () => leave() }, icon("back", 22)),
-  h("div", { class: "titles" }, h("h1", {}, Styli.title())),
+  h("div", { class: "titles" }, typeof Styli.rename === "function"
+    // A tap on the name renames the note (where the app offers it): the text is saved first.
+    ? h("h1", { role: "button", tabindex: "0", title: "Rename", style: "cursor: pointer",
+        onclick: () => { if (save()) Styli.rename(); else if (!blocked) setStatus("Not saved yet", true); } }, Styli.title())
+    : h("h1", {}, Styli.title())),
   h("div", { class: "seg", role: "group", "aria-label": "View" }, modeBtns), status, menuBtn);
 if (foldersBtn) document.body.append(foldersBtn);
 document.getElementById("bar").after(fmt.element);
@@ -70,8 +74,11 @@ window.visualViewport?.addEventListener("resize", placeFmt);
 window.visualViewport?.addEventListener("scroll", placeFmt);
 phone.addEventListener("change", placeFmt);
 
+// A new, empty note starts with its title line: what is typed there names the note (the app renames it on the way out).
+const loaded = Styli.load();
+const fresh = loaded === "";
 ed = createEditor(document.getElementById("editor"), {
-  doc: Styli.load(),
+  doc: fresh ? "# " : loaded,
   settings: { ...settings(), docMode: settings().mode !== "markdown" },
   onState: (st) => fmt.update(st),
   onChange: () => { dirty = true; if (!blocked) { setStatus("Unsaved changes"); clearTimeout(timer); timer = setTimeout(() => save(), 1500); } },
@@ -139,5 +146,6 @@ window.styliLeave = leave;
 document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
 window.addEventListener("pagehide", () => save());
 paint();
+if (fresh) ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } }); // the cursor after "# ", ready for the title
 ed.focus();
 

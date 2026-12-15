@@ -158,6 +158,19 @@ interface Store {
 const val QUICK_NOTES_FOLDER = "Quick notes"
 
 /** A quick note's name from the time [millis] in [zone]: "Dec 11 14.32" (a dot, since a colon is not allowed in a file name everywhere). */
+/**
+ * The name a Markdown note takes from its title (DESIGN.md, "New Markdown notes are named by their title"): its first line,
+ * when that is a heading, if the note still has the name it was made with ("Untitled", "Untitled 2"..., or a quick note's
+ * time name in Quick notes). Null when it keeps its name: a name chosen by hand is never changed.
+ */
+fun titleName(name: String, inQuickNotes: Boolean, text: String): String? {
+    val made = Regex("""Untitled( \d+)?""").matches(name) || (inQuickNotes && Regex("""[A-Z][a-z]{2} \d{1,2} \d{2}\.\d{2}( \d+)?""").matches(name))
+    val first = text.lineSequence().firstOrNull() ?: return null
+    if (!made || !first.startsWith("#")) return null
+    val title = first.trimStart('#').trim()
+    return title.takeIf { it.isNotEmpty() && it != name }
+}
+
 fun quickNoteName(millis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
     java.time.format.DateTimeFormatter.ofPattern("MMM d HH.mm", java.util.Locale.ENGLISH).format(java.time.Instant.ofEpochMilli(millis).atZone(zone))
 
@@ -277,6 +290,15 @@ class Library(private val clock: () -> Long = System::currentTimeMillis) {
     fun forget(folder: Folder, file: NoteFile) {
         require(file.missing && file in folder.files) { "only a missing note can be forgotten" }
         folder.files.remove(file)
+    }
+
+    /** Renames a Markdown note after its title line, when [titleName] says it takes it. True if it was renamed. */
+    fun nameFromTitle(file: NoteFile): Boolean {
+        val folder = root.allFolders().firstOrNull { f -> f.files.any { it === file } } ?: return false
+        val text = file.disk?.takeIf { it.isFile }?.readText() ?: return false
+        val title = titleName(file.name, folder.name == QUICK_NOTES_FOLDER && root.folders.any { it === folder }, text) ?: return false
+        renameFile(folder, file, title)
+        return true
     }
 
     fun renameFile(folder: Folder, file: NoteFile, name: String) {

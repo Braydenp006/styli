@@ -57,6 +57,7 @@ struct AppShell: View {
     @State private var section: AppSection = AppSection(rawValue: UserDefaults.standard.string(forKey: "styliSection") ?? "") ?? .tabularium
     /// The first start (or the first since importing came in): offer it once (MainActivity.kt's offerImport).
     @State private var offerImport = !Storage.importOffered() && !UserDefaults.standard.bool(forKey: "styliShots")
+    @State private var renamingMarkdown: String? // the new name being typed, after a tap on a Markdown note's name
 
     var body: some View {
         shell
@@ -139,8 +140,17 @@ struct AppShell: View {
         } else if let f = model.markdown, let url = Self.markdownFile(f), let root = model.root {
             // .id: a file opened from the folder panel replaces this one, so the editor starts again on it.
             MarkdownEditorView(file: url, root: root, onSaved: { core.rescan() }, onFolders: { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = true } },
-                               onClose: { model.markdown = nil; model.changed() })
+                               onRename: { renamingMarkdown = f.name },
+                               onClose: { model.markdown = nil; model.nameFromTitle(f, url); model.changed() })
                 .id(url)
+                .alert("Rename note", isPresented: Binding(get: { renamingMarkdown != nil }, set: { if !$0 { renamingMarkdown = nil } })) {
+                    TextField("Name", text: Binding(get: { renamingMarkdown ?? "" }, set: { renamingMarkdown = $0 }))
+                    Button("Cancel", role: .cancel) { renamingMarkdown = nil }
+                    Button("Rename") {
+                        let n = renamingMarkdown ?? ""; renamingMarkdown = nil
+                        if !n.trimmingCharacters(in: .whitespaces).isEmpty && n != f.name { model.renameNote(f, n) }
+                    }
+                }
         } else if let f = model.open {
             NoteScreen(file: f).id(ObjectIdentifier(f))
         } else {

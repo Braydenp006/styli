@@ -151,6 +151,17 @@ public extension Store {
 public let QUICK_NOTES_FOLDER = "Quick notes"
 
 /// A quick note's name from the time [millis] in [zone]: "Dec 11 14.32" (a dot, since a colon is not allowed in a file name everywhere).
+/// The name a Markdown note takes from its title (DESIGN.md, "New Markdown notes are named by their title"): its first line,
+/// when that is a heading, if the note still has the name it was made with ("Untitled", "Untitled 2"..., or a quick note's
+/// time name in Quick notes). Nil when it keeps its name: a name chosen by hand is never changed.
+public func titleName(_ name: String, inQuickNotes: Bool, _ text: String) -> String? {
+    let made = name.range(of: #"^Untitled( \d+)?$"#, options: .regularExpression) != nil
+        || (inQuickNotes && name.range(of: #"^[A-Z][a-z]{2} \d{1,2} \d{2}\.\d{2}( \d+)?$"#, options: .regularExpression) != nil)
+    guard made, let first = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first, first.hasPrefix("#") else { return nil }
+    let title = first.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
+    return title.isEmpty || title == name ? nil : title
+}
+
 public func quickNoteName(_ millis: Int, _ zone: TimeZone = .current) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX") // Kotlin's Locale.ENGLISH: English month names whatever the device's language

@@ -182,6 +182,27 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    /// Renames a note from its editor (a tap on its name). A note is renamed closed, as from the Tabularium: the open one is
+    /// saved and handed back first, then opened again under its new name.
+    func renameNote(_ f: NoteFile, _ name: String) {
+        guard let lib, let folder = lib.root.allFolders().first(where: { $0.files.contains { $0 === f } }) else { return }
+        let ink = open === f, md = markdown === f
+        if ink { closeNote() }
+        if md { markdown = nil } // the editor saved its text before asking
+        _ = attempt("rename it") { try lib.renameFile(folder, f, name) }
+        if ink || md { show(f) }
+    }
+
+    /// A new Markdown note (or a quick note) starts with a "# " title line; on the way out of the editor it takes the name of
+    /// what was typed there, if it still has the name it was made with (see titleName).
+    func nameFromTitle(_ f: NoteFile, _ url: URL) {
+        guard let lib, let folder = lib.root.allFolders().first(where: { $0.files.contains { $0 === f } }),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let quick = folder.name == QUICK_NOTES_FOLDER && lib.root.folders.contains { $0 === folder }
+        guard let title = titleName(f.name, inQuickNotes: quick, text) else { return }
+        _ = attempt("name it after its title") { try lib.renameFile(folder, f, title) }
+    }
+
     /// Leaves the open note: it is saved and handed back, so the core may sync it.
     func closeNote() {
         guard let f = open else { return }

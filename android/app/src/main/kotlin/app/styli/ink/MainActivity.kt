@@ -142,6 +142,7 @@ private fun Root() {
     val ui = remember { LibUi() }
     val settings = remember(vault) { AppSettings().also { s -> vault.readSettings()?.let(s::restore) } }
     // Sync with the atrium, through the Go core: opened in the background, running while the app is in front.
+    var editingMarkdown by remember { mutableStateOf<NoteFile?>(null) } // the Markdown note handed to MarkdownActivity
     val sync = remember(vault) { SyncCore(context, root, vault.lock).also { s -> vault.onLetGo = s::notebookClosed } }
     LaunchedEffect(sync, library) {
         SyncCore.current = sync
@@ -156,7 +157,11 @@ private fun Root() {
     androidx.compose.runtime.DisposableEffect(owner, sync) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             when (e) {
-                androidx.lifecycle.Lifecycle.Event.ON_START -> Thread { sync.enter() }.start()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    // Back from the Markdown editor: a new note (or a quick note) takes the name of its title line.
+                    editingMarkdown?.let { f -> editingMarkdown = null; ui.attempt(context, "name it after its title") { if (library.nameFromTitle(f)) ui.changed() } }
+                    Thread { sync.enter() }.start()
+                }
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> sync.leave()
                 else -> {}
             }
@@ -400,7 +405,7 @@ private fun Root() {
             sync,
             { settling = it },
             root = root,
-        ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }
+        ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }
         }
         // Opening a note grows it in from slightly smaller over the Tabularium; closing it shrinks it away.
         noteShift.AnimatedContent(
@@ -419,7 +424,7 @@ private fun Root() {
                 file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { only -> requestExport(file, only) }, convertSave = { vault.save(library) },
                     chooseAtStart = chooseOnOpen === file, onChooseStarted = { chooseOnOpen = null },
                     relatedFiles = { library.root.allFiles().map { it.second } }, libraryVersion = { ui.version },
-                    openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null } }
+                    openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
@@ -1203,12 +1208,12 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             Box(mod.onGloballyPositioned { boxRect = it.boundsInWindow() }) {
                 canvasView(Modifier.fillMaxSize())
                 val which = open
-                if (which != null && which != "page" && !full) {
+                if (which != null && which != "page") { // the toolbar stays in full screen, and so do its pop-outs
                     Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = null })
                     popout(which)
                 }
                 val info = sel
-                if (info != null && open == null && !full) androidx.compose.ui.layout.Layout(
+                if (info != null && open == null) androidx.compose.ui.layout.Layout(
                     content = {
                         val chipX = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() } // where each panel's button is along the bar
                         var barW by remember { mutableStateOf(0) }
@@ -1279,8 +1284,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 onConvert = convert::convertNow, onConvertBlocked = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() })
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val rail: @Composable (Modifier) -> Unit = { m -> ToolRail(side, entries, m) { k, r -> btnRects[k] = r } }
-                if (full) canvasBox(Modifier.fillMaxSize())
-                else when (side) {
+                when (side) { // full screen hides the header, the page bar and the sheet; the toolbar stays
                     RailSide.LEFT -> Row(Modifier.fillMaxSize()) { rail(Modifier.fillMaxHeight()); canvasBox(Modifier.weight(1f).fillMaxHeight()) }
                     RailSide.RIGHT -> Row(Modifier.fillMaxSize()) { canvasBox(Modifier.weight(1f).fillMaxHeight()); rail(Modifier.fillMaxHeight()) }
                     RailSide.TOP -> Column(Modifier.fillMaxSize()) { rail(Modifier.fillMaxWidth()); canvasBox(Modifier.weight(1f).fillMaxWidth()) }

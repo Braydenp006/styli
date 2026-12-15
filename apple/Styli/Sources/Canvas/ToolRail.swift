@@ -289,7 +289,7 @@ struct ToolRail: View {
             ScrollView(v ? .vertical : .horizontal, showsIndicators: false) { stack }
         }
         .frame(maxWidth: v ? nil : .infinity, maxHeight: v ? .infinity : nil)
-        .background(Sty.surface)
+        .background(Sty.surface.ignoresSafeArea(edges: v ? .bottom : [])) // a side rail's colour runs under the home bar, its buttons do not
         .overlay(alignment: edge) {
             Rectangle().fill(Sty.border).frame(width: v ? 1 : nil, height: v ? nil : 1)
         }

@@ -190,7 +190,7 @@ struct LibraryView: View {
         return popout(btn, g, close: close) {
             menuRow("New folder") { close(); action = .newFolder(here) }
             menuRow("Add a PDF") { close(); pdfInto = here; pickingPdf = true }
-            menuRow("New Markdown file") { close(); action = .newMarkdown(here) }
+            menuRow("New Markdown file") { close(); newMarkdown(here) }
             menuRow("Import notes from other services: later", enabled: false) {}
         }
     }
@@ -532,12 +532,7 @@ struct LibraryView: View {
                 if let f = made { model.show(f) }
             }
         case let .newMarkdown(folder):
-            NameDialog(title: "New Markdown file", start: "", onDismiss: close) { n in
-                close()
-                var made: NoteFile?
-                model.attempt("make the file") { made = try lib.addFile(folder, n, .markdown) }
-                if let f = made { model.show(f) }
-            }
+            Color.clear.onAppear { close(); newMarkdown(folder) }
         case .deleteFile, .deleteFolder, .deleteSelected:
             let items = deleteItemsOf(a)
             DialogCard(title: deleteTitle(a), onDismiss: close) {
@@ -665,6 +660,16 @@ private extension View {
     /// Makes this a place to drop a dragged note or folder, which then moves into [folder].
     func dropTarget(_ lib: LibraryView, _ folder: Folder) -> some View {
         dropDestination(for: String.self) { tokens, _ in lib.drop(tokens, into: folder) } isTargeted: { lib.hover(folder, $0) }
+    }
+}
+
+extension LibraryView {
+    /// A new Markdown note: no name to ask for. It opens on its "# " title line, and what is typed there names it on the way out.
+    func newMarkdown(_ folder: Folder) {
+        guard let lib = model.lib else { return }
+        var made: NoteFile?
+        _ = model.attempt("make the file") { made = try lib.addFile(folder, "Untitled", .markdown) }
+        if let f = made { model.show(f) }
     }
 }
 

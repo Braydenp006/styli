@@ -160,3 +160,20 @@ class LibraryTest {
         assertEquals("Edited 2 days ago", agoText(2 * 86_400_000L, 0))
     }
 }
+
+class TitleNameTest {
+    @org.junit.Test fun newNoteTakesItsTitle() {
+        org.junit.Assert.assertEquals("Shopping", titleName("Untitled", false, "# Shopping\nmilk"))
+        org.junit.Assert.assertEquals("Plans", titleName("Untitled 3", false, "## Plans  "))
+    }
+    @org.junit.Test fun quickNoteTakesItsTitleOnlyInQuickNotes() {
+        org.junit.Assert.assertEquals("Idea", titleName("Dec 15 09.30", true, "# Idea"))
+        org.junit.Assert.assertNull(titleName("Dec 15 09.30", false, "# Idea"))
+    }
+    @org.junit.Test fun handChosenNamesAndNoHeadingStay() {
+        org.junit.Assert.assertNull(titleName("Groceries", false, "# Shopping"))
+        org.junit.Assert.assertNull(titleName("Untitled", false, "Shopping"))
+        org.junit.Assert.assertNull(titleName("Untitled", false, "# "))
+        org.junit.Assert.assertNull(titleName("Untitled", false, ""))
+    }
+}

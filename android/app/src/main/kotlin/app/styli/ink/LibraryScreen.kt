@@ -697,7 +697,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     coverFor?.let { f -> CoverPicker(f, covers) { coverFor = null } }
 
     newMarkdown?.let { folder ->
-        NameDialog("New Markdown file", "", { newMarkdown = null }) { name -> newMarkdown = null; ui.attempt(context, "make the file") { open(lib.addFile(folder, name, FileKind.MARKDOWN)) } }
+        // No name to ask for: the note opens on its "# " title line, and what is typed there names it on the way out.
+        androidx.compose.runtime.LaunchedEffect(folder) { newMarkdown = null; ui.attempt(context, "make the file") { open(lib.addFile(folder, "Untitled", FileKind.MARKDOWN)) } }
     }
 
     if (creating) NewFileDialog(lib, here, settings, onDismiss = { creating = false }) { name, folder, look ->
