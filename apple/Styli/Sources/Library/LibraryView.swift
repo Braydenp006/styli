@@ -460,13 +460,13 @@ struct LibraryView: View {
         let phone = width == .compact
         return HStack(spacing: StySize.space3) {
             if phone {
-                Button { action = .newFile(here) } label: { fab { StyIcon(ic: .newNote, size: 28) } }
+                Button { action = .newFile(here) } label: { fab { StyIcon(ic: .stylus, size: 28) } }
                     .buttonStyle(.plain).accessibilityLabel("New handwritten note")
                 Button {
                     var made: NoteFile?
                     model.attempt("make the quick note") { made = try lib.quickMarkdown() }
                     if let f = made { model.show(f) }
-                } label: { honey { StyIcon(ic: .pen, color: Sty.onHoney, size: 26) } }
+                } label: { honey { StyIcon(ic: .lines, color: Sty.onHoney, size: 26) } }
                 .buttonStyle(.plain).accessibilityLabel("Quick note")
             } else {
                 // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
@@ -474,9 +474,9 @@ struct LibraryView: View {
                     var made: NoteFile?
                     model.attempt("make the quick note") { made = try lib.quickNote(defaultLook(model.settings)) }
                     if let f = made { model.show(f) }
-                } label: { fab { StyIcon(ic: .pen, size: 26) } }
+                } label: { fab { StyIcon(ic: .lines, size: 26) } }
                 .buttonStyle(.plain).accessibilityLabel("Quick note")
-                Button { action = .newFile(here) } label: { honey { StyIcon(ic: .newNote, color: Sty.onHoney, size: 28) } }
+                Button { action = .newFile(here) } label: { honey { StyIcon(ic: .stylus, color: Sty.onHoney, size: 28) } }
                     .buttonStyle(.plain).accessibilityLabel("New note")
             }
         }

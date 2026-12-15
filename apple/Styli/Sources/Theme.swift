@@ -26,10 +26,10 @@ enum Sty {
     static let borderStrong = token(0x857760, 0x7A6E5C)  // border-strong
     static let ink = token(0x1E1B17, 0xF3ECDF)           // ink
     static let inkMuted = token(0x5C5346, 0xB8AD99)      // ink-muted
-    static let honey = token(0xC8902E, 0xE0AE57)         // honey (fill only)
+    static let honey = token(0xF2A20F, 0xF2A20F)         // honey (fill only)
     static let onHoney = token(0x1E1B17, 0x1E1B17)       // on-honey
-    static let honeyText = token(0x8A5A12, 0xE0AE57)     // honey-text
-    static let honeyTint = token(0xC8902E33, 0xE0AE5733, alpha: true) // honey-tint
+    static let honeyText = token(0x975500, 0xF2A20F)     // honey-text
+    static let honeyTint = token(0xF2A20F33, 0xF2A20F33, alpha: true) // honey-tint
     static let danger = token(0xB3261E, 0xF2B8B5)        // danger
     static let success = token(0x2E6B45, 0x8FD3A8)       // success
 }

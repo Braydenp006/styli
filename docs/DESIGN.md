@@ -14,7 +14,7 @@ Core goals:
 - A local AI that converts handwriting and diagrams to text and organizes notes into topics, with the Nexus, an Obsidian-style graph of the links.
 - Portable output: standard Markdown files any editor can open.
 
-The name is Styli (the Roman writing tool, and the plural of stylus). Visual identity: style A (ancient meets modern: Marcellus headings, Inter body, bone and ink neutrals) with beeswax amber (#C8902E) as the accent. Logo (for now): a tilted wax tablet with glossy honey wax and an aged bone stylus, no tile. See the [identity explorations](https://claude.ai/artifact/8R57m9N22P5fNPKnGsob9J), the [Styli design system](https://claude.ai/artifact/CbHziiUDvVrqqKMGVKJ344) (tokens in `design/tokens.json`) and the [screen mockups](https://claude.ai/artifact/DdEZz7DPrtKNAR97AQFGRF).
+The name is Styli (the Roman writing tool, and the plural of stylus). Visual identity: style A (ancient meets modern: Marcellus headings, Inter body, bone and ink neutrals) with bright honey (#F2A20F, brightened on 2026-12-14 to match the logo) as the accent. Logo: a honey tile with three written lines and a bone stylus (see `design/DESIGN-SYSTEM.md`, Logo). See the [identity explorations](https://claude.ai/artifact/8R57m9N22P5fNPKnGsob9J), the [Styli design system](https://claude.ai/artifact/CbHziiUDvVrqqKMGVKJ344) (tokens in `design/tokens.json`) and the [screen mockups](https://claude.ai/artifact/DdEZz7DPrtKNAR97AQFGRF).
 
 ## Architecture
 

@@ -22,12 +22,12 @@ class StyColors(
 
 internal val StyLight = StyColors(
     Color(0xFFF6F1E7), Color(0xFFFFFDF8), Color(0xFFEDE5D5), Color(0xFFE2D9C6), Color(0xFF857760),
-    Color(0xFF1E1B17), Color(0xFF5C5346), Color(0xFFC8902E), Color(0xFF1E1B17), Color(0xFF8A5A12), Color(0x33C8902E),
+    Color(0xFF1E1B17), Color(0xFF5C5346), Color(0xFFF2A20F), Color(0xFF1E1B17), Color(0xFF975500), Color(0x33F2A20F),
     Color(0xFFB3261E), Color(0xFFFAF6EE),
 )
 internal val StyDark = StyColors(
     Color(0xFF1A1713), Color(0xFF24201B), Color(0xFF201C17), Color(0xFF3A332A), Color(0xFF7A6E5C),
-    Color(0xFFF3ECDF), Color(0xFFB8AD99), Color(0xFFE0AE57), Color(0xFF1E1B17), Color(0xFFE0AE57), Color(0x33E0AE57),
+    Color(0xFFF3ECDF), Color(0xFFB8AD99), Color(0xFFF2A20F), Color(0xFF1E1B17), Color(0xFFF2A20F), Color(0x33F2A20F),
     Color(0xFFF2B8B5), Color(0xFF2D2720), dark = true,
 )
 

@@ -558,13 +558,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     .semantics { contentDescription = "New handwritten note" }
                                     .clickable { creating = true },
                                 contentAlignment = Alignment.Center,
-                            ) { StyIcon(Ic.NEWNOTE, sty.ink, 28.dp) }
+                            ) { StyIcon(Ic.STYLUS, sty.ink, 28.dp) }
                             Box(
                                 Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey)
                                     .semantics { contentDescription = "Quick note" }
                                     .clickable { ui.attempt(context, "make the quick note") { open(lib.quickMarkdown()) } },
                                 contentAlignment = Alignment.Center,
-                            ) { StyIcon(Ic.PEN, sty.onHoney, 26.dp) }
+                            ) { StyIcon(Ic.LINES, sty.onHoney, 26.dp) }
                         } else {
                             // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                             Box(
@@ -572,11 +572,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     .semantics { contentDescription = "Quick note" }
                                     .clickable { ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) } },
                                 contentAlignment = Alignment.Center,
-                            ) { StyIcon(Ic.PEN, sty.ink, 26.dp) }
+                            ) { StyIcon(Ic.LINES, sty.ink, 26.dp) }
                             Box(
                                 Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey).clickable { creating = true },
                                 contentAlignment = Alignment.Center,
-                            ) { StyIcon(Ic.NEWNOTE, sty.onHoney, 28.dp) }
+                            ) { StyIcon(Ic.STYLUS, sty.onHoney, 28.dp) }
                         }
                     }
                     if (phone) Column(Modifier.align(Alignment.BottomEnd).padding(end = StySize.space4, bottom = StySize.space4), verticalArrangement = Arrangement.spacedBy(StySize.space3)) { fabs() }

@@ -34,7 +34,8 @@ Line icons, 1.5 px stroke at 20 px, rounded caps and joins, drawn in `ink` or `i
 
 A squircle honey tile that is the wax itself (bright honey at the top left deepening to amber at the bottom right), with three dark brown written lines and a large bone stylus lying across it: a writing point at the lower left, a jointed shaft, and a bone's rounded head at the upper right, outlined in dark brown with a soft shadow (redesigned 2026-12-14). The same mark works on light and dark backgrounds.
 
-- `styli-mark-light-bg.svg` and `styli-mark-dark-bg.svg` are the same file, kept under both names so existing references keep working.
+- `styli-mark-light-bg.svg` and `styli-mark-dark-bg.svg` are the same file, kept under both names so existing references keep working. The logo is a picture (a PNG inside the SVG), not a drawing.
+- Every icon and logo file is made from the three pictures in `logos/source/` (the tile full bleed, the tile without the stylus, the stylus alone on green) by `python3 design/logos/source/make_icons.py`. To change the logo, replace those three (same 2048 px grid) and run it again.
 - The app icons use the tile full bleed (iOS `AppIcon.png`, desktop `icon.png`); Android's adaptive icon splits it into a honey background and a stylus foreground, with a stylus-only monochrome layer for themed icons.
 - Next to the name, the wordmark is STYLI in Marcellus capitals with 0.06em letter spacing.
 - It stays readable down to 16 px, so favicons use it as is.

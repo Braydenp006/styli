@@ -99,7 +99,12 @@ extension IconBtn where Content == SvgIcon {
 }
 
 /// Line icons on a 24 grid, 1.5 stroke, rounded caps and joins (StyIcons.kt's Ic).
-enum Ic { case library, nexus, route, newNote, trash, settings, plus, pin, chevron, grip, pen }
+enum Ic {
+    case library, nexus, route, stylus, trash, settings, plus, pin, chevron, grip, lines
+
+    /// The logo's bone stylus as a 24-grid outline (StyIcons.kt's STYLUS): a new notebook.
+    static let stylusPath = "M3.00 21.00L4.31 17.50L11.94 9.86C12.65 9.16 12.58 8.23 12.71 7.68C12.38 6.79 12.77 5.79 13.61 5.35C14.46 4.91 15.50 5.16 16.05 5.94C16.19 6.65 18.06 7.10 18.76 7.25C19.54 7.79 19.80 8.83 19.36 9.68C18.92 10.53 17.92 10.91 17.02 10.59C15.77 11.42 14.84 11.35 14.14 12.06L6.50 19.69Z"
+}
 
 struct StyIcon: View {
     let ic: Ic
@@ -127,16 +132,11 @@ struct StyIcon: View {
             case .route: // a path through notes
                 path.move(to: p(7, 18)); path.addCurve(to: p(17, 6), control1: p(18, 18), control2: p(6, 11))
                 circle(p(6, 18), 2); circle(p(18, 6), 2)
-            case .newNote:
-                path.move(to: p(14, 4)); path.addLine(to: p(6, 4)); path.addLine(to: p(6, 20)); path.addLine(to: p(18, 20)); path.addLine(to: p(18, 11))
-                line(p(9, 9), p(12, 9)); line(p(9, 13), p(15, 13))
-                path.move(to: p(20, 4)); path.addLine(to: p(13, 11)); path.addLine(to: p(12.5, 12.5)); path.addLine(to: p(14, 12)); path.addLine(to: p(21, 5))
+            case .stylus: path.addPath(SvgShape(d: Ic.stylusPath).path(in: CGRect(origin: .zero, size: sz)))
             case .trash:
                 line(p(4, 7), p(20, 7)); path.move(to: p(9, 7)); path.addLine(to: p(9, 4)); path.addLine(to: p(15, 4)); path.addLine(to: p(15, 7))
                 path.move(to: p(6, 7)); path.addLine(to: p(7, 20)); path.addLine(to: p(17, 20)); path.addLine(to: p(18, 7))
-            case .pen:
-                path.move(to: p(4, 20)); path.addLine(to: p(8, 20)); path.addLine(to: p(19, 9)); path.addLine(to: p(15, 5)); path.addLine(to: p(4, 16)); path.closeSubpath()
-                line(p(13.5, 6.5), p(17.5, 10.5))
+            case .lines: line(p(4, 7), p(20, 7)); line(p(4, 12), p(16.5, 12)); line(p(4, 17), p(12, 17)) // the logo's written lines: a Markdown note
             case .grip: line(p(5, 8), p(19, 8)); line(p(5, 12), p(19, 12)); line(p(5, 16), p(19, 16))
             case .settings:
                 for (y, x) in [(CGFloat(6), CGFloat(9)), (12, 15), (18, 8)] { line(p(4, y), p(20, y)); circle(p(x, y), 2.5) }
