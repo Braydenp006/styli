@@ -114,7 +114,7 @@ internal fun FolderPanel(
         }
     }
 
-    Column(Modifier.width(300.dp).fillMaxHeight().background(sty.sidebar).border(1.dp, sty.border).statusBarsPadding().padding(vertical = StySize.space3, horizontal = StySize.space2)) {
+    Column(Modifier.width(300.dp).fillMaxHeight().background(sty.sidebar).border(1.dp, sty.edge).statusBarsPadding().padding(vertical = StySize.space3, horizontal = StySize.space2)) {
         Text("Folders", Modifier.padding(horizontal = StySize.space2, vertical = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
             // The top level: tap to go there, and a place to drop things too.

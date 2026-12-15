@@ -172,7 +172,7 @@ private fun SelectionSettings(s: AppSettings) {
 internal fun SettingsCard(content: @Composable () -> Unit) {
     val sty = LocalSty.current
     Column(
-        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space5),
+        Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.edge, StyShapes.Lg).padding(StySize.space5),
         verticalArrangement = Arrangement.spacedBy(StySize.space3),
     ) { content() }
 }

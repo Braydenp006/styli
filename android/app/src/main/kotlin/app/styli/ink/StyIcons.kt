@@ -106,11 +106,20 @@ fun MenuIcon(open: Boolean, color: Color, size: Dp = 24.dp) {
     }
 }
 
-/** The corners of a honeycomb hexagon, point up, centred on (cx, cy) with corner radius [r]: the selection mark's shape. */
-inline fun hexagon(cx: Float, cy: Float, r: Float, to: (Float, Float, Boolean) -> Unit) {
-    for (i in 0 until 6) {
-        val a = Math.toRadians(-90.0 + 60.0 * i)
-        to(cx + r * Math.cos(a).toFloat(), cy + r * Math.sin(a).toFloat(), i == 0)
+/**
+ * A honeycomb hexagon, point up, centred on (cx, cy) with corner radius [r]: the selection mark's shape, with slightly
+ * rounded corners (2026-12-15): each corner is cut a fifth of the way along both sides and bent round.
+ */
+fun hexagonPath(cx: Float, cy: Float, r: Float): android.graphics.Path {
+    val v = (0 until 6).map { i -> val a = Math.toRadians(-90.0 + 60.0 * i); floatArrayOf(cx + r * Math.cos(a).toFloat(), cy + r * Math.sin(a).toFloat()) }
+    fun toward(a: FloatArray, b: FloatArray) = floatArrayOf(a[0] + (b[0] - a[0]) * 0.2f, a[1] + (b[1] - a[1]) * 0.2f)
+    return android.graphics.Path().apply {
+        val s = toward(v[0], v[5]); moveTo(s[0], s[1])
+        for (i in 0 until 6) {
+            val n = v[(i + 1) % 6]; val b = toward(v[i], n); val a = toward(n, v[i])
+            quadTo(v[i][0], v[i][1], b[0], b[1]); lineTo(a[0], a[1])
+        }
+        close()
     }
 }
 

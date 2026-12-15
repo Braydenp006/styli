@@ -22,14 +22,15 @@ struct TrashView: View {
             Text(items.isEmpty ? "Nothing in the trash." : "Deleted files stay here until you bring them back or delete them for good. Hold one for more.")
                 .font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
             ScrollView {
-                FlowLayout(spacing: StySize.space3, lineSpacing: StySize.space3) {
+                // The library's gap and margins, so as many fit to a row as there (four small on a phone; it showed three).
+                FlowLayout(spacing: gridGap(model.ui.noteSize), lineSpacing: gridGap(model.ui.noteSize)) {
                     ForEach(items.indices, id: \.self) { i in card(items[i], now) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, StySize.space4).padding(.bottom, StySize.space6)
             }
         }
-        .padding(.horizontal, compact ? StySize.space4 : StySize.space6)
+        .padding(.horizontal, compact ? StySize.space3 : StySize.space6)
         .padding(.top, StySize.space5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())

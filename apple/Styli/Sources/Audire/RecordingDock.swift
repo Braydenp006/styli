@@ -15,6 +15,8 @@ struct RecordingDock: View {
     static let glassID = "recordingGlass"
     /// The grow and shrink: a spring with a little give, like Liquid Glass; none when the system asks for less motion.
     static func morph(_ calm: Bool) -> Animation { calm ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.18) }
+    /// The shrink back into the bar: the same spring with no give, so the bar does not overshoot and flicker as it lands.
+    static func fold(_ calm: Bool) -> Animation { calm ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0) }
 
     private let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 
@@ -56,6 +58,8 @@ struct RecordingDock: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Recording")
             .accessibilityAction(named: "Show full screen") { withAnimation(Self.morph(calm)) { rec.expanded = true } }
+            // Like the full view (AppShell): no fade, so the one glass never dips while it turns into the other.
+            .transition(.identity)
         }
     }
 }

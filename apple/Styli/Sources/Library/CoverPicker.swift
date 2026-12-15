@@ -24,7 +24,7 @@ struct CoverThumb: View {
             .frame(width: width)
             .overlay { if let picture { Image(uiImage: picture).resizable().scaledToFill() } }
             .clipShape(StyShape.md)
-            .overlay { StyShape.md.stroke(Sty.border, lineWidth: 1) }
+            .overlay { StyShape.md.stroke(Sty.edge, lineWidth: 1) }
             .onAppear { draw() }
             .onChange(of: page.revision) { _ in draw() }
     }

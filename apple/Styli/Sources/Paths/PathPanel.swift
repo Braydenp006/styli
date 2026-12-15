@@ -78,7 +78,7 @@ private struct PathList: View {
                 if searching {
                     TextField("Find a path", text: $query).font(StyType.body).foregroundStyle(Sty.ink)
                         .focused($searchFocus).submitLabel(.search)
-                        .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                        .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
                         .onAppear { searchFocus = true }
                     IconBtn("Stop finding", CLOSE_X) { searching = false; query = "" }
                 } else {
@@ -299,7 +299,7 @@ private struct PathDetail: View {
                 .font(StyType.body).foregroundStyle(Sty.ink)
                 .focused($field, equals: .description).disabled(lock)
                 .onChange(of: description) { _, d in if d.count > 400 { description = String(d.prefix(400)) } }
-                .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
             if lock {
                 Text("This path was changed on two devices. Settle it in the editor first.").font(StyType.small).foregroundStyle(Sty.inkMuted)
                 if let f = ctl.local[ctl.path], f.canOpen { Button("Open in the editor") { onOpen(f) }.buttonStyle(StyButtonStyle()) }
@@ -406,7 +406,7 @@ private struct StopRow: View {
             TextField("About this stop", text: $comment, axis: .vertical)
                 .font(StyType.body).foregroundStyle(Sty.ink)
                 .focused($focused).disabled(lock)
-                .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
                 .accessibilityLabel("About \(entry.title) on this path")
             Divider().overlay(Sty.border).padding(.top, StySize.space1)
         }
@@ -432,7 +432,7 @@ private struct StopRow: View {
         }
         .frame(width: 30, height: 40)
         .clipShape(StyShape.md)
-        .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+        .overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
         .accessibilityHidden(true)
     }
 }
@@ -457,7 +457,7 @@ private struct PathOverviewSection: View {
             if editing {
                 TextField("", text: $text, axis: .vertical).lineLimit(4...)
                     .font(StyType.body).foregroundStyle(Sty.ink)
-                    .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                    .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
                     .accessibilityLabel("The overview")
                 HStack(spacing: StySize.space2) {
                     Button("Save") {
@@ -599,7 +599,7 @@ struct PathStopView: View {
                     TextField("About this stop", text: $comment, axis: .vertical)
                         .font(StyType.body).foregroundStyle(Sty.ink)
                         .focused($focused).disabled(ctl.conflict)
-                        .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                        .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: StySize.space2) {

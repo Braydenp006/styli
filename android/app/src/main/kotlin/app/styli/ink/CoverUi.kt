@@ -73,7 +73,7 @@ internal fun CoverPicker(file: NoteFile, c: CoverControls, onDismiss: () -> Unit
         try { block() } catch (e: Exception) { Toast.makeText(context, "Could not $what: ${e.message}", Toast.LENGTH_LONG).show() }
     }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = StyShapes.Lg, color = sty.surface, border = BorderStroke(1.dp, sty.border)) {
+        Surface(shape = StyShapes.Lg, color = sty.surface, border = BorderStroke(1.dp, sty.edge)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Cover of ${file.name}", color = sty.ink, style = MaterialTheme.typography.titleLarge)
                 Text(if (file.cover == null) "Now showing: the first page." else "Now showing: its own cover.", color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)

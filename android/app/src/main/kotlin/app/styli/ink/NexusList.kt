@@ -52,7 +52,7 @@ internal fun NexusList(m: NexusMap, local: Map<String, NoteFile>?, open: Set<Int
     val card = RoundedCornerShape(StySize.radiusLg)
     LazyColumn(modifier.padding(StySize.space4), contentPadding = PaddingValues(top = StySize.touch + StySize.space3)) { // clear of the Map button above
         item {
-            Column(Modifier.fillMaxWidth().background(sty.surface, card).border(1.dp, sty.border, card).padding(vertical = StySize.space1)) {
+            Column(Modifier.fillMaxWidth().background(sty.surface, card).border(1.dp, sty.edge, card).padding(vertical = StySize.space1)) {
                 for ((k, g) in m.groups().withIndex()) {
                     val t = g.first; val notes = g.second
                     if (k > 0) HorizontalDivider(color = sty.border)
@@ -109,7 +109,7 @@ private fun NexusTile(m: NexusMap, i: Int, local: Map<String, NoteFile>?, modifi
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().aspectRatio(0.75f).clip(md).background(sty.bg, md).border(1.dp, sty.border, md),
+            Modifier.fillMaxWidth().aspectRatio(0.75f).clip(md).background(sty.bg, md).border(1.dp, sty.edge, md),
             contentAlignment = Alignment.Center,
         ) {
             if (file != null) Cover(file, maxWidth, maxHeight, Modifier) else StyIcon(Ic.NEXUS, sty.inkMuted, 16.dp)

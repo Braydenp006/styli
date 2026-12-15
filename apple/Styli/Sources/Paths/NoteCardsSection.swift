@@ -107,7 +107,7 @@ private struct CardField: ViewModifier {
         content.font(StyType.body).foregroundStyle(Sty.ink)
             .padding(StySize.space2)
             .background(Sty.bg, in: StyShape.md)
-            .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+            .overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
     }
 }
 

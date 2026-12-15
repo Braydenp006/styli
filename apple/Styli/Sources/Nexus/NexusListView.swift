@@ -87,7 +87,7 @@ struct NexusListView: View {
                 }
             }
             .clipShape(StyShape.md)
-            .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+            .overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
     }
 
     /// The note in the library, when this device has it: the same match the Nexus card's preview makes.

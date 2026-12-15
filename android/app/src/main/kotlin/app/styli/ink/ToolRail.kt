@@ -243,7 +243,7 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
 @Composable
 fun ConvertBar(c: Conversion, canCancel: Boolean, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val sty = LocalSty.current
-    Surface(modifier.widthIn(max = 520.dp).styDepth(Depth.Card, StyShapes.Md), shape = StyShapes.Md, color = sty.surface, border = BorderStroke(1.dp, sty.border)) {
+    Surface(modifier.widthIn(max = 520.dp).styDepth(Depth.Card, StyShapes.Md), shape = StyShapes.Md, color = sty.surface, border = BorderStroke(1.dp, sty.edge)) {
         Row(Modifier.padding(start = StySize.space4, end = StySize.space2, top = StySize.space2, bottom = StySize.space2), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(ConvertState.barTitle(), color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -329,7 +329,7 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
     }
     Surface(
         modifier.fillMaxWidth().height(shownDp.dp).styDepth(Depth.Card, SheetShape), shape = SheetShape,
-        color = sty.surface, border = BorderStroke(1.dp, sty.border),
+        color = sty.surface, border = BorderStroke(1.dp, sty.edge),
     ) {
         Column(Modifier.padding(start = 28.dp, end = 12.dp)) {
             Column(

@@ -13,7 +13,7 @@ extension View {
             self.background(.ultraThinMaterial, in: shape)
                 .background { shape.fill(Sty.surface.opacity(0.35)) }
                 .overlay { shape.fill(StySheen.face()).allowsHitTesting(false) } // light across the top, like glass
-                .overlay { shape.strokeBorder(Sty.border, lineWidth: 1) }
+                .overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
                 .overlay { shape.strokeBorder(StySheen.rim, lineWidth: 1).allowsHitTesting(false) }
                 .styDepth(.card, in: shape)
         }

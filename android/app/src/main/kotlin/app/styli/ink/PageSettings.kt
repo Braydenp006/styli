@@ -57,7 +57,7 @@ fun PageSettingsDialog(
     val paperFill = Paper.fill(color, dark) // what the paper looks like now, for the pictures below
     val paperDark = Paper.isDark(paperFill)
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = StyShapes.Lg, color = sty.surface, border = BorderStroke(1.dp, sty.border)) {
+        Surface(shape = StyShapes.Lg, color = sty.surface, border = BorderStroke(1.dp, sty.edge)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Page settings", color = sty.ink, style = MaterialTheme.typography.titleLarge)
                 if (!coverMode) Chips("Pages", listOf("Fixed pages", "Infinite canvas"), if (infinite) 1 else 0) { onChange(template, paper, landscape, it == 1, color, all) }

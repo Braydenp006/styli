@@ -185,8 +185,9 @@ private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen
  * reached the kept one shows, with a line saying how old it is; with no kept map it says the atrium is needed. Everything is drawn in dp, so the web's sizes carry over unchanged.
  */
 @Composable
-fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, ui: LibUi? = null) {
+fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, ui: LibUi? = null, shown: Boolean = true) {
     var load by remember { mutableStateOf<NexusLoad>(NexusLoad.Loading) }
+    var lastMap by remember { mutableStateOf<String?>(null) } // the map as last read: a read with nothing new keeps the chart and where the view was
     val context = LocalContext.current
     val pathScope = rememberCoroutineScope()
     val paths = remember { PathController(context, pathScope, lib, root, ui) }
@@ -197,11 +198,15 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     var openGroups by remember { mutableStateOf(setOf<Int>()) } // the list's open topics, kept while the map shows
     var onlyTopic by remember { mutableStateOf<Int?>(null) } // one topic on the map, the rest stepped back
     var showing by remember { mutableIntStateOf(-1) } // the note a tap in the list picks, for the map to fly to
-    LaunchedEffect(Unit) {
+    // Kept built while another tab shows (LibraryScreen), so the camera survives; read again each time it shows.
+    LaunchedEffect(shown) {
+        if (!shown) return@LaunchedEffect
         val core = SyncCore.current
         if (core == null || !core.status.paired) { load = NexusLoad.Off("Pair this tablet with an atrium in Settings, and the Nexus shows how your notes link."); return@LaunchedEffect }
         suspend fun read(): NexusLoad = try {
-            NexusLoad.Ready(withContext(Dispatchers.IO) { NexusMap.parse(core.nexus()) })
+            val json = withContext(Dispatchers.IO) { core.nexus() }
+            val now = load
+            if (now is NexusLoad.Ready && json == lastMap) now else NexusLoad.Ready(withContext(Dispatchers.IO) { NexusMap.parse(json) }).also { lastMap = json }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             NexusLoad.Off(e.message ?: "The atrium could not be reached.")
         }
@@ -222,7 +227,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         is NexusLoad.Ready -> if (l.map.size == 0 && l.map.savedLine == null) Message("Nexus", "No notes on the map yet.") else {
             val sty = LocalSty.current
             Box(Modifier.fillMaxSize()) {
-                NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList,
+                NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList && shown,
                     onlyTopic = onlyTopic, showing = showing, onShown = { showing = -1 })
                 if (asList) NexusList(l.map, local, openGroups,
                     { t -> openGroups = if (t in openGroups) openGroups - t else openGroups + t },
@@ -246,7 +251,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                     // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
                     l.map.savedLine?.let {
                         Text(it, Modifier.padding(top = StySize.space2).widthIn(max = 360.dp)
-                            .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.border, RoundedCornerShape(StySize.radiusMd))
+                            .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.edge, RoundedCornerShape(StySize.radiusMd))
                             .padding(horizontal = StySize.space3, vertical = StySize.space2),
                             color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                     }
@@ -543,7 +548,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
             enter = fadeIn(tween(NexusCamera.LABEL_MS)), exit = fadeOut(tween(NexusCamera.LABEL_MS))) {
             var last by remember { mutableStateOf(name) }
             if (name.isNotEmpty()) last = name
-            Text(last, Modifier.background(sty.surface.copy(alpha = 0.82f), RoundedCornerShape(50)).border(1.dp, sty.border, RoundedCornerShape(50))
+            Text(last, Modifier.background(sty.surface.copy(alpha = 0.82f), RoundedCornerShape(50)).border(1.dp, sty.edge, RoundedCornerShape(50))
                 .padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink, style = MaterialTheme.typography.labelLarge)
         }
 
@@ -565,7 +570,9 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
             )
             val panelModifier = if (wide) Modifier.align(Alignment.TopStart).padding(start = StySize.space4, top = 72.dp, bottom = StySize.space4).width(PATH_PANEL.dp).fillMaxHeight()
             else Modifier.align(Alignment.BottomCenter).padding(horizontal = StySize.space3).padding(bottom = StySize.space3).fillMaxWidth().height(panelHeight)
-            Column(panelModifier.styDepth(Depth.Card, panelShape).clip(panelShape).background(sty.surface.copy(alpha = 0.97f)).border(1.dp, sty.border, panelShape)) {
+            // A drag anywhere on the sheet moves it, not only on its top (2026-12-15); lists inside scroll first.
+            Column(panelModifier.styDepth(Depth.Card, panelShape).clip(panelShape).background(sty.surface.copy(alpha = 0.97f)).border(1.dp, sty.edge, panelShape)
+                .then(if (wide) Modifier else sheetGrab)) {
                 if (!wide) Box(
                     Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = "Make the paths panel taller or shorter" }
                         .pointerInput(Unit) { detectTapGestures { sheet = (sheet + 1) % 3 } }
@@ -594,7 +601,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 Cover(
                     file, 72.dp, 96.dp,
                     Modifier.align(Alignment.TopStart).offset(x = x.dp, y = y.dp)
-                        .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.border, RoundedCornerShape(StySize.radiusMd)).padding(4.dp),
+                        .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.edge, RoundedCornerShape(StySize.radiusMd)).padding(4.dp),
                 )
             }
         }
@@ -603,7 +610,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         val v = view
         if (v != null && home != null && v.scale > home.scale * 1.05) Box(
             Modifier.align(Alignment.TopEnd).padding(top = StySize.space4, end = StySize.space4 + if (picked >= 0 && stop < 0) (dock * 2).dp else 0.dp)
-                .size(44.dp).clip(CircleShape).background(sty.surface).border(1.dp, sty.border, CircleShape)
+                .size(44.dp).clip(CircleShape).background(sty.surface).border(1.dp, sty.edge, CircleShape)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button) { fly(home) }
                 .semantics { contentDescription = "Back to the whole map" },
             contentAlignment = Alignment.Center,
@@ -634,20 +641,23 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
     val startPath = { startName = m.titles[i]; starting = true }
     if (isPhone()) {
         // A phone: a small card along the bottom with the name, an X, Start a path (or Add to this path) and Show related,
-        // which opens it upward over the rest of the note; a drag down on its top closes it again (NexusView.swift).
+        // which opens it upward over the rest of the note; a drag down on it closes it again (NexusView.swift).
         var expanded by remember(i) { mutableStateOf(false) }
         Column(
             modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp).background(sty.surface, shape)
-                .border(1.dp, sty.borderStrong, shape).animateContentSize().padding(StySize.space4),
-            verticalArrangement = Arrangement.spacedBy(StySize.space3),
-        ) {
-            Column(
-                Modifier.fillMaxWidth().pointerInput(Unit) {
+                .border(1.dp, sty.edgeStrong, shape)
+                // A drag anywhere on the card opens or closes it, not only on its top (2026-12-15); the related list scrolls first.
+                .pointerInput(Unit) {
                     var dy = 0f
                     detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = {
                         if (dy > 40.dp.toPx()) expanded = false else if (dy < -40.dp.toPx()) expanded = true
                     }) { _, d -> dy += d }
-                },
+                }
+                .animateContentSize().padding(StySize.space4),
+            verticalArrangement = Arrangement.spacedBy(StySize.space3),
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(StySize.space3),
             ) {
                 if (expanded) Box(Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(5.dp).background(sty.borderStrong.copy(alpha = 0.5f), RoundedCornerShape(50)))
@@ -671,7 +681,7 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
         }
     } else Column(
         modifier.width(320.dp).heightIn(max = 640.dp).background(sty.surface, shape)
-            .border(1.dp, sty.borderStrong, shape).verticalScroll(rememberScrollState()).padding(StySize.space4),
+            .border(1.dp, sty.edgeStrong, shape).verticalScroll(rememberScrollState()).padding(StySize.space4),
         verticalArrangement = Arrangement.spacedBy(StySize.space2),
     ) {
         Box(Modifier.fillMaxWidth()) {

@@ -228,7 +228,7 @@ fun ClashScreen(note: NoteFile, root: File, lib: Library, ui: LibUi, sync: SyncC
                     }
                     Box(
                         Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface)
-                            .border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space4),
+                            .border(1.dp, sty.edge, StyShapes.Lg).padding(StySize.space4),
                     ) {
                         Text(
                             "A version you do not keep is put aside in the note's folder on every device, not erased.",
@@ -269,7 +269,7 @@ private fun Shot(label: String, bmp: Bitmap?, modifier: Modifier, action: (@Comp
     Column(modifier, verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
         Column(
             Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface)
-                .border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space4),
+                .border(1.dp, sty.edge, StyShapes.Lg).padding(StySize.space4),
             verticalArrangement = Arrangement.spacedBy(StySize.space3),
         ) {
             Text(label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleMedium)

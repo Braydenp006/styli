@@ -74,7 +74,9 @@ struct RecordingFullView: View {
         .contentShape(Rectangle())
         // Measured on the screen: the view moves under the finger.
         .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .onChanged { drag = max(0, $0.translation.height) }
+            // No animation on the move itself: the live text and the level animate all the time, and an update carried
+            // along with them made the pull stutter.
+            .onChanged { g in var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { drag = max(0, g.translation.height) } }
             .onEnded { g in
                 if g.translation.height > 120 || g.predictedEndTranslation.height > 320 { fold() }
                 else { withAnimation(styMotion(.spring(duration: 0.3))) { drag = 0 } }
@@ -91,8 +93,10 @@ struct RecordingFullView: View {
         }
     }
 
+    /// Shrinks back into the bar from where it was pulled to, with no bounce: the bounce, and the pull jumping back up as it
+    /// shrank, were the flicker at the end. The view goes with it, so the pull is never reset.
     private func fold() {
-        withAnimation(RecordingDock.morph(calm)) { rec.expanded = false; drag = 0 }
+        withAnimation(RecordingDock.fold(calm)) { rec.expanded = false }
     }
 }
 

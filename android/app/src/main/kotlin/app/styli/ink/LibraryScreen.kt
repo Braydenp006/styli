@@ -1,5 +1,6 @@
 package app.styli.ink
 
+import androidx.compose.ui.graphics.asComposePath
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
@@ -369,10 +370,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 Modifier.fillMaxSize().then(if (panelSettled && !phone) Modifier.padding(start = PANEL_W) else Modifier)
                     .graphicsLayer { translationX = if (panelSettled || phone) 0f else slide.value * PANEL_W.toPx() },
             ) {
-                // The Tabularium stays built while another tab shows (only hidden), and Settings once it has been opened: switching
-                // back then shows them at once, scrolled where they were. The other tabs are built when shown and let go when left.
+                // The Tabularium stays built while another tab shows (only hidden), and Settings and the Nexus once opened: switching
+                // back then shows them at once, where they were. The other tabs are built when shown and let go when left.
                 // The Nexus runs to the screen's edges (its chart has its own frame); the other tabs keep a margin.
-                if (tab == 1) Box(Modifier.fillMaxSize().statusBarsPadding()) { NexusScreen(lib, root, settings, onOpen, ui) }
+                // The Nexus too, once opened, so the view stays where it was (2026-12-15).
+                var nexusKept by remember { mutableStateOf(false) }
+                if (tab == 1 && !nexusKept) nexusKept = true
+                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, onOpen, ui, shown = tab == 1) }
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = if (phone) StySize.space4 else StySize.space6, vertical = StySize.space5)) {
                     var settingsKept by remember { mutableStateOf(false) }
                     if (tab == 4 && !settingsKept) settingsKept = true
@@ -423,7 +427,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             if (!phone) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
                             Box(Modifier.padding(start = StySize.space3)) {
                                 Box(
-                                    Modifier.size(StySize.touch).clip(StyShapes.Md).border(1.dp, sty.borderStrong, StyShapes.Md)
+                                    Modifier.size(StySize.touch).clip(StyShapes.Md).border(1.dp, sty.edgeStrong, StyShapes.Md)
                                         .clickable { menuOpen = !menuOpen },
                                     contentAlignment = Alignment.Center,
                                 ) { MenuIcon(menuOpen, sty.ink) }
@@ -630,7 +634,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             var spotSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
             var barAt by remember { mutableStateOf(Offset.Zero) }
             Box(
-                Modifier.fillMaxWidth().background(sty.sidebar).border(1.dp, sty.border).navigationBarsPadding().height(64.dp)
+                Modifier.fillMaxWidth().background(sty.sidebar).border(1.dp, sty.edge).navigationBarsPadding().height(64.dp)
                     .onGloballyPositioned { barAt = it.positionInRoot() },
             ) {
                 spots[tab]?.let { target ->
@@ -851,7 +855,7 @@ private fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modi
     Box(Modifier.width(w)) {
     Column(
         Modifier.fillMaxWidth().clip(StyShapes.Lg).background(if (hovered || picked == true) sty.honeyTint else if (picked == false) sty.surface else Color.Transparent)
-            .then(if (picked != null) Modifier.border(if (picked) 2.dp else 1.dp, if (picked) sty.honeyText else sty.border, StyShapes.Lg) else Modifier)
+            .then(if (picked != null) Modifier.border(if (picked) 2.dp else 1.dp, if (picked) sty.honeyText else sty.edge, StyShapes.Lg) else Modifier)
             .then(modifier).padding(start = cardInset(w), end = cardInset(w), bottom = cardInset(w), top = cardInset(w)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -877,7 +881,7 @@ private fun SelectHex(picked: Boolean, modifier: Modifier) {
         val inset = 1.dp.toPx()
         val r = (size.height - 2 * inset) / 2
         val c = Offset(size.width / 2, size.height / 2)
-        val hex = androidx.compose.ui.graphics.Path().apply { hexagon(c.x, c.y, r) { x, y, first -> if (first) moveTo(x, y) else lineTo(x, y) }; close() }
+        val hex = hexagonPath(c.x, c.y, r).asComposePath()
         drawPath(hex, if (picked) sty.honey else sty.surface)
         drawPath(hex, if (picked) sty.honeyText else sty.borderStrong, style = Stroke(1.5.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
         if (picked) {

@@ -60,7 +60,7 @@ struct CardFace: View {
         .padding(cardInset(width))
         .frame(width: width, alignment: .leading)
         .background(Sty.surface, in: StyShape.lg)
-        .overlay { StyShape.lg.strokeBorder(picked == true ? Sty.honeyText : Sty.border, lineWidth: picked == true ? 2 : 1) }
+        .overlay { StyShape.lg.strokeBorder(picked == true ? Sty.honeyText : Sty.edge, lineWidth: picked == true ? 2 : 1) }
         .styDepth(.raised, in: StyShape.lg)
         .overlay(alignment: .topTrailing) { if let p = picked { SelectHex(picked: p).padding(StySize.space2) } }
         .contentShape(StyShape.lg)
@@ -94,7 +94,7 @@ struct FolderFace: View {
         .padding(.horizontal, cardInset(width)).padding(.bottom, cardInset(width)).padding(.top, cardInset(width))
         .frame(width: width)
         .background(picked == true ? Sty.honeyTint : picked == false ? Sty.surface : Color.clear, in: StyShape.lg)
-        .overlay { if let p = picked { StyShape.lg.strokeBorder(p ? Sty.honeyText : Sty.border, lineWidth: p ? 2 : 1) } }
+        .overlay { if let p = picked { StyShape.lg.strokeBorder(p ? Sty.honeyText : Sty.edge, lineWidth: p ? 2 : 1) } }
         .overlay(alignment: .topTrailing) { if let p = picked { SelectHex(picked: p).padding(StySize.space2) } }
         .contentShape(StyShape.lg)
     }
@@ -116,10 +116,16 @@ struct PinBadge: View {
 func hexagonPath(in rect: CGRect) -> Path {
     Path { p in
         let c = CGPoint(x: rect.midX, y: rect.midY), r = min(rect.width / 0.866, rect.height) / 2
-        for i in 0..<6 {
+        let v = (0..<6).map { i -> CGPoint in
             let a = (-90.0 + 60.0 * Double(i)) * .pi / 180
-            let pt = CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a))
-            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+            return CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a))
+        }
+        // Slightly rounded corners (2026-12-15): each corner is cut a fifth of the way along both sides and bent round.
+        func toward(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: a.x + (b.x - a.x) * 0.2, y: a.y + (b.y - a.y) * 0.2) }
+        p.move(to: toward(v[0], v[5]))
+        for i in 0..<6 {
+            p.addQuadCurve(to: toward(v[i], v[(i + 1) % 6]), control: v[i])
+            p.addLine(to: toward(v[(i + 1) % 6], v[i]))
         }
         p.closeSubpath()
     }

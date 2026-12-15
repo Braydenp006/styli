@@ -71,8 +71,14 @@ fun RecordingFullView(bar: Rect) {
     val grown = remember { Animatable(0f) } // 0: the bar, 1: the whole screen
     var discarding by remember { mutableStateOf(false) }
     val morph = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow) // a little give, like Liquid Glass
-    LaunchedEffect(AudireLive.expanded) { grown.animateTo(if (AudireLive.expanded) 1f else 0f, morph) }
-    if (AudireLive.note == null || (!AudireLive.expanded && grown.value == 0f && !grown.isRunning)) return
+    // Back into the bar with no give: overshooting past the bar's size and back was the flicker at the end (2026-12-15).
+    val fold = spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
+    var pull by remember { mutableStateOf<Float?>(null) } // while a finger pulls it: how grown, set straight from the drag
+    LaunchedEffect(AudireLive.expanded) {
+        pull?.let { grown.snapTo(it); pull = null } // carries on from where the finger let go
+        grown.animateTo(if (AudireLive.expanded) 1f else 0f, if (AudireLive.expanded) morph else fold)
+    }
+    if (AudireLive.note == null || (!AudireLive.expanded && grown.value == 0f && !grown.isRunning && pull == null)) return
     androidx.activity.compose.BackHandler(AudireLive.expanded) { AudireLive.expanded = false }
 
     BoxWithConstraints(
@@ -82,20 +88,25 @@ fun RecordingFullView(bar: Rect) {
                 var pulling = false
                 detectVerticalDragGestures(
                     onDragStart = { at -> pulling = AudireLive.expanded && at.y < size.height * 0.45f },
+                    // Set straight from each move, not through a coroutine per event, which arrived late and out of step (the stutter).
                     onVerticalDrag = { change, dy ->
-                        if (pulling) { change.consume(); scope.launch { grown.snapTo((grown.value - dy / size.height * 1.4f).coerceIn(0f, 1f)) } }
+                        if (pulling) { change.consume(); pull = ((pull ?: grown.value) - dy / size.height * 1.4f).coerceIn(0f, 1f) }
                     },
                     onDragEnd = {
-                        if (pulling) { if (grown.value < 0.82f) AudireLive.expanded = false else scope.launch { grown.animateTo(1f, morph) } }
+                        val at = pull
+                        if (pulling && at != null) {
+                            if (at < 0.82f) AudireLive.expanded = false
+                            else scope.launch { grown.snapTo(at); pull = null; grown.animateTo(1f, morph) }
+                        }
                         pulling = false
                     },
-                    onDragCancel = { if (pulling) scope.launch { grown.animateTo(1f, morph) }; pulling = false },
+                    onDragCancel = { val at = pull; if (pulling && at != null) scope.launch { grown.snapTo(at); pull = null; grown.animateTo(1f, morph) }; pulling = false },
                 )
             },
     ) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
-        val t = grown.value
+        val t = (pull ?: grown.value).coerceIn(0f, 1f)
         val start = if (bar.isEmpty) Rect(0f, h - 200f, w, h) else bar
         val left = lerp(start.left, 0f, t); val top = lerp(start.top, 0f, t)
         val right = lerp(start.right, w, t); val bottom = lerp(start.bottom, h, t)
@@ -103,7 +114,7 @@ fun RecordingFullView(bar: Rect) {
         Box(
             Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
                 .size(with(density) { (right - left).toDp() }, with(density) { (bottom - top).toDp() })
-                .clip(shape).background(sty.bg.copy(alpha = 0.97f)).border(1.dp, sty.border, shape),
+                .clip(shape).background(sty.bg.copy(alpha = 0.97f)).border(1.dp, sty.edge, shape),
             contentAlignment = Alignment.TopStart,
         ) {
             // Laid out at full size and cut by the growing shape, so nothing reflows; it shows over the second half of the grow.

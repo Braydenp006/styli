@@ -22,7 +22,16 @@ class StyColors(
     /** `raise`: button and control faces, a shade lighter and browner than the page. */
     val raise: Color,
     val dark: Boolean = false,
-)
+    /** The system's high contrast is on: hairline outlines come back (see [edge]). */
+    val contrast: Boolean = false,
+) {
+    /** A card's or field's outline: only with high contrast on. Otherwise depth comes from the soft shadows (DESIGN-SYSTEM.md, 2026-12-15). */
+    val edge: Color get() = if (contrast) border else Color.Transparent
+    /** A control's outline, the same way. */
+    val edgeStrong: Color get() = if (contrast) borderStrong else Color.Transparent
+
+    fun withContrast(on: Boolean) = StyColors(bg, surface, sidebar, border, borderStrong, ink, inkMuted, honey, onHoney, honeyText, honeyTint, danger, raise, dark, on)
+}
 
 internal val StyLight = StyColors(
     Color(0xFFF6F1E7), Color(0xFFFFFDF8), Color(0xFFEDE5D5), Color(0xFFE2D9C6), Color(0xFF857760),
@@ -62,11 +71,21 @@ private val StyTypography: Typography = Typography().run {
     )
 }
 
+/** Whether the person asked for more contrast: Android 14's contrast level, or the older high-contrast text switch. */
+@Composable
+private fun highContrast(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.ui.platform.LocalConfiguration.current // read again when the configuration changes
+    val level = if (android.os.Build.VERSION.SDK_INT >= 34) context.getSystemService(android.app.UiModeManager::class.java)?.contrast ?: 0f else 0f
+    val text = android.provider.Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0) == 1
+    return level >= 0.5f || text
+}
+
 /** Follows the system light or dark setting. */
 @Composable
 fun StyliTheme(content: @Composable () -> Unit) {
     val isDark = isSystemInDarkTheme()
-    val c = if (isDark) StyDark else StyLight
+    val c = (if (isDark) StyDark else StyLight).withContrast(highContrast())
     val scheme = (if (isDark) darkColorScheme() else lightColorScheme()).copy(
         primary = c.honey, onPrimary = c.onHoney, primaryContainer = c.honeyTint, onPrimaryContainer = c.ink,
         secondary = c.honey, onSecondary = c.onHoney, secondaryContainer = c.honeyTint, onSecondaryContainer = c.ink,

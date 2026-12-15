@@ -573,7 +573,7 @@ private fun MissingNote(file: NoteFile, lib: Library, vault: Vault, ui: LibUi, c
     Box(Modifier.fillMaxSize().background(sty.bg).padding(StySize.space6), contentAlignment = Alignment.Center) {
     Column(
         Modifier.widthIn(max = 560.dp).styDepth(Depth.Focal, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface)
-            .border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space6),
+            .border(1.dp, sty.edge, StyShapes.Lg).padding(StySize.space6),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("\"${file.name}\" is missing", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -1127,7 +1127,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     Surface(
                         Modifier.offset { androidx.compose.ui.unit.IntOffset(popDrag.x.toInt(), popDrag.y.toInt()) }.pointerInput(Unit) { detectTapGestures { } }.then(popWidth(which)).heightIn(max = 760.dp).styDepth(Depth.Card, StyShapes.Lg),
                         shape = StyShapes.Lg, color = sty.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge),
                     ) {
                         Box {
                             androidx.compose.runtime.CompositionLocalProvider(LocalClose provides { open = null }) {
@@ -1241,7 +1241,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                         Column(Modifier.offset { androidx.compose.ui.unit.IntOffset(barDrag.x.toInt(), barDrag.y.toInt()) }, horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Surface(
                                 Modifier.pointerInput(Unit) { detectTapGestures { } }.onSizeChanged { barW = it.width }.styDepth(Depth.Card, StyShapes.Lg), shape = StyShapes.Lg, color = sty.surface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge),
                             ) {
                                 Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) { // as wide as its buttons, not the whole screen
                                     DragHandle { barDrag += it }
@@ -1268,7 +1268,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                                 val x = (chipX[panel] ?: 0).coerceAtMost(maxOf(0, barW - with(density) { panelW.roundToPx() }))
                                 Surface(
                                     Modifier.offset { androidx.compose.ui.unit.IntOffset(x, 0) }.pointerInput(Unit) { detectTapGestures { } }.width(panelW).heightIn(max = 380.dp),
-                                    shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
+                                    shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp, border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge),
                                 ) {
                                     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
                                         DragHandle { barDrag += it }
@@ -1319,7 +1319,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = null })
             Surface(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 8.dp).pointerInput(Unit) { detectTapGestures { } }.width(250.dp),
-                shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
+                shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp, border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge),
             ) {
                 Column(Modifier.padding(vertical = 8.dp)) {
                     PopHeading("Add to this page")
@@ -1350,7 +1350,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             Surface(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 8.dp).pointerInput(Unit) { detectTapGestures { } }
                     .widthIn(min = 200.dp, max = 260.dp).heightIn(max = 720.dp),
-                shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border),
+                shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp, border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge),
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalClose provides { open = null }) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
@@ -1399,7 +1399,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         // Choosing pages for a PDF: the pages are seen from afar, a tap ticks or unticks one, and Export makes a PDF of the ticked ones.
         chosenCount?.let { n ->
             androidx.activity.compose.BackHandler { canvas?.stopChoosingPages() }
-            Surface(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp).styDepth(Depth.Card, StyShapes.Xl), shape = StyShapes.Xl, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border)) {
+            Surface(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp).styDepth(Depth.Card, StyShapes.Xl), shape = StyShapes.Xl, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge)) {
                 Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(when (n) { 0 -> "Tap the pages to export"; 1 -> "1 page chosen"; else -> "$n pages chosen" })
                     TextButton(onClick = { canvas?.stopChoosingPages() }, Modifier.padding(start = 8.dp)) { Text("Cancel") }
@@ -1411,7 +1411,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
         }
         placing?.let { c ->
-            Surface(Modifier.align(Alignment.TopCenter).padding(16.dp).styDepth(Depth.Card, StyShapes.Xl), shape = StyShapes.Xl, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border)) {
+            Surface(Modifier.align(Alignment.TopCenter).padding(16.dp).styDepth(Depth.Card, StyShapes.Xl), shape = StyShapes.Xl, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge)) {
                 Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Tap where \"${c.name}\" goes")
                     TextButton(onClick = { canvas?.placeClip(null) }, Modifier.padding(start = 8.dp)) { Text("Cancel") }
@@ -1420,7 +1420,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         }
         if (tableDialog) {
             androidx.compose.ui.window.Dialog(onDismissRequest = { tableDialog = false }) {
-                Surface(shape = StyShapes.Lg, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.border)) {
+                Surface(shape = StyShapes.Lg, color = sty.surface, border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge)) {
                     Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         DialogTitle("Table")
                         Text("Pick how many, then drag on the page to draw it.", color = sty.inkMuted, fontSize = 13.sp)
@@ -1658,7 +1658,7 @@ private fun ClipTile(c: Clip, thumb: (String) -> android.graphics.Bitmap?, chose
             .pointerInput(c) { detectTapGestures(onTap = { onTap() }, onLongPress = { onHold() }) }.padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(76.dp).clip(StyShapes.Md).background(sty.bg).border(1.dp, sty.border, StyShapes.Md), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(76.dp).clip(StyShapes.Md).background(sty.bg).border(1.dp, sty.edge, StyShapes.Md), contentAlignment = Alignment.Center) {
             ClipPreview(c, 60.dp, thumb)
         }
         Text(c.name, color = sty.ink, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))

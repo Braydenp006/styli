@@ -516,7 +516,7 @@ private struct ChooseBar: View {
             }
             .padding(.leading, StySize.space5).padding(.trailing, StySize.space2).padding(.vertical, StySize.space1)
             .background(Sty.surface, in: Capsule())
-            .overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+            .overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
             .styDepth(.card, in: Capsule())
             .padding(StySize.space4)
         }

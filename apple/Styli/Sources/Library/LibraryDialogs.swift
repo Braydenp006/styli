@@ -302,7 +302,7 @@ struct TemplatePicker: View {
                 }
                 .frame(width: w, height: h)
                 .background(Sty.surface, in: RoundedRectangle(cornerRadius: 4))
-                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(on ? Sty.honey : Sty.border, lineWidth: on ? 3 : 1) }
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(on ? Sty.honey : Sty.edge, lineWidth: on ? 3 : 1) }
                 Text(Paper.label(t)).font(StyType.caption).foregroundStyle(on ? Sty.honeyText : Sty.inkMuted).lineLimit(2).multilineTextAlignment(.center).frame(width: w + 12)
             }
         }

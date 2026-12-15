@@ -104,8 +104,8 @@ fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): 
     val sty = LocalSty.current
     val face = fill ?: sty.raise
     val s = StySoft
-    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face).border(1.dp, sty.borderStrong, shape)
-    else clip(shape).background(face).border(1.dp, sty.borderStrong, shape).drawBehind {
+    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face).border(1.dp, sty.edgeStrong, shape)
+    else clip(shape).background(face).border(1.dp, sty.edgeStrong, shape).drawBehind {
         innerShadow(shape, 2f, 2f, if (sty.dark) 6f else 5f, if (sty.dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
         innerShadow(shape, -2f, -2f, 5f, if (sty.dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
     }

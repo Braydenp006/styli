@@ -52,7 +52,7 @@ struct ConvertedSheet<Note: View>: View {
         .frame(height: shown, alignment: .topLeading)
         .padding(.bottom, bottomInset)
         .background(Sty.surface, in: shape)
-        .overlay(shape.stroke(Sty.border, lineWidth: 1))
+        .overlay(shape.stroke(Sty.edge, lineWidth: 1))
         .styDepth(.card, in: shape)
         // Its height animates with what sits on it (the page bar, the zoom bar, the folders arrow): see NoteScreen.
     }

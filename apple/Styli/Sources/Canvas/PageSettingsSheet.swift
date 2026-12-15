@@ -77,7 +77,7 @@ struct PageSettingsSheet: View {
                         .fill(paperColor(fill))
                         .frame(width: 40, height: 40)
                         .overlay {
-                            StyShape.md.strokeBorder(picking ? Sty.honey : Sty.border, lineWidth: picking ? 2 : 1)
+                            StyShape.md.strokeBorder(picking ? Sty.honey : Sty.edge, lineWidth: picking ? 2 : 1)
                         }
                         .contentShape(StyShape.md)
                         .onTapGesture { picking.toggle() }
@@ -144,7 +144,7 @@ private struct StyleTile: View {
             }
             .frame(width: 72, height: 96)
             .overlay {
-                StyShape.md.strokeBorder(chosen ? Sty.honey : Sty.border, lineWidth: chosen ? 2 : 1)
+                StyShape.md.strokeBorder(chosen ? Sty.honey : Sty.edge, lineWidth: chosen ? 2 : 1)
             }
             Text(Paper.label(t))
                 .font(StyType.small).foregroundStyle(Sty.ink)

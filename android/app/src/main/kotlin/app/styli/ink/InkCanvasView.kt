@@ -3696,7 +3696,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
             if (on) { canvas.drawRect(rect, chosenTint); canvas.drawRect(rect, chosenEdge) }
             val r = minOf(14 * d, rect.width() / 6)
             val cx = rect.right - r - 6 * d; val cy = rect.top + r + 6 * d
-            val hex = android.graphics.Path().apply { hexagon(cx, cy, r) { x, y, first -> if (first) moveTo(x, y) else lineTo(x, y) }; close() }
+            val hex = hexagonPath(cx, cy, r)
             canvas.drawPath(hex, if (on) chosenHex else unchosenHex)
             canvas.drawPath(hex, if (on) chosenHexEdge else unchosenHexEdge)
             if (on) canvas.drawPath(android.graphics.Path().apply { hexTick(cx, cy, r) { x, y, first -> if (first) moveTo(x, y) else lineTo(x, y) } }, tick)

@@ -18,6 +18,13 @@ private func token(_ light: UInt32, _ dark: UInt32, alpha: Bool = false) -> Colo
 
 /// Colours (the `color` tokens that screens use).
 enum Sty {
+    /// `c` only while Increase Contrast is on, clear otherwise: hairline outlines are gone (decided 2026-12-15, the second
+    /// time that day), depth comes from the soft shadows, and the outline comes back for those who need the contrast.
+    static func contrastOnly(_ c: Color) -> Color {
+        let u = UIColor(c)
+        return Color(UIColor { $0.accessibilityContrast == .high ? u.resolvedColor(with: $0) : .clear })
+    }
+    static let edge = contrastOnly(border)               // a card's or field's outline, with Increase Contrast only
     static let bg = token(0xF6F1E7, 0x1A1713)            // bg
     static let surface = token(0xFFFDF8, 0x24201B)       // surface
     static let raise = token(0xFAF6EE, 0x2D2720)         // raise (button and control faces)
@@ -143,11 +150,10 @@ enum StySoft {
 }
 
 extension View {
-    /// A control's face: `raise` (or honey for the main button), raised softly, or sunk in when `sunk`. It keeps a hairline
-    /// `edge` (border-strong; honey-text on a honey face): the face is barely lighter than the page, so the shadow alone
-    /// vanishes in bright light (DESIGN-SYSTEM.md, Visual foundations, 2026-12-15).
+    /// A control's face: `raise` (or honey for the main button), raised softly, or sunk in when `sunk`. Its hairline `edge`
+    /// (border-strong; honey-text on a honey face) shows only with Increase Contrast on (DESIGN-SYSTEM.md, Visual foundations).
     func stySoft<S: InsettableShape>(in shape: S, fill: Color = Sty.raise, edge: Color = Sty.borderStrong, sunk: Bool = false) -> some View {
-        self.overlay { shape.strokeBorder(edge, lineWidth: 1) }
+        self.overlay { shape.strokeBorder(Sty.contrastOnly(edge), lineWidth: 1) }
         .background {
             if sunk {
                 shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
@@ -163,7 +169,7 @@ extension View {
     /// `depth` is raised for things that rest on the page, card for things that float, focal for a dialog.
     func stySurface<S: InsettableShape>(in shape: S, depth: Depth = .raised, border: Color = Sty.border) -> some View {
         self.background { shape.fill(Sty.surface) }
-            .overlay { shape.strokeBorder(border, lineWidth: 1) }
+            .overlay { shape.strokeBorder(Sty.contrastOnly(border), lineWidth: 1) }
             .styDepth(depth, in: shape)
     }
 

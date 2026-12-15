@@ -76,14 +76,15 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
     )
     FlowRow(
         Modifier.verticalScroll(rememberScrollState()).padding(top = StySize.space4, bottom = StySize.space6),
-        horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space3),
+        // The library's gap and card width for this screen, so as many fit to a row as there (four small on a phone; it showed three).
+        horizontalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)), verticalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)),
     ) {
         for (t in items) {
             var menu by remember(t) { mutableStateOf(false) }
             val from = "From " + (t.from.lastOrNull() ?: "Tabularium")
             Box {
                 CardFace(
-                    null, t.file, noteWidth(ui.noteSize, isPhone()), from + "\n" + agoText(now, t.at).replaceFirst("Edited", "Deleted") + (if (t.stillOnAtrium) "\nStill on the atrium" else ""),
+                    null, t.file, noteWidth(ui.noteSize, isPhone(), androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp), from + "\n" + agoText(now, t.at).replaceFirst("Edited", "Deleted") + (if (t.stillOnAtrium) "\nStill on the atrium" else ""),
                     Modifier.combinedClickable(onClick = { if (selecting && !picked.remove(t)) picked.add(t) }, onLongClick = { if (!selecting) menu = true }),
                     picked = if (selecting) t in picked else null,
                 )

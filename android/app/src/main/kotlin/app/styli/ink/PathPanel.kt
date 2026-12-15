@@ -520,7 +520,7 @@ private fun StopRow(ctl: PathController, i: Int, e: SyncCore.PathEntry, onMap: B
             // The note's cover, small, as the Nexus list shows it; the Nexus mark when it is not on this device.
             val md = RoundedCornerShape(StySize.radiusMd)
             androidx.compose.foundation.layout.Box(
-                Modifier.padding(end = StySize.space2).size(30.dp, 40.dp).clip(md).background(sty.bg, md).border(1.dp, sty.border, md),
+                Modifier.padding(end = StySize.space2).size(30.dp, 40.dp).clip(md).background(sty.bg, md).border(1.dp, sty.edge, md),
                 contentAlignment = Alignment.Center,
             ) { if (file != null) Cover(file, 30.dp, 40.dp, Modifier) else StyIcon(Ic.NEXUS, sty.inkMuted, 14.dp) }
             Text(

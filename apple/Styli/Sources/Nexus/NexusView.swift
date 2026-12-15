@@ -32,6 +32,7 @@ struct NexusView: View {
     @State private var opening: LocalNote?
     @StateObject private var paths = PathController()
     @State private var pathsOpen = false // the Paths section: a panel beside the map, or a sheet under it on a narrower screen
+    @State private var lastMap: String? // the map as last read, so a read with nothing new leaves the chart as it is
     @State private var loads = 0 // each map read is a new chart, so nothing of an older map is kept
     @State private var openGroups: Set<Int> = []
     @State private var showing: Int? // a note picked in the list, for the map to show with its card
@@ -58,13 +59,13 @@ struct NexusView: View {
                                 Button { asList.toggle() } label: { ReservedLabel(asList ? "Map" : "List", ["Map", "List"]) }
                                     .font(StyType.ui).foregroundStyle(Sty.ink)
                                     .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
-                                    .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+                                    .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
                                 // Paths are drawn on the map, so the switch is there only with the map.
                                 if !asList {
                                     Button("Paths") { showPaths(!pathsOpen) }
                                         .font(StyType.ui).foregroundStyle(pathsOpen ? Sty.honeyText : Sty.ink)
                                         .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
-                                        .background(pathsOpen ? Sty.honeyTint : Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+                                        .background(pathsOpen ? Sty.honeyTint : Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
                                         .accessibilityAddTraits(pathsOpen ? .isSelected : [])
                                 }
                                 // A topic picked in the list: the way back to the whole map sits beside the map's buttons.
@@ -72,7 +73,7 @@ struct NexusView: View {
                                     Button("Show all topics") { onlyTopic = nil }
                                         .font(StyType.ui).foregroundStyle(Sty.ink)
                                         .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
-                                        .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+                                        .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
                                 }
                             }
                             // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
@@ -80,7 +81,7 @@ struct NexusView: View {
                                 Text(line).font(StyType.small).foregroundStyle(Sty.inkMuted)
                                     .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
                                     .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusMd))
-                                    .overlay { RoundedRectangle(cornerRadius: StySize.radiusMd).strokeBorder(Sty.border, lineWidth: 1) }
+                                    .overlay { RoundedRectangle(cornerRadius: StySize.radiusMd).strokeBorder(Sty.edge, lineWidth: 1) }
                                     .frame(maxWidth: 360, alignment: .leading)
                             }
                         }
@@ -109,8 +110,15 @@ struct NexusView: View {
         let pair = "Pair this device with an atrium in Settings, and the Nexus shows how your notes link."
         guard let api = core.api, (try? await offMain { api.paired() }) == true else { load = .off(pair); return }
         do {
-            load = .ready(try await offMain { try NexusMap.parse(try api.nexus()) })
-            loads += 1; openGroups = []
+            let json = try await offMain { try api.nexus() }
+            // The tab is read again each time it shows; an unchanged map keeps the chart, and with it where the view was.
+            var same = json == lastMap
+            if case .ready = load {} else { same = false }
+            if !same {
+                load = .ready(try NexusMap.parse(json))
+                lastMap = json
+                loads += 1; openGroups = []
+            }
         } catch {
             load = .off(whyText(error, "The atrium could not be reached."))
         }
@@ -375,7 +383,7 @@ private struct NexusChart: View {
                 if !name.isEmpty {
                     Text(name).font(StyType.ui).foregroundStyle(Sty.ink)
                         .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space1)
-                        .background(Sty.surface.opacity(0.82), in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
+                        .background(Sty.surface.opacity(0.82), in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
                         .padding(.top, StySize.space5)
                         .padding(.trailing, width == .regular ? CARD_DOCK * 2 : 0)
                         .transition(.opacity.animation(.easeInOut(duration: Double(NexusCamera.LABEL_MS) / 1000)))
@@ -408,6 +416,8 @@ private struct NexusChart: View {
                             .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
                             .frame(maxHeight: .infinity, alignment: .top)
                     }
+                    .contentShape(Rectangle())
+                    .sheetGrab(wide ? nil : sheetGrab) // a drag anywhere on the sheet moves it, not only on its top (2026-12-15)
                     .frame(width: wide ? PATH_PANEL : nil)
                     .frame(height: wide ? nil : min(max(sheetHeight(sheet) - sheetDrag, 104), sheetHeight(2)))
                     .clipShape(StyShape.lg)
@@ -433,7 +443,7 @@ private struct NexusChart: View {
                 // Zoomed in: a way back to the whole map, top right (left of the card docked there on a wide screen).
                 if let v = view, let home, v.scale > home.scale * 1.05 {
                     IconBtn("Back to the whole map", ZOOM_OUT) { fly(home) }
-                        .background(Sty.surface, in: Circle()).overlay { Circle().strokeBorder(Sty.border, lineWidth: 1) }
+                        .background(Sty.surface, in: Circle()).overlay { Circle().strokeBorder(Sty.edge, lineWidth: 1) }
                         .padding(.top, StySize.space4)
                         .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : StySize.space4)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -605,7 +615,7 @@ private struct NexusCard: View {
     }
 
     /// The phone's card: the name with an X, then Start a path (or Add to this path) and Show related. Show related opens the
-    /// card upward over the rest of the note; a drag down on its top closes it again. The toggle keeps the room of its longer
+    /// card upward over the rest of the note; a drag down on it closes it again. The toggle keeps the room of its longer
     /// label, so it never changes size.
     private var small: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
@@ -627,17 +637,18 @@ private struct NexusCard: View {
                     .buttonStyle(StyButtonStyle())
                 }
             }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 12).onEnded { g in
-                if g.translation.height > 40 { withAnimation(styMotion(.spring(duration: 0.3))) { expanded = false } }
-                else if g.translation.height < -40 { withAnimation(styMotion(.spring(duration: 0.3))) { expanded = true } }
-            })
             if expanded {
                 ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .padding(StySize.space4)
+        // A drag anywhere on the card, not only its top, opens or closes it (2026-12-15); the list scrolls on its own.
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 12).onEnded { g in
+            if g.translation.height > 40 { withAnimation(styMotion(.spring(duration: 0.3))) { expanded = false } }
+            else if g.translation.height < -40 { withAnimation(styMotion(.spring(duration: 0.3))) { expanded = true } }
+        })
     }
 
     /// What the opened phone card shows under its buttons: the folder, the preview, the related notes, the sticky notes
@@ -795,7 +806,7 @@ struct NotePreview: View {
         } else if file.canOpen, let text = Self.firstLines(file.url) {
             Text(text).font(StyType.small).foregroundStyle(Sty.ink).lineLimit(6)
                 .padding(StySize.space3).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Sty.bg, in: StyShape.md).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                .background(Sty.bg, in: StyShape.md).overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }
         }
     }
 

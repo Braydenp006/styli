@@ -60,7 +60,7 @@ internal fun NotHereCard(n: SyncCore.NotHere, w: Dp, showFolder: Boolean, onOpen
     val sub = if (n.downloading) "Downloading at the next sync" else listOfNotNull(kindWord(n.kind), folder.takeIf { showFolder && it.isNotEmpty() }).joinToString(" · ")
     Box(Modifier.width(w)) {
         Column(
-            Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).border(1.dp, sty.border, StyShapes.Lg)
+            Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).border(1.dp, sty.edge, StyShapes.Lg)
                 .background(sty.surface).clickable(onClickLabel = "Open ${notHereName(n.path)}", onClick = onOpen).padding(StySize.space3),
         ) {
             // The page: dashed and faded, like the desktop's (opacity .55, dashed border).
@@ -82,7 +82,7 @@ internal fun NotHereCard(n: SyncCore.NotHere, w: Dp, showFolder: Boolean, onOpen
         }
         if (!n.downloading) Box(
             Modifier.align(Alignment.TopEnd).padding(StySize.space3).clip(StyShapes.Md).background(sty.surface)
-                .border(1.dp, sty.border, StyShapes.Md),
+                .border(1.dp, sty.edge, StyShapes.Md),
         ) { IconBtn("Download to this device", Icons24.DOWNLOAD, onClick = onDownload) }
     }
 }

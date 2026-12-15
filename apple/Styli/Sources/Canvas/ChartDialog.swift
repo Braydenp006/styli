@@ -293,7 +293,7 @@ struct DataChip: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 36)
             .background(on && !tick ? Sty.honey : Sty.surface, in: Capsule())
-            .overlay { if !(on && !tick) { Capsule().strokeBorder(Sty.border, lineWidth: 1) } }
+            .overlay { if !(on && !tick) { Capsule().strokeBorder(Sty.edge, lineWidth: 1) } }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -322,7 +322,7 @@ struct DataField: View {
                 .padding(.horizontal, 8)
                 .frame(height: 36)
                 .background(Sty.bg, in: StyShape.md)
-                .overlay { StyShape.md.strokeBorder(bad ? Sty.danger : Sty.border, lineWidth: bad ? 2 : 1) }
+                .overlay { StyShape.md.strokeBorder(bad ? Sty.danger : Sty.edge, lineWidth: bad ? 2 : 1) }
                 .disabled(!enabled)
                 .opacity(enabled ? 1 : 0.6)
         }

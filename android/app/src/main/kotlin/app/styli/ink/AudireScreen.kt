@@ -338,7 +338,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
                                     val o = if (lifted) dragAt - dragFrom else home.value
                                     translationX = o.x; translationY = o.y; scaleX = 1f + 0.03f * lift; scaleY = scaleX
                                 }
-                                .styDepth(if (lifted) Depth.Card else Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.border, StyShapes.Md)
+                                .styDepth(if (lifted) Depth.Card else Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.edge, StyShapes.Md)
                                 .semantics {
                                     onClick("Open") { onShow(r.note); true }
                                     onLongClick("Move to a folder") { moving = r; true }
@@ -592,7 +592,7 @@ private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: Audir
         Text("Speakers", color = sty.inkMuted)
         keys.forEach { k ->
             val shown = rec.names[k] ?: if (k == "you") "You" else "Person $k"
-            Text(shown, Modifier.clip(StyShapes.Crumb).border(1.dp, sty.border, StyShapes.Crumb).clickable { renaming = k }.padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink)
+            Text(shown, Modifier.clip(StyShapes.Crumb).border(1.dp, sty.edge, StyShapes.Crumb).clickable { renaming = k }.padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink)
         }
     }
     renaming?.let { k ->
