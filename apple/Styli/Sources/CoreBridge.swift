@@ -128,6 +128,7 @@ final class CoreBridge: ObservableObject {
                     throw err ?? NSError(domain: "styli", code: 1, userInfo: [NSLocalizedDescriptionKey: "could not open the sync core"])
                 }
                 c.setChangeListener(listener)
+                c.setNativeAIRunner(LocalLlamaEngine())
                 return c
             }
             Task { @MainActor [weak self] in self?.opened(result, on: notes) }

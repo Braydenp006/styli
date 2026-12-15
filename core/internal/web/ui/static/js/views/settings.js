@@ -11,6 +11,7 @@ import { toForm, toSettings, sameForm, describeAIProgress, describeAIConverting,
 import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { changeAtriumCard } from "../atriummove.js";
+import { localAICard } from "../localai.js";
 import { markdownCard, shortcutsCard, nexusCard, storageCard, desktopCard, windowLockCard } from "./devicesettings.js";
 import { importCard } from "../importnotes.js";
 
@@ -408,6 +409,7 @@ function draw() {
     browsersCard(),
     pairingCard(),
     changeAtriumCard(),
+    localAICard(),
 
     card("This device", null,
       field({ key: "deviceName", label: "Device name", help: "How this device is shown in the Atrium." }),

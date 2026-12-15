@@ -61,10 +61,15 @@ internal fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, o
         ) {
             // The arrow folds and unfolds without picking.
             val has = !isRoot && kids.isNotEmpty()
+            val turn by androidx.compose.animation.core.animateFloatAsState(
+                if (unfolded) 90f else 0f,
+                androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
+                label = "move folder arrow",
+            )
             Box(
                 Modifier.size(StySize.touch).clip(StyShapes.Md)
                     .clickable(enabled = has) { if (unfolded) open.removeAll { it === folder } else open.add(folder) }
-                    .rotate(if (unfolded) 90f else 0f),
+                    .rotate(turn),
                 contentAlignment = Alignment.Center,
             ) { if (has) StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp) }
             FolderIcon(folder.color?.let { Color(it) } ?: sty.borderStrong, Modifier.size(width = 24.dp, height = 19.dp))
@@ -73,7 +78,8 @@ internal fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, o
                 color = if (on) sty.honeyText else sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
             )
         }
-        if (unfolded) kids.forEach { Branch(it, depth + 1) }
+        if (isRoot) kids.forEach { Branch(it, depth + 1) }
+        else Reveal(unfolded) { kids.forEach { Branch(it, depth + 1) } }
     }
 
     AlertDialog(
@@ -84,10 +90,12 @@ internal fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, o
                 picked?.let { p ->
                     TextButton({ showNotes = !showNotes }) { Text(if (showNotes) "Hide notes" else "Show notes") }
                     // The notes already in the picked folder, in grey: to see what is there, not to open.
-                    if (showNotes) Column(Modifier.padding(start = StySize.space3)) {
-                        val files = p.files.sortedBy { it.name.lowercase() }
-                        if (files.isEmpty()) Text("No notes in this folder", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
-                        files.forEach { Text(it.name, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Reveal(showNotes) {
+                        Column(Modifier.padding(start = StySize.space3)) {
+                            val files = p.files.sortedBy { it.name.lowercase() }
+                            if (files.isEmpty()) Text("No notes in this folder", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                            files.forEach { Text(it.name, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
                     }
                 }
             }

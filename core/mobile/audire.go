@@ -10,6 +10,7 @@ import (
 
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/audire"
+	"styli/core/internal/localai"
 	"styli/core/internal/reader"
 	"styli/core/internal/settings"
 	"styli/core/internal/syncdev"
@@ -252,6 +253,18 @@ func (c *Core) FillOut(id string, replace bool) error {
 // again after so the section comes here.
 func (c *Core) fillOut(ctx context.Context, id string, force bool) error {
 	if err := c.settle(); err != nil {
+		return err
+	}
+	// On-device AI override (Settings -> On-device AI -> Audire note fill-out, e.g. Qwen2.5 3B).
+	if c.localStore().Task(localai.TaskFillOut).Enabled {
+		if g, err := c.v.Get(id); err != nil {
+			return err
+		} else if g.Dir != "" {
+			return audire.ErrNotebook
+		}
+		_, err := aiqueue.FillOutWith(ctx, c.v, func(_ context.Context, system, user string) (string, error) {
+			return c.RunLocalFillOut(system, user)
+		}, id, force)
 		return err
 	}
 	if d := c.set.Device(); d.AudireHere {

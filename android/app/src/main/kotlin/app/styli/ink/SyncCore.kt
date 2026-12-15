@@ -94,6 +94,7 @@ class SyncCore(private val context: Context, private val root: File, private val
             val c = Mobile.open(root.path, configDir.path, name, log, keeper)
             c.setChangeListener(object : ChangeListener { override fun onChanged() { changes.trySend(Unit) } })
             core = c
+            c.setNativeAIRunner(LocalLlamaEngine(context.applicationContext))
             isAtrium = c.isAtrium
             Notify.rememberRoot(context, root); Notify.schedule(context)
             if (isAtrium) runCatching { AtriumService.start(context) }
@@ -559,6 +560,42 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun atriumUnrevokeDevice(id: String): String? = runCatching {
         val c = core ?: error("atrium is not running")
         c.atriumUnrevokeDevice(id)
+    }.exceptionOrNull()?.message
+
+    // ---- On-device local AI (docs/LOCAL-AI.md) ----
+
+    fun localAIJson(ramMB: Long): String = runCatching { core?.localAIJSON(ramMB) ?: "{}" }.getOrDefault("{}")
+
+    fun setLocalAITask(task: String, enabled: Boolean, backend: String, modelId: String, serverUrl: String, serverModel: String): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        c.setLocalAITask(task, enabled, backend, modelId, serverUrl, serverModel)
+    }.exceptionOrNull()?.message
+
+    fun downloadLocalModel(modelId: String): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        c.downloadLocalModel(modelId)
+    }.exceptionOrNull()?.message
+
+    fun deleteLocalModel(modelId: String): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        c.deleteLocalModel(modelId)
+    }.exceptionOrNull()?.message
+
+    fun useCustomLocalModel(task: String, ggufPath: String, mmprojPath: String): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        c.useCustomLocalModel(task, ggufPath, mmprojPath)
+    }.exceptionOrNull()?.message
+
+    fun linkNoteHere(noteId: String): String = asked { theCore().linkNoteHere(noteId) }
+
+    fun hasVoiceprint(): Boolean = runCatching { core?.hasVoiceprint() ?: false }.getOrDefault(false)
+    fun enrollVoice(wavPath: String): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        c.enrollVoice(wavPath)
+    }.exceptionOrNull()?.message
+    fun deleteVoiceprint(): String? = runCatching {
+        val c = core ?: error("sync core is not open")
+        c.deleteVoiceprint()
     }.exceptionOrNull()?.message
 
     @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }

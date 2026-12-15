@@ -95,6 +95,16 @@ h1, h2, h3 { margin: 0; }
 .ftree-root { margin-top: var(--space-1); }
 .ftree-sub--root { gap: 1px; }
 body.is-dragging .ftree-row { cursor: copy; }
+/* Snappy accordion for folder trees and collapsible sections. */
+.sty-accordion { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .16s cubic-bezier(.2, .9, .3, 1), opacity .13s ease; }
+.sty-accordion.is-open { grid-template-rows: 1fr; opacity: 1; }
+.sty-accordion > .sty-accordion-inner { overflow: hidden; min-height: 0; }
+.audire-tree { margin-bottom: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--sidebar); }
+.audire-tree .ftree-row { width: 100%; border: 0; background: none; text-align: left; }
+.audire-tree .ftree-row:hover { color: var(--ink); background: var(--hover); }
+.audire-tree .ftree-row.is-active { color: var(--honey-text); background: var(--honey-tint); font-weight: 600; }
+.audire-tree-count { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+@media (prefers-reduced-motion: reduce) { .sty-accordion, .sty-accordion.is-open { transition: none; } }
 
 .folderview { flex: 1 1 auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 @media (min-width: 900px) { .folderview { padding: var(--space-5) var(--space-6); } }

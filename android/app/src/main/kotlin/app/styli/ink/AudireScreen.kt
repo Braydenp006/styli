@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -284,37 +285,69 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
         )
     }
     val l = list
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        inFolder?.let { f ->
-            DisposableEffect(Unit) { onDispose { targets.remove("Audire") } }
-            TextButton({ inFolder = null }, Modifier.onGloballyPositioned { targets["Audire"] = it.boundsInRoot() }
-                .then(if (over == "Audire") Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)) { Text("‹ All recordings") }
-            Text(Audire.folderName(f), color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.weight(1f))
-    }
+    var audireOpen by remember { mutableStateOf(false) }
     when {
         l == null -> Text("Reading the recordings…", color = sty.inkMuted)
         l.isEmpty() && folders.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
         else -> {
-            val shown = l.filter { Audire.folderOf(it, folders) == (inFolder ?: "") }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(StySize.space1)) { // room for the soft shadows
-                if (inFolder == null) items(folders, key = { "folder:$it" }) { f ->
-                    val count = l.count { Audire.folderOf(it, folders) == f }
-                    DisposableEffect(f) { onDispose { targets.remove(f) } }
-                    Row(
-                        Modifier.fillMaxWidth().onGloballyPositioned { targets[f] = it.boundsInRoot() }.stySoft(StyShapes.Md, sunk = over == f)
-                            .then(if (over == f) Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)
-                            .clickable { inFolder = f }.padding(StySize.space3),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
-                    ) {
-                        StyIcon(Ic.LIBRARY, sty.honeyText, 22.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(Audire.folderName(f), color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (count == 1) "1 recording" else "$count recordings", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+            val rootCount = l.count { Audire.folderOf(it, folders).isEmpty() }
+            val hasSubs = folders.isNotEmpty()
+            val turn by androidx.compose.animation.core.animateFloatAsState(
+                if (audireOpen) 90f else 0f,
+                androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
+                label = "audire folder arrow",
+            )
+            // Compact folder tree matching FolderPanel and MoveDialog: only the root Audire folder shows by default.
+            Column(
+                Modifier.fillMaxWidth().clip(StyShapes.Lg).background(sty.sidebar).border(1.dp, sty.edge, StyShapes.Lg).padding(StySize.space2),
+            ) {
+                DisposableEffect(Unit) { onDispose { targets.remove("Audire") } }
+                val rootSelected = inFolder == null
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = StySize.touch).clip(StyShapes.Md)
+                        .onGloballyPositioned { targets["Audire"] = it.boundsInRoot() }
+                        .background(if (over == "Audire" || rootSelected) sty.honeyTint else Color.Transparent)
+                        .then(if (over == "Audire") Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)
+                        .clickable { inFolder = null }
+                        .padding(end = StySize.space2),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(StySize.touch).clip(StyShapes.Md)
+                            .clickable(enabled = hasSubs) { audireOpen = !audireOpen }
+                            .rotate(turn),
+                        contentAlignment = Alignment.Center,
+                    ) { if (hasSubs) StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp) }
+                    FolderIcon(sty.honey, Modifier.size(width = 24.dp, height = 19.dp))
+                    Text("Audire", Modifier.padding(start = StySize.space2).weight(1f), color = if (rootSelected) sty.honeyText else sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    Text("$rootCount", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                if (hasSubs) {
+                    Reveal(audireOpen) {
+                        for (f in folders) {
+                            val count = l.count { Audire.folderOf(it, folders) == f }
+                            val selected = inFolder == f
+                            DisposableEffect(f) { onDispose { targets.remove(f) } }
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = StySize.touch).clip(StyShapes.Md)
+                                    .onGloballyPositioned { targets[f] = it.boundsInRoot() }
+                                    .background(if (over == f || selected) sty.honeyTint else Color.Transparent)
+                                    .then(if (over == f) Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)
+                                    .clickable { inFolder = f }
+                                    .padding(start = 20.dp, end = StySize.space2),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(StySize.touch))
+                                FolderIcon(sty.borderStrong, Modifier.size(width = 24.dp, height = 19.dp))
+                                Text(Audire.folderName(f), Modifier.padding(start = StySize.space2).weight(1f), color = if (selected) sty.honeyText else sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                                Text("$count", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
+            }
+            val shown = l.filter { Audire.folderOf(it, folders) == (inFolder ?: "") }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(StySize.space1)) { // room for the soft shadows
                 if (inFolder != null && shown.isEmpty()) item { Text("Nothing in this folder yet. Long press a recording to move it here, or drag it onto this folder.", color = sty.inkMuted) }
                 items(shown, key = { it.note + "/" + it.audio }) { r ->
                     val origin = remember { floatArrayOf(0f, 0f) }

@@ -22,7 +22,8 @@ struct AudireView: View {
     @State private var opening: LocalNote?
     @State private var toast: String?
     @State private var folders: [String] = [] // "Audire/Work": folders inside the Audire folder
-    @State private var inFolder: String? // the folder whose recordings show; nil is every recording
+    @State private var inFolder: String? // the folder whose recordings show; nil is the root Audire folder
+    @State private var audireOpen = false // only the root Audire folder shows by default; subfolders open accordion-style
     @State private var naming = false // New folder
     @State private var folderName = ""
     @State private var moving: AudireListed?
@@ -151,28 +152,12 @@ struct AudireView: View {
         if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
         if let l = list {
             let shown = l.filter { Audire.folderOf($0, folders) == (inFolder ?? "") }
-            if let f = inFolder {
-                HStack(spacing: StySize.space2) {
-                    Button("‹ All recordings") { inFolder = nil }.buttonStyle(StyTextButtonStyle())
-                        .dropDestination(for: String.self) { ids, _ in dropped(ids, "Audire") } // drag a recording out of the folder
-                    Text(Audire.folderName(f)).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
-                    Spacer()
-                }
-            }
             if l.isEmpty && folders.isEmpty {
                 Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.").font(StyType.body).foregroundStyle(Sty.inkMuted)
-            }
-            // The folders sit outside the List: a List takes drops for itself, so a folder in one never got the recording dropped on it.
-            if inFolder == nil && !folders.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: StySize.space2)], spacing: StySize.space2) {
-                    ForEach(folders, id: \.self) { f in
-                        Button { inFolder = f } label: { folderCard(f, l.filter { Audire.folderOf($0, folders) == f }.count) }.buttonStyle(.plain)
-                            // Press and hold a recording, then drag it onto a folder to move it there.
-                            .dropDestination(for: String.self) { ids, _ in dropped(ids, f) } isTargeted: { over in
-                                dropOver = over ? f : (dropOver == f ? nil : dropOver)
-                            }
-                    }
-                }
+            } else {
+                // Compact folder tree matching FolderPanel and MoveDialog: only the root Audire folder shows by default.
+                // Sits outside the List so dragged recordings can drop onto any visible folder row.
+                audireFolderTree(l)
             }
             // A List for the swipes: right to left deletes, left to right moves. Long press has both too.
             List {
@@ -217,20 +202,59 @@ struct AudireView: View {
         }
     }
 
-    private func folderCard(_ f: String, _ count: Int) -> some View {
-        HStack(spacing: StySize.space2) {
-            Image(systemName: "folder").foregroundStyle(Sty.honeyText)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Audire.folderName(f)).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)
-                Text(count == 1 ? "1 recording" : "\(count) recordings").font(StyType.small).foregroundStyle(Sty.inkMuted)
+    private func audireFolderTree(_ l: [AudireListed]) -> some View {
+        let rootCount = l.filter { Audire.folderOf($0, folders).isEmpty }.count
+        let hasSubs = !folders.isEmpty
+        let rootSelected = inFolder == nil
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Button {
+                    withAnimation(styMotion(.snappy(duration: 0.2))) { audireOpen.toggle() }
+                } label: {
+                    StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18).rotationEffect(.degrees(audireOpen ? 90 : 0))
+                        .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(!hasSubs).opacity(hasSubs ? 1 : 0)
+                .accessibilityLabel(audireOpen ? "Fold Audire folders" : "Unfold Audire folders")
+                FolderIcon(color: Sty.honey).frame(width: 24, height: 19)
+                Text("Audire").font(StyType.body).foregroundStyle(rootSelected ? Sty.honeyText : Sty.ink).lineLimit(1).padding(.leading, StySize.space2)
+                Spacer(minLength: 0)
+                Text("\(rootCount)").font(StyType.small).foregroundStyle(Sty.inkMuted).padding(.trailing, StySize.space2)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+            .background(dropOver == "Audire" || rootSelected ? Sty.honeyTint : Color.clear, in: StyShape.md)
+            .overlay { if dropOver == "Audire" { StyShape.md.strokeBorder(Sty.honeyText, lineWidth: 2) } }
+            .contentShape(StyShape.md)
+            .onTapGesture { inFolder = nil }
+            .dropDestination(for: String.self) { ids, _ in dropped(ids, "Audire") } isTargeted: { over in
+                dropOver = over ? "Audire" : (dropOver == "Audire" ? nil : dropOver)
+            }
+            if audireOpen && hasSubs {
+                ForEach(folders, id: \.self) { f in
+                    let count = l.filter { Audire.folderOf($0, folders) == f }.count
+                    let selected = inFolder == f
+                    HStack(spacing: 0) {
+                        Color.clear.frame(width: StySize.touch, height: StySize.touch)
+                        FolderIcon(color: Sty.borderStrong).frame(width: 24, height: 19)
+                        Text(Audire.folderName(f)).font(StyType.body).foregroundStyle(selected ? Sty.honeyText : Sty.ink).lineLimit(1).padding(.leading, StySize.space2)
+                        Spacer(minLength: 0)
+                        Text("\(count)").font(StyType.small).foregroundStyle(Sty.inkMuted).padding(.trailing, StySize.space2)
+                    }
+                    .padding(.leading, 20)
+                    .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+                    .background(dropOver == f || selected ? Sty.honeyTint : Color.clear, in: StyShape.md)
+                    .overlay { if dropOver == f { StyShape.md.strokeBorder(Sty.honeyText, lineWidth: 2) } }
+                    .contentShape(StyShape.md)
+                    .onTapGesture { inFolder = f }
+                    .dropDestination(for: String.self) { ids, _ in dropped(ids, f) } isTargeted: { over in
+                        dropOver = over ? f : (dropOver == f ? nil : dropOver)
+                    }
+                }
+            }
         }
-        .padding(StySize.space3)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .stySoft(in: StyShape.md, sunk: dropOver == f)
-        .overlay { if dropOver == f { StyShape.md.strokeBorder(Sty.honeyText, lineWidth: 2) } }
-        .contentShape(StyShape.md)
+        .padding(StySize.space2)
+        .background(Sty.sidebar, in: StyShape.lg)
+        .overlay { StyShape.lg.strokeBorder(Sty.edge, lineWidth: 1) }
     }
 
     /// A recording dropped on a folder (or on "All recordings", which is the Audire folder itself): moves it there.

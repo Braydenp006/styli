@@ -77,7 +77,7 @@ struct FolderPanel: View {
         return AnyView(VStack(alignment: .leading, spacing: 0) {
             row(depth: depth, on: here) {
                 // The arrow folds and unfolds without going there.
-                Button { ui.expanded[key] = !open; model.changed() } label: {
+                Button { withAnimation(styMotion(.snappy(duration: 0.2))) { ui.expanded[key] = !open; model.changed() } } label: {
                     StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18).rotationEffect(.degrees(open ? 90 : 0))
                         .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
                 }

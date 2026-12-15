@@ -14,6 +14,7 @@ import (
 	"styli/core/internal/devicekey"
 	"styli/core/internal/discovery"
 	"styli/core/internal/handover"
+	"styli/core/internal/localai"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/recorder"
@@ -77,6 +78,10 @@ type Core struct {
 	atriumCancel context.CancelFunc // non-nil while running as the atrium (atrium.go)
 	atriumDone   chan struct{}
 	atrium       *app.AtriumHandles
+
+	localAI  *localai.Store // per-device local AI settings & models (localai.go)
+	nativeAI NativeAIRunner
+	embedder SpeakerEmbedder // optional on-device speaker voiceprint extractor (voiceprint.go)
 }
 
 type pairSession struct {

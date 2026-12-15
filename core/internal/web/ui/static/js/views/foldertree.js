@@ -43,17 +43,33 @@ export function createFolderTree(host) {
     .sort((a, b) => byName(a.title || basename(a.path), b.title || basename(b.path)));
   const noteRows = (folder, depth) => notesIn(folder).map((n) => row({ key: "n:" + n.id, label: n.title || basename(n.path), to: href.note(n.id), depth, ic: "newnote", active: current.note === n.id }));
 
+  function accordion(isOpen, ul) {
+    const wrap = h("div", { class: "sty-accordion" + (isOpen ? " is-open" : "") }, h("div", { class: "sty-accordion-inner" }, ul));
+    if (!isOpen) wrap.setAttribute("inert", "");
+    return wrap;
+  }
+
+  function toggleAccordion(btnOrRow, wrap, next, onToggle) {
+    onToggle(next);
+    btnOrRow.setAttribute("aria-expanded", String(next));
+    wrap.classList.toggle("is-open", next);
+    if (next) wrap.removeAttribute("inert"); else wrap.setAttribute("inert", "");
+  }
+
   function group(key, label, isOpen, onToggle, children) {
     // The group is the tree item (a tree may hold only those): it holds its heading button and its own group of rows.
     const li = h("li", { role: "treeitem", class: "ftree-group", "aria-level": "1", "aria-expanded": String(isOpen) });
     const btn = h("button", { class: "ftree-group-head", type: "button", "aria-expanded": String(isOpen) }, icon("chevron", 14), label);
-    btn.addEventListener("click", () => { onToggle(!isOpen); draw(); });
-    li.append(btn);
-    if (isOpen) li.append(h("ul", { role: "group", class: "ftree-sub" }, children));
+    const wrap = accordion(isOpen, h("ul", { role: "group", class: "ftree-sub" }, children));
+    let cur = isOpen;
+    btn.addEventListener("click", () => { cur = !cur; li.setAttribute("aria-expanded", String(cur)); toggleAccordion(btn, wrap, cur, onToggle); });
+    li.append(btn, wrap);
     return li;
   }
 
   function row({ key, label, to, depth, ic, node, isOpen, onToggle, pathForDrop, active, menu }) {
+    let cur = !!isOpen;
+    let wrap = null;
     const el = h("a", {
       class: "ftree-row" + (active ? " is-active" : ""), href: to, role: "treeitem", tabindex: "-1", "data-key": key,
       "aria-level": String(depth + 1), "aria-selected": String(!!active), "aria-expanded": node && hasKids(node) ? String(isOpen) : false,
@@ -61,13 +77,24 @@ export function createFolderTree(host) {
     },
     node && hasKids(node)
       ? h("button", { class: "ftree-toggle", type: "button", tabindex: "-1", "aria-label": `${isOpen ? "Hide" : "Show"} what is inside ${label}`,
-        onclick: (e) => { e.preventDefault(); e.stopPropagation(); onToggle(!isOpen); draw(); } }, icon("chevron", 14))
+        onclick: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          cur = !cur;
+          if (wrap) {
+            toggleAccordion(el, wrap, cur, onToggle);
+            e.currentTarget.setAttribute("aria-label", `${cur ? "Hide" : "Show"} what is inside ${label}`);
+          } else {
+            onToggle(cur); draw();
+          }
+        } }, icon("chevron", 14))
       : h("span", { class: "ftree-toggle ftree-toggle--none" }),
     icon(ic, 16), h("span", { class: "ftree-label" }, label));
     if (pathForDrop !== undefined) host.drop(el, pathForDrop);
     if (menu) host.onMenu(el, menu);
     rows.push({ el, key, node, isOpen, depth, to });
-    return h("li", { role: "none" }, el);
+    const li = h("li", { role: "none" }, el);
+    li._attachWrap = (w) => { wrap = w; };
+    return li;
   }
 
   const hasKids = (node) => node.children.length > 0 || notes.some((n) => dirname(n.path) === (node.path ?? ""));
@@ -75,10 +102,13 @@ export function createFolderTree(host) {
   function folderRows(nodes, depth) {
     return nodes.flatMap((n) => {
       const isOpen = open.has(n.path);
-      return [row({ key: "f:" + n.path, label: n.name, to: href.folder(n.path), depth, ic: "folder", node: n, isOpen, pathForDrop: n.path,
+      const rLi = row({ key: "f:" + n.path, label: n.name, to: href.folder(n.path), depth, ic: "folder", node: n, isOpen, pathForDrop: n.path,
         active: current.folder === n.path && !current.note, onToggle: (v) => { if (v) open.add(n.path); else open.delete(n.path); save(); },
-        menu: () => host.folderMenu(n.path) }),
-      isOpen && hasKids(n) ? h("li", { role: "none" }, h("ul", { role: "group", class: "ftree-sub" }, [...folderRows(n.children, depth + 1), ...noteRows(n.path, depth + 1)])) : null];
+        menu: () => host.folderMenu(n.path) });
+      if (!hasKids(n)) return [rLi];
+      const w = accordion(isOpen, h("ul", { role: "group", class: "ftree-sub" }, [...folderRows(n.children, depth + 1), ...noteRows(n.path, depth + 1)]));
+      rLi._attachWrap(w);
+      return [rLi, h("li", { role: "none" }, w)];
     });
   }
 
@@ -101,10 +131,13 @@ export function createFolderTree(host) {
     }
     const tree = buildTree(host.folders());
     const rootOpen = !open.has("\u0000closed");
+    const rootLi = row({ key: "f:", label: "Tabularium", to: href.home(), depth: 0, ic: "library", node: { path: "", children: tree }, isOpen: rootOpen, pathForDrop: "",
+      active: current.folder === "" && !current.note, onToggle: (v) => { if (v) open.delete("\u0000closed"); else open.add("\u0000closed"); save(); } });
+    const rootWrap = accordion(rootOpen, h("ul", { role: "group", class: "ftree-sub" }, [...folderRows(tree, 1), ...noteRows("", 1)]));
+    rootLi._attachWrap(rootWrap);
     out.push(h("li", { role: "none", class: "ftree-root" }, h("ul", { role: "group", class: "ftree-sub ftree-sub--root" }, [
-      row({ key: "f:", label: "Tabularium", to: href.home(), depth: 0, ic: "library", node: { path: "", children: tree }, isOpen: rootOpen, pathForDrop: "",
-        active: current.folder === "" && !current.note, onToggle: (v) => { if (v) open.delete("\u0000closed"); else open.add("\u0000closed"); save(); } }),
-      rootOpen ? h("li", { role: "none" }, h("ul", { role: "group", class: "ftree-sub" }, [...folderRows(tree, 1), ...noteRows("", 1)])) : null,
+      rootLi,
+      h("li", { role: "none" }, rootWrap),
     ])));
     setChildren(treeEl, out);
     const target = rows.find((r) => r.key === focused) || rows.find((r) => r.el.classList.contains("is-active")) || rows[0];

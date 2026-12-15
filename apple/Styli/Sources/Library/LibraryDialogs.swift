@@ -83,7 +83,7 @@ struct MoveDialog: View {
             VStack(alignment: .leading, spacing: 0) { branch(lib.root, depth: 0, skip: skip) }
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let p = picked {
-                Button(showNotes ? "Hide notes" : "Show notes") { showNotes.toggle() }
+                Button(showNotes ? "Hide notes" : "Show notes") { withAnimation(styMotion(.snappy(duration: 0.2))) { showNotes.toggle() } }
                     .buttonStyle(StyTextButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
                 if showNotes { notes(in: p) }
             }
@@ -103,7 +103,11 @@ struct MoveDialog: View {
         return AnyView(VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 // The arrow folds and unfolds without picking.
-                Button { if open.contains(key) { open.remove(key) } else { open.insert(key) } } label: {
+                Button {
+                    withAnimation(styMotion(.snappy(duration: 0.2))) {
+                        if open.contains(key) { open.remove(key) } else { open.insert(key) }
+                    }
+                } label: {
                     StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18).rotationEffect(.degrees(unfolded ? 90 : 0))
                         .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
                 }

@@ -28,6 +28,16 @@ func FillOut(ctx context.Context, v *vault.Vault, client reader.Client, cfg read
 	if cfg.Server == "" {
 		return "", ErrNoReader
 	}
+	return FillOutWith(ctx, v, func(ctx context.Context, system, user string) (string, error) {
+		return client.Ask(ctx, cfg, system, user)
+	}, id, force)
+}
+
+// FillOutWith is FillOut using any completion function (such as an on-device localai runner).
+func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Context, system, user string) (string, error), id string, force bool) (string, error) {
+	if askFn == nil {
+		return "", ErrNoReader
+	}
 	g, err := v.Get(id)
 	if err != nil {
 		return "", err
@@ -65,7 +75,7 @@ func FillOut(ctx context.Context, v *vault.Vault, client reader.Client, cfg read
 	made := audire.MadeTag(note, raws...)
 	var answers []string
 	for _, ask := range audire.Asks(note, srcs, 0) {
-		a, err := client.Ask(ctx, cfg, promptFor("audire"), ask)
+		a, err := askFn(ctx, promptFor("audire"), ask)
 		if err != nil {
 			return "", err
 		}

@@ -133,6 +133,7 @@ struct SettingsView: View {
                 case .storage: StorageCard()
                 case .sync: SyncCard()
                 case .atrium: AtriumSettingsView()
+                case .localAI: LocalAISettingsView()
                 case .notifications: NotificationSettings().styCard()
                 case .nexus: NexusSettings().styCard()
                 case .about: AboutCard()

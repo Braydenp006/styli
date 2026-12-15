@@ -27,6 +27,7 @@ import (
 	"styli/core/internal/devices"
 	"styli/core/internal/discovery"
 	"styli/core/internal/handover"
+	"styli/core/internal/localai"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/push"
@@ -580,7 +581,7 @@ func Run(parent context.Context, cfg Config) error {
 	if moved != nil { // a nil *mover in the interface would not be nil
 		mv = moved
 	}
-	deps := web.Deps{Moved: mv, Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Recovery: recovering, AI: ai, Browsers: brs, CA: webCA, Handover: moving, HandoverCopy: handoverCopy}
+	deps := web.Deps{Moved: mv, Vault: v, Store: st, Settings: set, Maid: m, Activity: feed, Logf: cfg.Logf, Version: cfg.Version, Pairing: pair, Devices: devList, Sync: engine, Recovery: recovering, AI: ai, Browsers: brs, CA: webCA, Handover: moving, HandoverCopy: handoverCopy, LocalAI: localai.Open(cfg.ConfigDir)}
 	if engine != nil && cfg.RecoverHere != nil {
 		deps.RecoverHere = func() error {
 			if err := cfg.RecoverHere(); err != nil {

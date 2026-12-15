@@ -3,6 +3,7 @@
 // desktop app) the speech model and the programs that record and transcribe.
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
+import { icon } from "../icons.js";
 import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
 import { showToast } from "../toast.js";
@@ -14,13 +15,13 @@ let loadSeq = 0;
 let recs = [];
 let settings = null;
 let folders = []; // the folders inside Audire ("Audire/Meetings"), from the server and from where recordings are
-let inFolder = ""; // the folder shown, or "" for every recording
+let inFolder = ""; // the folder shown, or "" for the root Audire folder
+let audireOpen = false; // only the root Audire folder shows by default; subfolders open accordion-style
 
 const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
 const liveRow = h("div", { class: "audire-live", hidden: true });
 const list = h("div", { class: "fv-list", role: "list", "aria-label": "Recordings" });
-const folderBox = h("div", { class: "audire-folders", role: "list", "aria-label": "Folders" });
-const crumb = h("nav", { class: "audire-crumb", hidden: true });
+const folderBox = h("nav", { class: "audire-tree", "aria-label": "Audire folders" });
 const recordBtn = h("button", { class: "sty-btn sty-btn--primary audire-record", type: "button", onclick: () => startRecording() }, "Record");
 const newFolderBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => newFolder() }, "New folder");
 const elsewhere = h("p", { class: "hint", hidden: true }, "Record from the Styli app on your computer, tablet or phone. Recordings made anywhere show here once they sync.");
@@ -29,7 +30,7 @@ export const element = h("div", { class: "audire-page" },
   h("header", { class: "fv-head" },
     h("div", { class: "fv-titles" }, h("h1", { class: "view-title" }, "Audire")),
     h("div", { class: "fv-tools" }, newFolderBtn, recordBtn)),
-  elsewhere, liveRow, status, crumb, folderBox, list, settingsBox);
+  elsewhere, liveRow, status, folderBox, list, settingsBox);
 
 let timer = null;
 let shown = false;
@@ -79,17 +80,60 @@ const folderName = (f) => f.slice(f.lastIndexOf("/") + 1);
 const folderOf = (r) => { const d = dirOf(r.path); return folders.find((f) => d === f || d.startsWith(f + "/")) || ""; };
 
 function drawList() {
-  crumb.hidden = !inFolder;
-  setChildren(crumb, inFolder ? [h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: () => { inFolder = ""; drawList(); } }, "‹ All recordings"),
-    h("span", { class: "audire-crumb-name" }, folderName(inFolder))] : []);
-  folderBox.hidden = !!inFolder || !folders.length;
-  setChildren(folderBox, ...(inFolder ? [] : folders.map((f) => {
-    const n = recs.filter((r) => folderOf(r) === f).length;
-    return h("button", { class: "audire-folder", type: "button", role: "listitem", onclick: () => { inFolder = f; drawList(); } },
-      h("span", { class: "audire-folder-tab", "aria-hidden": "true" }),
-      h("span", { class: "audire-folder-name" }, folderName(f)),
-      h("span", { class: "hint" }, n === 1 ? "1 recording" : `${n} recordings`));
-  })));
+  const hasSubs = folders.length > 0;
+  folderBox.hidden = !recs.length && !hasSubs;
+  if (!folderBox.hidden) {
+    const rootCount = recs.filter((r) => folderOf(r) === "").length;
+    let subWrap = null;
+    const rootRow = h("div", {
+      class: "ftree-row" + (inFolder === "" ? " is-active" : ""),
+      role: "treeitem",
+      "aria-expanded": hasSubs ? String(audireOpen) : false,
+      "aria-selected": String(inFolder === ""),
+      style: "--depth:0",
+      onclick: () => { inFolder = ""; drawList(); },
+    },
+    hasSubs
+      ? h("button", {
+          class: "ftree-toggle", type: "button",
+          "aria-label": audireOpen ? "Hide Audire folders" : "Show Audire folders",
+          onclick: (e) => {
+            e.stopPropagation();
+            audireOpen = !audireOpen;
+            rootRow.setAttribute("aria-expanded", String(audireOpen));
+            e.currentTarget.setAttribute("aria-label", audireOpen ? "Hide Audire folders" : "Show Audire folders");
+            if (subWrap) {
+              subWrap.classList.toggle("is-open", audireOpen);
+              if (audireOpen) subWrap.removeAttribute("inert"); else subWrap.setAttribute("inert", "");
+            }
+          },
+        }, icon("chevron", 14))
+      : h("span", { class: "ftree-toggle ftree-toggle--none" }),
+    icon("folder", 16),
+    h("span", { class: "ftree-label" }, "Audire"),
+    h("span", { class: "audire-tree-count" }, String(rootCount)));
+
+    const items = [h("li", { role: "none" }, rootRow)];
+    if (hasSubs) {
+      const subUl = h("ul", { role: "group", class: "ftree-sub" }, ...folders.map((f) => {
+        const n = recs.filter((r) => folderOf(r) === f).length;
+        return h("li", { role: "none" }, h("button", {
+          class: "ftree-row" + (inFolder === f ? " is-active" : ""),
+          type: "button", role: "treeitem", "aria-selected": String(inFolder === f),
+          style: "--depth:1",
+          onclick: () => { inFolder = f; drawList(); },
+        },
+        h("span", { class: "ftree-toggle ftree-toggle--none" }),
+        icon("folder", 16),
+        h("span", { class: "ftree-label" }, folderName(f)),
+        h("span", { class: "audire-tree-count" }, String(n))));
+      }));
+      subWrap = h("div", { class: "sty-accordion" + (audireOpen ? " is-open" : "") }, h("div", { class: "sty-accordion-inner" }, subUl));
+      if (!audireOpen) subWrap.setAttribute("inert", "");
+      items.push(h("li", { role: "none" }, subWrap));
+    }
+    setChildren(folderBox, h("ul", { class: "ftree", role: "tree", "aria-label": "Audire folders" }, ...items));
+  }
   const shown = recs.filter((r) => folderOf(r) === inFolder);
   if (!shown.length) {
     list.removeAttribute("role"); // a message, not rows: not a list while it shows

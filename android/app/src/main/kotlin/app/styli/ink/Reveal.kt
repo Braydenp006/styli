@@ -18,7 +18,7 @@ import androidx.compose.runtime.Composable
 fun Reveal(open: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         open,
-        enter = expandVertically(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)) + fadeIn(tween(220, 40)),
-        exit = shrinkVertically(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)) + fadeOut(tween(140)),
+        enter = expandVertically(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium)) + fadeIn(tween(140, 20)),
+        exit = shrinkVertically(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium)) + fadeOut(tween(100)),
     ) { Column { content() } }
 }

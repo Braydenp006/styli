@@ -28,6 +28,7 @@ import (
 	"styli/core/internal/devices"
 	"styli/core/internal/handover"
 	"styli/core/internal/legal"
+	"styli/core/internal/localai"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
 	"styli/core/internal/recorder"
@@ -113,6 +114,8 @@ type Deps struct {
 	// Recorder, with Window, records and transcribes Audire recordings on this computer (see recorder.go). Only the
 	// window can reach it: a browser elsewhere must never start this computer's microphone.
 	Recorder *recorder.Recorder
+	// LocalAI, on the desktop window, manages per-device local AI model overrides.
+	LocalAI *localai.Store
 }
 
 type server struct {
@@ -287,6 +290,9 @@ func (s *server) routes(mux *http.ServeMux) {
 	}
 	if s.Window != "" && s.Recorder != nil {
 		s.recorderRoutes(mux)
+	}
+	if s.Window != "" && s.LocalAI != nil {
+		s.localAIRoutes(mux)
 	}
 	if s.Window != "" && s.Moved != nil {
 		mux.HandleFunc("GET /api/sync/confirm", s.confirmState)
