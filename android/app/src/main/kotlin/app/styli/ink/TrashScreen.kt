@@ -75,7 +75,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
         Modifier.padding(top = StySize.space2), color = sty.inkMuted,
     )
     FlowRow(
-        Modifier.verticalScroll(rememberScrollState()).padding(top = StySize.space4, bottom = StySize.space6),
+        Modifier.tourTarget("trash.items").verticalScroll(rememberScrollState()).padding(top = StySize.space4, bottom = StySize.space6),
         // The library's gap and card width for this screen, so as many fit to a row as there (four small on a phone; it showed three).
         horizontalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)), verticalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)),
     ) {

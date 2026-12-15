@@ -949,6 +949,7 @@ private struct PairForm: View {
             }
             Button("Next") { step = 2 }.buttonStyle(StyButtonStyle(primary: true)).disabled(addr.isEmpty)
         }
+        .tourTarget("settings.pair")
     }
 
     private var setupStep: some View {

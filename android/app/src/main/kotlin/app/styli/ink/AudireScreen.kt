@@ -167,7 +167,13 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
     val over = dragged?.let { targets.entries.firstOrNull { e -> e.value.contains(dragAt) }?.key }
     androidx.activity.compose.BackHandler(inFolder != null) { inFolder = null }
     // Read again when a recording was saved, and every few seconds while shown (a transcript or a fill-out from another device).
-    LaunchedEffect(AudireLive.changes, reread) {
+    val tour = TourState.shown // the first-run tour's sample recordings, shown in place of this device's
+    LaunchedEffect(AudireLive.changes, reread, tour != null) {
+        if (tour != null) {
+            val (l, s) = Audire.parseList(tour.audire)
+            list = l; settings = s; folders = emptyList(); inFolder = null; error = null
+            return@LaunchedEffect
+        }
         while (true) {
             val got = withContext(Dispatchers.IO) { runCatching { sync.recordingsAndFolders() } }
             val sp = withContext(Dispatchers.IO) { runCatching { sync.speech() } }
@@ -208,7 +214,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
                 androidx.compose.material3.DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
             }
         }
-        Button({ if (speech?.noticeSeen == false) notice = true else record() }, enabled = AudireLive.note == null) { Text("Record") }
+        Button({ if (speech?.noticeSeen == false) notice = true else record() }, Modifier.tourTarget("audire.record"), enabled = AudireLive.note == null) { Text("Record") }
     }
     if (notice) AlertDialog(
         onDismissRequest = { notice = false },
@@ -347,7 +353,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
                 }
             }
             val shown = l.filter { Audire.folderOf(it, folders) == (inFolder ?: "") }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(StySize.space1)) { // room for the soft shadows
+            LazyColumn(Modifier.tourTarget("audire.list"), verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(StySize.space1)) { // room for the soft shadows
                 if (inFolder != null && shown.isEmpty()) item { Text("Nothing in this folder yet. Long press a recording to move it here, or drag it onto this folder.", color = sty.inkMuted) }
                 items(shown, key = { it.note + "/" + it.audio }) { r ->
                     val origin = remember { floatArrayOf(0f, 0f) }

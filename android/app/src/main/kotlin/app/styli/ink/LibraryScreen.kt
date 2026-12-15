@@ -155,6 +155,10 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onAddMarkdown: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, onOpen: (NoteFile) -> Unit) {
+    // While a tour step shows the sample (TourOverlay.kt), every tab is given it in place of the notes folder.
+    val tour = TourState.shown
+    @Suppress("NAME_SHADOWING") val lib = tour?.library ?: lib
+    @Suppress("NAME_SHADOWING") val ui = tour?.ui ?: ui
     val sty = LocalSty.current
     val context = LocalContext.current
     val phone = isPhone()
@@ -424,7 +428,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 }
                             }
                             // On a phone the search box has a line of its own, under the title (below).
-                            if (!phone) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
+                            if (!phone) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp).tourTarget("tab.search"), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
                             Box(Modifier.padding(start = StySize.space3)) {
                                 Box(
                                     Modifier.size(StySize.touch).stySoft(StyShapes.Md)
@@ -437,8 +441,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 }
                             }
                         }
-                        if (phone && !ui.selecting) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = StySize.space3), singleLine = true, placeholder = { Text("Search by name") })
-                        Row(Modifier.padding(top = StySize.space2).horizontalScroll(rememberScrollState()).padding(StySize.space1 + 2.dp), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { // room for the soft shadows, which the scroll would clip
+                        if (phone && !ui.selecting) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = StySize.space3).tourTarget("tab.search"), singleLine = true, placeholder = { Text("Search by name") })
+                        Row(Modifier.padding(top = StySize.space2).tourTarget("tab.kinds").horizontalScroll(rememberScrollState()).padding(StySize.space1 + 2.dp), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { // room for the soft shadows, which the scroll would clip
                             SoftChip(ui.filter == null, "All") { ui.filter = null }
                             for (k in FileKind.entries) SoftChip(ui.filter == k, kindLabel(k)) { ui.filter = k }
                         }
@@ -519,14 +523,14 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     fullWidth("recent-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Recent", ui.recentOpen) { ui.recentOpen = !ui.recentOpen } } }
                                     fullWidth("recent-body") {
                                         Reveal(ui.recentOpen) {
-                                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize))) {
+                                            Row(Modifier.tourTarget("tab.recent").horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize))) {
                                                 recent.forEach { (folder, file) -> key(libKey("recent", file)) { Card(folder, file) } }
                                             }
                                         }
                                     }
                                 }
                                 if (lib.root.folders.isNotEmpty()) {
-                                    fullWidth("folders-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Folders") } }
+                                    fullWidth("folders-heading") { Box(Modifier.padding(top = StySize.space5).tourTarget("tab.folders")) { Section("Folders") } }
                                     gridTiles(lib.root.folders.sortedBy { it.name.lowercase() }, "folders")
                                 }
                                 val loose = visible(lib.root.files)
@@ -544,7 +548,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     val fabs: @Composable () -> Unit = {
                         Box {
                             Box(
-                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).clickable { plusOpen = true },
+                                Modifier.size(60.dp).tourTarget("tab.add").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).clickable { plusOpen = true },
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.PLUS, sty.ink, 28.dp) }
                             DropdownMenu(plusOpen, { plusOpen = false }) {
@@ -705,13 +709,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         drag.item?.let { d -> DragGhost(drag, d) }
         // The recording bar grown to the whole screen, over everything (it grows out of the bar and back into it).
         RecordingFullView(recordingBar)
-        // First-run interactive tour (100% ephemeral preview; never touches the vault).
+        // The first-run tour, offered once on an empty notes folder (TourOverlay.kt).
         androidx.compose.runtime.LaunchedEffect(lib.root) {
             TourState.maybeOffer(context, lib.root.files.isEmpty() && lib.root.folders.isEmpty())
         }
         TourOverlay(
             onSelectTab = { tab = it },
-            onStartPairing = { settings.section = SettingsSection.SYNC; tab = 4 },
+            onSettingsSync = { settings.section = SettingsSection.SYNC; tab = 4 },
         )
     }
 

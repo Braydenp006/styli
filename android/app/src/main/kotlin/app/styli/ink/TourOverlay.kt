@@ -2,29 +2,20 @@ package app.styli.ink
 
 import android.content.Context
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,805 +23,396 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
 
-/**
- * Interactive first-run tour state. All demo content is 100% ephemeral in-memory UI;
- * nothing in the tour ever touches the user's real vault or files on disk.
- */
+// The first-run tour (docs/TOUR.md), as the iPhone's TourOverlay.swift. Each step shows the real screen, filled with the
+// core's sample (Mobile.tourSample: a small library, its trash, two recordings and a large made-up Nexus map) in place of
+// the notes folder, so nothing the tour shows is read from or written to the vault. The screens take no touches while it
+// runs: the tour's layer is over them. What a step explains is marked in the screen's own code with Modifier.tourTarget,
+// and the tour spotlights it.
+
+/** The tour's state, and where the marked parts of the screens are. */
 object TourState {
     private const val PREFS = "styli_tour"
     private const val KEY_DONE = "done"
 
     var active by mutableStateOf(false)
     var step by mutableIntStateOf(0)
-
-    fun isDone(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)
-
-    fun markDone(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DONE, true).apply()
-    }
+    var sub by mutableIntStateOf(0) // which of the step's points is shown
+    private var feed by mutableStateOf<TourFeed?>(null)
+    /** Where each part marked with tourTarget is, in the window's root. */
+    val frames = mutableStateMapOf<String, Rect>()
 
     fun start(fromIntro: Boolean = false) {
-        step = if (fromIntro) 0 else 1
+        if (feed == null) feed = runCatching { TourFeed.make(app.styli.core.mobile.Mobile.tourSample()) }.getOrNull()
+        step = if (fromIntro) 0 else 1; sub = 0
         active = true
     }
 
+    /** The first start, on an empty notes folder: offer the tour once. */
     fun maybeOffer(context: Context, isEmpty: Boolean) {
-        if (!active && isEmpty && !isDone(context)) {
-            step = 0
-            active = true
-        }
+        if (!active && isEmpty && !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)) start(fromIntro = true)
     }
 
     fun dismiss(context: Context) {
-        markDone(context)
-        active = false
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DONE, true).apply()
+        active = false; feed = null
+    }
+
+    /** What the screens are given in place of the notes folder at this step, or null for the real one. */
+    val shown: TourFeed?
+        get() {
+            val f = feed ?: return null
+            val s = TOUR.getOrNull(step) ?: return null
+            if (!active || !s.sample) return null
+            return f.copy(reveal = s.id == "nexus", showPath = s.id == "paths")
+        }
+}
+
+/** The sample, as the screens take it. */
+data class TourFeed(
+    val library: Library,
+    val ui: LibUi,
+    val map: NexusMap,
+    val path: List<Int>,
+    val audire: String, // as the core's AudireJSON
+    val reveal: Boolean = false, // the Nexus builds itself, topic by topic
+    val showPath: Boolean = false, // the Nexus shows the sample path
+) {
+    /** The sample path as the Nexus draws a route: each leg is a link on the map. */
+    val route: PathRules.Route get() = PathRules.Route(path, path.zipWithNext { a, b -> PathRules.Leg(a, b, true) })
+
+    companion object {
+        fun make(json: String): TourFeed {
+            val o = JSONObject(json)
+            fun kind(s: String) = when (s) { "markdown" -> FileKind.MARKDOWN; "pdf" -> FileKind.PDF; else -> FileKind.INK }
+            val lib = Library() // no store: nothing of it is written anywhere
+            val folders = o.getJSONArray("library")
+            for (i in 0 until folders.length()) {
+                val f = folders.getJSONObject(i)
+                val name = f.getString("folder")
+                val folder = if (name.isEmpty()) lib.root else lib.newFolder(name)
+                val notes = f.getJSONArray("notes")
+                for (j in 0 until notes.length()) {
+                    val n = notes.getJSONObject(j); val k = kind(n.getString("kind"))
+                    if (k == FileKind.INK) lib.newFile(folder, n.getString("name")) else lib.addFile(folder, n.getString("name"), k)
+                }
+            }
+            val trash = o.getJSONArray("trash")
+            for (i in 0 until trash.length()) {
+                val t = trash.getJSONObject(i); val k = kind(t.getString("kind")); val at = t.getLong("at")
+                lib.trash.add(Trashed(NoteFile(t.getString("name"), k, if (k == FileKind.INK) Notebook() else null, at, at), listOf(t.getString("from")), at))
+            }
+            val path = o.getJSONArray("path").let { a -> List(a.length()) { a.getInt(it) } }
+            return TourFeed(lib, LibUi(), NexusMap.parse(o.getJSONObject("nexus").toString()), path, o.getJSONObject("audire").toString())
+        }
     }
 }
 
-private enum class TourEmphasis { NONE, TRAIL, RING }
+/** Marks a part of a screen the tour can point at. */
+fun Modifier.tourTarget(id: String): Modifier = onGloballyPositioned { TourState.frames[id] = it.boundsInRoot() }
 
-private data class TourStep(
-    val id: String,
-    val tab: Int,
-    val title: String,
-    val body: String,
-    val emphasis: TourEmphasis,
-    val curveBias: Float = 1f,
+// The steps
+
+private class TourPoint(val target: String?, val text: String)
+private class TourStep(val id: String, val tab: Int, val sample: Boolean, val title: String, val points: List<TourPoint>)
+private fun p(target: String?, text: String) = TourPoint(target, text)
+
+// Tabs as LibraryScreen numbers them: 0 Tabularium, 1 Nexus, 2 Audire, 3 Trash, 4 Settings.
+private val TOUR = listOf(
+    TourStep("welcome", 0, false, "Welcome to Styli", listOf(
+        p(null, "A short tour of your notes, the Nexus, Audire and Trash. It uses sample notes, so nothing of yours changes."),
+    )),
+    TourStep("tabularium", 0, true, "Your Tabularium", listOf(
+        p("tab.search", "Every notebook, Markdown note and PDF lives here. Search them by name."),
+        p("tab.kinds", "Show only handwritten notes, Markdown or PDFs."),
+        p("tab.recent", "The notes you opened last stay at hand."),
+        p("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
+        p("tab.add", "Make a new folder or note here, or bring in a PDF."),
+    )),
+    TourStep("nexus", 1, true, "Your Nexus", listOf(
+        p(null, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."),
+    )),
+    TourStep("paths", 1, true, "Paths", listOf(
+        p("nexus.paths", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."),
+    )),
+    TourStep("audire", 2, true, "Audire", listOf(
+        p("audire.record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."),
+        p("audire.list", "Each recording keeps its audio and its transcript, with who said what."),
+    )),
+    TourStep("trash", 3, true, "Trash", listOf(
+        p("trash.items", "Deleted notes wait here first, so nothing is lost by accident. Restore them, or delete them for good from this device or everywhere."),
+    )),
+    TourStep("mesh", 4, false, "Beyond one device", listOf(
+        p(null, "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between."),
+    )),
+    TourStep("pair", 4, false, "Link your first device", listOf(
+        p("settings.pair", "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
+    )),
 )
 
-private val TOUR_STEPS = listOf(
-    TourStep(
-        id = "welcome",
-        tab = 1,
-        title = "Welcome to Styli",
-        body = "Take a quick tour to see how your notes, map, recordings, and trash come together. Everything shown in the tour is sample data and never touches your vault.",
-        emphasis = TourEmphasis.NONE,
-    ),
-    TourStep(
-        id = "tabularium",
-        tab = 0,
-        title = "Tabularium",
-        body = "Your library for handwritten notebooks, Markdown notes, and folders. Group related notes into folders, filter by type, or search by name.",
-        emphasis = TourEmphasis.TRAIL,
-        curveBias = 1f,
-    ),
-    TourStep(
-        id = "nexus-grow",
-        tab = 1,
-        title = "Nexus",
-        body = "As you write and link notes, Nexus builds a live map of how your ideas connect. Filter by topic to focus on one area at a time.",
-        emphasis = TourEmphasis.TRAIL,
-        curveBias = -1f,
-    ),
-    TourStep(
-        id = "nexus-path",
-        tab = 1,
-        title = "Paths in Nexus",
-        body = "Trace a path through linked notes to turn a loose cluster into a sequence, with sticky notes and to-dos pinned right onto each stop.",
-        emphasis = TourEmphasis.RING,
-    ),
-    TourStep(
-        id = "audire",
-        tab = 2,
-        title = "Audire",
-        body = "Record meetings or voice memos and get clean transcripts with speaker labels and summaries, ready to turn into notes.",
-        emphasis = TourEmphasis.TRAIL,
-        curveBias = 0.85f,
-    ),
-    TourStep(
-        id = "trash",
-        tab = 3,
-        title = "Trash",
-        body = "Deleted notes always go to Trash first so nothing is lost by accident. Restore anything before it expires, or clear it when you are sure.",
-        emphasis = TourEmphasis.RING,
-    ),
-    TourStep(
-        id = "ai-mesh",
-        tab = 4,
-        title = "Beyond one device: your Styli mesh",
-        body = "That's the core app — and Styli works great on its own, with optional on-device AI for handwriting, audio, and note linking. Link your Phone, Tablet, and Laptop through an Atrium to unlock private syncing, offloading heavier AI jobs to a stronger machine, and automatic backups without any third-party cloud.",
-        emphasis = TourEmphasis.TRAIL,
-        curveBias = -0.9f,
-    ),
-    TourStep(
-        id = "first-link",
-        tab = 4,
-        title = "Link your first device",
-        body = "Pick one device to act as your Atrium (a desktop, server, or always-on tablet), then pair your other devices with a short code over Wi-Fi, LAN, or VPN. Want to link your first device now? You can replay this tour anytime from Settings -> About.",
-        emphasis = TourEmphasis.RING,
-    ),
-)
+private fun isReducedMotion(context: Context): Boolean =
+    runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
 
-private fun isReducedMotion(context: Context): Boolean = runCatching {
-    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-}.getOrDefault(false)
+// The tour's layer
 
+/** [onSelectTab] shows a tab; [onSettingsSync] shows Settings, Sync (for the last two steps, and Pair a device). */
 @Composable
-fun TourOverlay(onSelectTab: (Int) -> Unit, onStartPairing: () -> Unit = {}) {
+fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
+    if (!TourState.active) return
     val context = LocalContext.current
     val sty = LocalSty.current
+    val d = LocalDensity.current.density
     val reduced = remember(context) { isReducedMotion(context) }
+    val index = TourState.step.coerceIn(0, TOUR.lastIndex)
+    val step = TOUR[index]
+    val point = step.points[TourState.sub.coerceIn(0, step.points.lastIndex)]
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var size by remember { mutableStateOf(Rect.Zero) }
+    var card by remember { mutableStateOf(Rect.Zero) }
+    val drawn = remember { Animatable(0f) } // how much of the trail is drawn
 
-    AnimatedVisibility(
-        visible = TourState.active,
-        enter = fadeIn(tween(if (reduced) 0 else 180)),
-        exit = fadeOut(tween(if (reduced) 0 else 150)),
+    LaunchedEffect(index) {
+        if (step.tab == 4) onSettingsSync() else onSelectTab(step.tab)
+    }
+    LaunchedEffect(index, TourState.sub) {
+        drawn.snapTo(if (reduced) 1f else 0f)
+        if (!reduced) { kotlinx.coroutines.delay(350); drawn.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
+    }
+
+    val target = point.target?.let { TourState.frames[it] }?.translate(-origin)?.inflate(6 * d)?.takeIf { it.overlaps(size) }
+    val hole by animateRectAsState(target ?: Rect.Zero, tween(if (reduced) 0 else 350), label = "the tour's spotlight")
+    val cardOnTop = target != null && target.center.y > size.height * 0.55f
+
+    Box(
+        Modifier.fillMaxSize()
+            .onGloballyPositioned { val b = it.boundsInRoot(); origin = b.topLeft; size = Rect(Offset.Zero, b.size) }
+            // Every touch stops here, so the screen under the tour can't be changed.
+            .pointerInput(Unit) { awaitEachGesture { while (true) { val e = awaitPointerEvent(); e.changes.forEach { it.consume() }; if (e.changes.all { !it.pressed }) break } } },
     ) {
-        val stepIndex = TourState.step.coerceIn(0, TOUR_STEPS.lastIndex)
-        val current = TOUR_STEPS[stepIndex]
-
-        LaunchedEffect(stepIndex) {
-            onSelectTab(current.tab)
-        }
-
-        // Progressive dash-by-dash trail progress for TRAIL steps
-        val trailProgress = remember(stepIndex) { Animatable(if (reduced) 1f else 0f) }
-        LaunchedEffect(stepIndex, current.emphasis) {
-            if (current.emphasis == TourEmphasis.TRAIL) {
-                if (reduced) trailProgress.snapTo(1f)
-                else {
-                    trailProgress.snapTo(0f)
-                    delay(120)
-                    trailProgress.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+        if (step.id == "mesh") {
+            Box(Modifier.fillMaxSize().background(sty.bg))
+            MeshChart(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = StySize.space6, start = StySize.space5, end = StySize.space5).widthIn(max = 420.dp).fillMaxWidth())
+        } else {
+            val dim = Color.Black.copy(alpha = if (step.id == "nexus") 0.15f else 0.5f)
+            Canvas(Modifier.fillMaxSize()) {
+                if (target == null) { drawRect(dim); return@Canvas }
+                val r = CornerRadius(14 * d)
+                clipPath(Path().apply { addRoundRect(RoundRect(hole, r)) }, ClipOp.Difference) { drawRect(dim) }
+                drawRoundRect(sty.honey, hole.topLeft, hole.size, r, style = Stroke(2 * d))
+                if (card != Rect.Zero) {
+                    val from = Offset(hole.center.x.coerceIn(card.left + 40 * d, card.right - 40 * d), if (cardOnTop) card.bottom + 6 * d else card.top - 6 * d)
+                    val to = Offset(hole.center.x, if (cardOnTop) hole.top - 6 * d else hole.bottom + 6 * d)
+                    val trail = handTrail(from, to, d)
+                    val pm = PathMeasure().apply { setPath(trail, false) }
+                    val part = Path().also { pm.getSegment(0f, pm.length * drawn.value, it, true) }
+                    drawPath(part, sty.honey, style = Stroke(2.2f * d, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
         }
-
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(sty.bg.copy(alpha = 0.78f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = StySize.space4, vertical = StySize.space4),
-        ) {
-            Column(
-                Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                // Top / Center: Ephemeral preview stage
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .widthIn(max = 560.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val ringModifier = if (current.emphasis == TourEmphasis.RING) {
-                        Modifier
-                            .background(sty.honeyTint.copy(alpha = 0.35f), StyShapes.Lg)
-                            .padding(4.dp)
-                            .border(2.5.dp, sty.honey, StyShapes.Lg)
-                    } else {
-                        Modifier.border(1.dp, sty.border, StyShapes.Lg)
-                    }
-
-                    when (current.id) {
-                        "welcome" -> TourEmptyNexusPreview(Modifier.fillMaxWidth().then(ringModifier))
-                        "tabularium" -> TourTabulariumPreview(Modifier.fillMaxWidth().then(ringModifier))
-                        "nexus-grow" -> TourNexusPreview(showPath = false, reduced = reduced, modifier = Modifier.fillMaxWidth().then(ringModifier))
-                        "nexus-path" -> TourNexusPreview(showPath = true, reduced = reduced, modifier = Modifier.fillMaxWidth().then(ringModifier))
-                        "audire" -> TourAudirePreview(Modifier.fillMaxWidth().then(ringModifier))
-                        "trash" -> TourTrashPreview(Modifier.fillMaxWidth().then(ringModifier))
-                        "ai-mesh" -> TourMeshPreview(reduced = reduced, modifier = Modifier.fillMaxWidth().then(ringModifier))
-                        "first-link" -> TourFirstLinkPreview(Modifier.fillMaxWidth().then(ringModifier))
-                        else -> Spacer(Modifier.height(1.dp))
-                    }
-                }
-
-                // Curved honey dotted trail connecting the tour card to the highlighted preview
-                if (current.emphasis == TourEmphasis.TRAIL) {
-                    CurvedHoneyTrail(
-                        progress = trailProgress.value,
-                        bias = current.curveBias,
-                        color = sty.honey,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 560.dp)
-                            .height(64.dp),
-                    )
-                } else {
-                    Spacer(Modifier.height(StySize.space3))
-                }
-
-                // Floating tour card
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 520.dp)
-                        .clip(StyShapes.Lg)
-                        .background(sty.surface)
-                        .border(1.dp, sty.border, StyShapes.Lg)
-                        .padding(StySize.space5),
-                    verticalArrangement = Arrangement.spacedBy(StySize.space3),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            current.title,
-                            color = sty.ink,
-                            fontFamily = DisplayFont,
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                        // Step dots
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TOUR_STEPS.indices.forEach { idx ->
-                                Box(
-                                    Modifier
-                                        .size(if (idx == stepIndex) 8.dp else 6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (idx == stepIndex) sty.honey else sty.border),
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        current.body,
-                        color = sty.inkMuted,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = StySize.space1),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (stepIndex == 0) {
-                            TextButton({ TourState.dismiss(context) }) { Text("Skip") }
-                            Button({ TourState.step = 1 }) { Text("Take a tour") }
-                        } else if (current.id == "first-link") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                                OutlinedButton({ TourState.step = stepIndex - 1 }) { Text("Back") }
-                                TextButton({ TourState.dismiss(context); onSelectTab(0) }) { Text("Do it later") }
-                            }
-                            Button({ TourState.dismiss(context); onStartPairing() }) { Text("Pair my first device") }
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                                TextButton({ TourState.dismiss(context) }) { Text("Skip") }
-                                if (stepIndex > 1) {
-                                    OutlinedButton({ TourState.step = stepIndex - 1 }) { Text("Back") }
-                                }
-                            }
-                            Button({ TourState.step = stepIndex + 1 }) { Text("Next") }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Draws a natural cubic Bézier S-curve honey dotted trail from the card (bottom) up to
- * the highlighted preview (top), animated dash-by-dash via PathMeasure.
- */
-@Composable
-private fun CurvedHoneyTrail(
-    progress: Float,
-    bias: Float,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier) {
-        val p = progress.coerceIn(0f, 1f)
-        if (p <= 0.01f) return@Canvas
-
-        val w = size.width
-        val h = size.height
-        val start = Offset(w * (0.5f - 0.14f * bias), h - 4.dp.toPx())
-        val end = Offset(w * (0.5f + 0.12f * bias), 6.dp.toPx())
-        val c1 = Offset(w * (0.5f - 0.34f * bias), h * 0.62f)
-        val c2 = Offset(w * (0.5f + 0.32f * bias), h * 0.36f)
-
-        val full = Path().apply {
-            moveTo(start.x, start.y)
-            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
-        }
-        val measure = PathMeasure().apply { setPath(full, false) }
-        val seg = Path()
-        measure.getSegment(0f, measure.length * p, seg, true)
-
-        drawPath(
-            path = seg,
-            color = color,
-            style = Stroke(
-                width = 3.dp.toPx(),
-                cap = StrokeCap.Round,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 14f), 0f),
-            ),
-        )
-
-        val tip = measure.getPosition(measure.length * p)
-        if (tip != Offset.Unspecified) {
-            drawCircle(color.copy(alpha = 0.24f), radius = 8.dp.toPx(), center = tip)
-            drawCircle(color, radius = 4.dp.toPx(), center = tip)
-        }
-    }
-}
-
-@Composable
-private fun TourEmptyNexusPreview(modifier: Modifier = Modifier) {
-    val sty = LocalSty.current
-    Column(
-        modifier
-            .clip(StyShapes.Lg)
-            .background(sty.surface)
-            .padding(StySize.space5),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(StySize.space2),
-    ) {
-        Text("Nexus", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Your map starts quiet and fills in as you write and link notes.",
-            color = sty.inkMuted,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Box(
-            Modifier
-                .padding(top = StySize.space2)
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(sty.honeyTint)
-                .border(2.dp, sty.honey, CircleShape),
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TourTabulariumPreview(modifier: Modifier = Modifier) {
-    val sty = LocalSty.current
-    Column(
-        modifier
-            .clip(StyShapes.Lg)
-            .background(sty.surface)
-            .padding(StySize.space4)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(StySize.space3),
-    ) {
-        Text("Sample library", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(StySize.space2),
+        val last = index == TOUR.lastIndex
+        val count = TOUR.size - 1 // the welcome is not counted
+        Column(
+            Modifier.align(if (index == 0) Alignment.Center else if (cardOnTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .statusBarsPadding().navigationBarsPadding().padding(StySize.space4).widthIn(max = 480.dp).fillMaxWidth()
+                .onGloballyPositioned { card = it.boundsInRoot().translate(-origin) }
+                .shadow(8.dp, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.border, StyShapes.Lg)
+                .padding(StySize.space5),
             verticalArrangement = Arrangement.spacedBy(StySize.space2),
         ) {
-            listOf("Work", "Reading", "Ideas").forEach { folder ->
-                Row(
-                    Modifier
-                        .clip(StyShapes.Md)
-                        .background(sty.bg)
-                        .border(1.dp, sty.border, StyShapes.Md)
-                        .padding(horizontal = StySize.space3, vertical = StySize.space2),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(StySize.space2),
-                ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(sty.honey))
-                    Text(folder, color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+            if (index > 0) Text("${PathRules.roman(index)} of ${PathRules.roman(count)}", color = sty.inkMuted, style = MaterialTheme.typography.labelSmall)
+            Text(step.title, Modifier.semantics { heading() }, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
+            Text(point.text, color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.padding(top = StySize.space2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (index > 0) for (i in 1..count) {
+                    Box(Modifier.width(if (i == index) 18.dp else 6.dp).height(6.dp).clip(RoundedCornerShape(3.dp))
+                        .background(if (i == index) sty.honey else if (i < index) sty.borderStrong else sty.border))
                 }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-            TourSampleRow("Weekly plan.md", "Markdown · Work")
-            TourSampleRow("Project sketch.ink", "Handwritten · Ideas")
-        }
-    }
-}
-
-private data class DemoNode(val label: String, val x: Float, val y: Float, val topic: String)
-
-private val DEMO_NODES = listOf(
-    DemoNode("Weekly plan", 0.22f, 0.26f, "Work"),
-    DemoNode("Project sketch", 0.54f, 0.22f, "Design"),
-    DemoNode("Reading notes", 0.80f, 0.34f, "Reading"),
-    DemoNode("Team standup", 0.28f, 0.68f, "Work"),
-    DemoNode("Design review", 0.64f, 0.66f, "Design"),
-    DemoNode("Ideas", 0.84f, 0.74f, "Design"),
-)
-
-private val DEMO_EDGES = listOf(0 to 1, 1 to 2, 0 to 3, 1 to 4, 3 to 4, 4 to 5)
-private val DEMO_PATH = listOf(0, 1, 4)
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TourNexusPreview(showPath: Boolean, reduced: Boolean, modifier: Modifier = Modifier) {
-    val sty = LocalSty.current
-    var visibleCount by remember(showPath) { mutableIntStateOf(if (showPath || reduced) DEMO_NODES.size else 0) }
-    val pathAnim = remember(showPath) { Animatable(if (reduced) 1f else 0f) }
-
-    LaunchedEffect(showPath) {
-        if (!showPath && !reduced) {
-            visibleCount = 0
-            for (i in 1..DEMO_NODES.size) {
-                delay(320)
-                visibleCount = i
-            }
-        } else if (showPath) {
-            visibleCount = DEMO_NODES.size
-            if (reduced) pathAnim.snapTo(1f)
-            else {
-                pathAnim.snapTo(0f)
-                delay(140)
-                pathAnim.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
-            }
-        }
-    }
-
-    Column(
-        modifier
-            .clip(StyShapes.Lg)
-            .background(sty.surface)
-            .padding(StySize.space4),
-        verticalArrangement = Arrangement.spacedBy(StySize.space3),
-    ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-            listOf("All topics", "Work", "Design", "Reading").forEachIndexed { idx, topic ->
-                val active = (showPath && topic == "Design") || (!showPath && idx == 0)
-                Box(
-                    Modifier
-                        .clip(StyShapes.Crumb)
-                        .background(if (active) sty.honeyTint else sty.bg)
-                        .padding(horizontal = StySize.space3, vertical = 4.dp),
-                ) {
-                    Text(
-                        topic,
-                        color = if (active) sty.honeyText else sty.inkMuted,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
-        }
-
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(175.dp)
-                .clip(StyShapes.Md)
-                .background(sty.bg),
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-
-                // Edges between visible nodes
-                DEMO_EDGES.forEach { (a, b) ->
-                    if (a < visibleCount && b < visibleCount) {
-                        val pa = Offset(DEMO_NODES[a].x * w, DEMO_NODES[a].y * h)
-                        val pb = Offset(DEMO_NODES[b].x * w, DEMO_NODES[b].y * h)
-                        drawLine(sty.border, pa, pb, strokeWidth = 2.dp.toPx())
+                Spacer(Modifier.weight(1f))
+                TextButton({
+                    TourState.dismiss(context)
+                    if (!last) onSelectTab(0)
+                }) { Text(if (index == 0) "Not now" else if (last) "Do it later" else "Skip", color = sty.inkMuted) }
+                Button({
+                    when {
+                        TourState.sub < step.points.lastIndex -> TourState.sub++
+                        last -> { TourState.dismiss(context); onSettingsSync() }
+                        else -> { TourState.sub = 0; TourState.step = index + 1 }
                     }
-                }
-
-                // Animated honey Path across DEMO_PATH stops
-                if (showPath && pathAnim.value > 0.01f) {
-                    val route = Path().apply {
-                        val p0 = DEMO_NODES[DEMO_PATH[0]]
-                        val p1 = DEMO_NODES[DEMO_PATH[1]]
-                        val p2 = DEMO_NODES[DEMO_PATH[2]]
-                        moveTo(p0.x * w, p0.y * h)
-                        quadraticTo(
-                            ((p0.x + p1.x) / 2f) * w,
-                            (minOf(p0.y, p1.y) - 0.12f) * h,
-                            p1.x * w,
-                            p1.y * h,
-                        )
-                        quadraticTo(
-                            ((p1.x + p2.x) / 2f + 0.08f) * w,
-                            ((p1.y + p2.y) / 2f) * h,
-                            p2.x * w,
-                            p2.y * h,
-                        )
-                    }
-                    val pm = PathMeasure().apply { setPath(route, false) }
-                    val partial = Path()
-                    pm.getSegment(0f, pm.length * pathAnim.value, partial, true)
-                    drawPath(
-                        partial,
-                        color = sty.honey,
-                        style = Stroke(
-                            width = 3.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f),
-                        ),
-                    )
-                }
-
-                // Nodes popping in one by one
-                DEMO_NODES.take(visibleCount).forEachIndexed { idx, node ->
-                    val center = Offset(node.x * w, node.y * h)
-                    val onPath = showPath && idx in DEMO_PATH
-                    if (onPath) {
-                        drawCircle(sty.honeyTint, radius = 14.dp.toPx(), center = center)
-                    }
-                    drawCircle(
-                        color = if (onPath) sty.honey else sty.honeyText.copy(alpha = 0.78f),
-                        radius = if (onPath) 8.dp.toPx() else 6.5.dp.toPx(),
-                        center = center,
-                    )
-                }
-            }
-
-            // Labels for the last revealed nodes
-            Row(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(StySize.space2),
-                horizontalArrangement = Arrangement.spacedBy(StySize.space2),
-            ) {
-                Text(
-                    if (showPath) "Path: Weekly plan -> Project sketch -> Design review"
-                    else "$visibleCount of ${DEMO_NODES.size} notes linked",
-                    color = sty.inkMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-
-        if (showPath) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(StyShapes.Md)
-                    .background(sty.honeyTint.copy(alpha = 0.45f))
-                    .padding(StySize.space3),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("Stop 2 · Project sketch", color = sty.honeyText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                Text("Note: Check the curved trail timing", color = sty.ink, style = MaterialTheme.typography.bodySmall)
-                Text("[ ] Sketch the mobile layout", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                }) { Text(if (index == 0) "Take the tour" else if (last) "Pair a device" else "Next") }
             }
         }
     }
 }
 
-@Composable
-private fun TourAudirePreview(modifier: Modifier = Modifier) {
-    val sty = LocalSty.current
-    Column(
-        modifier
-            .clip(StyShapes.Lg)
-            .background(sty.surface)
-            .padding(StySize.space4),
-        verticalArrangement = Arrangement.spacedBy(StySize.space2),
-    ) {
-        Text("Sample recordings", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-        TourSampleRow("Team standup · 12 min", "Speakers: You, Dana · Summary ready")
-        TourSampleRow("Design review · 28 min", "Speakers: You, Sam · Transcript saved")
-    }
-}
-
-@Composable
-private fun TourTrashPreview(modifier: Modifier = Modifier) {
-    val sty = LocalSty.current
-    Column(
-        modifier
-            .clip(StyShapes.Lg)
-            .background(sty.surface)
-            .padding(StySize.space4),
-        verticalArrangement = Arrangement.spacedBy(StySize.space2),
-    ) {
-        Text("Sample trash", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-        TourSampleRow("Old draft.md", "28 days left · Tap to restore")
-        TourSampleRow("Scratch pad.ink", "14 days left · Tap to restore")
-    }
-}
-
-@Composable
-private fun TourMeshPreview(reduced: Boolean, modifier: Modifier = Modifier) {
-    val sty = LocalSty.current
-    val pulse by if (reduced) {
-        remember { mutableStateOf(0.45f) }
-    } else {
-        rememberInfiniteTransition(label = "mesh pulse").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
-            label = "mesh t",
-        )
-    }
-
-    Column(
-        modifier
-            .clip(StyShapes.Lg)
-            .background(sty.surface)
-            .padding(StySize.space4),
-        verticalArrangement = Arrangement.spacedBy(StySize.space2),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Your Styli mesh", color = sty.honeyText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Text("Great standalone · even better linked", color = sty.inkMuted, style = MaterialTheme.typography.labelSmall)
+/** A trail that looks drawn by hand: a gentle curve with a slight, steady wobble, as the tour's mesh chart. */
+private fun handTrail(from: Offset, to: Offset, d: Float): Path {
+    val dx = to.x - from.x; val dy = to.y - from.y
+    val len = max(hypot(dx, dy), 1f)
+    val nx = -dy / len; val ny = dx / len // across the line
+    val bow = min(len * 0.18f, 40 * d) * (if (dx >= 0) 1 else -1)
+    val c = Offset((from.x + to.x) / 2 + nx * bow, (from.y + to.y) / 2 + ny * bow)
+    val steps = max((len / (6 * d)).toInt(), 8)
+    return Path().apply {
+        for (k in 0..steps) {
+            val t = k.toFloat() / steps; val u = 1 - t
+            val x = u * u * from.x + 2 * u * t * c.x + t * t * to.x
+            val y = u * u * from.y + 2 * u * t * c.y + t * t * to.y
+            val w = (sin(k * 0.9f) * 0.6f + sin(k * 0.37f) * 0.5f) * sin(PI.toFloat() * t) * d // none at the ends
+            if (k == 0) moveTo(x + nx * w, y + ny * w) else lineTo(x + nx * w, y + ny * w)
         }
+    }
+}
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(195.dp)
-                .clip(StyShapes.Md)
-                .background(sty.bg),
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val cx = size.width * 0.5f
-                val cy = size.height * 0.5f
-                val rx = minOf(size.width * 0.34f, 150.dp.toPx())
-                val ry = minOf(size.height * 0.36f, 72.dp.toPx())
+// The mesh chart
 
-                // Concentric Roman compass rings & cardinal ticks
-                drawOval(
-                    color = sty.border.copy(alpha = 0.7f),
-                    topLeft = Offset(cx - rx * 1.12f, cy - ry * 1.12f),
-                    size = androidx.compose.ui.geometry.Size(rx * 2.24f, ry * 2.24f),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-                drawOval(
-                    color = sty.border.copy(alpha = 0.65f),
-                    topLeft = Offset(cx - rx * 0.62f, cy - ry * 0.62f),
-                    size = androidx.compose.ui.geometry.Size(rx * 1.24f, ry * 1.24f),
-                    style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f)),
-                )
+private val Hand = FontFamily(Font(R.font.caveat_semibold))
 
-                val angles = listOf(-Math.PI * 0.78, -Math.PI * 0.22, Math.PI * 0.5)
-                val colors = listOf(sty.honey, Color(0xFF4F7FC4), Color(0xFF5E9E73))
-                val pts = angles.map { a ->
-                    Offset(cx + (kotlin.math.cos(a) * rx).toFloat(), cy + (kotlin.math.sin(a) * ry).toFloat())
+/** One pen stroke of the chart: its points on the 342 by 452 grid, when it starts drawing (seconds), and if it is a honey link. */
+private class Stroke2(val pts: List<Offset>, val at: Float, val honey: Boolean)
+
+private val STROKES: List<Stroke2> by lazy {
+    fun rrect(x: Float, y: Float, w: Float, h: Float, r: Float): List<Offset> {
+        val pts = mutableListOf<Offset>()
+        for ((cx, cy, a0) in listOf(Triple(x + w - r, y + r, -90.0), Triple(x + w - r, y + h - r, 0.0), Triple(x + r, y + h - r, 90.0), Triple(x + r, y + r, 180.0)))
+            for (k in 0..6) { val a = (a0 + k * 15) * PI / 180; pts += Offset(cx + r * cos(a).toFloat(), cy + r * sin(a).toFloat()) }
+        return pts + pts[0]
+    }
+    fun line(vararg p: Pair<Int, Int>) = p.map { Offset(it.first.toFloat(), it.second.toFloat()) }
+    fun quad(a: Offset, c: Offset, b: Offset) = (0..20).map { k -> val t = k / 20f; val u = 1 - t; Offset(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y) }
+    fun wave(x: Float, y: Float, n: Int) = (0..n * 8).map { k -> Offset(x + k * 2, y - 5 * sin(k / 8f * PI.toFloat())) }
+    fun circle(cx: Float, cy: Float, r: Float) = (0..16).map { k -> val a = k / 16.0 * 2 * PI; Offset(cx + r * cos(a).toFloat(), cy + r * sin(a).toFloat()) }
+    listOf(
+        Stroke2(line(134 to 190, 171 to 164, 208 to 190, 134 to 190), 0f, false), Stroke2(line(138 to 196, 204 to 196), 0f, false),
+        Stroke2(line(146 to 200, 146 to 230), 0.3f, false), Stroke2(line(160 to 200, 160 to 230), 0.35f, false),
+        Stroke2(line(182 to 200, 182 to 230), 0.4f, false), Stroke2(line(196 to 200, 196 to 230), 0.45f, false),
+        Stroke2(line(132 to 234, 210 to 234), 0.5f, false), Stroke2(line(128 to 240, 214 to 240), 0.55f, false),
+        Stroke2(quad(Offset(100f, 104f), Offset(126f, 132f), Offset(140f, 180f)), 0.9f, true),
+        Stroke2(quad(Offset(232f, 114f), Offset(212f, 142f), Offset(200f, 180f)), 1.1f, true),
+        Stroke2(quad(Offset(171f, 310f), Offset(166f, 282f), Offset(171f, 250f)), 1.3f, true),
+        Stroke2(rrect(44f, 40f, 54f, 94f, 10f), 1.5f, false), Stroke2(line(62 to 50, 80 to 50), 1.7f, false), Stroke2(circle(71f, 122f, 3f), 1.7f, false),
+        Stroke2(rrect(236f, 30f, 86f, 114f, 10f), 1.7f, false), Stroke2(wave(252f, 70f, 3), 2.0f, false), Stroke2(wave(252f, 90f, 2), 2.05f, false),
+        Stroke2(line(298 to 164, 332 to 120), 2.1f, false),
+        Stroke2(rrect(122f, 314f, 98f, 62f, 6f), 1.9f, false), Stroke2(line(106 to 378, 236 to 378, 228 to 390, 114 to 390, 106 to 378), 2.1f, false),
+    )
+}
+
+/** The points as a pen would draw them: each run cut into short steps that wander a little either side. */
+private fun sketch(pts: List<Offset>, seed: Int): Path = Path().apply {
+    var k = 0
+    moveTo(pts[0].x, pts[0].y)
+    for (i in 1 until pts.size) {
+        val a = pts[i - 1]; val b = pts[i]
+        val len = hypot(b.x - a.x, b.y - a.y)
+        val n = max((len / 5).toInt(), 1)
+        val nx = if (len > 0) -(b.y - a.y) / len else 0f; val ny = if (len > 0) (b.x - a.x) / len else 0f
+        for (j in 1..n) {
+            val t = j.toFloat() / n
+            val w = if (j == n && i == pts.lastIndex) 0f else sin((k + seed) * 1.3f) * 0.5f + sin((k + seed) * 0.45f) * 0.45f
+            lineTo(a.x + (b.x - a.x) * t + nx * w, a.y + (b.y - a.y) * t + ny * w)
+            k++
+        }
+    }
+}
+
+/** Step VII's chart: the phone, tablet and computer, each joined to the atrium at home, drawn in like a pen sketch (docs/TOUR.md, mockup A). */
+@Composable
+private fun MeshChart(modifier: Modifier) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val reduced = remember(context) { isReducedMotion(context) }
+    val measurer = rememberTextMeasurer()
+    val paths = remember { STROKES.mapIndexed { i, s -> sketch(s.pts, if (s.honey) 40 + i else i) } }
+    var t by remember { mutableFloatStateOf(if (reduced) 10f else 0f) }
+    LaunchedEffect(Unit) {
+        if (reduced) return@LaunchedEffect
+        val start = withFrameMillis { it }
+        while (t < 3.2f) t = withFrameMillis { (it - start) / 1000f }
+    }
+    // text, x, y, size, strong, honey; x 104 is a right edge, the rest centres
+    val labels = listOf(
+        Triple("your atrium", Offset(104f, 210f), Triple(24, true, true)), Triple("at home", Offset(104f, 232f), Triple(19, false, false)),
+        Triple("phone", Offset(71f, 156f), Triple(24, true, false)), Triple("voice, reading", Offset(71f, 176f), Triple(19, false, false)),
+        Triple("tablet", Offset(279f, 180f), Triple(24, true, false)), Triple("ink, handwriting", Offset(279f, 200f), Triple(19, false, false)),
+        Triple("computer", Offset(171f, 412f), Triple(24, true, false)), Triple("typing, heavy AI jobs", Offset(171f, 434f), Triple(19, false, false)),
+    )
+    Canvas(modifier.aspectRatio(342f / 452f).semantics { contentDescription = "A sketch: your phone, tablet and computer, each joined by a line to your atrium at home in the middle" }) {
+        val s = min(size.width / 342f, size.height / 452f)
+        translate(left = (size.width - 342f * s) / 2) {
+            scale(s, s, pivot = Offset.Zero) {
+                STROKES.forEachIndexed { i, st ->
+                    val p = ((t - st.at) / 0.8f).coerceIn(0f, 1f)
+                    if (p <= 0f) return@forEachIndexed
+                    val pm = PathMeasure().apply { setPath(paths[i], false) }
+                    val part = Path().also { pm.getSegment(0f, pm.length * (1 - (1 - p).pow(3)), it, true) }
+                    drawPath(part, if (st.honey) sty.honey else sty.ink, style = Stroke(if (st.honey) 2.2f else 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
-
-                fun quadPt(a: Offset, c: Offset, b: Offset, t: Float): Offset {
-                    val u = 1f - t
-                    return Offset(
-                        u * u * a.x + 2f * u * t * c.x + t * t * b.x,
-                        u * u * a.y + 2f * u * t * c.y + t * t * b.y,
-                    )
-                }
-
-                // Peer-to-peer curved Roman arcs around the ring
-                listOf(0 to 1, 1 to 2, 2 to 0).forEachIndexed { idx, (i, j) ->
-                    val a = pts[i]
-                    val b = pts[j]
-                    val ctrl = Offset(cx + ((a.x + b.x) / 2f - cx) * 1.38f, cy + ((a.y + b.y) / 2f - cy) * 1.38f)
-                    val arc = Path().apply { moveTo(a.x, a.y); quadraticTo(ctrl.x, ctrl.y, b.x, b.y) }
-                    drawPath(
-                        arc,
-                        color = sty.inkMuted.copy(alpha = 0.28f),
-                        style = Stroke(width = 1.4.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 10f), 0f)),
-                    )
-                    val t = (pulse + idx * 0.33f) % 1f
-                    drawCircle(sty.honey.copy(alpha = 0.75f), radius = 3.dp.toPx(), center = quadPt(a, ctrl, b, t))
-                }
-
-                // Curved honey spokes connecting each device to the central Atrium hub
-                pts.forEachIndexed { idx, p ->
-                    val dx = p.x - cx
-                    val dy = p.y - cy
-                    val ctrl = Offset((cx + p.x) / 2f - dy * 0.14f, (cy + p.y) / 2f + dx * 0.14f)
-                    val spoke = Path().apply { moveTo(cx, cy); quadraticTo(ctrl.x, ctrl.y, p.x, p.y) }
-                    drawPath(spoke, color = sty.honey.copy(alpha = 0.48f), style = Stroke(width = 2.dp.toPx()))
-
-                    val phase = (pulse + idx * 0.34f) % 1f
-                    val t = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
-                    val dot = quadPt(Offset(cx, cy), ctrl, p, t)
-                    drawCircle(sty.honey.copy(alpha = 0.25f), radius = 7.dp.toPx(), center = dot)
-                    drawCircle(sty.honey, radius = 3.5.dp.toPx(), center = dot)
-                }
-
-                // Central Roman Atrium medallion
-                drawCircle(sty.surface, radius = 28.dp.toPx(), center = Offset(cx, cy))
-                drawCircle(sty.honey, radius = 28.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 2.2.dp.toPx()))
-                drawCircle(sty.honey.copy(alpha = 0.35f), radius = 33.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
-
-                // Orbiting device medallions
-                pts.forEachIndexed { idx, p ->
-                    drawCircle(sty.surface, radius = 13.dp.toPx(), center = p)
-                    drawCircle(colors[idx], radius = 13.dp.toPx(), center = p, style = Stroke(width = 2.dp.toPx()))
-                    drawCircle(colors[idx], radius = 4.5.dp.toPx(), center = p)
+                val fade = ((t - 2.4f) / 0.6f).coerceIn(0f, 1f)
+                for ((text, at, look) in labels) {
+                    val (sz, strong, honey) = look
+                    val colour = (if (honey) sty.honeyText else if (strong) sty.ink else sty.inkMuted).copy(alpha = fade)
+                    // The grid is in dp-free units scaled by s, so the type is sized in grid units too.
+                    val layout = measurer.measure(text, TextStyle(fontFamily = Hand, fontSize = (sz / density / fontScale).sp, color = colour))
+                    val x = if (at.x == 104f) at.x - layout.size.width else at.x - layout.size.width / 2
+                    drawText(layout, topLeft = Offset(x, at.y - layout.size.height * 0.72f))
                 }
             }
-
-            // Crisp Roman labels positioned around the medallions
-            Text("ATRIUM", Modifier.align(Alignment.Center), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-            Text("Tablet · Ink", Modifier.align(Alignment.TopStart).padding(StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.labelSmall)
-            Text("Laptop · Heavy AI", Modifier.align(Alignment.TopEnd).padding(StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.labelSmall)
-            Text("Phone · Voice & local AI", Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.labelSmall)
         }
-
-        Text(
-            "No third-party cloud: your devices sync, offload heavier AI, and back up directly over Wi-Fi, LAN, or VPN.",
-            color = sty.inkMuted,
-            style = MaterialTheme.typography.labelSmall,
-        )
-    }
-}
-
-@Composable
-private fun TourFirstLinkPreview(modifier: Modifier = Modifier) {
-    val sty = LocalSty.current
-    Column(
-        modifier
-            .clip(StyShapes.Lg)
-            .background(sty.surface)
-            .padding(StySize.space4),
-        verticalArrangement = Arrangement.spacedBy(StySize.space2),
-    ) {
-        Text("How to set up your mesh", color = sty.honeyText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-        TourRomanStep("I", "Choose your Atrium", "Open Settings on your desktop, server, or always-on tablet to host your home vault.")
-        TourRomanStep("II", "Pair your devices", "Tap Pair a device, enter the short code, and confirm the matching emoji.")
-        TourRomanStep("III", "Sync, offload AI & back up", "Notes flow between Phone, Tablet, and Laptop automatically — on your own network.")
-    }
-}
-
-@Composable
-private fun TourRomanStep(num: String, title: String, desc: String) {
-    val sty = LocalSty.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(StyShapes.Md)
-            .background(sty.bg)
-            .padding(horizontal = StySize.space3, vertical = StySize.space2),
-        horizontalArrangement = Arrangement.spacedBy(StySize.space3),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(
-            Modifier.size(26.dp).clip(CircleShape).background(sty.honeyTint),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(num, color = sty.honeyText, fontFamily = DisplayFont, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, color = sty.ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(desc, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun TourSampleRow(title: String, subtitle: String) {
-    val sty = LocalSty.current
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(StyShapes.Md)
-            .background(sty.bg)
-            .border(1.dp, sty.border, StyShapes.Md)
-            .padding(horizontal = StySize.space3, vertical = StySize.space2),
-    ) {
-        Text(title, color = sty.ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        Text(subtitle, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
     }
 }

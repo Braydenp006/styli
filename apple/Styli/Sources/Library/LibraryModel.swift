@@ -81,6 +81,22 @@ final class LibraryModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in Task { @MainActor in self?.autosave() } }
     }
 
+    /// The first-run tour's sample library (docs/TOUR.md): held in memory with no vault, so nothing of it is ever written.
+    static func tourSample(_ folders: [(String, [(String, FileKind)])], _ trash: [(String, FileKind, String, Int)]) -> LibraryModel {
+        let m = LibraryModel()
+        let l = Library()
+        for (name, notes) in folders {
+            guard let f: Folder = name.isEmpty ? l.root : (try? l.newFolder(name)) else { continue }
+            for (n, k) in notes { _ = try? (k == .ink ? l.newFile(f, n) : l.addFile(f, n, k)) }
+        }
+        for (n, k, from, at) in trash {
+            l.trash.append(Trashed(NoteFile(n, k, k == .ink ? Notebook() : nil, at, at), [from], at))
+        }
+        m.lib = l
+        m.changed()
+        return m
+    }
+
     /// Saves everything and lets the library go.
     func close() {
         timer?.invalidate(); timer = nil

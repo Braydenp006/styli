@@ -10,6 +10,7 @@ import UIKit
 /// Fill out. Apple's speech recognizer comes with the system, so there is no speech model to download here.
 struct AudireView: View {
     @EnvironmentObject private var core: CoreBridge
+    @Environment(\.tourFeed) private var tour // the first-run tour's sample recordings, shown in place of this device's
     @EnvironmentObject private var folder: NotesFolder
     @ObservedObject private var rec = AudireRecorder.shared
     @Environment(\.horizontalSizeClass) private var width
@@ -43,7 +44,7 @@ struct AudireView: View {
         .padding(.top, StySize.space5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
-        .task(id: "\(rec.changes)-\(core.api != nil)") {
+        .task(id: "\(rec.changes)-\(core.api != nil)-\(tour != nil)") {
             while !Task.isCancelled { await read(); try? await Task.sleep(for: .seconds(4)) }
         }
         .onChange(of: rec.problem) { _, p in if let p { toast = p; rec.problem = nil } }
@@ -110,6 +111,10 @@ struct AudireView: View {
     }
 
     private func read() async {
+        if let tour, let got = try? Audire.parseList(tour.audire) {
+            list = got.0; tapOnly = got.1.tapOnly; folders = []; inFolder = nil; error = nil; noticeSeen = true
+            return
+        }
         guard core.api != nil else { return }
         do {
             let json = try await core.call { try $0.audireJSON() }
@@ -134,6 +139,7 @@ struct AudireView: View {
                 .accessibilityLabel("Add")
                 Button("Record") { if noticeSeen { Task { await rec.start(core) } } else { notice = true } }
                     .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || core.api == nil)
+                    .tourTarget("audire.record")
             }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in
                 tapOnly = !on
@@ -196,6 +202,7 @@ struct AudireView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .tourTarget("audire.list")
             .environment(\.defaultMinListRowHeight, 0)
         } else {
             Text("Reading the recordings…").font(StyType.body).foregroundStyle(Sty.inkMuted)

@@ -69,6 +69,7 @@ struct LibraryView: View {
                         FilterChip(text: "All", on: ui.filter == nil) { set { ui.filter = nil } }
                         ForEach(FileKind.allCases, id: \.self) { k in FilterChip(text: kindLabel(k), on: ui.filter == k) { set { ui.filter = k } } }
                     }
+                    .tourTarget("tab.kinds")
                 }.scrollClipDisabled()
                 .padding(.top, compact ? StySize.space3 : 0)
                 content(lib, inFolder, now: nowMs())
@@ -167,6 +168,7 @@ struct LibraryView: View {
                 }
                 .buttonStyle(.plain).accessibilityLabel(addOpen ? "Close the add menu" : "Add")
                 .anchorPreference(key: AddAnchor.self, value: .bounds) { $0 }
+                .tourTarget("tab.add")
                 Button { withAnimation(styMotion(.spring(duration: 0.25))) { menuOpen.toggle(); addOpen = false } } label: { MenuIcon(open: menuOpen).styGlassButton() }
                     .buttonStyle(.plain).accessibilityLabel(menuOpen ? "Close the menu" : "Menu")
                     .anchorPreference(key: MenuAnchor.self, value: .bounds) { $0 }
@@ -230,6 +232,7 @@ struct LibraryView: View {
             .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
             .stySurface(in: StyShape.md, border: Sty.borderStrong)
             .autocorrectionDisabled()
+            .tourTarget("tab.search")
     }
 
     /// The way back up: each folder above this one is a link.
@@ -325,6 +328,7 @@ struct LibraryView: View {
                     if ui.recentOpen {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(alignment: .top, spacing: StySize.space3) { ForEach(recent.indices, id: \.self) { i in card(recent[i].0, recent[i].1, now: now) } }
+                                .tourTarget("tab.recent")
                                 .padding(.vertical, StySize.space2) // room for the cards' shadow
                         }.scrollClipDisabled()
                     }
@@ -334,6 +338,7 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: StySize.space2) {
                     section("Folders")
                     grid(folders: lib.root.folders.sorted { $0.name.lowercased() < $1.name.lowercased() }, files: [], now: now)
+                        .tourTarget("tab.folders")
                 }
             }
             if !loose.isEmpty {

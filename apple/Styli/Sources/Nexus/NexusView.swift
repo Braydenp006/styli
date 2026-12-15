@@ -17,6 +17,7 @@ private let CARD_DOCK: Double = 170 // half the card and its margin: a picked no
 private let HUB_LINKS = 5
 private let HUB_ZOOM = 1.5
 private let PATH_PANEL: Double = 340 // the Paths panel's width on a wide screen, beside the map
+private let REVEAL_GAP = 0.45 // the tour's reveal: seconds between one topic starting to gather and the next
 private let ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" // a magnifier with a minus
 
 /// The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
@@ -25,6 +26,7 @@ private let ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" /
 /// reached the kept one shows, with a line saying how old it is; with no kept map the chart shows empty, with a line saying why. Everything is drawn in points, so the web's sizes carry over unchanged.
 struct NexusView: View {
     @EnvironmentObject private var core: CoreBridge
+    @Environment(\.tourFeed) private var tour // the first-run tour's made-up map, shown in place of the atrium's
     @EnvironmentObject private var folder: NotesFolder
     @State private var load = NexusLoad.loading
     @State private var local: [String: LocalNote]? // the notes on this device, by the atrium's id
@@ -49,7 +51,8 @@ struct NexusView: View {
                 // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
                 if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.") } else {
                     ZStack(alignment: .topLeading) {
-                        NexusChart(m: m, local: local, shown: !asList, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, onOpen: { opening = $0 })
+                        NexusChart(m: m, local: local, shown: !asList, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, onOpen: { opening = $0 },
+                                   reveal: tour?.reveal == true, tourRoute: tour?.showPath == true ? tour?.route : nil)
                             .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
                         if asList {
                             NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups, local: local, onOnlyTopic: { onlyTopic = $0; asList = false }).background(Sty.bg)
@@ -67,6 +70,7 @@ struct NexusView: View {
                                         .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
                                         .background(pathsOpen ? Sty.honeyTint : Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
                                         .accessibilityAddTraits(pathsOpen ? .isSelected : [])
+                                        .tourTarget("nexus.paths")
                                 }
                                 // A topic picked in the list: the way back to the whole map sits beside the map's buttons.
                                 if !asList && onlyTopic != nil {
@@ -92,7 +96,7 @@ struct NexusView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
-        .task(id: core.api != nil) {
+        .task(id: "\(core.api != nil)-\(tour != nil)") {
             paths.core = core; paths.root = folder.url
             await read()
             // A first ask can fail while the core is still finding out that the atrium is out of reach; asked again a
@@ -107,6 +111,7 @@ struct NexusView: View {
     }
 
     private func read() async {
+        if let tour { load = .ready(tour.map); lastMap = nil; loads += 1; return }
         let pair = "Pair this device with an atrium in Settings, and the Nexus shows how your notes link."
         guard let api = core.api, (try? await offMain { api.paired() }) == true else { load = .off(pair); return }
         do {
@@ -161,6 +166,11 @@ private struct NexusPrep {
     /// Links of one rounded strength go in one path: a handful of strokes a frame, not one per link.
     let links: [(alpha: Double, path: Path)]
     let dotScale: CGFloat
+    /// Each topic's centre: where the tour's reveal gathers its notes from.
+    let centres: [(x: Double, y: Double)]
+    let many: Double // how dense the map is, 0 to 1
+    /// A link's strength as the alpha it is drawn with.
+    func alpha(_ score: Double) -> Double { (0.12 + 0.68 * score) * (1 - 0.6 * many) }
     /// Each note's index on the map, by the atrium's id: where a path's stops are.
     let indexOf: [String: Int]
 
@@ -171,6 +181,7 @@ private struct NexusPrep {
     init(_ m: NexusMap) {
         var members = Array(repeating: [Int](), count: m.tone.count)
         for i in 0..<m.size where m.topic[i] >= 0 { members[m.topic[i]].append(i) }
+        centres = members.map { l in l.isEmpty ? (0, 0) : (l.map { m.x[$0] }.reduce(0, +) / Double(l.count), l.map { m.y[$0] }.reduce(0, +) / Double(l.count)) }
         rings = members.enumerated().compactMap { t, list in
             if list.count < 2 { return nil }
             let cx = list.map { m.x[$0] }.reduce(0, +) / Double(list.count), cy = list.map { m.y[$0] }.reduce(0, +) / Double(list.count)
@@ -178,10 +189,11 @@ private struct NexusPrep {
         }
         // A dense map: smaller dots and fainter links, so the links weave together instead of turning into a blot (nexus.js).
         let many = (Double(m.size - 150) / 850).coerceIn(0, 1)
+        self.many = many
         dotScale = CGFloat(1 - 0.55 * many)
         var by: [Int: Path] = [:]
         for e in m.ea.indices {
-            let k = Int(((0.12 + 0.68 * m.score[e]) * (1 - 0.6 * many) * 20).rounded())
+            let k = Int(((0.12 + 0.68 * m.score[e]) * (1 - 0.6 * many) * 20).rounded()) // alpha(score), before self is whole
             by[k, default: Path()].move(to: CGPoint(x: m.x[m.ea[e]], y: m.y[m.ea[e]]))
             by[k]!.addLine(to: CGPoint(x: m.x[m.eb[e]], y: m.y[m.eb[e]]))
         }
@@ -242,6 +254,9 @@ private struct NexusChart: View {
     let showPaths: (Bool) -> Void
     let onlyTopic: Int? // one topic to show on its own, the rest stepped back
     let onOpen: (LocalNote) -> Void
+    var reveal = false // the tour: the map builds itself, one topic after another
+    var tourRoute: PathRules.Route? // the tour: its sample path, in place of a picked one
+    @State private var revealAt: Double? // seconds into the reveal, while it runs
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var width
@@ -302,6 +317,7 @@ private struct NexusChart: View {
 
     /// The picked path on the map: each stop's note, and the route through them.
     private var route: PathRules.Route? {
+        if let tourRoute { return tourRoute }
         guard paths.id != nil, paths.ready, let prep else { return nil }
         return PathRules.route(paths.entries, { prep.indexOf[$0] }, { a, b in m.links[a].contains { m.ea[$0] == b || m.eb[$0] == b } })
     }
@@ -466,6 +482,18 @@ private struct NexusChart: View {
         // Opening Paths puts its card in place of the picked note's, rather than one over the other.
         .onChange(of: pathsOpen) { _, open in if open { withAnimation(styMotion(.spring(duration: 0.3))) { picked = -1 } } }
         .onDisappear { tilt.stop() }
+        .task(id: reveal) {
+            revealAt = nil
+            guard reveal, !UIAccessibility.isReduceMotionEnabled else { return }
+            let start = Date(), end = Double(m.topicName.count) * REVEAL_GAP + 1.3
+            while !Task.isCancelled {
+                let t = Date().timeIntervalSince(start)
+                if t >= end { break }
+                revealAt = t
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            revealAt = nil
+        }
         .onChange(of: paths.opened) { _, n in if n > 0 { fitPath() } }
         .notice($offMap)
     }
@@ -485,9 +513,23 @@ private struct NexusChart: View {
         let ox = w / 2 + v.x, oy = h / 2 + v.y, s = v.scale
         let mx = ox + Double(tilt.tilt.0), my = oy + Double(tilt.tilt.1) // the chart stays put; the notes on it lean
 
+        // The tour's reveal: each topic's notes gather from its centre in turn, and their links draw in with them.
+        let rv = revealAt
+        func vis(_ i: Int) -> Double {
+            guard let rv else { return 1 }
+            let rank = Double(m.topic[i] >= 0 ? m.topic[i] : m.topicName.count)
+            let v = ((rv - rank * REVEAL_GAP - 0.35 * Double(i % 97) / 97) / 0.8).coerceIn(0, 1)
+            return 1 - pow(1 - v, 3)
+        }
+        func spot(_ i: Int) -> (x: Double, y: Double) {
+            guard rv != nil, m.topic[i] >= 0 else { return (m.x[i], m.y[i]) }
+            let c = prep.centres[m.topic[i]], v = vis(i)
+            return (c.x + (m.x[i] - c.x) * v, c.y + (m.y[i] - c.y) * v)
+        }
+
         // Past a dozen topics the rings pile up into clutter: then only the ring of the picked note's topic.
         let only = picked >= 0 ? m.topic[picked] : -1
-        let rings = prep.rings.filter { prep.rings.count <= 12 || $0.topic == only }
+        let rings = prep.rings.filter { (prep.rings.count <= 12 || $0.topic == only) && (rv == nil || rv! >= Double($0.topic) * REVEAL_GAP + 0.6) }
             .map { NexusSkyDraw.Ring(x: ox + $0.x * s, y: oy + $0.y * s, r: ($0.reach + 28) * s, color: topicColour[$0.topic]) }
         NexusSkyDraw.drawChart(g, w: w, h: h, paper: paper, line: ink, dark: dark, cx: ox, cy: oy, scale: s, specks: Self.specks, rings: rings)
 
@@ -501,7 +543,19 @@ private struct NexusChart: View {
         if route == nil, let t = onlyTopic { onPath = m.topic.map { $0 == t } }
         let offPath = AppSettings.FADES[settings.settings.nexusFade.coerceIn(0, AppSettings.FADES.count - 1)] // notes and links off the picked path
         let fade = onPath != nil ? offPath : 1
-        for (alpha, path) in prep.links { c.stroke(path.applying(toScreen), with: .color(ink.opacity(alpha * fade)), lineWidth: hair) }
+        if rv != nil {
+            var by: [Int: Path] = [:]
+            for e in m.ea.indices {
+                let v = min(vis(m.ea[e]), vis(m.eb[e]))
+                let k = Int((prep.alpha(m.score[e]) * v * 20).rounded())
+                if k <= 0 { continue }
+                let a = spot(m.ea[e]), b = spot(m.eb[e])
+                by[k, default: Path()].move(to: CGPoint(x: a.x, y: a.y)); by[k]!.addLine(to: CGPoint(x: b.x, y: b.y))
+            }
+            for (k, path) in by { c.stroke(path.applying(toScreen), with: .color(ink.opacity(Double(k) / 20 * fade)), lineWidth: hair) }
+        } else {
+            for (alpha, path) in prep.links { c.stroke(path.applying(toScreen), with: .color(ink.opacity(alpha * fade)), lineWidth: hair) }
+        }
         if picked >= 0 { // the picked note's links, lit
             var lit = Path()
             for e in m.links[picked] {
@@ -526,8 +580,10 @@ private struct NexusChart: View {
         let pickedScale = max(1.8 * dotScale, 1.5)
         var dots: [Int: Path] = [:], faded: [Int: Path] = [:]
         for i in 0..<m.size {
-            let x = mx + m.x[i] * s, y = my + m.y[i] * s
-            let r = CGFloat(NexusMap.dot(m.links[i].count)) * (i == picked ? pickedScale : dotScale)
+            let p = spot(i)
+            let x = mx + p.x * s, y = my + p.y * s
+            let r = CGFloat(NexusMap.dot(m.links[i].count)) * (i == picked ? pickedScale : dotScale) * CGFloat(vis(i))
+            if r <= 0 { continue }
             if x < -r || y < -r || x > w + r || y > h + r { continue }
             if let onPath, !onPath[i] { faded[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i])) }
             else { dots[m.topic[i], default: Path()].addPath(shape(x, y, r, m.notebook[i])) }

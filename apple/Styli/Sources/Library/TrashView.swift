@@ -26,6 +26,7 @@ struct TrashView: View {
                 FlowLayout(spacing: gridGap(model.ui.noteSize), lineSpacing: gridGap(model.ui.noteSize)) {
                     ForEach(items.indices, id: \.self) { i in card(items[i], now) }
                 }
+                .tourTarget("trash.items")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, StySize.space4).padding(.bottom, StySize.space6)
             }

@@ -48,7 +48,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         # The bundled faces (Resources/Fonts, SIL Open Font Licence): Marcellus for titles, Inter for everything else.
-        UIAppFonts: [Marcellus-Regular.ttf, Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf]
+        UIAppFonts: [Marcellus-Regular.ttf, Caveat-SemiBold.ttf, Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:

@@ -599,6 +599,12 @@ export function createFolderView(host) {
     load();
     host.refreshFolders();
   });
+  // The first-run tour put its sample in place of the notes, or took it away again (tour.js).
+  document.addEventListener("styli:tour", (e) => {
+    if (!e.detail?.reload) return;
+    load();
+    host.refreshFolders();
+  });
   // Notes brought in from another app: the same, for the Imported folder.
   document.addEventListener("styli:notes-imported", () => {
     if (!element.isConnected) return;

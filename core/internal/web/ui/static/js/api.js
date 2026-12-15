@@ -18,7 +18,17 @@ export function onConfirmPassword(fn) {
   askPassword = fn;
 }
 
+// The first-run tour (tour.js) answers the screens' reads from its sample while a step shows it, so they draw the
+// sample and never the vault; anything it doesn't answer goes to the atrium as usual. Nothing is written meanwhile.
+let tourAnswer = null;
+export function answerFromTour(fn) { tourAnswer = fn; }
+
 async function request(method, path, body, retried = false) {
+  if (tourAnswer) {
+    if (method !== "GET") return null;
+    const a = tourAnswer(path);
+    if (a !== undefined) return structuredClone(a);
+  }
   let res;
   try {
     res = await fetch(path, {

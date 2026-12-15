@@ -20,6 +20,7 @@ import { createNoteCards } from "./notecards.js";
 import { roman, routeOf } from "../pathlogic.js";
 import { here } from "../pathhere.js";
 import { relativeTime, fullDate } from "../time.js";
+import { tourNexus } from "../tour.js";
 
 export { mulberry32, initLayout, stepLayout, fitView, findTopics };
 
@@ -136,6 +137,7 @@ const DOT = (deg) => 6 + Math.min(deg, 12) * 0.5; // 6 to 12 px by how connected
 const shortTitle = (t) => (t.length > 22 ? t.slice(0, 21) + "…" : t);
 
 const HUB_LINKS = 5; // a node this linked always shows its title once zoomed in
+const REVEAL_GAP = 0.45; // the tour's reveal: seconds between one topic starting to gather and the next
 const HUB_ZOOM = 1.5;
 const TIP_TOPICS = 3; // how many of the AI's reasons the tooltip lists
 const TOPIC_CUT = 60; // how much of each reason fits in the tooltip
@@ -171,7 +173,7 @@ function create() {
   const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
   const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, "Show as list");
-  const pathsBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, icon("route", 16), "Paths");
+  const pathsBtn = h("button", { class: "sty-btn sty-btn--secondary nexus-paths-btn", type: "button", "aria-pressed": "false" }, icon("route", 16), "Paths");
   const resetBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Reset view");
   const tools = h("div", { class: "nexus-tools" }, pathsBtn, listBtn, resetBtn);
   const panel = createPathsPanel({
@@ -237,6 +239,7 @@ function create() {
   let fadeAt = 0;
   let touched = false; // the user has dragged, panned or zoomed since the map was laid out
   let fitDue = false; // it settled while off screen: fit it when it shows
+  let revealFrom = 0; // the tour's reveal: when it started (performance.now()), or 0
   let sel = null; // the selected path: { path, at: a node per stop or -1, route, on: Set of its nodes, stopAt: Map node -> stop }
   let adding = false; // tap-to-add: a tap on a note adds it to the selected path
   let nodeOf = new Map(); // note id -> node index
@@ -289,6 +292,18 @@ function create() {
     g.scale(zoom, zoom);
     const dx = (i) => (lean[i] ? lean[i].x / zoom : 0); // the lean is in screen pixels
     const dy = (i) => (lean[i] ? lean[i].y / zoom : 0);
+    // The tour's reveal: each topic's notes gather from its centre in turn, their links drawing in with them.
+    const rt = revealFrom ? (performance.now() - revealFrom) / 1000 : -1;
+    if (rt > members.length * REVEAL_GAP + 1.3) revealFrom = 0;
+    else if (rt >= 0) requestDraw();
+    const centre = rt >= 0 ? members.map((m) => m && m.length ? [m.reduce((s, i) => s + state.nodes[i].x, 0) / m.length, m.reduce((s, i) => s + state.nodes[i].y, 0) / m.length] : [0, 0]) : null;
+    const V = (i) => {
+      if (!centre) return 1;
+      const v = Math.min(1, Math.max(0, (rt - (topics[i] >= 0 ? topics[i] : members.length) * REVEAL_GAP - (0.35 * (i % 97)) / 97) / 0.8));
+      return 1 - (1 - v) ** 3;
+    };
+    const X = (i) => (centre && topics[i] >= 0 ? centre[topics[i]][0] + (state.nodes[i].x - centre[topics[i]][0]) * V(i) : state.nodes[i].x) + dx(i);
+    const Y = (i) => (centre && topics[i] >= 0 ? centre[topics[i]][1] + (state.nodes[i].y - centre[topics[i]][1]) * V(i) : state.nodes[i].y) + dy(i);
     // A dense map: smaller dots and fainter links, so the links weave together instead of turning into a blot.
     // shortcut: every note and link is drawn on every frame; past a few thousand notes skip what is off screen.
     const many = Math.min(1, Math.max(0, (meta.length - 150) / 850)); // 0 up to 150 notes, 1 from 1,000
@@ -309,7 +324,8 @@ function create() {
     for (let i = 0; i < state.edges.length; i++) {
       const e = state.edges[i];
       if (hidden && (hidden.has(e.a) || hidden.has(e.b))) continue; // a new note still being placed
-      let alpha = (0.12 + 0.68 * e.score) * (1 - 0.6 * many) * (fading && (fading.has(e.a) || fading.has(e.b)) ? fadeK : 1);
+      let alpha = (0.12 + 0.68 * e.score) * (1 - 0.6 * many) * (fading && (fading.has(e.a) || fading.has(e.b)) ? fadeK : 1) * (centre ? Math.min(V(e.a), V(e.b)) : 1);
+      if (alpha <= 0) continue;
       if (pathFade) {
         if (!(sel.on.has(e.a) && sel.on.has(e.b))) alpha *= offPath;
       } else if (near) {
@@ -323,10 +339,8 @@ function create() {
       (batches.get(key) || batches.set(key, []).get(key)).push(e);
     }
     const line = (e) => {
-      const a = state.nodes[e.a];
-      const b = state.nodes[e.b];
-      g.moveTo(a.x + dx(e.a), a.y + dy(e.a));
-      g.lineTo(b.x + dx(e.b), b.y + dy(e.b));
+      g.moveTo(X(e.a), Y(e.a));
+      g.lineTo(X(e.b), Y(e.b));
     };
     for (const [alpha, list] of batches) {
       g.strokeStyle = rgba(c.ink, alpha);
@@ -361,7 +375,7 @@ function create() {
     const selScale = dotScale + (Math.max(SEL_GROW * dotScale, 1.5) - dotScale) * (1 - (1 - grown) ** 3); // at least full size on a dense map
     if (selected >= 0 && grown < 1) requestDraw();
     const size = (i) => (DOT(adj[i].length) * (i === selected ? selScale : dotScale)) / zoom;
-    const dot = (i) => [state.nodes[i].x + dx(i), state.nodes[i].y + dy(i), size(i), meta[i].kind === "notebook"];
+    const dot = (i) => [X(i), Y(i), size(i) * V(i), meta[i].kind === "notebook"];
     for (const [key, list] of fills) {
       g.globalAlpha = key.endsWith("|f") ? faded : 1;
       g.fillStyle = key.replace("|f", "");
@@ -1143,6 +1157,16 @@ function create() {
     saveLayout();
   }
 
+  // The first-run tour (tour.js): its made-up map builds itself topic by topic, or shows the sample path.
+  function applyTour() {
+    const t = tourNexus();
+    revealFrom = t?.reveal && !calm() ? performance.now() : 0;
+    if (t?.path) pathSelected({ id: "tour", title: "Sample path", entries: t.path.map((id) => ({ id, state: "" })) });
+    else if (sel?.path?.id === "tour") pathSelected(null);
+    requestDraw();
+  }
+  document.addEventListener("styli:tour", (e) => { if (e.detail?.reload) load(); else applyTour(); });
+
   // ---- loading ----
 
   async function load() {
@@ -1214,6 +1238,7 @@ function create() {
       drawLegend();
       settleFresh(true);
       fit();
+      applyTour();
       if (pendingPath) {
         const id = pendingPath;
         pendingPath = null;

@@ -20,7 +20,7 @@ let retentionDays = null; // null: unknown; 0: kept until deleted by hand
 let loadSeq = 0;
 
 const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
-const list = h("div", { class: "fv-list", role: "grid", "aria-label": "Trash", "aria-multiselectable": "true" });
+const list = h("div", { class: "fv-list trash-list", role: "grid", "aria-label": "Trash", "aria-multiselectable": "true" });
 const selectBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false", onclick: () => setSelecting(!selecting) }, "Select");
 const emptyBtn = h("button", { class: "sty-btn sty-btn--danger", type: "button", onclick: () => emptyDialog() }, "Empty trash");
 const intro = h("p", { class: "view-sub" });

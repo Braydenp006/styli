@@ -20,7 +20,7 @@ let audireOpen = false; // only the root Audire folder shows by default; subfold
 
 const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
 const liveRow = h("div", { class: "audire-live", hidden: true });
-const list = h("div", { class: "fv-list", role: "list", "aria-label": "Recordings" });
+const list = h("div", { class: "fv-list audire-list", role: "list", "aria-label": "Recordings" });
 const folderBox = h("nav", { class: "audire-tree", "aria-label": "Audire folders" });
 const recordBtn = h("button", { class: "sty-btn sty-btn--primary audire-record", type: "button", onclick: () => startRecording() }, "Record");
 const newFolderBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => newFolder() }, "New folder");

@@ -6,15 +6,24 @@ package mobile
 
 import (
 	"runtime"
+	"time"
 
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/legal"
 	"styli/core/internal/mdrender"
+	"styli/core/internal/tour"
 )
 
 // Version says which core is inside the app, for the Settings screen and bug reports.
 func Version() string {
 	return "styli core 0.1 (" + runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH + ")"
+}
+
+// TourSample is the first-run tour's sample as JSON (see internal/tour.Sample): a small library, its trash, two
+// recordings and a large made-up Nexus map with a path. None of it is a real note.
+func TourSample() string {
+	b, _ := tour.Sample(time.Now()) // only fixed data: it cannot fail
+	return string(b)
 }
 
 // PageDescription is what a screen reader says for page n (1 = the first, in grid order) of count pages of a

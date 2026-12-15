@@ -60,6 +60,7 @@ struct AppShell: View {
     @State private var renamingMarkdown: String? // the new name being typed, after a tap on a Markdown note's name
     @Namespace private var recordingSpace // the recording bar grows into its full-screen view (RecordingDock, RecordingFullView)
     @ObservedObject private var rec = AudireRecorder.shared
+    @ObservedObject private var tour = TourState.shared
 
     var body: some View {
         shell
@@ -71,7 +72,9 @@ struct AppShell: View {
                     onStartPairing: { AppSettingsStore.shared.open(.sync); section = .settings }
                 )
             }
-            .environmentObject(model)
+            // While a tour step shows the sample, the sections are given it in place of the notes folder.
+            .environmentObject(tour.shown?.library ?? model)
+            .environment(\.tourFeed, tour.shown)
             .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
             .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { closeAll() } })) {
                 cover.overlay { panel(inNote: true) }.environmentObject(model).environmentObject(core)

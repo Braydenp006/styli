@@ -90,6 +90,7 @@ import java.io.File
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 /** The atrium's Nexus map, as GET /sync/v1/nexus sends it (core/internal/syncsrv/nexus.go). Indices tie it together. */
 class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: Array<String>, val notebook: BooleanArray,
@@ -176,6 +177,7 @@ private sealed interface NexusLoad {
 private const val ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" // a magnifier with a minus
 private const val CARD_DOCK = 170.0 // half the card and its margin: a picked note sits in the middle of what is left
 private const val HUB_LINKS = 5
+private const val REVEAL_GAP = 0.45f // the tour's reveal: seconds between one topic starting to gather and the next
 private const val HUB_ZOOM = 1.5
 private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen, beside the map
 
@@ -186,6 +188,7 @@ private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen
  */
 @Composable
 fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, ui: LibUi? = null, shown: Boolean = true) {
+    val tour = TourState.shown // the first-run tour's made-up map, shown in place of the atrium's
     var load by remember { mutableStateOf<NexusLoad>(NexusLoad.Loading) }
     var lastMap by remember { mutableStateOf<String?>(null) } // the map as last read: a read with nothing new keeps the chart and where the view was
     val context = LocalContext.current
@@ -199,8 +202,9 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     var onlyTopic by remember { mutableStateOf<Int?>(null) } // one topic on the map, the rest stepped back
     var showing by remember { mutableIntStateOf(-1) } // the note a tap in the list picks, for the map to fly to
     // Kept built while another tab shows (LibraryScreen), so the camera survives; read again each time it shows.
-    LaunchedEffect(shown) {
+    LaunchedEffect(shown, tour != null) {
         if (!shown) return@LaunchedEffect
+        if (tour != null) { load = NexusLoad.Ready(tour.map); lastMap = null; local = emptyMap(); return@LaunchedEffect }
         val core = SyncCore.current
         if (core == null || !core.status.paired) { load = NexusLoad.Off("Pair this tablet with an atrium in Settings, and the Nexus shows how your notes link."); return@LaunchedEffect }
         suspend fun read(): NexusLoad = try {
@@ -227,8 +231,11 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         is NexusLoad.Ready -> if (l.map.size == 0 && l.map.savedLine == null) Message("Nexus", "No notes on the map yet.") else {
             val sty = LocalSty.current
             Box(Modifier.fillMaxSize()) {
-                NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList && shown,
-                    onlyTopic = onlyTopic, showing = showing, onShown = { showing = -1 })
+                androidx.compose.runtime.key(l.map) { // a new map is a new chart: nothing of the last one's camera is kept
+                    NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList && shown,
+                        onlyTopic = onlyTopic, showing = showing, onShown = { showing = -1 },
+                        reveal = tour?.reveal == true, tourRoute = if (tour?.showPath == true) tour.route else null)
+                }
                 if (asList) NexusList(l.map, local, openGroups,
                     { t -> openGroups = if (t in openGroups) openGroups - t else openGroups + t },
                     { i -> asList = false; showing = i }, { t -> onlyTopic = t; asList = false },
@@ -243,7 +250,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                             Text("Show all topics", color = sty.ink, style = MaterialTheme.typography.labelLarge)
                         }
                         // Paths are drawn on the map, so the switch is there only with the map.
-                        if (!asList) OutlinedButton({ showPaths(!pathsOpen) },
+                        if (!asList) OutlinedButton({ showPaths(!pathsOpen) }, Modifier.tourTarget("nexus.paths"),
                             colors = if (pathsOpen) ButtonDefaults.outlinedButtonColors(containerColor = sty.honeyTint) else ButtonDefaults.outlinedButtonColors()) {
                             Text("Paths", color = if (pathsOpen) sty.honeyText else sty.ink, style = MaterialTheme.typography.labelLarge)
                         }
@@ -273,7 +280,27 @@ private fun Message(title: String, blurb: String) {
 @Composable
 private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
                        paths: PathController, pathsOpen: Boolean, showPaths: (Boolean) -> Unit, modifier: Modifier, back: Boolean,
-                       onlyTopic: Int? = null, showing: Int = -1, onShown: () -> Unit = {}) {
+                       onlyTopic: Int? = null, showing: Int = -1, onShown: () -> Unit = {},
+                       reveal: Boolean = false, tourRoute: PathRules.Route? = null) {
+    // The tour's reveal: seconds into it while it runs. Each topic's notes gather from its centre in turn, their links with them.
+    var revealAt by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(reveal) {
+        revealAt = null
+        if (!reveal || !ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
+        val start = androidx.compose.runtime.withFrameMillis { it }
+        val end = m.topicName.size * REVEAL_GAP + 1.3f
+        while (true) {
+            val t = androidx.compose.runtime.withFrameMillis { (it - start) / 1000f }
+            if (t >= end) break
+            revealAt = t
+        }
+        revealAt = null
+    }
+    val centres = remember(m) {
+        val sum = Array(m.tone.size) { DoubleArray(3) }
+        for (i in 0 until m.size) if (m.topic[i] >= 0) sum[m.topic[i]].let { it[0] += m.x[i]; it[1] += m.y[i]; it[2] += 1.0 }
+        sum.map { if (it[2] == 0.0) 0.0 to 0.0 else it[0] / it[2] to it[1] / it[2] }
+    }
     val sty = LocalSty.current
     val d = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -359,8 +386,8 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     // The picked path on the map: each stop's note, and the route through them.
     val indexOf = remember(m) { HashMap<String, Int>(m.size * 2).apply { m.ids.forEachIndexed { i, s -> put(s, i) } } }
     fun linked(a: Int, b: Int) = m.links[a].any { e -> m.ea[e] == b || m.eb[e] == b }
-    val route by remember(m) { derivedStateOf { if (paths.id != null && paths.ready) PathRules.route(paths.entries.toList(), { indexOf[it] }, ::linked) else null } }
-    val onPath by remember(m) { derivedStateOf { route?.let { r -> BooleanArray(m.size).also { a -> r.at.forEach { if (it >= 0) a[it] = true } } } } }
+    val route by remember(m, tourRoute) { derivedStateOf { tourRoute ?: if (paths.id != null && paths.ready) PathRules.route(paths.entries.toList(), { indexOf[it] }, ::linked) else null } }
+    val onPath by remember(m, tourRoute) { derivedStateOf { route?.let { r -> BooleanArray(m.size).also { a -> r.at.forEach { if (it >= 0) a[it] = true } } } } }
     var pickedStop by remember { mutableIntStateOf(-1) } // which stop the picked note is, when a note is a stop more than once
     var sheet by remember { mutableIntStateOf(1) } // the Paths sheet: 0 folded, 1 half, 2 tall
     var sheetDrag by remember { mutableFloatStateOf(0f) } // dp the sheet is pulled down by a drag under way (up is negative)
@@ -462,8 +489,17 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         val c = cv.nativeCanvas
                         c.save(); c.scale(d, d)
                         // Past a dozen topics the rings pile up into clutter: then only the ring of the picked note's topic.
+                        val rv = revealAt
+                        fun vis(i: Int): Float {
+                            if (rv == null) return 1f
+                            val rank = if (m.topic[i] >= 0) m.topic[i] else m.topicName.size
+                            val v = ((rv - rank * REVEAL_GAP - 0.35f * (i % 97) / 97f) / 0.8f).coerceIn(0f, 1f)
+                            return 1 - (1 - v).pow(3)
+                        }
+                        fun spotX(i: Int): Float = if (rv == null || m.topic[i] < 0) m.x[i].toFloat() else (centres[m.topic[i]].first + (m.x[i] - centres[m.topic[i]].first) * vis(i)).toFloat()
+                        fun spotY(i: Int): Float = if (rv == null || m.topic[i] < 0) m.y[i].toFloat() else (centres[m.topic[i]].second + (m.y[i] - centres[m.topic[i]].second) * vis(i)).toFloat()
                         val only = if (picked >= 0) m.topic[picked] else -1
-                        val shown = rings.filter { rings.size <= 12 || it.first == only }
+                        val shown = rings.filter { (rings.size <= 12 || it.first == only) && (rv == null || rv >= it.first * REVEAL_GAP + 0.6f) }
                             .map { (t, at, reach) -> NexusSky.Ring(ox + at.first.toFloat() * s, oy + at.second.toFloat() * s, ((reach + 28) * s).toFloat(), topicColour[t]) }
                         NexusSky.drawChart(c, w, h, paper, ink, dark, ox, oy, s, specks, shown, Typeface.SERIF)
                         c.save(); c.clipRect(12f, 12f, w - 12f, h - 12f) // the map stays inside the chart's frame
@@ -474,7 +510,15 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         // A picked path's notes, or one topic's: everything else on the map steps back.
                         val on = onPath ?: onlyTopic?.let { t -> BooleanArray(m.size) { m.topic[it] == t } }
                         val fade = if (on != null) faded else 1f
-                        for ((alpha, pts) in linkBatches) { paint.color = withAlpha(ink, alpha * fade); c.drawLines(pts, paint) }
+                        if (rv != null) {
+                            val by = HashMap<Int, MutableList<Float>>()
+                            for (e in m.ea.indices) {
+                                val k = Math.round((0.12 + 0.68 * m.score[e]) * (1 - 0.6 * many) * min(vis(m.ea[e]), vis(m.eb[e])) * 20).toInt()
+                                if (k <= 0) continue
+                                by.getOrPut(k) { mutableListOf() }.apply { add(spotX(m.ea[e])); add(spotY(m.ea[e])); add(spotX(m.eb[e])); add(spotY(m.eb[e])) }
+                            }
+                            for ((k, pts) in by) { paint.color = withAlpha(ink, k / 20f * fade); c.drawLines(pts.toFloatArray(), paint) }
+                        } else for ((alpha, pts) in linkBatches) { paint.color = withAlpha(ink, alpha * fade); c.drawLines(pts, paint) }
                         if (picked >= 0) { // the picked note's links, lit
                             paint.color = withAlpha(honeyText, 0.85f)
                             for (e in m.links[picked]) c.drawLine(m.x[m.ea[e]].toFloat(), m.y[m.ea[e]].toFloat(), m.x[m.eb[e]].toFloat(), m.y[m.eb[e]].toFloat(), paint)
@@ -493,8 +537,9 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
 
                         paint.style = Paint.Style.FILL
                         for (i in 0 until m.size) {
-                            val x = mx + m.x[i].toFloat() * s; val y = my + m.y[i].toFloat() * s
-                            val rad = NexusMap.dot(m.links[i].size) * (if (i == picked) max(1.8f * dotScale, 1.5f) else dotScale)
+                            val x = mx + spotX(i) * s; val y = my + spotY(i) * s
+                            val rad = NexusMap.dot(m.links[i].size) * (if (i == picked) max(1.8f * dotScale, 1.5f) else dotScale) * vis(i)
+                            if (rad <= 0f) continue
                             if (x < -rad || y < -rad || x > w + rad || y > h + rad) continue
                             val colour = if (m.topic[i] >= 0) topicColour[m.topic[i]] else ink
                             paint.color = if (on != null && !on[i]) withAlpha(colour, faded) else colour

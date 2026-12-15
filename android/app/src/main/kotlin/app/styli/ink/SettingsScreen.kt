@@ -338,7 +338,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         1 -> {
             Text("Find your atrium", color = sty.ink, style = MaterialTheme.typography.titleMedium)
             Note("Pair this tablet with your atrium to sync your notes.")
-            androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth().tourTarget("settings.pair"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
                     enabled = !sync.searching) { Text(if (sync.searching) "Looking on this network…" else "Look again") }

@@ -28,6 +28,7 @@ import (
 	"styli/core/internal/devices"
 	"styli/core/internal/handover"
 	"styli/core/internal/legal"
+	"styli/core/internal/tour"
 	"styli/core/internal/localai"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
@@ -168,6 +169,7 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	s.audireRoutes(mux)
 	mux.HandleFunc("GET /api/legal/{name}", getLegal)
+	mux.HandleFunc("GET /api/tour/sample", getTourSample)
 	mux.HandleFunc("GET /api/notes", s.listNotes)
 	mux.HandleFunc("GET /api/paths", s.listPaths)
 	mux.HandleFunc("GET /api/paths/suggested", s.suggestedPaths)
@@ -540,6 +542,17 @@ func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
 }
 
 // getLegal serves one of the documents under Settings, About (privacy, accessibility, licences) as plain text.
+// getTourSample is the first-run tour's sample notes and map (internal/tour): made up, never the vault's.
+func getTourSample(w http.ResponseWriter, r *http.Request) {
+	b, err := tour.Sample(time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(b)
+}
+
 func getLegal(w http.ResponseWriter, r *http.Request) {
 	text := legal.Text(r.PathValue("name"))
 	if text == "" {
