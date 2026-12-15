@@ -429,7 +429,7 @@ private struct SubHeading: View {
 }
 
 /// A line of explanation. `special` makes it honey, like the important settings it sits above.
-private struct Note: View {
+struct Note: View {
     let text: String
     var special = false
     var body: some View { Text(text).font(StyType.body).foregroundStyle(special ? Sty.honeyText : Sty.inkMuted).fixedSize(horizontal: false, vertical: true) }
@@ -471,28 +471,57 @@ private struct AboutCard: View {
     }
 }
 
-/// A document from the core: its first paragraph is the title (shown in the bar), "# " and "## " lines are headings,
-/// blank lines part paragraphs. Lazy, as the licences run to hundreds of paragraphs.
+/// A legal document from the core (privacy, accessibility, licences) styled in Styli's warm card & typography theme:
+/// handles `#` / `##` headings, `== Section ==` headers, `Last updated` metadata, `- ` / `* ` bullet lists, and muted licence blocks.
 private struct LegalView: View {
     let doc: LegalDoc
     let onDone: () -> Void
 
     var body: some View {
-        let paras = Array(CoreBridge.legal(doc.id).components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.dropFirst())
+        let paras = Array(CoreBridge.legal(doc.id).components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.dropFirst())
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: StySize.space2) {
-                    ForEach(Array(paras.enumerated()), id: \.offset) { _, p in
-                        if p.hasPrefix("# ") || p.hasPrefix("## ") {
-                            Text(p.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)).font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-                                .padding(.top, StySize.space3).accessibilityAddTraits(.isHeader)
+                LazyVStack(alignment: .leading, spacing: StySize.space3) {
+                    ForEach(Array(paras.enumerated()), id: \.offset) { idx, p in
+                        let lines = p.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        let isEqHead = p.hasPrefix("== ") && p.hasSuffix(" ==")
+                        let isBullets = !lines.isEmpty && lines.allSatisfy { $0.hasPrefix("- ") || $0.hasPrefix("* ") }
+                        let isLicenceBlock = doc.id == "licences" && idx > 0 && (p.hasPrefix("Copyright") || p.hasPrefix("Permission ") || p.hasPrefix("Redistribution ") || lines.count >= 3)
+
+                        if p.hasPrefix("# ") || p.hasPrefix("## ") || isEqHead {
+                            let label = isEqHead
+                                ? String(p.dropFirst(3).dropLast(3)).trimmingCharacters(in: .whitespaces)
+                                : String(p.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))
+                            if idx > 0 { Rectangle().fill(Sty.border).frame(height: 1).padding(.top, StySize.space2) }
+                            Text(label).font(StyType.heading).foregroundStyle(Sty.honeyText)
+                                .padding(.top, StySize.space1).accessibilityAddTraits(.isHeader)
+                        } else if p.hasPrefix("Last updated") {
+                            Text(p).font(StyType.small).foregroundStyle(Sty.inkMuted)
+                        } else if isBullets {
+                            VStack(alignment: .leading, spacing: StySize.space1) {
+                                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                                    let item = line.hasPrefix("- ") ? String(line.dropFirst(2)) : String(line.dropFirst(2))
+                                    HStack(alignment: .top, spacing: StySize.space2) {
+                                        Text("•").font(StyType.body).foregroundStyle(Sty.honeyText)
+                                        Text(item).font(StyType.body).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                            }
+                        } else if isLicenceBlock {
+                            Text(p).font(StyType.small).foregroundStyle(Sty.inkMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(StySize.space3)
+                                .background(Sty.surface, in: StyShape.md)
                         } else {
                             Text(p).font(StyType.body).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
                 .padding(StySize.space4)
+                .background(Sty.surface, in: StyShape.lg)
+                .padding(StySize.space4)
             }
+            .background(Sty.bg.ignoresSafeArea())
             .background(Sty.bg.ignoresSafeArea())
             .navigationTitle(doc.title).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }

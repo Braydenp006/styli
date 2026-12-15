@@ -64,9 +64,8 @@ fun Button(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: Shape = StyShapes.Md,
     colors: ButtonColors = ButtonDefaults.buttonColors(), content: @Composable RowScope.() -> Unit,
 ) = Soft(modifier, shape, enabled) { m, source ->
-    // The honey button keeps a honey-text outline, like every raised control (DESIGN-SYSTEM.md, Visual foundations).
-    val edge = if (enabled) BorderStroke(1.dp, LocalSty.current.honeyText) else null
-    androidx.compose.material3.Button(onClick, m, enabled, shape, colors, flat, edge, interactionSource = source, content = content)
+    // Pure soft-depth raised button (no hairline border; matches soft-depth tokens).
+    androidx.compose.material3.Button(onClick, m, enabled, shape, colors, flat, null, interactionSource = source, content = content)
 }
 
 /** The quieter button: the `raise` colour (where the caller gave none), raised softly off the page. */
@@ -77,9 +76,8 @@ fun OutlinedButton(
 ) {
     val sty = LocalSty.current
     val face = if (colors.containerColor == Color.Transparent) colors.copy(containerColor = sty.raise) else colors
-    val border = BorderStroke(1.dp, if (enabled) sty.borderStrong else sty.border)
     Soft(modifier, shape, enabled) { m, source ->
-        androidx.compose.material3.OutlinedButton(onClick, m, enabled, shape, face, flat, border, interactionSource = source, content = content)
+        androidx.compose.material3.OutlinedButton(onClick, m, enabled, shape, face, flat, null, interactionSource = source, content = content)
     }
 }
 

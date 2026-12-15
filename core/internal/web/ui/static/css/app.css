@@ -104,6 +104,14 @@ body.is-dragging .ftree-row { cursor: copy; }
 .audire-tree .ftree-row:hover { color: var(--ink); background: var(--hover); }
 .audire-tree .ftree-row.is-active { color: var(--honey-text); background: var(--honey-tint); font-weight: 600; }
 .audire-tree-count { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.legal { border-radius: var(--radius-md); background: var(--bg); padding: var(--space-2) var(--space-3); margin-top: var(--space-2); }
+.legal > summary { cursor: pointer; font: 600 15px/22px var(--font-sans); color: var(--ink); padding: var(--space-1) 0; }
+.legal-doc { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) 0 var(--space-1); line-height: 1.6; }
+.legal-head { margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border); font: 400 19px/26px var(--font-display); color: var(--honey-text); }
+.legal-meta { margin: 0; font-size: 13px; color: var(--ink-muted); }
+.legal-list { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: 6px; }
+.legal-list li::marker { color: var(--honey-text); }
+.legal-licence { padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface); color: var(--ink-muted); font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
 @media (prefers-reduced-motion: reduce) { .sty-accordion, .sty-accordion.is-open { transition: none; } }
 
 .folderview { flex: 1 1 auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
@@ -939,9 +947,9 @@ a.nexus-stop-cover { display: flex; color: inherit; text-decoration: none; curso
 .dialog, .palette-box, .signin-card, .sty-menu { box-shadow: var(--shadow-focal); }
 /* Settings stand out too: each section is a card, the choices inside it are soft raised controls (no gradients). */
 .settings-card.dash-card { box-shadow: var(--shadow-card); border-color: var(--edge-strong); }
-.settings-navbtn, .settings-card .settings-navbtn { border: 1px solid var(--edge-strong); background: var(--raise); box-shadow: var(--shadow-soft); }
+.settings-navbtn, .settings-card .settings-navbtn { border: 1px solid transparent; background: var(--raise); box-shadow: var(--shadow-soft); }
 .settings-navbtn:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raise); }
-.settings-navbtn[aria-current="true"] { background: var(--honey-tint); box-shadow: var(--shadow-sunk); border-color: var(--honey-text); color: var(--honey-text); }
+.settings-navbtn[aria-current="true"] { background: var(--honey-tint); box-shadow: var(--shadow-sunk); border-color: transparent; color: var(--honey-text); }
 .palette-opt { border-color: var(--edge-strong); background: var(--raise); box-shadow: var(--shadow-soft); transition: box-shadow .12s ease, transform .12s ease; }
 .palette-opt:hover { background: var(--raise); transform: translateY(-1px); }
 .palette-opt[aria-checked="true"] { border-color: var(--honey-text); box-shadow: var(--shadow-sunk), inset 0 0 0 1px var(--honey-text); }

@@ -86,10 +86,10 @@
 
 /* Depth (2026-12-13, soft): controls are a flat face a shade lighter than the page, pushed out by a light shadow
    above-left and a dark one below-right. Pressed, on or picked, they sink in. No gradients. */
-.sty-btn--secondary,.sty-icon-btn,.sty-filter,.sty-fab{background:var(--raise);border-color:var(--edge-strong)}
-.sty-btn--primary,.sty-fab--primary{border-color:var(--honey-text)}
+.sty-btn--secondary,.sty-icon-btn,.sty-filter,.sty-fab{background:var(--raise);border-color:transparent}
+.sty-btn--primary,.sty-fab--primary{border-color:transparent}
 .sty-btn--primary,.sty-btn--secondary,.sty-btn--danger,.sty-icon-btn,.sty-filter,.sty-fab{box-shadow:var(--shadow-soft);transition:box-shadow .12s ease,transform .12s ease,filter .12s ease}
-.sty-btn--danger{background:var(--raise)}
+.sty-btn--danger{background:var(--raise);border-color:transparent}
 .sty-btn--secondary:hover,.sty-icon-btn:hover,.sty-filter:hover{background:linear-gradient(var(--hover),var(--hover)),var(--raise)}
 .sty-btn--primary:active,.sty-btn--secondary:active,.sty-btn--danger:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active,.sty-icon-btn[aria-pressed=true],.sty-filter[aria-pressed=true],.sty-filter[aria-checked=true]{box-shadow:var(--shadow-sunk);transform:translateY(1px)}
 .sty-btn--ghost:active{background:var(--honey-tint);transform:translateY(1px)}

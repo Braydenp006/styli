@@ -142,25 +142,23 @@ enum StySheen {
 /// shadow above-left and a dark one below-right, or sunk into it while pressed, on or picked. No gradients.
 enum StySoft {
     private static func tone(_ light: UIColor, _ dark: UIColor) -> Color { Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
-    private static let wood = UIColor(red: 0x6B / 255.0, green: 0x4A / 255.0, blue: 0x2B / 255.0, alpha: 1)
-    static let lit = tone(UIColor(white: 1, alpha: 0.9), UIColor(white: 1, alpha: 0.06))      // -3 -3 8, #FFFFFFE6 / #FFFFFF0F
-    static let shade = tone(wood.withAlphaComponent(0.24), UIColor(white: 0, alpha: 0.65))  // 4 4 10, #6B4A2B3D / #000000A6
-    static let sunkShade = tone(wood.withAlphaComponent(0.28), UIColor(white: 0, alpha: 0.7))
-    static let sunkLit = tone(UIColor(white: 1, alpha: 0.9), UIColor(white: 1, alpha: 0.05))
+    private static let wood = UIColor(red: 0x5A / 255.0, green: 0x3C / 255.0, blue: 0x20 / 255.0, alpha: 1)
+    static let lit = tone(UIColor(white: 1, alpha: 0.96), UIColor(white: 1, alpha: 0.12))      // -3 -3 8, #FFFFFFF5 / #FFFFFF1F
+    static let shade = tone(wood.withAlphaComponent(0.33), UIColor(white: 0, alpha: 0.83))     // 4 5 12, #5A3C2054 / #000000D4
+    static let sunkShade = tone(wood.withAlphaComponent(0.37), UIColor(white: 0, alpha: 0.87))
+    static let sunkLit = tone(UIColor(white: 1, alpha: 0.95), UIColor(white: 1, alpha: 0.10))
 }
 
 extension View {
-    /// A control's face: `raise` (or honey for the main button), raised softly, or sunk in when `sunk`. Its hairline `edge`
-    /// (border-strong; honey-text on a honey face) shows only with Increase Contrast on (DESIGN-SYSTEM.md, Visual foundations).
+    /// A control's face: `raise` (or honey for the main button), raised softly with no hairline border (hairline only
+    /// when Increase Contrast is on), or sunk in when `sunk`.
     func stySoft<S: InsettableShape>(in shape: S, fill: Color = Sty.raise, edge: Color = Sty.borderStrong, sunk: Bool = false) -> some View {
         self.overlay { shape.strokeBorder(Sty.contrastOnly(edge), lineWidth: 1) }
         .background {
             if sunk {
-                shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
+                shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 3.5, x: 2.5, y: 2.5)).shadow(.inner(color: StySoft.sunkLit, radius: 3, x: -2.5, y: -2.5)))
             } else {
-                // Tighter than the token (-3 -3 8, 4 4 10): that one reaches about 9 pt, more than the usual 8 pt between buttons, so
-                // the next button or the view below covered part of it and it looked cut off.
-                shape.fill(fill).shadow(color: StySoft.lit, radius: 2.5, x: -2, y: -2).shadow(color: StySoft.shade, radius: 3, x: 2, y: 2.5)
+                shape.fill(fill).shadow(color: StySoft.lit, radius: 3.5, x: -3, y: -3).shadow(color: StySoft.shade, radius: 4.5, x: 3.5, y: 4)
             }
         }
     }

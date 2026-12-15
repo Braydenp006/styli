@@ -440,17 +440,53 @@ private fun AboutSettings() {
     }
 }
 
-/** A document from the core (Mobile.legal): its first paragraph is the title, "# " and "## " lines are headings, blank lines part paragraphs. */
+/**
+ * Renders a legal document (privacy, accessibility, licences) in Styli's card & typography theme:
+ * handles `#` / `##` headings, `== Section ==` headers, `Last updated` metadata, `- ` / `* ` bullet lists,
+ * and muted copyright / licence blocks.
+ */
 @Composable
 private fun LegalText(name: String) {
     val sty = LocalSty.current
-    val paras = remember(name) { runCatching { app.styli.core.mobile.Mobile.legal(name) }.getOrDefault("").split(Regex("\n{2,}")) }
-    paras.forEachIndexed { i, p ->
-        val heading = Regex("^#{1,2} (.*)$").find(p)?.groupValues?.get(1)
-        when {
-            i == 0 -> Text(heading ?: p, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
-            heading != null -> Text(heading, Modifier.padding(top = StySize.space3), color = sty.ink, style = MaterialTheme.typography.titleMedium)
-            else -> Text(p, color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+    val paras = remember(name) {
+        runCatching { app.styli.core.mobile.Mobile.legal(name) }.getOrDefault("")
+            .trim().split(Regex("\n{2,}")).map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    SettingsCard {
+        paras.forEachIndexed { i, p ->
+            val mdHead = Regex("^#{1,2}\\s+(.*)$").find(p)?.groupValues?.get(1)
+            val eqHead = Regex("^==\\s*(.*?)\\s*==$").find(p)?.groupValues?.get(1)
+            val lines = p.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val isBullets = lines.isNotEmpty() && lines.all { it.startsWith("- ") || it.startsWith("* ") }
+            val isLicenceBlock = name == "licences" && i > 1 && (p.startsWith("Copyright") || p.startsWith("Permission ") || p.startsWith("Redistribution ") || lines.size >= 3)
+            when {
+                i == 0 -> Text(mdHead ?: p, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
+                p.startsWith("Last updated") -> Text(p, color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+                mdHead != null || eqHead != null -> {
+                    if (i > 1) HorizontalDivider(Modifier.padding(top = StySize.space2), color = sty.border)
+                    Text(mdHead ?: eqHead!!, Modifier.padding(top = StySize.space2), color = sty.honeyText, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
+                }
+                isBullets -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+                        for (line in lines) {
+                            val item = line.removePrefix("- ").removePrefix("* ").trim()
+                            Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                                Text("•", color = sty.honeyText, style = MaterialTheme.typography.bodyMedium)
+                                Text(item, Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+                isLicenceBlock -> {
+                    Text(
+                        p,
+                        Modifier.fillMaxWidth().clip(StyShapes.Md).background(sty.bg).padding(StySize.space3),
+                        color = sty.inkMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                else -> Text(p, color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

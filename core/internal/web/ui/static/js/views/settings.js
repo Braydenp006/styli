@@ -444,10 +444,20 @@ function legalDoc(name, label) {
       try {
         const r = await fetch(`/api/legal/${name}`);
         if (!r.ok) throw new Error(`${r.status}`);
-        const paras = (await r.text()).split(/\n{2,}/).slice(1);
-        setChildren(body, paras.map((p) => {
-          const m = /^(#{1,2}) (.*)$/.exec(p);
-          return m ? h("h3", {}, m[2]) : h("p", {}, p);
+        const paras = (await r.text()).trim().split(/\n{2,}/).map((s) => s.trim()).filter(Boolean).slice(1);
+        setChildren(body, paras.map((p, idx) => {
+          const mdHead = /^(#{1,2})\s+(.*)$/.exec(p);
+          const eqHead = /^==\s*(.*?)\s*==$/.exec(p);
+          if (mdHead || eqHead) return h("h3", { class: "legal-head" }, mdHead ? mdHead[2] : eqHead[1]);
+          if (p.startsWith("Last updated")) return h("p", { class: "legal-meta" }, p);
+          const lines = p.split("\n").map((l) => l.trim()).filter(Boolean);
+          if (lines.length && lines.every((l) => l.startsWith("- ") || l.startsWith("* "))) {
+            return h("ul", { class: "legal-list" }, ...lines.map((l) => h("li", {}, l.slice(2).trim())));
+          }
+          if (name === "licences" && idx > 0 && (p.startsWith("Copyright") || p.startsWith("Permission ") || p.startsWith("Redistribution ") || lines.length >= 3)) {
+            return h("div", { class: "legal-licence" }, p);
+          }
+          return h("p", {}, p);
         }));
       } catch {
         asked = false;

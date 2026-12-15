@@ -104,35 +104,33 @@ fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): 
     val sty = LocalSty.current
     val face = fill ?: sty.raise
     val s = StySoft
-    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face).border(1.dp, sty.edgeStrong, shape)
-    else clip(shape).background(face).border(1.dp, sty.edgeStrong, shape).drawBehind {
-        innerShadow(shape, 2f, 2f, if (sty.dark) 6f else 5f, if (sty.dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
-        innerShadow(shape, -2f, -2f, 5f, if (sty.dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
+    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face)
+    else clip(shape).background(face).drawBehind {
+        innerShadow(shape, 2.5f, 2.5f, if (sty.dark) 7f else 6f, if (sty.dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
+        innerShadow(shape, -2.5f, -2.5f, 6f, if (sty.dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
     }
 }
 
 /** Only the two outer shadows of soft depth, for something that draws its own face (a Material button). */
 fun Modifier.softShadow(shape: Shape, dark: Boolean): Modifier = drawBehind {
     val s = StySoft
-    // Tighter than the token (-3 -3 8, 4 4 10): that one reached past the usual 8 dp between buttons, so the next button or
-    // the view below covered part of it and it looked cut off (as on the iPhone, Theme.swift stySoft).
-    offsetShadow(shape, -2f, -2f, 5f, if (dark) s.LIT_DARK else s.LIT_LIGHT)
-    offsetShadow(shape, 2f, 2.5f, if (dark) 7f else 6f, if (dark) s.SHADE_DARK else s.SHADE_LIGHT)
+    offsetShadow(shape, -3f, -3f, 7f, if (dark) s.LIT_DARK else s.LIT_LIGHT)
+    offsetShadow(shape, 3.5f, 4f, if (dark) 10f else 8.5f, if (dark) s.SHADE_DARK else s.SHADE_LIGHT)
 }
 
 /** The two inner shadows of shadow-sunk, drawn over a face that something else filled (a pressed Material button). */
 fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.sunkOverlay(shape: Shape, dark: Boolean) {
     val s = StySoft
-    innerShadow(shape, 2f, 2f, if (dark) 6f else 5f, if (dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
-    innerShadow(shape, -2f, -2f, 5f, if (dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
+    innerShadow(shape, 2.5f, 2.5f, if (dark) 7f else 6f, if (dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
+    innerShadow(shape, -2.5f, -2.5f, 6f, if (dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
 }
 
 /** The colours of shadow-soft and shadow-sunk. CSS writes #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent. */
 internal object StySoft {
-    const val LIT_LIGHT = 0xE6FFFFFFL; const val LIT_DARK = 0x0FFFFFFFL
-    const val SHADE_LIGHT = 0x3D6B4A2BL; const val SHADE_DARK = 0xA6000000L
-    const val SUNK_SHADE_LIGHT = 0x476B4A2BL; const val SUNK_SHADE_DARK = 0xB3000000L
-    const val SUNK_LIT_LIGHT = 0xE6FFFFFFL; const val SUNK_LIT_DARK = 0x0DFFFFFFL
+    const val LIT_LIGHT = 0xF5FFFFFFL; const val LIT_DARK = 0x1FFFFFFFL
+    const val SHADE_LIGHT = 0x545A3C20L; const val SHADE_DARK = 0xD4000000L
+    const val SUNK_SHADE_LIGHT = 0x5E5A3C20L; const val SUNK_SHADE_DARK = 0xDE000000L
+    const val SUNK_LIT_LIGHT = 0xF2FFFFFFL; const val SUNK_LIT_DARK = 0x1AFFFFFFL
 }
 
 private fun DrawScope.blurPaint(argb: Long, blur: Float) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
