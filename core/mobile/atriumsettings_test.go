@@ -74,3 +74,40 @@ func TestTabletChangesTheAtriumsSettings(t *testing.T) {
 		t.Fatal("an offline change reached the atrium")
 	}
 }
+
+// A tablet that is the atrium changes its own settings, with no sync call and no password: only the fields sent
+// change, an unknown field or a web-only one is refused, and a reader's key is kept but never shown.
+func TestTabletAtriumChangesItsOwnSettings(t *testing.T) {
+	c, err := Open(t.TempDir(), t.TempDir(), "My Tablet", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.SetAtriumMode(true); err != nil {
+		t.Fatal(err)
+	}
+	before := c.set.Hub()
+	out, err := c.SetAtriumSettings(`{"ai":{"conversion":{"server":"http://pc.home:11434/v1","model":"qwen3-vl"}}}`)
+	if err != nil || !strings.Contains(out, "pc.home:11434") {
+		t.Fatalf("set reader: %s %v", out, err)
+	}
+	h := c.set.Hub()
+	if h.AI.Conversion.Server != "http://pc.home:11434/v1" || h.History != before.History || h.TrashRetentionDays != before.TrashRetentionDays {
+		t.Fatalf("hub after patch: %+v", h)
+	}
+	if _, err := c.SetAtriumSettings(`{"nope":1}`); err == nil {
+		t.Fatal("unknown field taken")
+	}
+	if _, err := c.SetAtriumSettings(`{"devices_need_password":false}`); err == nil {
+		t.Fatal("web-only field taken")
+	}
+	if out, err = c.SetAtriumReaderKey("conversion", "sk-secret"); err != nil || strings.Contains(out, "sk-secret") {
+		t.Fatalf("reader key: %s %v", out, err)
+	}
+	var got struct {
+		ReaderKeys map[string]bool `json:"reader_keys"`
+	}
+	if out, _ = c.AtriumSettingsJSON(); json.Unmarshal([]byte(out), &got) != nil || !got.ReaderKeys["conversion"] {
+		t.Fatalf("settings: %s", out)
+	}
+}

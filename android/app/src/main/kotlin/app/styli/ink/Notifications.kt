@@ -198,7 +198,7 @@ internal fun NotificationSettings() {
         onClick = { if (mode != Notify.Mode.CLOUD) askCloud = true },
     )
     }
-    Text("What to tell you about", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
+    Text("What to tell you about", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = if (Notify.CLOUD_READY) Modifier.padding(top = StySize.space3) else Modifier)
     Note(when {
         mode == Notify.Mode.LOCAL -> "Checked about every 15 minutes."
         fallback -> "Cloud isn't reachable right now — falling back to local checks about every 15 minutes."

@@ -37,7 +37,7 @@ enum Sty {
     static let onHoney = token(0x1E1B17, 0x1E1B17)       // on-honey
     static let honeyText = token(0x975500, 0xF2A20F)     // honey-text
     static let honeyTint = token(0xF2A20F33, 0xF2A20F33, alpha: true) // honey-tint
-    static let danger = token(0xB3261E, 0xF2B8B5)        // danger
+    static let danger = token(0xA63A31, 0xE8695F)        // danger
     static let success = token(0x2E6B45, 0x8FD3A8)       // success
 }
 
@@ -138,13 +138,14 @@ enum StySheen {
     static let rim = LinearGradient(colors: [white(0.55, 0.22), white(0, 0)], startPoint: .top, endPoint: .center)
 }
 
-/// Soft depth (tokens shadow-soft and shadow-sunk, DESIGN-SYSTEM.md): a flat face pushed out of the page by a light
-/// shadow above-left and a dark one below-right, or sunk into it while pressed, on or picked. No gradients.
+/// Soft depth (tokens shadow-soft and shadow-sunk, DESIGN-SYSTEM.md): a flat face lifted by a faint shade straight below
+/// (no light glow above-left since 2026-12-15: beside the shade it read as an outline), or sunk in while pressed, on or
+/// picked. No gradients.
 enum StySoft {
     private static func tone(_ light: UIColor, _ dark: UIColor) -> Color { Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
     private static let wood = UIColor(red: 0x5A / 255.0, green: 0x3C / 255.0, blue: 0x20 / 255.0, alpha: 1)
-    static let lit = tone(UIColor(white: 1, alpha: 0.92), UIColor(white: 1, alpha: 0.08))      // -2.5 -2.5 7, #FFFFFFEB / #FFFFFF14
-    static let shade = tone(wood.withAlphaComponent(0.22), UIColor(white: 0, alpha: 0.60))     // 3 4 10, #5A3C2038 / #00000099
+    static let near = tone(wood.withAlphaComponent(0.14), UIColor(white: 0, alpha: 0.35))      // 0 1 2, #5A3C2024 / #00000059
+    static let far = tone(wood.withAlphaComponent(0.10), UIColor(white: 0, alpha: 0.22))       // 0 3 8, #5A3C201A / #00000038
     static let sunkShade = tone(wood.withAlphaComponent(0.25), UIColor(white: 0, alpha: 0.65))
     static let sunkLit = tone(UIColor(white: 1, alpha: 0.91), UIColor(white: 1, alpha: 0.07))
 }
@@ -158,7 +159,7 @@ extension View {
             if sunk {
                 shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
             } else {
-                shape.fill(fill).shadow(color: StySoft.lit, radius: 3, x: -2.5, y: -2.5).shadow(color: StySoft.shade, radius: 4, x: 3, y: 4)
+                shape.fill(fill).shadow(color: StySoft.near, radius: 1, x: 0, y: 1).shadow(color: StySoft.far, radius: 4, x: 0, y: 3)
             }
         }
     }

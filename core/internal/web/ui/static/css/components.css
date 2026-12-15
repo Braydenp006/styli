@@ -85,8 +85,8 @@
 .sty-cover-meta{color:var(--ink-muted);font:400 13px/18px var(--font-sans)}
 .is-selected{outline:2px solid var(--honey-text);outline-offset:-2px}
 
-/* Depth (2026-12-13, soft): controls are a flat face a shade lighter than the page, pushed out by a light shadow
-   above-left and a dark one below-right. Pressed, on or picked, they sink in. No gradients. */
+/* Depth (2026-12-13, soft; glow dropped 2026-12-15): controls are a flat face a shade lighter than the page, lifted by
+   a faint shade straight below. Pressed, on or picked, they sink in. No gradients, no outline. */
 .sty-btn--secondary,.sty-icon-btn,.sty-filter,.sty-fab{background:var(--raise);border:0}
 .sty-btn--primary,.sty-fab--primary{border:0}
 .sty-btn--primary,.sty-btn--secondary,.sty-btn--danger,.sty-icon-btn,.sty-filter,.sty-fab{box-shadow:var(--shadow-soft);transition:box-shadow .12s ease,transform .12s ease,filter .12s ease}

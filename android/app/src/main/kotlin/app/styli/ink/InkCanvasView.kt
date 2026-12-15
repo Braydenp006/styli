@@ -3723,7 +3723,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         canvas.drawRect(carryX - gw / 2, carryY - gh / 2, carryX + gw / 2, carryY + gh / 2, carryGhost)
         canvas.drawRect(carryX - gw / 2, carryY - gh / 2, carryX + gw / 2, carryY + gh / 2, sheetEdge)
         val last = notebook.pages.size == 1 // the last page cannot be deleted: the bin is pale
-        binFill.color = if (last) 0x66B3261E else if (overBin) 0xFFB3261E.toInt() else 0xCCB3261E.toInt()
+        binFill.color = if (last) 0x66A63A31 else if (overBin) 0xFFA63A31.toInt() else 0xCCA63A31.toInt()
         canvas.drawRoundRect(bin, 24f, 24f, binFill)
         val cx = bin.centerX(); val cy = bin.centerY()
         canvas.drawRect(cx - 16f, cy - 8f, cx + 16f, cy + 26f, binLine) // the can

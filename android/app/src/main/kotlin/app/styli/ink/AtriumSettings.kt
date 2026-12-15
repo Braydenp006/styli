@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -103,11 +104,7 @@ internal fun AtriumSettings(sync: SyncCore) {
     val scope = rememberCoroutineScope()
     var modeTick by remember { mutableStateOf(0) }
     val runningAsAtrium = remember(modeTick, sync.isAtrium) { sync.isAtrium }
-    if (runningAsAtrium) {
-        TabletAtriumPanel(sync) { modeTick++ }
-        return
-    }
-    if (!sync.status.paired) {
+    if (!runningAsAtrium && !sync.status.paired) {
         BecomeAtriumCard(sync) { modeTick++ }
         return
     }
@@ -132,6 +129,18 @@ internal fun AtriumSettings(sync: SyncCore) {
         attempt()
     }
 
+    // One group at a time, picked in a row above: the page ran to six cards (the web lists its Atrium sections the same way).
+    // A tablet that is the atrium starts on its own pairing and devices, and changes its other settings here as well.
+    val groups = (if (runningAsAtrium) listOf("This tablet") else emptyList()) + ATRIUM_CARDS.map { it.first }
+    var picked by rememberSaveable { mutableStateOf(0) }
+    val at = picked.coerceIn(0, groups.lastIndex)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        groups.forEachIndexed { i, g -> SoftChip(i == at, g) { picked = i } }
+    }
+    if (runningAsAtrium && at == 0) {
+        TabletAtriumPanel(sync) { modeTick++ }
+        return
+    }
     val s = state
     if (s == null) {
         SettingsCard { Note(failed ?: "Asking your atrium…") }
@@ -140,12 +149,15 @@ internal fun AtriumSettings(sync: SyncCore) {
     val offline = s.optBoolean("offline")
     val hub = s.optJSONObject("hub") ?: JSONObject()
     val keys = s.optJSONObject("reader_keys") ?: JSONObject()
-    Note(if (offline) "Can't reach your atrium. These are the settings this device last heard; connect to change them."
-         else "These are your atrium's settings: a change here applies to every device.", special = offline)
-    for ((title, rows) in ATRIUM_CARDS) {
+    Note(when {
+        offline -> "Can't reach your atrium. These are the settings this device last heard; connect to change them."
+        runningAsAtrium -> "These are this atrium's own settings: every paired device follows them."
+        else -> "These are your atrium's settings: a change here applies to every device."
+    }, special = offline)
+    run {
+        val (title, rows) = ATRIUM_CARDS[at - (groups.size - ATRIUM_CARDS.size)]
         key(title) {
             SettingsCard {
-                Text(title, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
                 for (row in rows) key(row.path + row.label) {
                     when (row) {
                         is AtriumRow.Toggle -> {

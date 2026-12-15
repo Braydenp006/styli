@@ -84,6 +84,7 @@ struct AtriumSettingsView: View {
     @State private var retry: (() -> Void)? // the change to send again once the password is given
     @State private var password = ""
     @State private var toast: String?
+    @State private var picked = 0 // the group shown: one at a time, as on the tablet (AtriumSettings.kt)
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
@@ -95,16 +96,14 @@ struct AtriumSettingsView: View {
                              : "These are your atrium's settings: a change here applies to every device.")
                     .font(StyType.body).foregroundStyle(offline ? Sty.honeyText : Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
                 if let toast { Text(toast).font(StyType.small).foregroundStyle(Sty.danger) }
-                ForEach(atriumCards.indices, id: \.self) { i in
-                    let (title, rows) = atriumCards[i]
-                    VStack(alignment: .leading, spacing: StySize.space3) {
-                        Text(title).font(StyType.heading).foregroundStyle(Sty.ink)
-                        ForEach(rows, id: \.id) { row(for: $0, hub: hub, keys: keys) }
-                    }
-                    .styCard()
-                    .disabled(offline)
-                    .opacity(offline ? 0.6 : 1)
+                Chips(label: "Section", options: atriumCards.map(\.0), chosen: picked) { picked = $0 }
+                let rows = atriumCards[min(picked, atriumCards.count - 1)].1
+                VStack(alignment: .leading, spacing: StySize.space3) {
+                    ForEach(rows, id: \.id) { row(for: $0, hub: hub, keys: keys) }
                 }
+                .styCard()
+                .disabled(offline)
+                .opacity(offline ? 0.6 : 1)
             } else {
                 Text(failed ?? "Asking your atrium…").font(StyType.body).foregroundStyle(Sty.inkMuted).styCard()
             }

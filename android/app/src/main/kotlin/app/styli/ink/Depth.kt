@@ -94,10 +94,9 @@ fun Modifier.styGlass(shape: Shape): Modifier = composed {
 }
 
 /**
- * Soft depth (tokens shadow-soft and shadow-sunk, decided 2026-12-13): a flat face pushed out of the page by a light shadow
- * above-left and a dark one below-right, or sunk into it ([sunk]) while pressed, on or picked. No gradients. The face is
- * [fill], or `raise` when none is given. Every soft control keeps a hairline `border-strong` outline (decided 2026-12-15): the
- * face is barely lighter than the page, so the shadow alone vanishes in bright light. Put it before the element's padding;
+ * Soft depth (tokens shadow-soft and shadow-sunk): a flat face lifted by a faint shade straight below, or sunk into the page
+ * ([sunk]) while pressed, on or picked. No gradients and no outline (the light glow above-left went 2026-12-15: beside the
+ * shade it read as a border). The face is [fill], or `raise` when none is given. Put it before the element's padding;
  * whatever holds it must not clip the shadow.
  */
 fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): Modifier = composed {
@@ -114,8 +113,8 @@ fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): 
 /** Only the two outer shadows of soft depth, for something that draws its own face (a Material button). */
 fun Modifier.softShadow(shape: Shape, dark: Boolean): Modifier = drawBehind {
     val s = StySoft
-    offsetShadow(shape, -2.5f, -2.5f, 7f, if (dark) s.LIT_DARK else s.LIT_LIGHT)
-    offsetShadow(shape, 3f, 4f, if (dark) 11f else 10f, if (dark) s.SHADE_DARK else s.SHADE_LIGHT)
+    offsetShadow(shape, 0f, 1f, 2f, if (dark) s.NEAR_DARK else s.NEAR_LIGHT)
+    offsetShadow(shape, 0f, 3f, 8f, if (dark) s.FAR_DARK else s.FAR_LIGHT)
 }
 
 /** The two inner shadows of shadow-sunk, drawn over a face that something else filled (a pressed Material button). */
@@ -127,8 +126,8 @@ fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.sunkOverlay(shape: S
 
 /** The colours of shadow-soft and shadow-sunk. CSS writes #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent. */
 internal object StySoft {
-    const val LIT_LIGHT = 0xEBFFFFFFL; const val LIT_DARK = 0x14FFFFFFL
-    const val SHADE_LIGHT = 0x385A3C20L; const val SHADE_DARK = 0x99000000L
+    const val NEAR_LIGHT = 0x245A3C20L; const val NEAR_DARK = 0x59000000L // 0 1px 2px
+    const val FAR_LIGHT = 0x1A5A3C20L; const val FAR_DARK = 0x38000000L   // 0 3px 8px
     const val SUNK_SHADE_LIGHT = 0x405A3C20L; const val SUNK_SHADE_DARK = 0xA6000000L
     const val SUNK_LIT_LIGHT = 0xE8FFFFFFL; const val SUNK_LIT_DARK = 0x12FFFFFFL
 }

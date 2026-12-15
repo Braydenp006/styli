@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,9 @@ import (
 
 // AtriumSettingsJSON is the atrium's settings; when it can't be reached, the ones kept here with "offline":true.
 func (c *Core) AtriumSettingsJSON() (string, error) {
+	if c.IsAtrium() {
+		return c.localAtriumAnswer()
+	}
 	out, err := c.atriumSettings(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.AtriumSettings(ctx) })
 	if errors.Is(err, syncdev.ErrUnreachable) {
 		b, err := json.Marshal(map[string]any{"hub": c.set.Hub(), "reader_keys": map[string]bool{}, "ask_password": false, "confirmed": false, "offline": true})
@@ -29,6 +33,9 @@ func (c *Core) AtriumSettingsJSON() (string, error) {
 
 // SetAtriumSettings changes the settings in patch, a part of the hub's JSON such as {"ai":{"filer_on":true}}.
 func (c *Core) SetAtriumSettings(patch string) (string, error) {
+	if c.IsAtrium() {
+		return c.setLocalHub(patch)
+	}
 	return c.atriumSettings(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) {
 		return e.SetAtriumSettings(ctx, []byte(patch))
 	})
@@ -36,6 +43,12 @@ func (c *Core) SetAtriumSettings(patch string) (string, error) {
 
 // SetAtriumReaderKey sets (or, with "", forgets) the API key of the atrium's "conversion", "filing" or "linking" reader.
 func (c *Core) SetAtriumReaderKey(task, key string) (string, error) {
+	if c.IsAtrium() {
+		if err := c.set.SetReaderKey(task, key); err != nil {
+			return "", err
+		}
+		return c.localAtriumAnswer()
+	}
 	return c.atriumSettings(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) {
 		return e.SetAtriumReaderKey(ctx, task, key)
 	})
@@ -80,4 +93,40 @@ func (c *Core) atriumSettings(do func(e *syncdev.Engine, ctx context.Context) ([
 	out["offline"] = false
 	b, err = json.Marshal(out)
 	return string(b), err
+}
+
+// A tablet that is the atrium (docs/ANDROID-ATRIUM.md) changes its own settings: the same answers, with no sync call and
+// no password, since the person is at the atrium itself. The running atrium shares c.set, so it follows at once.
+
+func (c *Core) localAtriumAnswer() (string, error) {
+	b, err := json.Marshal(map[string]any{"hub": c.set.Hub(), "reader_keys": c.set.ReaderKeysSet(), "ask_password": false, "confirmed": true, "offline": false})
+	return string(b), err
+}
+
+// webOnly fields of the hub stay as they are here too: they guard the web sign-in, which a tablet atrium does not run.
+var localWebOnly = []string{"signin_per_address", "devices_need_password"}
+
+func (c *Core) setLocalHub(patch string) (string, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(patch), &fields); err != nil || fields == nil {
+		return "", errors.New("send the settings to change as a JSON object")
+	}
+	for _, k := range localWebOnly {
+		if _, has := fields[k]; has {
+			return "", syncdev.ErrWebOnly
+		}
+	}
+	next := c.set.Hub()
+	dec := json.NewDecoder(bytes.NewReader([]byte(patch))) // over the current settings, so only the fields sent change
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&next); err != nil {
+		return "", errors.New("unknown or malformed setting")
+	}
+	if err := c.set.SetHub(next); err != nil {
+		return "", err
+	}
+	if err := c.set.ApplyTo(c.v); err != nil {
+		return "", err
+	}
+	return c.localAtriumAnswer()
 }

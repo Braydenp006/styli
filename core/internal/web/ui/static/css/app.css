@@ -107,10 +107,9 @@ body.is-dragging .ftree-row { cursor: copy; }
 .legal { border-radius: var(--radius-md); background: var(--bg); padding: var(--space-2) var(--space-3); margin-top: var(--space-2); }
 .legal > summary { cursor: pointer; font: 600 15px/22px var(--font-sans); color: var(--ink); padding: var(--space-1) 0; }
 .legal-doc { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) 0 var(--space-1); line-height: 1.6; }
-.legal-head { margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border); font: 400 19px/26px var(--font-display); color: var(--honey-text); }
+.legal-head { margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border); font: 400 19px/26px var(--font-display); color: var(--ink); }
 .legal-meta { margin: 0; font-size: 13px; color: var(--ink-muted); }
 .legal-list { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: 6px; }
-.legal-list li::marker { color: var(--honey-text); }
 .legal-licence { padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface); color: var(--ink-muted); font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
 
 /* ---- Interactive first-run tour ---- */

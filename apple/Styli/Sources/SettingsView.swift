@@ -137,7 +137,13 @@ struct SettingsView: View {
                 case .notifications: NotificationSettings().styCard()
                 case .nexus: NexusSettings().styCard()
                 case .about: AboutCard()
-                case .later: Note(text: "Device, storage per notebook, pen and palm rejection, tool rail position and pairing.").styCard()
+                case .later: // what is built in part but hidden, and what is planned (the tablet's list is COMING_LATER in SettingsScreen.kt)
+                    VStack(alignment: .leading, spacing: StySize.space2) {
+                        ForEach(["On-device AI: read handwriting, fill out Audire notes and find related notes on this device, with no atrium.",
+                                 "Remember my voice: Audire marks the lines you said as You.",
+                                 "Instant notifications through Apple's push service, in place of checks when iOS allows.",
+                                 "Storage per notebook."], id: \.self) { Note(text: $0) }
+                    }.styCard()
                 }
             }
             .frame(maxWidth: 720, alignment: .leading)
@@ -495,7 +501,7 @@ private struct LegalView: View {
                                 ? String(p.dropFirst(3).dropLast(3)).trimmingCharacters(in: .whitespaces)
                                 : String(p.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))
                             if idx > 0 { Rectangle().fill(Sty.border).frame(height: 1).padding(.top, StySize.space2) }
-                            Text(label).font(StyType.heading).foregroundStyle(Sty.honeyText)
+                            Text(label).font(StyType.heading).foregroundStyle(Sty.ink)
                                 .padding(.top, StySize.space1).accessibilityAddTraits(.isHeader)
                         } else if p.hasPrefix("Last updated") {
                             Text(p).font(StyType.small).foregroundStyle(Sty.inkMuted)
@@ -504,7 +510,7 @@ private struct LegalView: View {
                                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                                     let item = line.hasPrefix("- ") ? String(line.dropFirst(2)) : String(line.dropFirst(2))
                                     HStack(alignment: .top, spacing: StySize.space2) {
-                                        Text("•").font(StyType.body).foregroundStyle(Sty.honeyText)
+                                        Text("•").font(StyType.body).foregroundStyle(Sty.inkMuted)
                                         Text(item).font(StyType.body).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                 }
@@ -524,9 +530,12 @@ private struct LegalView: View {
                 .padding(StySize.space4)
             }
             .background(Sty.bg.ignoresSafeArea())
-            .background(Sty.bg.ignoresSafeArea())
             .navigationTitle(doc.title).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+            .toolbar {
+                // The title is the one honey thing on the page; navigationTitle stays for VoiceOver and the back menu.
+                ToolbarItem(placement: .principal) { Text(doc.title).font(StyType.bodyStrong).foregroundStyle(Sty.honeyText).accessibilityAddTraits(.isHeader) }
+                ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
+            }
         }
         .tint(Sty.honeyText)
     }

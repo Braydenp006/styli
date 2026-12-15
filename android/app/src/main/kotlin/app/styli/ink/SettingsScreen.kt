@@ -117,7 +117,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.NOTIFICATIONS -> SettingsCard { NotificationSettings() }
         SettingsSection.NEXUS -> SettingsCard { NexusSettings(s) }
         SettingsSection.ABOUT -> AboutSettings()
-        SettingsSection.LATER -> SettingsCard { Note("Device, storage per notebook, pen and palm rejection, tool rail position and pairing.") }
+        SettingsSection.LATER -> SettingsCard { for (line in COMING_LATER) Note(line) }
     }
 }
 
@@ -261,6 +261,15 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
 // Hidden until they work (2026-12-15): the in-app llama.cpp and voice models are not bundled, and the manifest has no
 // backup agent, so these screens could only show errors or do nothing.
 const val LOCAL_AI_READY = false
+
+/** Settings, Coming later: what is built in part but hidden, and what is planned (the iPhone's list is in SettingsView.swift). */
+private val COMING_LATER = listOf(
+    "On-device AI: read handwriting, fill out Audire notes and find related notes on this tablet, with no atrium.",
+    "Remember my voice: Audire marks the lines you said as You.",
+    "Instant notifications through Google's push service, in place of a check about every 15 minutes.",
+    "Back up this app to your Google account.",
+    "Storage per notebook, and pen and palm rejection.",
+)
 const val APP_BACKUP_READY = false
 
 /** Bringing notes over from another app (see NoteImport). */
@@ -467,18 +476,18 @@ private fun LegalText(name: String) {
             val isBullets = lines.isNotEmpty() && lines.all { it.startsWith("- ") || it.startsWith("* ") }
             val isLicenceBlock = name == "licences" && i > 1 && (p.startsWith("Copyright") || p.startsWith("Permission ") || p.startsWith("Redistribution ") || lines.size >= 3)
             when {
-                i == 0 -> Text(mdHead ?: p, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
+                i == 0 -> Text(mdHead ?: p, color = sty.honeyText, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall) // the one honey thing on the page
                 p.startsWith("Last updated") -> Text(p, color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
                 mdHead != null || eqHead != null -> {
                     if (i > 1) HorizontalDivider(Modifier.padding(top = StySize.space2), color = sty.border)
-                    Text(mdHead ?: eqHead!!, Modifier.padding(top = StySize.space2), color = sty.honeyText, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
+                    Text(mdHead ?: eqHead!!, Modifier.padding(top = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
                 }
                 isBullets -> {
                     Column(verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
                         for (line in lines) {
                             val item = line.removePrefix("- ").removePrefix("* ").trim()
                             Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                                Text("•", color = sty.honeyText, style = MaterialTheme.typography.bodyMedium)
+                                Text("•", color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
                                 Text(item, Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.bodyMedium)
                             }
                         }

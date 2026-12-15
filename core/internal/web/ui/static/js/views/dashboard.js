@@ -331,6 +331,7 @@ function soonCards() {
   return [
     soonCard("AI queue", "Handwriting waiting to be read, what is running now, and which machine is doing the work.", ["Pause queue", "Choose reader model", "Add a worker machine"]),
     soonCard("Atrium handover", "Move the Atrium to another device, or rebuild it if this one is lost.", ["Promote a device…", "Restore from a backup…", "Rebuild from all devices…"]),
+    soonCard("On-device AI", "Read handwriting, fill out Audire notes and find related notes with a model on this computer.", ["Choose a model"]),
     soonCard("Backups", "Back up the vault folder from here. For now, backing it up is up to you.", ["Back up the vault now"]),
   ];
 }
