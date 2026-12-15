@@ -47,7 +47,7 @@ struct TrashView: View {
                     Button("Restore") { restore(picked) }.buttonStyle(StyButtonStyle()).disabled(picked.isEmpty)
                     Button("Delete for good") { ask = picked }.buttonStyle(StyButtonStyle()).disabled(picked.isEmpty)
                 }
-            }
+            }.scrollClipDisabled()
         } else {
             // Select and Empty trash on the header's line; Trash settings below as an underlined honey link (DESIGN.md, iPhone layout).
             VStack(alignment: .leading, spacing: StySize.space1) {

@@ -130,8 +130,6 @@ private struct InkScreen: View {
     var body: some View {
         let canvas = NoteCanvas(notebook: notebook, controller: rail.controller)
             .anchorPreference(key: RailAnchors.self, value: .bounds) { ["canvas": $0] }
-            // A phone: the folder panel's arrow in the page's bottom left corner, just above the tool bar.
-            .overlay(alignment: .bottomLeading) { if width == .compact && !full { FolderArrowButton().padding(StySize.space3).padding(.bottom, 64) } } // above the sheet's bar
             .overlay { SelectionBar(rail: rail, controller: rail.controller) }
         let bar = ToolRail(rail: rail, controller: rail.controller, side: side)
         // The page with its page bar underneath and the zoom pill over its bottom (a phone has no page bar).
@@ -139,7 +137,11 @@ private struct InkScreen: View {
         let page = GeometryReader { g in
             canvas.overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
-                    ZoomPill(controller: rail.controller)
+                    // A phone: the folder panel's arrow in the bottom left corner, on top of the page bar and the sheet, never under them.
+                    ZStack(alignment: .bottomLeading) {
+                        ZoomPill(controller: rail.controller).frame(maxWidth: .infinity)
+                        if width == .compact && !full { FolderArrowButton().padding(StySize.space3) }
+                    }
                     if cover == nil && !full { // the cover editor has one page and nothing to convert; full screen is the page and its tools
                         PageBar(controller: rail.controller)
                         ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: cards != nil,
@@ -167,6 +169,8 @@ private struct InkScreen: View {
                 GeometryReader { g in popout(anchors, g) }
             }
         }
+        // The keyboard (renaming the note, naming a clip) covers the screen instead of pushing the page and its bars up.
+        .ignoresSafeArea(.keyboard)
         // Over the page, under the header, while the reader converts this notebook; drawing stays possible around it.
         .overlay(alignment: .top) {
             if let c = convert?.conv, c.converting, !full {

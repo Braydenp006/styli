@@ -82,13 +82,14 @@ struct ZoomPill: View {
     var body: some View {
         Group {
             if shown || controller.zoom != 100 {
-                HStack(spacing: 8) {
-                    Text("\(controller.zoom)%").font(StyType.ui).foregroundStyle(Sty.ink)
-                    Button("Fit to screen") { controller.fitToScreen() }.buttonStyle(StyButtonStyle())
-                    Button("Overview") { controller.overview() }.buttonStyle(StyButtonStyle())
+                // Liquid glass, with capsule buttons inside the capsule, as the other floating controls.
+                HStack(spacing: 4) {
+                    Text("\(controller.zoom)%").font(StyType.ui).foregroundStyle(Sty.ink).monospacedDigit().padding(.trailing, 4)
+                    pill("Fit to screen") { controller.fitToScreen() }
+                    pill("Overview") { controller.overview() }
                 }
-                .padding(.leading, 20).padding(.trailing, 6).padding(.vertical, 4)
-                .stySurface(in: Capsule(), depth: .card)
+                .padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 4)
+                .styGlass(in: Capsule())
             }
         }
         .padding(16)
@@ -102,5 +103,16 @@ struct ZoomPill: View {
                 if !Task.isCancelled { shown = false }
             }
         }
+    }
+
+    /// A button in the pill: a capsule of its own, so it matches the pill's shape.
+    private func pill(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(StyType.ui).foregroundStyle(Sty.ink)
+                .padding(.horizontal, StySize.space3).frame(minHeight: 36)
+                .background(Sty.surface.opacity(0.55), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

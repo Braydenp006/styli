@@ -1,3 +1,4 @@
+import StyliKit
 import SwiftUI
 
 /// Styli for iPad and iPhone. One notes folder and one Go core for the whole app; the core runs while the app is in
@@ -6,6 +7,11 @@ import SwiftUI
 struct StyliApp: App {
     @StateObject private var folder = NotesFolder()
     @StateObject private var core = CoreBridge()
+
+    init() {
+        // A phone's screen is narrow: "Fit to screen" leaves only a thin edge round the page.
+        if UIDevice.current.userInterfaceIdiom == .phone { PageGeometry.MARGIN = 6 }
+    }
 
     var body: some Scene {
         WindowGroup {

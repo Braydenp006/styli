@@ -310,7 +310,7 @@ private struct AudireNoteView: View {
                             .buttonStyle(.plain)
                     }
                 }
-            }
+            }.scrollClipDisabled()
         }
         if player.ready {
             PlayerBar(player: player)
@@ -334,7 +334,7 @@ private struct AudireNoteView: View {
                     ForEach(keys, id: \.self) { k in
                         Button { name = r.names[k] ?? ""; renaming = k } label: { Chip(text: r.names[k] ?? (k == "you" ? "You" : "Person \(k)"), color: Sty.ink, background: Sty.surface) }.buttonStyle(.plain)
                     }
-                } }
+                } }.scrollClipDisabled()
             }
             transcript(r)
         }

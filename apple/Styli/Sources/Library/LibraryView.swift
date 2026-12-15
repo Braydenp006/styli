@@ -69,7 +69,7 @@ struct LibraryView: View {
                         FilterChip(text: "All", on: ui.filter == nil) { set { ui.filter = nil } }
                         ForEach(FileKind.allCases, id: \.self) { k in FilterChip(text: kindLabel(k), on: ui.filter == k) { set { ui.filter = k } } }
                     }
-                }
+                }.scrollClipDisabled()
                 .padding(.top, compact ? StySize.space3 : 0)
                 content(lib, inFolder, now: nowMs())
                     .padding(.top, StySize.space4).padding(.bottom, 96)
@@ -149,7 +149,7 @@ struct LibraryView: View {
                     Button("Move") { action = .moveSelected }.buttonStyle(StyButtonStyle()).disabled(!any)
                     Button("Delete") { action = .deleteSelected }.buttonStyle(DangerButtonStyle()).disabled(!any)
                 }
-            }
+            }.scrollClipDisabled()
         } else {
             HStack(spacing: StySize.space2) {
                 if let f = inFolder {
@@ -249,7 +249,7 @@ struct LibraryView: View {
                         }
                     }
                 }
-            }
+            }.scrollClipDisabled()
         } else {
             Text("Tabularium").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1)
         }
@@ -326,7 +326,7 @@ struct LibraryView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(alignment: .top, spacing: StySize.space3) { ForEach(recent.indices, id: \.self) { i in card(recent[i].0, recent[i].1, now: now) } }
                                 .padding(.vertical, StySize.space2) // room for the cards' shadow
-                        }
+                        }.scrollClipDisabled()
                     }
                 }
             }

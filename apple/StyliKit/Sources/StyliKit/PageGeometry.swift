@@ -248,7 +248,8 @@ public final class PageGeometry {
     /// What the view shows, in page units: left, top, right, bottom.
     public func visible() -> [Double] { [toPageX(0.0), toPageY(0.0), toPageX(Double(viewW)), toPageY(Double(viewH))] }
 
-    public static let MARGIN = 24.0
+    /// The room round a fitted page: 24 points, narrower on a phone (set once at launch) so the page fills more of its width.
+    nonisolated(unsafe) public static var MARGIN = 24.0
     public static let LIMIT = 100_000_000.0 // 1 km
     public static let MIN_GAP_PX = 6.0
 

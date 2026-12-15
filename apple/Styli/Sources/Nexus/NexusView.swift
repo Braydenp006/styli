@@ -34,6 +34,7 @@ struct NexusView: View {
     @State private var loads = 0 // each map read is a new chart, so nothing of an older map is kept
     @State private var openGroups: Set<Int> = []
     @State private var showing: Int? // a note picked in the list, for the map to show with its card
+    @State private var onlyTopic: Int? // a topic picked in the list, shown on the map with the rest stepped back
 
     private func showPaths(_ open: Bool) { pathsOpen = open; if !open && paths.id != nil { paths.open(nil) } }
 
@@ -46,10 +47,10 @@ struct NexusView: View {
                 // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
                 if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.") } else {
                     ZStack(alignment: .topLeading) {
-                        NexusChart(m: m, local: local, shown: !asList, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onOpen: { opening = $0 })
+                        NexusChart(m: m, local: local, shown: !asList, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, onOpen: { opening = $0 })
                             .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
                         if asList {
-                            NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups).background(Sty.bg)
+                            NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups, local: local, onOnlyTopic: { onlyTopic = $0; asList = false }).background(Sty.bg)
                         }
                         VStack(alignment: .leading, spacing: StySize.space2) {
                             HStack(spacing: StySize.space2) {
@@ -64,6 +65,13 @@ struct NexusView: View {
                                         .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
                                         .background(pathsOpen ? Sty.honeyTint : Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
                                         .accessibilityAddTraits(pathsOpen ? .isSelected : [])
+                                }
+                                // A topic picked in the list: the way back to the whole map sits beside the map's buttons.
+                                if !asList && onlyTopic != nil {
+                                    Button("Show all topics") { onlyTopic = nil }
+                                        .font(StyType.ui).foregroundStyle(Sty.ink)
+                                        .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
+                                        .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.border, lineWidth: 1) }
                                 }
                             }
                             // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
@@ -223,6 +231,7 @@ private struct NexusChart: View {
     @ObservedObject var paths: PathController
     let pathsOpen: Bool
     let showPaths: (Bool) -> Void
+    let onlyTopic: Int? // one topic to show on its own, the rest stepped back
     let onOpen: (LocalNote) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
@@ -438,8 +447,9 @@ private struct NexusChart: View {
         // A picked path: the rest of the map steps back.
         var onPath: [Bool]?
         if let route { var a = Array(repeating: false, count: m.size); for i in route.at where i >= 0 { a[i] = true }; onPath = a }
+        if route == nil, let t = onlyTopic { onPath = m.topic.map { $0 == t } }
         let offPath = AppSettings.FADES[settings.settings.nexusFade.coerceIn(0, AppSettings.FADES.count - 1)] // notes and links off the picked path
-        let fade = route != nil ? offPath : 1
+        let fade = onPath != nil ? offPath : 1
         for (alpha, path) in prep.links { c.stroke(path.applying(toScreen), with: .color(ink.opacity(alpha * fade)), lineWidth: hair) }
         if picked >= 0 { // the picked note's links, lit
             var lit = Path()

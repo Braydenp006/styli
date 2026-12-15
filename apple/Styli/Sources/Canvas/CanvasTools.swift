@@ -64,7 +64,7 @@ extension InkCanvasView {
     func toggleRuler() {
         if ruler != nil { ruler = nil } else {
             let perCm = mmPt * 10
-            ruler = Ruler(Float(bounds.width / 2), Float(bounds.height / 3), 0, min(20 * perCm, Float(bounds.width) * 0.9), 3 * perCm)
+            ruler = Ruler(Float(bounds.width / 2), Float(bounds.height / 3), 0, min(20 * perCm, Float(bounds.width) * 0.9), 1.5 * perCm)
         }
         rulerFingers.removeAll()
         rulerLast.removeAll()
