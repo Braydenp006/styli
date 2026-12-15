@@ -88,3 +88,28 @@ func AtriumActivity(ctx context.Context, tc *tls.Config, addrs []string, since s
 	e := &Engine{c: c}
 	return e.settingsCall(ctx, http.MethodGet, "/sync/v1/activity?since="+url.QueryEscape(since), nil)
 }
+
+// RegisterPush registers (or clears, with an empty token) this device's push token on the atrium for opt-in cloud
+// wake-ups (docs/NOTIFICATIONS.md, step 7). Returns the raw JSON answer: {"ok":true,"relay":bool}.
+func RegisterPush(ctx context.Context, tc *tls.Config, addrs []string, platform, token string) ([]byte, error) {
+	if len(addrs) == 0 {
+		return nil, ErrUnreachable
+	}
+	b, _ := json.Marshal(map[string]string{"platform": platform, "token": token})
+	c := newClient(tc, addrs[0])
+	c.given = addrs
+	e := &Engine{c: c}
+	return e.settingsCall(ctx, http.MethodPost, "/sync/v1/push", b)
+}
+
+// PushStatus asks the atrium whether cloud push is configured and whether this device is registered:
+// {"relay":bool,"registered":bool,"platform":string}.
+func PushStatus(ctx context.Context, tc *tls.Config, addrs []string) ([]byte, error) {
+	if len(addrs) == 0 {
+		return nil, ErrUnreachable
+	}
+	c := newClient(tc, addrs[0])
+	c.given = addrs
+	e := &Engine{c: c}
+	return e.settingsCall(ctx, http.MethodGet, "/sync/v1/push", nil)
+}

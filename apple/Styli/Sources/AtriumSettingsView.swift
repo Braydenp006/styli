@@ -117,7 +117,7 @@ struct AtriumSettingsView: View {
                 let again = retry, typed = password
                 retry = nil; password = ""
                 Task {
-                    do { _ = try await core.call { try $0.confirmAtriumPassword(typed) }; again?() } catch { toast = whyText(error, "That password isn't right") }
+                    do { _ = try await core.call { c in try goString { c.confirmAtriumPassword(typed, error: $0) } }; again?() } catch { toast = whyText(error, "That password isn't right") }
                 }
             }
         } message: {
@@ -126,7 +126,7 @@ struct AtriumSettingsView: View {
     }
 
     private func load() async {
-        do { state = try object(try await core.call { try $0.atriumSettingsJSON() }) } catch { failed = whyText(error, "The atrium's settings couldn't be read") }
+        do { state = try object(try await core.call { c in try goString { c.atriumSettingsJSON($0) } }) } catch { failed = whyText(error, "The atrium's settings couldn't be read") }
     }
 
     /// Sends one change; the atrium's answer becomes what is shown.
@@ -147,7 +147,7 @@ struct AtriumSettingsView: View {
         switch r {
         case let .toggle(path, label, help, inverted):
             let on = (value(hub, path) as? Bool ?? false) != inverted
-            Toggle(isOn: Binding(get: { on }, set: { v in send { try $0.setAtriumSettings(patch(path, v != inverted)) } })) {
+            Toggle(isOn: Binding(get: { on }, set: { v in send { c in try goString { c.setAtriumSettings(patch(path, v != inverted), error: $0) } } })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label).font(StyType.ui).foregroundStyle(Sty.ink)
                     if !help.isEmpty { Text(help).font(StyType.small).foregroundStyle(Sty.inkMuted) }
@@ -157,18 +157,26 @@ struct AtriumSettingsView: View {
             .frame(minHeight: StySize.touch)
         case let .number(path, label, help):
             AtriumField(label: label, help: help, now: (value(hub, path) as? NSNumber)?.stringValue ?? "0", number: true) { typed in
-                if let n = Int(typed.trimmingCharacters(in: .whitespaces)) { send { try $0.setAtriumSettings(patch(path, n)) } } else { toast = "\(label): a whole number" }
+                if let n = Int(typed.trimmingCharacters(in: .whitespaces)) { send { c in try goString { c.setAtriumSettings(patch(path, n), error: $0) } } } else { toast = "\(label): a whole number" }
             }
         case let .words(path, label, help):
             AtriumField(label: label, help: help, now: value(hub, path) as? String ?? "") { typed in
-                send { try $0.setAtriumSettings(patch(path, typed.trimmingCharacters(in: .whitespaces))) }
+                send { c in try goString { c.setAtriumSettings(patch(path, typed.trimmingCharacters(in: .whitespaces)), error: $0) } }
             }
         case let .key(task, label):
             AtriumField(label: label + ((keys[task] as? Bool ?? false) ? " (set)" : " (not set)"), help: "Set here, never shown again. Leave empty and set to forget it.", now: "", secret: true) { typed in
-                send { try $0.setAtriumReaderKey(task, key: typed.trimmingCharacters(in: .whitespaces)) }
+                send { c in try goString { c.setAtriumReaderKey(task, key: typed.trimmingCharacters(in: .whitespaces), error: $0) } }
             }
         }
     }
+}
+
+/// Calls a gomobile method that returns (string, error) via an out-parameter NSErrorPointer.
+private func goString(_ call: (NSErrorPointer) -> String) throws -> String {
+    var err: NSError?
+    let out = call(&err)
+    if let err { throw err }
+    return out
 }
 
 /// A text box saved when Return is pressed or it loses focus, and only if it changed.

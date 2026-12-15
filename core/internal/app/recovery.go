@@ -188,6 +188,37 @@ func (m *mover) Follow() (*recovery.Offer, error) {
 	return o, m.follow(*o)
 }
 
+// Confirm confirms a replacement atrium using magic words and emoji, then
+// switches this device to follow it.
+func (m *mover) Confirm(ctx context.Context, addr string, typed bool, words string, compare func([]pairing.Symbol) bool) (*recovery.Offer, error) {
+	link := m.set.Device().Atrium
+	if link == nil {
+		return nil, errors.New("this device is not paired with an atrium, so it can't confirm a new one")
+	}
+	name := m.set.Device().Name
+	if !pairing.ValidName(name) {
+		return nil, pairing.ErrBadName
+	}
+	known, err := recovery.LoadKnown(m.cfg.ConfigDir)
+	if err != nil {
+		return nil, err
+	}
+	atriumID, err := pairing.ConfirmAtrium(ctx, addr, m.key, words, name, link.ID, known, compare)
+	if err != nil {
+		return nil, err
+	}
+	o := recovery.Offer{Atrium: atriumID, Addr: addr, By: name}
+	if typed {
+		o.Addrs = []string{addr}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.follow(o); err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
+
 // follow follows o; the caller holds mu.
 func (m *mover) follow(o recovery.Offer) error {
 	link := recovery.FollowLink(m.set.Device().Atrium, o)

@@ -50,6 +50,9 @@ type Log struct {
 	seen    []Event
 	seenAt  time.Time
 	seenLen int64
+
+	// OnAdd, if set, is called after an event is recorded (outside mu).
+	OnAdd func(Event)
 }
 
 // Open returns the feed stored at dir/activity.jsonl. The file is made on the
@@ -71,26 +74,33 @@ func (l *Log) Add(kind, text string) {
 		}
 		text = text[:n]
 	}
-	b, err := json.Marshal(Event{Time: l.now().UTC(), Kind: kind, Text: text})
+	ev := Event{Time: l.now().UTC(), Kind: kind, Text: text}
+	b, err := json.Marshal(ev)
 	if err != nil {
 		return
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.n < 0 {
 		l.n = len(l.read())
 	}
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
+		l.mu.Unlock()
 		return
 	}
 	_, err = f.Write(append(b, '\n'))
 	f.Close()
 	if err != nil {
+		l.mu.Unlock()
 		return
 	}
 	if l.n++; l.n >= trimAt {
 		l.trim()
+	}
+	onAdd := l.OnAdd
+	l.mu.Unlock()
+	if onAdd != nil {
+		onAdd(ev)
 	}
 }
 

@@ -645,7 +645,10 @@ func (v *Vault) checkShape(cur, want Group) error {
 		if !hashRe.MatchString(f.Version) {
 			return ErrBadGroup
 		}
-		if _, err := v.abs(f.Path); err != nil || f.Path == "." || v.strays(f.Path) || hiddenPart(f.Path) {
+		if _, err := v.abs(f.Path); err != nil {
+			return err
+		}
+		if f.Path == "." || v.strays(f.Path) || hiddenPart(f.Path) {
 			return ErrBadPath
 		}
 		if path.Dir(f.Path) != dir || names[path.Base(f.Path)] {

@@ -165,7 +165,10 @@ func (v *Vault) checkNotebook(cur, want Group) error {
 		cur.Dir == "" && len(cur.all()) > 0 { // a note stays one; a notebook may have no files left
 		return ErrBadGroup
 	}
-	if _, err := v.abs(want.Dir); err != nil || hiddenPart(want.Dir) {
+	if _, err := v.abs(want.Dir); err != nil {
+		return err
+	}
+	if hiddenPart(want.Dir) {
 		return ErrBadPath
 	}
 	seen := map[string]bool{} // names as a file system that ignores case sees them
@@ -178,7 +181,10 @@ func (v *Vault) checkNotebook(cur, want Group) error {
 		if !ok || seen[strings.ToLower(name)] {
 			return ErrBadGroup
 		}
-		if _, err := v.abs(f.Path); err != nil || !inNotebook(name) {
+		if _, err := v.abs(f.Path); err != nil {
+			return err
+		}
+		if !inNotebook(name) {
 			return ErrBadPath
 		}
 		seen[strings.ToLower(name)] = true
@@ -189,7 +195,10 @@ func (v *Vault) checkNotebook(cur, want Group) error {
 		if !ok || seen[strings.ToLower(name)] || !hashRe.MatchString(f.Version) {
 			return ErrBadGroup
 		}
-		if _, err := v.abs(f.Path); err != nil || !inNotebook(name) || !Deletable(name) {
+		if _, err := v.abs(f.Path); err != nil {
+			return err
+		}
+		if !inNotebook(name) || !Deletable(name) {
 			return ErrBadPath
 		}
 		seen[strings.ToLower(name)] = true

@@ -163,10 +163,12 @@ export function changeAtriumCard() {
     if (move.here && moving(move.phase)) parts.push(h("p", {}, copyText(move.copy)));
     else if (moving(move.phase)) parts.push(h("p", {}, `Your atrium is moving to ${move.to_name}.`));
     else parts.push(h("p", { class: "hint" }, "To move your atrium to this computer, open Settings on your atrium and choose this computer under Change atrium."));
-    if (move.can_recover_here) {
+    if (move.can_recover_here || move.can_confirm) {
       parts.push(h("h3", {}, "My atrium is gone"),
-        h("p", { class: "hint" }, "If your atrium can't be started again, this computer can take its place, starting from the notes it holds. Your other devices then send back what they have."),
-        h("div", { class: "banner-actions" }, btn("Make this computer the atrium…", "secondary", recoverHere)));
+        h("p", { class: "hint" }, "If your atrium can't be started again, this computer can take its place, or confirm a replacement atrium you started on another machine."),
+        h("div", { class: "banner-actions" },
+          move.can_recover_here ? btn("Make this computer the atrium…", "secondary", recoverHere) : null,
+          move.can_confirm ? btn("Confirm a new atrium…", "secondary", confirmNew) : null));
     }
     setChildren(body, ...parts);
   }
@@ -211,6 +213,89 @@ export function changeAtriumCard() {
       setTimeout(() => location.reload(), 4000);
     },
   });
+
+  const confirmNew = () => {
+    const addr = h("input", { class: "sty-input", type: "text", placeholder: "192.168.1.10 or my-atrium.local", autocomplete: "off" });
+    const words = h("input", { class: "sty-input", type: "text", placeholder: "four magic words", autocomplete: "off" });
+    const status = h("p", { class: "hint", role: "status" }, "");
+    const emojiRow = h("div", { class: "emoji-row", hidden: true, style: "font-size: 1.75rem; letter-spacing: 0.25em; margin: var(--space-2) 0" });
+    const emojiActions = h("div", { class: "banner-actions", hidden: true },
+      btn("They match", "primary", () => answerConfirm(true)),
+      btn("They don't match", "secondary", () => answerConfirm(false)));
+    let poll = null;
+    let closeDlg = null;
+
+    async function answerConfirm(match) {
+      emojiActions.hidden = true;
+      status.textContent = match ? "Confirming…" : "Cancelling…";
+      try {
+        await api.post("/api/sync/confirm/answer", { match });
+      } catch (err) {
+        status.textContent = said(err);
+      }
+    }
+
+    async function check() {
+      try {
+        const { confirm: c } = await api.get("/api/sync/confirm");
+        if (!c) return;
+        if (c.state === "emoji") {
+          status.textContent = "Check that these emoji match the new atrium:";
+          emojiRow.textContent = (c.emoji || []).map((e) => e.char).join(" ");
+          emojiRow.title = (c.emoji || []).map((e) => e.name).join(", ");
+          emojiRow.hidden = false;
+          emojiActions.hidden = false;
+        } else if (c.state === "done") {
+          clearInterval(poll);
+          showToast("New atrium confirmed. This computer now syncs with it.");
+          if (closeDlg) closeDlg();
+          refresh();
+          return;
+        } else if (c.state === "failed") {
+          clearInterval(poll);
+          emojiRow.hidden = true;
+          emojiActions.hidden = true;
+          status.textContent = c.message || "Confirmation failed.";
+        }
+      } catch (err) {
+        clearInterval(poll);
+        status.textContent = said(err);
+      }
+    }
+
+    closeDlg = openDialog({
+      title: "Confirm a new atrium",
+      description: "On the replacement atrium, open Settings, Devices, Pair new device. Enter its address and the four words it shows.",
+      body: h("div", { class: "stack" },
+        h("label", { class: "sty-label" }, "New atrium address", addr),
+        h("label", { class: "sty-label" }, "Magic words", words),
+        status, emojiRow, emojiActions),
+      submitLabel: "Connect",
+      onCancel: () => {
+        clearInterval(poll);
+        api.post("/api/sync/confirm/cancel").catch(() => {});
+      },
+      onSubmit: async () => {
+        const a = addr.value.trim();
+        const w = words.value.trim();
+        if (!a) throw new UserError("Enter the new atrium's address.");
+        if (!w) throw new UserError("Enter the four magic words.");
+        emojiRow.hidden = true;
+        emojiActions.hidden = true;
+        status.textContent = "Connecting to the new atrium…";
+        try {
+          await api.post("/api/sync/confirm", { addr: a, typed: true, words: w });
+        } catch (err) {
+          status.textContent = "";
+          throw new UserError(said(err));
+        }
+        clearInterval(poll);
+        poll = setInterval(check, 500);
+        check();
+        return false; // keep the dialog open while confirming emoji
+      },
+    });
+  };
 
   document.addEventListener("atrium-move-changed", () => { if (card.isConnected) refresh(); });
   refresh();

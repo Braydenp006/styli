@@ -123,6 +123,11 @@ type server struct {
 
 	filling sync.Map // note IDs being filled out now (see audire.go)
 	seen    seenHub  // the atrium's settings as a device's page last read them (atriumsettings.go)
+
+	confirmMu     sync.Mutex
+	confirm       *joinSession
+	confirmAns    chan bool
+	confirmCancel func()
 }
 
 // New returns the API handler.
@@ -282,6 +287,12 @@ func (s *server) routes(mux *http.ServeMux) {
 	}
 	if s.Window != "" && s.Recorder != nil {
 		s.recorderRoutes(mux)
+	}
+	if s.Window != "" && s.Moved != nil {
+		mux.HandleFunc("GET /api/sync/confirm", s.confirmState)
+		mux.HandleFunc("POST /api/sync/confirm", s.startConfirm)
+		mux.HandleFunc("POST /api/sync/confirm/answer", s.answerConfirm)
+		mux.HandleFunc("POST /api/sync/confirm/cancel", s.cancelConfirm)
 	}
 	if s.Window != "" && s.WindowLock != nil {
 		mux.HandleFunc("GET /api/window/lock", s.getWindowLock)

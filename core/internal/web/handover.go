@@ -36,7 +36,8 @@ func (s *server) handoverState(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.atriumHandover())
 	case s.Sync != nil:
 		st := s.Sync.Status()
-		out := map[string]any{"role": "device", "phase": "", "here": false, "can_recover_here": s.RecoverHere != nil}
+		_, canConfirm := s.Moved.(Confirmer)
+		out := map[string]any{"role": "device", "phase": "", "here": false, "can_recover_here": s.RecoverHere != nil, "can_confirm": s.Window != "" && canConfirm}
 		if h := st.Handover; h != nil {
 			out["phase"], out["to_name"], out["since"] = h.Phase, h.ToName, h.Since
 			out["here"] = s.HandoverCopy != nil && s.HandoverCopy.ID == h.To

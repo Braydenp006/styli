@@ -29,6 +29,7 @@ import (
 	"styli/core/internal/handover"
 	"styli/core/internal/maid"
 	"styli/core/internal/pairing"
+	"styli/core/internal/push"
 	"styli/core/internal/recorder"
 	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
@@ -464,6 +465,10 @@ func Run(parent context.Context, cfg Config) error {
 			deps.PathOverviews = ai
 			deps.Audire = ai
 		}
+		pushRelay := os.Getenv("STYLI_PUSH_RELAY")
+		pushStore := push.Open(cfg.ConfigDir, pushRelay, cfg.Logf)
+		feed.OnAdd = func(activity.Event) { pushStore.Wake() }
+		deps.Push = pushStore
 		ss := syncsrv.NewServer(deps, key, devs)
 		go func() { syncErr <- ss.Serve(sln) }()
 		defer func() {

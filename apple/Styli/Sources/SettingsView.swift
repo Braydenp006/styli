@@ -1104,18 +1104,28 @@ private struct ConfirmAtriumForm: View {
 /// Settings, Notifications: how they are sent, and a switch per kind (as NotificationSettings in Notifications.kt).
 private struct NotificationSettings: View {
     @State private var tick = 0 // redraws after a switch changes the saved value
+    @State private var askCloud = false
+
+    private var mode: Notify.Mode { _ = tick; return Notify.mode }
+    private var fallback: Bool { _ = tick; return Notify.cloudFallback }
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
             Text("How it's sent").font(StyType.heading).foregroundStyle(Sty.ink)
-            way("Local", chosen: true, "This iPhone asks your atrium itself, when Styli opens and when iOS lets it refresh in the background.",
+            way("Local", chosen: mode == .local, "This iPhone asks your atrium itself, when Styli opens and when iOS lets it refresh in the background.",
                 ["Nothing goes through Apple or anyone else; works on your own network with no internet", "No account or setup",
-                 "Can be late: iOS decides when the background refresh runs, and never after you swipe Styli away"])
-            way("Cloud", chosen: false, "Not available yet: it needs the Styli relay, which is still being built.",
+                 "Can be late: iOS decides when the background refresh runs, and never after you swipe Styli away"]) {
+                if mode != .local { Notify.setMode(.local) { tick += 1 }; tick += 1 }
+            }
+            way("Cloud", chosen: mode == .cloud, "Your atrium sends a wake-up through Apple's push service, and this iPhone fetches what happened from your atrium.",
                 ["Arrives within seconds, even with Styli closed", "The wake-up carries no text; the words come from your atrium",
-                 "Needs internet on the atrium"])
+                 "Needs internet on the atrium"]) {
+                if mode != .cloud { askCloud = true }
+            }
             SubHeading(text: "What to tell you about")
-            Note(text: "Checked when Styli is open or refreshing.")
+            Note(text: mode == .local
+                ? "Checked when Styli is open or refreshing."
+                : (fallback ? "Cloud isn't reachable right now — falling back to local checks." : "Sent as it happens."))
             ForEach(Notify.KINDS, id: \.id) { k in
                 Toggle(isOn: Binding(get: { _ = tick; return Notify.isOn(k) }, set: { Notify.setOn(k, $0); tick += 1 })) {
                     Text(k.title).font(StyType.ui).foregroundStyle(Sty.ink)
@@ -1125,20 +1135,32 @@ private struct NotificationSettings: View {
                 .stySoft(in: StyShape.md)
             }
         }
+        .onAppear {
+            if Notify.mode == .cloud { Notify.refreshCloudStatus { tick += 1 } }
+        }
+        .alert("Switch to Cloud notifications?", isPresented: $askCloud) {
+            Button("Use Cloud") { Notify.setMode(.cloud) { tick += 1 }; tick += 1 }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your atrium sends an empty wake-up through Apple's push service, and this iPhone fetches what happened from your atrium. No note content or notification text is sent through Apple. Falls back to local checks if the relay can't be reached.")
+        }
     }
 
-    private func way(_ name: String, chosen: Bool, _ what: String, _ points: [String]) -> some View {
-        VStack(alignment: .leading, spacing: StySize.space1) {
-            HStack {
-                Text(name).font(StyType.ui).foregroundStyle(chosen ? Sty.ink : Sty.inkMuted)
-                Spacer()
-                if chosen { Text("In use").font(StyType.small).foregroundStyle(Sty.honeyText) }
+    private func way(_ name: String, chosen: Bool, _ what: String, _ points: [String], onTap: @escaping () -> Void) -> some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: StySize.space1) {
+                HStack {
+                    Text(name).font(StyType.ui).foregroundStyle(chosen ? Sty.ink : Sty.inkMuted)
+                    Spacer()
+                    if chosen { Text("In use").font(StyType.small).foregroundStyle(Sty.honeyText) }
+                }
+                Note(text: what)
+                ForEach(points, id: \.self) { Note(text: "• " + $0) }
             }
-            Note(text: what)
-            ForEach(points, id: \.self) { Note(text: "• " + $0) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(StySize.space3)
+            .stySoft(in: StyShape.md, sunk: chosen)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(StySize.space3)
-        .stySoft(in: StyShape.md, sunk: chosen)
+        .buttonStyle(.plain)
     }
 }

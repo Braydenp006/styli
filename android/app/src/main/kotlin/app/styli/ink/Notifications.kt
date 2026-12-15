@@ -21,10 +21,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,9 +60,47 @@ object Notify {
     private const val CHANNEL = "atrium"
     private const val JOB = 7301
 
+    enum class Mode { LOCAL, CLOUD }
+
     private fun prefs(c: Context) = c.getSharedPreferences("notify", Context.MODE_PRIVATE)
     fun isOn(c: Context, k: Kind) = prefs(c).getBoolean(k.id, k.on)
     fun setOn(c: Context, k: Kind, on: Boolean) = prefs(c).edit().putBoolean(k.id, on).apply()
+    fun mode(c: Context): Mode = if (prefs(c).getString("mode", "local") == "cloud") Mode.CLOUD else Mode.LOCAL
+    fun cloudFallback(c: Context): Boolean = prefs(c).getBoolean("cloud_fallback", false)
+    fun setCloudFallback(c: Context, fallback: Boolean) = prefs(c).edit().putBoolean("cloud_fallback", fallback).apply()
+
+    /** Switches between Local and Cloud mode. Local keeps the 15-minute check; Cloud registers when a token is available and falls back to Local if the relay can't be reached. */
+    fun setMode(c: Context, m: Mode) {
+        prefs(c).edit().putString("mode", if (m == Mode.CLOUD) "cloud" else "local").apply()
+        if (m == Mode.LOCAL) {
+            setCloudFallback(c, false)
+            val root = prefs(c).getString("root", null) ?: return
+            Thread { runCatching { Mobile.registerPush(root, File(c.filesDir, "core").path, "android", "") } }.start()
+        } else {
+            refreshCloudStatus(c)
+        }
+    }
+
+    /** Checks whether the atrium's push relay is reachable; sets [cloudFallback] if not. Off the UI thread. */
+    fun refreshCloudStatus(c: Context, onDone: (() -> Unit)? = null) {
+        if (mode(c) != Mode.CLOUD) {
+            setCloudFallback(c, false)
+            onDone?.invoke()
+            return
+        }
+        val root = prefs(c).getString("root", null)
+        if (root == null) {
+            setCloudFallback(c, true)
+            onDone?.invoke()
+            return
+        }
+        Thread {
+            val out = runCatching { JSONObject(Mobile.pushStatus(root, File(c.filesDir, "core").path)) }.getOrNull()
+            val ok = out != null && out.optBoolean("relay", false) && !out.optBoolean("offline", true)
+            setCloudFallback(c, !ok)
+            onDone?.invoke()
+        }.start()
+    }
 
     /** The notes folder, kept so the check can find this device's settings with the app closed. */
     fun rememberRoot(c: Context, root: File) = prefs(c).edit().putString("root", root.path).apply()
@@ -110,14 +152,55 @@ internal fun NotificationSettings() {
     val sty = LocalSty.current
     val context = LocalContext.current
     var tick by remember { mutableStateOf(0) } // redraws after a switch changes the saved value
+    var askCloud by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val mode = remember(tick) { Notify.mode(context) }
+    val fallback = remember(tick) { Notify.cloudFallback(context) }
+    LaunchedEffect(mode) {
+        if (mode == Notify.Mode.CLOUD) Notify.refreshCloudStatus(context) { tick++ }
+    }
+    if (askCloud) {
+        AlertDialog(
+            onDismissRequest = { askCloud = false },
+            title = { Text("Switch to Cloud notifications?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+                    Note("Your atrium sends an empty wake-up through Google's push service, and this device then fetches what happened from your atrium.")
+                    Note("• Arrives within seconds, even with Styli closed")
+                    Note("• The wake-up carries no text and no note content; Google only learns that your device was woken, and when")
+                    Note("• Needs internet on your atrium and Google Play services on this device")
+                    Note("• Falls back to local checks automatically if the relay can't be reached")
+                }
+            },
+            confirmButton = {
+                Button({
+                    askCloud = false
+                    Notify.setMode(context, Notify.Mode.CLOUD)
+                    tick++
+                }) { Text("Use Cloud") }
+            },
+            dismissButton = { TextButton({ askCloud = false }) { Text("Cancel") } },
+        )
+    }
     Text("How it's sent", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
-    SendWay("Local", true, "This tablet asks your atrium itself, about every 15 minutes, even with Styli closed.",
-        listOf("Nothing goes through Google or anyone else; works on your own network with no internet", "No account or setup", "Can arrive up to about 15 minutes late"))
-    SendWay("Cloud", false, "Not available yet: it needs the Styli relay, which is still being built.",
-        listOf("Arrives within seconds", "The wake-up carries no text; the words come from your atrium", "Needs internet on the atrium and Google Play services here"))
+    SendWay(
+        "Local", mode == Notify.Mode.LOCAL,
+        "This tablet asks your atrium itself, about every 15 minutes, even with Styli closed.",
+        listOf("Nothing goes through Google or anyone else; works on your own network with no internet", "No account or setup", "Can arrive up to about 15 minutes late"),
+        onClick = { if (mode != Notify.Mode.LOCAL) { Notify.setMode(context, Notify.Mode.LOCAL); tick++ } },
+    )
+    SendWay(
+        "Cloud", mode == Notify.Mode.CLOUD,
+        "Your atrium sends a wake-up through Google's push service, and this device fetches what happened from your atrium.",
+        listOf("Arrives within seconds", "The wake-up carries no text; the words come from your atrium", "Needs internet on the atrium and Google Play services here"),
+        onClick = { if (mode != Notify.Mode.CLOUD) askCloud = true },
+    )
     Text("What to tell you about", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
-    Note("Checked about every 15 minutes.")
+    Note(when {
+        mode == Notify.Mode.LOCAL -> "Checked about every 15 minutes."
+        fallback -> "Cloud isn't reachable right now — falling back to local checks about every 15 minutes."
+        else -> "Sent as it happens."
+    })
     for (k in Notify.KINDS) {
         val on = remember(tick) { Notify.isOn(context, k) }
         val set = { v: Boolean ->
@@ -135,10 +218,10 @@ internal fun NotificationSettings() {
 }
 
 @Composable
-private fun SendWay(name: String, chosen: Boolean, what: String, points: List<String>) {
+private fun SendWay(name: String, chosen: Boolean, what: String, points: List<String>, onClick: () -> Unit) {
     val sty = LocalSty.current
     Column(
-        Modifier.fillMaxWidth().stySoft(StyShapes.Md, sunk = chosen).padding(StySize.space3),
+        Modifier.fillMaxWidth().stySoft(StyShapes.Md, sunk = chosen).clickable(onClick = onClick).padding(StySize.space3),
         verticalArrangement = Arrangement.spacedBy(StySize.space1),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

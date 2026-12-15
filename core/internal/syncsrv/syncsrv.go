@@ -20,6 +20,7 @@ import (
 	"styli/core/internal/devices"
 	"styli/core/internal/handover"
 	"styli/core/internal/pairing"
+	"styli/core/internal/push"
 	"styli/core/internal/recovery"
 	"styli/core/internal/settings"
 	"styli/core/internal/store"
@@ -98,6 +99,8 @@ type Deps struct {
 	Password Password
 	// Activity, if set, is the atrium's activity feed, which devices read to show notifications (see activity.go).
 	Activity *activity.Log
+	// Push, if set, stores paired devices' push tokens for opt-in cloud wake-ups (see push.go).
+	Push *push.Store
 	// Protocol is the protocol number the atrium reports; 0 means ProtocolOf.
 	// Only tests set it, to stand in for an atrium that is newer or older.
 	Protocol int
@@ -176,6 +179,7 @@ func newHandler(d Deps) http.Handler {
 	s.windowRoutes(mux)
 	s.settingsRoutes(mux)
 	s.activityRoutes(mux)
+	s.pushRoutes(mux)
 	s.handoverRoutes(mux)
 	if d.Pairing != nil {
 		s.pairRoutes(mux)
@@ -462,6 +466,24 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// groupPortable reports whether every valid path in want is safe on Windows.
+// Invalid paths (like "../a.md") return true so vault.Apply refuses them as bad_request.
+func groupPortable(want vault.Group) bool {
+	ok := func(p string) bool { return !fs.ValidPath(p) || vault.PortablePath(p) }
+	if want.Note != nil && !ok(want.Note.Path) {
+		return false
+	}
+	if want.Dir != "" && !ok(want.Dir) {
+		return false
+	}
+	for _, f := range want.Files {
+		if !ok(f.Path) {
+			return false
+		}
+	}
+	return true
+}
+
 // allowed refuses a notebook from a device, or to an atrium, without them, and
 // deleted pages of anything else.
 func (s *server) allowed(w http.ResponseWriter, r *http.Request, want vault.Group) bool {
@@ -503,6 +525,10 @@ func (s *server) commit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	want := vault.Group{Note: req.Note, Files: req.Files, Dir: req.Dir, Gone: req.Gone, History: req.History, Conflict: req.Conflict}
 	if !s.allowed(w, r, want) {
+		return
+	}
+	if !groupPortable(want) {
+		fail(w, http.StatusBadRequest, "not_portable", "This note's name can't be used on Windows")
 		return
 	}
 	apply := s.Vault.Apply
@@ -656,6 +682,8 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 		fail(w, http.StatusUnprocessableEntity, "missing_blob", "upload the content first")
 	case errors.Is(err, vault.ErrHashMismatch):
 		fail(w, http.StatusUnprocessableEntity, "hash_mismatch", "the content does not match its hash")
+	case errors.Is(err, vault.ErrNotPortable):
+		fail(w, http.StatusBadRequest, "not_portable", "This note's name can't be used on Windows")
 	case errors.Is(err, vault.ErrBadPath), errors.Is(err, vault.ErrBadGroup):
 		fail(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, errBusy):

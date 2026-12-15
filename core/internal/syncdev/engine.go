@@ -199,7 +199,13 @@ func groupErr(err error, reason string) error {
 		if ae.Status >= 500 {
 			return err
 		}
+		if ae.Code == "not_portable" {
+			return held("This note's name can't be used on Windows")
+		}
 		return held(fmt.Sprintf("%s (%s)", reason, ae.Code))
+	}
+	if errors.Is(err, vault.ErrNotPortable) {
+		return held("This note's name can't be used on Windows")
 	}
 	for _, known := range []error{vault.ErrConflict, vault.ErrExists, vault.ErrTrashed, vault.ErrMissingFile, vault.ErrNotFound,
 		vault.ErrNoNote, vault.ErrBadPath, vault.ErrBadGroup, vault.ErrTooLarge, vault.ErrHashMismatch, vault.ErrInUse} {

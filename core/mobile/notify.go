@@ -80,6 +80,72 @@ func NewEvents(vaultDir, configDir string) (string, error) {
 	return string(out), err
 }
 
+// RegisterPush registers (or clears, when token is empty) this device's push token with the paired atrium for opt-in
+// cloud notifications (docs/NOTIFICATIONS.md). Returns JSON {"ok":bool,"relay":bool,"offline":bool}.
+func RegisterPush(vaultDir, configDir, platform, token string) (string, error) {
+	set, err := settings.Open(vaultDir, configDir)
+	if err != nil {
+		return "", err
+	}
+	link := set.Device().Atrium
+	if link == nil {
+		return `{"ok":false,"relay":false,"offline":false}`, nil
+	}
+	key, err := devicekey.Load(configDir)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	b, err := syncdev.RegisterPush(ctx, syncsrv.ClientTLS(key, link.ID), append([]string{link.Addr}, link.Addrs...), platform, token)
+	if errors.Is(err, syncdev.ErrUnreachable) {
+		return `{"ok":false,"relay":false,"offline":true}`, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var got struct {
+		OK    bool `json:"ok"`
+		Relay bool `json:"relay"`
+	}
+	_ = json.Unmarshal(b, &got)
+	out, err := json.Marshal(map[string]any{"ok": got.OK, "relay": got.Relay, "offline": false})
+	return string(out), err
+}
+
+// PushStatus asks the paired atrium whether cloud push is available and whether this device is registered.
+// Returns JSON {"relay":bool,"registered":bool,"offline":bool}.
+func PushStatus(vaultDir, configDir string) (string, error) {
+	set, err := settings.Open(vaultDir, configDir)
+	if err != nil {
+		return "", err
+	}
+	link := set.Device().Atrium
+	if link == nil {
+		return `{"relay":false,"registered":false,"offline":false}`, nil
+	}
+	key, err := devicekey.Load(configDir)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	b, err := syncdev.PushStatus(ctx, syncsrv.ClientTLS(key, link.ID), append([]string{link.Addr}, link.Addrs...))
+	if errors.Is(err, syncdev.ErrUnreachable) {
+		return `{"relay":false,"registered":false,"offline":true}`, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var got struct {
+		Relay      bool `json:"relay"`
+		Registered bool `json:"registered"`
+	}
+	_ = json.Unmarshal(b, &got)
+	out, err := json.Marshal(map[string]any{"relay": got.Relay, "registered": got.Registered, "offline": false})
+	return string(out), err
+}
+
 type eventGroup struct {
 	Kind  string    `json:"kind"`
 	Count int       `json:"count"`

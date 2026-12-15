@@ -33,6 +33,7 @@ import (
 
 	"styli/core/internal/app"
 	"styli/core/internal/background"
+	"styli/core/internal/notify"
 	"styli/core/internal/settings"
 	"styli/core/internal/web"
 	"styli/core/internal/windowlock"
@@ -158,6 +159,7 @@ func run(vault string, hidden, clearPassword bool) error {
 		}
 	}
 	go lockOnTimer(ctx, lock)
+	go notifyLoop(ctx, vault, configDir)
 	var appUp atomic.Bool // the notes are on screen, not setup or the error page
 	// The window's handler: the setup screen at first if needed, then the app.
 	var current atomic.Pointer[http.Handler]
@@ -286,6 +288,31 @@ func lockOnTimer(ctx context.Context, lock *windowlock.Lock) {
 		case <-t.C:
 			if due := lock.NextTimer(); !due.IsZero() && !time.Now().Before(due) {
 				lock.Locked() // locks it, and tells the page
+			}
+		}
+	}
+}
+
+// notifyLoop checks the paired atrium's activity feed in the background and
+// shows desktop system notifications for new events (docs/NOTIFICATIONS.md).
+// On an atrium (not paired as a device), notify.CheckAndSend is a no-op.
+func notifyLoop(ctx context.Context, vault, configDir string) {
+	// Wait briefly after startup so setup/initial sync can settle first.
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(30 * time.Second):
+	}
+	_ = notify.CheckAndSend(ctx, vault, configDir)
+	t := time.NewTicker(2 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := notify.CheckAndSend(ctx, vault, configDir); err != nil {
+				log.Printf("styli: notifications check: %v", err)
 			}
 		}
 	}

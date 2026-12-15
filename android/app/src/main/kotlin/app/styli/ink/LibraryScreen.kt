@@ -780,15 +780,20 @@ private fun Swatches(chosen: Int?, onPick: (Int?) -> Unit) {
 private fun NewFolderDialog(onDismiss: () -> Unit, onOk: (String, Int?) -> Unit) {
     var name by remember { mutableStateOf("") }
     var color by remember { mutableStateOf<Int?>(null) }
+    val bad = name.isNotBlank() && !isPortableName(name)
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("New folder") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Name") }, singleLine = true,
+                    isError = bad,
+                    supportingText = if (bad) { { Text(WINDOWS_NAME_HINT) } } else null,
+                )
                 Swatches(color) { color = it }
             }
         },
-        confirmButton = { Button({ onOk(name, color) }, enabled = name.isNotBlank()) { Text("Create") } },
+        confirmButton = { Button({ onOk(name, color) }, enabled = name.isNotBlank() && !bad) { Text("Create") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }
@@ -975,10 +980,17 @@ internal fun Cover(file: NoteFile, width: Dp, height: Dp, modifier: Modifier, @S
 @Composable
 private fun NameDialog(title: String, start: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
     var text by remember { mutableStateOf(start) }
+    val bad = text.isNotBlank() && !isPortableName(text)
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text(title) },
-        text = { OutlinedTextField(text, { text = it }, singleLine = true) },
-        confirmButton = { Button({ onOk(text) }, enabled = text.isNotBlank()) { Text("Save") } },
+        text = {
+            OutlinedTextField(
+                text, { text = it }, singleLine = true,
+                isError = bad,
+                supportingText = if (bad) { { Text(WINDOWS_NAME_HINT) } } else null,
+            )
+        },
+        confirmButton = { Button({ onOk(text) }, enabled = text.isNotBlank() && !bad) { Text("Save") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }

@@ -21,6 +21,77 @@ enum Notify {
     static let task = "app.styli.notify" // also in project.yml, BGTaskSchedulerPermittedIdentifiers
     private static let defaults = UserDefaults.standard
 
+    enum Mode: String { case local, cloud }
+
+    static var mode: Mode {
+        Mode(rawValue: defaults.string(forKey: "notify.mode") ?? "local") ?? .local
+    }
+    static var cloudFallback: Bool {
+        get { defaults.bool(forKey: "notify.cloudFallback") }
+        set { defaults.set(newValue, forKey: "notify.cloudFallback") }
+    }
+
+    static func setMode(_ m: Mode, onUpdated: (() -> Void)? = nil) {
+        defaults.set(m.rawValue, forKey: "notify.mode")
+        if m == .local {
+            cloudFallback = false
+            Task.detached {
+                if let notes = defaults.string(forKey: "notify.notes"), let config = try? CoreBridge.configDir() {
+                    var err: NSError?
+                    _ = MobileRegisterPush(notes, config.path, "ios", "", &err)
+                }
+                if let onUpdated { await MainActor.run { onUpdated() } }
+            }
+        } else {
+            refreshCloudStatus(onUpdated: onUpdated)
+        }
+    }
+
+    /// Registers an APNs device token with the paired atrium when Cloud mode is enabled.
+    static func registerDeviceToken(_ tokenHex: String) {
+        defaults.set(tokenHex, forKey: "notify.apnsToken")
+        guard mode == .cloud else { return }
+        Task.detached {
+            guard let notes = defaults.string(forKey: "notify.notes"), let config = try? CoreBridge.configDir() else { return }
+            var err: NSError?
+            let json = MobileRegisterPush(notes, config.path, "ios", tokenHex, &err)
+            let ok = parseRelayAvailable(json, err: err)
+            await MainActor.run { cloudFallback = !ok }
+        }
+    }
+
+    /// Checks whether the atrium's push relay is reachable; falls back to local if not.
+    static func refreshCloudStatus(onUpdated: (() -> Void)? = nil) {
+        guard mode == .cloud else {
+            cloudFallback = false
+            onUpdated?()
+            return
+        }
+        Task.detached {
+            var ok = false
+            if let notes = defaults.string(forKey: "notify.notes"), let config = try? CoreBridge.configDir() {
+                var err: NSError?
+                if let tok = defaults.string(forKey: "notify.apnsToken"), !tok.isEmpty {
+                    let json = MobileRegisterPush(notes, config.path, "ios", tok, &err)
+                    ok = parseRelayAvailable(json, err: err)
+                } else {
+                    let json = MobilePushStatus(notes, config.path, &err)
+                    ok = parseRelayAvailable(json, err: err)
+                }
+            }
+            await MainActor.run {
+                cloudFallback = !ok
+                onUpdated?()
+            }
+        }
+    }
+
+    private static func parseRelayAvailable(_ json: String, err: NSError?) -> Bool {
+        guard err == nil, let data = json.data(using: .utf8),
+              let out = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return (out["relay"] as? Bool ?? false) && !(out["offline"] as? Bool ?? true)
+    }
+
     static func isOn(_ k: Kind) -> Bool { defaults.object(forKey: "notify." + k.id) as? Bool ?? k.on }
     static func setOn(_ k: Kind, _ on: Bool) {
         defaults.set(on, forKey: "notify." + k.id)
