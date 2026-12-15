@@ -132,6 +132,7 @@ struct SettingsView: View {
                 case .import: ImportCard()
                 case .storage: StorageCard()
                 case .sync: SyncCard()
+                case .atrium: AtriumSettingsView()
                 case .nexus: NexusSettings().styCard()
                 case .about: AboutCard()
                 case .later: Note(text: "Device, storage per notebook, pen and palm rejection, tool rail position and pairing.").styCard()

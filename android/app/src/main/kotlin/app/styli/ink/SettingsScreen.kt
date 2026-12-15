@@ -45,7 +45,7 @@ class StorageControls(val path: String, val isDefault: Boolean, val onChoose: ()
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
     PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
-    IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
+    IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), ATRIUM("Atrium"), NEXUS("Nexus"), ABOUT("About"), LATER("Coming later"),
 }
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right (on a phone: the groups in a row above). */
@@ -111,6 +111,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.IMPORT -> ImportSettings(storage)
         SettingsSection.STORAGE -> StorageSettings(storage, sync)
         SettingsSection.SYNC -> SyncSettings(sync, shown)
+        SettingsSection.ATRIUM -> AtriumSettings(sync)
         SettingsSection.NEXUS -> SettingsCard { NexusSettings(s) }
         SettingsSection.ABOUT -> AboutSettings()
         SettingsSection.LATER -> SettingsCard { Note("Device, storage per notebook, pen and palm rejection, tool rail position and pairing.") }
@@ -167,7 +168,7 @@ private fun SelectionSettings(s: AppSettings) {
 
 /** A settings group's own card: raised off the page, so the options do not lie flat on it. */
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
+internal fun SettingsCard(content: @Composable () -> Unit) {
     val sty = LocalSty.current
     Column(
         Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.border, StyShapes.Lg).padding(StySize.space5),

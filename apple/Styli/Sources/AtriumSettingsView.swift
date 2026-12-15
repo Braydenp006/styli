@@ -1,0 +1,207 @@
+import SwiftUI
+import Stylicore
+
+/// Settings, Atrium (AtriumSettings.kt): the atrium's own settings, read and changed on the atrium (DESIGN.md, "Atrium
+/// settings from any device"). Each change is sent at once, alone; while the atrium is away the last settings heard are
+/// shown, greyed. The same rows, in the same words, as the web page's Atrium sections and the tablet's.
+private enum AtriumRow {
+    case toggle(String, String, String = "", inverted: Bool = false)
+    case number(String, String, String = "")
+    case words(String, String, String = "")
+    case key(String, String) // a reader's task and the label
+
+    var id: String {
+        switch self {
+        case let .toggle(p, _, _, _), let .number(p, _, _), let .words(p, _, _): return p
+        case let .key(t, _): return "key." + t
+        }
+    }
+}
+
+private let atriumCards: [(String, [AtriumRow])] = [
+    ("This Atrium", [.words("name", "Atrium name", "Shown at the top of the Atrium dashboard.")]),
+    ("AI", [
+        .toggle("ai.filer_on", "Let the AI file notes"),
+        .toggle("ai.quick_notes_stay", "File quick notes", "Quick notes wait in the Quick notes folder until the reader files them. Off, they stay in Quick notes.", inverted: true),
+        .toggle("ai.linker_on", "Find related notes", "Looks for notes about the same thing and lists them under each note. It changes nothing in your notes."),
+        .toggle("ai.link_nightly", "Find related notes every night"),
+        .number("ai.link_hour", "Hour to start, 0 to 23"),
+        .toggle("ai.path_order_by_ai", "Let the AI choose the order of suggested paths", "Off, a suggested path goes from the oldest note to the newest."),
+        .number("ai.idle_minutes", "Wait before converting, in minutes", "0 means 20 minutes."),
+    ]),
+    ("Readers", [
+        .words("ai.conversion.server", "Reader address", "An OpenAI-compatible server, such as localhost:11434/v1 for Ollama."),
+        .words("ai.conversion.model", "Model"),
+        .key("conversion", "Reader API key"),
+        .words("ai.filing.server", "Filing reader address"),
+        .words("ai.filing.model", "Filing model"),
+        .key("filing", "Filing API key"),
+        .words("ai.linking.server", "Linking reader address"),
+        .words("ai.linking.model", "Linking model"),
+        .key("linking", "Linking API key"),
+    ]),
+    ("Version history", [
+        .toggle("history.on", "Keep older versions of notes"),
+        .number("history.window_minutes", "Combine saves made within, in minutes", "0 keeps every save as its own version."),
+        .number("history.max_versions", "Keep at most this many versions of each note"),
+        .number("history.max_age_days", "Delete versions older than, in days"),
+    ]),
+    ("Trash", [.number("trash_retention_days", "Keep items in the trash for, in days", "0 keeps everything until you delete it yourself.")]),
+    ("Time check", [
+        .toggle("time_check.on", "Check the clock before deleting anything", "It sends none of your notes to the time server."),
+        .words("time_check.server", "Time server", "Like pool.ntp.org, or your router's address."),
+    ]),
+]
+
+/// The value at a dotted path of the hub's JSON.
+private func value(_ hub: [String: Any], _ path: String) -> Any? {
+    var o = hub
+    let parts = path.split(separator: ".").map(String.init)
+    for p in parts.dropLast() { guard let next = o[p] as? [String: Any] else { return nil }; o = next }
+    return o[parts.last!]
+}
+
+/// The core's answer as a JSON object.
+private func object(_ json: String) throws -> [String: Any] {
+    guard let o = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+        throw NSError(domain: "styli", code: 3, userInfo: [NSLocalizedDescriptionKey: "the core's answer wasn't understood"])
+    }
+    return o
+}
+
+/// {"a":{"b":value}} for the path "a.b".
+private func patch(_ path: String, _ v: Any) -> String {
+    var o: Any = v
+    for p in path.split(separator: ".").reversed() { o = [String(p): o] }
+    let data = (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)
+    return String(decoding: data, as: UTF8.self)
+}
+
+struct AtriumSettingsView: View {
+    @EnvironmentObject private var core: CoreBridge
+    @State private var state: [String: Any]?
+    @State private var failed: String?
+    @State private var retry: (() -> Void)? // the change to send again once the password is given
+    @State private var password = ""
+    @State private var toast: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            if let s = state {
+                let offline = s["offline"] as? Bool ?? false
+                let hub = s["hub"] as? [String: Any] ?? [:]
+                let keys = s["reader_keys"] as? [String: Any] ?? [:]
+                Text(offline ? "Can't reach your atrium. These are the settings this device last heard; connect to change them."
+                             : "These are your atrium's settings: a change here applies to every device.")
+                    .font(StyType.body).foregroundStyle(offline ? Sty.honeyText : Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
+                if let toast { Text(toast).font(StyType.small).foregroundStyle(Sty.danger) }
+                ForEach(atriumCards.indices, id: \.self) { i in
+                    let (title, rows) = atriumCards[i]
+                    VStack(alignment: .leading, spacing: StySize.space3) {
+                        Text(title).font(StyType.heading).foregroundStyle(Sty.ink)
+                        ForEach(rows, id: \.id) { row(for: $0, hub: hub, keys: keys) }
+                    }
+                    .styCard()
+                    .disabled(offline)
+                    .opacity(offline ? 0.6 : 1)
+                }
+            } else {
+                Text(failed ?? "Asking your atrium…").font(StyType.body).foregroundStyle(Sty.inkMuted).styCard()
+            }
+        }
+        .task { await load() }
+        .alert("Enter the atrium's password", isPresented: Binding(get: { retry != nil }, set: { if !$0 { retry = nil } })) {
+            SecureField("Password", text: $password)
+            Button("Cancel", role: .cancel) { retry = nil; password = "" }
+            Button("Continue") {
+                let again = retry, typed = password
+                retry = nil; password = ""
+                Task {
+                    do { _ = try await core.call { try $0.confirmAtriumPassword(typed) }; again?() } catch { toast = whyText(error, "That password isn't right") }
+                }
+            }
+        } message: {
+            Text("Your atrium asks for it before its settings change from a device. You won't be asked again for 10 minutes.")
+        }
+    }
+
+    private func load() async {
+        do { state = try object(try await core.call { try $0.atriumSettingsJSON() }) } catch { failed = whyText(error, "The atrium's settings couldn't be read") }
+    }
+
+    /// Sends one change; the atrium's answer becomes what is shown.
+    private func send(_ call: @escaping (MobileCore) throws -> String) {
+        func attempt() {
+            Task {
+                do {
+                    let got = try object(try await core.call(call))
+                    if got["need_password"] as? Bool == true { retry = attempt } else { state = got; toast = nil }
+                } catch { toast = whyText(error, "That didn't change") }
+            }
+        }
+        attempt()
+    }
+
+    @ViewBuilder
+    private func row(for r: AtriumRow, hub: [String: Any], keys: [String: Any]) -> some View {
+        switch r {
+        case let .toggle(path, label, help, inverted):
+            let on = (value(hub, path) as? Bool ?? false) != inverted
+            Toggle(isOn: Binding(get: { on }, set: { v in send { try $0.setAtriumSettings(patch(path, v != inverted)) } })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(StyType.ui).foregroundStyle(Sty.ink)
+                    if !help.isEmpty { Text(help).font(StyType.small).foregroundStyle(Sty.inkMuted) }
+                }
+            }
+            .tint(Sty.honey)
+            .frame(minHeight: StySize.touch)
+        case let .number(path, label, help):
+            AtriumField(label: label, help: help, now: (value(hub, path) as? NSNumber)?.stringValue ?? "0", number: true) { typed in
+                if let n = Int(typed.trimmingCharacters(in: .whitespaces)) { send { try $0.setAtriumSettings(patch(path, n)) } } else { toast = "\(label): a whole number" }
+            }
+        case let .words(path, label, help):
+            AtriumField(label: label, help: help, now: value(hub, path) as? String ?? "") { typed in
+                send { try $0.setAtriumSettings(patch(path, typed.trimmingCharacters(in: .whitespaces))) }
+            }
+        case let .key(task, label):
+            AtriumField(label: label + ((keys[task] as? Bool ?? false) ? " (set)" : " (not set)"), help: "Set here, never shown again. Leave empty and set to forget it.", now: "", secret: true) { typed in
+                send { try $0.setAtriumReaderKey(task, key: typed.trimmingCharacters(in: .whitespaces)) }
+            }
+        }
+    }
+}
+
+/// A text box saved when Return is pressed or it loses focus, and only if it changed.
+private struct AtriumField: View {
+    let label: String
+    let help: String
+    let now: String
+    var number = false
+    var secret = false
+    let save: (String) -> Void
+    @State private var typed = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text(label).font(StyType.ui).foregroundStyle(Sty.ink)
+            Group {
+                if secret { SecureField(label, text: $typed) } else { TextField(label, text: $typed) }
+            }
+            .font(StyType.body)
+            .keyboardType(number ? .numberPad : .URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focused)
+            .onSubmit(commit)
+            .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+            .stySoft(in: StyShape.md, sunk: true)
+            if !help.isEmpty { Text(help).font(StyType.small).foregroundStyle(Sty.inkMuted).fixedSize(horizontal: false, vertical: true) }
+        }
+        .onAppear { typed = now }
+        .onChange(of: now) { _, v in typed = v }
+        .onChange(of: focused) { was, isNow in if was && !isNow { commit() } }
+    }
+
+    private func commit() { if typed != now { save(typed) } }
+}

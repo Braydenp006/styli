@@ -489,6 +489,11 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** "Fill out my notes": returns when the section is in the note. [replace] agrees to replace a section edited by hand. */
     fun fillOut(id: String, replace: Boolean) { asked { theCore().fillOut(id, replace) }; changes.trySend(Unit) }
     fun setAudireTapOnly(tapOnly: Boolean) { asked { theCore().setAudireTapOnly(tapOnly) } }
+    /** Settings, Atrium (AtriumSettings.kt): each answers {"hub","reader_keys","ask_password","confirmed","offline"}, or {"need_password":true}. Not on the UI thread. */
+    fun atriumSettings(): String = asked { theCore().atriumSettingsJSON() }
+    fun setAtriumSettings(patch: String): String = asked { theCore().setAtriumSettings(patch) }
+    fun setAtriumReaderKey(task: String, key: String): String = asked { theCore().setAtriumReaderKey(task, key) }
+    fun confirmAtriumPassword(password: String): String = asked { theCore().confirmAtriumPassword(password) }
     fun setAudireReader(here: Boolean, server: String, model: String) { asked { theCore().setAudireReader(here, server, model) } }
     /** The speech models, the one in use and a download in progress. */
     fun speech(): SpeechState = asked { Audire.parseSpeech(theCore().speechJSON()) }
