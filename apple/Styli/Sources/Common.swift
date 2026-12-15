@@ -58,6 +58,7 @@ struct StyTextButtonStyle: ButtonStyle {
             .padding(.horizontal, StySize.space2)
             .frame(minHeight: StySize.touch)
             .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .animation(configuration.isPressed ? nil : .spring(duration: 0.25), value: configuration.isPressed) // dims at once, fades back
             .contentShape(Rectangle())
     }
 }

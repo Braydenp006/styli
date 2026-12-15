@@ -124,6 +124,13 @@ struct AudireView: View {
             HStack(spacing: StySize.space2) {
                 Text("Audire").font(StyType.title).foregroundStyle(Sty.ink)
                 Spacer()
+                // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
+                Menu {
+                    Button("New folder") { naming = true }.disabled(core.api == nil)
+                    Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
+                } label: { StyIcon(ic: .plus, size: 20) }
+                .menuStyle(.button).buttonStyle(StyButtonStyle())
+                .accessibilityLabel("Add")
                 Button("Record") { if noticeSeen { Task { await rec.start(core) } } else { notice = true } }
                     .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || core.api == nil)
             }
@@ -144,14 +151,13 @@ struct AudireView: View {
         if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
         if let l = list {
             let shown = l.filter { Audire.folderOf($0, folders) == (inFolder ?? "") }
-            HStack(spacing: StySize.space2) {
-                if let f = inFolder {
+            if let f = inFolder {
+                HStack(spacing: StySize.space2) {
                     Button("‹ All recordings") { inFolder = nil }.buttonStyle(StyTextButtonStyle())
                         .dropDestination(for: String.self) { ids, _ in dropped(ids, "Audire") } // drag a recording out of the folder
                     Text(Audire.folderName(f)).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
+                    Spacer()
                 }
-                Spacer()
-                if inFolder == nil { Button("New folder") { naming = true }.buttonStyle(StyButtonStyle()).disabled(core.api == nil) }
             }
             if l.isEmpty && folders.isEmpty {
                 Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.").font(StyType.body).foregroundStyle(Sty.inkMuted)

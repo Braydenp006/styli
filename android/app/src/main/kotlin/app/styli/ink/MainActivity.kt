@@ -391,7 +391,7 @@ private fun Root() {
     val libraryShown = noteShift.currentState == null || noteShift.targetState == null
     androidx.compose.runtime.LaunchedEffect(open == null) { if (open == null) ui.changed() } // what was done in the note shows on its card
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
-    val libraryScale by noteShift.animateFloat({ androidx.compose.animation.core.tween(340, 0, ease) }, "Tabularium") { if (it == null) 1f else 1.05f }
+    val libraryScale by noteShift.animateFloat({ androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow) }, "Tabularium") { if (it == null) 1f else 1.05f }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.shownOnlyIf(libraryShown).graphicsLayer { scaleX = libraryScale; scaleY = libraryScale }) {
         LibraryScreen(
@@ -412,8 +412,8 @@ private fun Root() {
         // Opening a note grows it in from slightly smaller over the Tabularium; closing it shrinks it away.
         noteShift.AnimatedContent(
             transitionSpec = {
-                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(280, 60, ease)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(340, 0, ease), initialScale = 0.92f)) togetherWith
-                    (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220, 0, ease)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(340, 0, ease), targetScale = 0.92f))
+                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(280, 60, ease)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), initialScale = 0.92f)) togetherWith
+                    (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220, 0, ease)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), targetScale = 0.92f))
             },
         ) { file -> if (file != null) {
             androidx.activity.compose.BackHandler { open = null }

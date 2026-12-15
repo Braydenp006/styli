@@ -183,7 +183,7 @@ struct MenuIcon: View {
             }
         }
         .frame(width: size, height: size)
-        .animation(.easeInOut(duration: 0.22), value: open)
+        .animation(.spring(duration: 0.3), value: open)
         .accessibilityHidden(true)
     }
 }

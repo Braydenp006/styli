@@ -38,7 +38,12 @@ object AudireLive {
     var elapsedMs by mutableLongStateOf(0L)
     var level by mutableFloatStateOf(0f)
     var paused by mutableStateOf(false)
-    /** Live transcription of the last few seconds while recording: a guide for the recording bar ("" until heard). */
+    /** The recording shown full screen (RecordingFullView) rather than as the bar. */
+    var expanded by mutableStateOf(false)
+    /**
+     * Live transcription while recording, all of it so far (up to 20,000 characters): a guide for the recording bar and its
+     * full-screen view ("" until heard). The transcript kept is made from the whole recording at Stop.
+     */
     var liveText by mutableStateOf("")
     /** What went wrong last, in words, until shown. */
     var problem by mutableStateOf<String?>(null)
@@ -65,6 +70,7 @@ class AudireService : Service() {
     private val tail = AudioTail(LIVE_WINDOW_BYTES)
     private val stopCapture = AtomicBoolean(false)
     private val pausedFlag = AtomicBoolean(false)
+    private val unheard = java.util.concurrent.atomic.AtomicLong(0) // bytes recorded since the live text last kept a piece for good
     private var currentDir: File? = null // the folder being recorded into
     private var pending = 0 // jobs queued or running on [worker]; touched on the main thread only
 
@@ -78,6 +84,7 @@ class AudireService : Service() {
             PAUSE -> { pausedFlag.set(true); AudireLive.paused = true; notifyNow() }
             RESUME -> { pausedFlag.set(false); AudireLive.paused = false; notifyNow() }
             STOP -> stopRecording()
+            DISCARD -> discardRecording()
             FINISH -> intent.getStringExtra(DIR)?.let { d -> if (File(d) != currentDir) queue { finish(File(d)) } }
             AGAIN -> {
                 val note = intent.getStringExtra(NOTE); val audio = intent.getStringExtra(AUDIO)
@@ -121,6 +128,7 @@ class AudireService : Service() {
         }
         stopCapture.set(false)
         pausedFlag.set(false)
+        unheard.set(0)
         AudireLive.note = note; AudireLive.elapsedMs = 0; AudireLive.paused = false; AudireLive.level = 0f; AudireLive.liveText = ""
         currentDir = dir
         tail.clear()
@@ -142,6 +150,7 @@ class AudireService : Service() {
                     if (pausedFlag.get()) { AudireLive.onMain { AudireLive.level = 0f }; continue }
                     out.write(buf, 0, n)
                     tail.add(buf, n)
+                    unheard.addAndGet(n.toLong())
                     written += n
                     val lvl = Audire.level(buf, n)
                     val ms = Audire.rawMs(written)
@@ -159,10 +168,13 @@ class AudireService : Service() {
     }
 
     /**
-     * Transcribes the last few seconds again and again while recording, with the smallest speech model here, for the
-     * recording bar. Only a guide: the transcript kept is made from the whole recording at Stop.
+     * Transcribes what was recorded since the last piece kept, again and again while recording, with the smallest speech
+     * model here, for the recording bar and its full-screen view. Every [LIVE_KEEP_BYTES] the piece is kept for good and
+     * the next starts, so the text grows into the whole recording (each piece is heard once, never twice). Only a guide:
+     * the transcript kept is made from the whole recording at Stop.
      */
     private fun liveLoop() {
+        var kept = "" // the pieces kept for good, in order
         try {
             val me = Thread.currentThread() // stopped by interrupting it, so a quick new recording doesn't keep this one going
             while (!stopCapture.get() && !me.isInterrupted) {
@@ -171,10 +183,17 @@ class AudireService : Service() {
                 if (pausedFlag.get()) continue
                 val model = runCatching { SyncCore.current?.speech()?.liveModel }.getOrNull().orEmpty()
                 if (model.isEmpty()) continue // a model may be downloaded while recording
-                val pcm = tail.snapshot()
-                if (pcm.size < Audire.MIN_RAW_BYTES) continue
-                val heard = runCatching { Whisper.live(model, pcm) }.getOrNull() ?: continue
-                if (!stopCapture.get() && !me.isInterrupted) AudireLive.onMain { AudireLive.liveText = Audire.said(heard) }
+                val since = unheard.get() // read before the copy: what comes after it is newer, and stays for the next piece
+                val take = (minOf(since, LIVE_WINDOW_BYTES.toLong()).toInt()) and 1.inv() // whole 16-bit samples
+                if (take < Audire.MIN_RAW_BYTES) continue
+                val all = tail.snapshot()
+                val pcm = if (all.size > take) all.copyOfRange(all.size - take, all.size) else all
+                val heard = runCatching { Whisper.live(model, pcm) }.getOrNull()?.let(Audire::said) ?: continue
+                val keep = since >= LIVE_KEEP_BYTES
+                // shortcut: a device too slow to keep up loses what is older than the window, when that shows, hear in larger steps
+                if (keep) { kept = "$kept $heard".trim(); unheard.addAndGet(-since) }
+                val text = Audire.lastWords(if (keep) kept else "$kept $heard".trim(), 20000)
+                if (!stopCapture.get() && !me.isInterrupted) AudireLive.onMain { AudireLive.liveText = text }
             }
         } catch (_: InterruptedException) {
         } finally {
@@ -183,16 +202,32 @@ class AudireService : Service() {
     }
 
     private fun stopRecording() {
-        val t = capture ?: return
+        val (note, dir) = halt() ?: return
+        if (note != null && dir != null) queue { finish(dir) } else stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    /**
+     * Stops recording and throws it away, once the person has said so: the sound, never put in the note, is deleted, and the
+     * note made for it at the start goes to the trash everywhere (as Delete everywhere), where it can be brought back.
+     */
+    private fun discardRecording() {
+        val (note, dir) = halt() ?: return
+        dir?.deleteRecursively() // only this recording's own folder; [leftovers] would otherwise save it
+        if (note != null) queue { SyncCore.current?.deleteRecordingNote(note) } else stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    /** Lets go of the microphone; the note and folder it was recording into, or null when not recording. */
+    private fun halt(): Pair<String?, File?>? {
+        val t = capture ?: return null
         stopCapture.set(true)
         t.join(3000)
         capture = null
         live?.interrupt(); live = null // it lets go of its model once the transcription in hand ends
         val note = AudireLive.note
-        AudireLive.note = null; AudireLive.level = 0f; AudireLive.paused = false; AudireLive.liveText = ""
+        AudireLive.note = null; AudireLive.level = 0f; AudireLive.paused = false; AudireLive.liveText = ""; AudireLive.expanded = false
         val dir = currentDir
         currentDir = null
-        if (note != null && dir != null) queue { finish(dir) } else stopForeground(STOP_FOREGROUND_REMOVE)
+        return note to dir
     }
 
     // ---- Saving and transcribing ----
@@ -293,8 +328,9 @@ class AudireService : Service() {
         private const val RATE = 16000
         private const val LIVE_EVERY_MS = 3000L
         private const val LIVE_WINDOW_BYTES = RATE * 2 * 8 // the last eight seconds
+        private const val LIVE_KEEP_BYTES = RATE * 2 * 6 // a live piece is kept for good at six seconds, inside the window
         private const val START = "app.styli.audire.START"; private const val PAUSE = "app.styli.audire.PAUSE"; private const val RESUME = "app.styli.audire.RESUME"
-        private const val STOP = "app.styli.audire.STOP"; private const val FINISH = "app.styli.audire.FINISH"; private const val AGAIN = "app.styli.audire.AGAIN"
+        private const val STOP = "app.styli.audire.STOP"; private const val DISCARD = "app.styli.audire.DISCARD"; private const val FINISH = "app.styli.audire.FINISH"; private const val AGAIN = "app.styli.audire.AGAIN"
         private const val NOTE = "note"; private const val AUDIO = "audio"; private const val DIR = "dir"
         private const val SESSION = "note.txt"; private const val RAW = "mic.raw"; private const val OPUS = "audio.opus"; private const val ADDED = "added.txt"
         private const val CHANNEL = "audire"; private const val NOTIFICATION = 3141
@@ -311,6 +347,7 @@ class AudireService : Service() {
         fun start(c: Context, note: String) = send(c, Intent(START).putExtra(NOTE, note))
         fun pause(c: Context, paused: Boolean) = send(c, Intent(if (paused) PAUSE else RESUME))
         fun stop(c: Context) = send(c, Intent(STOP))
+        fun discard(c: Context) = send(c, Intent(DISCARD))
         /** Transcribes a recording already in a note on this device. */
         fun transcribeAgain(c: Context, note: String, audio: String) = send(c, Intent(AGAIN).putExtra(NOTE, note).putExtra(AUDIO, audio))
 

@@ -58,10 +58,13 @@ struct AppShell: View {
     /// The first start (or the first since importing came in): offer it once (MainActivity.kt's offerImport).
     @State private var offerImport = !Storage.importOffered() && !UserDefaults.standard.bool(forKey: "styliShots")
     @State private var renamingMarkdown: String? // the new name being typed, after a tap on a Markdown note's name
+    @Namespace private var recordingSpace // the recording bar grows into its full-screen view (RecordingDock, RecordingFullView)
+    @ObservedObject private var rec = AudireRecorder.shared
 
     var body: some View {
         shell
             .overlay { panel(inNote: false) }
+            .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
             .environmentObject(model)
             .overlay(alignment: .bottom) { Toast(text: model.notice) { model.notice = nil } }
             .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { closeAll() } })) {
@@ -107,14 +110,14 @@ struct AppShell: View {
             HStack(spacing: 0) {
                 SectionRail(selection: $section)
                 page(section).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock() } // while recording, on every section
+                    .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock(space: recordingSpace) } // while recording, on every section
             }
             .background(Sty.bg.ignoresSafeArea())
         } else {
             TabView(selection: $section) {
                 ForEach(AppSection.allCases) { s in
                     page(s)
-                        .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock() } // above the tabs while recording
+                        .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock(space: recordingSpace, morphs: s == section) } // above the tabs while recording
                         .tabItem { Label(s.title, systemImage: s.icon) }
                         .tag(s)
                 }
@@ -141,7 +144,7 @@ struct AppShell: View {
             ClashView(note: f) { model.settling = nil }
         } else if let f = model.markdown, let url = Self.markdownFile(f), let root = model.root {
             // .id: a file opened from the folder panel replaces this one, so the editor starts again on it.
-            MarkdownEditorView(file: url, root: root, onSaved: { core.rescan() }, onFolders: { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = true } },
+            MarkdownEditorView(file: url, root: root, onSaved: { core.rescan() }, onFolders: { withAnimation(.spring(duration: 0.3)) { model.panelShown = true } },
                                onRename: { renamingMarkdown = f.name },
                                onClose: { model.markdown = nil; model.nameFromTitle(f, url); model.changed() })
                 .id(url)

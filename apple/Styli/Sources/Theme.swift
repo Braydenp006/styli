@@ -107,7 +107,7 @@ struct StyButtonStyle: ButtonStyle {
             .stySoft(in: StyShape.md, fill: primary ? Sty.honey : Sty.raise, sunk: pressed)
             .opacity(enabled ? 1 : 0.5)
             .offset(y: pressed ? 1 : 0)
-            .animation(.spring(duration: 0.18), value: pressed)
+            .animation(pressed ? nil : .spring(duration: 0.25), value: pressed) // down at once under the finger; only the release springs
             .contentShape(StyShape.md)
     }
 }

@@ -1,0 +1,165 @@
+package app.styli.ink
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * The recording bar grown to the whole screen (a tap on the bar; RecordingFullView.swift on the iPhone): the live transcript
+ * so far, a microphone that fills with the sound level, and Discard, Pause and Stop. It grows out of the bar's own shape
+ * ([bar], where the bar's glass is on the screen) and shrinks back into it, on a spring that can be caught at any point; a
+ * drag down from the top half shrinks it under the finger, and letting go finishes the fold or springs it back.
+ */
+@Composable
+fun RecordingFullView(bar: Rect) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val grown = remember { Animatable(0f) } // 0: the bar, 1: the whole screen
+    var discarding by remember { mutableStateOf(false) }
+    val morph = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow) // a little give, like Liquid Glass
+    LaunchedEffect(AudireLive.expanded) { grown.animateTo(if (AudireLive.expanded) 1f else 0f, morph) }
+    if (AudireLive.note == null || (!AudireLive.expanded && grown.value == 0f && !grown.isRunning)) return
+    androidx.activity.compose.BackHandler(AudireLive.expanded) { AudireLive.expanded = false }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            // On this still layer, not the moving view: measured on the view, the finger would seem to move less as it shrinks.
+            .pointerInput(Unit) {
+                var pulling = false
+                detectVerticalDragGestures(
+                    onDragStart = { at -> pulling = AudireLive.expanded && at.y < size.height * 0.45f },
+                    onVerticalDrag = { change, dy ->
+                        if (pulling) { change.consume(); scope.launch { grown.snapTo((grown.value - dy / size.height * 1.4f).coerceIn(0f, 1f)) } }
+                    },
+                    onDragEnd = {
+                        if (pulling) { if (grown.value < 0.82f) AudireLive.expanded = false else scope.launch { grown.animateTo(1f, morph) } }
+                        pulling = false
+                    },
+                    onDragCancel = { if (pulling) scope.launch { grown.animateTo(1f, morph) }; pulling = false },
+                )
+            },
+    ) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val t = grown.value
+        val start = if (bar.isEmpty) Rect(0f, h - 200f, w, h) else bar
+        val left = lerp(start.left, 0f, t); val top = lerp(start.top, 0f, t)
+        val right = lerp(start.right, w, t); val bottom = lerp(start.bottom, h, t)
+        val shape = RoundedCornerShape(lerp(22f, 36f, t).dp)
+        Box(
+            Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                .size(with(density) { (right - left).toDp() }, with(density) { (bottom - top).toDp() })
+                .clip(shape).background(sty.bg.copy(alpha = 0.97f)).border(1.dp, sty.border, shape),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            // Laid out at full size and cut by the growing shape, so nothing reflows; it shows over the second half of the grow.
+            Column(
+                Modifier.requiredSize(with(density) { w.toDp() }, with(density) { h.toDp() })
+                    .graphicsLayer { alpha = ((t - 0.5f) * 2f).coerceIn(0f, 1f) }
+                    .statusBarsPadding().navigationBarsPadding().padding(horizontal = StySize.space5, vertical = StySize.space3)
+                    .semantics { contentDescription = "Recording, full screen" },
+                verticalArrangement = Arrangement.spacedBy(StySize.space4),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 5.dp).clip(CircleShape).background(sty.borderStrong))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(if (AudireLive.paused) sty.inkMuted else Color(0xFFD64545)))
+                    Text(if (AudireLive.paused) "Paused" else "Recording", color = sty.ink, fontWeight = FontWeight.SemiBold)
+                    Text(Audire.clock(AudireLive.elapsedMs), color = sty.inkMuted)
+                    Spacer(Modifier.weight(1f))
+                    IconBtn("Back to the recording bar", "M6 9l6 6 6-6") { AudireLive.expanded = false }
+                }
+                LevelMic(if (AudireLive.paused) 0f else AudireLive.level.coerceIn(0f, 1f), Modifier.align(Alignment.CenterHorizontally))
+                Text("Live. The final transcript is made when you stop.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                val scroll = rememberScrollState()
+                LaunchedEffect(AudireLive.liveText) { scroll.animateScrollTo(scroll.maxValue) } // the newest words in view as they come
+                Text(
+                    AudireLive.liveText.ifEmpty { "Listening…" }, color = if (AudireLive.liveText.isEmpty()) sty.inkMuted else sty.ink,
+                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).semantics { contentDescription = "Heard so far: ${AudireLive.liveText}" },
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                    Button({ discarding = true }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White)) { Text("Discard") }
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton({ AudireService.pause(context, !AudireLive.paused) }) { SteadyText(if (AudireLive.paused) "Resume" else "Pause", listOf("Resume", "Pause")) }
+                    Button({ AudireService.stop(context) }) { Text("Stop") }
+                }
+            }
+        }
+    }
+
+    if (discarding) AlertDialog(
+        onDismissRequest = { discarding = false },
+        title = { Text("Discard this recording?") },
+        text = { Text("The sound is deleted. Its note goes to the trash on this device and, when it syncs, everywhere. You can bring the note back from the trash, but not the sound.") },
+        confirmButton = {
+            Button({ discarding = false; AudireService.discard(context) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White)) { Text("Discard") }
+        },
+        dismissButton = { TextButton({ discarding = false }) { Text("Keep recording") } },
+    )
+}
+
+/** A microphone that fills with honey from the bottom as the sound gets louder. */
+@Composable
+private fun LevelMic(level: Float, modifier: Modifier = Modifier) {
+    val sty = LocalSty.current
+    val shown by androidx.compose.animation.core.animateFloatAsState(level, spring(stiffness = Spring.StiffnessMedium), label = "mic level")
+    Box(modifier.size(150.dp).clearAndSetSemantics {}) {
+        StyIcon(Ic.MIC, sty.border, 150.dp)
+        Box(Modifier.size(150.dp).drawWithContent { clipRect(top = size.height * (1f - shown)) { this@drawWithContent.drawContent() } }) {
+            StyIcon(Ic.MIC, sty.honey, 150.dp)
+        }
+    }
+}

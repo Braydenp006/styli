@@ -162,12 +162,12 @@ struct LibraryView: View {
                 trail(lib, inFolder).frame(maxWidth: .infinity, alignment: .leading)
                 if !compact { search.frame(width: 260) }
                 // The plus tips 45 degrees into an X while its pop-out is open, as the menu's lines swing into one.
-                Button { withAnimation(.easeOut(duration: 0.18)) { addOpen.toggle(); menuOpen = false } } label: {
-                    StyIcon(ic: .plus).rotationEffect(.degrees(addOpen ? 45 : 0)).animation(.easeInOut(duration: 0.22), value: addOpen).styGlassButton()
+                Button { withAnimation(.spring(duration: 0.25)) { addOpen.toggle(); menuOpen = false } } label: {
+                    StyIcon(ic: .plus).rotationEffect(.degrees(addOpen ? 45 : 0)).animation(.spring(duration: 0.3), value: addOpen).styGlassButton()
                 }
                 .buttonStyle(.plain).accessibilityLabel(addOpen ? "Close the add menu" : "Add")
                 .anchorPreference(key: AddAnchor.self, value: .bounds) { $0 }
-                Button { withAnimation(.easeOut(duration: 0.18)) { menuOpen.toggle(); addOpen = false } } label: { MenuIcon(open: menuOpen).styGlassButton() }
+                Button { withAnimation(.spring(duration: 0.25)) { menuOpen.toggle(); addOpen = false } } label: { MenuIcon(open: menuOpen).styGlassButton() }
                     .buttonStyle(.plain).accessibilityLabel(menuOpen ? "Close the menu" : "Menu")
                     .anchorPreference(key: MenuAnchor.self, value: .bounds) { $0 }
             }
@@ -177,7 +177,7 @@ struct LibraryView: View {
     /// The menu's pop-out: Select and View options on a floating glass card under the menu button, its right edge in line
     /// with the button's. A tap anywhere else closes it.
     private func menuPopout(_ btn: CGRect, _ g: GeometryProxy) -> some View {
-        let close = { withAnimation(.easeOut(duration: 0.18)) { menuOpen = false } }
+        let close = { withAnimation(.spring(duration: 0.25)) { menuOpen = false } }
         return popout(btn, g, close: close) {
             menuRow("Select") { close(); set { ui.startSelect() } }
             menuRow("View options") { close(); action = .viewOptions }
@@ -186,7 +186,7 @@ struct LibraryView: View {
 
     /// The plus button's pop-out: the same glass card as the menu's, under the plus, its right edge in line with the plus.
     private func addPopout(_ btn: CGRect, _ g: GeometryProxy, _ here: Folder) -> some View {
-        let close = { withAnimation(.easeOut(duration: 0.18)) { addOpen = false } }
+        let close = { withAnimation(.spring(duration: 0.25)) { addOpen = false } }
         return popout(btn, g, close: close) {
             menuRow("New folder") { close(); action = .newFolder(here) }
             menuRow("Add a PDF") { close(); pdfInto = here; pickingPdf = true }
@@ -619,6 +619,8 @@ struct DangerButtonStyle: ButtonStyle {
             .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
             .stySoft(in: StyShape.md, fill: Sty.danger, sunk: configuration.isPressed)
             .opacity(enabled ? 1 : 0.5)
+            .offset(y: configuration.isPressed ? 1 : 0)
+            .animation(configuration.isPressed ? nil : .spring(duration: 0.25), value: configuration.isPressed) // as StyButtonStyle
             .contentShape(StyShape.md)
     }
 }

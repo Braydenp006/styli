@@ -3,13 +3,23 @@ import SwiftUI
 
 /// Along the bottom of the app on every section while recording (RecordingBar in AudireScreen.kt): the red dot, the
 /// time and the level, Pause and Stop, and under them the last few seconds as live transcription heard them (a guide:
-/// the transcript is made at Stop). Nothing shows while not recording.
+/// the transcript is made at Stop). Nothing shows while not recording. A tap on it grows it into RecordingFullView: the
+/// bar's glass and the full view's share `glassID` in `space`, so the one turns into the other.
 struct RecordingDock: View {
+    let space: Namespace.ID
+    var morphs = true // false on the tabs not shown: one bar only may take part in the morph
     @EnvironmentObject private var core: CoreBridge
     @ObservedObject private var rec = AudireRecorder.shared
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    static let glassID = "recordingGlass"
+    /// The grow and shrink: a spring with a little give, like Liquid Glass; none when the system asks for less motion.
+    static func morph(_ calm: Bool) -> Animation { calm ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.18) }
+
+    private let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 
     var body: some View {
-        if rec.note != nil {
+        if rec.note != nil && !rec.expanded {
             VStack(alignment: .leading, spacing: StySize.space1) {
                 HStack(spacing: StySize.space3) {
                     Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 12, height: 12)
@@ -25,7 +35,7 @@ struct RecordingDock: View {
                     .frame(height: 8)
                     .accessibilityHidden(true)
                     Button { rec.pause(!rec.paused) } label: { SteadyText(rec.paused ? "Resume" : "Pause", all: ["Resume", "Pause"]) }.buttonStyle(StyButtonStyle()).lineLimit(1).fixedSize()
-                    Button("Stop") { rec.stop(core) }.buttonStyle(StyButtonStyle(primary: true)).lineLimit(1).fixedSize()
+                    Button("Stop") { withAnimation(Self.morph(calm)) { rec.stop(core) } }.buttonStyle(StyButtonStyle(primary: true)).lineLimit(1).fixedSize()
                 }
                 if !rec.liveText.isEmpty {
                     Text(Audire.lastWords(rec.liveText, 120)).font(StyType.caption).foregroundStyle(Sty.inkMuted)
@@ -35,10 +45,17 @@ struct RecordingDock: View {
             }
             .padding(.horizontal, StySize.space4).padding(.vertical, StySize.space3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .styGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous)) // liquid glass, floating off the edges
+            .background {
+                // Liquid glass, floating off the edges; the same glass as the full view's, so it grows into it.
+                if morphs { shape.fill(Color.clear).styGlass(in: shape).matchedGeometryEffect(id: Self.glassID, in: space) }
+                else { shape.fill(Color.clear).styGlass(in: shape) }
+            }
+            .contentShape(shape)
+            .onTapGesture { withAnimation(Self.morph(calm)) { rec.expanded = true } }
             .padding(.horizontal, StySize.space3).padding(.bottom, StySize.space2)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Recording")
+            .accessibilityAction(named: "Show full screen") { withAnimation(Self.morph(calm)) { rec.expanded = true } }
         }
     }
 }

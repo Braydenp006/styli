@@ -51,7 +51,7 @@ struct FolderPanel: View {
         }
     }
 
-    private func close() { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = false } }
+    private func close() { withAnimation(.spring(duration: 0.3)) { model.panelShown = false } }
 
     private struct Named { let folder: Folder; var id: ObjectIdentifier { ObjectIdentifier(folder) } }
 
@@ -138,7 +138,7 @@ struct FolderArrowButton: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 14 / 44, style: .continuous)
-        Button { withAnimation(.easeInOut(duration: 0.25)) { model.panelShown = !back } } label: {
+        Button { withAnimation(.spring(duration: 0.3)) { model.panelShown = !back } } label: {
             StyIcon(ic: .chevron, size: size / 2).rotationEffect(.degrees(turned ?? back ? 180 : 0))
                 .frame(width: size, height: size)
                 .background(Sty.honeyTint, in: shape)

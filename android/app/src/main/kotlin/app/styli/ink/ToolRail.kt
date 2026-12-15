@@ -317,7 +317,7 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     var dragDp by remember { mutableStateOf<Float?>(null) } // the height while the bar is being dragged
     val moved = remember { androidx.compose.animation.core.Animatable(SheetState.dp(height, screenDp)) } // glides to each new height
-    LaunchedEffect(height, screenDp) { moved.animateTo(SheetState.dp(height, screenDp), androidx.compose.animation.core.tween(220)) }
+    LaunchedEffect(height, screenDp) { moved.animateTo(SheetState.dp(height, screenDp), androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)) }
     val shownDp = dragDp ?: moved.value
     androidx.compose.runtime.SideEffect { onShown(shownDp) } // the height as drawn, every frame, so what floats above it moves with it
     val drag = androidx.compose.foundation.gestures.rememberDraggableState { px ->

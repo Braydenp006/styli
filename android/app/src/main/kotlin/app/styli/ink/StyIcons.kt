@@ -94,7 +94,7 @@ fun FolderIcon(color: Color, modifier: Modifier) {
 /** The two-line menu icon; when [open] the lines swing across each other into an X. */
 @Composable
 fun MenuIcon(open: Boolean, color: Color, size: Dp = 24.dp) {
-    val t by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, androidx.compose.animation.core.tween(220), label = "menu")
+    val t by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), label = "menu")
     Canvas(Modifier.size(size)) {
         val k = this.size.width / 24f
         for (sign in listOf(-1f, 1f)) { // the upper line swings one way, the lower the other

@@ -23,8 +23,11 @@ final class AudireRecorder: ObservableObject {
     @Published private(set) var elapsedMs: Int64 = 0
     @Published private(set) var level: Float = 0
     @Published private(set) var paused = false
-    /// Live transcription of the last few seconds while recording: a guide for the recording bar ("" until heard).
+    /// Live transcription while recording, all of it so far (up to 20,000 characters): a guide for the recording bar
+    /// and its full-screen view ("" until heard). The transcript kept is made from the whole recording at Stop.
     @Published private(set) var liveText = ""
+    /// The recording shown full screen (RecordingFullView) rather than as the bar.
+    @Published var expanded = false
     /// What went wrong last, in words, until shown.
     @Published var problem: String?
     /// Notes being saved or transcribed here, with how far.
@@ -91,15 +94,29 @@ final class AudireRecorder: ObservableObject {
 
     /// Stops recording, then saves and transcribes it.
     func stop(_ core: CoreBridge) {
-        guard let e = engine, let d = dir else { return }
+        guard let d = halt() else { return }
+        queued.insert(d.path)
+        queue(core) { try await self.finish(d, core) }
+    }
+
+    /// Stops recording and throws it away, once the person has said so: the sound, never put in the note, is deleted, and
+    /// the note made for it at the start goes to the trash (everywhere, like Delete everywhere), where it can be brought back.
+    func discard(_ core: CoreBridge) {
+        guard let id = note, let d = halt() else { return }
+        try? FileManager.default.removeItem(at: d) // only this recording's own folder; [leftovers] would otherwise save it
+        queue(core) { try await core.call { try $0.deleteEverywhere(id) } }
+    }
+
+    /// Lets go of the microphone; the folder the recording is in, or nil when not recording.
+    private func halt() -> URL? {
+        guard let e = engine, let d = dir else { return nil }
         e.inputNode.removeTap(onBus: 0)
         e.stop()
         capture.close()
         live.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        engine = nil; dir = nil; note = nil; level = 0; paused = false; liveText = ""
-        queued.insert(d.path)
-        queue(core) { try await self.finish(d, core) }
+        engine = nil; dir = nil; note = nil; level = 0; paused = false; liveText = ""; expanded = false
+        return d
     }
 
     // MARK: Saving and transcribing
@@ -241,8 +258,9 @@ private final class Capture: @unchecked Sendable {
 }
 
 /// Live transcription while recording: Apple's recognizer on this device hears the microphone as it goes, for the
-/// recording bar. Only a guide: the transcript kept is made from the whole recording at Stop. A recognition runs under a
-/// minute, so a new one starts every 50 seconds (and after a quiet spell ends one), carrying the last words over.
+/// recording bar and its full-screen view. Only a guide: the transcript kept is made from the whole recording at Stop. A
+/// recognition runs under a minute, so a new one starts every 50 seconds (and after a quiet spell ends one), carrying what
+/// was heard over (up to 20,000 characters).
 final class AudireLiveSpeech: @unchecked Sendable {
     private let lock = NSLock()
     private var rec: SFSpeechRecognizer?
@@ -293,7 +311,7 @@ final class AudireLiveSpeech: @unchecked Sendable {
             if error != nil || result?.isFinal == true { self.endLocked() } // the next buffer starts a new one
             let say = self.heard
             self.lock.unlock()
-            if result != nil { say?(Audire.lastWords(text, 200)) }
+            if result != nil { say?(Audire.lastWords(text, 20000)) }
         }
     }
 
@@ -303,7 +321,7 @@ final class AudireLiveSpeech: @unchecked Sendable {
         r.endAudio()
         req = nil
         gen += 1 // its late words are not wanted: what it heard is carried
-        carried = Audire.lastWords((carried + " " + current).trimmingCharacters(in: .whitespaces), 200)
+        carried = Audire.lastWords((carried + " " + current).trimmingCharacters(in: .whitespaces), 20000)
         current = ""
     }
 }

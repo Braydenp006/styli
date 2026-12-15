@@ -107,12 +107,17 @@ fun AudireScreen(sync: SyncCore, onOpen: (String) -> Unit) {
  * under them the last few seconds as live transcription heard them (a guide: the transcript is made at Stop).
  */
 @Composable
-fun RecordingBar(modifier: Modifier = Modifier) {
+fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.geometry.Rect) -> Unit = {}) {
     val sty = LocalSty.current
     val context = LocalContext.current
     Column(
         modifier.fillMaxWidth().padding(horizontal = StySize.space3, vertical = StySize.space2) // floats off the edges
-            .styGlass(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(horizontal = StySize.space4, vertical = StySize.space3),
+            .onGloballyPositioned { onGlass(it.boundsInRoot()) } // where RecordingFullView grows from and shrinks back to
+            // Grown into the full view, the bar keeps its place under it, unseen.
+            .graphicsLayer { alpha = if (AudireLive.expanded) 0f else 1f }
+            .styGlass(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+            .clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true }
+            .padding(horizontal = StySize.space4, vertical = StySize.space3),
         verticalArrangement = Arrangement.spacedBy(StySize.space1),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
@@ -193,6 +198,15 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
         Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
     }) {
         OutlinedButton({ showSettings = !showSettings }) { SteadyText(if (showSettings) "Done" else "Settings", listOf("Done", "Settings")) }
+        // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
+        Box {
+            var adding by remember { mutableStateOf(false) }
+            OutlinedButton({ adding = true }, Modifier.semantics { contentDescription = "Add" }) { StyIcon(Ic.PLUS, sty.ink, 20.dp) }
+            androidx.compose.material3.DropdownMenu(adding, { adding = false }) {
+                androidx.compose.material3.DropdownMenuItem({ Text("New folder") }, { adding = false; naming = true }, enabled = list != null)
+                androidx.compose.material3.DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
+            }
+        }
         Button({ if (speech?.noticeSeen == false) notice = true else record() }, enabled = AudireLive.note == null) { Text("Record") }
     }
     if (notice) AlertDialog(
@@ -278,7 +292,6 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
             Text(Audire.folderName(f), color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f))
-        if (inFolder == null && l != null) OutlinedButton({ naming = true }) { Text("New folder") }
     }
     when {
         l == null -> Text("Reading the recordings…", color = sty.inkMuted)

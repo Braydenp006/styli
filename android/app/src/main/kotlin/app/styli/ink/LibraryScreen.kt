@@ -352,13 +352,14 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         items(list, key = { "$group-nothere-${it.id}" }) { n -> NotHereCard(n, noteWidth(ui.noteSize, phone, screenDp), showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) }
     }
 
+    var recordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) } // where the recording bar's glass is
     Box(Modifier.fillMaxSize().background(sty.bg)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
             // The folder panel slides in by moving its layer, and the page slides over with it at its old width; the page takes its new
             // width once, when the panel has opened (or as it starts to close). Animating the width re-measured every card on every frame.
             val slide = androidx.compose.animation.core.animateFloatAsState(
-                if (tab == 0 && ui.panelOpen) 1f else 0f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "folder panel",
+                if (tab == 0 && ui.panelOpen) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), label = "folder panel",
             )
             val panelSeen by remember { derivedStateOf { slide.value > 0f } } // read in composition as yes or no, so the slide itself never recomposes
             val panelSettled by remember { derivedStateOf { slide.value == 1f } }
@@ -617,7 +618,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             }
             }
             // While recording, the recording bar sits along the bottom of the app on every tab, just above the tabs.
-            if (AudireLive.note != null) RecordingBar()
+            if (AudireLive.note != null) RecordingBar(onGlass = { recordingBar = it })
             // One honey squircle slides under whichever tab is chosen (it springs a little as it lands).
             val spots = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.unit.IntOffset>() }
             var spotSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -692,6 +693,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         }
         // What is being dragged follows the finger.
         drag.item?.let { d -> DragGhost(drag, d) }
+        // The recording bar grown to the whole screen, over everything (it grows out of the bar and back into it).
+        RecordingFullView(recordingBar)
     }
 
     coverFor?.let { f -> CoverPicker(f, covers) { coverFor = null } }
