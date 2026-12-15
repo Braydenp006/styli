@@ -143,10 +143,10 @@ enum StySheen {
 enum StySoft {
     private static func tone(_ light: UIColor, _ dark: UIColor) -> Color { Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
     private static let wood = UIColor(red: 0x5A / 255.0, green: 0x3C / 255.0, blue: 0x20 / 255.0, alpha: 1)
-    static let lit = tone(UIColor(white: 1, alpha: 0.96), UIColor(white: 1, alpha: 0.12))      // -3 -3 8, #FFFFFFF5 / #FFFFFF1F
-    static let shade = tone(wood.withAlphaComponent(0.33), UIColor(white: 0, alpha: 0.83))     // 4 5 12, #5A3C2054 / #000000D4
-    static let sunkShade = tone(wood.withAlphaComponent(0.37), UIColor(white: 0, alpha: 0.87))
-    static let sunkLit = tone(UIColor(white: 1, alpha: 0.95), UIColor(white: 1, alpha: 0.10))
+    static let lit = tone(UIColor(white: 1, alpha: 0.92), UIColor(white: 1, alpha: 0.08))      // -2.5 -2.5 7, #FFFFFFEB / #FFFFFF14
+    static let shade = tone(wood.withAlphaComponent(0.22), UIColor(white: 0, alpha: 0.60))     // 3 4 10, #5A3C2038 / #00000099
+    static let sunkShade = tone(wood.withAlphaComponent(0.25), UIColor(white: 0, alpha: 0.65))
+    static let sunkLit = tone(UIColor(white: 1, alpha: 0.91), UIColor(white: 1, alpha: 0.07))
 }
 
 extension View {
@@ -156,9 +156,9 @@ extension View {
         self.overlay { shape.strokeBorder(Sty.contrastOnly(edge), lineWidth: 1) }
         .background {
             if sunk {
-                shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 3.5, x: 2.5, y: 2.5)).shadow(.inner(color: StySoft.sunkLit, radius: 3, x: -2.5, y: -2.5)))
+                shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
             } else {
-                shape.fill(fill).shadow(color: StySoft.lit, radius: 3.5, x: -3, y: -3).shadow(color: StySoft.shade, radius: 4.5, x: 3.5, y: 4)
+                shape.fill(fill).shadow(color: StySoft.lit, radius: 3, x: -2.5, y: -2.5).shadow(color: StySoft.shade, radius: 4, x: 3, y: 4)
             }
         }
     }

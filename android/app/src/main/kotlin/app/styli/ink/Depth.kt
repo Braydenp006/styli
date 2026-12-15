@@ -41,14 +41,14 @@ internal data class DepthSpec(val layers: List<ShadowLayer>, val topLine: Long? 
 /** The shadow tokens, light and dark. CSS writes a colour #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent. */
 internal object StyDepth {
     private val light = mapOf(
-        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x1C1E1B17), ShadowLayer(3f, 10f, 0x1A1E1B17)), 0xB3FFFFFF),
-        Depth.Card to DepthSpec(listOf(ShadowLayer(2f, 6f, 0x1F1E1B17), ShadowLayer(10f, 28f, 0x2E1E1B17)), 0xB3FFFFFF),
-        Depth.Focal to DepthSpec(listOf(ShadowLayer(4f, 10f, 0x1A1E1B17), ShadowLayer(28f, 72f, 0x401E1B17)), 0xB3FFFFFF),
+        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x141E1B17), ShadowLayer(3f, 8f, 0x121E1B17)), 0x99FFFFFF),
+        Depth.Card to DepthSpec(listOf(ShadowLayer(2f, 5f, 0x171E1B17), ShadowLayer(8f, 24f, 0x211E1B17)), 0x99FFFFFF),
+        Depth.Focal to DepthSpec(listOf(ShadowLayer(4f, 8f, 0x141E1B17), ShadowLayer(24f, 60f, 0x301E1B17)), 0x99FFFFFF),
     )
     private val dark = mapOf(
-        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x80000000), ShadowLayer(3f, 10f, 0x59000000)), 0x14FFFFFF),
-        Depth.Card to DepthSpec(listOf(ShadowLayer(4f, 14f, 0x80000000), ShadowLayer(14f, 36f, 0x66000000)), 0x1AFFFFFF),
-        Depth.Focal to DepthSpec(listOf(ShadowLayer(12f, 32f, 0x99000000), ShadowLayer(32f, 80f, 0x73000000)), 0x1FFFFFFF),
+        Depth.Raised to DepthSpec(listOf(ShadowLayer(1f, 2f, 0x59000000), ShadowLayer(3f, 8f, 0x40000000)), 0x0FFFFFFF),
+        Depth.Card to DepthSpec(listOf(ShadowLayer(4f, 12f, 0x5E000000), ShadowLayer(12f, 30f, 0x4A000000)), 0x14FFFFFF),
+        Depth.Focal to DepthSpec(listOf(ShadowLayer(10f, 26f, 0x73000000), ShadowLayer(26f, 64f, 0x57000000)), 0x17FFFFFF),
     )
 
     fun spec(depth: Depth, dark: Boolean): DepthSpec = (if (dark) this.dark else light).getValue(depth)
@@ -106,31 +106,31 @@ fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): 
     val s = StySoft
     if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face)
     else clip(shape).background(face).drawBehind {
-        innerShadow(shape, 2.5f, 2.5f, if (sty.dark) 7f else 6f, if (sty.dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
-        innerShadow(shape, -2.5f, -2.5f, 6f, if (sty.dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
+        innerShadow(shape, 2f, 2f, if (sty.dark) 6f else 5f, if (sty.dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
+        innerShadow(shape, -2f, -2f, 5f, if (sty.dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
     }
 }
 
 /** Only the two outer shadows of soft depth, for something that draws its own face (a Material button). */
 fun Modifier.softShadow(shape: Shape, dark: Boolean): Modifier = drawBehind {
     val s = StySoft
-    offsetShadow(shape, -3f, -3f, 7f, if (dark) s.LIT_DARK else s.LIT_LIGHT)
-    offsetShadow(shape, 3.5f, 4f, if (dark) 10f else 8.5f, if (dark) s.SHADE_DARK else s.SHADE_LIGHT)
+    offsetShadow(shape, -2.5f, -2.5f, 7f, if (dark) s.LIT_DARK else s.LIT_LIGHT)
+    offsetShadow(shape, 3f, 4f, if (dark) 11f else 10f, if (dark) s.SHADE_DARK else s.SHADE_LIGHT)
 }
 
 /** The two inner shadows of shadow-sunk, drawn over a face that something else filled (a pressed Material button). */
 fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.sunkOverlay(shape: Shape, dark: Boolean) {
     val s = StySoft
-    innerShadow(shape, 2.5f, 2.5f, if (dark) 7f else 6f, if (dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
-    innerShadow(shape, -2.5f, -2.5f, 6f, if (dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
+    innerShadow(shape, 2f, 2f, if (dark) 6f else 5f, if (dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
+    innerShadow(shape, -2f, -2f, 5f, if (dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
 }
 
 /** The colours of shadow-soft and shadow-sunk. CSS writes #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent. */
 internal object StySoft {
-    const val LIT_LIGHT = 0xF5FFFFFFL; const val LIT_DARK = 0x1FFFFFFFL
-    const val SHADE_LIGHT = 0x545A3C20L; const val SHADE_DARK = 0xD4000000L
-    const val SUNK_SHADE_LIGHT = 0x5E5A3C20L; const val SUNK_SHADE_DARK = 0xDE000000L
-    const val SUNK_LIT_LIGHT = 0xF2FFFFFFL; const val SUNK_LIT_DARK = 0x1AFFFFFFL
+    const val LIT_LIGHT = 0xEBFFFFFFL; const val LIT_DARK = 0x14FFFFFFL
+    const val SHADE_LIGHT = 0x385A3C20L; const val SHADE_DARK = 0x99000000L
+    const val SUNK_SHADE_LIGHT = 0x405A3C20L; const val SUNK_SHADE_DARK = 0xA6000000L
+    const val SUNK_LIT_LIGHT = 0xE8FFFFFFL; const val SUNK_LIT_DARK = 0x12FFFFFFL
 }
 
 private fun DrawScope.blurPaint(argb: Long, blur: Float) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {

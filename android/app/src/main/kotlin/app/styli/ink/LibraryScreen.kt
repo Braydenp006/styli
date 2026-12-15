@@ -246,7 +246,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         onDismissRequest = { fullSyncUnfinished = false },
         title = { Text("Full sync incomplete") },
         text = { Text("Some notes are not on this device yet. Return to Settings to continue.") },
-        confirmButton = { androidx.compose.material3.Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 4 }) { Text("Go to Settings") } },
+        confirmButton = { Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 4 }) { Text("Go to Settings") } },
         dismissButton = { androidx.compose.material3.TextButton({ fullSyncUnfinished = false }) { Text("Later") } },
     )
     AtriumMovedPrompt(sync) // a new atrium that replaces a lost one: follow it?
@@ -401,7 +401,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 // Also a place to drop things: a note dragged onto Back moves up a level (a phone shows no path).
                                 Modifier.padding(end = StySize.space3).size(StySize.touch).dropTarget(drag, inFolder.parent ?: lib.root, key = "back" to inFolder)
                                     .clip(StyShapes.Crumb).background(if (hover === (inFolder.parent ?: lib.root)) sty.honey else sty.honeyTint)
-                                    .border(2.dp, sty.honeyText, StyShapes.Crumb).clickable { ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
+                                    .clickable { ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
                                 contentAlignment = Alignment.Center,
                             ) { Box(Modifier.rotate(180f)) { StyIcon(Ic.CHEVRON, sty.ink, 24.dp) } }
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -427,7 +427,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             if (!phone) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
                             Box(Modifier.padding(start = StySize.space3)) {
                                 Box(
-                                    Modifier.size(StySize.touch).clip(StyShapes.Md).border(1.dp, sty.edgeStrong, StyShapes.Md)
+                                    Modifier.size(StySize.touch).stySoft(StyShapes.Md)
                                         .clickable { menuOpen = !menuOpen },
                                     contentAlignment = Alignment.Center,
                                 ) { MenuIcon(menuOpen, sty.ink) }
@@ -544,7 +544,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     val fabs: @Composable () -> Unit = {
                         Box {
                             Box(
-                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab).clickable { plusOpen = true },
+                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).clickable { plusOpen = true },
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.PLUS, sty.ink, 28.dp) }
                             DropdownMenu(plusOpen, { plusOpen = false }) {
@@ -559,7 +559,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             // On a phone the honey button is the quick note in Markdown (typing is what a phone is for), and
                             // the new handwritten note is the glass one, as on the iPhone.
                             Box(
-                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
+                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
                                     .semantics { contentDescription = "New handwritten note" }
                                     .clickable { creating = true },
                                 contentAlignment = Alignment.Center,
@@ -574,7 +574,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         } else {
                             // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                             Box(
-                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
+                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
                                     .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
                                     // Inside a folder: a handwritten note there, named by the time (ink has no title line to name it),
                                     // but not a quick note, so the AI does not file it.
@@ -604,8 +604,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 Row(Modifier.align(Alignment.BottomStart).padding(start = if (phone) StySize.space4 else StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                     // The arrow opens and closes the folder panel (same look as the plus; it points back while the panel is open).
                     Box(
-                        Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
-                            .border(2.dp, sty.honeyText, StyShapes.Fab).clickable { ui.panelOpen = !ui.panelOpen },
+                        Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
+                            .clickable { ui.panelOpen = !ui.panelOpen },
                         contentAlignment = Alignment.Center,
                     ) { Box(Modifier.rotate(if (ui.panelOpen) 180f else 0f)) { StyIcon(Ic.CHEVRON, sty.ink, 28.dp) } }
                     // While something is dragged, the bin shows beside it: let go of a file or folder on it to send it to the trash.

@@ -25,14 +25,14 @@ public struct DepthSpec: Equatable {
 /// The shadow tokens, light and dark. CSS writes a colour #RRGGBBAA; here it is 0xAARRGGBB. Mirror the tokens, never invent.
 public enum StyDepth {
     private static let light: [Depth: DepthSpec] = [
-        .raised: DepthSpec([ShadowLayer(1, 2, 0x1C1E1B17), ShadowLayer(3, 10, 0x1A1E1B17)], 0xB3FFFFFF),
-        .card: DepthSpec([ShadowLayer(2, 6, 0x1F1E1B17), ShadowLayer(10, 28, 0x2E1E1B17)], 0xB3FFFFFF),
-        .focal: DepthSpec([ShadowLayer(4, 10, 0x1A1E1B17), ShadowLayer(28, 72, 0x401E1B17)], 0xB3FFFFFF),
+        .raised: DepthSpec([ShadowLayer(1, 2, 0x141E1B17), ShadowLayer(3, 8, 0x121E1B17)], 0x99FFFFFF),
+        .card: DepthSpec([ShadowLayer(2, 5, 0x171E1B17), ShadowLayer(8, 24, 0x211E1B17)], 0x99FFFFFF),
+        .focal: DepthSpec([ShadowLayer(4, 8, 0x141E1B17), ShadowLayer(24, 60, 0x301E1B17)], 0x99FFFFFF),
     ]
     private static let dark: [Depth: DepthSpec] = [
-        .raised: DepthSpec([ShadowLayer(1, 2, 0x80000000), ShadowLayer(3, 10, 0x59000000)], 0x14FFFFFF),
-        .card: DepthSpec([ShadowLayer(4, 14, 0x80000000), ShadowLayer(14, 36, 0x66000000)], 0x1AFFFFFF),
-        .focal: DepthSpec([ShadowLayer(12, 32, 0x99000000), ShadowLayer(32, 80, 0x73000000)], 0x1FFFFFFF),
+        .raised: DepthSpec([ShadowLayer(1, 2, 0x59000000), ShadowLayer(3, 8, 0x40000000)], 0x0FFFFFFF),
+        .card: DepthSpec([ShadowLayer(4, 12, 0x5E000000), ShadowLayer(12, 30, 0x4A000000)], 0x14FFFFFF),
+        .focal: DepthSpec([ShadowLayer(10, 26, 0x73000000), ShadowLayer(26, 64, 0x57000000)], 0x17FFFFFF),
     ]
 
     public static func spec(_ depth: Depth, dark: Bool) -> DepthSpec { (dark ? self.dark : light)[depth]! }

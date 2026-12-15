@@ -325,9 +325,9 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
             Note("Pair this tablet with your atrium to sync your notes.")
             androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
+                OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
                     enabled = !sync.searching) { Text(if (sync.searching) "Looking on this network…" else "Look again") }
-                sync.found.forEach { (name, a) -> androidx.compose.material3.OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
+                sync.found.forEach { (name, a) -> OutlinedButton({ addr = a; typed = false }) { Text("$name at $a") } }
             }
             if (!sync.searching && sync.found.isEmpty()) Text("No atrium found on this network. Type its address above.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
             Button({ step = 2 }, enabled = addr.isNotEmpty()) { Text("Next") }
@@ -344,7 +344,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
                     supportingText = if (roomError) ({ Text("Enter a number of GB, or leave it empty.") }) else null)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
-                androidx.compose.material3.OutlinedButton({ step = 1 }) { Text("Back") }
+                OutlinedButton({ step = 1 }) { Text("Back") }
                 Button({ if (choice == StorageChoice.FULL || parseCacheGb(roomText) != null) step = 3 else roomError = true }) { Text("Next") }
             }
         }
@@ -357,14 +357,14 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
             val reading = if (words.isBlank()) WordReading.EMPTY else sync.readWords(words)
             // The words the one being typed could become: a tap finishes it.
             if (reading.suggest.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                reading.suggest.forEach { w -> androidx.compose.material3.OutlinedButton({ words = completeLastWord(words, w) }) { Text(w) } }
+                reading.suggest.forEach { w -> OutlinedButton({ words = completeLastWord(words, w) }) { Text(w) } }
             }
             if (reading.problem.isNotEmpty()) Text(reading.problem, color = sty.honeyText)
             else reading.readsAs(words).takeIf { it.isNotEmpty() }?.let { Text(it, color = sty.inkMuted) }
             Note("The first three letters of a word are enough when they fit only one word. A typo doesn't use the words up.")
             val ready = addr.isNotEmpty() && reading.ready && sync.pairing is PairState.Idle
             Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
-                androidx.compose.material3.OutlinedButton({ step = 2 }, enabled = sync.pairing is PairState.Idle) { Text("Back") }
+                OutlinedButton({ step = 2 }, enabled = sync.pairing is PairState.Idle) { Text("Back") }
                 Button({
                     keep = choice; keepMb = parseCacheGb(roomText) ?: 0
                     val a = if (':' in addr) addr else "$addr:7879"
@@ -379,7 +379,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
             Text(p.message, color = sty.honeyText)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                 if (p.code == "revoked_key") Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.newKey() }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }; sync.dismissFailure() } }) { Text("Make a new key and try again") }
-                androidx.compose.material3.OutlinedButton({ sync.dismissFailure() }) { Text("OK") }
+                OutlinedButton({ sync.dismissFailure() }) { Text("OK") }
             }
         }
         else -> {}

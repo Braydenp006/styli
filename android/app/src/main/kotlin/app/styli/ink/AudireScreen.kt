@@ -215,7 +215,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
         title = { Text("Let people know you're recording") },
         text = { Text("Recording people may need their permission, and the rules differ by place: in some, everyone in the conversation has to agree. Styli keeps your recordings on your own devices.") },
         confirmButton = {
-            androidx.compose.material3.Button({
+            Button({
                 notice = false
                 scope.launch { withContext(Dispatchers.IO) { runCatching { sync.audireNoticeSeen() } }; speech = speech?.copy(noticeSeen = true); record() }
             }) { Text("Record") }
@@ -248,7 +248,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
             onDismissRequest = { naming = false },
             title = { Text("New folder") },
             text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
-            confirmButton = { androidx.compose.material3.Button({ naming = false; val n = name.trim(); if (n.isNotEmpty()) act("That folder couldn't be made.") { sync.makeAudireFolder(n) } }) { Text("Make folder") } },
+            confirmButton = { Button({ naming = false; val n = name.trim(); if (n.isNotEmpty()) act("That folder couldn't be made.") { sync.makeAudireFolder(n) } }) { Text("Make folder") } },
             dismissButton = { androidx.compose.material3.TextButton({ naming = false }) { Text("Cancel") } },
         )
     }
@@ -276,7 +276,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
             title = { Text("Delete \"${r.title}\" everywhere?") },
             text = { Text("The note, its audio and its transcript go to the trash on this device and, when they sync, on the atrium and your other devices. You can bring them back from the trash.") },
             confirmButton = {
-                androidx.compose.material3.Button(
+                Button(
                     { deleting = null; act("That recording couldn't be deleted.") { sync.deleteRecordingNote(r.note) } },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White),
                 ) { Text("Delete everywhere") }
@@ -542,7 +542,7 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
         onDismissRequest = { askReplace = false },
         title = { Text("Replace the filled-out notes?") },
         text = { Text("You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") },
-        confirmButton = { androidx.compose.material3.Button({ askReplace = false; act { sync.fillOut(id, true) } }) { Text("Replace") } },
+        confirmButton = { Button({ askReplace = false; act { sync.fillOut(id, true) } }) { Text("Replace") } },
         dismissButton = { androidx.compose.material3.TextButton({ askReplace = false }) { Text("Cancel") } },
     )
     if (naming && rec != null) {
@@ -557,7 +557,7 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
                 }
             },
             confirmButton = {
-                androidx.compose.material3.Button({ naming = false; act { sync.renameNote(id, name.trim()) } }, enabled = name.isNotBlank()) { Text("Rename") }
+                Button({ naming = false; act { sync.renameNote(id, name.trim()) } }, enabled = name.isNotBlank()) { Text("Rename") }
             },
             dismissButton = { androidx.compose.material3.TextButton({ naming = false }) { Text("Cancel") } },
         )
@@ -635,7 +635,7 @@ private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: Audir
             title = { Text("Name this speaker") },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(if (k == "you") "You" else "Person $k") }) },
             confirmButton = {
-                androidx.compose.material3.Button({
+                Button({
                     val names = rec.names.toMutableMap().apply { if (name.isBlank()) remove(k) else put(k, name.trim()) }
                     renaming = null
                     act { sync.setSpeakers(id, rec.listed.audio, names) }

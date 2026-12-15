@@ -319,7 +319,7 @@ private struct CurvedHoneyTrail: View {
 
             ZStack {
                 shape
-                    .trimmedPath(from: 0, to: p)
+                    .trim(from: 0, to: p)
                     .stroke(
                         Sty.honey,
                         style: StrokeStyle(lineWidth: 2.75, lineCap: .round, dash: [6, 7])

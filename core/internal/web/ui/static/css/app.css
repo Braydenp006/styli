@@ -232,7 +232,7 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 .tab-close { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: var(--space-1); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: pointer; opacity: .7; }
 .tab-close:hover { background: var(--hover); opacity: 1; }
 .tab-main:focus-visible, .tab-close:focus-visible, .tab-split:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
-.tab-split { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 var(--space-1) auto; min-height: 28px; padding: 0 var(--space-3); border: 1px solid var(--edge-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: 500 12px/16px var(--font-sans); cursor: pointer; }
+.tab-split { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 var(--space-1) auto; min-height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: var(--raise); box-shadow: var(--shadow-soft); color: var(--ink); font: 500 12px/16px var(--font-sans); cursor: pointer; }
 .vault-note { --sheet-width: 68rem; flex: 1 1 auto; width: 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-3) var(--space-6); }
 .note-head { position: sticky; top: var(--bar-h); z-index: 5; display: flex; align-items: center; gap: var(--space-3); margin: 0 calc(-1 * var(--space-3)); padding: var(--space-3); background: var(--bg); border-bottom: 1px solid var(--border); }
 .note-titles { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
@@ -529,7 +529,7 @@ mark.hit { background: var(--honey-tint); color: inherit; border-radius: var(--r
 .keys-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3); min-height: 36px; border-bottom: 1px solid var(--border); }
 .keys-label { font: 400 14px/20px var(--font-sans); }
 .keys-actions { display: inline-flex; gap: var(--space-3); min-width: 90px; justify-content: flex-end; }
-.key-btn, .key-fixed { min-width: 120px; min-height: 28px; padding: 0 var(--space-3); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: 500 13px/18px var(--font-sans); text-align: center; }
+.key-btn, .key-fixed { min-width: 120px; min-height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--raise); box-shadow: var(--shadow-soft); color: var(--ink); font: 500 13px/18px var(--font-sans); text-align: center; }
 .key-btn { cursor: pointer; }
 .key-btn:hover { background: var(--hover); }
 .key-btn.is-waiting { border-color: var(--honey-text); background: var(--honey-tint); }
@@ -1025,7 +1025,7 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 /* Folders inside Audire, as small folder cards; a recording swipes left to delete on touch screens. */
 .audire-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--space-2); }
 .audire-folders[hidden] { display: none; }
-.audire-folder { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-3) var(--space-3) var(--space-2); text-align: left; font: inherit; color: var(--ink); border: 1px solid var(--edge-strong); border-radius: var(--radius-md); background: var(--raise); box-shadow: var(--shadow-soft); cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
+.audire-folder { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-3) var(--space-3) var(--space-2); text-align: left; font: inherit; color: var(--ink); border: 0; border-radius: var(--radius-md); background: var(--raise); box-shadow: var(--shadow-soft); cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
 .audire-folder:hover { transform: translateY(-1px); }
 .audire-folder:active { transform: none; box-shadow: var(--shadow-sunk); }
 .audire-folder-tab { position: absolute; top: -5px; left: var(--space-3); width: 2.2rem; height: 6px; border-radius: 4px 4px 0 0; background: var(--honey); }
