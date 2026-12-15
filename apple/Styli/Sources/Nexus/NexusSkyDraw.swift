@@ -124,7 +124,7 @@ enum NexusSkyDraw {
             var t = c
             t.translateBy(x: at(mid, a).x, y: at(mid, a).y)
             t.rotate(by: .radians(a + .pi / 2))
-            t.draw(Text(ROMAN[i]).font(.custom("Georgia", size: size)).foregroundColor(ink), at: .zero, anchor: .center)
+            t.draw(Text(ROMAN[i]).font(.custom("Marcellus", size: size)).foregroundColor(ink), at: .zero, anchor: .center)
         }
     }
 

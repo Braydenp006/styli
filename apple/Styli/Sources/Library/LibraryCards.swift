@@ -106,7 +106,7 @@ struct PinBadge: View {
         StyIcon(ic: .pin, color: Sty.honey, size: 20)
             .frame(width: 28, height: 28)
             .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusSm, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: StySize.radiusSm, style: .continuous).strokeBorder(Sty.honey, lineWidth: 1) }
+            .overlay { RoundedRectangle(cornerRadius: StySize.radiusSm, style: .continuous).strokeBorder(Sty.honeyText, lineWidth: 1) }
             .accessibilityLabel("Pinned")
     }
 }
@@ -330,7 +330,7 @@ struct FilterChip: View {
                 .padding(.horizontal, StySize.space3)
                 .frame(minHeight: StySize.touch)
                 // An option stands up softly off the page; the chosen one is sunk in, with a honey edge.
-                .stySoft(in: StyShape.md, fill: on && special ? Sty.honey : Sty.raise, sunk: on)
+                .stySoft(in: StyShape.md, fill: on && special ? Sty.honey : Sty.raise, edge: on && special ? Sty.honeyText : Sty.borderStrong, sunk: on)
                 .overlay { if on && !special { StyShape.md.strokeBorder(Sty.honey.opacity(0.6), lineWidth: 1) } }
                 .contentShape(StyShape.md)
         }

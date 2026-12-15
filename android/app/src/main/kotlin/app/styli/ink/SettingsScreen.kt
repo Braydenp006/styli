@@ -189,7 +189,7 @@ private fun NexusSettings(s: AppSettings) {
             val stops = if (sty.dark) p.dark else p.light
             Column(
                 Modifier.width(168.dp).stySoft(StyShapes.Md, sunk = on)
-                    .then(if (on) Modifier.border(2.dp, sty.honey, StyShapes.Md) else Modifier)
+                    .then(if (on) Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)
                     .clickable(onClickLabel = p.name) { s.nexusPalette = i }.padding(StySize.space3),
                 verticalArrangement = Arrangement.spacedBy(StySize.space2),
             ) {
@@ -215,7 +215,7 @@ private fun NexusSettings(s: AppSettings) {
             Text("Suggested paths", color = sty.ink, style = MaterialTheme.typography.titleSmall)
             Note("The Paths section offers paths put together from notes that belong together. Nothing is saved until you accept one.")
         }
-        androidx.compose.material3.Switch(s.pathSuggestions, { s.pathSuggestions = it })
+        androidx.compose.material3.Switch(s.pathSuggestions, { s.pathSuggestions = it }, colors = styleSwitchColors())
     }
     Chips("Notes off a picked path", AppSettings.FADE_NAMES, s.nexusFade) { s.nexusFade = it }
 }

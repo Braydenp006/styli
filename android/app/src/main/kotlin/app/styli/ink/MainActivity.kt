@@ -1701,7 +1701,7 @@ private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntStat
 private fun ZoomPillButton(text: String, onClick: () -> Unit) {
     val sty = LocalSty.current
     Box(
-        Modifier.heightIn(min = 36.dp).clip(ZoomButtonShape).background(sty.surface.copy(alpha = 0.55f))
+        Modifier.heightIn(min = StySize.touch).clip(ZoomButtonShape).background(sty.surface.copy(alpha = 0.55f))
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = sty.ink, style = MaterialTheme.typography.labelLarge) }

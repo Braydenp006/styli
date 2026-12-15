@@ -1864,7 +1864,7 @@ of the input file used when generating it.  This code is not
 standalone and requires a support library to be linked with it.  This
 support library is itself covered by the above license.
 
-== The web pages, the desktop app and the editor ==
+== The web pages, the desktop app, the editor, and the fonts in every app ==
 
 Inter (typeface)
 

@@ -359,7 +359,7 @@ private struct NexusSettings: View {
             .padding(StySize.space3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .stySoft(in: StyShape.md, sunk: chosen)
-            .overlay { if chosen { StyShape.md.strokeBorder(Sty.honey, lineWidth: 2) } }
+            .overlay { if chosen { StyShape.md.strokeBorder(Sty.honeyText, lineWidth: 2) } }
             .contentShape(StyShape.md)
         }
         .buttonStyle(.plain)

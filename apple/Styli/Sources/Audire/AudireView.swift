@@ -229,7 +229,7 @@ struct AudireView: View {
         .padding(StySize.space3)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .stySoft(in: StyShape.md, sunk: dropOver == f)
-        .overlay { if dropOver == f { StyShape.md.strokeBorder(Sty.honey, lineWidth: 2) } }
+        .overlay { if dropOver == f { StyShape.md.strokeBorder(Sty.honeyText, lineWidth: 2) } }
         .contentShape(StyShape.md)
     }
 
@@ -436,7 +436,7 @@ private struct AudireNoteView: View {
                 }
                 .padding(.bottom, StySize.space6)
             }
-            .onChange(of: playing) { _, i in if player.playing && i >= 0 { withAnimation { proxy.scrollTo(i, anchor: .center) } } }
+            .onChange(of: playing) { _, i in if player.playing && i >= 0 { withAnimation(styMotion(.default)) { proxy.scrollTo(i, anchor: .center) } } }
             .environment(\.openURL, OpenURLAction { url in
                 guard url.scheme == "seek", let ms = Int64(url.absoluteString.dropFirst("seek:".count)) else { return .systemAction }
                 player.seek(ms, play: true)
@@ -556,7 +556,7 @@ private struct PlayerBar: View {
     var body: some View {
         HStack(spacing: StySize.space3) {
             Button { player.toggle() } label: {
-                Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(Sty.onHoney)
+                Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(.body, weight: .semibold)).foregroundStyle(Sty.onHoney)
                     .frame(width: StySize.touch, height: StySize.touch).background(Sty.honey, in: Circle())
             }
             .buttonStyle(.plain).accessibilityLabel(player.playing ? "Pause" : "Play")

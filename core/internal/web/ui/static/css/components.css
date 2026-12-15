@@ -6,16 +6,16 @@
 .sty-btn--primary:hover{filter:brightness(1.05)}
 .sty-btn--secondary{background:var(--surface);border-color:var(--border-strong)}
 .sty-btn--secondary:hover{background:var(--sidebar)}
-.sty-btn--ghost:hover{background:var(--honey-tint)}
+.sty-btn--ghost:hover{background:var(--hover)}
 .sty-btn--danger{background:var(--surface);border-color:var(--danger);color:var(--danger)}
 .sty-btn:disabled{opacity:.45;cursor:not-allowed}
 .sty-field{display:flex;flex-direction:column;gap:var(--space-1);font:500 13px/18px var(--font-sans);color:var(--ink)}
-.sty-input{min-height:40px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--border-strong);background:var(--surface);color:var(--ink);font:400 15px/24px var(--font-sans)}
+.sty-input{min-height:40px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--border-strong);background:var(--surface);color:var(--ink);font:400 16px/24px var(--font-sans)}
 .sty-input::placeholder{color:var(--ink-muted)}
 .sty-help{font:400 12px/16px var(--font-sans);color:var(--ink-muted)}
 .sty-nav{display:flex;flex-direction:column;gap:2px;background:var(--sidebar);padding:var(--space-3);border-radius:var(--radius-lg)}
 .sty-nav-item{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:0 var(--space-3);border-radius:var(--radius-md);font:500 14px/20px var(--font-sans);color:var(--ink-muted);text-decoration:none}
-.sty-nav-item:hover{color:var(--ink);background:var(--honey-tint)}
+.sty-nav-item:hover{color:var(--ink);background:var(--hover)}
 .sty-nav-item.is-active{color:var(--ink);background:var(--surface);font-weight:600}
 .sty-nav-count{margin-left:auto;font:500 12px/16px var(--font-sans);color:var(--ink-muted)}
 .sty-note-card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-5);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink)}
@@ -30,7 +30,7 @@
 .sty-toggle input{position:absolute;opacity:0;width:1px;height:1px}
 .sty-toggle span{position:relative;width:40px;height:24px;border-radius:var(--radius-pill);background:var(--surface);border:1px solid var(--border-strong);transition:background .15s}
 .sty-toggle span::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:var(--radius-pill);background:var(--ink-muted);transition:transform .15s}
-.sty-toggle input:checked+span{background:var(--honey);border-color:var(--honey)}
+.sty-toggle input:checked+span{background:var(--honey);border-color:var(--honey-text)}
 .sty-toggle input:checked+span::after{transform:translateX(16px);background:var(--on-honey)}
 
 /* ---- App shell and the tablet's menu pattern (added with the web UI rebuild) ---- */
@@ -46,11 +46,11 @@
 .sty-fab:hover{filter:brightness(1.05)}
 .sty-fab:focus-visible,.sty-icon-btn:focus-visible,.sty-menu-item:focus-visible,.sty-filter:focus-visible{outline:2px solid var(--honey-text);outline-offset:2px}
 .sty-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--radius-md);border:1px solid var(--border-strong);background:var(--surface);color:var(--ink);cursor:pointer}
-.sty-icon-btn:hover{background:var(--honey-tint)}
+.sty-icon-btn:hover{background:var(--hover)}
 .sty-icon-btn[aria-expanded="true"]{background:var(--honey-tint)}
 .sty-menu{position:fixed;z-index:50;min-width:220px;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:var(--space-2);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-card);display:flex;flex-direction:column;gap:2px}
 .sty-menu-item{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:40px;padding:0 var(--space-3);border:0;border-radius:var(--radius-md);background:none;color:var(--ink);font:500 14px/20px var(--font-sans);text-align:left;cursor:pointer}
-.sty-menu-item:hover,.sty-menu-item:focus-visible{background:var(--honey-tint)}
+.sty-menu-item:hover,.sty-menu-item:focus-visible{background:var(--hover)}
 .sty-menu-item:disabled{opacity:.45;cursor:not-allowed}
 .sty-menu-item.is-danger{color:var(--danger)}
 
@@ -63,16 +63,16 @@
 .sty-menu-sep{height:1px;margin:var(--space-1) var(--space-2);background:var(--border)}
 .sty-menu-heading{padding:var(--space-2) var(--space-3) 2px;color:var(--ink-muted);font:600 12px/16px var(--font-sans)}
 .sty-filter{display:inline-flex;align-items:center;min-height:36px;padding:0 var(--space-4);border:1px solid var(--border-strong);border-radius:var(--radius-md);background:transparent;color:var(--ink);font:500 14px/20px var(--font-sans);cursor:pointer}
-.sty-filter:hover{background:var(--honey-tint)}
-.sty-filter[aria-pressed="true"]{background:var(--honey-tint);border-color:var(--honey);font-weight:600}
+.sty-filter:hover{background:var(--hover)}
+.sty-filter[aria-pressed="true"]{background:var(--honey-tint);border-color:var(--honey-text);font-weight:600}
 .sty-search{display:flex;align-items:center;gap:var(--space-2);min-height:44px;padding:0 var(--space-3);border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);color:var(--ink-muted)}
-.sty-search input{flex:1 1 auto;min-width:0;border:0;background:none;color:var(--ink);font:400 15px/24px var(--font-sans);outline:none}
+.sty-search input{flex:1 1 auto;min-width:0;border:0;background:none;color:var(--ink);font:400 16px/24px var(--font-sans);outline:none}
 .sty-search:focus-within{outline:2px solid var(--honey-text);outline-offset:2px}
 .sty-section-head{display:flex;align-items:center;gap:var(--space-2);padding:0;border:0;background:none;color:var(--ink);font:400 22px/28px var(--font-display);cursor:pointer}
 .sty-section-head svg{transition:transform .15s}
 .sty-section-head[aria-expanded="true"] svg{transform:rotate(90deg)}
 .sty-tile{display:flex;flex-direction:column;align-items:center;gap:var(--space-1);width:132px;padding:var(--space-2);border:1px solid transparent;border-radius:var(--radius-lg);background:none;color:var(--ink);text-decoration:none;text-align:center;cursor:pointer}
-.sty-tile:hover{background:var(--honey-tint)}
+.sty-tile:hover{background:var(--hover)}
 .sty-tile-name{font:500 15px/20px var(--font-sans);overflow-wrap:anywhere}
 .sty-tile-meta{color:var(--ink-muted);font:400 13px/18px var(--font-sans)}
 .sty-cover{display:flex;flex-direction:column;gap:var(--space-2);width:196px;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);text-decoration:none;cursor:pointer}
@@ -80,22 +80,27 @@
 .sty-cover-page{position:relative;height:176px;overflow:hidden;border-radius:var(--radius-sm);background:#FFFDF8;color:#1E1B17;padding:10px 12px;font:400 7px/10px var(--font-sans);white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 0 0 1px var(--border)}
 .sty-cover-name{font:500 15px/20px var(--font-sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sty-cover-meta{color:var(--ink-muted);font:400 13px/18px var(--font-sans)}
-.is-selected{outline:2px solid var(--honey);outline-offset:-2px}
+.is-selected{outline:2px solid var(--honey-text);outline-offset:-2px}
 
 /* Depth (2026-12-13, soft): controls are a flat face a shade lighter than the page, pushed out by a light shadow
    above-left and a dark one below-right. Pressed, on or picked, they sink in. No gradients. */
-.sty-btn--secondary,.sty-icon-btn,.sty-filter,.sty-fab{background:var(--raise);border-color:transparent}
+.sty-btn--secondary,.sty-icon-btn,.sty-filter,.sty-fab{background:var(--raise);border-color:var(--border-strong)}
+.sty-btn--primary,.sty-fab--primary{border-color:var(--honey-text)}
 .sty-btn--primary,.sty-btn--secondary,.sty-btn--danger,.sty-icon-btn,.sty-filter,.sty-fab{box-shadow:var(--shadow-soft);transition:box-shadow .12s ease,transform .12s ease,filter .12s ease}
 .sty-btn--danger{background:var(--raise)}
-.sty-btn--secondary:hover,.sty-icon-btn:hover,.sty-filter:hover{background:var(--raise);filter:brightness(1.03)}
+.sty-btn--secondary:hover,.sty-icon-btn:hover,.sty-filter:hover{background:linear-gradient(var(--hover),var(--hover)),var(--raise)}
 .sty-btn--primary:active,.sty-btn--secondary:active,.sty-btn--danger:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active,.sty-icon-btn[aria-pressed=true],.sty-filter[aria-pressed=true],.sty-filter[aria-checked=true]{box-shadow:var(--shadow-sunk);transform:translateY(1px)}
 .sty-btn--ghost:active{background:var(--honey-tint);transform:translateY(1px)}
-.sty-chip[role=radio],.sty-chip[aria-pressed]{border:1px solid transparent;background:var(--raise);box-shadow:var(--shadow-soft);cursor:pointer;min-height:30px;padding:0 var(--space-3)}
-.sty-chip[aria-checked=true],.sty-chip[aria-pressed=true]{background:var(--raise);border-color:var(--honey);color:var(--honey-text);box-shadow:var(--shadow-sunk)}
-.sty-toggle span{background:var(--raise);border-color:transparent;box-shadow:var(--shadow-sunk)}
+.sty-chip[role=radio],.sty-chip[aria-pressed]{border:1px solid var(--border-strong);background:var(--raise);box-shadow:var(--shadow-soft);cursor:pointer;min-height:30px;padding:0 var(--space-3)}
+.sty-chip[aria-checked=true],.sty-chip[aria-pressed=true]{background:var(--honey-tint);border-color:var(--honey-text);color:var(--honey-text);box-shadow:var(--shadow-sunk)}
+.sty-toggle span{background:var(--raise);border-color:var(--border-strong);box-shadow:var(--shadow-sunk)}
 .sty-toggle span::after{background:var(--raise);box-shadow:var(--shadow-soft)}
 .sty-toggle input:checked+span::after{background:var(--surface)}
 .sty-menu{box-shadow:var(--shadow-focal)}
-@media (prefers-reduced-motion:reduce){.sty-btn,.sty-icon-btn,.sty-filter,.sty-fab{transition:none}.sty-btn:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active{transform:none}}
+/* Touch screens: every control is at least 44 by 44 (DESIGN-SYSTEM.md, touch targets). A small chip keeps its look and grows its tap area. */
+@media (pointer:coarse){.sty-btn,.sty-input,.sty-nav-item,.sty-menu-item,.sty-filter,.sty-search,.sty-toggle{min-height:44px}.sty-icon-btn{width:44px;height:44px}.sty-chip[role=radio],.sty-chip[aria-pressed]{position:relative}.sty-chip[role=radio]::before,.sty-chip[aria-pressed]::before{content:"";position:absolute;inset:-7px 0}}
+
+/* Reduced motion: nothing slides, springs, scales or drifts; changes are instant (DESIGN-SYSTEM.md, motion). */
+@media (prefers-reduced-motion:reduce){*,::before,::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important;scroll-behavior:auto!important}.sty-btn:active,.sty-btn--ghost:active,.sty-icon-btn:active,.sty-filter:active,.sty-fab:active,.sty-filter[aria-pressed=true],.sty-icon-btn[aria-pressed=true],.sty-filter[aria-checked=true]{transform:none}}
 
 @supports (corner-shape: squircle){*,::before,::after{corner-shape:squircle}.sty-toggle span,.sty-toggle span::after{corner-shape:round}} /* every rounded box is a squircle; pills stay round */

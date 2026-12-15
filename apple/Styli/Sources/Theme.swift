@@ -50,19 +50,22 @@ enum StySize {
     static let touch: CGFloat = 44   // touch targets (DESIGN-SYSTEM.md, Spacing)
 }
 
+/// Motion that follows Reduce Motion (DESIGN-SYSTEM.md, motion): with it on, nil, so the change is instant instead of a
+/// slide or a spring. Wrap every animation that moves something: `withAnimation(styMotion(.spring(duration: 0.3)))`.
+func styMotion(_ animation: Animation?) -> Animation? { UIAccessibility.isReduceMotionEnabled ? nil : animation }
+
 /// Squircles: `.continuous` is iOS's corner that eases into the edge (DESIGN-SYSTEM.md, Shape).
 enum StyShape {
     static let md = RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous)
     static let lg = RoundedRectangle(cornerRadius: StySize.radiusLg, style: .continuous)
 }
 
-/// Type styles (the `type` tokens), scaled with the person's text size. The faces are not bundled yet (as on Android), so
-/// each falls back as its token's family says: Marcellus to Georgia, Inter to the system sans (a missing custom font falls
-/// back to it), JetBrains Mono to Menlo. Bundling the fonts later needs no change here beyond the names.
+/// Type styles (the `type` tokens), scaled with the person's text size (Dynamic Type). Marcellus and Inter are bundled in
+/// Resources/Fonts and listed under UIAppFonts (project.yml); JetBrains Mono is not, so code falls back to Menlo.
 enum StyType {
-    static let display = Font.custom("Georgia", size: 40, relativeTo: .largeTitle)               // display, 40/44
-    static let title = Font.custom("Georgia", size: 32, relativeTo: .title)                      // title, 32/38
-    static let heading = Font.custom("Georgia", size: 22, relativeTo: .title2)                   // heading, 22/28
+    static let display = Font.custom("Marcellus", size: 40, relativeTo: .largeTitle)               // display, 40/44
+    static let title = Font.custom("Marcellus", size: 32, relativeTo: .title)                      // title, 32/38
+    static let heading = Font.custom("Marcellus", size: 22, relativeTo: .title2)                   // heading, 22/28
     static let body = Font.custom("Inter", size: 15, relativeTo: .body)                          // body, 15/24
     static let bodyStrong = Font.custom("Inter", size: 15, relativeTo: .body).weight(.semibold)  // body-strong, 15/24
     static let ui = Font.custom("Inter", size: 14, relativeTo: .callout).weight(.medium)         // ui, 14/20
@@ -104,10 +107,10 @@ struct StyButtonStyle: ButtonStyle {
             .foregroundStyle(primary ? Sty.onHoney : Sty.ink)
             .padding(.horizontal, StySize.space4)
             .frame(minHeight: StySize.touch)
-            .stySoft(in: StyShape.md, fill: primary ? Sty.honey : Sty.raise, sunk: pressed)
+            .stySoft(in: StyShape.md, fill: primary ? Sty.honey : Sty.raise, edge: primary ? Sty.honeyText : Sty.borderStrong, sunk: pressed)
             .opacity(enabled ? 1 : 0.5)
             .offset(y: pressed ? 1 : 0)
-            .animation(pressed ? nil : .spring(duration: 0.25), value: pressed) // down at once under the finger; only the release springs
+            .animation(styMotion(pressed ? nil : .spring(duration: 0.25)), value: pressed) // down at once under the finger; only the release springs
             .contentShape(StyShape.md)
     }
 }
@@ -140,9 +143,12 @@ enum StySoft {
 }
 
 extension View {
-    /// A control's face: `raise` (or honey for the main button), raised softly, or sunk in when `sunk`.
-    func stySoft<S: InsettableShape>(in shape: S, fill: Color = Sty.raise, sunk: Bool = false) -> some View {
-        self.background {
+    /// A control's face: `raise` (or honey for the main button), raised softly, or sunk in when `sunk`. It keeps a hairline
+    /// `edge` (border-strong; honey-text on a honey face): the face is barely lighter than the page, so the shadow alone
+    /// vanishes in bright light (DESIGN-SYSTEM.md, Visual foundations, 2026-12-15).
+    func stySoft<S: InsettableShape>(in shape: S, fill: Color = Sty.raise, edge: Color = Sty.borderStrong, sunk: Bool = false) -> some View {
+        self.overlay { shape.strokeBorder(edge, lineWidth: 1) }
+        .background {
             if sunk {
                 shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
             } else {

@@ -401,7 +401,7 @@ private struct StopRow: View {
         .background(GeometryReader { g in Color.clear.onAppear { height = g.size.height }.onChange(of: g.size.height) { _, h in height = h } })
         .background(dragging ? Sty.surface : Color.clear) // lifted over the stops it passes
         .offset(y: offset)
-        .animation(dragging ? nil : .spring(duration: 0.25), value: offset) // the dragged row follows the finger; the rest ease aside
+        .animation(styMotion(dragging ? nil : .spring(duration: 0.25)), value: offset) // the dragged row follows the finger; the rest ease aside
         .zIndex(dragging ? 1 : 0)
         .onAppear { comment = entry.comment }
         .onChange(of: entry.comment) { _, c in if !focused { comment = c } }

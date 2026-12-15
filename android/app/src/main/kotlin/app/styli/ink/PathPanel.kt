@@ -519,7 +519,7 @@ private fun StopRow(ctl: PathController, i: Int, e: SyncCore.PathEntry, onMap: B
             ) { if (file != null) Cover(file, 30.dp, 40.dp, Modifier) else StyIcon(Ic.NEXUS, sty.inkMuted, 14.dp) }
             Text(
                 e.title.ifBlank { "An untitled note" },
-                Modifier.weight(1f).heightIn(min = 40.dp).clickable(enabled = onMap || file != null) {
+                Modifier.weight(1f).heightIn(min = StySize.touch).clickable(enabled = onMap || file != null) {
                     if (onMap) onFocusStop(i) else if (file != null) { ctl.visited(e.id); onOpen(file) }
                 }.padding(vertical = StySize.space2),
                 color = if (onMap || file != null) sty.honeyText else sty.ink, style = MaterialTheme.typography.titleSmall,

@@ -51,7 +51,7 @@ struct FolderPanel: View {
         }
     }
 
-    private func close() { withAnimation(.spring(duration: 0.3)) { model.panelShown = false } }
+    private func close() { withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = false } }
 
     private struct Named { let folder: Folder; var id: ObjectIdentifier { ObjectIdentifier(folder) } }
 
@@ -138,12 +138,12 @@ struct FolderArrowButton: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 14 / 44, style: .continuous)
-        Button { withAnimation(.spring(duration: 0.3)) { model.panelShown = !back } } label: {
+        Button { withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = !back } } label: {
             StyIcon(ic: .chevron, size: size / 2).rotationEffect(.degrees(turned ?? back ? 180 : 0))
                 .frame(width: size, height: size)
                 .background(Sty.honeyTint, in: shape)
                 .background(Sty.bg.opacity(0.7), in: shape)
-                .overlay { shape.strokeBorder(Sty.honey, lineWidth: 2) }
+                .overlay { shape.strokeBorder(Sty.honeyText, lineWidth: 2) }
                 .styDepth(.card, in: shape)
         }
         .buttonStyle(.plain).accessibilityLabel(back ? "Close the folders" : "Folders")

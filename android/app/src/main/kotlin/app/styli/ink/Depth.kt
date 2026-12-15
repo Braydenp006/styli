@@ -96,14 +96,16 @@ fun Modifier.styGlass(shape: Shape): Modifier = composed {
 /**
  * Soft depth (tokens shadow-soft and shadow-sunk, decided 2026-12-13): a flat face pushed out of the page by a light shadow
  * above-left and a dark one below-right, or sunk into it ([sunk]) while pressed, on or picked. No gradients. The face is
- * [fill], or `raise` when none is given. Put it before the element's padding; whatever holds it must not clip the shadow.
+ * [fill], or `raise` when none is given. Every soft control keeps a hairline `border-strong` outline (decided 2026-12-15): the
+ * face is barely lighter than the page, so the shadow alone vanishes in bright light. Put it before the element's padding;
+ * whatever holds it must not clip the shadow.
  */
 fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): Modifier = composed {
     val sty = LocalSty.current
     val face = fill ?: sty.raise
     val s = StySoft
-    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face)
-    else clip(shape).background(face).drawBehind {
+    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face).border(1.dp, sty.borderStrong, shape)
+    else clip(shape).background(face).border(1.dp, sty.borderStrong, shape).drawBehind {
         innerShadow(shape, 2f, 2f, if (sty.dark) 6f else 5f, if (sty.dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
         innerShadow(shape, -2f, -2f, 5f, if (sty.dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
     }

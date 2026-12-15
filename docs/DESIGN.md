@@ -511,6 +511,16 @@ The full plan, for review, is `docs/audire-and-nexus-paths-plan.md`. In short:
 
 Every screen below is v1 unless marked later. Screens use the Styli design system.
 
+**How every app should feel (decided 2026-12-15, Apple's design principles on every platform):**
+- **Animations are springs** that can be caught and turned round at any point, never fixed-time curves that must play out. Fixed times stay only where timing is the point: the live sound meter, a fade that waits for a slide, the Nexus camera.
+- **Buttons answer at once:** pressed down the moment they are touched, only the release animates. A control that changes state (the folders arrow turning) changes the moment it is tapped, not when the animation it starts has finished.
+- **A button keeps its size when its words change** (Pause and Resume, Sync now and Syncing…): it is as wide as its longest wording (`SteadyText` in Theme.swift and Buttons.kt).
+- **One card at a time:** a new card replaces the one showing (opening Paths replaces a picked note's card) rather than stacking on it.
+- **What floats on a sheet moves with it as one piece** (the page bar, zoom bar and folders arrow on the converted-text sheet), following the finger, measured on the screen rather than on the moving view.
+- **Floating bars have rounded-square (squircle) corners**, like the folders arrow, not capsules.
+- **Reduced motion and the Apple design review (2026-12-15):** every app follows the system's reduced-motion setting: springs, slides and drifts become an instant change or a short fade. Raised controls keep a hairline outline, touch targets are 44 on touch screens, text follows the system text size, and Marcellus and Inter are bundled everywhere; the rules are in `design/DESIGN-SYSTEM.md`.
+- **Accessibility:** handwritten pages are read out from their converted text, pictures are described by the reader, the web has a skip link and is checked with axe-core in CI, the picked note on the Nexus map is announced, and iPhone text follows the system text size (see Settings, About, and the accessibility statement in `core/internal/legal`).
+
 ### Setup and pairing (all devices)
 
 | Screen | What it does |
@@ -762,6 +772,9 @@ OmniRoute (free and cheap models) is marked only for tasks that are isolated, lo
 | Paths | A Paths section in the Nexus; the Itinerarium tab, board, endings and quizzes dropped (decided 2026-12-13) | A path is a way through the graph, so it reads best drawn on it |
 | Sticky notes and to-dos | Belong to the note, in its own files, shown everywhere it appears (decided 2026-12-13) | One place for them, whatever path or screen the note is seen from |
 | Audire | Transcription on the device that recorded; filling out on the device or the reader; audio kept (decided 2026-12-13) | Recordings never leave the user's own devices to be transcribed |
+| Motion and feel | Springs, instant presses, steady button widths, one card at a time (decided 2026-12-15) | Apple's design principles: everything answers at once and can be interrupted |
+| Accessibility checks | axe-core on the web in CI; the iPhone's accessibility audit and Android's checks wait for phase 7 (decided 2026-12-15) | The web runs headless in CI; the other two need a UI test target or an emulator |
+| Beta testers | Every push to main reaches TestFlight's internal group; external testers get a build only when asked (decided 2026-12-15, `docs/APPLE.md`) | External testers are emailed for each build |
 
 ## List for the future
 

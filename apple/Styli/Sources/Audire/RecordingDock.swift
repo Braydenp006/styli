@@ -29,7 +29,7 @@ struct RecordingDock: View {
                         ZStack(alignment: .leading) {
                             Capsule().fill(Sty.border)
                             Capsule().fill(Sty.honey).frame(width: g.size.width * CGFloat(rec.paused ? 0 : min(max(rec.level, 0), 1)))
-                                .animation(.linear(duration: 0.1), value: rec.level)
+                                .animation(styMotion(.linear(duration: 0.1)), value: rec.level)
                         }
                     }
                     .frame(height: 8)

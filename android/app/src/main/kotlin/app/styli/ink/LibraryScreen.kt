@@ -397,7 +397,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 // Also a place to drop things: a note dragged onto Back moves up a level (a phone shows no path).
                                 Modifier.padding(end = StySize.space3).size(StySize.touch).dropTarget(drag, inFolder.parent ?: lib.root, key = "back" to inFolder)
                                     .clip(StyShapes.Crumb).background(if (hover === (inFolder.parent ?: lib.root)) sty.honey else sty.honeyTint)
-                                    .border(2.dp, sty.honey, StyShapes.Crumb).clickable { ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
+                                    .border(2.dp, sty.honeyText, StyShapes.Crumb).clickable { ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
                                 contentAlignment = Alignment.Center,
                             ) { Box(Modifier.rotate(180f)) { StyIcon(Ic.CHEVRON, sty.ink, 24.dp) } }
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -540,7 +540,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     val fabs: @Composable () -> Unit = {
                         Box {
                             Box(
-                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honey, StyShapes.Fab).clickable { plusOpen = true },
+                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab).clickable { plusOpen = true },
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.PLUS, sty.ink, 28.dp) }
                             DropdownMenu(plusOpen, { plusOpen = false }) {
@@ -555,7 +555,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             // On a phone the honey button is the quick note in Markdown (typing is what a phone is for), and
                             // the new handwritten note is the glass one, as on the iPhone.
                             Box(
-                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honey, StyShapes.Fab)
+                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
                                     .semantics { contentDescription = "New handwritten note" }
                                     .clickable { creating = true },
                                 contentAlignment = Alignment.Center,
@@ -569,7 +569,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         } else {
                             // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                             Box(
-                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honey, StyShapes.Fab)
+                                Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
                                     .semantics { contentDescription = "Quick note" }
                                     .clickable { ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) } },
                                 contentAlignment = Alignment.Center,
@@ -595,7 +595,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     // The arrow opens and closes the folder panel (same look as the plus; it points back while the panel is open).
                     Box(
                         Modifier.size(60.dp).shadow(8.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint)
-                            .border(2.dp, sty.honey, StyShapes.Fab).clickable { ui.panelOpen = !ui.panelOpen },
+                            .border(2.dp, sty.honeyText, StyShapes.Fab).clickable { ui.panelOpen = !ui.panelOpen },
                         contentAlignment = Alignment.Center,
                     ) { Box(Modifier.rotate(if (ui.panelOpen) 180f else 0f)) { StyIcon(Ic.CHEVRON, sty.ink, 28.dp) } }
                     // While something is dragged, the bin shows beside it: let go of a file or folder on it to send it to the trash.
@@ -805,7 +805,7 @@ private fun SubHeading(text: String) =
 @Composable
 private fun PinBadge() {
     val sty = LocalSty.current
-    Box(Modifier.size(28.dp).clip(StyShapes.Badge).background(sty.surface).border(1.dp, sty.honey, StyShapes.Badge), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(28.dp).clip(StyShapes.Badge).background(sty.surface).border(1.dp, sty.honeyText, StyShapes.Badge), contentAlignment = Alignment.Center) {
         StyIcon(Ic.PIN, sty.honey, 20.dp)
     }
 }
@@ -1067,7 +1067,7 @@ internal fun SoftChip(selected: Boolean, text: String, special: Boolean = false,
     Box(
         Modifier.heightIn(min = StySize.touch)
             .stySoft(shape, sunk = selected, fill = if (selected && special) sty.honey else null)
-            .then(if (selected && !special) Modifier.border(1.dp, sty.honey.copy(alpha = 0.6f), shape) else Modifier)
+            .then(if (selected && !special) Modifier.border(2.dp, sty.honeyText, shape) else Modifier)
             .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
             .padding(horizontal = StySize.space3),
         contentAlignment = Alignment.Center,

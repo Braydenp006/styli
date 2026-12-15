@@ -727,7 +727,7 @@ private fun NexusCardDetails(m: NexusMap, i: Int, file: NoteFile?, looked: Boole
     if (near.isNotEmpty()) {
         Text("Related", Modifier.padding(top = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
         for ((j, why) in near) Column {
-            Text(m.titles[j], Modifier.heightIn(min = 28.dp).pointerInput(j) { detectTapGestures { focus(j) } }, color = sty.honeyText, style = MaterialTheme.typography.bodyMedium)
+            Text(m.titles[j], Modifier.heightIn(min = StySize.touch).pointerInput(j) { detectTapGestures { focus(j) } }, color = sty.honeyText, style = MaterialTheme.typography.bodyMedium)
             if (why.isNotEmpty()) Text(if (why.length > 60) why.take(60) + "…" else why, color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
         }
     }

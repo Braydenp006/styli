@@ -18,6 +18,8 @@ final class CanvasAnimator: NSObject {
     var isRunning: Bool { link != nil }
 
     func run() {
+        // Reduce Motion: jump to the end at once, as Android's ValueAnimator does when animations are removed.
+        if UIAccessibility.isReduceMotionEnabled { update(1); end?(); return }
         start = CACurrentMediaTime()
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.add(to: .main, forMode: .common)

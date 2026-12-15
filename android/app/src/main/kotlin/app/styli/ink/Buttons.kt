@@ -64,7 +64,9 @@ fun Button(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: Shape = StyShapes.Md,
     colors: ButtonColors = ButtonDefaults.buttonColors(), content: @Composable RowScope.() -> Unit,
 ) = Soft(modifier, shape, enabled) { m, source ->
-    androidx.compose.material3.Button(onClick, m, enabled, shape, colors, flat, null, interactionSource = source, content = content)
+    // The honey button keeps a honey-text outline, like every raised control (DESIGN-SYSTEM.md, Visual foundations).
+    val edge = if (enabled) BorderStroke(1.dp, LocalSty.current.honeyText) else null
+    androidx.compose.material3.Button(onClick, m, enabled, shape, colors, flat, edge, interactionSource = source, content = content)
 }
 
 /** The quieter button: the `raise` colour (where the caller gave none), raised softly off the page. */
@@ -75,10 +77,20 @@ fun OutlinedButton(
 ) {
     val sty = LocalSty.current
     val face = if (colors.containerColor == Color.Transparent) colors.copy(containerColor = sty.raise) else colors
-    val border = if (enabled) null else BorderStroke(1.dp, sty.border)
+    val border = BorderStroke(1.dp, if (enabled) sty.borderStrong else sty.border)
     Soft(modifier, shape, enabled) { m, source ->
         androidx.compose.material3.OutlinedButton(onClick, m, enabled, shape, face, flat, border, interactionSource = source, content = content)
     }
+}
+
+/** A switch's colours: an outlined track when off, and a honey track with a honey-text outline when on, so both read without the fill. */
+@Composable
+fun styleSwitchColors(): androidx.compose.material3.SwitchColors {
+    val sty = LocalSty.current
+    return androidx.compose.material3.SwitchDefaults.colors(
+        checkedTrackColor = sty.honey, checkedBorderColor = sty.honeyText, checkedThumbColor = sty.surface, checkedIconColor = sty.ink,
+        uncheckedTrackColor = sty.raise, uncheckedBorderColor = sty.borderStrong, uncheckedThumbColor = sty.inkMuted,
+    )
 }
 
 @Composable

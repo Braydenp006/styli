@@ -167,7 +167,7 @@ def main():
         "== The Android app ==",
         "\n\n".join(f"Under the {lic} licence:\n" + "\n".join(libs) for lic, libs in sorted(android.items())),
         "The Apache License 2.0 is in the PDF.js entry below. Protocol Buffers' BSD-3-Clause licence:\n\n" + PROTOBUF,
-        "== The web pages, the desktop app and the editor ==",
+        "== The web pages, the desktop app, the editor, and the fonts in every app ==",
         ("\n\n" + "-" * 40 + "\n\n").join(VENDOR_NAMES[n] + "\n\n" + open(os.path.join(VENDOR, n), encoding="utf-8").read().strip() for n in sorted(VENDOR_NAMES)),
         "== The Markdown editor ==", grouped(editor_section()),
     ]

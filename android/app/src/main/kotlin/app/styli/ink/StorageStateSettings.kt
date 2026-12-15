@@ -112,7 +112,7 @@ internal fun SyncStorageSettings(sync: SyncCore) {
 
     Text("Cleanup on this device", color = sty.ink, style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalAlignment = Alignment.CenterVertically) {
-        Switch(!s.maidOff, { save(s.copy(maidOff = !it)) })
+        Switch(!s.maidOff, { save(s.copy(maidOff = !it)) }, colors = styleSwitchColors())
         Text("Clean up old trash and versions", color = sty.ink)
     }
     Note("Once a day, deletes trash and old versions on this device as set below. Off keeps everything here until you delete it.")

@@ -77,7 +77,7 @@ struct RecordingFullView: View {
             .onChanged { drag = max(0, $0.translation.height) }
             .onEnded { g in
                 if g.translation.height > 120 || g.predictedEndTranslation.height > 320 { fold() }
-                else { withAnimation(.spring(duration: 0.3)) { drag = 0 } }
+                else { withAnimation(styMotion(.spring(duration: 0.3))) { drag = 0 } }
             })
     }
 
@@ -110,7 +110,7 @@ private struct LevelMic: View {
                     }
                 }
         }
-        .animation(.spring(duration: 0.15), value: level)
+        .animation(styMotion(.spring(duration: 0.15)), value: level)
         .accessibilityHidden(true)
     }
 }

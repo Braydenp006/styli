@@ -12,6 +12,7 @@
   --honey: #F2A20F;
   --on-honey: #1E1B17;
   --honey-text: #975500;
+  --hover: #1E1B170F;
   --honey-tint: #F2A20F33;
   --wood: #6B4A2B;
   --bone: #EFE7D4;
@@ -76,6 +77,7 @@
     --honey: #F2A20F;
     --on-honey: #1E1B17;
     --honey-text: #F2A20F;
+    --hover: #F3ECDF14;
     --honey-tint: #F2A20F33;
     --wood: #8A6440;
     --bone: #EFE7D4;

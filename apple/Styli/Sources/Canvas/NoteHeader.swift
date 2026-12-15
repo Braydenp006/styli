@@ -35,7 +35,7 @@ struct NoteHeader<Menu: View>: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
-                    .font(.custom("Georgia", size: 17, relativeTo: .headline))
+                    .font(.custom("Marcellus", size: 17, relativeTo: .headline))
                     .foregroundStyle(Sty.ink)
                     .lineLimit(1)
                 if !shownSubtitle.isEmpty { Text(shownSubtitle)

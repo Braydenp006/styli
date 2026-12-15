@@ -288,7 +288,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
         inFolder?.let { f ->
             DisposableEffect(Unit) { onDispose { targets.remove("Audire") } }
             TextButton({ inFolder = null }, Modifier.onGloballyPositioned { targets["Audire"] = it.boundsInRoot() }
-                .then(if (over == "Audire") Modifier.border(2.dp, sty.honey, StyShapes.Md) else Modifier)) { Text("‹ All recordings") }
+                .then(if (over == "Audire") Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)) { Text("‹ All recordings") }
             Text(Audire.folderName(f), color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f))
@@ -304,7 +304,7 @@ private fun AudireList(sync: SyncCore, onShow: (String) -> Unit) {
                     DisposableEffect(f) { onDispose { targets.remove(f) } }
                     Row(
                         Modifier.fillMaxWidth().onGloballyPositioned { targets[f] = it.boundsInRoot() }.stySoft(StyShapes.Md, sunk = over == f)
-                            .then(if (over == f) Modifier.border(2.dp, sty.honey, StyShapes.Md) else Modifier)
+                            .then(if (over == f) Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)
                             .clickable { inFolder = f }.padding(StySize.space3),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                     ) {
@@ -458,7 +458,7 @@ private fun AudireSettingsPanel(sync: SyncCore, settings: AudireSettings?, speec
                     Text("Fill out notes by themselves", color = sty.ink)
                     Text("When off, a note is filled out only when you tap Fill out. Filling out uses the atrium's reader.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(settings?.tapOnly == false, { on -> act { sync.setAudireTapOnly(!on) } }, enabled = settings != null)
+                Switch(settings?.tapOnly == false, { on -> act { sync.setAudireTapOnly(!on) } }, enabled = settings != null, colors = styleSwitchColors())
             }
         }
     }

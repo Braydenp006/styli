@@ -96,7 +96,7 @@ struct CoverPicker: View {
     private var newTile: some View {
         Button(action: newCover) {
             VStack(spacing: 0) {
-                StyShape.md.stroke(Sty.honey, lineWidth: 1)
+                StyShape.md.stroke(Sty.honeyText, lineWidth: 1)
                     .aspectRatio(Self.aspect, contentMode: .fit)
                     .frame(width: Self.tile)
                     .overlay { Text("+").font(StyType.title).foregroundStyle(Sty.honey) }

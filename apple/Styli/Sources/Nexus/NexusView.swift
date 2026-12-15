@@ -283,7 +283,7 @@ private struct NexusChart: View {
         SheetGrab(move: { sheetDrag = $0 }, drop: { predicted in
             let end = sheetHeight(sheet) - predicted
             let next = (0...2).min { abs(sheetHeight($0) - end) < abs(sheetHeight($1) - end) } ?? sheet
-            withAnimation(.spring(duration: 0.3)) { sheet = next; sheetDrag = 0 }
+            withAnimation(styMotion(.spring(duration: 0.3))) { sheet = next; sheetDrag = 0 }
         })
     }
 
@@ -394,7 +394,7 @@ private struct NexusChart: View {
                 if pathsOpen && !(width != .regular && picked >= 0 && stop < 0) {
                     VStack(spacing: 0) {
                         if !wide {
-                            Button { withAnimation(.spring(duration: 0.3)) { sheet = (sheet + 1) % 3 } } label: {
+                            Button { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = (sheet + 1) % 3 } } label: {
                                 Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity, minHeight: 28)
                             }
                             .buttonStyle(.plain)
@@ -404,7 +404,7 @@ private struct NexusChart: View {
                         PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen,
                                    stop: stop < 0 ? nil : PathStopInfo(stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: local?[m.ids[picked]], looked: local != nil),
                                    onLeaveStop: { picked = -1 }, grab: wide ? nil : sheetGrab,
-                                   onTall: { if !wide { withAnimation(.spring(duration: 0.3)) { sheet = 2 } } }) { showPaths(false) }
+                                   onTall: { if !wide { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = 2 } } }) { showPaths(false) }
                             .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
                             .frame(maxHeight: .infinity, alignment: .top)
                     }
@@ -454,7 +454,7 @@ private struct NexusChart: View {
         .onChange(of: picked) { _, i in if i >= 0 && i < m.size { AccessibilityNotification.Announcement("\(m.titles[i]), picked").post() } }
         .onChange(of: showing) { _, i in if let i, i >= 0, i < m.size { focus(i); showing = nil } }
         // Opening Paths puts its card in place of the picked note's, rather than one over the other.
-        .onChange(of: pathsOpen) { _, open in if open { withAnimation(.spring(duration: 0.3)) { picked = -1 } } }
+        .onChange(of: pathsOpen) { _, open in if open { withAnimation(styMotion(.spring(duration: 0.3))) { picked = -1 } } }
         .onDisappear { tilt.stop() }
         .onChange(of: paths.opened) { _, n in if n > 0 { fitPath() } }
         .notice($offMap)
@@ -542,11 +542,11 @@ private struct NexusChart: View {
             if x < -40 || y < -20 || x > w + 20 || y > h + 20 { continue }
             let title = m.titles[i].count > 22 ? String(m.titles[i].prefix(21)) + "…" : m.titles[i]
             let tx = x + Double(NexusMap.dot(m.links[i].count)) * Double(dotScale) + 4
-            let text = c.resolve(Text(title).font(.system(size: 12)).foregroundColor(ink))
+            let text = c.resolve(Text(title).font(.custom("Inter", size: 12, relativeTo: .caption)).foregroundColor(ink))
             c.draw(text, at: CGPoint(x: tx, y: y), anchor: .leading)
             if i == picked && !m.folders[i].isEmpty && m.folders[i] != "." {
                 let tw = text.measure(in: CGSize(width: CGFloat.infinity, height: .infinity)).width
-                c.draw(Text(m.folders[i]).font(.system(size: 12)).foregroundColor(muted), at: CGPoint(x: tx + tw + 6, y: y), anchor: .leading)
+                c.draw(Text(m.folders[i]).font(.custom("Inter", size: 12, relativeTo: .caption)).foregroundColor(muted), at: CGPoint(x: tx + tw + 6, y: y), anchor: .leading)
             }
         }
         // Each stop's number above its note, in Roman numerals; a note that is a stop twice shows both.
@@ -556,7 +556,7 @@ private struct NexusChart: View {
             for (at, label) in above {
                 let x = mx + m.x[at] * s, y = my + m.y[at] * s
                 if x < -40 || y < -20 || x > w + 40 || y > h + 20 { continue }
-                c.draw(Text(label).font(.custom("Georgia", size: 13)).foregroundColor(honey),
+                c.draw(Text(label).font(.custom("Marcellus", size: 13, relativeTo: .footnote)).foregroundColor(honey),
                        at: CGPoint(x: x, y: y - Double(NexusMap.dot(m.links[at].count)) * Double(dotScale) - 6), anchor: .bottom)
             }
         }
@@ -621,7 +621,7 @@ private struct NexusCard: View {
                     } else {
                         Button { starting = true } label: { ReservedLabel("Start a path from here") }.buttonStyle(StyButtonStyle())
                     }
-                    Button { withAnimation(.spring(duration: 0.3)) { expanded.toggle() } } label: {
+                    Button { withAnimation(styMotion(.spring(duration: 0.3))) { expanded.toggle() } } label: {
                         ReservedLabel(expanded ? "Close related" : "Show related", ["Show related", "Close related"])
                     }
                     .buttonStyle(StyButtonStyle())
@@ -629,8 +629,8 @@ private struct NexusCard: View {
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 12).onEnded { g in
-                if g.translation.height > 40 { withAnimation(.spring(duration: 0.3)) { expanded = false } }
-                else if g.translation.height < -40 { withAnimation(.spring(duration: 0.3)) { expanded = true } }
+                if g.translation.height > 40 { withAnimation(styMotion(.spring(duration: 0.3))) { expanded = false } }
+                else if g.translation.height < -40 { withAnimation(styMotion(.spring(duration: 0.3))) { expanded = true } }
             })
             if expanded {
                 ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }

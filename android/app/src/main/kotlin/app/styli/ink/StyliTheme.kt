@@ -7,7 +7,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** The colours of `design/tokens.json` that screens use beyond Material's own slots. Mirror the tokens, never invent. */
@@ -40,8 +44,23 @@ object StySize {
     val touch = 44.dp
 }
 
-/** Marcellus is not bundled yet, so headings use the token's fallback (a serif). */
-val DisplayFont: FontFamily = FontFamily.Serif
+/** Marcellus, the display face (note titles and headings); bundled in res/font. It has one weight: never fake bold. */
+val DisplayFont: FontFamily = FontFamily(Font(R.font.marcellus_regular))
+
+/** Inter, the face for body text and all UI (400, 500, 600); bundled in res/font. */
+val InterFont: FontFamily = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal), Font(R.font.inter_medium, FontWeight.Medium), Font(R.font.inter_semibold, FontWeight.SemiBold),
+)
+
+/** Material's type scale in Inter. Sizes stay in sp, so text grows with the system font size (DESIGN-SYSTEM.md). */
+private val StyTypography: Typography = Typography().run {
+    fun TextStyle.inter() = copy(fontFamily = InterFont)
+    Typography(
+        displayLarge.inter(), displayMedium.inter(), displaySmall.inter(), headlineLarge.inter(), headlineMedium.inter(),
+        headlineSmall.inter(), titleLarge.inter(), titleMedium.inter(), titleSmall.inter(), bodyLarge.inter(), bodyMedium.inter(),
+        bodySmall.inter(), labelLarge.inter(), labelMedium.inter(), labelSmall.inter(),
+    )
+}
 
 /** Follows the system light or dark setting. */
 @Composable
@@ -58,7 +77,7 @@ fun StyliTheme(content: @Composable () -> Unit) {
     )
     androidx.compose.runtime.CompositionLocalProvider(LocalSty provides c) {
         MaterialTheme(
-            colorScheme = scheme, content = content,
+            colorScheme = scheme, typography = StyTypography, content = content,
             // Buttons, chips, menus and dialogs are squircles too, not Material's rounded corners.
             shapes = androidx.compose.material3.Shapes(
                 extraSmall = StyShapes.Xs, small = StyShapes.Md, medium = StyShapes.Md,

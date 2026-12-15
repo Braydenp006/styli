@@ -46,7 +46,7 @@ struct NexusListView: View {
         let shown = open.contains(t)
         let name = t < 0 ? "Not linked yet" : m.topicName[t].isEmpty ? "Topic \(t + 1)" : m.topicName[t]
         return Button {
-            withAnimation(.spring(duration: 0.3)) { if shown { open.remove(t) } else { open.insert(t) } }
+            withAnimation(styMotion(.spring(duration: 0.3))) { if shown { open.remove(t) } else { open.insert(t) } }
         } label: {
             HStack(spacing: StySize.space3) {
                 if t >= 0, !m.topicIcon[t].isEmpty { SvgIcon(d: m.topicIcon[t], color: Sty.inkMuted) } else { StyIcon(ic: .nexus, color: Sty.inkMuted, size: 20) }

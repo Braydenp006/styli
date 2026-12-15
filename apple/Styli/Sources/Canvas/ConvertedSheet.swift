@@ -106,7 +106,7 @@ struct ConvertedSheet<Note: View>: View {
             .onEnded { value in
                 let at = dragDp ?? dp(height)
                 let next = SheetState.settle(Float(at), Float(-value.velocity.height), Float(screenHeight))
-                withAnimation(.spring(duration: 0.3)) { dragDp = nil; height = next } // glides on from where the finger let go
+                withAnimation(styMotion(.spring(duration: 0.3))) { dragDp = nil; height = next } // glides on from where the finger let go
             }
     }
 

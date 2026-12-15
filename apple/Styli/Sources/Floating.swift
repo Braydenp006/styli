@@ -77,6 +77,6 @@ private struct FloatingDialog<C: View>: View {
                 .padding(StySize.space4)
                 .scaleEffect(on || still ? 1 : 0.94).opacity(on ? 1 : 0)
         }
-        .onAppear { withAnimation(.easeOut(duration: still ? 0.1 : 0.2)) { on = true } }
+        .onAppear { withAnimation(styMotion(.easeOut(duration: still ? 0.1 : 0.2))) { on = true } }
     }
 }

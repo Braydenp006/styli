@@ -286,7 +286,7 @@ struct DataChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if tick { Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 14)) }
+                if tick { Image(systemName: on ? "checkmark.square.fill" : "square").font(StyType.ui) }
                 Text(label).font(StyType.ui)
             }
             .foregroundStyle(on && !tick ? Sty.onHoney : Sty.ink)

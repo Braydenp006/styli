@@ -90,7 +90,7 @@ internal fun CoverPicker(file: NoteFile, c: CoverControls, onDismiss: () -> Unit
                         attempt("make the cover") { c.vault.writeCover(file, CoverPage.blank()) }
                         onDismiss(); if (file.cover != null) c.edit(file)
                     }), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.width(96.dp).aspectRatio(0.75f).clip(StyShapes.Md).border(1.dp, sty.honey, StyShapes.Md), contentAlignment = Alignment.Center) { Text("+", color = sty.honey, style = MaterialTheme.typography.headlineMedium) }
+                        Box(Modifier.width(96.dp).aspectRatio(0.75f).clip(StyShapes.Md).border(1.dp, sty.honeyText, StyShapes.Md), contentAlignment = Alignment.Center) { Text("+", color = sty.honey, style = MaterialTheme.typography.headlineMedium) }
                         Text("New cover", Modifier.padding(top = 4.dp), color = sty.ink, style = MaterialTheme.typography.labelSmall)
                     }
                     for (t in c.shelf.templates) {

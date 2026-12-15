@@ -155,7 +155,7 @@ private struct InkScreen: View {
                     }
                 }
                 // One piece: the sheet, the page bar and the zoom bar and arrow on top move together, never one after the other.
-                .animation(.spring(duration: 0.3), value: sheet)
+                .animation(styMotion(.spring(duration: 0.3)), value: sheet)
             }
         }
         // The page and its sheet reach the bottom edge (the sheet keeps its text clear of the home bar), unless the toolbar
@@ -396,7 +396,7 @@ private struct InkScreen: View {
         HStack(spacing: 8) {
             IconBtn("Back to the Tabularium", MoreIcons.back) { onBack() }
             VStack(alignment: .leading, spacing: 0) {
-                Text("Cover of \(c.note.name)").font(.custom("Georgia", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
+                Text("Cover of \(c.note.name)").font(.custom("Marcellus", size: 17, relativeTo: .headline)).foregroundStyle(Sty.ink).lineLimit(1)
                 Text("Everything you draw is saved as you go").font(StyType.caption).foregroundStyle(Sty.inkMuted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
