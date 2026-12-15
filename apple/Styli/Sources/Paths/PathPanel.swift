@@ -12,12 +12,35 @@ struct PathsPanel: View {
     let onOpen: (LocalNote) -> Void
     var stop: PathStopInfo? = nil // the stop picked on the map: the panel shows it in place of the path's overview
     var onLeaveStop: () -> Void = {}
+    var grab: SheetGrab? = nil // the phone's sheet: a drag on the header moves it
+    var onTall: () -> Void = {} // the keyboard is coming up: the sheet stands tall
     let onClose: () -> Void
 
     var body: some View {
-        if ctl.id == nil { PathList(ctl: ctl, suggest: suggest, onClose: onClose) } else {
-            PathDetail(ctl: ctl, route: route, stop: stop, onFocusStop: onFocusStop, onOpen: onOpen, onLeaveStop: onLeaveStop, onClose: onClose)
+        if ctl.id == nil { PathList(ctl: ctl, suggest: suggest, grab: grab, onTall: onTall, onClose: onClose) } else {
+            PathDetail(ctl: ctl, route: route, stop: stop, grab: grab, onFocusStop: onFocusStop, onOpen: onOpen, onLeaveStop: onLeaveStop, onClose: onClose)
         }
+    }
+}
+
+private let CLOSE_X = "M18 6L6 18M6 6l12 12"
+private let SEARCH = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3"
+
+/// The Paths sheet's grab on a phone: a drag moves the sheet with the finger (`move`, by how far down), and letting go settles
+/// it (`drop`, by how far a flick would carry it).
+struct SheetGrab {
+    let move: (CGFloat) -> Void
+    let drop: (CGFloat) -> Void
+}
+
+extension View {
+    /// A drag here moves the Paths sheet; with no grab (a wide screen) the drag is off. Measured on the screen, since the
+    /// sheet, and this with it, moves under the finger.
+    func sheetGrab(_ g: SheetGrab?) -> some View {
+        gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { g?.move($0.translation.height) }
+            .onEnded { g?.drop($0.predictedEndTranslation.height) },
+            including: g == nil ? .subviews : .all)
     }
 }
 
@@ -33,8 +56,13 @@ struct PathStopInfo {
 private struct PathList: View {
     @ObservedObject var ctl: PathController
     let suggest: Bool
+    let grab: SheetGrab?
+    let onTall: () -> Void
     let onClose: () -> Void
     @EnvironmentObject private var core: CoreBridge
+    @State private var searching = false // the search field in place of the header
+    @State private var query = ""
+    @FocusState private var searchFocus: Bool
     @State private var paths: [SyncCore.PathListed]?
     @State private var why = ""
     @State private var suggested: [SyncCore.SuggestedPath] = []
@@ -43,11 +71,27 @@ private struct PathList: View {
     @State private var notice: String?
 
     var body: some View {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = (paths ?? []).filter { q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) || $0.about.localizedCaseInsensitiveContains(q) }
         VStack(alignment: .leading, spacing: StySize.space2) {
             HStack(spacing: StySize.space2) {
-                Text("Paths").font(StyType.heading).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
-                Button("New path") { naming = true }.buttonStyle(StyButtonStyle(primary: true))
-                Button("Close", action: onClose).buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
+                if searching {
+                    TextField("Find a path", text: $query).font(StyType.body).foregroundStyle(Sty.ink)
+                        .focused($searchFocus).submitLabel(.search)
+                        .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                        .onAppear { searchFocus = true }
+                    IconBtn("Stop finding", CLOSE_X) { searching = false; query = "" }
+                } else {
+                    Text("Paths").font(StyType.heading).foregroundStyle(Sty.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    IconBtn("Find a path", SEARCH) { searching = true }
+                    Button("New path") { naming = true }.buttonStyle(StyButtonStyle(primary: true))
+                    IconBtn("Close", CLOSE_X, action: onClose)
+                }
+            }
+            .sheetGrab(grab)
+            .onChange(of: searchFocus) { _, on in if on { onTall() } }
+            if searching && !q.isEmpty && shown.isEmpty && paths?.isEmpty == false {
+                Text("No paths match.").font(StyType.body).foregroundStyle(Sty.inkMuted)
             }
             if !why.isEmpty { Text(why).font(StyType.body).foregroundStyle(Sty.inkMuted) }
             if paths == nil && why.isEmpty {
@@ -57,7 +101,7 @@ private struct PathList: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(paths ?? [], id: \.id) { p in
+                    ForEach(shown, id: \.id) { p in
                         Button { ctl.open(p.id) } label: {
                             VStack(alignment: .leading, spacing: StySize.space1) {
                                 Text(p.title.isEmpty ? "An untitled path" : p.title).font(StyType.bodyStrong).foregroundStyle(Sty.honeyText)
@@ -70,7 +114,7 @@ private struct PathList: View {
                         .buttonStyle(.plain)
                         Divider().overlay(Sty.border)
                     }
-                    if !suggested.isEmpty {
+                    if !suggested.isEmpty && !searching {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Suggested").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
                             Text("Paths put together from notes that belong together. Nothing is saved until you accept one.").font(StyType.small).foregroundStyle(Sty.inkMuted)
@@ -183,11 +227,16 @@ private struct PathDetail: View {
     @ObservedObject var ctl: PathController
     let route: PathRules.Route?
     let stop: PathStopInfo?
+    let grab: SheetGrab?
     let onFocusStop: (Int) -> Void
     let onOpen: (LocalNote) -> Void
     let onLeaveStop: () -> Void
     let onClose: () -> Void
     @State private var title = ""
+    // A stop being dragged by its grip: which, how far, and its height, so the stops it passes step aside.
+    @State private var dragIndex: Int?
+    @State private var dragDY: CGFloat = 0
+    @State private var dragH: CGFloat = 0
     @State private var description = ""
     @State private var finding = false
     @FocusState private var field: Field?
@@ -204,8 +253,9 @@ private struct PathDetail: View {
                     .focused($field, equals: .title).disabled(ctl.conflict || !ctl.ready).submitLabel(.done)
                     .onSubmit { field = nil }
                     .accessibilityLabel("Path name")
-                Button("Close") { onLeaveStop(); ctl.open(nil); onClose() }.buttonStyle(StyTextButtonStyle(color: Sty.inkMuted))
+                IconBtn("Close", CLOSE_X) { onLeaveStop(); ctl.open(nil); onClose() }
             }
+            .sheetGrab(grab)
             if !ctl.failed.isEmpty {
                 Text(ctl.failed).font(StyType.body).foregroundStyle(Sty.inkMuted)
                 Button("Try again") { ctl.reload() }.buttonStyle(StyButtonStyle())
@@ -258,11 +308,31 @@ private struct PathDetail: View {
             }
             if ctl.adding { Text("Tap notes on the map to add them, in order.").font(StyType.small).foregroundStyle(Sty.honeyText) }
             if ctl.entries.isEmpty { Text("No stops yet. Tap notes on the map, or find one by name.").font(StyType.body).foregroundStyle(Sty.inkMuted) }
+            let target = dragIndex.map { dragTarget($0, Float(dragDY), Float(dragH), ctl.entries.count) }
             ForEach(Array(ctl.entries.enumerated()), id: \.offset) { i, e in
-                StopRow(ctl: ctl, index: i, entry: e, onMap: (route?.at.indices.contains(i) == true) && route!.at[i] >= 0, lock: lock, onFocusStop: onFocusStop, onOpen: onOpen)
+                StopRow(ctl: ctl, index: i, entry: e, onMap: (route?.at.indices.contains(i) == true) && route!.at[i] >= 0, lock: lock,
+                        offset: dragIndex == i ? dragDY : stepAside(i, target), dragging: dragIndex == i,
+                        onDrag: { dy, h in dragIndex = i; dragDY = dy; dragH = h }, onDrop: drop,
+                        onFocusStop: onFocusStop, onOpen: onOpen)
                     .id("\(i)-\(e.path)")
             }
         }
+    }
+
+    /// How far stop `i` steps aside while another is dragged towards `target`: up or down by the dragged stop's height.
+    private func stepAside(_ i: Int, _ target: Int?) -> CGFloat {
+        guard let from = dragIndex, let to = target else { return 0 }
+        if from < i && i <= to { return -dragH }
+        if to <= i && i < from { return dragH }
+        return 0
+    }
+
+    private func drop() {
+        guard let from = dragIndex else { return }
+        let to = dragTarget(from, Float(dragDY), Float(dragH), ctl.entries.count)
+        // The rows take their new places at once: easing them back from where they stood aside would flash the wrong stop.
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { dragIndex = nil; dragDY = 0; ctl.move(from, to) }
     }
 }
 
@@ -273,10 +343,14 @@ private struct StopRow: View {
     let entry: SyncCore.PathEntry
     let onMap: Bool
     let lock: Bool
+    let offset: CGFloat // where the row is drawn: under the finger while dragged, or stepped aside for the one dragged
+    let dragging: Bool
+    let onDrag: (CGFloat, CGFloat) -> Void // how far it is dragged, and this row's height
+    let onDrop: () -> Void
     let onFocusStop: (Int) -> Void
     let onOpen: (LocalNote) -> Void
+    @EnvironmentObject private var model: LibraryModel
     @State private var comment = ""
-    @State private var offset: CGFloat = 0
     @State private var height: CGFloat = 0
     @FocusState private var focused: Bool
 
@@ -288,16 +362,15 @@ private struct StopRow: View {
                 if !lock {
                     Image(systemName: "line.3.horizontal").foregroundStyle(Sty.inkMuted)
                         .frame(width: 40, height: 40).contentShape(Rectangle())
-                        .gesture(DragGesture()
-                            .onChanged { offset = $0.translation.height }
-                            .onEnded { _ in
-                                let to = dragTarget(i, Float(offset), Float(height), ctl.entries.count)
-                                offset = 0; ctl.move(i, to)
-                            })
+                        // On the screen, not the row: the row moves under the finger.
+                        .gesture(DragGesture(coordinateSpace: .global)
+                            .onChanged { onDrag($0.translation.height, height) }
+                            .onEnded { _ in onDrop() })
                         .accessibilityLabel("Drag to reorder")
                 }
                 Text(PathRules.roman(i + 1)).font(StyType.heading.weight(.regular)).foregroundStyle(Sty.honeyText)
                     .frame(width: 36, alignment: .leading).accessibilityLabel("Stop \(i + 1)")
+                cover(file).padding(.trailing, StySize.space2)
                 Button {
                     if onMap { onFocusStop(i) } else if let file, file.canOpen { ctl.visited(entry.id); onOpen(file) }
                 } label: {
@@ -307,6 +380,7 @@ private struct StopRow: View {
                 }
                 .buttonStyle(.plain).disabled(!(onMap || file?.canOpen == true))
                 if !entry.id.isEmpty && entry.id == ctl.here { Chip(text: "You are here") }
+                if !lock { IconBtn("Remove \(entry.title) from this path", CLOSE_X) { ctl.remove(i) } }
             }
             if let s = PathRules.stateText(entry.state) {
                 HStack {
@@ -321,22 +395,32 @@ private struct StopRow: View {
                 .focused($focused).disabled(lock)
                 .padding(StySize.space2).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
                 .accessibilityLabel("About \(entry.title) on this path")
-            if !lock {
-                FlowRow(spacing: StySize.space1) {
-                    Button("Move up") { ctl.move(i, i - 1) }.buttonStyle(StyTextButtonStyle()).disabled(i == 0)
-                    Button("Move down") { ctl.move(i, i + 1) }.buttonStyle(StyTextButtonStyle()).disabled(i >= ctl.entries.count - 1)
-                    Button("Remove") { ctl.remove(i) }.buttonStyle(StyTextButtonStyle())
-                }
-            }
             Divider().overlay(Sty.border).padding(.top, StySize.space1)
         }
         .padding(.vertical, StySize.space2)
         .background(GeometryReader { g in Color.clear.onAppear { height = g.size.height }.onChange(of: g.size.height) { _, h in height = h } })
+        .background(dragging ? Sty.surface : Color.clear) // lifted over the stops it passes
         .offset(y: offset)
-        .zIndex(offset != 0 ? 1 : 0)
+        .animation(dragging ? nil : .spring(duration: 0.25), value: offset) // the dragged row follows the finger; the rest ease aside
+        .zIndex(dragging ? 1 : 0)
         .onAppear { comment = entry.comment }
         .onChange(of: entry.comment) { _, c in if !focused { comment = c } }
         .onChange(of: focused) { _, on in if !on { ctl.setComment(i, comment) } }
+    }
+
+    /// The note's cover, small, as the Nexus list shows it; the Nexus mark when it is not on this device.
+    private func cover(_ file: LocalNote?) -> some View {
+        Group {
+            if let file, let nf = NotePreview.libraryFile(file, model) {
+                CoverView(file: nf, width: 30, height: 40, refresh: model.version)
+            } else {
+                StyShape.md.fill(Sty.bg).overlay { StyIcon(ic: .nexus, color: Sty.inkMuted, size: 14) }
+            }
+        }
+        .frame(width: 30, height: 40)
+        .clipShape(StyShape.md)
+        .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+        .accessibilityHidden(true)
     }
 }
 
@@ -478,9 +562,15 @@ struct PathStopView: View {
     @State private var comment = ""
     @FocusState private var focused: Bool
 
+    // Closing the path empties its stops before this view is gone, and its body can run once more in between: read the
+    // stop only while it is there.
     var body: some View {
-        let stop = info.stop, e = ctl.entries[stop], last = ctl.entries.count - 1
-        ScrollView {
+        if ctl.entries.indices.contains(info.stop) { page(ctl.entries[info.stop]) }
+    }
+
+    private func page(_ e: SyncCore.PathEntry) -> some View {
+        let stop = info.stop, last = ctl.entries.count - 1
+        return ScrollView {
             VStack(spacing: StySize.space3) {
                 HStack {
                     Text("Stop \(PathRules.roman(stop + 1)) of \(ctl.entries.count)").font(StyType.ui).foregroundStyle(Sty.honeyText)

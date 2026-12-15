@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -242,14 +243,27 @@ data class PathStopInfo(val stop: Int, val noteId: String, val folder: String, v
  * the map shows a stop ([stop]) the panel shows that stop on its own, and [onLeaveStop] goes back to the whole path.
  */
 @Composable
-fun PathsPanel(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, suggest: Boolean = true, stop: PathStopInfo? = null, onLeaveStop: () -> Unit = {}) {
+fun PathsPanel(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, suggest: Boolean = true, stop: PathStopInfo? = null, onLeaveStop: () -> Unit = {},
+               grab: Modifier = Modifier, onTall: () -> Unit = {}) { // grab: a drag on the header moves the phone's sheet; onTall: the keyboard is coming
     Column(modifier) {
-        if (ctl.id == null) PathList(ctl, onClose, suggest) else PathView(ctl, route, onFocusStop, onOpen, onClose, stop, onLeaveStop)
+        if (ctl.id == null) PathList(ctl, onClose, suggest, grab, onTall) else PathView(ctl, route, onFocusStop, onOpen, onClose, stop, onLeaveStop, grab)
     }
 }
 
+private const val SEARCH = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3"
+
+/** A 44 dp icon button: the Paths panel's X and magnifier. */
 @Composable
-private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean) {
+private fun PanelIcon(what: String, d: String, onClick: () -> Unit) {
+    val sty = LocalSty.current
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).semantics { contentDescription = what },
+        contentAlignment = Alignment.Center,
+    ) { SvgIcon(d, sty.inkMuted) }
+}
+
+@Composable
+private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean, grab: Modifier, onTall: () -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -258,6 +272,8 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean)
     var suggested by remember { mutableStateOf<List<SyncCore.SuggestedPath>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) } // the search field in place of the header
+    var query by remember { mutableStateOf("") }
 
     LaunchedEffect(ctl.listed) {
         try {
@@ -271,11 +287,27 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean)
     // Settings, Nexus can turn suggestions off.
     LaunchedEffect(suggest) { suggested = if (!suggest) emptyList() else withContext(Dispatchers.IO) { runCatching { SyncCore.current?.suggestedPaths() }.getOrNull().orEmpty() } }
 
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        Text("Paths", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
-        Button({ naming = true }) { Text("New path") }
-        TextButton(onClose) { Text("Close", color = sty.inkMuted) }
+    Row(grab, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        if (searching) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            OutlinedTextField(
+                query, { query = it },
+                Modifier.weight(1f).focusRequester(focus).onFocusChanged { if (it.isFocused) onTall() },
+                singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+                placeholder = { Text("Find a path", color = sty.inkMuted) },
+            )
+            PanelIcon("Stop finding", Icons24.CLOSE) { searching = false; query = "" }
+        } else {
+            Text("Paths", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
+            PanelIcon("Find a path", SEARCH) { searching = true }
+            Button({ naming = true }) { Text("New path") }
+            PanelIcon("Close", Icons24.CLOSE, onClose)
+        }
     }
+    val q = query.trim()
+    val shown = paths.orEmpty().filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.about.contains(q, ignoreCase = true) }
+    if (searching && q.isNotEmpty() && shown.isEmpty() && !paths.isNullOrEmpty()) Text("No paths match.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
     if (why.isNotEmpty()) Text(why, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
     val list = paths
     when {
@@ -286,7 +318,7 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean)
         )
     }
     LazyColumn(Modifier.fillMaxWidth().padding(top = StySize.space2)) {
-        items(list.orEmpty(), key = { it.id }) { p ->
+        items(shown, key = { it.id }) { p ->
             Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { ctl.open(p.id) }.padding(vertical = StySize.space2)) {
                 Text(p.title.ifBlank { "An untitled path" }, color = sty.honeyText, style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -296,7 +328,7 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean)
             }
             HorizontalDivider(color = sty.border)
         }
-        if (suggested.isNotEmpty()) {
+        if (suggested.isNotEmpty() && !searching) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = StySize.space5)) {
                     Text("Suggested", color = sty.ink, style = MaterialTheme.typography.titleMedium)
@@ -369,9 +401,9 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, stop: PathStopInfo?, onLeaveStop: () -> Unit) {
+private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit, onClose: () -> Unit, stop: PathStopInfo?, onLeaveStop: () -> Unit, grab: Modifier) {
     val sty = LocalSty.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(grab, verticalAlignment = Alignment.CenterVertically) {
         TextButton({ onLeaveStop(); ctl.open(null) }) { Text("All paths") }
         var title by remember(ctl.id, ctl.title) { mutableStateOf(ctl.title) }
         OutlinedTextField(
@@ -381,7 +413,7 @@ private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: 
             textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = DisplayFont, color = sty.ink, textAlign = TextAlign.Center),
             placeholder = { Text("Title", color = sty.inkMuted) },
         )
-        TextButton({ onLeaveStop(); ctl.open(null); onClose() }) { Text("Close", color = sty.inkMuted) }
+        PanelIcon("Close", Icons24.CLOSE) { onLeaveStop(); ctl.open(null); onClose() }
     }
     if (ctl.failed.isNotEmpty()) {
         Text(ctl.failed, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
@@ -417,9 +449,27 @@ private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: 
         if (ctl.adding) Text("Tap notes on the map to add them, in order.", Modifier.padding(top = StySize.space1), color = sty.honeyText, style = MaterialTheme.typography.bodySmall)
         if (finding) PathFindDialog(ctl) { finding = false }
         if (ctl.entries.isEmpty()) Text("No stops yet. Tap notes on the map, or find one by name.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
+        // A stop dragged by its grip: which, how far, and its height (px), so the stops it passes step aside.
+        var dragIndex by remember(ctl.id) { mutableIntStateOf(-1) }
+        var dragDY by remember { mutableFloatStateOf(0f) }
+        var dragH by remember { mutableFloatStateOf(0f) }
+        val target = if (dragIndex < 0) -1 else dragTarget(dragIndex, dragDY, dragH, ctl.entries.size)
         ctl.entries.forEachIndexed { i, e ->
+            val aside = when {
+                dragIndex < 0 -> 0f
+                i in dragIndex + 1..target -> -dragH
+                i in target until dragIndex -> dragH
+                else -> 0f
+            }
             androidx.compose.runtime.key(i, e.path) {
-                StopRow(ctl, i, e, route?.at?.getOrNull(i)?.let { it >= 0 } == true, lock, onFocusStop, onOpen)
+                StopRow(ctl, i, e, route?.at?.getOrNull(i)?.let { it >= 0 } == true, lock, onFocusStop, onOpen,
+                    offset = if (dragIndex == i) dragDY else aside, dragging = dragIndex == i,
+                    onDrag = { dy, h -> dragIndex = i; dragDY = dy; dragH = h },
+                    onDrop = {
+                        // Keys change with the order, so the moved rows start afresh in their new places.
+                        val from = dragIndex
+                        if (from >= 0) { val to = dragTarget(from, dragDY, dragH, ctl.entries.size); dragIndex = -1; dragDY = 0f; ctl.move(from, to) }
+                    })
             }
         }
     }
@@ -428,29 +478,45 @@ private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: 
 /** One stop: its numeral, its note (tap: show it on the map), where this device is, the note's state, a note about the stop. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StopRow(ctl: PathController, i: Int, e: SyncCore.PathEntry, onMap: Boolean, lock: Boolean, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit) {
+private fun StopRow(ctl: PathController, i: Int, e: SyncCore.PathEntry, onMap: Boolean, lock: Boolean, onFocusStop: (Int) -> Unit, onOpen: (NoteFile) -> Unit,
+                    offset: Float, dragging: Boolean, onDrag: (Float, Float) -> Unit, onDrop: () -> Unit) {
     val sty = LocalSty.current
-    var offset by remember { mutableFloatStateOf(0f) }
     var height by remember { mutableFloatStateOf(0f) }
     val file = ctl.fileOf(e)
+    // The dragged row follows the finger; the rest ease aside.
+    val shownOffset by androidx.compose.animation.core.animateFloatAsState(
+        offset, if (dragging) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), label = "stop",
+    )
+    val drag by rememberUpdatedState(onDrag)
+    val drop by rememberUpdatedState(onDrop)
     Column(
-        Modifier.fillMaxWidth().padding(vertical = StySize.space2)
+        Modifier.fillMaxWidth()
             .onSizeChanged { height = it.height.toFloat() }
-            .zIndex(if (offset != 0f) 1f else 0f)
-            .graphicsLayer { translationY = offset },
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer { translationY = shownOffset }
+            .background(if (dragging) sty.surface else androidx.compose.ui.graphics.Color.Transparent) // lifted over the stops it passes
+            .padding(vertical = StySize.space2),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!lock) Box(
                 Modifier.size(40.dp).semantics { contentDescription = "Drag to reorder" }
                     .pointerInput(i, ctl.entries.size) {
+                        var dy = 0f
                         detectDragGestures(
-                            onDragEnd = { val to = dragTarget(i, offset, height, ctl.entries.size); offset = 0f; ctl.move(i, to) },
-                            onDragCancel = { offset = 0f },
-                        ) { change, d -> change.consume(); offset += d.y }
+                            onDragStart = { dy = 0f },
+                            onDragEnd = { drop() },
+                            onDragCancel = { drop() },
+                        ) { change, d -> change.consume(); dy += d.y; drag(dy, height) }
                     },
                 contentAlignment = Alignment.Center,
             ) { StyIcon(Ic.GRIP, sty.inkMuted, 20.dp) }
             Text(PathRules.roman(i + 1), Modifier.width(36.dp).semantics { contentDescription = "Stop ${i + 1}" }, color = sty.honeyText, fontFamily = DisplayFont, style = MaterialTheme.typography.titleSmall)
+            // The note's cover, small, as the Nexus list shows it; the Nexus mark when it is not on this device.
+            val md = RoundedCornerShape(StySize.radiusMd)
+            androidx.compose.foundation.layout.Box(
+                Modifier.padding(end = StySize.space2).size(30.dp, 40.dp).clip(md).background(sty.bg, md).border(1.dp, sty.border, md),
+                contentAlignment = Alignment.Center,
+            ) { if (file != null) Cover(file, 30.dp, 40.dp, Modifier) else StyIcon(Ic.NEXUS, sty.inkMuted, 14.dp) }
             Text(
                 e.title.ifBlank { "An untitled note" },
                 Modifier.weight(1f).heightIn(min = 40.dp).clickable(enabled = onMap || file != null) {
@@ -462,6 +528,7 @@ private fun StopRow(ctl: PathController, i: Int, e: SyncCore.PathEntry, onMap: B
                 "You are here", Modifier.clip(StyShapes.Badge).background(sty.honeyTint).padding(horizontal = StySize.space2, vertical = 2.dp),
                 color = sty.honeyText, style = MaterialTheme.typography.labelMedium,
             )
+            if (!lock) PanelIcon("Remove ${e.title} from this path", Icons24.CLOSE) { ctl.remove(i) }
         }
         PathRules.stateText(e.state)?.let { s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -479,11 +546,6 @@ private fun StopRow(ctl: PathController, i: Int, e: SyncCore.PathEntry, onMap: B
             readOnly = lock, textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
             placeholder = { Text("About this stop", color = sty.inkMuted) },
         )
-        if (!lock) FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space1)) {
-            TextButton({ ctl.move(i, i - 1) }, enabled = i > 0) { Text("Move up") }
-            TextButton({ ctl.move(i, i + 1) }, enabled = i < ctl.entries.size - 1) { Text("Move down") }
-            TextButton({ ctl.remove(i) }) { Text("Remove") }
-        }
         HorizontalDivider(Modifier.padding(top = StySize.space1), color = sty.border)
     }
 }

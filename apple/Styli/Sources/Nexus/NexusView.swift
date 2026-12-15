@@ -17,6 +17,7 @@ private let CARD_DOCK: Double = 170 // half the card and its margin: a picked no
 private let HUB_LINKS = 5
 private let HUB_ZOOM = 1.5
 private let PATH_PANEL: Double = 340 // the Paths panel's width on a wide screen, beside the map
+private let ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" // a magnifier with a minus
 
 /// The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
 /// its card; the atrium arranges the map, this only draws it. Paths (DESIGN.md, Nexus paths) are drawn on it: picking one
@@ -250,6 +251,8 @@ private struct NexusChart: View {
     @State private var pan = CGSize.zero
     @State private var pickedStop = -1 // which stop the picked note is, when a note is a stop more than once
     @State private var sheet = 1 // the Paths sheet: 0 folded, 1 half, 2 tall
+    @State private var sheetDrag: CGFloat = 0 // how far a drag has pulled the sheet down (up is negative)
+    @State private var home: NexusCam? // the view the map opens at, for the way back out after zooming in
     @State private var offMap: String? // why a stop has no spot on the map
     private static let specks = NexusSky.speckField(7, 260, 1500.0)
 
@@ -270,6 +273,18 @@ private struct NexusChart: View {
                 try? await Task.sleep(for: .milliseconds(16))
             }
         }
+    }
+
+    /// The Paths sheet's height at size `s` (0 folded, 1 half, 2 tall).
+    private func sheetHeight(_ s: Int) -> CGFloat { s == 0 ? 104 : stage.height * (s == 1 ? 0.42 : 0.86) }
+
+    /// The sheet follows the finger; let go, it settles on the size nearest where a flick would carry it.
+    private var sheetGrab: SheetGrab {
+        SheetGrab(move: { sheetDrag = $0 }, drop: { predicted in
+            let end = sheetHeight(sheet) - predicted
+            let next = (0...2).min { abs(sheetHeight($0) - end) < abs(sheetHeight($1) - end) } ?? sheet
+            withAnimation(.spring(duration: 0.3)) { sheet = next; sheetDrag = 0 }
+        })
     }
 
     /// A wide screen has the Paths panel beside the map; a narrower one has a sheet along the bottom.
@@ -383,18 +398,17 @@ private struct NexusChart: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Make the paths panel taller or shorter")
-                            .gesture(DragGesture(minimumDistance: 12).onEnded { g in
-                                withAnimation(.spring(duration: 0.3)) { sheet = g.translation.height < 0 ? min(sheet + 1, 2) : max(sheet - 1, 0) }
-                            })
+                            .sheetGrab(sheetGrab)
                         }
                         PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen,
                                    stop: stop < 0 ? nil : PathStopInfo(stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: local?[m.ids[picked]], looked: local != nil),
-                                   onLeaveStop: { picked = -1 }) { showPaths(false) }
+                                   onLeaveStop: { picked = -1 }, grab: wide ? nil : sheetGrab,
+                                   onTall: { if !wide { withAnimation(.spring(duration: 0.3)) { sheet = 2 } } }) { showPaths(false) }
                             .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
                             .frame(maxHeight: .infinity, alignment: .top)
                     }
                     .frame(width: wide ? PATH_PANEL : nil)
-                    .frame(height: wide ? nil : (sheet == 0 ? 104 : geo.size.height * (sheet == 1 ? 0.42 : 0.86)))
+                    .frame(height: wide ? nil : min(max(sheetHeight(sheet) - sheetDrag, 104), sheetHeight(2)))
                     .clipShape(StyShape.lg)
                     .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
                     .padding(wide ? EdgeInsets(top: 72, leading: StySize.space4, bottom: StySize.space4, trailing: 0)
@@ -410,13 +424,27 @@ private struct NexusChart: View {
                               onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil,
                               compact: !wideCard) { picked = -1 }
                     .frame(width: wideCard ? 320 : nil)
-                    .frame(maxHeight: wideCard ? 640 : geo.size.height * 0.6)
+                    .frame(maxHeight: wideCard ? 640 : geo.size.height * 0.6, alignment: wideCard ? .top : .bottom) // a max frame grows to its max: keep the card at its edge
                     .padding(StySize.space4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wideCard ? .topTrailing : .bottom)
                 }
+
+                // Zoomed in: a way back to the whole map, top right (left of the card docked there on a wide screen).
+                if let v = view, let home, v.scale > home.scale * 1.05 {
+                    IconBtn("Back to the whole map", ZOOM_OUT) { fly(home) }
+                        .background(Sty.surface, in: Circle()).overlay { Circle().strokeBorder(Sty.border, lineWidth: 1) }
+                        .padding(.top, StySize.space4)
+                        .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : StySize.space4)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(.opacity)
+                }
             }
-            .onAppear { stage = geo.size; if view == nil { view = NexusMap.fit(m, geo.size.width, geo.size.height, 24) } }
-            .onChange(of: geo.size) { _, s in stage = s }
+            .onAppear {
+                stage = geo.size
+                home = NexusMap.fit(m, geo.size.width, geo.size.height, 24)
+                if view == nil { view = home }
+            }
+            .onChange(of: geo.size) { _, s in stage = s; home = NexusMap.fit(m, s.width, s.height, 24) }
         }
         .clipped()
         .onAppear { prep = NexusPrep(m) }

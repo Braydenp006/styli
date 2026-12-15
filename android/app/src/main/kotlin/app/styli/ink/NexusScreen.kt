@@ -19,6 +19,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.size
@@ -167,6 +172,7 @@ private sealed interface NexusLoad {
     data class Ready(val map: NexusMap) : NexusLoad
 }
 
+private const val ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" // a magnifier with a minus
 private const val CARD_DOCK = 170.0 // half the card and its margin: a picked note sits in the middle of what is left
 private const val HUB_LINKS = 5
 private const val HUB_ZOOM = 1.5
@@ -349,6 +355,21 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     val onPath by remember(m) { derivedStateOf { route?.let { r -> BooleanArray(m.size).also { a -> r.at.forEach { if (it >= 0) a[it] = true } } } } }
     var pickedStop by remember { mutableIntStateOf(-1) } // which stop the picked note is, when a note is a stop more than once
     var sheet by remember { mutableIntStateOf(1) } // the Paths sheet: 0 folded, 1 half, 2 tall
+    var sheetDrag by remember { mutableFloatStateOf(0f) } // dp the sheet is pulled down by a drag under way (up is negative)
+    var sheetDragging by remember { mutableStateOf(false) }
+    fun sheetHeight(k: Int) = if (k == 0) 104f else stage.second * (if (k == 1) 0.42f else 0.86f)
+    // The sheet follows the finger; let go, it settles on the size nearest where the flick would carry it.
+    val sheetGrab = Modifier.draggable(
+        rememberDraggableState { sheetDrag += it / d }, Orientation.Vertical,
+        onDragStarted = { sheetDragging = true },
+        onDragStopped = { v ->
+            val end = sheetHeight(sheet) - (sheetDrag + v / d * 0.25f)
+            sheet = (0..2).minBy { kotlin.math.abs(sheetHeight(it) - end) }
+            sheetDrag = 0f; sheetDragging = false
+        },
+    )
+    // The view the map opens at, and the way back to it once zoomed in.
+    val home = remember(m, stage) { if (stage.first > 0f) NexusMap.fit(m, stage.first.toDouble(), stage.second.toDouble(), 24.0) else null }
     val dash = remember { DashPathEffect(floatArrayOf(6f, 5f), 0f) }
     fun fly(to: NexusView) {
         val from = view ?: return
@@ -530,7 +551,9 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
             val panelShape = RoundedCornerShape(StySize.radiusLg)
             val folded = 104.dp
             val panelHeight by androidx.compose.animation.core.animateDpAsState(
-                when (sheet) { 0 -> folded; 1 -> (stage.second * 0.42f).dp; else -> (stage.second * 0.86f).dp }, tween(220), label = "sheet",
+                (sheetHeight(sheet) - sheetDrag).coerceIn(104f, sheetHeight(2)).dp,
+                if (sheetDragging) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+                label = "sheet",
             )
             val panelModifier = if (wide) Modifier.align(Alignment.TopStart).padding(start = StySize.space4, top = 72.dp, bottom = StySize.space4).width(PATH_PANEL.dp).fillMaxHeight()
             else Modifier.align(Alignment.BottomCenter).padding(horizontal = StySize.space3).padding(bottom = StySize.space3).fillMaxWidth().height(panelHeight)
@@ -538,19 +561,14 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 if (!wide) Box(
                     Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = "Make the paths panel taller or shorter" }
                         .pointerInput(Unit) { detectTapGestures { sheet = (sheet + 1) % 3 } }
-                        .pointerInput(Unit) {
-                            var pulled = 0f
-                            detectVerticalDragGestures(onDragStart = { pulled = 0f }, onDragEnd = {
-                                if (pulled < -40) sheet = minOf(sheet + 1, 2) else if (pulled > 40) sheet = maxOf(sheet - 1, 0)
-                            }) { _, dy -> pulled += dy }
-                        },
+                        .then(sheetGrab),
                     contentAlignment = Alignment.Center,
                 ) { Box(Modifier.width(40.dp).height(5.dp).background(sty.borderStrong.copy(alpha = 0.5f), RoundedCornerShape(50))) }
                 PathsPanel(paths, route, ::focusStop, { f -> onOpen(f) }, { showPaths(false) },
                     Modifier.fillMaxSize().padding(horizontal = StySize.space4).padding(bottom = StySize.space3, top = if (wide) StySize.space3 else 0.dp),
                     suggest = settings.pathSuggestions,
                     stop = if (stop < 0) null else PathStopInfo(stop, m.ids[picked], m.folders[picked], local?.get(m.ids[picked]), local != null),
-                    onLeaveStop = { picked = -1 })
+                    onLeaveStop = { picked = -1 }, grab = if (wide) Modifier else sheetGrab, onTall = { if (!wide) sheet = 2 })
             }
         }
 
@@ -572,6 +590,16 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 )
             }
         }
+
+        // Zoomed in: a way back to the whole map, top right (left of the card docked there on a wide screen).
+        val v = view
+        if (v != null && home != null && v.scale > home.scale * 1.05) Box(
+            Modifier.align(Alignment.TopEnd).padding(top = StySize.space4, end = StySize.space4 + if (picked >= 0 && stop < 0) (dock * 2).dp else 0.dp)
+                .size(44.dp).clip(CircleShape).background(sty.surface).border(1.dp, sty.border, CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { fly(home) }
+                .semantics { contentDescription = "Back to the whole map" },
+            contentAlignment = Alignment.Center,
+        ) { SvgIcon(ZOOM_OUT, sty.ink) }
     }
 }
 

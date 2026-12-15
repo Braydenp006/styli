@@ -50,7 +50,7 @@ internal fun NexusList(m: NexusMap, local: Map<String, NoteFile>?, open: Set<Int
                        onPick: (Int) -> Unit, onOnlyTopic: (Int) -> Unit, modifier: Modifier) {
     val sty = LocalSty.current
     val card = RoundedCornerShape(StySize.radiusLg)
-    LazyColumn(modifier.padding(StySize.space4), contentPadding = PaddingValues(top = StySize.touch)) {
+    LazyColumn(modifier.padding(StySize.space4), contentPadding = PaddingValues(top = StySize.touch + StySize.space3)) { // clear of the Map button above
         item {
             Column(Modifier.fillMaxWidth().background(sty.surface, card).border(1.dp, sty.border, card).padding(vertical = StySize.space1)) {
                 for ((k, g) in m.groups().withIndex()) {
