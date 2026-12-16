@@ -205,10 +205,44 @@ final class LibraryModel: ObservableObject {
     /// Opens the "Sample notebook", making it in the top folder if it is not there yet: for CI's screenshots of the iPad note screen only.
     func openSample() {
         guard let lib else { return }
-        if let f = lib.root.files.first(where: { $0.name == "Sample notebook" }) { show(f); return }
-        var made: NoteFile?
-        guard attempt("make the sample", { made = try lib.newFile(lib.root, "Sample notebook", NewFileLook(template: .lined)) }), let file = made else { return }
+        let file: NoteFile
+        if let existing = lib.root.files.first(where: { $0.name == "Sample notebook" }) {
+            file = existing
+        } else {
+            var made: NoteFile?
+            guard attempt("make the sample", { made = try lib.newFile(lib.root, "Sample notebook", NewFileLook(template: .lined)) }), let created = made else { return }
+            file = created
+        }
+        if let page = file.notebook?.current, page.items.isEmpty {
+            Self.seedBeyondOneDevice(on: page)
+        }
         show(file)
+    }
+
+    /// Seeds page 1 of the CI sample notebook with the "Beyond one device" ink sketch from the tour.
+    private static func seedBeyondOneDevice(on page: PageModel) {
+        let pw = page.page.width > 0 ? Float(page.page.width) : 21000
+        let ph = page.page.height > 0 ? Float(page.page.height) : 29700
+        let scale = min((pw * 0.78) / 342, (ph * 0.68) / 452)
+        let ox = (pw - 342 * scale) / 2
+        let oy = ph * 0.16
+
+        _ = page.addText(pw * 0.10, ph * 0.06, pw * 0.80, 740, "Beyond one device", color: 0)
+        for (rawPts, isHoney) in MeshChart.sampleStrokes {
+            let pts = rawPts.enumerated().map { i, pt in
+                Pt(ox + Float(pt.x) * scale, oy + Float(pt.y) * scale, i * 4, 0.75)
+            }
+            if pts.count >= 2 {
+                _ = page.add(.pen, isHoney ? 0xFFF2A20F : 0xFF000000, isHoney ? 85 : 65, pts)
+            }
+        }
+        for (text, lx, ly, size, _, isHoney) in MeshChart.labels {
+            let fs = Float(size) * scale * 0.56
+            let boxW = max(fs * Float(text.count) * 0.62, 2600)
+            let bx = lx == 104 ? (ox + Float(lx) * scale - boxW) : (ox + Float(lx) * scale - boxW / 2)
+            let by = oy + Float(ly) * scale - fs * 0.65
+            _ = page.addText(max(800, bx), by, boxW, fs, text, color: isHoney ? 0xFFF2A20F : 0)
+        }
     }
 
     /// What the cover menu needs: the designs, the folder, and a way to open the cover editor on a note.

@@ -439,13 +439,12 @@ private struct HandTrail: SwiftUI.Shape {
 
 /// Step VII's chart: the phone, tablet and computer, each joined to the atrium at home, drawn in like a pen sketch
 /// (docs/TOUR.md, mockup A). Drawn on a 342 by 452 grid, scaled to fit.
-private struct MeshChart: View {
+struct MeshChart: View {
     @Environment(\.colorScheme) private var scheme
     @State private var start = Date()
     private var reduced: Bool { StyA11y.calm }
 
-    /// Each stroke with when it starts drawing (seconds) and whether it is a honey link.
-    private static let strokes: [(Path, Double, Bool)] = {
+    private static let rawGeometry: [([CGPoint], Double, Bool)] = {
         func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> [CGPoint] {
             var pts: [CGPoint] = []
             let corners = [(x + w - r, y + r, -90.0), (x + w - r, y + h - r, 0.0), (x + r, y + h - r, 90.0), (x + r, y + r, 180.0)]
@@ -478,15 +477,26 @@ private struct MeshChart: View {
             (quad(CGPoint(x: 232, y: 114), CGPoint(x: 212, y: 142), CGPoint(x: 200, y: 180)), 1.1),
             (quad(CGPoint(x: 171, y: 310), CGPoint(x: 166, y: 282), CGPoint(x: 171, y: 250)), 1.3),
         ]
-        return ink.enumerated().map { (MeshChart.sketch($1.0, seed: $0), $1.1, false) } + honey.enumerated().map { (MeshChart.sketch($1.0, seed: 40 + $0), $1.1, true) }
+        return ink.enumerated().map { (MeshChart.sketchPoints($1.0, seed: $0), $1.1, false) }
+             + honey.enumerated().map { (MeshChart.sketchPoints($1.0, seed: 40 + $0), $1.1, true) }
     }()
 
-    /// The points as a pen would draw them: each run cut into short steps that wander a little either side.
-    fileprivate static func sketch(_ pts: [CGPoint], seed: Int) -> Path {
+    /// Sketchy point lists for seeding the iPad sample notebook with the "Beyond one device" ink drawing.
+    static let sampleStrokes: [([CGPoint], Bool)] = rawGeometry.map { ($0.0, $0.2) }
+
+    /// Each stroke with when it starts drawing (seconds) and whether it is a honey link.
+    private static let strokes: [(Path, Double, Bool)] = rawGeometry.map { pts, at, honey in
         var p = Path()
+        for (i, pt) in pts.enumerated() { if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) } }
+        return (p, at, honey)
+    }
+
+    /// The points as a pen would draw them: each run cut into short steps that wander a little either side.
+    static func sketchPoints(_ pts: [CGPoint], seed: Int) -> [CGPoint] {
+        var out: [CGPoint] = []
         var k = 0
         for i in pts.indices {
-            if i == 0 { p.move(to: pts[0]); continue }
+            if i == 0 { out.append(pts[0]); continue }
             let a = pts[i - 1], b = pts[i]
             let len = hypot(b.x - a.x, b.y - a.y)
             let n = max(Int(len / 5), 1)
@@ -494,14 +504,23 @@ private struct MeshChart: View {
                 let t = CGFloat(j) / CGFloat(n)
                 let w = j == n && i == pts.count - 1 ? 0 : (sin(CGFloat(k + seed) * 1.3) * 0.5 + sin(CGFloat(k + seed) * 0.45) * 0.45)
                 let nx = len > 0 ? -(b.y - a.y) / len : 0, ny = len > 0 ? (b.x - a.x) / len : 0
-                p.addLine(to: CGPoint(x: a.x + (b.x - a.x) * t + nx * w, y: a.y + (b.y - a.y) * t + ny * w))
+                out.append(CGPoint(x: a.x + (b.x - a.x) * t + nx * w, y: a.y + (b.y - a.y) * t + ny * w))
                 k += 1
             }
+        }
+        return out
+    }
+
+    /// The points as a SwiftUI Path.
+    fileprivate static func sketch(_ pts: [CGPoint], seed: Int) -> Path {
+        var p = Path()
+        for (i, pt) in sketchPoints(pts, seed: seed).enumerated() {
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
         }
         return p
     }
 
-    private static let labels: [(String, CGFloat, CGFloat, CGFloat, Bool, Bool)] = [ // text, x, y, size, strong, honey; x 104 is a right edge, the rest centres
+    static let labels: [(String, CGFloat, CGFloat, CGFloat, Bool, Bool)] = [ // text, x, y, size, strong, honey; x 104 is a right edge, the rest centres
         ("your atrium", 104, 210, 24, true, true), ("at home", 104, 232, 19, false, false),
         ("phone", 71, 156, 24, true, false), ("voice, reading", 71, 176, 19, false, false),
         ("tablet", 279, 180, 24, true, false), ("ink, handwriting", 279, 200, 19, false, false),

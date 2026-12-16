@@ -188,6 +188,8 @@ jobs:
           for id in ${{ steps.sim.outputs.id }} $phone; do
             xcrun simctl boot "$id" || true
             xcrun simctl bootstatus "$id" -b
+            xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+            xcrun simctl ui "$id" appearance light || true
             xcrun simctl install "$id" "$app"
             xcrun simctl launch "$id" "$bundle"
             sleep 20
@@ -196,32 +198,38 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 900 "shot-$id.png" --out "shot-$id.jpg" >/dev/null
             echo "STYLI-SHOT-BEGIN $id"; base64 -i "shot-$id.jpg" | fold -w 1000; echo "STYLI-SHOT-END $id"
             if [ "$id" = "$phone" ]; then
-              # Each section on the iPhone, the folder panel and the Tabularium's menu, for checking the phone layout without a phone.
+              # Each section on the iPhone, the folder panel and the Tabularium's menu, populated with sample data.
               for shot in tabularium nexus audire trash settings panel menu add; do
                 xcrun simctl terminate "$id" "$bundle" || true
                 case "$shot" in
-                  panel) extra="-styliPanel YES"; s=tabularium ;;
-                  menu) extra="-styliMenu YES"; s=tabularium ;;
-                  add) extra="-styliAdd YES"; s=tabularium ;;
-                  *) extra=""; s=$shot ;;
+                  panel) extra="-styliPanel YES"; s=tabularium; mode=light ;;
+                  menu) extra="-styliMenu YES"; s=tabularium; mode=light ;;
+                  add) extra="-styliAdd YES"; s=tabularium; mode=light ;;
+                  nexus|settings) extra=""; s=$shot; mode=dark ;;
+                  *) extra=""; s=$shot; mode=light ;;
                 esac
-                xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSection "$s" $extra
+                xcrun simctl ui "$id" appearance "$mode" || true
+                xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES -styliSection "$s" $extra
                 sleep 6
                 xcrun simctl io "$id" screenshot "shot-$shot.png"
                 sips -s format jpeg -s formatOptions 60 -Z 900 "shot-$shot.png" --out "shot-$shot.jpg" >/dev/null
                 echo "STYLI-SHOT-BEGIN $shot"; base64 -i "shot-$shot.jpg" | fold -w 1000; echo "STYLI-SHOT-END $shot"
               done
+              xcrun simctl ui "$id" appearance light || true
             else
-              # Each section on the iPad, upright and on its side, for checking the glass section bar without an iPad.
+              # Each section on the iPad, upright and on its side, populated with sample data.
               for orient in portrait landscape; do
                 for s in tabularium nexus audire trash settings; do
                   xcrun simctl terminate "$id" "$bundle" || true
                   extra=""; [ "$orient" = landscape ] && extra="-styliLandscape YES"
-                  xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSection "$s" $extra
+                  mode=light; [ "$s" = nexus ] && mode=dark
+                  xcrun simctl ui "$id" appearance "$mode" || true
+                  xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES -styliSection "$s" $extra
                   sleep 7
                   xcrun simctl io "$id" screenshot "shot-ipad-$s-$orient.png"
                 done
               done
+              xcrun simctl ui "$id" appearance light || true
               # The iPad's note screen: a sample notebook, then a tool popout, the note menu, the page settings and the sheet, for checking the tablet layout without an iPad.
               for shot in note note-pen note-more note-page note-sheet note-dark; do
                 xcrun simctl terminate "$id" "$bundle" || true
