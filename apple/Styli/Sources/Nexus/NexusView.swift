@@ -408,8 +408,13 @@ private struct NexusChart: View {
 
     var body: some View {
         GeometryReader { geo in
+            let r = route
+            let stop = r == nil || picked < 0 ? -1 : (r!.at.indices.contains(pickedStop) && r!.at[pickedStop] == picked ? pickedStop : (r!.at.firstIndex(of: picked) ?? -1))
+            let showPathsSheet = pathsOpen && !(width != .regular && picked >= 0 && stop < 0)
+            let showNoteCard = picked >= 0 && stop < 0
+            let dockPaths = shown && bottomBarDocked && !wide && showPathsSheet
+            let dockCard = shown && bottomBarDocked && width != .regular && showNoteCard
             ZStack(alignment: .top) {
-                let r = route
                 Canvas { g, size in draw(g, size, r) }
                     .contentShape(Rectangle())
                     .gesture(gestures)
@@ -422,14 +427,13 @@ private struct NexusChart: View {
                 if !name.isEmpty {
                     Text(name).font(StyType.ui).foregroundStyle(Sty.ink)
                         .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space1)
-                        .background(Sty.surface.opacity(0.82), in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
+                        .background(Sty.surface.opacity(0.82), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Sty.edge, lineWidth: 1))
                         .padding(.top, StySize.space5)
                         .padding(.trailing, width == .regular ? CARD_DOCK * 2 : 0)
                         .transition(.opacity.animation(.easeInOut(duration: Double(NexusCamera.LABEL_MS) / 1000)))
                 }
 
-                // The Paths section: a panel down the left of a wide screen, or a sheet along the bottom that folds, opens half way or stands tall.
-                let stop = r == nil || picked < 0 ? -1 : (r!.at.indices.contains(pickedStop) && r!.at[pickedStop] == picked ? pickedStop : (r!.at.firstIndex(of: picked) ?? -1))
                 // A stop shows in the paths panel, with its cover floating beside its note on the map.
                 if stop >= 0, let v = view, let file = local?[m.ids[picked]] {
                     let px = geo.size.width / 2 + v.x + m.x[picked] * v.scale, py = geo.size.height / 2 + v.y + m.y[picked] * v.scale
@@ -438,12 +442,8 @@ private struct NexusChart: View {
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
-                let showPathsSheet = pathsOpen && !(width != .regular && picked >= 0 && stop < 0)
-                let showNoteCard = picked >= 0 && stop < 0
-                let dockPaths = shown && bottomBarDocked && !wide && showPathsSheet
-                let dockCard = shown && bottomBarDocked && width != .regular && showNoteCard
                 if showPathsSheet && !dockPaths {
-                    pathsSheetContent(r: r, stop: stop, sheetHeight: sheetHeight, wide: wide)
+                    pathsSheetContent(r: r, stop: stop, height: sheetHeight, wide: wide)
                         .frame(width: wide ? PATH_PANEL : nil)
                         .clipShape(StyShape.lg)
                         .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
@@ -475,7 +475,7 @@ private struct NexusChart: View {
                         .transition(.opacity)
                 }
             }
-            .preference(key: BottomDockKey.self, value: dockItem(geo: geo, r: r, stop: stop, sheetHeight: sheetHeight, wide: wide, dockCard: dockCard, dockPaths: dockPaths))
+            .preference(key: BottomDockKey.self, value: dockItem(geo: geo, r: r, stop: stop, wide: wide, dockCard: dockCard, dockPaths: dockPaths))
             .onAppear {
                 stage = geo.size
                 home = NexusMap.fit(m, geo.size.width, geo.size.height, 24)
@@ -509,8 +509,8 @@ private struct NexusChart: View {
     }
 
     /// The Paths sheet's inner content, shared between the standalone panel/sheet and the bottom pill dock.
-    private func pathsSheetContent(r: PathRules.Route?, stop: Int, sheetHeight: Double, wide: Bool) -> some View {
-        PathsSheet(sheet: $sheet, height: sheetHeight, active: !wide) { grab in
+    private func pathsSheetContent(r: PathRules.Route?, stop: Int, height: @escaping (Int) -> CGFloat, wide: Bool) -> some View {
+        PathsSheet(sheet: $sheet, height: height, active: !wide) { grab in
             VStack(spacing: 0) {
                 if let grab {
                     Button { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = (sheet + 1) % 3 } } label: {
@@ -531,7 +531,7 @@ private struct NexusChart: View {
     }
 
     /// Hands the phone's note card or Paths sheet to the bottom pill bar so they share one card surface.
-    private func dockItem(geo: GeometryProxy, r: PathRules.Route?, stop: Int, sheetHeight: Double, wide: Bool, dockCard: Bool, dockPaths: Bool) -> BottomDockItem? {
+    private func dockItem(geo: GeometryProxy, r: PathRules.Route?, stop: Int, wide: Bool, dockCard: Bool, dockPaths: Bool) -> BottomDockItem? {
         if dockCard {
             let file = local?[m.ids[picked]]
             let maxH = geo.size.height * 0.6
@@ -546,9 +546,9 @@ private struct NexusChart: View {
             }
         }
         if dockPaths {
-            let h = min(sheetHeight, max(110, geo.size.height - 96))
+            let cap = max(110, geo.size.height - 96)
             return BottomDockItem(id: "nexus-paths-\(sheet)-\(stop)-\(picked)-\(paths.id ?? "")") {
-                AnyView(pathsSheetContent(r: r, stop: stop, sheetHeight: h, wide: false))
+                AnyView(pathsSheetContent(r: r, stop: stop, height: { min(sheetHeight($0), cap) }, wide: false))
             }
         }
         return nil
