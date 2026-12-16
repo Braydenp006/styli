@@ -403,20 +403,21 @@ def make_everything_poster(
     ad = ImageDraw.Draw(art)
 
     pad_x = int(W * (0.105 if not is_ipad else 0.115))
-    top_y = int(H * (0.075 if not is_ipad else 0.07))
+    top_y = int(H * (0.068 if not is_ipad else 0.062))
 
-    title_font = load_font("Marcellus-Regular.ttf", 148 if not is_ipad else 172)
-    item_font = load_font("Marcellus-Regular.ttf", 92 if not is_ipad else 108)
+    title_font = load_font("Marcellus-Regular.ttf", 122 if not is_ipad else 142)
+    item_font = load_font("Marcellus-Regular.ttf", 90 if not is_ipad else 104)
 
     draw = ImageDraw.Draw(canvas)
     y = top_y
-    for line in ("Everything", "you need."):
+    lines = ("Every way", "you think,", "kept at home.")
+    for line in lines:
         draw.text((pad_x, y), line, font=title_font, fill=ink)
-        y += int(title_font.size * 1.12)
+        y += int(title_font.size * 1.10)
 
-    # Hand-drawn subtle underline under "you need."
-    ul_w = draw.textlength("you need.", font=title_font)
-    draw_sketch_underline(ad, pad_x * 2, (pad_x + ul_w * 0.92) * 2, (y + 24) * 2,
+    # Hand-drawn subtle underline under "kept at home."
+    ul_w = draw.textlength(lines[-1], font=title_font)
+    draw_sketch_underline(ad, pad_x * 2, (pad_x + ul_w * 0.94) * 2, (y + 22) * 2,
                           ink, width=10 if not is_ipad else 12, seed=601)
 
     items = [
@@ -427,8 +428,8 @@ def make_everything_poster(
         (draw_icon_ai, "Local AI"),
         (draw_icon_backups, "Backups"),
     ]
-    row_start = y + int(H * (0.068 if not is_ipad else 0.062))
-    row_step = int(H * (0.102 if not is_ipad else 0.104))
+    row_start = y + int(H * (0.062 if not is_ipad else 0.056))
+    row_step = int(H * (0.098 if not is_ipad else 0.098))
     icon_cx = pad_x + int(W * (0.062 if not is_ipad else 0.055))
     label_x = pad_x + int(W * (0.185 if not is_ipad else 0.155))
     icon_s = (1.65 if not is_ipad else 2.05) * 2.0

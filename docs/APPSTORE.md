@@ -98,3 +98,12 @@ Create these targeted pages in App Store Connect after 1.0 is live:
 Run one test at a time until App Store Connect reaches **90%+ confidence**:
 - **Test A (First-impression hook):** Lead screenshot #1 with *Handwriting & Apple Pencil* (baseline) vs. *Nexus Constellation Map* (treatment 1) vs. *Zero-Cloud Privacy + All-in-One* (treatment 2).
 - **Test B (Dark vs. Light hero):** Warm bone parchment Light Mode screenshots vs. deep ink Dark Mode screenshots (especially strong for the Nexus star-chart map).
+
+---
+
+## 6. Pre-Launch Checklist (Manual in App Store Connect)
+
+- **iPhone Duo screenshots:** Before the App Store push, set up and upload the iPhone Duo screenshots section in App Store Connect.
+- **Header & Search Results (animated creative assets):** Upload the CI-generated assets from the `appstore-screenshots` artifact (built by `apple/tools/appstore_header.py`):
+  - **Product Page Header (`21:9`, `3840×1646`):** `header/header.mp4` (looping hand-drawn Roman colonnade + `Styli` wordmark) or `header/header.png`.
+  - **Search Results Card (`3:2`, `1920×1280`):** `search-results/search-results.mp4` (looping hand-drawn *"Every way you think, kept at home."* + ruins + sketchy phone checklist) or `search-results/search-results.png`.

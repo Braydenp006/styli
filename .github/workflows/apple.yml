@@ -274,16 +274,18 @@ jobs:
           path: apple/Styli/screenshots/
           if-no-files-found: ignore
 
-      # Frame the simulator shots into App Store Connect 6.9" iPhone and 13" iPad slides, and encode the tour previews.
+      # Frame the simulator shots into App Store Connect 6.9" iPhone and 13" iPad slides, and encode the tour previews
+      # plus the animated Product Page Header (21:9) and Search Results Card (3:2).
       - name: Build framed App Store screenshots and tour previews
         if: always()
         run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          brew install ffmpeg >/dev/null 2>&1 || true
           if [ -d apple/Styli/screenshots ]; then
-            python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
             python3 apple/tools/appstore_shots.py apple/Styli/screenshots apple/Styli/appstore-screenshots || true
           fi
+          python3 apple/tools/appstore_header.py apple/Styli/appstore-screenshots || true
           if [ -d apple/Styli/raw-previews ]; then
-            brew install ffmpeg >/dev/null 2>&1 || true
             for kind in iphone ipad; do
               raw="apple/Styli/raw-previews/raw-preview-$kind.mp4"
               [ -f "$raw" ] || continue
