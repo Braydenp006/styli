@@ -1,6 +1,11 @@
 package app.styli.ink
 
 import android.graphics.BlurMaskFilter
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.foundation.background
@@ -79,16 +84,17 @@ fun Modifier.styDepth(depth: Depth, shape: Shape): Modifier = composed {
 /**
  * Liquid glass for what floats over the page (the recording bar, the player): a see-through surface lit from the top, a
  * rim that is bright along the top edge, and the card depth. The shadow is drawn only outside the shape, so it does not
- * muddy the glass.
+ * muddy the glass. [tinted] makes the glass nearly opaque, for a sheet that covers the page it floats over.
  */
-fun Modifier.styGlass(shape: Shape): Modifier = composed {
+fun Modifier.styGlass(shape: Shape, tinted: Boolean = false): Modifier = composed {
     val sty = LocalSty.current
     val spec = StyDepth.spec(Depth.Card, sty.dark)
     val lit = Color.White.copy(alpha = if (sty.dark) 0.12f else 0.6f)
     val rim = Color.White.copy(alpha = if (sty.dark) 0.28f else 0.95f)
+    val face = if (tinted) (if (sty.dark) 0.90f else 0.88f) else (if (sty.dark) 0.8f else 0.74f)
     drawBehind { clipPath(outlinePath(shape), ClipOp.Difference) { spec.layers.forEach { shadow(it, shape) } } }
         .clip(shape)
-        .background(sty.surface.copy(alpha = if (sty.dark) 0.8f else 0.74f))
+        .background(sty.surface.copy(alpha = face))
         .background(Brush.verticalGradient(0f to lit, 0.55f to Color.Transparent))
         .border(1.dp, Brush.verticalGradient(0f to rim, 0.6f to sty.border.copy(alpha = 0.7f)), shape)
 }
@@ -178,3 +184,13 @@ private fun DrawScope.topLine(shape: Shape, color: Color) {
     clipPath(outline) { drawPath(band, color) }
 }
 
+/** One thing a pill dock can show: the same [slot] replaces the one before it, and [tinted] asks the pill for tinted glass. */
+class PillDockItem(val id: String, val slot: String, val tinted: Boolean = false, val content: @Composable () -> Unit)
+
+/** What the app's pill dock is showing now; a screen puts its controls here instead of in a glass pill of its own. */
+class PillDockState { var item by mutableStateOf<PillDockItem?>(null) }
+
+val LocalPillDock = compositionLocalOf<PillDockState?> { null }
+
+/** Whether the pill dock stands its pill up the side (a tall, narrow window) instead of along the bottom. */
+val LocalPillVertical = compositionLocalOf { false }

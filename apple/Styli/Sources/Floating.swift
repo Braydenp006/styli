@@ -6,12 +6,16 @@ import SwiftUI
 
 extension View {
     /// Liquid glass in `shape` on iOS 26; before it, frosted glass with a hairline and the card's shadow.
-    @ViewBuilder func styGlass<S: InsettableShape>(in shape: S) -> some View {
+    @ViewBuilder func styGlass<S: InsettableShape>(in shape: S, tinted: Bool = false) -> some View {
         if #available(iOS 26, *) {
-            self.glassEffect(.regular.interactive(), in: shape)
+            if tinted {
+                self.glassEffect(.regular.tint(Sty.surface.opacity(0.45)).interactive(), in: shape)
+            } else {
+                self.glassEffect(.regular.interactive(), in: shape)
+            }
         } else {
             self.background(.ultraThinMaterial, in: shape)
-                .background { shape.fill(Sty.surface.opacity(0.35)) }
+                .background { shape.fill(Sty.surface.opacity(tinted ? 0.72 : 0.35)) }
                 .overlay { shape.fill(StySheen.face()).allowsHitTesting(false) } // light across the top, like glass
                 .overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
                 .overlay { shape.strokeBorder(StySheen.rim, lineWidth: 1).allowsHitTesting(false) }
@@ -85,7 +89,16 @@ private struct FloatingDialog<C: View>: View {
 /// Equality compares `id` only so SwiftUI's preference pass stays stable and does not reset child `@State` on every redraw.
 struct BottomDockItem: Equatable {
     let id: String
+    let slot: String
+    let tinted: Bool
     let build: () -> AnyView
+
+    init(id: String, slot: String = "", tinted: Bool = false, build: @escaping () -> AnyView) {
+        self.id = id
+        self.slot = slot.isEmpty ? id : slot
+        self.tinted = tinted
+        self.build = build
+    }
 
     static func == (lhs: BottomDockItem, rhs: BottomDockItem) -> Bool { lhs.id == rhs.id }
 }
@@ -105,5 +118,46 @@ extension EnvironmentValues {
     var bottomBarDocked: Bool {
         get { self[BottomBarDockedKey.self] }
         set { self[BottomBarDockedKey.self] = newValue }
+    }
+}
+
+private struct ScrollMinimizeKey: EnvironmentKey { static let defaultValue: (Bool) -> Void = { _ in } }
+
+extension EnvironmentValues {
+    /// Called while scrolling: true to tuck the bottom bars away, false to bring them back.
+    var onScrollMinimize: (Bool) -> Void {
+        get { self[ScrollMinimizeKey.self] }
+        set { self[ScrollMinimizeKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Reports scroll direction on the view holding the scroll view, through `onScrollMinimize`.
+    func styTrackScrollMinimize() -> some View {
+        modifier(ScrollMinimizeTracker())
+    }
+}
+
+/// Reads the scroll offset and reports tucking at the top, after going down past a margin, and back after coming up.
+private struct ScrollMinimizeTracker: ViewModifier {
+    @Environment(\.onScrollMinimize) private var onMinimize
+    @State private var anchorY: CGFloat = 0
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y + $0.contentInsets.top }) { oldY, newY in
+                if newY <= 8 {
+                    anchorY = newY; onMinimize(false)
+                } else if newY - anchorY > 28 {
+                    anchorY = newY; onMinimize(true)
+                } else if anchorY - newY > 24 {
+                    anchorY = newY; onMinimize(false)
+                } else if (newY - oldY > 0 && newY < anchorY) || (newY - oldY < 0 && newY > anchorY) {
+                    anchorY = oldY
+                }
+            }
+        } else {
+            content
+        }
     }
 }

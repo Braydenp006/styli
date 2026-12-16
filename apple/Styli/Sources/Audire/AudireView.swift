@@ -450,7 +450,7 @@ private struct AudireNoteView: View {
     private var dockControls: BottomDockItem? {
         guard bottomBarDocked, let n = note, n.recordings.indices.contains(which) else { return nil }
         let r = n.recordings[which]
-        return BottomDockItem(id: "audire-ctl-\(id)-\(which)-\(n.filling)-\(n.filled)-\(n.edited)-\(r.listed.hasAudio)-\(r.listed.lengthMs)-\(player.ready)-\(player.failed ?? "")") { AnyView(controlsContent(n, r)) }
+        return BottomDockItem(id: "audire-ctl-\(id)-\(which)-\(n.filling)-\(n.filled)-\(n.edited)-\(r.listed.hasAudio)-\(r.listed.lengthMs)-\(player.ready)-\(player.failed ?? "")", slot: "audire-ctl", tinted: false) { AnyView(controlsContent(n, r)) }
     }
 
     /// The pill along the bottom, two rows: the player, then Open note and Fill out. Fill out keeps the room of its longest
@@ -544,6 +544,7 @@ private struct AudireNoteView: View {
                 }
                 .padding(.bottom, StySize.space6)
             }
+            .styTrackScrollMinimize()
             .onChange(of: playing) { _, i in if player.playing && i >= 0 { withAnimation(styMotion(.default)) { proxy.scrollTo(i, anchor: .center) } } }
             .environment(\.openURL, OpenURLAction { url in
                 guard url.scheme == "seek", let ms = Int64(url.absoluteString.dropFirst("seek:".count)) else { return .systemAction }

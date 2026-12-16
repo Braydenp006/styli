@@ -86,6 +86,7 @@ struct LibraryView: View {
             .padding(.horizontal, side)
         }
         .scrollDismissesKeyboard(.immediately)
+        .styTrackScrollMinimize()
         .safeAreaInset(edge: .top, spacing: 0) {
             header(lib, inFolder, compact)
                 .padding(.horizontal, side).padding(.top, StySize.space2).padding(.bottom, StySize.space3)

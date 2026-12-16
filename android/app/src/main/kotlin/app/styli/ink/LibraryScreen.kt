@@ -77,7 +77,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -499,9 +501,29 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     }
 
     var recordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) } // where the recording bar's glass is
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val sideBar = !phone && cfg.screenWidthDp > cfg.screenHeightDp
+    val pillDock = remember { PillDockState() }
+    var barMinimized by remember { mutableStateOf(false) }
+    val scrollMinimize = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                val locked = pillDock.item != null || (AudireLive.note != null && !AudireLive.expanded)
+                if (locked) {
+                    if (barMinimized) barMinimized = false
+                } else if (available.y < -14f) {
+                    if (!barMinimized) barMinimized = true
+                } else if (available.y > 14f) {
+                    if (barMinimized) barMinimized = false
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(tab, pillDock.item?.slot, AudireLive.note != null) { barMinimized = false }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPillDock provides pillDock, LocalPillVertical provides sideBar) {
     Box(Modifier.fillMaxSize().background(sty.bg)) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.fillMaxSize().nestedScroll(scrollMinimize)) {
             // The folder panel slides in by moving its layer, and the page slides over with it at its old width; the page takes its new
             // width once, when the panel has opened (or as it starts to close). Animating the width re-measured every card on every frame.
             val slide = androidx.compose.animation.core.animateFloatAsState(
@@ -804,78 +826,150 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                 }
             }
-            }
-            // While recording, the recording bar sits along the bottom of the app on every tab, just above the tabs.
-            if (AudireLive.note != null) RecordingBar(onGlass = { recordingBar = it })
-            // One honey squircle slides under whichever tab is chosen (it springs a little as it lands).
-            val spots = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.unit.IntOffset>() }
-            var spotSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-            var barAt by remember { mutableStateOf(Offset.Zero) }
-            Box(
-                Modifier.fillMaxWidth().background(sty.sidebar).border(1.dp, sty.edge).navigationBarsPadding().height(64.dp)
-                    .onGloballyPositioned { barAt = it.positionInRoot() },
-            ) {
-                spots[tab]?.let { target ->
-                    val at by androidx.compose.animation.core.animateIntOffsetAsState(
-                        target, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f), label = "tab highlight",
-                    )
-                    val d = androidx.compose.ui.platform.LocalDensity.current
-                    Box(
-                        Modifier.offset { at }.size(with(d) { spotSize.width.toDp() }, with(d) { spotSize.height.toDp() })
-                            .clip(StyShapes.Crumb).background(sty.honeyTint),
-                    )
+        }
+        // Floating glass section pill: along the bottom in portrait/phone, vertical along the left on tablet landscape.
+        // Integrates recording (pure glass) and docked cards/sheets (tinted glass), shrinks to a compact icon-only pill on scroll.
+        val tabs = remember { listOf(Ic.LIBRARY to "Tabularium", Ic.NEXUS to "Nexus", Ic.MIC to "Audire", Ic.TRASH to "Trash", Ic.SETTINGS to "Settings") }
+        val recording = AudireLive.note != null && !AudireLive.expanded
+        val docked = pillDock.item
+        val expanded = recording || docked != null
+        val heavyTint = docked?.tinted == true
+        var holdTab by remember { mutableStateOf<Int?>(null) }
+        val sectionMenu: @Composable (Int) -> Unit = { idx ->
+            DropdownMenu(holdTab == idx, { holdTab = null }) {
+                when (idx) {
+                    0 -> {
+                        DropdownMenuItem({ Text("New Markdown note") }, { holdTab = null; tab = 0; newMarkdown = here })
+                        DropdownMenuItem({ Text("New ink note") }, { holdTab = null; tab = 0; creating = true })
+                    }
+                    1 -> DropdownMenuItem({ Text("Open Nexus") }, { holdTab = null; tab = 1 })
+                    2 -> if (AudireLive.note == null) {
+                        DropdownMenuItem({ Text("Open Audire") }, { holdTab = null; tab = 2 })
+                    } else {
+                        DropdownMenuItem({ Text(if (AudireLive.paused) "Resume recording" else "Pause recording") }, { holdTab = null; AudireService.pause(context, !AudireLive.paused) })
+                        DropdownMenuItem({ Text("Stop recording") }, { holdTab = null; AudireService.stop(context) })
+                    }
+                    3 -> DropdownMenuItem({ Text("Open Trash") }, { holdTab = null; tab = 3 })
                 }
-                Row(Modifier.fillMaxSize()) {
-                    listOf(Ic.LIBRARY to "Tabularium", Ic.NEXUS to "Nexus", Ic.MIC to "Audire", Ic.TRASH to "Trash", Ic.SETTINGS to "Settings").forEachIndexed { i, (ic, label) ->
-                        val labelColour by androidx.compose.animation.animateColorAsState(if (tab == i) sty.honeyText else sty.inkMuted, label = "tab label")
-                        // A little ripple from the touch, drawn inside the squircle (the default ripple is square here, so it is drawn by hand).
-                        val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                        val rippleScope = rememberCoroutineScope()
-                        val rippleR = remember { androidx.compose.animation.core.Animatable(0f) }
-                        val rippleA = remember { androidx.compose.animation.core.Animatable(0f) }
-                        var rippleAt by remember { mutableStateOf(Offset.Zero) }
-                        var rippleSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-                        val rippleIn = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) } // this press's fade-in, so a quick tap still shows it
-                        androidx.compose.runtime.LaunchedEffect(press) {
-                            press.interactions.collect { ev ->
-                                when (ev) {
-                                    is androidx.compose.foundation.interaction.PressInteraction.Press -> {
-                                        rippleAt = ev.pressPosition
-                                        // Starts the same frame as the touch (no waiting to be scheduled), already faintly there, then settles.
-                                        rippleScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                            rippleA.snapTo(0.07f); rippleR.snapTo(0f)
-                                            rippleIn[0] = rippleScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { rippleA.animateTo(0.16f, androidx.compose.animation.core.tween(160)) }
-                                            rippleR.animateTo(maxOf(rippleSize.width, rippleSize.height) * 1.2f, androidx.compose.animation.core.tween(420))
+            }
+        }
+        val pillAlign = if (sideBar) Alignment.CenterStart else Alignment.BottomCenter
+        val pillOuterMod = if (sideBar) Modifier.align(pillAlign).padding(start = StySize.space3, top = StySize.space6, bottom = StySize.space6)
+        else Modifier.align(pillAlign).navigationBarsPadding().padding(horizontal = if (phone) StySize.space3 else StySize.space6, vertical = StySize.space2)
+        Box(pillOuterMod) {
+            if (barMinimized && !expanded) {
+                Box(
+                    Modifier.size(52.dp).styGlass(CircleShape)
+                        .semantics { contentDescription = "${tabs[tab].second}, expand menu bar" }
+                        .clickable { barMinimized = false },
+                    contentAlignment = Alignment.Center,
+                ) { StyIcon(tabs[tab].first, sty.honeyText, 22.dp) }
+            } else {
+                val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(if (expanded) 28.dp else if (sideBar) 38.dp else 32.dp)
+                val spots = remember(sideBar) { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.unit.IntOffset>() }
+                var spotSize by remember(sideBar) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+                var tabsAt by remember(sideBar) { mutableStateOf(Offset.Zero) }
+                val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                val tabItems: @Composable () -> Unit = {
+                    val tabRowMod = (if (sideBar) Modifier.width(76.dp).heightIn(max = 520.dp) else Modifier.fillMaxWidth().height(56.dp))
+                        .padding(StySize.space1)
+                        .onGloballyPositioned { tabsAt = it.positionInRoot() }
+                        .pointerInput(sideBar, tabs.size) {
+                            if (sideBar) {
+                                detectVerticalDragGestures { change, _ ->
+                                    val slot = size.height.toFloat() / tabs.size
+                                    if (slot > 0f) {
+                                        val next = (change.position.y / slot).toInt().coerceIn(0, tabs.lastIndex)
+                                        if (next != tab) {
+                                            tab = next
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                         }
                                     }
-                                    is androidx.compose.foundation.interaction.PressInteraction.Release,
-                                    is androidx.compose.foundation.interaction.PressInteraction.Cancel ->
-                                        rippleScope.launch { rippleIn[0]?.join(); rippleA.animateTo(0f, androidx.compose.animation.core.tween(380)) } // it finishes coming in, then goes
-                                    else -> {}
+                                }
+                            } else {
+                                detectHorizontalDragGestures { change, _ ->
+                                    val slot = size.width.toFloat() / tabs.size
+                                    if (slot > 0f) {
+                                        val next = (change.position.x / slot).toInt().coerceIn(0, tabs.lastIndex)
+                                        if (next != tab) {
+                                            tab = next
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
                                 }
                             }
                         }
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (phone) 0.dp else 6.dp, vertical = 4.dp)
-                                .tourTarget("bar.$i") // the tour asks for a tap here
-                                .clip(StyShapes.Lg)
-                                .onSizeChanged { rippleSize = it }
-                                .drawWithContent {
-                                    drawContent()
-                                    if (rippleA.value > 0f) drawCircle(sty.honeyText.copy(alpha = rippleA.value), rippleR.value, rippleAt)
-                                }
-                                .clickable(interactionSource = press, indication = null) { tab = i; if (i == 0) ui.openFolder = null },
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                        ) {
+                    Box(tabRowMod) {
+                        spots[tab]?.let { target ->
+                            val at by androidx.compose.animation.core.animateIntOffsetAsState(
+                                target, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 400f), label = "tab highlight",
+                            )
+                            val d = androidx.compose.ui.platform.LocalDensity.current
                             Box(
-                                // Measured before the padding, so the highlight covers the icon and its breathing room.
-                                Modifier.onGloballyPositioned {
-                                    spots[i] = (it.positionInRoot() - barAt).let { p -> androidx.compose.ui.unit.IntOffset(p.x.roundToInt(), p.y.roundToInt()) }
-                                    spotSize = it.size
-                                }.padding(horizontal = if (phone) StySize.space3 else StySize.space4, vertical = StySize.space1),
-                            ) { StyIcon(ic, sty.ink) }
-                            Text(label, color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                Modifier.offset { at }.size(with(d) { spotSize.width.toDp() }, with(d) { spotSize.height.toDp() })
+                                    .clip(CircleShape).background(sty.honeyTint),
+                            )
                         }
+                        val renderItem: @Composable (Int, Modifier) -> Unit = { i, itemMod ->
+                            val (ic, label) = tabs[i]
+                            val labelColour by androidx.compose.animation.animateColorAsState(if (tab == i) sty.honeyText else sty.ink, label = "tab label")
+                            Box(itemMod, contentAlignment = Alignment.Center) {
+                                Column(
+                                    Modifier.fillMaxSize().tourTarget("bar.$i").clip(CircleShape)
+                                        .onGloballyPositioned {
+                                            spots[i] = (it.positionInRoot() - tabsAt).let { p -> IntOffset(p.x.roundToInt(), p.y.roundToInt()) }
+                                            spotSize = it.size
+                                        }
+                                        .combinedClickable(
+                                            onClick = { tab = i; if (i == 0) ui.openFolder = null },
+                                            onLongClick = if (i == 4) null else ({ holdTab = i }),
+                                        ),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    StyIcon(ic, if (tab == i) sty.honeyText else sty.ink, 20.dp)
+                                    Text(label, color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                }
+                                if (i != 4) sectionMenu(i)
+                            }
+                        }
+                        if (sideBar) Column(Modifier.fillMaxWidth()) {
+                            tabs.indices.forEach { i -> renderItem(i, Modifier.fillMaxWidth().height(64.dp)) }
+                        } else Row(Modifier.fillMaxSize()) {
+                            tabs.indices.forEach { i -> renderItem(i, Modifier.weight(1f).fillMaxHeight()) }
+                        }
+                    }
+                }
+                val glassMod = Modifier
+                    .then(if (sideBar) Modifier else Modifier.widthIn(max = if (phone) Dp.Unspecified else 600.dp))
+                    .onGloballyPositioned { if (recording) recordingBar = it.boundsInRoot() }
+                    .styGlass(pillShape, tinted = heavyTint)
+                    .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f))
+                if (sideBar) {
+                    Row(glassMod, verticalAlignment = Alignment.CenterVertically) {
+                        tabItems()
+                        if (recording) {
+                            Box(Modifier.width(1.dp).height(200.dp).background(sty.edge))
+                            RecordingBarVerticalContent()
+                        }
+                        docked?.let { item ->
+                            Box(Modifier.width(1.dp).height(200.dp).background(sty.edge))
+                            item.content()
+                        }
+                    }
+                } else {
+                    Column(glassMod) {
+                        docked?.let { item ->
+                            item.content()
+                            Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space3).height(1.dp).background(sty.edge))
+                        }
+                        if (recording) {
+                            Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true }) {
+                                RecordingBarContent()
+                            }
+                            Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space3).height(1.dp).background(sty.edge))
+                        }
+                        tabItems()
                     }
                 }
             }
@@ -941,6 +1035,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 }
             }
         }
+    }
     }
 
     coverFor?.let { f -> CoverPicker(f, covers) { coverFor = null } }

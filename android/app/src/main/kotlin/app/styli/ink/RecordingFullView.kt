@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,7 +113,7 @@ fun RecordingFullView(bar: Rect) {
         Box(
             Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
                 .size(with(density) { (right - left).toDp() }, with(density) { (bottom - top).toDp() })
-                .clip(shape).background(sty.bg.copy(alpha = 0.97f)).border(1.dp, sty.edge, shape),
+                .styGlass(shape, tinted = true).background(sty.bg.copy(alpha = 0.45f)),
             contentAlignment = Alignment.TopStart,
         ) {
             // Laid out at full size and cut by the growing shape, so nothing reflows; it shows over the second half of the grow.

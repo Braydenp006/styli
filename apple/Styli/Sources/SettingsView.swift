@@ -85,6 +85,7 @@ struct SettingsView: View {
                 }
                 .padding(StySize.space4)
             }
+            .styTrackScrollMinimize()
             .background(Sty.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingsSection.self) { g in
@@ -149,6 +150,7 @@ struct SettingsView: View {
             .frame(maxWidth: 720, alignment: .leading)
             .padding(.bottom, StySize.space6)
         }
+        .styTrackScrollMinimize()
     }
 }
 

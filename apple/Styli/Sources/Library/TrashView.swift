@@ -31,6 +31,7 @@ struct TrashView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, StySize.space4).padding(.bottom, StySize.space6)
             }
+            .styTrackScrollMinimize()
         }
         .padding(.horizontal, compact ? StySize.space3 : StySize.space6)
         .padding(.top, StySize.space5)

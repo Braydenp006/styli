@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,16 +114,27 @@ fun AudireScreen(sync: SyncCore, ui: LibUi? = null, lib: Library? = null, onOpen
  */
 @Composable
 fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.geometry.Rect) -> Unit = {}) {
-    val sty = LocalSty.current
-    val context = LocalContext.current
     Column(
         modifier.fillMaxWidth().padding(horizontal = StySize.space3, vertical = StySize.space2) // floats off the edges
             .onGloballyPositioned { onGlass(it.boundsInRoot()) } // where RecordingFullView grows from and shrinks back to
             // Grown into the full view, the bar keeps its place under it, unseen.
             .graphicsLayer { alpha = if (AudireLive.expanded) 0f else 1f }
-            .styGlass(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-            .clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true }
-            .padding(horizontal = StySize.space4, vertical = StySize.space3),
+            // Squarer once the live words show under the row, so the two lines read as one pill.
+            .styGlass(androidx.compose.foundation.shape.RoundedCornerShape(if (AudireLive.liveText.isEmpty()) 32.dp else 24.dp))
+            .clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true },
+    ) { RecordingBarContent() }
+}
+
+/**
+ * The row the floating pill holds: the red dot, the time and the level, Pause and Stop, and under them the last few seconds
+ * as live transcription heard them (a guide: the transcript is made at Stop). No glass of its own: the pill brings it.
+ */
+@Composable
+fun RecordingBarContent(modifier: Modifier = Modifier) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    Column(
+        modifier.padding(horizontal = StySize.space4, vertical = StySize.space3),
         verticalArrangement = Arrangement.spacedBy(StySize.space1),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
@@ -135,12 +147,57 @@ fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.ge
                 )
                 Box(Modifier.fillMaxHeight().fillMaxWidth(level).background(sty.honey))
             }
-            OutlinedButton({ AudireService.pause(context, !AudireLive.paused) }) { SteadyText(if (AudireLive.paused) "Resume" else "Pause", listOf("Resume", "Pause")) }
-            Button({ AudireService.stop(context) }) { Text("Stop", maxLines = 1, softWrap = false) }
+            RecordCircle(
+                if (AudireLive.paused) "Resume recording" else "Pause recording",
+                if (AudireLive.paused) "M6 4l14 8-14 8z" else "M6 4h4v16H6zM14 4h4v16h-4z",
+                sty.raise.copy(alpha = 0.8f), sty.ink,
+            ) { AudireService.pause(context, !AudireLive.paused) }
+            RecordCircle("Stop recording", "M6 6h12v12H6z", sty.honey, sty.onHoney) { AudireService.stop(context) }
         }
         if (AudireLive.liveText.isNotEmpty()) {
             Text(Audire.lastWords(AudireLive.liveText, 120), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/**
+ * The bar standing up in the pill dock: the dot, the time, a meter that fills from the bottom, and the same Pause and Stop.
+ * A tap anywhere on it grows the recording to the whole screen.
+ */
+@Composable
+fun RecordingBarVerticalContent(modifier: Modifier = Modifier) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val level by androidx.compose.animation.core.animateFloatAsState(
+        if (AudireLive.paused) 0f else AudireLive.level.coerceIn(0f, 1f), androidx.compose.animation.core.tween(100), label = "level",
+    )
+    Column(
+        modifier.width(64.dp).clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(StySize.space2),
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (AudireLive.paused) sty.inkMuted else RECORD_RED))
+        Text(Audire.clock(AudireLive.elapsedMs), color = sty.inkMuted, maxLines = 1, softWrap = false)
+        Box(Modifier.width(6.dp).height(52.dp).clip(CircleShape).background(sty.border), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(level).background(sty.honey))
+        }
+        RecordCircle(
+            if (AudireLive.paused) "Resume recording" else "Pause recording",
+            if (AudireLive.paused) "M6 4l14 8-14 8z" else "M6 4h4v16H6zM14 4h4v16h-4z",
+            sty.raise.copy(alpha = 0.8f), sty.ink,
+        ) { AudireService.pause(context, !AudireLive.paused) }
+        RecordCircle("Stop recording", "M6 6h12v12H6z", sty.honey, sty.onHoney) { AudireService.stop(context) }
+    }
+}
+
+/** A circular icon button: a 34 dp circle inside the 44 dp touch target the guidelines ask for. */
+@Composable
+private fun RecordCircle(label: String, d: String, face: Color, icon: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(face), contentAlignment = Alignment.Center) { SvgIcon(d, icon) }
     }
 }
 
@@ -628,24 +685,35 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
         else AudireNoteBody(sync, id, n, rec, player, hasModel, which, { which = it }) { f -> act(f) }
     }
     // The pill along the bottom, two rows: the player, then Open note and Fill out (Fill out keeps the room of its longest label).
-    if (n != null && rec != null) Column(
-        Modifier.fillMaxWidth().padding(bottom = StySize.space2).styGlass(androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).padding(StySize.space3),
-        verticalArrangement = Arrangement.spacedBy(StySize.space2),
-    ) {
-        player?.let { PlayerBar(it) } ?: Text(
-            when {
-                !rec.listed.hasAudio -> "The audio of this recording was removed. Its transcript stays."
-                rec.listed.lengthMs == 0L -> "The audio of this recording isn't on this device yet."
-                else -> "Reading the audio…"
-            },
-            Modifier.fillMaxWidth().heightIn(min = 44.dp), color = sty.inkMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.CenterHorizontally)) {
-            OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
-            if (n.recordings.any { it.cues.isNotEmpty() }) Button({ if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } }, enabled = !n.filling) {
-                ReservedLabel(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out", listOf("Fill out", "Filling out…", "Fill out again"))
+    // In the pill dock these controls go into the app's shared pill, which brings the glass; elsewhere they keep their own.
+    val dock = LocalPillDock.current
+    if (n != null && rec != null) {
+        val controls: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                player?.let { PlayerBar(it) } ?: Text(
+                    when {
+                        !rec.listed.hasAudio -> "The audio of this recording was removed. Its transcript stays."
+                        rec.listed.lengthMs == 0L -> "The audio of this recording isn't on this device yet."
+                        else -> "Reading the audio…"
+                    },
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp), color = sty.inkMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.CenterHorizontally)) {
+                    OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
+                    if (n.recordings.any { it.cues.isNotEmpty() }) Button({ if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } }, enabled = !n.filling) {
+                        ReservedLabel(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out", listOf("Fill out", "Filling out…", "Fill out again"))
+                    }
+                }
             }
         }
+        if (dock != null) {
+            // Re-registered when the controls change face (this recording, filling out, a player), not on every frame.
+            val item = PillDockItem(id = "audire-ctl-$id-$which-${n.filling}-${n.filled}-${player != null}", slot = "audire-ctl", tinted = false, content = controls)
+            SideEffect { if (dock.item?.id != item.id) dock.item = item }
+            DisposableEffect(Unit) { onDispose { if (dock.item?.slot == "audire-ctl") dock.item = null } }
+        } else Column(
+            Modifier.fillMaxWidth().padding(bottom = StySize.space2).styGlass(androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).padding(StySize.space3),
+        ) { controls() }
     }
     }
 }

@@ -447,6 +447,15 @@ private fun Root() {
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
         } }
+        // Recording while inside a note: shrinks to just the floating glass recording pill, which still grows full screen.
+        var noteRecordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+        if (open != null && AudireLive.note != null) {
+            RecordingBar(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = StySize.space2),
+                onGlass = { noteRecordingBar = it },
+            )
+            RecordingFullView(noteRecordingBar)
+        }
     }
     settling?.let { note ->
         androidx.activity.compose.BackHandler { settling = null }

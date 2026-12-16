@@ -412,8 +412,8 @@ private struct NexusChart: View {
             let stop = r == nil || picked < 0 ? -1 : (r!.at.indices.contains(pickedStop) && r!.at[pickedStop] == picked ? pickedStop : (r!.at.firstIndex(of: picked) ?? -1))
             let showPathsSheet = pathsOpen && !(width != .regular && picked >= 0 && stop < 0)
             let showNoteCard = picked >= 0 && stop < 0
-            let dockPaths = shown && bottomBarDocked && !wide && showPathsSheet
-            let dockCard = shown && bottomBarDocked && width != .regular && showNoteCard
+            let dockPaths = shown && bottomBarDocked && showPathsSheet
+            let dockCard = shown && bottomBarDocked && showNoteCard
             ZStack(alignment: .top) {
                 Canvas { g, size in draw(g, size, r) }
                     .contentShape(Rectangle())
@@ -530,25 +530,36 @@ private struct NexusChart: View {
         }
     }
 
-    /// Hands the phone's note card or Paths sheet to the bottom pill bar so they share one card surface.
+    /// Hands the note card or Paths sheet to the pill bar (bottom or iPad landscape side bar) so they share one glass surface.
     private func dockItem(geo: GeometryProxy, r: PathRules.Route?, stop: Int, wide: Bool, dockCard: Bool, dockPaths: Bool) -> BottomDockItem? {
         if dockCard {
             let file = local?[m.ids[picked]]
-            let maxH = geo.size.height * 0.6
-            return BottomDockItem(id: "nexus-card-\(picked)-\(local != nil)-\(paths.id ?? "")-\(paths.ready)-\(paths.conflict)") {
+            let isRecording = AudireRecorder.shared.note != nil && !AudireRecorder.shared.expanded
+            let maxH = wide
+                ? min(geo.size.height * 0.72, 560)
+                : min(geo.size.height * (isRecording ? 0.36 : 0.48), isRecording ? 280 : 380)
+            return BottomDockItem(id: "nexus-card-\(picked)-\(wide)-\(local != nil)-\(paths.id ?? "")-\(paths.ready)-\(paths.conflict)", slot: "nexus-card", tinted: true) {
                 AnyView(
                     NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
                               onStartPath: { id in showPaths(true); paths.open(id) },
                               onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil,
-                              compact: true, docked: true) { picked = -1 }
+                              compact: !wide, docked: true) { picked = -1 }
+                        .frame(width: wide ? 320 : nil)
                         .frame(maxHeight: maxH)
                 )
             }
         }
         if dockPaths {
-            let cap = max(110, geo.size.height - 96)
-            return BottomDockItem(id: "nexus-paths-\(sheet)-\(stop)-\(picked)-\(paths.id ?? "")") {
-                AnyView(pathsSheetContent(r: r, stop: stop, height: { min(sheetHeight($0), cap) }, wide: false))
+            let isRecording = AudireRecorder.shared.note != nil && !AudireRecorder.shared.expanded
+            let cap = wide
+                ? max(160, geo.size.height - 96)
+                : max(110, geo.size.height - (isRecording ? 180 : 120))
+            return BottomDockItem(id: "nexus-paths-\(wide)-\(sheet)-\(stop)-\(picked)-\(paths.id ?? "")", slot: "nexus-paths", tinted: true) {
+                AnyView(
+                    pathsSheetContent(r: r, stop: stop, height: { min(sheetHeight($0), cap) }, wide: wide)
+                        .frame(width: wide ? 320 : nil)
+                        .frame(maxHeight: wide ? min(geo.size.height * 0.76, 620) : nil)
+                )
             }
         }
         return nil
@@ -787,6 +798,7 @@ private struct NexusCard: View {
             }
         }
         .padding(StySize.space4)
+        .fixedSize(horizontal: false, vertical: !expanded)
         // A drag anywhere on the card, not only its top, opens or closes it (2026-12-15); the list scrolls on its own.
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 12).onEnded { g in

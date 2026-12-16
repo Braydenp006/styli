@@ -35,7 +35,7 @@ struct RecordingFullView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .opacity(shown ? 1 : 0)
         .background {
-            shape.fill(Sty.bg.opacity(0.9)).styGlass(in: shape)
+            shape.fill(Sty.bg.opacity(0.72)).styGlass(in: shape, tinted: true)
                 .ignoresSafeArea()
                 .matchedGeometryEffect(id: RecordingDock.glassID, in: space)
         }

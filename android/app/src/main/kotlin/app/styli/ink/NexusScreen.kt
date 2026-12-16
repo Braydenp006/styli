@@ -660,8 +660,76 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
             if (r == null) -1 else if (r.at.getOrNull(pickedStop) == picked) pickedStop else r.at.indexOf(picked)
         }
 
+        val pillDock = LocalPillDock.current
+        val sideBar = LocalPillVertical.current
+        val showPathsSheet = pathsOpen && !(phone && picked >= 0 && stop < 0)
+        val showNoteCard = picked >= 0 && stop < 0
+        val dockPaths = back && pillDock != null && showPathsSheet
+        val dockCard = back && pillDock != null && showNoteCard
+        val isRecording = AudireLive.note != null && !AudireLive.expanded
+
+        if (pillDock != null) {
+            val item: PillDockItem? = when {
+                dockCard -> {
+                    val file = local?.get(m.ids[picked])
+                    val maxH = if (sideBar) (LocalConfiguration.current.screenHeightDp * 0.72f).dp.coerceAtMost(560.dp)
+                    else (LocalConfiguration.current.screenHeightDp * (if (isRecording) 0.36f else 0.48f)).dp.coerceAtMost(if (isRecording) 280.dp else 380.dp)
+                    PillDockItem(
+                        id = "nexus-card-$picked-$sideBar-${local != null}-${paths.id ?: ""}-${paths.ready}-${paths.conflict}-$isRecording",
+                        slot = "nexus-card",
+                        tinted = true,
+                    ) {
+                        val mod = if (sideBar) Modifier.width(320.dp).heightIn(max = maxH) else Modifier.fillMaxWidth().heightIn(max = maxH)
+                        NexusCard(m, picked, file, local != null, root, mod, ::focus, onOpen,
+                            onStartPath = { id -> showPaths(true); paths.open(id) },
+                            onAddToPath = if (paths.id != null && paths.ready && !paths.conflict) ({ paths.addNote(m.ids[picked], m.titles[picked], file) }) else null,
+                            docked = true,
+                            compact = !sideBar,
+                        ) { picked = -1 }
+                    }
+                }
+                dockPaths -> {
+                    val maxH = if (sideBar) (LocalConfiguration.current.screenHeightDp * 0.76f).dp.coerceAtMost(620.dp)
+                    else (LocalConfiguration.current.screenHeightDp * (if (isRecording) 0.42f else 0.56f)).dp.coerceAtMost(if (isRecording) 320.dp else 440.dp)
+                    PillDockItem(
+                        id = "nexus-paths-$sideBar-$sheet-$stop-$picked-${paths.id ?: ""}-$isRecording",
+                        slot = "nexus-paths",
+                        tinted = true,
+                    ) {
+                        val mod = if (sideBar) Modifier.width(320.dp).heightIn(max = maxH)
+                        else Modifier.fillMaxWidth().heightIn(max = maxH).then(sheetGrab)
+                        Column(mod) {
+                            if (!sideBar) Box(
+                                Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = "Make the paths panel taller or shorter" }
+                                    .pointerInput(Unit) { detectTapGestures { sheet = (sheet + 1) % 3 } }
+                                    .then(sheetGrab),
+                                contentAlignment = Alignment.Center,
+                            ) { Box(Modifier.width(40.dp).height(5.dp).background(sty.borderStrong.copy(alpha = 0.5f), RoundedCornerShape(50))) }
+                            PathsPanel(paths, route, ::focusStop, { f -> onOpen(f) }, { showPaths(false) },
+                                Modifier.fillMaxWidth().heightIn(min = 120.dp, max = maxH - if (sideBar) 0.dp else 28.dp)
+                                    .padding(horizontal = StySize.space4).padding(bottom = StySize.space3, top = if (sideBar) StySize.space3 else 0.dp),
+                                suggest = settings.pathSuggestions,
+                                stop = if (stop < 0) null else PathStopInfo(stop, m.ids[picked], m.folders[picked], local?.get(m.ids[picked]), local != null),
+                                onLeaveStop = { picked = -1 }, grab = if (sideBar) Modifier else sheetGrab, onTall = { if (!sideBar) sheet = 2 })
+                        }
+                    }
+                }
+                else -> null
+            }
+            androidx.compose.runtime.SideEffect {
+                if (item != null) {
+                    if (pillDock.item?.id != item.id) pillDock.item = item
+                } else if (pillDock.item?.slot == "nexus-card" || pillDock.item?.slot == "nexus-paths") {
+                    pillDock.item = null
+                }
+            }
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                onDispose { if (pillDock.item?.slot == "nexus-card" || pillDock.item?.slot == "nexus-paths") pillDock.item = null }
+            }
+        }
+
         // The Paths section: a panel down the left of a wide screen, or a sheet along the bottom that folds, opens half way or stands tall.
-        if (pathsOpen && !(phone && picked >= 0 && stop < 0)) {
+        if (showPathsSheet && !dockPaths) {
             // It floats over the map, inset from the edges, with the card depth: folded, it still shows its heading and New path.
             val panelShape = RoundedCornerShape(StySize.radiusLg)
             val folded = 104.dp
@@ -694,12 +762,12 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         if (picked >= 0) {
             val cardAt = Modifier.align(if (phone) Alignment.BottomCenter else Alignment.TopEnd).padding(StySize.space4)
             val file = local?.get(m.ids[picked])
-            if (stop < 0) NexusCard(m, picked, file, local != null, root, cardAt, ::focus, onOpen,
+            if (stop < 0 && !dockCard) NexusCard(m, picked, file, local != null, root, cardAt, ::focus, onOpen,
                 onStartPath = { id -> showPaths(true); paths.open(id) },
                 onAddToPath = if (paths.id != null && paths.ready && !paths.conflict) ({ paths.addNote(m.ids[picked], m.titles[picked], file) }) else null,
             ) { picked = -1 }
             // A stop on the picked path: its page floats on the map beside its note, the panel says about the stop.
-            else if (file != null) view?.let { v ->
+            else if (stop >= 0 && file != null) view?.let { v ->
                 val x = (stage.first / 2 + v.x + m.x[picked] * v.scale + 18).coerceIn(8.0, stage.first - 88.0)
                 val y = (stage.second / 2 + v.y + m.y[picked] * v.scale - 130).coerceIn(8.0, stage.second - 112.0)
                 Cover(
@@ -734,7 +802,8 @@ private fun shape(c: android.graphics.Canvas, x: Float, y: Float, r: Float, note
 
 @Composable
 private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, root: File?, modifier: Modifier, focus: (Int) -> Unit,
-                      onOpen: (NoteFile) -> Unit, onStartPath: (String) -> Unit, onAddToPath: (() -> Unit)?, onClose: () -> Unit) {
+                      onOpen: (NoteFile) -> Unit, onStartPath: (String) -> Unit, onAddToPath: (() -> Unit)?,
+                      docked: Boolean = false, compact: Boolean = isPhone(), onClose: () -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -743,13 +812,14 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
     var startBusy by remember { mutableStateOf(false) } // making a path takes seconds on a large vault: one tap, one path
     val shape = RoundedCornerShape(StySize.radiusLg)
     val startPath = { startName = m.titles[i]; starting = true }
-    if (isPhone()) {
+    val surfaceMod = if (docked) Modifier else Modifier.background(sty.surface, shape).border(1.dp, sty.edgeStrong, shape)
+    if (compact) {
         // A phone: a small card along the bottom with the name, an X, Start a path (or Add to this path) and Show related,
         // which opens it upward over the rest of the note; a drag down on it closes it again (NexusView.swift).
         var expanded by remember(i) { mutableStateOf(false) }
         Column(
-            modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp).background(sty.surface, shape)
-                .border(1.dp, sty.edgeStrong, shape)
+            modifier.fillMaxWidth().then(if (docked) Modifier else Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp))
+                .then(surfaceMod)
                 // A drag anywhere on the card opens or closes it, not only on its top (2026-12-15); the related list scrolls first.
                 .pointerInput(Unit) {
                     var dy = 0f
@@ -784,8 +854,8 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
             }
         }
     } else Column(
-        modifier.width(320.dp).heightIn(max = 640.dp).background(sty.surface, shape)
-            .border(1.dp, sty.edgeStrong, shape).verticalScroll(rememberScrollState()).padding(StySize.space4),
+        modifier.then(if (docked) Modifier else Modifier.width(320.dp).heightIn(max = 640.dp))
+            .then(surfaceMod).verticalScroll(rememberScrollState()).padding(StySize.space4),
         verticalArrangement = Arrangement.spacedBy(StySize.space2),
     ) {
         Box(Modifier.fillMaxWidth()) {
