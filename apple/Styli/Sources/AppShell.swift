@@ -106,6 +106,10 @@ struct AppShell: View {
                 let c = core; model.onWritten = { [weak c] in c?.rescan() }
                 model.coreTrash = core.trash
                 if UserDefaults.standard.bool(forKey: "styliPanel") { model.panelShown = true }
+                // CI's landscape screenshots of the iPad (-styliLandscape YES): the simulator has no command to turn it.
+                if UserDefaults.standard.bool(forKey: "styliLandscape"), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
+                }
                 // The screenshots of the iPad's note screen open a sample notebook; a second late, so the notes folder is open first.
                 if UserDefaults.standard.bool(forKey: "styliNote") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.openSample() } }
                 if let root = model.lib?.root {
@@ -133,15 +137,23 @@ struct AppShell: View {
 
     @ViewBuilder private var shell: some View {
         if width == .regular {
-            HStack(spacing: 0) {
-                SectionRail(selection: $section)
+            // The iPhone's floating glass bar: along the bottom in portrait, standing at the left in landscape. The sections
+            // run under it, as under the iPhone's tab bar.
+            GeometryReader { g in
+                let side = g.size.width > g.size.height
                 // The Nexus stays under the other sections, as in the iPhone's TabView, so a switch does not rebuild its map.
                 ZStack {
                     page(.nexus).opacity(section == .nexus ? 1 : 0).allowsHitTesting(section == .nexus).accessibilityHidden(section != .nexus)
                     if section != .nexus { page(section) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock(space: recordingSpace) } // while recording, on every section
+                .safeAreaInset(edge: .leading, spacing: 0) { if side { SectionBar(selection: $section, vertical: true) } }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: StySize.space2) {
+                        RecordingDock(space: recordingSpace) // while recording, on every section
+                        if !side { SectionBar(selection: $section, vertical: false) }
+                    }
+                }
             }
             .background(Sty.bg.ignoresSafeArea())
         } else {
@@ -274,35 +286,44 @@ private struct Toast: View {
     }
 }
 
-/// The left rail: one squircle per section, `honey-tint` behind the chosen one (honey marks the state, the icon stays `ink`).
-private struct SectionRail: View {
+/// The iPad's section bar, styled as the iPhone's tab bar: a capsule of liquid glass floating over the page, each section an
+/// icon over its name, spread evenly along the bar, the chosen one in honey. `vertical` stands it at the left (landscape).
+private struct SectionBar: View {
     @Binding var selection: AppSection
+    let vertical: Bool
 
     var body: some View {
-        VStack(spacing: StySize.space1) {
-            ForEach(AppSection.allCases) { s in
-                let on = s == selection
-                Button { selection = s } label: {
-                    VStack(spacing: StySize.space1) {
-                        Image(systemName: s.icon).font(.system(size: 20, weight: .light)).foregroundStyle(Sty.ink)
-                        Text(s.title).font(StyType.caption).foregroundStyle(on ? Sty.honeyText : Sty.inkMuted).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 64)
-                    .background(on ? Sty.honeyTint : Color.clear, in: StyShape.lg)
-                    .contentShape(StyShape.lg)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(s.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .tourTarget("bar.\(s.rawValue)") // the tour asks for a tap here
+        let items = ForEach(AppSection.allCases) { s in item(s) }
+        Group {
+            if vertical {
+                VStack(spacing: StySize.space1) { items }.frame(width: 76).frame(maxHeight: 560)
+            } else {
+                HStack(spacing: StySize.space1) { items }.frame(height: 56).frame(maxWidth: 600)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, StySize.space2)
-        .padding(.vertical, StySize.space4)
-        .frame(width: 96)
-        .background(Sty.sidebar.ignoresSafeArea())
-        .overlay(alignment: .trailing) { Rectangle().fill(Sty.border).frame(width: 1).ignoresSafeArea() }
+        .padding(StySize.space1)
+        .styGlass(in: Capsule())
+        .padding(vertical ? .leading : .bottom, StySize.space3)
+        .padding(vertical ? .vertical : .horizontal, StySize.space6)
+        .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil) // centred along its edge
+    }
+
+    private func item(_ s: AppSection) -> some View {
+        let on = s == selection
+        return Button { selection = s } label: {
+            VStack(spacing: 2) {
+                Image(systemName: s.icon).font(.system(size: 20, weight: on ? .semibold : .regular))
+                Text(s.title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(on ? Sty.honeyText : Sty.ink)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(on ? Sty.honeyTint : Color.clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(s.title)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .tourTarget("bar.\(s.rawValue)") // the tour asks for a tap here
     }
 }
 

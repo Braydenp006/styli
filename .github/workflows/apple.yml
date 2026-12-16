@@ -197,7 +197,7 @@ jobs:
             echo "STYLI-SHOT-BEGIN $id"; base64 -i "shot-$id.jpg" | fold -w 1000; echo "STYLI-SHOT-END $id"
             if [ "$id" = "$phone" ]; then
               # Each section on the iPhone, the folder panel and the Tabularium's menu, for checking the phone layout without a phone.
-              for shot in tabularium nexus trash settings panel menu add; do
+              for shot in tabularium nexus audire trash settings panel menu add; do
                 xcrun simctl terminate "$id" "$bundle" || true
                 case "$shot" in
                   panel) extra="-styliPanel YES"; s=tabularium ;;
@@ -212,6 +212,16 @@ jobs:
                 echo "STYLI-SHOT-BEGIN $shot"; base64 -i "shot-$shot.jpg" | fold -w 1000; echo "STYLI-SHOT-END $shot"
               done
             else
+              # Each section on the iPad, upright and on its side, for checking the glass section bar without an iPad.
+              for orient in portrait landscape; do
+                for s in tabularium nexus audire trash settings; do
+                  xcrun simctl terminate "$id" "$bundle" || true
+                  extra=""; [ "$orient" = landscape ] && extra="-styliLandscape YES"
+                  xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSection "$s" $extra
+                  sleep 7
+                  xcrun simctl io "$id" screenshot "shot-ipad-$s-$orient.png"
+                done
+              done
               # The iPad's note screen: a sample notebook, then a tool popout, the note menu, the page settings and the sheet, for checking the tablet layout without an iPad.
               for shot in note note-pen note-more note-page note-sheet note-dark; do
                 xcrun simctl terminate "$id" "$bundle" || true
@@ -233,4 +243,13 @@ jobs:
             fi
             xcrun simctl shutdown "$id" || true
           done
+          mkdir -p screenshots && cp shot-*.png screenshots/
           exit $ok
+
+      # Every picture above, to download from the run's page (Artifacts, screenshots).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots
+          path: apple/Styli/screenshots/
+          if-no-files-found: ignore
