@@ -287,6 +287,17 @@ func readGoodNotes(z *zip.Reader, name string) (*Notebook, error) {
 		title = strings.TrimSuffix(path.Base(name), path.Ext(name))
 	}
 	nb := &Notebook{Title: title}
+	attachment := func(id string) []byte { // a picture's file, by its attachment id
+		if a, ok := papers[idKey(id)]; ok {
+			id = a
+		}
+		if f := files["attachments/"+idKey(id)]; f != nil {
+			if b, err := readMember(f); err == nil {
+				return b
+			}
+		}
+		return nil
+	}
 	pdfOf := map[string]uint32{} // an attachment → its index in nb.PDFs, plus one
 	for _, p := range list {
 		pg := Page{Width: a4W, Height: a4H}
@@ -311,7 +322,7 @@ func readGoodNotes(z *zip.Reader, name string) (*Notebook, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%w (%v)", ErrGoodNotes, err)
 			}
-			if err := gnPageObjects(b, &pg, nb); err != nil {
+			if err := gnPageObjects(b, &pg, nb, attachment); err != nil {
 				return nil, fmt.Errorf("%w (%v)", ErrGoodNotes, err)
 			}
 		}
@@ -326,7 +337,7 @@ var gnKinds = map[protowire.Number]string{
 }
 
 // gnPageObjects reads one page's objects onto pg.
-func gnPageObjects(b []byte, pg *Page, nb *Notebook) error {
+func gnPageObjects(b []byte, pg *Page, nb *Notebook, attachment func(id string) []byte) error {
 	recs, err := pbRecords(b)
 	if err != nil {
 		return err
@@ -350,6 +361,12 @@ func gnPageObjects(b []byte, pg *Page, nb *Notebook) error {
 		if pbUint(head, 3) == 1 || pbUint(body, 14) == 1 { // erased
 			continue
 		}
+		if kind == 1 && gnPicture(body, pg, attachment) {
+			continue
+		}
+		if kind == 22 && gnConnector(body, pg) {
+			continue
+		}
 		if kind != 7 {
 			if k, ok := gnKinds[kind]; ok {
 				nb.skip(k)
@@ -358,8 +375,8 @@ func gnPageObjects(b []byte, pg *Page, nb *Notebook) error {
 			}
 			continue
 		}
-		if f := pbGet(body, 6); f != nil && len(f.b) > 0 {
-			// shortcut: a stroke moved in GoodNotes stores the move in a form not worked out yet; left out and counted.
+		dx, dy, ok := gnMove(pbMsg(body, 6))
+		if !ok {
 			nb.skip("moved stroke")
 			continue
 		}
@@ -378,16 +395,38 @@ func gnPageObjects(b []byte, pg *Page, nb *Notebook) error {
 			nb.skip("stroke Styli can't read yet")
 			continue
 		}
-		if len(paths) == 0 {
-			nb.skip("shape") // a shape's style with no path of its own
+		color := gnColor(pbMsg(body, 4))
+		if len(paths) == 0 { // a shape: its outline is in field 9
+			if !gnShape(pbMsg(body, 9), color, dx, dy, pg) {
+				nb.skip("shape")
+			}
 			continue
 		}
-		color := gnColor(pbMsg(body, 4))
 		for _, p := range paths {
+			for i := range p.x {
+				p.x[i], p.y[i] = p.x[i]+dx, p.y[i]+dy
+			}
 			pg.Strokes = append(pg.Strokes, p.stroke(color))
 		}
 	}
 	return nil
+}
+
+// gnMove reads a stroke moved after drawing: {1: dx, 2: dy} as floats in
+// canvas units, to add to its points, which stay where they were drawn. Any
+// other field is a move not seen yet (a turn or a resize?): not ok.
+func gnMove(fs []pbField) (dx, dy float64, ok bool) {
+	for _, f := range fs {
+		if (f.num != 1 && f.num != 2) || f.typ != protowire.Fixed32Type {
+			return 0, 0, false
+		}
+	}
+	dx, _ = pbFloat(fs, 1)
+	dy, _ = pbFloat(fs, 2)
+	if math.IsNaN(dx) || math.IsInf(dx, 0) || math.IsNaN(dy) || math.IsInf(dy, 0) {
+		return 0, 0, false
+	}
+	return dx, dy, true
 }
 
 // gnColor reads {1..4: r, g, b, a as floats from 0 to 1} as 0xAARRGGBB.

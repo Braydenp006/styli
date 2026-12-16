@@ -129,3 +129,13 @@ func TestImportZippedVault(t *testing.T) {
 		t.Fatalf("import %v", got)
 	}
 }
+
+func TestImportEvernote(t *testing.T) {
+	e := newEnv(t)
+	vault.Settle = 0
+	enex := `<?xml version="1.0" encoding="UTF-8"?><en-export><note><title>Shopping</title><content><![CDATA[<en-note><div>milk</div></en-note>]]></content></note></en-export>`
+	got := e.call(t, "POST", "/api/import", map[string]any{"name": "Home.enex", "data": []byte(enex)}, 201)
+	if got["folder"] != "Imported/Home" || got["md_notes"].(float64) != 1 {
+		t.Fatalf("import %v", got)
+	}
+}

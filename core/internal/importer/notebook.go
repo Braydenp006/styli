@@ -59,6 +59,9 @@ type Page struct {
 	Strokes   []Stroke
 	Texts     []Text
 	Images    []Image
+	// Shapes and Connectors are written as they are, in page units.
+	Shapes     []*inkpb.ShapeSet
+	Connectors []*inkpb.ConnectorSet
 }
 
 // Stroke is one line of ink.
@@ -277,6 +280,16 @@ func writeInto(dir string, nb *Notebook, writer string) error {
 			e.Kind = &inkpb.Event_TextBoxSet{TextBoxSet: &inkpb.TextBoxSet{
 				X: t.X, Y: t.Y, Width: max(t.Width, 1), FontSize: max(t.FontSize, 1), Text: t.Text, Color: t.Color,
 			}}
+			events = append(events, e)
+		}
+		for _, sh := range pg.Shapes {
+			e := ev(newID())
+			e.Kind = &inkpb.Event_ShapeSet{ShapeSet: sh}
+			events = append(events, e)
+		}
+		for _, c := range pg.Connectors {
+			e := ev(newID())
+			e.Kind = &inkpb.Event_ConnectorSet{ConnectorSet: c}
 			events = append(events, e)
 		}
 		name := fmt.Sprintf("page-%03d-%s.stylog", i+1, randHex(8))

@@ -102,12 +102,17 @@ func gnTpl(sig string, vals ...any) []byte {
 }
 
 func gnStroke(id string, blob []byte, r, g, bl, a float32, deleted bool) [][]byte {
+	return gnMovedStroke(id, blob, r, g, bl, a, deleted, []byte{})
+}
+
+// gnMovedStroke is a stroke moved after drawing by move ({1: dx, 2: dy}).
+func gnMovedStroke(id string, blob []byte, r, g, bl, a float32, deleted bool, move []byte) [][]byte {
 	del := uint64(0)
 	if deleted {
 		del = 1
 	}
 	head := gnMsg(gnF{1, id}, gnF{3, del}, gnF{16, uint64(24)})
-	body := gnMsg(gnF{7, gnMsg(gnF{1, id}, gnF{2, blob}, gnF{4, gnMsg(gnF{1, r}, gnF{2, g}, gnF{3, bl}, gnF{4, a})}, gnF{6, []byte{}})})
+	body := gnMsg(gnF{7, gnMsg(gnF{1, id}, gnF{2, blob}, gnF{4, gnMsg(gnF{1, r}, gnF{2, g}, gnF{3, bl}, gnF{4, a})}, gnF{6, move})})
 	return [][]byte{head, body}
 }
 
@@ -133,7 +138,9 @@ func makeGoodNotes(t *testing.T) []byte {
 	page = append(page, gnStroke("S2", hl, 1, 1, 0, 0.4, false)...)
 	page = append(page, gnStroke("S3", pen, 0, 0, 1, 1, true)...) // erased
 	page = append(page, gnStroke("S4", odd, 0, 0, 0, 1, false)...)
-	page = append(page, gnMsg(gnF{1, "P1"}, gnF{16, uint64(24)}), gnMsg(gnF{1, gnMsg(gnF{1, "P1"})})) // a picture
+	page = append(page, gnMovedStroke("S5", pen, 0, 0, 1, 1, false, gnMsg(gnF{1, float32(132)}, gnF{2, float32(-132)}))...) // moved an inch right and up
+	page = append(page, gnMovedStroke("S6", pen, 0, 0, 1, 1, false, gnMsg(gnF{1, float32(1)}, gnF{3, float32(2)}))...)      // a move of an unknown kind
+	page = append(page, gnMsg(gnF{1, "P1"}, gnF{16, uint64(24)}), gnMsg(gnF{1, gnMsg(gnF{1, "P1"})}))                       // a picture
 	events := gnRecs(
 		gnMsg(gnF{1, "DOC"}, gnF{30, gnMsg(gnF{1, "DOC"}, gnF{2, gnReg("Physics", 1)})}),
 		gnMsg(gnF{1, "PAPERID"}, gnF{6, gnMsg(gnF{1, "PAPERID"}, gnF{2, "PAPERFILE"})}),
@@ -172,10 +179,13 @@ func TestGoodNotesNotebook(t *testing.T) {
 	if p.Width != 25400 || p.Height != 50800 || p.PDFPage != 1 { // 1320 units = 720 pt = 10 inches
 		t.Fatalf("size %d×%d, PDF page %d", p.Width, p.Height, p.PDFPage)
 	}
-	if len(p.Strokes) != 2 {
-		t.Fatalf("%d strokes, want the pen and the highlighter (the erased one left out)", len(p.Strokes))
+	if len(p.Strokes) != 3 {
+		t.Fatalf("%d strokes, want the pen, the highlighter and the moved pen (the erased one left out)", len(p.Strokes))
 	}
-	pen, hl := p.Strokes[0], p.Strokes[1]
+	pen, hl, moved := p.Strokes[0], p.Strokes[1], p.Strokes[2]
+	if len(moved.X) != 4 || moved.X[0] != 2540+2540 || moved.Y[0] != 5080-2540 {
+		t.Errorf("moved pen starts at (%d, %d), want (5080, 2540)", moved.X[0], moved.Y[0])
+	}
 	// Points: the start, the two controls, the last end; 132 units = 1 inch = 2540.
 	wantX := []int32{2540, 5080, 7620, 8890}
 	if pen.Tool != inkpb.Tool_TOOL_PEN || pen.Color != 0xFFFF0000 || len(pen.X) != 4 {
@@ -192,7 +202,7 @@ func TestGoodNotesNotebook(t *testing.T) {
 	if hl.Tool != inkpb.Tool_TOOL_HIGHLIGHTER || hl.Color>>24 != 0x66 || len(hl.X) != 3 || hl.X[2] != 5080 || hl.Pressure != nil {
 		t.Errorf("highlighter %+v", hl)
 	}
-	if nb.Skipped["picture"] != 1 || nb.Skipped["stroke Styli can't read yet"] != 1 {
+	if nb.Skipped["picture"] != 1 || nb.Skipped["stroke Styli can't read yet"] != 1 || nb.Skipped["moved stroke"] != 1 {
 		t.Errorf("skipped %v", nb.Skipped)
 	}
 	if _, err := Write(t.TempDir(), nb, NewWriter()); err != nil {

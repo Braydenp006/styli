@@ -32,6 +32,16 @@ func TestImportNotes(t *testing.T) {
 	if _, err := ImportNotes(other, "x.txt", dir); err == nil || !strings.HasPrefix(err.Error(), "not_recognised: ") {
 		t.Errorf("text: %v", err)
 	}
+	// An Evernote export: one folder of Markdown notes, answered as one note.
+	enex := filepath.Join(dir, "home.enex")
+	os.WriteFile(enex, []byte(`<en-export><note><title>Shopping</title><content><![CDATA[<en-note><div>milk</div></en-note>]]></content></note></en-export>`), 0o644)
+	js, err = ImportNotes(enex, "Home.enex", dir)
+	if err != nil || !strings.Contains(js, `"folder":"Imported/Home"`) {
+		t.Fatalf("Evernote: %s (%v)", js, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "Imported", "Home", "Shopping.md")); err != nil || !strings.Contains(string(b), "milk") {
+		t.Errorf("Shopping.md: %q (%v)", b, err)
+	}
 }
 
 func TestImportNoteFolder(t *testing.T) {

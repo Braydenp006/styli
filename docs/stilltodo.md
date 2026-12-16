@@ -9,7 +9,7 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 - **Screenshots** of every screen come from CI (`screenshots.yml`, and the Apple workflow for iPhone and iPad): view the latest on the `screenshots` branch on github.com.
 - **Apple CI** had failed since the morning of 2026-12-15 (a download check, then two Swift errors); fixed, but the Swift written on Linux that day is compiling for the first time, so more errors may follow.
 - **Open:** the Windows `.exe` gets its icon from `go-winres` since after the `v0.1.0` tag (the tagged build has none); the iPad's sections inside still differ from the iPhone's in places (check the screenshots).
-- **Suggested next:** look at the screenshots; then phase 7 (editable PDFs E1, Evernote and Notion import, backups, worker pull), and the security review before real use.
+- **Suggested next (2026-12-16):** phase 7, universal import (Evernote, Notion, then editable PDFs E1 to E4); the roadmap is now phases 7 to 11 in `DESIGN.md`, with AI tuning last.
 
 ## Features still planned
 
@@ -21,7 +21,7 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 6. **Confirming a replacement atrium from a desktop device's window.** The tablet can, and so can `styli join --confirm-atrium` on a computer. (`ATRIUM-HANDOVER.md`)
 7. **Windows names, the last parts.** A sync push does not check the name, so a Windows atrium holds such a note with the general "held" reason instead of "This note's name can't be used on Windows"; the tablet has no check of its own when a name is typed. (`WINDOWS-NAMES.md`, steps 4 and 5)
 8. ~~**App backup opt-in on Android.**~~ Built 2026-12-15, settings only (`StyliBackupAgent.kt`).
-9. **GoodNotes: the rest; CollaNote.** GoodNotes handwriting is read since 2026-12-14 (`importer/goodnotes.go`); its text boxes, shapes, pictures and strokes moved after drawing are left out and counted until a richer sample notebook shows how they are stored. CollaNote's `.cnote` has no public description or reader; it is refused with a message to export as PDF. (Phase 7, `goodnotes-and-editable-pdf-plan.md`)
+9. **GoodNotes: the rest; CollaNote.** Moved strokes, shapes, connectors and pictures are read since 2026-12-16 (`importer/goodnotes_shapes.go`). Still left out and counted: fountain-pen ink and eraser-cut strokes (filled outlines, with E4), cropped pictures, sticky notes, tape and text boxes. CollaNote's `.cnote` has no public description, reader or sample (searched 2026-12-16); it is refused with a message to export as PDF. (Phase 7)
 10. **Samsung Notes text boxes, Notability fonts and colours.** Still counted, not read: there is no public description of either, and no sample file here holds them. Needs a few sample files made in each app (never real notes) before a reader can be built and tested. (Phase 7, `importer/samsung.go`, `importer/notability.go`)
 11. **Reader fine-tuning.** A small local vision model trained to write Styli's Markdown, Mermaid and `[?]` format, from corrected output and, as an opt-in, your own edits. Never sent outside. (Phase 7)
 12. **Stroke-based text recognition.** Read text straight from the ink's points and timing, without pictures. (Phase 7)
@@ -41,7 +41,7 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 26. **First-run tours on every version.** The app is hard to understand when it opens empty and has few descriptions, so the Android and Swift apps, the desktop app and the atrium each get a short tour that plays the first time they open, with an option to skip it and not show it again. Built once all the functionality is in. (Your to-do, 2026-12-13)
 
 27. ~~**Importing whole folders from other apps**~~ Built 2026-12-14: Obsidian and Logseq vaults, Joplin and Bear Markdown exports, any Markdown folder, and folders of Notability or Samsung Notes files; found on their own on the desktop app and the tablet, picked in Files on the iPhone and iPad, or uploaded as a zip from any browser. Copy only. (Importing whole folders in `DESIGN.md`)
-28. **Evernote, Notion and Apple Notes import.** Not built: each is its own export format (Evernote `.enex` XML, Notion's zip of Markdown and CSV with IDs in every name, Apple Notes with no export of its own on the Mac beyond PDF or a third-party tool). (Phase 7)
+28. **Notion import.** Evernote is built (2026-12-16, `importer/evernote.go`); Apple Notes gets a short guide instead of a reader (decided 2026-12-16). Notion: the Markdown & CSV export (IDs off the names, links fixed, CSVs as tables). (Phase 7)
 29. **Universal import: editable PDFs and scans.** Making any PDF's handwriting editable (ink annotations and hand-drawn paths to strokes, a cleaned copy of the PDF, on import and as a button), filled-outline ink, then scanned pages and photos through the AI reader. Decided 2026-12-14, phase 7. (`goodnotes-and-editable-pdf-plan.md`, phases E1 to E4)
 
 ## For the future (List for the future in `DESIGN.md`)

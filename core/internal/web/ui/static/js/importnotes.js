@@ -12,9 +12,9 @@ import { showToast } from "./toast.js";
 import { folderSummary, foundLine } from "./importfolders.js";
 
 export const IMPORT_FOLDER = "Imported";
-const ACCEPT = ".note,.sdocx,.zip,.goodnotes";
+const ACCEPT = ".note,.sdocx,.zip,.goodnotes,.enex";
 const MAX_BYTES = 256 * 1024 * 1024; // the atrium takes no more in one file
-export const IMPORT_HELP = "Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes) files, a .zip of them, or a zipped folder of Markdown notes (an Obsidian vault, a Logseq graph, a Joplin or Bear Markdown export). Notebooks open as handwritten notes; Markdown notes keep their folders, and their [[links]] become ordinary links. CollaNote files can't be brought in: export them as PDF.";
+export const IMPORT_HELP = "Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes) files, a .zip of them, Evernote exports (.enex), or a zipped folder of Markdown notes (an Obsidian vault, a Logseq graph, a Joplin or Bear Markdown export). Notebooks open as handwritten notes; Evernote notes become Markdown notes with their attachments; Markdown notes keep their folders, and their [[links]] become ordinary links. CollaNote files can't be brought in: export them as PDF.";
 
 // pickFiles opens the system's file picker. Resolves to the files chosen, or
 // an empty list if the picker was closed.

@@ -39,12 +39,24 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if importer.IsEnex(name, data) { // an Evernote export: its notes as Markdown in one folder, answered as one note
+		final, rep, err := importer.ImportEnex(name, data, filepath.Join(notesDir, ImportFolder), true)
+		switch {
+		case errors.Is(err, importer.ErrNotRecognised):
+			return "", errors.New("not_recognised: That Evernote export has no notes Styli can read.")
+		case err != nil:
+			return "", err
+		}
+		folder := ImportFolder + "/" + filepath.Base(final)
+		b, err := json.Marshal(map[string]any{"notes": []map[string]string{{"title": filepath.Base(final), "folder": folder}}, "skipped": rep.SkippedLines()})
+		return string(b), err
+	}
 	nbs, err := importer.Import(name, data)
 	switch {
 	case errors.Is(err, importer.ErrGoodNotes):
 		return "", errors.New("goodnotes: " + importer.ErrGoodNotes.Error())
 	case errors.Is(err, importer.ErrNotRecognised):
-		return "", errors.New("not_recognised: Styli can bring in Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes) files, or a .zip of them.")
+		return "", errors.New("not_recognised: Styli can bring in Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex) files, or a .zip of them.")
 	case err != nil:
 		return "", err
 	}

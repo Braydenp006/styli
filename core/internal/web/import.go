@@ -50,6 +50,11 @@ func (s *server) importNotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := filepath.Base(strings.ReplaceAll(req.Name, "\\", "/"))
+	if importer.IsEnex(name, req.Data) { // an Evernote export: its notes as Markdown in a folder
+		final, rep, err := importer.ImportEnex(name, req.Data, filepath.Join(s.Vault.Root(), ImportFolder), s.Vault.Notebooks())
+		s.treeImported(w, name, final, rep, err)
+		return
+	}
 	if importer.IsMarkdownZip(req.Data) { // a zipped vault or Markdown export: brought in as a folder
 		final, rep, err := importer.ImportZipTree(name, req.Data, filepath.Join(s.Vault.Root(), ImportFolder), s.Vault.Notebooks())
 		s.treeImported(w, name, final, rep, err)
@@ -66,7 +71,7 @@ func (s *server) importNotes(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, importer.ErrGoodNotes):
 			code, msg = "goodnotes", importer.ErrGoodNotes.Error()
 		case errors.Is(err, importer.ErrNotRecognised):
-			code, msg = "not_recognised", "Styli can bring in Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes) files, or a .zip of them."
+			code, msg = "not_recognised", "Styli can bring in Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex) files, or a .zip of them."
 		}
 		fail(w, http.StatusUnprocessableEntity, code, msg)
 		return
