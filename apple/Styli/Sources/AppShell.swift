@@ -132,6 +132,8 @@ struct AppShell: View {
                 }
                 // The screenshots of the iPad's note screen open a sample notebook; a second late, so the notes folder is open first.
                 if UserDefaults.standard.bool(forKey: "styliNote") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.openSample() } }
+                // CI App Preview recording (-styliPreview YES): starts the tour on step 1 (real UI) and auto-advances.
+                if UserDefaults.standard.bool(forKey: "styliPreview") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { TourState.shared.start(fromIntro: false) } }
                 if let root = model.lib?.root {
                     TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
                 }

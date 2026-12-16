@@ -74,6 +74,11 @@ DISPLAY_TYPES = [
     ("ipad", "APP_IPAD_PRO_3GEN_129"),
 ]
 
+PREVIEW_TYPES = [
+    ("iphone", "IPHONE_67"),
+    ("ipad", "IPAD_PRO_3GEN_129"),
+]
+
 
 def token() -> str:
     now = int(time.time())
@@ -182,6 +187,81 @@ def sync_screenshots(loc_id: str, shots_dir: Path) -> None:
             print(f"uploaded {display_type}: {f.name}")
 
 
+def upload_preview(set_id: str, path: Path) -> None:
+    data = path.read_bytes()
+    md5 = hashlib.md5(data).hexdigest()
+    res = must(
+        "POST",
+        "/appPreviews",
+        {
+            "data": {
+                "type": "appPreviews",
+                "attributes": {"fileSize": len(data), "fileName": path.name, "mimeType": "video/mp4"},
+                "relationships": {
+                    "appPreviewSet": {"data": {"type": "appPreviewSets", "id": set_id}}
+                },
+            }
+        },
+    )["data"]
+    pid = res["id"]
+    for op in res["attributes"].get("uploadOperations", []):
+        chunk = data[op["offset"] : op["offset"] + op["length"]]
+        headers = {h["name"]: h["value"] for h in op.get("requestHeaders", [])}
+        req = urllib.request.Request(op["url"], method=op["method"], data=chunk, headers=headers)
+        with urllib.request.urlopen(req, timeout=180):
+            pass
+    must(
+        "PATCH",
+        f"/appPreviews/{pid}",
+        {
+            "data": {
+                "type": "appPreviews",
+                "id": pid,
+                "attributes": {
+                    "uploaded": True,
+                    "sourceFileChecksum": md5,
+                    "previewFrameTimeCode": "00:00:08:00",
+                },
+            }
+        },
+    )
+
+
+def sync_previews(loc_id: str, previews_dir: Path) -> None:
+    existing = must("GET", f"/appStoreVersionLocalizations/{loc_id}/appPreviewSets?limit=50")["data"]
+    by_type = {s["attributes"]["previewType"]: s["id"] for s in existing}
+
+    for folder, preview_type in PREVIEW_TYPES:
+        files = sorted((previews_dir / folder).glob("*.mp4")) if (previews_dir / folder).is_dir() else []
+        if not files:
+            continue
+        set_id = by_type.get(preview_type)
+        if not set_id:
+            set_id = must(
+                "POST",
+                "/appPreviewSets",
+                {
+                    "data": {
+                        "type": "appPreviewSets",
+                        "attributes": {"previewType": preview_type},
+                        "relationships": {
+                            "appStoreVersionLocalization": {
+                                "data": {"type": "appStoreVersionLocalizations", "id": loc_id}
+                            }
+                        },
+                    }
+                },
+            )["data"]["id"]
+
+        old = must("GET", f"/appPreviewSets/{set_id}/appPreviews?limit=20")["data"]
+        for item in old:
+            call("DELETE", f"/appPreviews/{item['id']}")
+
+        for f in files[:3]:
+            upload_preview(set_id, f)
+            print(f"uploaded preview {preview_type}: {f.name}")
+
+
 def main() -> int:
     shots_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     apps = must("GET", f"/apps?filter[bundleId]={BUNDLE}")["data"]
@@ -268,9 +348,12 @@ def main() -> int:
         call("PATCH", f"/appStoreReviewDetails/{did}", {"data": {"type": "appStoreReviewDetails", "id": did, "attributes": {"notes": REVIEW_NOTES}}})
         print("updated App Review notes")
 
-    # 4. Framed screenshots
+    # 4. Framed screenshots & App Preview videos
     if shots_dir and shots_dir.is_dir():
         sync_screenshots(loc_id, shots_dir)
+        previews_dir = shots_dir / "previews"
+        if previews_dir.is_dir():
+            sync_previews(loc_id, previews_dir)
 
     print("App Store Connect draft updated (not submitted for review)")
     return 0

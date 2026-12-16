@@ -1,11 +1,12 @@
 name: Screenshots
 
 # Pictures of every screen, to look at without the devices: download them from the run's page (Artifacts). The iPhone and
-# iPad pictures come from the Apple workflow. Sample notes only, never a real vault.
+# iPad pictures come from the Apple workflow. Every push to main that changes
+# the code. Sample notes only, never a real vault.
 on:
   push:
     branches: [main]
-    paths: ["android/**", "core/internal/web/ui/**", "tools/a11y/**", ".github/workflows/screenshots.yml"]
+    paths: ["android/**", "core/**", "proto/**", "design/**", "tools/a11y/**", ".github/workflows/screenshots.yml"]
   workflow_dispatch:
 
 permissions:
@@ -74,9 +75,22 @@ jobs:
           shoot() { # $1 the picture's name prefix
             i=0
             for t in $tabs; do
-              adb shell am force-stop app.styli.ink
-              adb shell am start -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab $i >/dev/null
-              sleep 8
+              # A fixed wait caught the splash, the home screen or a dark screen: wait until the app is in front and past
+              # its splash (its section bar says Tabularium), and start it again if it is not there within a minute.
+              for try in 1 2 3; do
+                adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+                adb shell am force-stop app.styli.ink
+                adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab $i >/dev/null
+                up=0
+                for _ in $(seq 20); do
+                  if adb shell dumpsys window | grep -q 'mCurrentFocus.*app.styli.ink' &&
+                     adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -q 'text="Tabularium"'; then up=1; break; fi
+                  sleep 3
+                done
+                [ $up = 1 ] && break
+                echo "::warning::$1-$t: the app was not on screen (try $try)"; adb logcat -b crash -d | tail -20
+              done
+              sleep 3 # let the first frame's animations settle
               adb exec-out screencap -p > "out/android-shots/$1-$t.png"
               i=$((i+1))
             done
@@ -88,6 +102,7 @@ jobs:
             adb wait-for-device
             until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 5; done
             sleep 10
+            adb shell svc power stayon true # a screen that sleeps photographs black
             adb install -r -g "$apk"
             adb shell appops set app.styli.ink MANAGE_EXTERNAL_STORAGE allow # the notes folder is in shared storage
             adb shell settings put system accelerometer_rotation 0
@@ -110,3 +125,27 @@ jobs:
           name: screenshots-android
           path: out/android-shots/
           if-no-files-found: ignore
+
+      # Frame the Android phone & tablet shots into Google Play Store slides + Feature Graphic, and sync to Play Console.
+      - name: Build framed Google Play screenshots
+        if: always()
+        run: |
+          if [ -d out/android-shots ]; then
+            python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+            python3 android/tools/play_assets.py out/play-assets out/android-shots || true
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: play-store-screenshots
+          path: out/play-assets/
+          if-no-files-found: ignore
+      - name: Sync Google Play Store screenshots and listing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -d out/play-assets ]; then
+            python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+            python3 android/tools/play_sync.py out/play-assets || echo "::warning::Play Store screenshot sync did not complete"
+          fi

@@ -245,7 +245,34 @@ struct TourOverlay: View {
                 let st = TOUR[tour.step]
                 if st.points[min(tour.sub, st.points.count - 1)].tap == s { withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step += 1 } }
             }
+            // CI App Preview recording (-styliPreview YES): auto-plays the tour in ~26s (Apple's 15–30s preview window).
+            .task(id: "\(tour.step)-\(tour.sub)") {
+                guard UserDefaults.standard.bool(forKey: "styliPreview"), TOUR.indices.contains(tour.step) else { return }
+                try? await Task.sleep(for: .seconds(Self.previewDwell(step: tour.step, sub: tour.sub)))
+                guard !Task.isCancelled, tour.active, TOUR.indices.contains(tour.step) else { return }
+                let st = TOUR[tour.step]
+                if tour.step == TOUR.count - 1 && tour.sub >= st.points.count - 1 {
+                    finish()
+                } else {
+                    next(st)
+                }
+            }
         }
+    }
+
+    /// Scales each tour point's dwell time so the full tour always fits Apple's 15–30s App Preview window (~26s).
+    private static func previewDwell(step: Int, sub: Int) -> Double {
+        func weight(_ s: TourStep, _ p: TourPoint) -> Double {
+            if p.tap != nil { return 0.65 }
+            if s.id == "nexus" { return 2.8 }
+            if s.id == "paths" || CHART_STEPS.contains(s.id) || s.id == "pair" { return 1.5 }
+            return 1.0
+        }
+        let total = TOUR.dropFirst().reduce(0.0) { acc, s in acc + s.points.reduce(0.0) { $0 + weight(s, $1) } }
+        guard total > 0, TOUR.indices.contains(step) else { return 1.5 }
+        let s = TOUR[step]
+        let p = s.points[min(sub, s.points.count - 1)]
+        return 26.0 * weight(s, p) / total
     }
 
     private func enter(_ s: Int) {
