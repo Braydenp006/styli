@@ -5,14 +5,14 @@ import SwiftUI
 // pop-ups as centred cards with a shadow, no bigger than what they hold.
 
 extension View {
-    /// Liquid glass in `shape` on iOS 26; before it, frosted glass with a hairline and the card's shadow.
-    @ViewBuilder func styGlass<S: InsettableShape>(in shape: S, tinted: Bool = false) -> some View {
+    /// Liquid glass in `shape` on iOS 26; before it, frosted glass with a hairline and the card's shadow. `tinted` washes
+    /// the glass with the surface colour, so what it holds stays readable over any page; `interactive` lets the glass bend
+    /// toward a finger, as a button's does — a container that is not one button (the section bar) passes false, so the
+    /// glass does not warp the icons it carries.
+    @ViewBuilder func styGlass<S: InsettableShape>(in shape: S, tinted: Bool = false, interactive: Bool = true) -> some View {
         if #available(iOS 26, *) {
-            if tinted {
-                self.glassEffect(.regular.tint(Sty.surface.opacity(0.45)).interactive(), in: shape)
-            } else {
-                self.glassEffect(.regular.interactive(), in: shape)
-            }
+            let glass: Glass = tinted ? .regular.tint(Sty.surface.opacity(0.45)) : .regular
+            self.glassEffect(interactive ? glass.interactive() : glass, in: shape)
         } else {
             self.background(.ultraThinMaterial, in: shape)
                 .background { shape.fill(Sty.surface.opacity(tinted ? 0.72 : 0.35)) }

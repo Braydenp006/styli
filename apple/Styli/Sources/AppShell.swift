@@ -192,13 +192,25 @@ struct AppShell: View {
                 let next = locked ? false : want
                 if next != barMinimized { withAnimation(styMotion(.spring(duration: 0.34, bounce: 0.16))) { barMinimized = next } }
             }
-            .onPreferenceChange(BottomDockKey.self) { docked = $0 }
+            .onPreferenceChange(BottomDockKey.self) { item in
+                // A card docking in or folding away is one animated change, so the pill grows around the card as it slides
+                // in and shuts around its leaving — the same morph as the recording strip. The card's inner changes (the
+                // Audire player's ticking id) are set as they come, without an animation.
+                if (item?.slot ?? "") == (docked?.slot ?? "") {
+                    docked = item
+                } else {
+                    withAnimation(item == nil ? RecordingDock.fold(StyA11y.calm) : RecordingDock.morph(StyA11y.calm)) { docked = item }
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .leading, spacing: 0) {
-                if side { Color.clear.frame(width: barMinimized ? 64 : 88).allowsHitTesting(false) }
+                // The standing bar's width: the 76 column with its padding, floated space3 from the edge (52 + space3 minimized).
+                if side { Color.clear.frame(width: barMinimized ? 64 : 96).allowsHitTesting(false) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !side { Color.clear.frame(height: barMinimized ? 44 : 58).allowsHitTesting(false) } // room under the floating bar
+                // The bar's own height (the tabs 56 with their padding, 52 as the minimized capsule) plus the gap it floats
+                // above the home indicator, so a page's fixed bottom buttons (the Tabularium's) sit clear of the glass.
+                if !side { Color.clear.frame(height: (barMinimized ? 52 : 64) + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) }
             }
             // The bar floats low over the page in portrait and along the left in landscape, integrating recording and docked cards.
             .overlay(alignment: .leading) {
@@ -210,9 +222,9 @@ struct AppShell: View {
             .ignoresSafeArea(.container, edges: .bottom)
         }
         .background(Sty.bg.ignoresSafeArea())
-        .onChange(of: section) { barMinimized = false }
-        .onChange(of: docked?.slot) { barMinimized = false }
-        .onChange(of: rec.note != nil) { barMinimized = false }
+        .onChange(of: section) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
+        .onChange(of: docked?.slot) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
+        .onChange(of: rec.note != nil) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
     }
 
     /// The bar, its hold-down menus asking the section for what they name. `RecordingDock.glassID` in `recordingSpace`
@@ -365,10 +377,11 @@ private struct Toast: View {
     }
 }
 
-/// The iPad's section bar, styled as the iPhone's tab bar: a capsule of liquid glass floating over the page, each section an
-/// icon over its name, spread evenly along the bar, the chosen one in honey behind a lens that slides between the tabs.
-/// `vertical` stands it at the left (landscape). Flat along the bottom, it grows the recording bar out of its own pill, and
-/// a scroll in the page pulls it down to the icon of the section in use. A hold-down on a section offers what it makes.
+/// The iPad's section bar, styled as the iPhone's tab bar: a capsule of liquid glass tinted with the surface colour (so its
+/// icons read over any page), floating over it, each section an icon over its name, spread evenly along the bar, the chosen
+/// one in honey behind a lens that slides between the tabs. `vertical` stands it at the left (landscape). Flat along the
+/// bottom, it grows the recording bar out of its own pill, and a scroll in the page pulls it down to the icon of the section
+/// in use. A hold-down on a section offers what it makes.
 private struct SectionBar: View {
     @Binding var selection: AppSection
     let vertical: Bool
@@ -393,20 +406,14 @@ private struct SectionBar: View {
         glassShell
     }
 
-    /// Both orientations share one Liquid Glass container on iOS 26 so the bar, its icons, the recording strip and docked cards
-    /// melt smoothly into one another.
+    /// One glass surface for the bar in whichever state it is in: the whole pill, or the minimized capsule; the states
+    /// crossfade. No GlassEffectContainer: it let the crossfading surfaces merge and refract each other's icons; one
+    /// surface at a time renders clean.
     @ViewBuilder private var glassShell: some View {
-        if #available(iOS 26, *) {
-            GlassEffectContainer(spacing: 12) {
-                if vertical { verticalBar } else { horizontalBar }
-            }
-            .animation(RecordingDock.morph(StyA11y.calm), value: minimized)
-        } else {
-            Group {
-                if vertical { verticalBar } else { horizontalBar }
-            }
-            .animation(RecordingDock.morph(StyA11y.calm), value: minimized)
+        Group {
+            if vertical { verticalBar } else { horizontalBar }
         }
+        .animation(RecordingDock.morph(StyA11y.calm), value: minimized)
     }
 
     /// The bar standing at the left (iPad landscape): a Liquid Glass pill that integrates recording vertically and expands
@@ -417,8 +424,9 @@ private struct SectionBar: View {
         let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 38, style: .continuous)
         let heavyTint = docked?.tinted == true
         let barBg = ZStack {
-            shape.fill(Color.clear).styGlass(in: shape, tinted: heavyTint)
-            if heavyTint { shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) } }
+            shape.fill(Color.clear).styGlass(in: shape, tinted: true, interactive: false)
+            shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
+                .opacity(heavyTint ? 1 : 0) // a merged card deepens the glass, it does not replace it; the deepening crossfades
         }
         if minimized && !expanded {
             Button(action: onExpand) {
@@ -428,7 +436,7 @@ private struct SectionBar: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .styGlass(in: Capsule())
+            .styGlass(in: Capsule(), tinted: true, interactive: false)
             .accessibilityLabel("\(selection.title), expand menu bar")
             .transition(.scale(scale: 0.85).combined(with: .opacity))
             .frame(maxHeight: .infinity)
@@ -479,11 +487,13 @@ private struct SectionBar: View {
         let recording = rec.note != nil && !rec.expanded
         let expanded = recording || docked != nil
         let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 32, style: .continuous)
-        // Liquid Glass always: a merged card tints the glass more, it does not replace it with an opaque surface.
+        // Liquid Glass always, tinted with the surface colour so its icons read over any page. A merged card deepens the
+        // tint, it does not replace the glass with an opaque surface.
         let heavyTint = docked?.tinted == true
         let barBg = ZStack {
-            shape.fill(Color.clear).styGlass(in: shape, tinted: heavyTint)
-            if heavyTint { shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) } }
+            shape.fill(Color.clear).styGlass(in: shape, tinted: true, interactive: false)
+            shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
+                .opacity(heavyTint ? 1 : 0) // a merged card deepens the glass, it does not replace it; the deepening crossfades
         }
         if minimized && !expanded {
             // Pushed down by a scroll: the icon of the section in use alone in its circle of glass; a tap brings the bar back.
@@ -494,7 +504,7 @@ private struct SectionBar: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .styGlass(in: Capsule())
+            .styGlass(in: Capsule(), tinted: true, interactive: false)
             .accessibilityLabel("\(selection.title), expand menu bar")
             .transition(.scale(scale: 0.85).combined(with: .opacity))
             .frame(maxWidth: .infinity)
