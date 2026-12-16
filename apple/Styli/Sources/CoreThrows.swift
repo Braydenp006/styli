@@ -65,9 +65,9 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
-    public func makeAudireFolder(_ v0: String?) throws -> String {
+    public func makeAudireFolder(_ v0: String?, name v1: String?) throws -> String {
         var e: NSError?
-        let r = makeAudireFolder(v0, error: &e)
+        let r = makeAudireFolder(v0, name: v1, error: &e)
         if let e { throw e }
         return r
     }

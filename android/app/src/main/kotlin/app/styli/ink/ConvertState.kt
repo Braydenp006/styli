@@ -32,7 +32,7 @@ object ConvertState {
     /** Why the button cannot be used, or null if it can. [c] is null until the first answer, which does not forbid it. */
     fun whyNot(paired: Boolean, c: Conversion?, pdf: Boolean, busy: Boolean): String? = when {
         pdf -> "PDF notes are not converted by the reader yet"
-        !paired -> "Pair this tablet with an atrium to convert"
+        !paired -> "Pair this tablet with an atrium to convert, or turn on reading handwriting in Settings, On-device AI"
         c != null && !c.reader -> "The atrium has no reader set up"
         c?.converting == true -> "The reader is already converting this notebook"
         busy -> "Working on it"
@@ -119,7 +119,7 @@ class ConvertController(
     private suspend fun ask(op: (SyncCore, String) -> Conversion): Conversion {
         val core = SyncCore.current ?: throw IOException("Sync is not running yet. Try again in a moment.")
         val rel = folder()?.let { ConvertState.relPath(root, it) } ?: throw IOException("This notebook could not be found.")
-        return withContext(Dispatchers.IO) { op(core, id ?: core.idFor(rel)?.also { id = it } ?: throw IOException("This notebook is not synced yet.")) }
+        return withContext(Dispatchers.IO) { op(core, id ?: (if (core.status.paired) core.idFor(rel) else core.idHere(rel))?.also { id = it } ?: throw IOException("This notebook is not synced yet.")) }
     }
 
     private fun apply(c: Conversion) { ended = ConvertState.nextEnded(ended, conv, c); conv = c }

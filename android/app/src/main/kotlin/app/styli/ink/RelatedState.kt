@@ -84,16 +84,21 @@ class RelatedController(
     private var local = emptyMap<String, NoteFile>() // the atrium's ids of the notes on this tablet, from the last answer
     @Volatile private var id: String? = null // the open note's own id never changes, and asking for it looks through all the notes
 
-    /** Asks the atrium again. A quiet no-op while unpaired, unsupported or busy (the answer that is out is the one that counts). */
-    fun load() {
+    /**
+     * Asks the atrium again. A quiet no-op while unpaired, unsupported or busy (the answer that is out is the one that counts).
+     * Found on this tablet instead (Settings, On-device AI), it runs only when [asked]: the person opened the related notes.
+     */
+    fun load(asked: Boolean = false) {
         val core = SyncCore.current ?: return
-        if (busy || !RelatedState.shouldLoad(core.status.paired, supported, onScreen = true)) return
+        val here = !core.status.paired && core.relatedHere()
+        if (here && !asked) return
+        if (busy || !RelatedState.shouldLoad(core.status.paired || here, supported, onScreen = true)) return
         busy = true
         scope.launch {
             try {
                 val rel = folder()?.let { ConvertState.relPath(root, it) } ?: throw IOException("This notebook could not be found.")
                 val (notes, waiting) = withContext(Dispatchers.IO) {
-                    val myId = id ?: core.idFor(rel)?.also { id = it } ?: throw IOException("This notebook is not synced yet.")
+                    val myId = id ?: (if (here) core.idHere(rel) else core.idFor(rel))?.also { id = it } ?: throw IOException("This notebook is not synced yet.")
                     core.relatedTo(myId)
                 }
                 val here = withContext(Dispatchers.IO) { localIds(core) }

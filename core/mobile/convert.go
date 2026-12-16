@@ -30,6 +30,9 @@ func (c *Core) asks(do func(e *syncdev.Engine, ctx context.Context) ([]byte, err
 // ConvertNow syncs, so that the atrium has the newest strokes, and has it read the notebook now. Like the other two it
 // returns {"reader":bool,"converting":bool,"waiting":bool,"done":n,"total":n,"failed":n}. It must not be called on the UI thread.
 func (c *Core) ConvertNow(id string) (string, error) {
+	if c.convertsHere() {
+		return c.convertNowHere(id)
+	}
 	if err := c.settle(); err != nil {
 		return "", err
 	}
@@ -41,17 +44,34 @@ func (c *Core) ConvertNow(id string) (string, error) {
 
 // Conversion is how far the reading of the notebook is.
 func (c *Core) Conversion(id string) (string, error) {
+	if c.convertsHere() {
+		q, err := c.hereQueue()
+		if err != nil {
+			return "", err
+		}
+		return convertHere(q, id, nil)
+	}
 	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Conversion(ctx, id) })
 }
 
 // ConvertLater stops the reading of the notebook; the reader comes back once it has been left alone.
 func (c *Core) ConvertLater(id string) (string, error) {
+	if c.convertsHere() {
+		q, err := c.hereQueue()
+		if err != nil {
+			return "", err
+		}
+		return convertHere(q, id, func() error { return q.Later(id) })
+	}
 	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.ConvertLater(ctx, id) })
 }
 
 // Related is what the atrium's AI found to be about the same thing as the note: {"related":[{"id","title","folder",
 // "reason","score"}],"waiting":n}. Read only. It must not be called on the UI thread.
 func (c *Core) Related(id string) (string, error) {
+	if c.RelatedHere() {
+		return c.relatedHere(id)
+	}
 	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Related(ctx, id) })
 }
 

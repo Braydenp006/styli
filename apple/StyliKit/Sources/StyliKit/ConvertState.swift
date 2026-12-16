@@ -21,7 +21,7 @@ public enum ConvertState {
     /// Why the button cannot be used, or null if it can. [c] is null until the first answer, which does not forbid it.
     public static func whyNot(paired: Bool, c: Conversion?, pdf: Bool, busy: Bool) -> String? {
         if pdf { return "PDF notes are not converted by the reader yet" }
-        if !paired { return "Pair this tablet with an atrium to convert" }
+        if !paired { return "Pair this tablet with an atrium to convert, or turn on reading handwriting in Settings, On-device AI" }
         if let c, !c.reader { return "The atrium has no reader set up" }
         if c?.converting == true { return "The reader is already converting this notebook" }
         if busy { return "Working on it" }
@@ -169,7 +169,7 @@ public final class ConvertController {
         let known = lock.withLock { id }
         let found: String
         if let known { found = known } else {
-            guard let got = try core.idFor(rel) else { throw IOException("This notebook is not synced yet.") }
+            guard let got = try (core.paired() ? core.idFor(rel) : core.idHere(rel)) else { throw IOException("This notebook is not synced yet.") }
             lock.withLock { id = got }
             found = got
         }

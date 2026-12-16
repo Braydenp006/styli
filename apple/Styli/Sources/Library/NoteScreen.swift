@@ -330,10 +330,10 @@ private struct InkScreen: View {
             let a = AiFlagsController(core: { api }, root: m.root ?? URL(fileURLWithPath: "/"), folder: { LibraryModel.disk(f) })
             related = r; versions = v; aiFlags = a
             if api?.paired() == true { Task.detached { r.load(); v.load(); a.load() } }
-            let polling = Task.detached { try? await c.poll { api?.paired() ?? false } }
+            let polling = Task.detached { try? await c.poll { (api?.paired() ?? false) || (api?.convertsHere() ?? false) } }
             await withTaskCancellationHandler { await polling.value } onCancel: { polling.cancel() } // stops when the note is left
         }
-        .onChange(of: sheet) { _, h in if h != .closed, let r = related { Task.detached { r.load() } } } // as the tablet: asked again when the sheet opens
+        .onChange(of: sheet) { _, h in if h != .closed, let r = related { Task.detached { r.load(asked: true) } } } // as the tablet: asked again when the sheet opens
     }
 
     private var rowsBinding: Binding<Int> {
@@ -383,7 +383,7 @@ private struct InkScreen: View {
     /// Full screen, Convert now (the one honey button; when it cannot be used, a tap says why) and the note menu.
     private var header: some View {
         let c = convert?.conv
-        let why = ConvertState.whyNot(paired: core.api?.paired() ?? false, c: c, pdf: file.kind == .pdf, busy: convert?.busy ?? true)
+        let why = ConvertState.whyNot(paired: (core.api?.paired() ?? false) || (core.api?.convertsHere() ?? false), c: c, pdf: file.kind == .pdf, busy: convert?.busy ?? true)
         return NoteHeader(title: file.name, subtitle: "", status: ConvertState.headerStatus(c), convertWhyNot: why,
                           onBack: { rail.keep(file); onBack() }, onAdd: { addOpen.toggle() }, onFull: { rail.open = nil; addOpen = false; full = true },
                           onConvert: { runConvert { $0.convertNow() } }, onConvertBlocked: { model.notice = $0 },

@@ -17,7 +17,7 @@ const MESH_TEXT = "Styli works on its own. Link your phone, tablet and computer 
 // A point's target is a CSS selector; a point whose target isn't on the page is left out. A point with a third part asks
 // the person to open that section from the rail themselves (the tour goes on when they do), so they learn the way round.
 const open = (tab, text) => [`.sty-tab[data-tab='${tab}']`, text, tab];
-const AI_TEXT = "An AI you run yourself, on your atrium, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server.";
+const AI_TEXT = "An AI you run yourself, on your atrium or on your phone or tablet, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server.";
 // The steps drawn as a chart on a plain page, with no spotlight.
 const CHART_STEPS = new Set(["mesh", "ai"]);
 

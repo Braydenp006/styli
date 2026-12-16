@@ -73,6 +73,7 @@ type Queue struct {
 	poll   time.Duration
 	wake   chan struct{}
 	wrote  func(noteID string)
+	aiFn   func() settings.AI
 	silent bool   // the reader gives no answer, and the feed was told so
 	told   string // the last trouble put in the feed, so that it is there once and not every minute
 
@@ -105,6 +106,9 @@ type Options struct {
 	Poll   time.Duration // how often to look again when nothing wakes the loop (default a minute)
 	// Wrote, if set, is told of a note the queue wrote, so that it is indexed.
 	Wrote func(noteID string)
+	// AI, if set, is the AI settings the queue goes by in place of the atrium's: a phone's on-device queue gives only
+	// its own reader, so the queue does nothing else (docs/LOCAL-AI.md).
+	AI func() settings.AI
 }
 
 // Open opens ai.db in dir. log gets short lines for the activity feed (never a page's text); it may be nil.
@@ -233,7 +237,7 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		db.Close()
 		return nil, err
 	}
-	q := &Queue{db: db, v: v, set: set, client: o.Client, log: o.log(log), now: o.Now, poll: o.Poll, wake: make(chan struct{}, 1), wrote: o.Wrote}
+	q := &Queue{db: db, v: v, set: set, client: o.Client, log: o.log(log), now: o.Now, poll: o.Poll, wake: make(chan struct{}, 1), wrote: o.Wrote, aiFn: o.AI}
 	if q.wrote == nil {
 		q.wrote = func(string) {}
 	}
@@ -255,6 +259,14 @@ func (o Options) log(f func(kind, text string)) func(kind, text string) {
 
 // Close closes ai.db.
 func (q *Queue) Close() error { return q.db.Close() }
+
+// ai is the AI settings the queue goes by: Options.AI's, else the atrium's.
+func (q *Queue) ai() settings.AI {
+	if q.aiFn != nil {
+		return q.aiFn()
+	}
+	return q.set.Hub().AI
+}
 
 // Output is what the AI made of a page.
 type Output struct {
@@ -331,7 +343,7 @@ func settle(tx *sql.Tx) error {
 // scanKey changes whenever anything Scan reads may have: every change to the vault takes a new number, and the
 // readers' settings say what waits and what is held.
 func (q *Queue) scanKey() string {
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	return fmt.Sprint(q.v.Epoch(), q.v.Seq(), ai.Conversion.Server != "", ai.Presets())
 }
 
@@ -364,7 +376,7 @@ func (q *Queue) scan() error {
 	if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
 		return err
 	}
-	on := q.set.Hub().AI.Conversion.Server != ""
+	on := q.ai().Conversion.Server != ""
 	state := "pending"
 	if !on || scanned == 0 {
 		state = "held"
@@ -542,7 +554,7 @@ func (q *Queue) round(parent context.Context) (more bool, err error) {
 
 // step reads one due page and says whether there was one. An error is the queue's own, not the page's.
 func (q *Queue) step(ctx context.Context) (bool, error) {
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	if ai.Conversion.Server == "" || ctx.Err() != nil {
 		return false, nil
 	}

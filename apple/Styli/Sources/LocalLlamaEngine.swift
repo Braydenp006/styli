@@ -1,7 +1,8 @@
 import Foundation
 import Stylicore
+import StyliLlama
 
-/// In-app llama.cpp Metal bridge for iOS and iPadOS (docs/LOCAL-AI.md).
+/// On-device AI for iOS and iPadOS: native/llama/styli_llama.cpp over llama.cpp's Metal framework (docs/LOCAL-AI.md).
 /// Enforces a strict load -> run -> unload lifecycle on every on-click job.
 final class LocalLlamaEngine: NSObject, MobileNativeAIRunnerProtocol {
     private let lock = NSLock()
@@ -16,23 +17,32 @@ final class LocalLlamaEngine: NSObject, MobileNativeAIRunnerProtocol {
     ) -> String {
         lock.lock()
         defer { lock.unlock() }
-        error?.pointee = NSError(
-            domain: "styli.localai",
-            code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "In-app llama.cpp Metal framework is not bundled in this build yet."]
-        )
-        return ""
+        let image = imageBase64.flatMap { $0.isEmpty ? nil : Data(base64Encoded: $0) } ?? Data()
+        var err: UnsafeMutablePointer<CChar>?
+        let out = image.withUnsafeBytes { img in
+            styli_llama_complete(modelPath ?? "", mmprojPath ?? "", systemPrompt ?? "", userPrompt ?? "",
+                                 img.bindMemory(to: UInt8.self).baseAddress, img.count, &err)
+        }
+        guard let out else { error?.pointee = Self.failure(err); return "" }
+        defer { styli_llama_free(out) }
+        return String(cString: out)
     }
 
     func embed(_ modelPath: String?, text: String?, error: NSErrorPointer) -> String {
         lock.lock()
         defer { lock.unlock() }
-        error?.pointee = NSError(
-            domain: "styli.localai",
-            code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "In-app llama.cpp Metal framework is not bundled in this build yet."]
-        )
-        return ""
+        var err: UnsafeMutablePointer<CChar>?
+        var n: Int32 = 0
+        guard let v = styli_llama_embed(modelPath ?? "", text ?? "", &n, &err) else { error?.pointee = Self.failure(err); return "" }
+        defer { styli_llama_free(v) }
+        return "[" + UnsafeBufferPointer(start: v, count: Int(n)).map { String($0) }.joined(separator: ",") + "]" // the core reads a JSON array
+    }
+
+    /// The reason styli_llama gave, as an error the core passes on to the person.
+    private static func failure(_ err: UnsafeMutablePointer<CChar>?) -> NSError {
+        let why = err.map { String(cString: $0) } ?? "On-device AI failed."
+        styli_llama_free(err)
+        return NSError(domain: "styli.localai", code: 1, userInfo: [NSLocalizedDescriptionKey: why])
     }
 
     static var deviceRamMB: Int64 {

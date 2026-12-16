@@ -46,7 +46,7 @@ type filerNote struct {
 
 // file is one pass of the filer. It does nothing, and is never an error, while the filer is off or no reader is set.
 func (q *Queue) file(ctx context.Context) error {
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	if !ai.FilerOn && ai.QuickNotesStay || ctx.Err() != nil {
 		return nil
 	}

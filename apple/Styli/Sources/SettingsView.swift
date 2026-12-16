@@ -140,8 +140,7 @@ struct SettingsView: View {
                 case .about: AboutCard()
                 case .later: // what is built in part but hidden, and what is planned (the tablet's list is COMING_LATER in SettingsScreen.kt)
                     VStack(alignment: .leading, spacing: StySize.space2) {
-                        ForEach(["On-device AI: read handwriting, fill out Audire notes and find related notes on this device, with no atrium.",
-                                 "Remember my voice: Audire marks the lines you said as You.",
+                        ForEach(["Remember my voice: Audire marks the lines you said as You.",
                                  "Instant notifications through Apple's push service, in place of checks when iOS allows.",
                                  "Storage per notebook."], id: \.self) { Note(text: $0) }
                     }.styCard()

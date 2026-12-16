@@ -41,7 +41,7 @@ func (b nativeBridge) Embed(_ context.Context, modelPath, text string) ([]float3
 
 // localAIShown mirrors LOCAL_AI_READY (Android) and SettingsSection.shown (iPhone): while the screen is hidden, a choice
 // saved before stays off, so it can't break Fill out with no way to turn it back.
-const localAIShown = false
+const localAIShown = true
 
 func (c *Core) localStore() *localai.Store {
 	c.mu.Lock()
@@ -129,7 +129,7 @@ func (c *Core) runnerFor(task string) (localai.Runner, string, string, error) {
 	nr := c.nativeAI
 	c.mu.Unlock()
 	if nr == nil {
-		return nil, "", "", errors.New("in-app llama.cpp engine is not loaded in this build yet; switch to Local server or bundle libstyli_llama")
+		return nil, "", "", errors.New("on-device AI could not start in this app")
 	}
 	return nativeBridge{nr}, mp, vp, nil
 }

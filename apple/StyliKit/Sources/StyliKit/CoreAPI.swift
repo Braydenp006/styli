@@ -38,9 +38,21 @@ public protocol CoreAPI: AnyObject {
     func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws
     func searchAtrium(_ q: String?) throws -> String
     func pdfPresetsJSON() throws -> String
+    /// Convert reads notebooks on this device, and Related is found here (Settings, On-device AI; core/mobile/converthere.go).
+    func convertsHere() -> Bool
+    func relatedHere() -> Bool
 }
 
 extension CoreAPI {
+    public func convertsHere() -> Bool { false } // a fake core in the tests has no on-device AI
+    public func relatedHere() -> Bool { false }
+
+    /// The note's id at [rel] for on-device AI: known here even with no atrium.
+    func idHere(_ rel: String) throws -> String? {
+        let id = try idForPath(rel)
+        return id.isEmpty ? nil : id
+    }
+
     /// SyncCore.idFor: the note's id at [rel] (a path inside the notes folder), or nil when unpaired or the core does not know it.
     func idFor(_ rel: String) throws -> String? {
         if !paired() { return nil }

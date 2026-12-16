@@ -81,7 +81,7 @@ func (q *Queue) settled(noteID, told, text string) error {
 // writeAll writes every note whose pages are all read and that has something new. One that cannot be written now (its
 // conflict is not settled, or it is open, or an edit of it is not scanned yet) is tried again next time.
 func (q *Queue) writeAll(ctx context.Context) error {
-	if q.set.Hub().AI.Conversion.Server == "" {
+	if q.ai().Conversion.Server == "" {
 		return nil
 	}
 	rows, err := q.db.Query(`SELECT note_id FROM notes n WHERE dirty=1

@@ -16,12 +16,13 @@ class LocalLlamaEngine(private val context: Context) : NativeAIRunner {
 
     override fun complete(modelPath: String?, mmprojPath: String?, systemPrompt: String?, userPrompt: String?, imageBase64: String?): String = synchronized(lock) {
         ensureReady()
-        nativeComplete(modelPath.orEmpty(), mmprojPath.orEmpty(), systemPrompt.orEmpty(), userPrompt.orEmpty(), imageBase64.orEmpty())
+        val image = imageBase64?.takeIf { it.isNotEmpty() }?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }
+        nativeComplete(modelPath.orEmpty(), mmprojPath.orEmpty(), systemPrompt.orEmpty(), userPrompt.orEmpty(), image)
     }
 
     override fun embed(modelPath: String?, text: String?): String = synchronized(lock) {
         ensureReady()
-        nativeEmbed(modelPath.orEmpty(), text.orEmpty())
+        nativeEmbed(modelPath.orEmpty(), text.orEmpty()).joinToString(",", "[", "]") // the core reads a JSON array
     }
 
     private fun ensureReady() {
@@ -31,11 +32,12 @@ class LocalLlamaEngine(private val context: Context) : NativeAIRunner {
             am.getMemoryInfo(mi)
             if (mi.lowMemory) error("This device is low on memory right now. Close other apps or use your atrium.")
         }
-        if (!nativeLoaded) error("In-app llama.cpp native library (libstyli_llama.so) is not bundled in this build yet.")
+        if (!nativeLoaded) error("On-device AI could not start on this device.")
     }
 
-    private external fun nativeComplete(modelPath: String, mmprojPath: String, systemPrompt: String, userPrompt: String, imageBase64: String): String
-    private external fun nativeEmbed(modelPath: String, text: String): String
+    // In native/llama/styli_llama.cpp, through android/llama's llama_jni.c. A failure comes back as an IOException.
+    private external fun nativeComplete(modelPath: String, mmprojPath: String, systemPrompt: String, userPrompt: String, image: ByteArray?): String
+    private external fun nativeEmbed(modelPath: String, text: String): FloatArray
 
     companion object {
         private val nativeLoaded: Boolean = runCatching { System.loadLibrary("styli_llama"); true }.getOrDefault(false)

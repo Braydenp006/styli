@@ -272,11 +272,10 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
 
 // Hidden until they work (2026-12-15): the in-app llama.cpp and voice models are not bundled, and the manifest has no
 // backup agent, so these screens could only show errors or do nothing.
-const val LOCAL_AI_READY = false
+const val LOCAL_AI_READY = true // llama.cpp is in the app (android/llama); mirrors localAIShown in core/mobile/localai.go
 
 /** Settings, Coming later: what is built in part but hidden, and what is planned (the iPhone's list is in SettingsView.swift). */
 private val COMING_LATER = listOf(
-    "On-device AI: read handwriting, fill out Audire notes and find related notes on this tablet, with no atrium.",
     "Remember my voice: Audire marks the lines you said as You.",
     "Instant notifications through Google's push service, in place of a check about every 15 minutes.",
     "Back up this app to your Google account.",

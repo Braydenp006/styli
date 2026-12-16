@@ -2,6 +2,9 @@ package localai
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -102,5 +105,44 @@ func TestHTTPRunnerAndFindRelatedHere(t *testing.T) {
 	}
 	if len(hits) != 1 || hits[0].Path != "quantum-lab.md" {
 		t.Fatalf("hits: %+v", hits)
+	}
+}
+
+func TestFetchKeepsOnlyTheFileItsChecksumNames(t *testing.T) {
+	body := []byte("GGUF sample model bytes")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(body) }))
+	defer srv.Close()
+	s := Open(t.TempDir())
+	dst := filepath.Join(t.TempDir(), "m.gguf")
+	var base int64
+
+	sum := sha256.Sum256(body)
+	if err := s.fetchFile(context.Background(), srv.URL, dst, hex.EncodeToString(sum[:]), &base); err != nil {
+		t.Fatalf("matching file: %v", err)
+	}
+	if _, err := os.Stat(dst); err != nil {
+		t.Fatal("matching file was not kept")
+	}
+
+	other := filepath.Join(t.TempDir(), "x.gguf")
+	if err := s.fetchFile(context.Background(), srv.URL, other, strings.Repeat("0", 64), &base); !errors.Is(err, ErrChecksum) {
+		t.Fatalf("wrong checksum: got %v", err)
+	}
+	if _, err := os.Stat(other); err == nil {
+		t.Fatal("a file with the wrong checksum was kept")
+	}
+	if _, err := os.Stat(other + ".tmp"); err == nil {
+		t.Fatal("the partial download was left behind")
+	}
+	if err := s.fetchFile(context.Background(), srv.URL, other, "", &base); err == nil {
+		t.Fatal("a file with no checksum was kept")
+	}
+}
+
+func TestEveryCatalogFileHasAChecksum(t *testing.T) {
+	for _, m := range Catalog {
+		if len(m.SHA256) != 64 || (m.MmprojURL != "" && len(m.MmprojSHA) != 64) || strings.Contains(m.URL+m.MmprojURL, "/resolve/main/") {
+			t.Errorf("%s: every file needs a SHA-256 and a pinned revision", m.ID)
+		}
 	}
 }

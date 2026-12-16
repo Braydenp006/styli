@@ -92,7 +92,7 @@ func noteIDs(notes []pathNote) []string {
 // ids, in order. It answers the text, one sentence a line; the SourceTag of
 // the notes it was written from; and the stops it left out.
 func (q *Queue) PathOverview(ctx context.Context, ids []string) (text, made string, skip []string, err error) {
-	cfg := checker(q.set.Hub().AI)
+	cfg := checker(q.ai())
 	if cfg.Server == "" {
 		return "", "", nil, ErrNoReader
 	}

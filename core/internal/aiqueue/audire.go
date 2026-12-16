@@ -120,7 +120,7 @@ func (q *Queue) FillOut(ctx context.Context, id string, force bool) (string, err
 	} else if locked {
 		return "", ErrLockedNote
 	}
-	r := audireReader(q.set.Hub().AI)
+	r := audireReader(q.ai())
 	return FillOut(ctx, q.v, q.client, reader.Config{Server: r.Server, Model: r.Model, APIKey: r.APIKey}, id, force)
 }
 

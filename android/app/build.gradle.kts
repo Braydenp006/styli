@@ -95,6 +95,7 @@ protobuf {
 }
 
 dependencies {
+    implementation(project(":llama")) // libstyli_llama.so, the on-device AI (LocalLlamaEngine)
     // androidx.ink is still alpha: its API can change between releases, so the version is pinned.
     val ink = "1.1.0-alpha12"
     implementation("androidx.ink:ink-authoring:$ink")

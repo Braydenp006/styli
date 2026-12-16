@@ -93,7 +93,7 @@ func (q *Queue) link(ctx context.Context) error {
 
 func (q *Queue) linkPass(ctx context.Context) error {
 	force := q.Forced()
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	if !ai.LinkerOn || ctx.Err() != nil {
 		return nil
 	}
@@ -198,7 +198,7 @@ type textHash struct {
 // cap per pass. It waits for the notebooks still being read, whose Markdown is what is embedded, and ends by itself
 // once nothing is waiting (or after two hours). It is an error while the linker is off.
 func (q *Queue) LinkNow() error {
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	if !ai.LinkerOn || ai.Linking.Server == "" {
 		return errors.New("finding related notes is off: turn it on in Settings, AI, and set the linking reader")
 	}
@@ -213,7 +213,7 @@ func (q *Queue) Forced() bool { return q.forceUntil.Load() > q.now().Unix() }
 // nightly starts "find related notes now" once a day, at the hour the settings name. The day it last ran is kept in
 // memory, so a restart within that hour may start it again, which only repeats the work.
 func (q *Queue) nightly() {
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	if !ai.LinkNightly || !ai.LinkerOn || ai.Linking.Server == "" {
 		return
 	}
@@ -502,7 +502,7 @@ func (q *Queue) loadVector(id string) ([]float32, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if len(b) == 0 || model != q.set.Hub().AI.Linking.Model {
+	if len(b) == 0 || model != q.ai().Linking.Model {
 		return nil, false, nil
 	}
 	return decodeVec(b), true, nil

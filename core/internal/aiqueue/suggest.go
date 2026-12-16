@@ -278,7 +278,7 @@ func (q *Queue) pathsInVault(groups []vault.Group) [][]string {
 // suggestPaths is one pass: it drops ready suggestions that are no longer a candidate, and makes at most one new one.
 // It runs only while linking is on and a reader can word it.
 func (q *Queue) suggestPaths(ctx context.Context) error {
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	cfg := checker(ai)
 	if !ai.LinkerOn || cfg.Server == "" {
 		return nil

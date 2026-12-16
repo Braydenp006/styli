@@ -3,6 +3,8 @@ package localai
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -258,12 +260,12 @@ func (s *Store) Download(ctx context.Context, modelID string) error {
 
 	mp, vp := s.ModelPaths(spec)
 	var base int64
-	if err := s.fetchFile(ctx, spec.URL, mp, &base); err != nil {
+	if err := s.fetchFile(ctx, spec.URL, mp, spec.SHA256, &base); err != nil {
 		s.setDownloadErr(modelID, err)
 		return err
 	}
 	if vp != "" && spec.MmprojURL != "" {
-		if err := s.fetchFile(ctx, spec.MmprojURL, vp, &base); err != nil {
+		if err := s.fetchFile(ctx, spec.MmprojURL, vp, spec.MmprojSHA, &base); err != nil {
 			s.setDownloadErr(modelID, err)
 			return err
 		}
@@ -290,7 +292,14 @@ func (s *Store) setDownloadErr(modelID string, err error) {
 	}
 }
 
-func (s *Store) fetchFile(ctx context.Context, url, dst string, base *int64) error {
+// ErrChecksum is a download that is not the file the catalog names: damaged on the way, or changed at the source.
+var ErrChecksum = errors.New("the downloaded file did not match the expected one, so it was thrown away. Try again later")
+
+// fetchFile downloads url to dst through dst.tmp, keeping it only if its SHA-256 is wantSHA (hex).
+func (s *Store) fetchFile(ctx context.Context, url, dst, wantSHA string, base *int64) error {
+	if wantSHA == "" {
+		return fmt.Errorf("localai: no checksum for %s", filepath.Base(dst)) // never keep a file nobody can vouch for
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -310,9 +319,11 @@ func (s *Store) fetchFile(ctx context.Context, url, dst string, base *int64) err
 	}
 	buf := make([]byte, 64<<10)
 	var nTotal int64
+	sum := sha256.New()
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			sum.Write(buf[:n])
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				f.Close()
 				_ = os.Remove(tmp)
@@ -337,6 +348,10 @@ func (s *Store) fetchFile(ctx context.Context, url, dst string, base *int64) err
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
 		return err
+	}
+	if hex.EncodeToString(sum.Sum(nil)) != strings.ToLower(wantSHA) {
+		_ = os.Remove(tmp)
+		return ErrChecksum
 	}
 	if err := CheckGGUFFile(tmp); err != nil {
 		_ = os.Remove(tmp)

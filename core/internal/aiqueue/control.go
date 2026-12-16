@@ -22,7 +22,7 @@ func (q *Queue) ConvertNow(noteID string) (int, error) {
 	if err := q.Scan(); err != nil { // what was written a moment ago is to be read too
 		return 0, err
 	}
-	if q.set.Hub().AI.Conversion.Server == "" {
+	if q.ai().Conversion.Server == "" {
 		return 0, nil
 	}
 	return q.force(`note_id=? AND state IN ('pending','held','failed')`, 0, noteID)
@@ -33,7 +33,7 @@ func (q *Queue) ConvertAll() (int, error) {
 	if err := q.Scan(); err != nil {
 		return 0, err
 	}
-	if q.set.Hub().AI.Conversion.Server == "" {
+	if q.ai().Conversion.Server == "" {
 		return 0, nil
 	}
 	return q.force(`(state='held' OR state='pending' AND force=0)`, 1)
@@ -163,7 +163,7 @@ type Progress struct {
 func (q *Queue) EffectiveProfile(noteID string, pdf bool) string {
 	var own string
 	q.db.QueryRow(`SELECT profile FROM notes WHERE note_id=?`, noteID).Scan(&own)
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	def, fallback := ai.DefaultProfile, Profiles[0]
 	var preset string // a PDF notebook's preset's kind, between its own and the default (DESIGN.md, "PDF presets")
 	if pdf {
@@ -221,7 +221,7 @@ func (q *Queue) SetLocked(noteID string, locked bool) error {
 
 // NoteProgress is the progress of one note.
 func (q *Queue) NoteProgress(noteID string) (Progress, error) {
-	ai := q.set.Hub().AI
+	ai := q.ai()
 	p := Progress{Reader: ai.Conversion.Server != ""}
 	now := q.now().Unix()
 	var left, due int
@@ -258,7 +258,7 @@ func (q *Queue) NoteProgress(noteID string) (Progress, error) {
 
 // AllProgress is the progress of "convert all", and how much there is for it to do.
 func (q *Queue) AllProgress() (Progress, error) {
-	p := Progress{Reader: q.set.Hub().AI.Conversion.Server != ""}
+	p := Progress{Reader: q.ai().Conversion.Server != ""}
 	if err := q.Scan(); err != nil {
 		return p, err
 	}
@@ -288,6 +288,6 @@ func (q *Queue) manual(g vault.Group) bool {
 	if id == "" {
 		return false
 	}
-	p, ok := q.set.Hub().AI.Preset(id)
+	p, ok := q.ai().Preset(id)
 	return ok && p.Manual
 }

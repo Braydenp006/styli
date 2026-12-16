@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/app"
 	"styli/core/internal/devicekey"
 	"styli/core/internal/discovery"
@@ -82,6 +83,10 @@ type Core struct {
 	localAI  *localai.Store // per-device local AI settings & models (localai.go)
 	nativeAI NativeAIRunner
 	embedder SpeakerEmbedder // optional on-device speaker voiceprint extractor (voiceprint.go)
+
+	hereQ    *aiqueue.Queue // reads notebooks on this device, once Convert first asks (converthere.go)
+	hereStop context.CancelFunc
+	hereDone chan struct{}
 }
 
 type pairSession struct {
@@ -248,6 +253,7 @@ func (c *Core) Close() {
 	c.CancelPair()
 	c.StopAtrium()
 	c.Stop()
+	c.stopHere()
 	c.bg.Wait()
 	c.mu.Lock()
 	m := c.models

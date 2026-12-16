@@ -106,16 +106,19 @@ public final class RelatedController<Note> {
     }
 
     /// Asks the atrium again. A quiet no-op while unpaired, unsupported or busy (the answer that is out is the one that counts).
-    public func load() {
+    /// Found on this device instead (Settings, On-device AI), it runs only when `asked`: the person opened the related notes.
+    public func load(asked: Bool = false) {
         guard let core = core() else { return }
-        if busy || !RelatedState.shouldLoad(paired: core.paired(), supported: supported, onScreen: true) { return }
+        let here = !core.paired() && core.relatedHere()
+        if here && !asked { return }
+        if busy || !RelatedState.shouldLoad(paired: core.paired() || here, supported: supported, onScreen: true) { return }
         busy = true
         defer { busy = false }
         do {
             guard let dir = folder(), let rel = ConvertState.relPath(root, dir) else { throw IOException("This notebook could not be found.") }
             let myId: String
             if let known = id { myId = known } else {
-                guard let got = try core.idFor(rel) else { throw IOException("This notebook is not synced yet.") }
+                guard let got = try (here ? core.idHere(rel) : core.idFor(rel)) else { throw IOException("This notebook is not synced yet.") }
                 id = got; myId = got
             }
             let (notes, waiting) = try RelatedState.relatedTo(core, myId)

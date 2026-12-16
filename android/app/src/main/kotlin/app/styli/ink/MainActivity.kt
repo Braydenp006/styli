@@ -742,7 +742,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     val convert = remember(file) { ConvertController(pdfScope, vault.root, { file.disk }, convertSave) { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     val lifeOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     if (cover == null) LaunchedEffect(convert, lifeOwner) {
-        lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { convert.poll { SyncCore.current?.status?.paired == true } }
+        lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { convert.poll { SyncCore.current?.let { it.status.paired || it.convertsHere() } == true } }
     }
     // "Related notes": what the atrium's AI found to be about the same thing, asked once when the note opens, again after a sync
     // changed things (the library version moves), and again when the sheet is opened. Never on a loop; nothing is kept on disk.
@@ -756,7 +756,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             versions.load()
             aiFlags.load() // also learns whether the atrium has the switches, so the "AI" button shows only where they work
             launch { androidx.compose.runtime.snapshotFlow { libraryVersion() }.drop(1).collect { related.load() } }
-            launch { androidx.compose.runtime.snapshotFlow { sheet != SheetHeight.CLOSED }.drop(1).collect { if (it) related.load() } }
+            launch { androidx.compose.runtime.snapshotFlow { sheet != SheetHeight.CLOSED }.drop(1).collect { if (it) related.load(asked = true) } }
         }
     }
     // The text the reader wrote, read when the sheet is open and again when the file changes (looked at every 2 s: only a stat).
@@ -1295,7 +1295,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             if (!full) NoteHeader(if (cover != null) "Cover of ${cover.note.name}" else file.name, if (cover != null) "Everything you draw is saved as you go" else latency, onLibrary, { full = true }, { open = if (open == "page") null else "page" }, { open = if (open == "add") null else "add" },
                 if (cover == null) null else ({ CoverHeaderActions({ coverName = "" }, { full = true }, onLibrary) }),
                 status = ConvertState.headerStatus(convert.conv),
-                convertWhyNot = ConvertState.whyNot(SyncCore.current?.status?.paired == true, convert.conv, file.kind == FileKind.PDF, convert.busy),
+                convertWhyNot = ConvertState.whyNot(SyncCore.current?.let { it.status.paired || it.convertsHere() } == true, convert.conv, file.kind == FileKind.PDF, convert.busy),
                 onConvert = convert::convertNow, onConvertBlocked = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() })
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val rail: @Composable (Modifier) -> Unit = { m -> ToolRail(side, entries, m) { k, r -> btnRects[k] = r } }

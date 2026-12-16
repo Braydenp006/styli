@@ -6,6 +6,8 @@ android/.gradle/
 android/build/
 android/app/build/
 android/app/.cxx/
+android/llama/build/
+android/llama/.cxx/
 android/app/libs/
 # Apple
 apple/Frameworks/

@@ -240,6 +240,12 @@ class SyncCore(private val context: Context, private val root: File, private val
         val list = (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { RelatedNote(it.getString("id"), it.optString("title"), it.optString("folder"), it.optString("reason")) } }
         list to o.optInt("waiting")
     }
+    /** The note's id at [rel] for on-device AI: known here even with no atrium. Not on the UI thread. */
+    fun idHere(rel: String): String? = core?.let { c -> asked { c.idForPath(rel) }.ifEmpty { null } }
+    /** Convert reads notebooks on this tablet (Settings, On-device AI), so it works with no atrium. */
+    fun convertsHere(): Boolean = runCatching { core?.convertsHere() ?: false }.getOrDefault(false)
+    /** Related notes are found on this tablet: asked for only when the person opens them, never by themselves. */
+    fun relatedHere(): Boolean = runCatching { core?.relatedHere() ?: false }.getOrDefault(false)
     /** The atrium's Nexus map as its JSON (see core/mobile/convert.go Nexus). Read only; not on the UI thread. */
     fun nexus(): String = asked { theCore().nexus() }
     /** The atrium's side of pairing a new device from this one (PairOther.kt): step "" for how it stands, or "open", "approve" or "cancel". Not on the UI thread. */

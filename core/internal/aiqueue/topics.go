@@ -74,7 +74,7 @@ func (q *Queue) TopicNames(topics [][]string) ([]string, []string, error) {
 // nameTopics names a few of the topics waiting, with the same reader that checks links. Without one they keep waiting.
 // A topic the reader gives no usable name for is stored with none, so it is not asked about again.
 func (q *Queue) nameTopics(ctx context.Context) error {
-	cfg := checker(q.set.Hub().AI)
+	cfg := checker(q.ai())
 	if cfg.Server == "" {
 		return nil
 	}

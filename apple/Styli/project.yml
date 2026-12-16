@@ -9,6 +9,8 @@ options:
 packages:
   StyliKit:
     path: ../StyliKit
+  StyliLlama: # on-device AI: llama.cpp, pinned and checksummed in its Package.swift
+    path: ../../native/llama
 
 settings:
   base:
@@ -27,6 +29,8 @@ targets:
     dependencies:
       - package: StyliKit
         product: StyliKit
+      - package: StyliLlama
+        product: StyliLlama
       - framework: ../Frameworks/Stylicore.xcframework # the Go core, from `make ios-core`
         embed: true
         codeSign: true
