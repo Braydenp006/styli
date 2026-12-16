@@ -1014,14 +1014,7 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 .audire-page { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); max-width: 60rem; }
 .audire-row .fv-name { gap: var(--space-2); }
 .audire-chip[data-state="filled"] { background: var(--honey-tint); }
-/* Folders inside Audire, as small folder cards; a recording swipes left to delete on touch screens. */
-.audire-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--space-2); }
-.audire-folders[hidden] { display: none; }
-.audire-folder { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-3) var(--space-3) var(--space-2); text-align: left; font: inherit; color: var(--ink); border: 0; border-radius: var(--radius-md); background: var(--raise); box-shadow: var(--shadow-soft); cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
-.audire-folder:hover { transform: translateY(-1px); }
-.audire-folder:active { transform: none; box-shadow: var(--shadow-sunk); }
-.audire-folder-tab { position: absolute; top: -5px; left: var(--space-3); width: 2.2rem; height: 6px; border-radius: 4px 4px 0 0; background: var(--honey); }
-.audire-folder-name { font-weight: 600; }
+/* A recording swipes left to delete on touch screens. */
 .audire-crumb { display: flex; align-items: center; gap: var(--space-2); }
 .audire-crumb[hidden] { display: none; }
 .audire-crumb-name { font-weight: 600; color: var(--ink); }

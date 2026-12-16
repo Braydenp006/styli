@@ -156,7 +156,7 @@ internal fun LocalAISettings(sync: SyncCore) {
     SettingsCard {
         Text("On-device AI", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
         val ramLabel = if (ramMB > 0) String.format("%.1f GB RAM detected.", ramMB / 1024.0) else ""
-        Note("Run AI features locally on this device on-click (no background scanning). $ramLabel Recommended models adapt to your device's memory, and will be fine-tuned in Phase 7.")
+        Note("Run AI locally on this device on demand (no background scanning). $ramLabel Recommended models adapt to your device's memory.")
     }
 
     for (meta in LOCAL_TASKS) {

@@ -90,7 +90,7 @@ export function localAICard() {
     const models = snap.models || [];
     const dl = snap.download || null;
     const parts = [
-      h("p", { class: "hint" }, "Override the atrium per task on this computer — either with a local OpenAI-compatible server (Ollama, llama.cpp, LM Studio) or a local GGUF model. Recommended models will be fine-tuned in Phase 7."),
+      h("p", { class: "hint" }, "Override the atrium per task on this computer — either with a local OpenAI-compatible server (Ollama, llama.cpp, LM Studio) or a local GGUF model."),
     ];
     for (const meta of TASKS) {
       const tc = tasks[meta.id] || { enabled: false, backend: "server" };

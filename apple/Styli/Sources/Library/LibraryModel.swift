@@ -189,7 +189,7 @@ final class LibraryModel: ObservableObject {
     func show(_ f: NoteFile) {
         guard let lib, let vault else { return }
         if copying[ObjectIdentifier(f)] == true { notice = "\"\(f.name)\" is still being copied in. Try again in a moment."; return }
-        if !f.hasPages && f.kind != .markdown { notice = "\(kindLabel(f.kind)) files open here later"; return }
+        if !f.hasPages && f.kind != .markdown { notice = "Styli can't open \(kindLabel(f.kind)) files yet."; return }
         if let nb = f.notebook, let d = Self.disk(f) { NotePdfs.remember(nb, d) } // the canvas draws a PDF note's pages from here
         lib.open(f)
         if f.kind == .markdown { markdown = f; changed(); return }

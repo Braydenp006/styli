@@ -258,14 +258,14 @@ private fun TrashSettings(lib: Library, ui: LibUi) {
 @Composable
 private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     val sty = LocalSty.current
-    Note("Your notes are ordinary files in this folder, so any app or computer can open and copy them.")
+    Note("Notes are stored here as ordinary files.")
     Text(storage.path, color = sty.ink, style = MaterialTheme.typography.titleMedium)
     Text(if (storage.isDefault) "This is the default folder." else "This is not the default folder.", color = sty.inkMuted)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
         Button(storage.onChoose) { Text("Choose another folder") }
         OutlinedButton(storage.onDefault, enabled = !storage.isDefault) { Text("Use the default folder") }
     }
-    Note("Changing folder asks first, and can move your notes across. The old folder is never deleted.")
+    Note("Changing folder asks before moving anything and never deletes the old folder.")
     SyncStorageSettings(sync)
     AppBackupSettings()
 }
@@ -282,9 +282,9 @@ private val COMING_LATER = listOf(
 /** Bringing notes over from another app (see NoteImport). */
 @Composable
 private fun ImportSettings(storage: StorageControls) {
-    Note("Bring handwritten notes over from Notability (.note files), Samsung Notes (.sdocx files) or GoodNotes (.goodnotes files), or a .zip of them. Each becomes a notebook in the ${NoteImport.FOLDER} folder, with its ink, text and pictures.")
+    Note("Import handwritten notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), or a .zip into ${NoteImport.FOLDER}.")
     Button(storage.onImport) { Text("Choose files") }
-    Note("Audio recordings and anything else Styli can't show yet are left out, and the summary says what. GoodNotes text boxes, shapes and pictures are not brought in yet, only the handwriting.")
+    Note("Audio and unsupported items are skipped; GoodNotes imports handwriting only.")
     ImportFolderSection(storage)
 }
 
@@ -298,7 +298,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
     val st = sync.status
     androidx.compose.runtime.LaunchedEffect(sync, shown) { while (shown) { // asks only while on screen: the screen is kept when another tab shows
         kotlinx.coroutines.withContext(io) { sync.refresh() }; kotlinx.coroutines.delay(3000) } }
-    sync.openError?.let { Note("The sync core could not start: $it"); return }
+    sync.openError?.let { Note("Sync couldn't start: $it"); return }
     // The setup step's choices (what this device keeps, the room for opened notes), applied once pairing has finished.
     // A newly paired device starts on the default with no limit, so nothing is saved when those were chosen.
     var keep by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<StorageChoice?>(null) }
@@ -446,7 +446,7 @@ private fun AboutSettings() {
         LegalText(open)
         return
     }
-    Note("The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
+    Text("Version", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
     Text(runCatching { app.styli.core.mobile.Mobile.version() }.getOrElse { "not available: ${it.message}" }, color = sty.ink, style = MaterialTheme.typography.titleMedium)
     OutlinedButton({ TourState.start(fromIntro = false) }) { Text("Replay tour") }
     SettingsCard {
@@ -549,7 +549,7 @@ private fun Swatches(label: String, colours: List<Pair<String, Int>>, chosen: In
 @Composable
 private fun SidebarEditor(s: AppSettings) {
     val sty = LocalSty.current
-    Note("The toolbar beside the page: which side it sits on, and what is on it. Use the arrows to reorder; add dividers and spaces to group things.")
+    Note("Choose where the toolbar sits and which tools appear on it.")
     if (!isPhone()) Chips("Position", RailSide.entries.map { it.label }, s.rail) { s.rail = it } // a phone's toolbar is always at the bottom
     val side = if (isPhone()) RailSide.BOTTOM else RailSide.entries.getOrElse(s.rail) { RailSide.LEFT }
     if (side == RailSide.LEFT || side == RailSide.RIGHT) {
@@ -564,7 +564,7 @@ private fun SidebarEditor(s: AppSettings) {
     Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         TextButton(onClick = { s.sidebar.clear(); s.sidebar.addAll(SidebarItems.DEFAULT) }) { Text("Reset to the standard layout") }
     }
-    Note("Planned: keep this layout the same on all your devices. For now it is kept on this device only.")
+    Note("Kept on this device only.")
 }
 
 /** The rail's items in order (up, down, remove) and the ones that can be added. */

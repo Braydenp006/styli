@@ -221,7 +221,6 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
             }
             if (coverActions != null) coverActions() else {
             if (status != null && !phone) Text(status, color = sty.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            if (!phone) IconBtn("Lock: the AI won't change this note (not built yet)", Icons24.LOCK, enabled = false, onClick = {})
             IconBtn("Add an image or a photo", Icons24.PLUS, onClick = onAdd)
             if (!phone) IconBtn("Full screen", Icons24.FULL, onClick = onFull)
             // The one honey button of the screen. When it cannot be used it says why (a tap shows the reason too).

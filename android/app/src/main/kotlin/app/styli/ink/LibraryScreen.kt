@@ -197,7 +197,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     androidx.compose.runtime.LaunchedEffect(creating, action) { if (!creating && action == null) focus.clearFocus() }
 
     fun open(f: NoteFile) {
-        if (!f.hasPages && f.kind != FileKind.MARKDOWN) { ui.say("${kindLabel(f.kind)} files open here later"); return }
+        if (!f.hasPages && f.kind != FileKind.MARKDOWN) { ui.say("Styli can't open ${kindLabel(f.kind)} files yet."); return }
         lib.open(f); onOpen(f)
         val ext = when (f.kind) { FileKind.INK -> ".ink"; FileKind.MARKDOWN -> ".md"; else -> null }
         val folder = lib.root.allFiles().firstOrNull { it.second === f }?.first

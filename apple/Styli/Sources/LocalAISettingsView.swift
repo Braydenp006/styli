@@ -39,7 +39,7 @@ struct LocalAISettingsView: View {
             VStack(alignment: .leading, spacing: StySize.space2) {
                 Text("On-device AI").font(StyType.heading).foregroundStyle(Sty.ink)
                 let ramLabel = ramMB > 0 ? String(format: "%.1f GB RAM detected.", Double(ramMB) / 1024.0) : ""
-                Note(text: "Run AI features locally on this device on-click (no background scanning). \(ramLabel) Recommended models adapt to your device's memory, and will be fine-tuned in Phase 7.")
+                Note(text: "Run AI locally on this device on demand (no background scanning). \(ramLabel) Recommended models adapt to your device's memory.")
                 if let toast { Note(text: toast) }
             }
             .styCard()

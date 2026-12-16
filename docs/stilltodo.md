@@ -131,5 +131,5 @@ Each is a `shortcut:` comment in the code, so `/ponytail-debt` lists them.
 
 - Once their last steps are done, move the decisions of `DESKTOP-APP.md`, `WINDOWS-NAMES.md`, `ATRIUM-HANDOVER.md` and `ANDROID-ATRIUM.md` into `DESIGN.md` and delete those files.
 - `README.md` still shows the project at phase 1 and says "hub". It is left as you wrote it until you want it changed.
-- ~~Prune the merged branches on GitHub.~~ Done 2026-12-16. Left: `device-setup` and `swift-port`, each with one commit not in main (probably superseded; check before deleting). Old handoff worktrees' leftover diffs are in `.handoff/archive/`.
+- ~~Prune the merged branches on GitHub.~~ Done 2026-12-16, all of them. Old handoff worktrees' leftover diffs are in `.handoff/archive/`.
 - Once agreed, move the decisions of `audire-and-nexus-paths-plan.md` into `DESIGN.md` and delete that file, like the other plans.

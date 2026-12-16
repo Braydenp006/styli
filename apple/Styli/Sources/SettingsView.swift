@@ -470,8 +470,7 @@ private struct AboutCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
             Text("Styli \(appVersion)").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-            Note(text: "The Go core that runs inside this app (it renders Markdown now, and will hold the vault and sync).")
-            Text("Core \(CoreBridge.version)").font(StyType.body).foregroundStyle(Sty.ink).textSelection(.enabled)
+            Text("Core \(CoreBridge.version)").font(StyType.small).foregroundStyle(Sty.inkMuted).textSelection(.enabled)
             Button("Replay tour") { TourState.shared.start(fromIntro: false) }
                 .buttonStyle(StyButtonStyle())
             VStack(spacing: 0) {
