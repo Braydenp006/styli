@@ -22,10 +22,10 @@ func TestRecordingMovesIntoAnAudireFolderWithItsFiles(t *testing.T) {
 	if _, err := c.PutTranscript(id, audio, sampleVTT); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.MakeAudireFolder("a/b"); err == nil {
+	if _, err := c.MakeAudireFolder("", "a/b"); err == nil {
 		t.Fatal("a name with a slash was taken")
 	}
-	dir, err := c.MakeAudireFolder("Meetings")
+	dir, err := c.MakeAudireFolder("", "Meetings")
 	if err != nil || dir != "Audire/Meetings" {
 		t.Fatalf("MakeAudireFolder: %q %v", dir, err)
 	}

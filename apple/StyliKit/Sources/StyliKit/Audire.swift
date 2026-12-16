@@ -51,17 +51,22 @@ public enum Audire {
     public static func parseFolders(_ json: String, _ list: [AudireListed]) throws -> [String] {
         let o = try CoreJson.object(json)
         var all = Set(((o["folders"] as? [Any]) ?? []).compactMap { $0 as? String })
-        for r in list {
-            let parts = r.path.split(separator: "/", omittingEmptySubsequences: false)
-            if parts.count > 2 && parts[0] == "Audire" { all.insert("Audire/" + parts[1]) }
+        for r in list { // and every folder a recording sits in, at any depth
+            let parts = r.path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            if parts.count > 2 && parts[0] == "Audire" { for k in 2..<parts.count { all.insert(parts[0..<k].joined(separator: "/")) } }
         }
         return all.sorted { $0.lowercased() < $1.lowercased() }
+    }
+
+    /// The folders directly inside [parent] ("Audire" for the top), by name.
+    public static func children(_ parent: String, _ folders: [String]) -> [String] {
+        folders.filter { f in f.hasPrefix(parent + "/") && !f.dropFirst(parent.count + 1).contains("/") }.sorted { folderName($0).lowercased() < folderName($1).lowercased() }
     }
 
     /// The folder in [folders] a recording shows in, or "" for one in the Audire folder itself or a note elsewhere.
     public static func folderOf(_ r: AudireListed, _ folders: [String]) -> String {
         let dir = r.path.contains("/") ? String(r.path[..<r.path.lastIndex(of: "/")!]) : ""
-        return folders.first { dir == $0 || dir.hasPrefix($0 + "/") } ?? ""
+        return folders.filter { dir == $0 || dir.hasPrefix($0 + "/") }.max { $0.count < $1.count } ?? "" // the deepest
     }
 
     /// A folder's own name: "Audire/Work" is "Work".

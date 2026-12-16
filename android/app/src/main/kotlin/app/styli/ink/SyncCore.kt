@@ -473,7 +473,7 @@ class SyncCore(private val context: Context, private val root: File, private val
         Triple(l, s, Audire.parseFolders(json, l))
     }
     /** Makes a folder inside the Audire folder and returns its path. */
-    fun makeAudireFolder(name: String): String = asked { theCore().makeAudireFolder(name) }.also { changes.trySend(Unit) }
+    fun makeAudireFolder(parent: String, name: String): String = asked { theCore().makeAudireFolder(parent, name) }.also { changes.trySend(Unit) }
     /** Moves a note, with its recordings and transcripts, into [folder] ("Audire" or "Audire/Work"); returns its new path. */
     fun moveNote(id: String, folder: String): String = asked { theCore().moveNote(id, folder) }.also { changes.trySend(Unit) }
     /** Deletes a recording's note everywhere: to the trash here, and on the atrium and other devices when they sync. */

@@ -153,14 +153,26 @@ struct FolderIcon: View {
     let color: Color
 
     var body: some View {
+        // A bound portfolio (2026-12-15, option F): the cover in the folder's colour, a darker spine, and at tile size the
+        // pages showing at the top and a tie. Drawn on a 100 by 76 grid.
         Canvas { ctx, sz in
-            let w = sz.width, h = sz.height, r = CGSize(width: h * 0.1, height: h * 0.1)
-            // The back is the colour a quarter of the way to black: the colour, then black at 25% over it.
-            for back in [Path(roundedRect: CGRect(x: 0, y: 0, width: w * 0.42, height: h * 0.3), cornerSize: r),
-                         Path(roundedRect: CGRect(x: 0, y: h * 0.12, width: w, height: h * 0.88), cornerSize: r)] {
-                ctx.fill(back, with: .color(color)); ctx.fill(back, with: .color(.black.opacity(0.25)))
+            let sx = sz.width / 100, sy = sz.height / 76
+            func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> Path {
+                Path(roundedRect: CGRect(x: x * sx, y: y * sy, width: w * sx, height: h * sy), cornerSize: CGSize(width: r * sx, height: r * sx))
             }
-            ctx.fill(Path(roundedRect: CGRect(x: 0, y: h * 0.3, width: w, height: h * 0.7), cornerSize: r), with: .color(color))
+            // The spine is the colour a little over a quarter of the way to black: the colour, then black over it.
+            func dark(_ p: Path) { ctx.fill(p, with: .color(color)); ctx.fill(p, with: .color(.black.opacity(0.28))) }
+            if sz.width < 40 { // row size: the cover and its spine
+                ctx.fill(box(4, 6, 92, 68, 8), with: .color(color))
+                dark(box(4, 6, 20, 68, 8))
+                return
+            }
+            let pages = box(10, 2, 84, 66, 5)
+            ctx.fill(pages, with: .color(Sty.raise)); ctx.stroke(pages, with: .color(Sty.borderStrong), lineWidth: 1.5 * sx)
+            ctx.fill(box(4, 8, 88, 66, 6), with: .color(color))
+            dark(box(4, 8, 14, 66, 6))
+            dark(Path(roundedRect: CGRect(x: 80 * sx, y: 38.5 * sy, width: 12 * sx, height: 5 * sy), cornerSize: CGSize(width: 2.5 * sx, height: 2.5 * sy))) // the tie
+            ctx.fill(Path(ellipseIn: CGRect(x: 76 * sx, y: 41 * sy - 4 * sx, width: 8 * sx, height: 8 * sx)), with: .color(Sty.surface))
         }
         .accessibilityHidden(true)
     }

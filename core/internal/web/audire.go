@@ -24,7 +24,7 @@ import (
 //
 //	GET  /api/audire                          every recording, newest first, and the Audire settings
 //	POST /api/audire                          a new recording's note in the Audire folder
-//	POST /api/audire/folders                  {"name"}: a folder inside the Audire folder; recordings move with POST /api/notes/{id}/move
+//	POST /api/audire/folders                  {"name", "parent"}: a folder inside the Audire folder (or parent, one of its folders); recordings move with POST /api/notes/{id}/move
 //	GET  /api/notes/{id}/audire               the note's recordings: transcripts, speakers, the filled-out section
 //	POST /api/notes/{id}/audire               body: an .opus; attaches it as a new recording
 //	PUT  /api/notes/{id}/audire/transcript    ?audio=NAME, body: WebVTT; fills out by itself unless "Only when I tap"
@@ -71,13 +71,14 @@ func (s *server) listRecordings(w http.ResponseWriter, r *http.Request) {
 // newAudireFolder makes a folder inside the Audire folder: {"name": "Meetings"} answers {"path": "Audire/Meetings"}.
 func (s *server) newAudireFolder(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name string `json:"name"`
+		Name   string `json:"name"`
+		Parent string `json:"parent"`
 	}
 	if err := readJSON(w, r, &req); err != nil {
 		s.failErr(w, err)
 		return
 	}
-	p, err := audire.MakeFolder(s.Vault.Root(), req.Name)
+	p, err := audire.MakeFolder(s.Vault.Root(), req.Parent, req.Name)
 	if errors.Is(err, audire.ErrBadFolder) {
 		fail(w, http.StatusBadRequest, "bad_name", "That name can't be used: leave out slashes, colons, < > \" | ? * and a dot at the start or end.")
 		return

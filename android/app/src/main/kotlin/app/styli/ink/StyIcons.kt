@@ -82,12 +82,23 @@ fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
 /** A filled folder in [color]: a back with a tab, and a lighter front. */
 @Composable
 fun FolderIcon(color: Color, modifier: Modifier) {
+    // A bound portfolio (2026-12-15, option F): the cover in the folder's colour, a darker spine, and at tile size the
+    // pages showing at the top and a tie. Drawn on a 100 by 76 grid.
+    val sty = LocalSty.current
     Canvas(modifier) {
-        val w = size.width; val h = size.height; val r = CornerRadius(h * 0.1f)
-        val back = lerp(color, Color.Black, 0.25f)
-        drawRoundRect(back, Offset(0f, 0f), Size(w * 0.42f, h * 0.3f), r)
-        drawRoundRect(back, Offset(0f, h * 0.12f), Size(w, h * 0.88f), r)
-        drawRoundRect(color, Offset(0f, h * 0.3f), Size(w, h * 0.7f), r)
+        val sx = size.width / 100f; val sy = size.height / 76f
+        val dark = lerp(color, Color.Black, 0.28f)
+        fun box(c: Color, x: Float, y: Float, w: Float, h: Float, r: Float) = drawRoundRect(c, Offset(x * sx, y * sy), Size(w * sx, h * sy), CornerRadius(r * sx))
+        if (size.width < 40.dp.toPx()) { // row size: the cover and its spine
+            box(color, 4f, 6f, 92f, 68f, 8f); box(dark, 4f, 6f, 20f, 68f, 8f)
+            return@Canvas
+        }
+        box(sty.raise, 10f, 2f, 84f, 66f, 5f)
+        drawRoundRect(sty.borderStrong, Offset(10 * sx, 2 * sy), Size(84 * sx, 66 * sy), CornerRadius(5 * sx), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * sx))
+        box(color, 4f, 8f, 88f, 66f, 6f)
+        box(dark, 4f, 8f, 14f, 66f, 6f)
+        box(dark, 80f, 38.5f, 12f, 5f, 2.5f) // the tie
+        drawCircle(sty.surface, 4 * sx, Offset(80 * sx, 41 * sy))
     }
 }
 

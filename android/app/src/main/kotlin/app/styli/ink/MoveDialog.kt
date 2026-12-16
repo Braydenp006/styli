@@ -37,7 +37,8 @@ import androidx.compose.ui.unit.dp
  * tap), and "Move here" moves. [exclude] and what is inside it are left out (a folder cannot move into itself).
  */
 @Composable
-internal fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, onPick: (Folder) -> Unit) {
+/** [top]: where the tree starts (Audire's own folder, named [topName]); the root otherwise. */
+internal fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, top: Folder? = null, topName: String = "Tabularium", onPick: (Folder) -> Unit) {
     val sty = LocalSty.current
     val skip = remember(exclude) { exclude?.allFolders() ?: emptyList() }
     var picked by remember { mutableStateOf<Folder?>(null) }
@@ -47,7 +48,7 @@ internal fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, o
     @Composable
     fun Branch(folder: Folder, depth: Int) {
         if (skip.any { it === folder }) return
-        val isRoot = folder === lib.root
+        val isRoot = folder === (top ?: lib.root)
         val unfolded = isRoot || open.any { it === folder }
         val kids = folder.folders.filter { f -> skip.none { it === f } }.sortedBy { it.name.lowercase() }
         val on = picked === folder
@@ -74,7 +75,7 @@ internal fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, o
             ) { if (has) StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp) }
             FolderIcon(folder.color?.let { Color(it) } ?: sty.borderStrong, Modifier.size(width = 24.dp, height = 19.dp))
             Text(
-                if (isRoot) "Tabularium" else folder.name, Modifier.padding(start = StySize.space2).weight(1f),
+                if (isRoot) topName else folder.name, Modifier.padding(start = StySize.space2).weight(1f),
                 color = if (on) sty.honeyText else sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
             )
         }
@@ -86,7 +87,7 @@ internal fun MoveDialog(lib: Library, exclude: Folder?, onDismiss: () -> Unit, o
         onDismissRequest = onDismiss, title = { Text("Move to which folder?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Branch(lib.root, 0)
+                Branch(top ?: lib.root, 0)
                 picked?.let { p ->
                     TextButton({ showNotes = !showNotes }) { Text(if (showNotes) "Hide notes" else "Show notes") }
                     // The notes already in the picked folder, in grey: to see what is there, not to open.

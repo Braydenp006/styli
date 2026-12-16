@@ -17,6 +17,10 @@ const MESH_TEXT = "Styli works on its own. Link your phone, tablet and computer 
 // A point's target is a CSS selector; a point whose target isn't on the page is left out. A point with a third part asks
 // the person to open that section from the rail themselves (the tour goes on when they do), so they learn the way round.
 const open = (tab, text) => [`.sty-tab[data-tab='${tab}']`, text, tab];
+const AI_TEXT = "An AI you run yourself, on your atrium, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server.";
+// The steps drawn as a chart on a plain page, with no spotlight.
+const CHART_STEPS = new Set(["mesh", "ai"]);
+
 const STEPS = [
   { id: "welcome", route: "#/", sample: false, title: "Welcome to Styli", points: [
     [null, "A short tour of your notes, the Nexus, Audire and Trash. It uses sample notes, so nothing of yours changes."],
@@ -45,6 +49,7 @@ const STEPS = [
     open("settings", "Last, open Settings: your other devices."),
   ] },
   { id: "mesh", route: "#/settings", sample: false, title: "Beyond one device", points: [[null, MESH_TEXT]] },
+  { id: "ai", route: "#/settings", sample: false, title: "What your AI does", points: [[null, AI_TEXT]] },
   { id: "pair", route: "#/settings", sample: false, title: "Link your first device", points: [
     [null, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."],
   ] },
@@ -203,7 +208,7 @@ function render() {
   svg.setAttribute("class", "tour-svg");
   svg.setAttribute("aria-hidden", "true");
   layer.classList.toggle("is-light", Boolean(st.light));
-  layer.replaceChildren(...(st.id === "mesh" ? [meshPage()] : [svg]), card);
+  layer.replaceChildren(...(st.id === "mesh" ? [meshPage()] : st.id === "ai" ? [aiPage()] : [svg]), card);
   (goBtn || prev || skip).focus({ preventScroll: true });
   place();
 }
@@ -223,11 +228,11 @@ function place() {
   const pad = isTab ? 8 : 6;
   const found = r && { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: Math.min(r.height + pad * 2, H * 0.6) };
   if (found) lastHole = found;
-  const hole = found || (sel && st.id !== "mesh" ? lastHole : null);
+  const hole = found || (sel && !CHART_STEPS.has(st.id) ? lastHole : null);
   const top = hole && hole.y + hole.h / 2 > H * 0.55;
-  card.classList.toggle("at-middle", step === 0 || (!hole && st.id !== "mesh" && st.id !== "nexus"));
+  card.classList.toggle("at-middle", step === 0 || (!hole && !CHART_STEPS.has(st.id) && st.id !== "nexus"));
   card.classList.toggle("at-top", Boolean(top));
-  card.classList.toggle("at-bottom", !top && !(step === 0 || (!hole && st.id !== "mesh" && st.id !== "nexus")));
+  card.classList.toggle("at-bottom", !top && !(step === 0 || (!hole && !CHART_STEPS.has(st.id) && st.id !== "nexus")));
   if (!svg) return;
   const rr = (x, y, w, hh, rad = 14) => `M${x + rad} ${y}H${x + w - rad}Q${x + w} ${y} ${x + w} ${y + rad}V${y + hh - rad}Q${x + w} ${y + hh} ${x + w - rad} ${y + hh}H${x + rad}Q${x} ${y + hh} ${x} ${y + hh - rad}V${y + rad}Q${x} ${y} ${x + rad} ${y}Z`;
   const rCorner = isTab ? 10 : 14;
@@ -289,6 +294,35 @@ function meshPage() {
 <text x="279" y="186" text-anchor="middle" font-size="24" fill="var(--ink)">tablet</text><text x="279" y="206" text-anchor="middle" font-size="19" fill="var(--ink-muted)">ink, handwriting</text>
 <text x="171" y="418" text-anchor="middle" font-size="24" fill="var(--ink)">computer</text><text x="171" y="440" text-anchor="middle" font-size="19" fill="var(--ink-muted)">typing, heavy AI jobs</text>
 </g></svg>`;
+  return page;
+}
+
+// The AI step's chart: a carved tablet listing what the AI does, I to IV, each row coming in with a small honey sketch
+// (as AiTablet in the apps).
+function aiPage() {
+  const d = (path, at) => `<path class="d" pathLength="1" style="animation-delay:${at}s" d="${path}"/>`;
+  const rr = (x, y, w, hh, r, at) => `<rect class="d" pathLength="1" style="animation-delay:${at}s" x="${x}" y="${y}" width="${w}" height="${hh}" rx="${r}"/>`;
+  const ci = (x, y, r, at) => `<circle class="d" pathLength="1" style="animation-delay:${at}s" cx="${x}" cy="${y}" r="${r}"/>`;
+  const row = (k) => 0.9 + 0.7 * k;
+  const rows = [["I", "Handwriting", "read into Markdown"], ["II", "Sketches", "turned into diagrams"],
+    ["III", "Links", "found between your notes"], ["IV", "Recordings", "written up as notes"]];
+  const texts = rows.map(([n, t, l], k) => {
+    const y = 100 + k * 90;
+    return `<g class="f" style="animation-delay:${row(k)}s"><text class="carved" x="70" y="${y + 9}" text-anchor="end" font-size="26" fill="var(--honey-text)">${n}</text>`
+      + `<text class="carved" x="86" y="${y - 3}" font-size="22" fill="var(--ink)">${t}</text>`
+      + `<text x="86" y="${y + 20}" font-size="19" fill="var(--ink-muted)">${l}</text></g>`;
+  }).join("");
+  const page = h("div", { class: "tour-mesh-page" });
+  page.innerHTML = `<svg class="tour-mesh" viewBox="0 0 342 452" role="img" aria-label="A carved tablet: I, handwriting read into Markdown; II, sketches turned into diagrams; III, links found between your notes; IV, recordings written up as notes">
+<defs><filter id="tour-wob2" filterUnits="userSpaceOnUse" x="-30" y="-30" width="402" height="512"><feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="1" seed="9"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter></defs>
+<g filter="url(#tour-wob2)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="var(--ink)" stroke-width="2">${rr(14, 16, 314, 420, 14, 0)}${rr(24, 26, 294, 400, 8, 0.3)}</g>
+<g stroke="var(--honey)" stroke-width="2.2">
+${d("M262 98 q8 -8 16 0 t16 0 t16 0", row(0))}${d("M262 116 q8 -8 16 0 t16 0", row(0) + 0.15)}
+${rr(258, 184, 26, 20, 3, row(1))}${rr(290, 210, 26, 20, 3, row(1) + 0.15)}${d("M284 196 L292 212", row(1) + 0.3)}
+${ci(268, 296, 7, row(2))}${ci(308, 284, 7, row(2) + 0.15)}${d("M275 294 L301 286", row(2) + 0.3)}
+${d("M262 384 L262 372", row(3))}${d("M274 390 L274 366", row(3) + 0.06)}${d("M286 384 L286 372", row(3) + 0.12)}${d("M298 394 L298 362", row(3) + 0.18)}${d("M310 384 L310 372", row(3) + 0.24)}
+</g></g>${texts}</svg>`;
   return page;
 }
 

@@ -41,7 +41,7 @@ struct CardFace: View {
             ZStack {
                 CoverView(file: file, width: width - cardInset(width) * 2, height: width * 1.1 - StySize.space2, refresh: refresh)
                     .padding(.top, StySize.space2)
-                if file.pinned { PinBadge().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(StySize.space1) }
+                if file.pinned { PinBadge().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(StySize.space1) } // clear of the selection mark, top right
                 if let label = file.missing ? "Missing" : file.contested ? "Conflict" : nil {
                     let settle = onConflict != nil && file.contested && !file.missing
                     Text(label).font(StyType.caption).foregroundStyle(Sty.danger)
@@ -84,9 +84,9 @@ struct FolderFace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack(alignment: .topTrailing) {
+            ZStack(alignment: .bottomLeading) {
                 FolderIcon(color: color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: width * 0.73, height: width * 0.59)
-                if pinned { PinBadge() }
+                if pinned { PinBadge().offset(x: -4, y: 4) }
             }
             Text(name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
             Text(total == 1 ? "1 file" : "\(total) files").font(StyType.small).foregroundStyle(Sty.inkMuted)
@@ -100,14 +100,36 @@ struct FolderFace: View {
     }
 }
 
-/// The pin mark: a honey pin on a small badge.
+/// The pin mark: a small wax seal, pressed on the lower-left corner of a card (the selection mark has the top right) and
+/// after the name in a list. Honey-text wax, a honey ring, and a carved S when there is room for it (2026-12-15).
 struct PinBadge: View {
+    var size: CGFloat = 30
+
     var body: some View {
-        StyIcon(ic: .pin, color: Sty.honey, size: 20)
-            .frame(width: 28, height: 28)
-            .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusSm, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: StySize.radiusSm, style: .continuous).strokeBorder(Sty.honeyText, lineWidth: 1) }
-            .accessibilityLabel("Pinned")
+        ZStack {
+            SealEdge().fill(Sty.honeyText)
+            Circle().strokeBorder(Sty.honey, lineWidth: max(1, size / 26)).padding(size * 0.2)
+            if size >= 22 { Text("S").font(.custom("Marcellus", size: size * 0.4)).foregroundStyle(Sty.bg).offset(y: size * 0.02) }
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement()
+        .accessibilityLabel("Pinned")
+    }
+}
+
+/// A wax seal's edge: a disc with a soft, wavy rim.
+struct SealEdge: SwiftUI.Shape {
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY), r = min(rect.width, rect.height) / 2
+        return Path { p in
+            for k in 0...96 {
+                let a = Double(k) / 96 * 2 * .pi
+                let rr = r * (0.92 + 0.08 * cos(a * 13))
+                let pt = CGPoint(x: c.x + rr * sin(a), y: c.y - rr * cos(a))
+                if k == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+            }
+            p.closeSubpath()
+        }
     }
 }
 

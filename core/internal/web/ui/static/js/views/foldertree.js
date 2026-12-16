@@ -3,11 +3,11 @@
 // the keyboard (arrows move, Right opens a folder, Left closes it or goes up,
 // Enter opens, Home and End jump), and folders accept notes dragged onto them.
 import { h, setChildren } from "../dom.js";
-import { icon } from "../icons.js";
+import { icon, folderIcon } from "../icons.js";
 import { href } from "../router.js";
 import { prefs } from "../prefs.js";
 import { buildTree, ancestors } from "../tree.js";
-import { basename, dirname, byName } from "../folders.js";
+import { basename, dirname, byName, folderColor } from "../folders.js";
 import { api } from "../api.js";
 
 // host: { folders(), drop(el, path), onMenu(el, items) }  (drop and menu come from the folder view, so both share one set of rules)
@@ -88,7 +88,8 @@ export function createFolderTree(host) {
           }
         } }, icon("chevron", 14))
       : h("span", { class: "ftree-toggle ftree-toggle--none" }),
-    icon(ic, 16), h("span", { class: "ftree-label" }, label));
+    // A folder is the portfolio in its colour, as on the tiles; anything else a line icon.
+    ic === "folder" ? folderIcon(folderColor(key.slice(key.indexOf(":") + 1)), 20, 15) : icon(ic, 16), h("span", { class: "ftree-label" }, label));
     if (pathForDrop !== undefined) host.drop(el, pathForDrop);
     if (menu) host.onMenu(el, menu);
     rows.push({ el, key, node, isOpen, depth, to });

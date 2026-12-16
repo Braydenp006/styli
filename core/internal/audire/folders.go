@@ -38,14 +38,30 @@ func FolderPath(name string) (string, error) {
 	return Folder + "/" + name, nil
 }
 
-// MakeFolder makes folder name inside Folder in the notes folder at root, and answers its path. ErrFolderExists if it
-// is there already. It stays on this device until a recording is moved into it: empty folders don't sync.
-func MakeFolder(root, name string) (string, error) {
+// MakeFolder makes folder name inside parent (Folder, or one of its folders such as "Audire/Work"; "" is Folder) in the
+// notes folder at root, and answers its path. ErrFolderExists if it is there already. It stays on this device until a
+// recording is moved into it: empty folders don't sync.
+func MakeFolder(root, parent, name string) (string, error) {
 	p, err := FolderPath(name)
 	if err != nil {
 		return "", err
 	}
-	if es, _ := os.ReadDir(filepath.Join(root, Folder)); es != nil {
+	if parent = strings.Trim(path.Clean("/"+parent), "/"); parent == "" || parent == "." {
+		parent = Folder
+	}
+	if parent != Folder && !strings.HasPrefix(parent, Folder+"/") {
+		return "", ErrBadFolder
+	}
+	for _, part := range strings.Split(parent, "/")[1:] { // each part of a folder inside Audire is a name like any other
+		if _, err := FolderPath(part); err != nil {
+			return "", err
+		}
+	}
+	p = parent + "/" + path.Base(p)
+	if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(parent))); parent != Folder && (err != nil || !st.IsDir()) {
+		return "", ErrBadFolder
+	}
+	if es, _ := os.ReadDir(filepath.Join(root, filepath.FromSlash(parent))); es != nil {
 		for _, e := range es {
 			if strings.EqualFold(e.Name(), path.Base(p)) {
 				return "", ErrFolderExists
@@ -55,23 +71,29 @@ func MakeFolder(root, name string) (string, error) {
 	return p, os.MkdirAll(filepath.Join(root, filepath.FromSlash(p)), 0o755)
 }
 
-// Folders lists the folders directly inside Folder in the notes folder at root ("Audire/Meetings"), by name. Hidden
-// folders and handwritten notebooks (folders named *.ink) are left out.
+// Folders lists the folders inside Folder in the notes folder at root, at every depth ("Audire/Meetings",
+// "Audire/Meetings/Team"), each after its parent, by name. Hidden folders and handwritten notebooks (folders named
+// *.ink) are left out, with what is inside them.
 func Folders(root string) []string {
-	es, err := os.ReadDir(filepath.Join(root, Folder))
-	if err != nil {
-		return []string{}
-	}
 	out := []string{}
-	for _, e := range es {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
+	var walk func(rel string)
+	walk = func(rel string) {
+		es, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			return
 		}
-		if strings.EqualFold(path.Ext(e.Name()), ".ink") {
-			continue
+		sort.Slice(es, func(i, j int) bool { return strings.ToLower(es[i].Name()) < strings.ToLower(es[j].Name()) })
+		for _, e := range es {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || strings.EqualFold(path.Ext(e.Name()), ".ink") {
+				continue
+			}
+			p := path.Join(rel, e.Name())
+			out = append(out, p)
+			if strings.Count(p, "/") < 8 { // deep enough for anyone; stops a link loop
+				walk(p)
+			}
 		}
-		out = append(out, path.Join(Folder, e.Name()))
 	}
-	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
+	walk(Folder)
 	return out
 }

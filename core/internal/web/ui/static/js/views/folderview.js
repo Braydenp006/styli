@@ -6,7 +6,7 @@
 // the tree), onto a breadcrumb or onto the Trash tab.
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
-import { icon, folderIcon } from "../icons.js";
+import { icon, folderIcon, sealIcon } from "../icons.js";
 import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
 import { openDialog, textField, UserError } from "../dialogs.js";
@@ -258,7 +258,7 @@ export function createFolderView(host) {
     const pinned = it.kind === "folder" ? prefs.get().pinFolders.includes(it.path) : prefs.get().pinNotes.includes(it.id);
     const el = h("div", { class: "fv-row", role: "row", tabindex: i === 0 ? "0" : "-1", "data-key": it.key, "aria-selected": String(picked.has(it.key)), draggable: it.kind === "note" ? "true" : false },
       h("span", { role: "gridcell", class: "fv-name" }, it.kind === "folder" ? folderIcon(folderColor(it.path), 22, 17) : icon("newnote", 20),
-        h("span", { class: "fv-title" }, it.name), pinned ? icon("pin", 14) : null,
+        h("span", { class: "fv-title" }, it.name), pinned ? sealIcon(16) : null,
         it.kind === "folder" ? h("span", { class: "fv-count" }, `${it.count} ${it.count === 1 ? "file" : "files"}`) : null,
         n?.conflict ? h("span", { class: "sty-chip sty-chip--danger" }, "Disputed") : null,
         n && !n.notebook && !n.path.toLowerCase().endsWith(".md") ? h("span", { class: "sty-chip" }, "File only") : null,

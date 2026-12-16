@@ -21,10 +21,12 @@ final class AudireTest: XCTestCase {
         func rec(_ path: String) -> AudireListed { AudireListed(note: path, title: "", path: path, audio: "", hasAudio: true, lengthMs: 0, made: 0, state: "") }
         let list = [rec("Audire/a.md"), rec("Audire/work/b.md"), rec("Audire/Work 2/deep/c.md"), rec("Other/d.md")]
         let f = try Audire.parseFolders(#"{"recordings":[],"folders":["Audire/Empty"]}"#, list)
-        XCTAssertEqual(f, ["Audire/Empty", "Audire/work", "Audire/Work 2"])
+        XCTAssertEqual(f, ["Audire/Empty", "Audire/work", "Audire/Work 2", "Audire/Work 2/deep"])
         XCTAssertEqual(Audire.folderOf(list[0], f), "")
         XCTAssertEqual(Audire.folderOf(list[1], f), "Audire/work")
-        XCTAssertEqual(Audire.folderOf(list[2], f), "Audire/Work 2")
+        XCTAssertEqual(Audire.folderOf(list[2], f), "Audire/Work 2/deep")
+        XCTAssertEqual(Audire.children("Audire", f), ["Audire/Empty", "Audire/work", "Audire/Work 2"])
+        XCTAssertEqual(Audire.children("Audire/Work 2", f), ["Audire/Work 2/deep"])
         XCTAssertEqual(Audire.folderOf(list[3], f), "")
         XCTAssertEqual(Audire.folderName("Audire/Work 2"), "Work 2")
         XCTAssertEqual(try Audire.parseFolders(#"{"recordings":[]}"#, []), [])

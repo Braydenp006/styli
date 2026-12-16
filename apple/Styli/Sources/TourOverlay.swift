@@ -120,6 +120,11 @@ private func Tap(_ s: AppSection, _ text: String) -> TourPoint { TourPoint(targe
 
 private let MESH_TEXT = "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between."
 
+private let AI_TEXT = "An AI you run yourself, on your atrium, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server."
+
+/// The steps drawn as a chart on a plain page, with no spotlight.
+private let CHART_STEPS: Set<String> = ["mesh", "ai"]
+
 private let TOUR: [TourStep] = [
     TourStep(id: "welcome", section: .tabularium, sample: false, title: "Welcome to Styli", points: [
         P(nil, "A short tour of your notes, the Nexus, Audire and Trash. It uses sample notes, so nothing of yours changes."),
@@ -149,6 +154,7 @@ private let TOUR: [TourStep] = [
         Tap(.settings, "Last, tap Settings: your other devices."),
     ]),
     TourStep(id: "mesh", section: .settings, sample: false, title: "Beyond one device", points: [P(nil, MESH_TEXT)]),
+    TourStep(id: "ai", section: .settings, sample: false, title: "What your AI does", points: [P(nil, AI_TEXT)]),
     TourStep(id: "pair", section: .settings, sample: false, title: "Link your first device", points: [
         P(nil, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
     ]),
@@ -179,12 +185,12 @@ struct TourOverlay: View {
                 let found = point.target.flatMap { tour.frames[$0] ?? point.tap.flatMap(TabBarSpots.frame) }
                     .map { $0.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: point.tap != nil ? 0 : -6, dy: point.tap != nil ? 0 : -6) }
                     .flatMap { $0.intersects(CGRect(origin: .zero, size: g.size)) ? $0 : nil }
-                let hole = found ?? (point.target != nil && step.id != "mesh" ? lastHole : nil)
+                let hole = found ?? (point.target != nil && !CHART_STEPS.contains(step.id) ? lastHole : nil)
                 let cardOnTop = (hole?.midY ?? 0) > g.size.height * 0.55
                 ZStack {
-                    if step.id == "mesh" {
+                    if CHART_STEPS.contains(step.id) {
                         Sty.bg
-                        MeshChart().padding(.horizontal, StySize.space5)
+                        Group { if step.id == "ai" { AiTablet() } else { MeshChart() } }.padding(.horizontal, StySize.space5)
                             .frame(maxWidth: 420).frame(maxHeight: .infinity, alignment: .top)
                             .padding(.top, topInset + StySize.space5)
                     } else {
@@ -448,7 +454,7 @@ private struct MeshChart: View {
     }()
 
     /// The points as a pen would draw them: each run cut into short steps that wander a little either side.
-    private static func sketch(_ pts: [CGPoint], seed: Int) -> Path {
+    fileprivate static func sketch(_ pts: [CGPoint], seed: Int) -> Path {
         var p = Path()
         var k = 0
         for i in pts.indices {
@@ -501,3 +507,71 @@ private struct MeshChart: View {
         .accessibilityLabel("A sketch: your phone, tablet and computer, each joined by a line to your atrium at home in the middle")
     }
 }
+
+// MARK: The AI tablet
+
+/// The AI step's chart: a carved tablet listing what the AI does, I to IV, each row coming in with a small honey sketch of
+/// it (docs/TOUR.md, mockup IV). Drawn on the mesh chart's 342 by 452 grid, scaled to fit.
+private struct AiTablet: View {
+    @State private var start = Date()
+    private var reduced: Bool { StyA11y.calm }
+
+    /// Each stroke with when it starts drawing (seconds) and whether it is honey.
+    private static let strokes: [(Path, Double, Bool)] = {
+        func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> [CGPoint] {
+            var pts: [CGPoint] = []
+            for (cx, cy, a0) in [(x + w - r, y + r, -90.0), (x + w - r, y + h - r, 0.0), (x + r, y + h - r, 90.0), (x + r, y + r, 180.0)] {
+                for k in 0...6 { let a = (a0 + Double(k) * 15) * .pi / 180; pts.append(CGPoint(x: cx + r * cos(a), y: cy + r * sin(a))) }
+            }
+            pts.append(pts[0])
+            return pts
+        }
+        func line(_ pts: [(CGFloat, CGFloat)]) -> [CGPoint] { pts.map { CGPoint(x: $0.0, y: $0.1) } }
+        func wave(_ x: CGFloat, _ y: CGFloat, _ n: Int) -> [CGPoint] { (0...(n * 8)).map { k in CGPoint(x: x + CGFloat(k) * 2, y: y - 4 * sin(CGFloat(k) / 8 * .pi)) } }
+        func circle(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat) -> [CGPoint] { (0...16).map { k in let a = Double(k) / 16 * 2 * .pi; return CGPoint(x: cx + r * cos(a), y: cy + r * sin(a)) } }
+        let ink: [([CGPoint], Double)] = [(rrect(14, 16, 314, 420, 14), 0), (rrect(24, 26, 294, 400, 8), 0.3)]
+        let row = { (k: Int) in 0.9 + 0.7 * Double(k) }
+        let honey: [([CGPoint], Double)] = [
+            (wave(262, 98, 3), row(0)), (wave(262, 116, 2), row(0) + 0.15),                                        // writing
+            (rrect(258, 184, 26, 20, 3), row(1)), (rrect(290, 210, 26, 20, 3), row(1) + 0.15), (line([(284, 196), (292, 212)]), row(1) + 0.3), // a diagram
+            (circle(268, 296, 7), row(2)), (circle(308, 284, 7), row(2) + 0.15), (line([(275, 294), (301, 286)]), row(2) + 0.3), // two linked notes
+            (line([(262, 384), (262, 372)]), row(3)), (line([(274, 390), (274, 366)]), row(3) + 0.06), (line([(286, 384), (286, 372)]), row(3) + 0.12),
+            (line([(298, 394), (298, 362)]), row(3) + 0.18), (line([(310, 384), (310, 372)]), row(3) + 0.24),                      // sound
+        ]
+        return ink.enumerated().map { (MeshChart.sketch($1.0, seed: $0), $1.1, false) } + honey.enumerated().map { (MeshChart.sketch($1.0, seed: 60 + $0), $1.1, true) }
+    }()
+
+    private static let rows: [(String, String, String)] = [
+        ("I", "Handwriting", "read into Markdown"), ("II", "Sketches", "turned into diagrams"),
+        ("III", "Links", "found between your notes"), ("IV", "Recordings", "written up as notes"),
+    ]
+
+    var body: some View {
+        TimelineView(.animation(paused: reduced)) { tl in
+            let t = reduced ? 10 : tl.date.timeIntervalSince(start)
+            Canvas { g, size in
+                let s = min(size.width / 342, size.height / 452)
+                g.translateBy(x: (size.width - 342 * s) / 2, y: 0)
+                g.scaleBy(x: s, y: s)
+                for (path, at, honey) in Self.strokes {
+                    let p = min(max((t - at) / 0.7, 0), 1)
+                    if p <= 0 { continue }
+                    g.stroke(path.trimmedPath(from: 0, to: CGFloat(1 - pow(1 - p, 3))), with: .color(honey ? Sty.honey : Sty.ink),
+                             style: StrokeStyle(lineWidth: honey ? 2.2 : 2, lineCap: .round, lineJoin: .round))
+                }
+                for (k, (numeral, title, line)) in Self.rows.enumerated() {
+                    let fade = min(max((t - 0.9 - 0.7 * Double(k)) / 0.4, 0), 1)
+                    let y = 100 + CGFloat(k) * 90
+                    g.draw(g.resolve(Text(numeral).font(.custom("Marcellus", size: 26)).foregroundColor(Sty.honeyText.opacity(fade))), at: CGPoint(x: 70, y: y), anchor: .trailing)
+                    g.draw(g.resolve(Text(title).font(.custom("Marcellus", size: 22)).foregroundColor(Sty.ink.opacity(fade))), at: CGPoint(x: 86, y: y - 10), anchor: .leading)
+                    g.draw(g.resolve(Text(line).font(.custom("Caveat-SemiBold", size: 19)).foregroundColor(Sty.inkMuted.opacity(fade))), at: CGPoint(x: 86, y: y + 14), anchor: .leading)
+                }
+            }
+        }
+        .aspectRatio(342 / 452, contentMode: .fit)
+        .onAppear { start = Date() }
+        .accessibilityElement()
+        .accessibilityLabel("A carved tablet: I, handwriting read into Markdown; II, sketches turned into diagrams; III, links found between your notes; IV, recordings written up as notes")
+    }
+}
+

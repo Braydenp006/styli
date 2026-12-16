@@ -183,15 +183,36 @@ func TestDuration(t *testing.T) {
 
 func TestMakeFolderSaysWhenTaken(t *testing.T) {
 	root := t.TempDir()
-	if p, err := MakeFolder(root, "Meetings"); err != nil || p != "Audire/Meetings" {
+	if p, err := MakeFolder(root, "", "Meetings"); err != nil || p != "Audire/Meetings" {
 		t.Fatalf("first: %q %v", p, err)
 	}
 	for _, n := range []string{"Meetings", " meetings "} {
-		if _, err := MakeFolder(root, n); !errors.Is(err, ErrFolderExists) {
+		if _, err := MakeFolder(root, "", n); !errors.Is(err, ErrFolderExists) {
 			t.Fatalf("%q: want ErrFolderExists, got %v", n, err)
 		}
 	}
-	if _, err := MakeFolder(root, "Lectures"); err != nil {
+	if _, err := MakeFolder(root, "", "Lectures"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFoldersNest(t *testing.T) {
+	root := t.TempDir()
+	for _, c := range [][2]string{{"", "Work"}, {"Audire/Work", "Team"}, {"", "Home"}} {
+		if _, err := MakeFolder(root, c[0], c[1]); err != nil {
+			t.Fatal(c, err)
+		}
+	}
+	if _, err := MakeFolder(root, "Audire/Work", "team"); !errors.Is(err, ErrFolderExists) {
+		t.Fatalf("clash inside a folder: %v", err)
+	}
+	for _, bad := range []string{"Notes", "Audire/Nope", "Audire/../Notes", "Audire/.x"} {
+		if _, err := MakeFolder(root, bad, "X"); err == nil {
+			t.Fatalf("parent %q: want an error", bad)
+		}
+	}
+	got := strings.Join(Folders(root), ",")
+	if want := "Audire/Home,Audire/Work,Audire/Work/Team"; got != want {
+		t.Fatalf("Folders = %s, want %s", got, want)
 	}
 }

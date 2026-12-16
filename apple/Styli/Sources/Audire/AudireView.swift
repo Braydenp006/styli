@@ -25,8 +25,9 @@ struct AudireView: View {
     @State private var folders: [String] = [] // "Audire/Work": folders inside the Audire folder
     @State private var inFolder: String? // the folder whose recordings show; nil is the root Audire folder
     @State private var audireOpen = false // only the root Audire folder shows by default; subfolders open accordion-style
-    @State private var naming = false // New folder
-    @State private var folderName = ""
+    @State private var unfolded: Set<String> = [] // folders inside Audire whose own folders show
+    @State private var naming: String? // New folder: the folder it goes in ("Audire" for the top)
+    @State private var colouring: String? // the folder whose colour is being picked
     @State private var moving: AudireListed?
     @State private var deleting: AudireListed?
     @State private var dropOver: String? // the folder a dragged recording is over
@@ -49,7 +50,7 @@ struct AudireView: View {
         }
         .onChange(of: rec.problem) { _, p in if let p { model.notice = p; rec.problem = nil } }
         .alert("Let people know you're recording", isPresented: $notice) {
-            Button("Record") { Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await rec.start(core) } }
+            Button("Record") { Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await rec.start(core, into: inFolder) } }
             Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; model.notice = "Copied: \(Audire.chatLine)" }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -58,13 +59,17 @@ struct AudireView: View {
         .overlay {
             if let r = moving {
                 audireMoveDialog(r)
+            } else if let parent = naming {
+                NewFolderDialog(onDismiss: { naming = nil }) { name, color in makeFolder(parent, name, color) }
+            } else if let f = colouring {
+                DialogCard(title: "Colour for \"\(Audire.folderName(f))\"", onDismiss: { colouring = nil }) {
+                    Swatches(chosen: libFolder(f)?.color) { c in
+                        colouring = nil
+                        if let lf = libFolder(f) { lf.color = c; model.changed() }
+                    }
+                } buttons: { Button("Cancel") { colouring = nil }.buttonStyle(StyButtonStyle()) }
             }
         }
-        .alert("New folder", isPresented: $naming) {
-            TextField("Name", text: $folderName)
-            Button("Make folder") { makeFolder() }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("A folder inside Audire. It syncs like any other folder.") }
         .alert("Delete \"\(deleting?.title ?? "")\" everywhere?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { r in
             Button("Delete everywhere", role: .destructive) { delete(r) }
             Button("Cancel", role: .cancel) {}
@@ -74,52 +79,37 @@ struct AudireView: View {
         .opensNote($opening, root: folder.url, core: core)
     }
 
-    private func audireMoveDialog(_ r: AudireListed) -> some View {
-        let here = Audire.folderOf(r, folders)
-        let close = { moving = nil }
-        return DialogCard(title: "Move to folder", onDismiss: close) {
-            Text("Its audio and transcript move with \"\(r.title)\".").font(StyType.small).foregroundStyle(Sty.inkMuted)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if !here.isEmpty {
-                        Button { move(r, "Audire") } label: {
-                            HStack(spacing: StySize.space2) {
-                                FolderIcon(color: Sty.honey).frame(width: 22, height: 17)
-                                Text("Audire").font(StyType.body).foregroundStyle(Sty.ink)
-                                Spacer(minLength: 0)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    ForEach(folders.filter { $0 != here }, id: \.self) { f in
-                        Button { move(r, f) } label: {
-                            HStack(spacing: StySize.space2) {
-                                FolderIcon(color: Sty.borderStrong).frame(width: 22, height: 17)
-                                Text(Audire.folderName(f)).font(StyType.body).foregroundStyle(Sty.ink)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.leading, here.isEmpty ? 0 : 18)
-                            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+    /// The Tabularium's Move dialog, its tree starting at the Audire folder.
+    @ViewBuilder private func audireMoveDialog(_ r: AudireListed) -> some View {
+        if let lib = model.lib, let top = libFolder("Audire") {
+            MoveDialog(lib: lib, exclude: nil, top: top, topName: "Audire", onDismiss: { moving = nil }) { f in
+                move(r, lib.path(f).joined(separator: "/"))
             }
-            .frame(maxHeight: 280)
-        } buttons: {
-            Button("Cancel", action: close).buttonStyle(StyButtonStyle())
+        } else {
+            Color.clear.onAppear { moving = nil; model.notice = "The Audire folder isn't ready yet. Try again in a moment." }
         }
     }
 
-    private func makeFolder() {
-        let name = folderName.trimmingCharacters(in: .whitespaces)
-        folderName = ""
-        guard !name.isEmpty else { return }
+    /// The Tabularium's folder at [path] ("Audire/Work"), which holds its colour; nil until the library has read it.
+    private func libFolder(_ path: String) -> Folder? {
+        var f = model.lib?.root
+        for n in path.split(separator: "/") { f = f?.folders.first { $0.name == n } }
+        return f
+    }
+
+    /// New folder inside [parent], through the Tabularium's library (which keeps its colour) when it is there.
+    private func makeFolder(_ parent: String, _ name: String, _ color: UInt32?) {
+        let siblings = Audire.children(parent, folders).map { Audire.folderName($0) }
+        if Library.taken(name, siblings) { model.notice = "\"\(name.trimmingCharacters(in: .whitespaces))\" already exists here. Try another name."; return }
+        naming = nil
+        if parent != "Audire" { unfolded.insert(parent) } else { audireOpen = true }
+        if let lib = model.lib {
+            model.attempt("make the folder") { try lib.newFolder(name, color, parent: try lib.folderAtPath(parent)) }
+            Task { await read() }
+            return
+        }
         Task {
-            do { _ = try await core.call { try $0.makeAudireFolder(name) }; await read() } catch { model.notice = whyText(error, "That folder couldn't be made") }
+            do { _ = try await core.call { try $0.makeAudireFolder(parent, name: name) }; await read() } catch { model.notice = whyText(error, "That folder couldn't be made") }
         }
     }
 
@@ -185,12 +175,12 @@ struct AudireView: View {
                 Spacer()
                 // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
                 Menu {
-                    Button("New folder") { naming = true }.disabled(core.api == nil)
+                    Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
                     Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
                 } label: { StyIcon(ic: .plus, size: 20) }
                 .menuStyle(.button).buttonStyle(StyButtonStyle())
                 .accessibilityLabel("Add")
-                Button("Record") { if noticeSeen { Task { await rec.start(core) } } else { notice = true } }
+                Button("Record") { if noticeSeen { Task { await rec.start(core, into: inFolder) } } else { notice = true } }
                     .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || core.api == nil)
                     .tourTarget("audire.record")
             }
@@ -289,32 +279,51 @@ struct AudireView: View {
             .dropDestination(for: String.self) { ids, _ in dropped(ids, "Audire") } isTargeted: { over in
                 dropOver = over ? "Audire" : (dropOver == "Audire" ? nil : dropOver)
             }
-            if audireOpen && hasSubs {
-                ForEach(folders, id: \.self) { f in
-                    let count = l.filter { Audire.folderOf($0, folders) == f }.count
-                    let selected = inFolder == f
-                    HStack(spacing: 0) {
-                        Color.clear.frame(width: StySize.touch, height: StySize.touch)
-                        FolderIcon(color: Sty.borderStrong).frame(width: 24, height: 19)
-                        Text(Audire.folderName(f)).font(StyType.body).foregroundStyle(selected ? Sty.honeyText : Sty.ink).lineLimit(1).padding(.leading, StySize.space2)
-                        Spacer(minLength: 0)
-                        Text("\(count)").font(StyType.small).foregroundStyle(Sty.inkMuted).padding(.trailing, StySize.space2)
-                    }
-                    .padding(.leading, 20)
-                    .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
-                    .background(dropOver == f || selected ? Sty.honeyTint : Color.clear, in: StyShape.md)
-                    .overlay { if dropOver == f { StyShape.md.strokeBorder(Sty.honeyText, lineWidth: 2) } }
-                    .contentShape(StyShape.md)
-                    .onTapGesture { inFolder = f }
-                    .dropDestination(for: String.self) { ids, _ in dropped(ids, f) } isTargeted: { over in
-                        dropOver = over ? f : (dropOver == f ? nil : dropOver)
-                    }
-                }
-            }
+            if audireOpen && hasSubs { folderRows("Audire", depth: 1, l) }
         }
         .padding(StySize.space2)
         .background(Sty.sidebar, in: StyShape.lg)
         .overlay { StyShape.lg.strokeBorder(Sty.edge, lineWidth: 1) }
+    }
+
+    /// The folders inside [parent], each with its own when unfolded: the Tabularium sidebar's look, a step in per level.
+    private func folderRows(_ parent: String, depth: Int, _ l: [AudireListed]) -> AnyView {
+        AnyView(ForEach(Audire.children(parent, folders), id: \.self) { f in
+            let count = l.filter { Audire.folderOf($0, folders) == f }.count
+            let selected = inFolder == f
+            let kids = !Audire.children(f, folders).isEmpty
+            let open = unfolded.contains(f)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    Button {
+                        withAnimation(styMotion(.snappy(duration: 0.2))) { if open { unfolded.remove(f) } else { unfolded.insert(f) } }
+                    } label: {
+                        StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18).rotationEffect(.degrees(open ? 90 : 0))
+                            .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(!kids).opacity(kids ? 1 : 0)
+                    .accessibilityLabel(open ? "Fold \(Audire.folderName(f))" : "Unfold \(Audire.folderName(f))")
+                    FolderIcon(color: libFolder(f)?.color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: 24, height: 19)
+                    Text(Audire.folderName(f)).font(StyType.body).foregroundStyle(selected ? Sty.honeyText : Sty.ink).lineLimit(1).padding(.leading, StySize.space2)
+                    Spacer(minLength: 0)
+                    Text("\(count)").font(StyType.small).foregroundStyle(Sty.inkMuted).padding(.trailing, StySize.space2)
+                }
+                .padding(.leading, CGFloat(depth) * 20)
+                .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+                .background(dropOver == f || selected ? Sty.honeyTint : Color.clear, in: StyShape.md)
+                .overlay { if dropOver == f { StyShape.md.strokeBorder(Sty.honeyText, lineWidth: 2) } }
+                .contentShape(StyShape.md)
+                .onTapGesture { inFolder = f }
+                .contextMenu {
+                    Button("New folder inside") { naming = f }
+                    Button("Colour…") { colouring = f }.disabled(libFolder(f) == nil)
+                }
+                .dropDestination(for: String.self) { ids, _ in dropped(ids, f) } isTargeted: { over in
+                    dropOver = over ? f : (dropOver == f ? nil : dropOver)
+                }
+                if open && kids { folderRows(f, depth: depth + 1, l) }
+            }
+        })
     }
 
     /// A recording dropped on a folder (or on "All recordings", which is the Audire folder itself): moves it there.

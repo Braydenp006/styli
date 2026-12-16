@@ -41,10 +41,11 @@ func (c *Core) AudireJSON() (string, error) {
 	return string(b), err
 }
 
-// MakeAudireFolder makes a folder named name inside the Audire folder (Audire's New folder) and answers its path. It
-// stays on this device until a recording is moved into it.
-func (c *Core) MakeAudireFolder(name string) (string, error) {
-	p, err := audire.MakeFolder(c.v.Root(), name)
+// MakeAudireFolder makes a folder named name inside parent ("" or "Audire" is the Audire folder itself; "Audire/Work"
+// one of its folders), Audire's New folder, and answers its path. It stays on this device until a recording is moved
+// into it.
+func (c *Core) MakeAudireFolder(parent, name string) (string, error) {
+	p, err := audire.MakeFolder(c.v.Root(), parent, name)
 	if errors.Is(err, audire.ErrBadFolder) {
 		return "", errors.New("that name can't be used: leave out slashes, colons, < > \" | ? * and a dot at the start or end")
 	}

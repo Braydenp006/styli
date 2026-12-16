@@ -98,8 +98,8 @@ async function act(fn) {
 // ---- starting ----
 
 // startRecording asks how to record (and, the first time on this computer, says to let people know), then records
-// into note id, or into a new note in the Audire folder when id is empty, and opens it.
-export async function startRecording(id = "") {
+// into note id, or into a new note in the Audire folder (or in folder, one of its folders) when id is empty, and opens it.
+export async function startRecording(id = "", folder = "") {
   const st = await refreshRecorder();
   if (!st) {
     showToast("Recording works in the Styli app on your computer, tablet or phone.");
@@ -139,7 +139,12 @@ export async function startRecording(id = "") {
     submitLabel: "Start recording",
     onSubmit: async (form) => {
       if (!st.notice_seen) await api.post("/api/audire/recorder/notice");
-      started = await api.post("/api/audire/recorder/start", { note: id, call: form.get("source") === "call" });
+      let note = id;
+      if (!note && folder && folder !== "Audire") { // a new note, put in the open folder before recording into it
+        note = (await api.post("/api/audire", {})).id;
+        try { await api.post(`/api/notes/${encodeURIComponent(note)}/move`, { folder }); } catch { /* it stays in Audire */ }
+      }
+      started = await api.post("/api/audire/recorder/start", { note, call: form.get("source") === "call" });
     },
   });
   await refreshRecorder();

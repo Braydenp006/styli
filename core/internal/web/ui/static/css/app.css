@@ -122,7 +122,7 @@ body.is-dragging .ftree-row { cursor: copy; }
 .tour-trail.is-drawing { stroke-dasharray: 1; stroke-dashoffset: 1; animation: tour-draw .7s ease-out .35s forwards; }
 .tour-mesh-page { position: absolute; inset: 0; background: var(--bg); display: flex; justify-content: center; padding: var(--space-6) var(--space-5) 0; }
 .tour-mesh { width: min(420px, 100%); height: auto; max-height: calc(100vh - 340px); align-self: flex-start; overflow: visible; }
-.tour-mesh text { font-family: "Caveat", cursive; font-weight: 600; }
+.tour-mesh text { font-family: "Caveat", cursive; font-weight: 600; } .tour-mesh text.carved { font-family: var(--font-display); font-weight: 400; }
 .tour-mesh .d { stroke-dasharray: 1; stroke-dashoffset: 1; animation: tour-draw .8s ease-out forwards; }
 .tour-mesh .f { opacity: 0; animation: tour-fade .6s ease-out 2.4s forwards; }
 @keyframes tour-draw { to { stroke-dashoffset: 0; } }

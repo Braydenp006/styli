@@ -71,6 +71,8 @@ struct NameDialog: View {
 struct MoveDialog: View {
     let lib: Library
     let exclude: Folder?
+    var top: Folder? = nil // where the tree starts (Audire's own folder); the root otherwise
+    var topName = "Tabularium"
     let onDismiss: () -> Void
     let onPick: (Folder) -> Void
     @State private var picked: Folder?
@@ -80,7 +82,7 @@ struct MoveDialog: View {
     var body: some View {
         let skip = exclude?.allFolders() ?? []
         DialogCard(title: "Move to which folder?", onDismiss: onDismiss) {
-            VStack(alignment: .leading, spacing: 0) { branch(lib.root, depth: 0, skip: skip) }
+            VStack(alignment: .leading, spacing: 0) { branch(top ?? lib.root, depth: 0, skip: skip) }
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let p = picked {
                 Button(showNotes ? "Hide notes" : "Show notes") { withAnimation(styMotion(.snappy(duration: 0.2))) { showNotes.toggle() } }
@@ -96,7 +98,7 @@ struct MoveDialog: View {
     private func branch(_ folder: Folder, depth: Int, skip: [Folder]) -> AnyView {
         if skip.contains(where: { $0 === folder }) { return AnyView(EmptyView()) }
         let key = ObjectIdentifier(folder)
-        let isRoot = folder === lib.root
+        let isRoot = folder === (top ?? lib.root)
         let unfolded = isRoot || open.contains(key)
         let kids = folder.folders.filter { f in !skip.contains(where: { $0 === f }) }.sorted { $0.name.lowercased() < $1.name.lowercased() }
         let on = picked === folder
@@ -114,7 +116,7 @@ struct MoveDialog: View {
                 .buttonStyle(.plain).disabled(isRoot || kids.isEmpty).opacity(isRoot || kids.isEmpty ? 0 : 1)
                 .accessibilityLabel(unfolded ? "Fold \(folder.name)" : "Unfold \(folder.name)")
                 FolderIcon(color: folder.color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: 24, height: 19)
-                Text(isRoot ? "Tabularium" : folder.name).font(StyType.body).foregroundStyle(on ? Sty.honeyText : Sty.ink)
+                Text(isRoot ? topName : folder.name).font(StyType.body).foregroundStyle(on ? Sty.honeyText : Sty.ink)
                     .lineLimit(1).padding(.leading, StySize.space2)
                 Spacer(minLength: 0)
             }

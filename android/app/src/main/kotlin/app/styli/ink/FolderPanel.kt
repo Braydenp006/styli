@@ -63,7 +63,7 @@ internal fun FolderPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(file.name, Modifier.weight(1f), color = sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                if (file.pinned) StyIcon(Ic.PIN, sty.honey, 20.dp)
+                if (file.pinned) PinBadge(18.dp)
             }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(if (file.pinned) "Unpin" else "Pin") }, { menu = false; lib.setPinned(file, !file.pinned); ui.changed() })
@@ -97,7 +97,7 @@ internal fun FolderPanel(
                 ) { if (has) StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp) }
                 FolderIcon(folder.color?.let { Color(it) } ?: sty.borderStrong, Modifier.size(width = 24.dp, height = 19.dp))
                 Text(folder.name, Modifier.padding(start = StySize.space2).weight(1f), color = if (here === folder) sty.honeyText else sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                if (folder.pinned) StyIcon(Ic.PIN, sty.honey, 20.dp)
+                if (folder.pinned) PinBadge(18.dp)
             }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(if (folder.pinned) "Unpin" else "Pin") }, { menu = false; lib.setPinned(folder, !folder.pinned); ui.changed() })

@@ -31,10 +31,12 @@ struct NexusView: View {
     @EnvironmentObject private var folder: NotesFolder
     @State private var load = NexusLoad.loading
     @State private var local: [String: LocalNote]? // the notes on this device, by the atrium's id
+    @State private var savedGone = false // the "Saved map from…" line goes 8 seconds after the Nexus opens
     @State private var asList = false // the map or the list of it; the map stays, so the camera and picked note survive a switch
     @State private var opening: LocalNote?
     @StateObject private var paths = PathController()
     @State private var pathsOpen = false // the Paths section: a panel beside the map, or a sheet under it on a narrower screen
+    @State private var fromTour = false // the tour's map is showing: it goes as soon as the tour ends
     @State private var lastMap: String? // the map as last read, so a read with nothing new leaves the chart as it is
     @State private var loads = 0 // each map read is a new chart, so nothing of an older map is kept
     @State private var openGroups: Set<Int> = []
@@ -82,12 +84,13 @@ struct NexusView: View {
                                 }
                             }
                             // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
-                            if let line = m.savedLine {
+                            if let line = m.savedLine, !savedGone, !asList {
                                 Text(line).font(StyType.small).foregroundStyle(Sty.inkMuted)
                                     .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
                                     .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusMd))
                                     .overlay { RoundedRectangle(cornerRadius: StySize.radiusMd).strokeBorder(Sty.edge, lineWidth: 1) }
                                     .frame(maxWidth: 360, alignment: .leading)
+                                    .transition(.opacity)
                             }
                         }
                         .padding(StySize.space4)
@@ -109,10 +112,13 @@ struct NexusView: View {
         }
         .opensNote($opening, root: folder.url, core: core)
         .notice($paths.notice)
+        .onAppear { savedGone = false }
+        .task { try? await Task.sleep(for: .seconds(8)); withAnimation(styMotion(.easeOut(duration: 0.3))) { savedGone = true } }
     }
 
     private func read() async {
-        if let tour { load = .ready(tour.map); lastMap = nil; loads += 1; return }
+        if let tour { load = .ready(tour.map); lastMap = nil; loads += 1; fromTour = true; return }
+        if fromTour { fromTour = false; load = .loading } // not a moment of the sample map once the tour is over
         let pair = "Pair this device with an atrium in Settings, and the Nexus shows how your notes link."
         guard let api = core.api, (try? await offMain { api.paired() }) == true else { load = .off(pair); return }
         do {
@@ -290,7 +296,6 @@ private struct NexusChart: View {
     @State private var pan = CGSize.zero
     @State private var pickedStop = -1 // which stop the picked note is, when a note is a stop more than once
     @State private var sheet = 1 // the Paths sheet: 0 folded, 1 half, 2 tall
-    @State private var sheetDrag: CGFloat = 0 // how far a drag has pulled the sheet down (up is negative)
     @State private var home: NexusCam? // the view the map opens at, for the way back out after zooming in
     @State private var offMap: String? // why a stop has no spot on the map
     private static let specks = NexusSky.speckField(7, 260, 1500.0)
@@ -316,15 +321,6 @@ private struct NexusChart: View {
 
     /// The Paths sheet's height at size `s` (0 folded, 1 half, 2 tall).
     private func sheetHeight(_ s: Int) -> CGFloat { s == 0 ? 104 : stage.height * (s == 1 ? 0.42 : 0.86) }
-
-    /// The sheet follows the finger; let go, it settles on the size nearest where a flick would carry it.
-    private var sheetGrab: SheetGrab {
-        SheetGrab(move: { sheetDrag = $0 }, drop: { predicted in
-            let end = sheetHeight(sheet) - predicted
-            let next = (0...2).min { abs(sheetHeight($0) - end) < abs(sheetHeight($1) - end) } ?? sheet
-            withAnimation(styMotion(.spring(duration: 0.3))) { sheet = next; sheetDrag = 0 }
-        })
-    }
 
     /// A wide screen has the Paths panel beside the map; a narrower one has a sheet along the bottom.
     private var wide: Bool { width == .regular && stage.width >= 900 }
@@ -432,26 +428,25 @@ private struct NexusChart: View {
                         .transition(.opacity)
                 }
                 if pathsOpen && !(width != .regular && picked >= 0 && stop < 0) {
-                    VStack(spacing: 0) {
-                        if !wide {
-                            Button { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = (sheet + 1) % 3 } } label: {
-                                Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity, minHeight: 28)
+                    PathsSheet(sheet: $sheet, height: sheetHeight, active: !wide) { grab in
+                        VStack(spacing: 0) {
+                            if let grab {
+                                Button { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = (sheet + 1) % 3 } } label: {
+                                    Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity, minHeight: 28)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Make the paths panel taller or shorter")
+                                .sheetGrab(grab)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Make the paths panel taller or shorter")
-                            .sheetGrab(sheetGrab)
+                            PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen,
+                                       stop: stop < 0 ? nil : PathStopInfo(stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: local?[m.ids[picked]], looked: local != nil),
+                                       onLeaveStop: { picked = -1 }, grab: grab,
+                                       onTall: { if !wide { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = 2 } } }) { showPaths(false) }
+                                .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
+                                .frame(maxHeight: .infinity, alignment: .top)
                         }
-                        PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen,
-                                   stop: stop < 0 ? nil : PathStopInfo(stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: local?[m.ids[picked]], looked: local != nil),
-                                   onLeaveStop: { picked = -1 }, grab: wide ? nil : sheetGrab,
-                                   onTall: { if !wide { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = 2 } } }) { showPaths(false) }
-                            .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
-                            .frame(maxHeight: .infinity, alignment: .top)
                     }
-                    .contentShape(Rectangle())
-                    .sheetGrab(wide ? nil : sheetGrab) // a drag anywhere on the sheet moves it, not only on its top (2026-12-15)
                     .frame(width: wide ? PATH_PANEL : nil)
-                    .frame(height: wide ? nil : min(max(sheetHeight(sheet) - sheetDrag, 104), sheetHeight(2)))
                     .clipShape(StyShape.lg)
                     .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
                     .padding(wide ? EdgeInsets(top: 72, leading: StySize.space4, bottom: StySize.space4, trailing: 0)
@@ -932,3 +927,35 @@ struct NotePreview: View {
     }
 
 }
+
+/// The Paths sheet on a phone: a view of its own, so a drag redraws the sheet alone and not the map under it (the whole
+/// map redrawn on each move is what lost a fast finger). It rests at `sheet` (0 folded, 1 half, 2 tall); a drag anywhere on
+/// it moves it, and let go it settles on the nearest size, a flick carrying it a little further. Inactive (a wide screen),
+/// it is only its content, with no grab.
+private struct PathsSheet<Content: View>: View {
+    @Binding var sheet: Int
+    let height: (Int) -> CGFloat
+    let active: Bool
+    @ViewBuilder let content: (SheetGrab?) -> Content
+    @State private var drag: CGFloat = 0 // how far the finger has pulled it down (up is negative)
+
+    var body: some View {
+        if active {
+            let grab = SheetGrab(move: { d in
+                var t = Transaction(); t.disablesAnimations = true // the move itself follows the finger exactly
+                withTransaction(t) { drag = d }
+            }, drop: { predicted in
+                let end = height(sheet) - (drag + 0.25 * (predicted - drag))
+                let next = (0...2).min { abs(height($0) - end) < abs(height($1) - end) } ?? sheet
+                withAnimation(styMotion(.spring(duration: 0.3))) { sheet = next; drag = 0 }
+            })
+            content(grab)
+                .contentShape(Rectangle())
+                .sheetGrab(grab)
+                .frame(height: min(max(height(sheet) - drag, 104), height(2)))
+        } else {
+            content(nil)
+        }
+    }
+}
+

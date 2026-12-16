@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.contentDescription
@@ -90,7 +91,7 @@ private val RECORD_RED = Color(0xFFD64545)
 
 /** The Audire tab. [onOpen] opens a note by its path in the notes folder. */
 @Composable
-fun AudireScreen(sync: SyncCore, ui: LibUi? = null, onOpen: (String) -> Unit) {
+fun AudireScreen(sync: SyncCore, ui: LibUi? = null, lib: Library? = null, onOpen: (String) -> Unit) {
     var open by remember { mutableStateOf<String?>(null) } // the note whose recordings show
     androidx.activity.compose.BackHandler(open != null) { open = null }
     val context = LocalContext.current
@@ -102,7 +103,7 @@ fun AudireScreen(sync: SyncCore, ui: LibUi? = null, onOpen: (String) -> Unit) {
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(StySize.space4)) {
         val id = open
-        if (id == null) AudireList(sync, ui, onShow = { open = it }) else AudireNoteView(sync, id, onBack = { open = null }, onOpen = onOpen)
+        if (id == null) AudireList(sync, ui, lib, onShow = { open = it }) else AudireNoteView(sync, id, onBack = { open = null }, onOpen = onOpen)
     }
 }
 
@@ -146,7 +147,7 @@ fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.ge
 /** Every recording in the notes, newest first, with Record and Audire's settings. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun AudireList(sync: SyncCore, ui: LibUi?, onShow: (String) -> Unit) {
+private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (String) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -158,7 +159,12 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, onShow: (String) -> Unit) {
     var notice by remember { mutableStateOf(false) }
     var folders by remember { mutableStateOf<List<String>>(emptyList()) } // "Audire/Work"
     var inFolder by remember { mutableStateOf<String?>(null) } // the folder whose recordings show; null is every recording
-    var naming by remember { mutableStateOf(false) }
+    var audireOpen by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf<String?>(null) } // New folder: the folder it goes in ("Audire" for the top)
+    var colouring by remember { mutableStateOf<String?>(null) } // the folder whose colour is being picked
+    val unfolded = remember { androidx.compose.runtime.mutableStateListOf<String>() } // folders whose own folders show
+    /** The Tabularium's folder at [path] ("Audire/Work"), which holds its colour; null until the library has it. */
+    fun libFolder(path: String): Folder? = path.split("/").fold(lib?.root as Folder?) { f, n -> f?.folders?.firstOrNull { it.name == n } }
     var moving by remember { mutableStateOf<AudireListed?>(null) }
     var deleting by remember { mutableStateOf<AudireListed?>(null) }
     var reread by remember { mutableIntStateOf(0) }
@@ -188,7 +194,14 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, onShow: (String) -> Unit) {
 
     fun begin() {
         scope.launch {
-            val id = withContext(Dispatchers.IO) { runCatching { sync.newRecordingNote() } }
+            val into = inFolder
+            val id = withContext(Dispatchers.IO) {
+                runCatching {
+                    sync.newRecordingNote().also { id -> // the audio is attached by id later, so the note can move now
+                        if (into != null) runCatching { sync.moveNote(id, into) }
+                    }
+                }
+            }
             id.onSuccess { AudireService.start(context, it) }.onFailure { Toast.makeText(context, "Could not make a note to record into. ${it.message}", Toast.LENGTH_LONG).show() }
         }
     }
@@ -213,7 +226,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, onShow: (String) -> Unit) {
             var adding by remember { mutableStateOf(false) }
             OutlinedButton({ adding = true }, Modifier.semantics { contentDescription = "Add" }) { StyIcon(Ic.PLUS, sty.ink, 20.dp) }
             androidx.compose.material3.DropdownMenu(adding, { adding = false }) {
-                androidx.compose.material3.DropdownMenuItem({ Text("New folder") }, { adding = false; naming = true }, enabled = list != null)
+                androidx.compose.material3.DropdownMenuItem({ Text(inFolder?.let { "New folder in ${Audire.folderName(it)}" } ?: "New folder") }, { adding = false; naming = inFolder ?: "Audire" }, enabled = list != null)
                 androidx.compose.material3.DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
             }
         }
@@ -273,33 +286,32 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, onShow: (String) -> Unit) {
                 }
         }
     }
-    if (naming) {
-        var name by remember { mutableStateOf("") }
+    naming?.let { parent ->
+        NewFolderDialog({ naming = null }) { name, color ->
+            if (Library.taken(name, Audire.children(parent, folders).map { Audire.folderName(it) })) {
+                say("\"${name.trim()}\" already exists here. Try another name."); return@NewFolderDialog
+            }
+            naming = null
+            if (parent == "Audire") audireOpen = true else if (parent !in unfolded) unfolded.add(parent)
+            val l = lib
+            if (l != null && ui != null) { // through the Tabularium's library, which keeps the colour
+                ui.attempt(context, "make the folder") { l.newFolder(name, color, l.folderAtPath(parent)) }
+                reread++
+            } else act("That folder couldn't be made.") { sync.makeAudireFolder(parent, name) }
+        }
+    }
+    colouring?.let { f ->
         AlertDialog(
-            onDismissRequest = { naming = false },
-            title = { Text("New folder") },
-            text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
-            confirmButton = { Button({ naming = false; val n = name.trim(); if (n.isNotEmpty()) act("That folder couldn't be made.") { sync.makeAudireFolder(n) } }) { Text("Make folder") } },
-            dismissButton = { androidx.compose.material3.TextButton({ naming = false }) { Text("Cancel") } },
+            onDismissRequest = { colouring = null }, title = { Text("Colour for \"${Audire.folderName(f)}\"") },
+            text = { Swatches(libFolder(f)?.color) { c -> colouring = null; libFolder(f)?.color = c; ui?.changed() } },
+            confirmButton = {}, dismissButton = { androidx.compose.material3.TextButton({ colouring = null }) { Text("Cancel") } },
         )
     }
     moving?.let { r ->
-        val here = Audire.folderOf(r, folders)
-        AlertDialog(
-            onDismissRequest = { moving = null },
-            title = { Text("Move to a folder") },
-            text = {
-                Column {
-                    Text("Its audio and transcript move with \"${r.title}\".", color = sty.inkMuted)
-                    if (here.isNotEmpty()) androidx.compose.material3.TextButton({ moving = null; moveRecording(r, "Audire") }) { Text("Audire (no folder)") }
-                    folders.filter { it != here }.forEach { f ->
-                        androidx.compose.material3.TextButton({ moving = null; moveRecording(r, f) }) { Text(Audire.folderName(f)) }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { androidx.compose.material3.TextButton({ moving = null }) { Text("Cancel") } },
-        )
+        val l = lib
+        val top = libFolder("Audire")
+        if (l == null || top == null) { moving = null; say("The Audire folder isn't ready yet. Try again in a moment.") }
+        else MoveDialog(l, null, { moving = null }, top = top, topName = "Audire") { f -> moving = null; moveRecording(r, l.path(f).joinToString("/")) }
     }
     deleting?.let { r ->
         AlertDialog(
@@ -316,7 +328,6 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, onShow: (String) -> Unit) {
         )
     }
     val l = list
-    var audireOpen by remember { mutableStateOf(false) }
     when {
         l == null -> Text("Reading the recordings…", color = sty.inkMuted)
         l.isEmpty() && folders.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
@@ -353,29 +364,44 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, onShow: (String) -> Unit) {
                     Text("Audire", Modifier.padding(start = StySize.space2).weight(1f), color = if (rootSelected) sty.honeyText else sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                     Text("$rootCount", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                 }
-                if (hasSubs) {
-                    Reveal(audireOpen) {
-                        for (f in folders) {
-                            val count = l.count { Audire.folderOf(it, folders) == f }
-                            val selected = inFolder == f
-                            DisposableEffect(f) { onDispose { targets.remove(f) } }
+                // The folders inside [parent], each with its own when unfolded: the sidebar's look, a step in per level.
+                @Composable
+                fun Rows(parent: String, depth: Int) {
+                    for (f in Audire.children(parent, folders)) {
+                        val count = l.count { Audire.folderOf(it, folders) == f }
+                        val selected = inFolder == f
+                        val kids = Audire.children(f, folders).isNotEmpty()
+                        val open = f in unfolded
+                        var menu by remember(f) { mutableStateOf(false) }
+                        DisposableEffect(f) { onDispose { targets.remove(f) } }
+                        Box {
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = StySize.touch).clip(StyShapes.Md)
                                     .onGloballyPositioned { targets[f] = it.boundsInRoot() }
                                     .background(if (over == f || selected) sty.honeyTint else Color.Transparent)
                                     .then(if (over == f) Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)
-                                    .clickable { inFolder = f }
-                                    .padding(start = 20.dp, end = StySize.space2),
+                                    .combinedClickable(onLongClick = { menu = true }) { inFolder = f }
+                                    .padding(start = (20 * depth).dp, end = StySize.space2),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(Modifier.size(StySize.touch))
-                                FolderIcon(sty.borderStrong, Modifier.size(width = 24.dp, height = 19.dp))
+                                Box(
+                                    Modifier.size(StySize.touch).clip(StyShapes.Md).clickable(enabled = kids) { if (open) unfolded.remove(f) else unfolded.add(f) }
+                                        .rotate(if (open) 90f else 0f),
+                                    contentAlignment = Alignment.Center,
+                                ) { if (kids) StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp) }
+                                FolderIcon(libFolder(f)?.color?.let { Color(it) } ?: sty.borderStrong, Modifier.size(width = 24.dp, height = 19.dp))
                                 Text(Audire.folderName(f), Modifier.padding(start = StySize.space2).weight(1f), color = if (selected) sty.honeyText else sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                                 Text("$count", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                             }
+                            androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                                androidx.compose.material3.DropdownMenuItem({ Text("New folder inside") }, { menu = false; naming = f })
+                                androidx.compose.material3.DropdownMenuItem({ Text("Change colour") }, { menu = false; colouring = f }, enabled = libFolder(f) != null)
+                            }
                         }
+                        if (kids) Reveal(open) { Rows(f, depth + 1) }
                     }
                 }
+                if (hasSubs) Reveal(audireOpen) { Rows("Audire", 1) }
             }
             val shown = l.filter { Audire.folderOf(it, folders) == (inFolder ?: "") }
             LazyColumn(Modifier.tourTarget("audire.list"), verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(StySize.space1)) { // room for the soft shadows

@@ -12,6 +12,9 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.layout.layout
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -81,6 +84,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
 import android.graphics.DashPathEffect
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -205,9 +209,13 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     var onlyTopic by remember { mutableStateOf<Int?>(null) } // one topic on the map, the rest stepped back
     var showing by remember { mutableIntStateOf(-1) } // the note a tap in the list picks, for the map to fly to
     // Kept built while another tab shows (LibraryScreen), so the camera survives; read again each time it shows.
+    var savedGone by remember { mutableStateOf(false) } // the "Saved map from…" line goes 8 seconds after the Nexus opens
+    LaunchedEffect(shown) { savedGone = false; if (shown) { delay(8000); savedGone = true } }
+    var fromTour by remember { mutableStateOf(false) } // the tour's map is showing: it goes as soon as the tour ends
     LaunchedEffect(shown, tour != null) {
         if (!shown) return@LaunchedEffect
-        if (tour != null) { load = NexusLoad.Ready(tour.map); lastMap = null; local = emptyMap(); return@LaunchedEffect }
+        if (tour != null) { load = NexusLoad.Ready(tour.map); lastMap = null; local = emptyMap(); fromTour = true; return@LaunchedEffect }
+        if (fromTour) { fromTour = false; load = NexusLoad.Loading } // not a moment of the sample map once the tour is over
         val core = SyncCore.current
         if (core == null || !core.status.paired) { load = NexusLoad.Off("Pair this tablet with an atrium in Settings, and the Nexus shows how your notes link."); return@LaunchedEffect }
         suspend fun read(): NexusLoad = try {
@@ -259,7 +267,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                         }
                     }
                     // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
-                    l.map.savedLine?.let {
+                    l.map.savedLine?.takeIf { !savedGone && !asList }?.let {
                         Text(it, Modifier.padding(top = StySize.space2).widthIn(max = 360.dp)
                             .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.edge, RoundedCornerShape(StySize.radiusMd))
                             .padding(horizontal = StySize.space3, vertical = StySize.space2),
@@ -409,17 +417,28 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     val onPath by remember(m, tourRoute) { derivedStateOf { route?.let { r -> BooleanArray(m.size).also { a -> r.at.forEach { if (it >= 0) a[it] = true } } } } }
     var pickedStop by remember { mutableIntStateOf(-1) } // which stop the picked note is, when a note is a stop more than once
     var sheet by remember { mutableIntStateOf(1) } // the Paths sheet: 0 folded, 1 half, 2 tall
-    var sheetDrag by remember { mutableFloatStateOf(0f) } // dp the sheet is pulled down by a drag under way (up is negative)
-    var sheetDragging by remember { mutableStateOf(false) }
+    // The sheet's height in dp, and how far a drag under way has pulled it down (up is negative). Both are read only when
+    // the sheet is laid out, never while composing: a drag then moves the sheet alone, not the whole map, so it keeps up
+    // with a fast finger.
     fun sheetHeight(k: Int) = if (k == 0) 104f else stage.second * (if (k == 1) 0.42f else 0.86f)
+    val sheetH = remember { Animatable(-1f) }
+    val sheetDrag = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var sheetDragging by remember { mutableStateOf(false) }
+    LaunchedEffect(sheet, stage.second) {
+        if (stage.second <= 0f || sheetDragging) return@LaunchedEffect
+        if (sheetH.value < 0f || StyA11y.calm(sensorContext)) sheetH.snapTo(sheetHeight(sheet)) else sheetH.animateTo(sheetHeight(sheet), spring(stiffness = Spring.StiffnessMediumLow))
+    }
     // The sheet follows the finger; let go, it settles on the size nearest where the flick would carry it.
     val sheetGrab = Modifier.draggable(
-        rememberDraggableState { sheetDrag += it / d }, Orientation.Vertical,
-        onDragStarted = { sheetDragging = true },
+        rememberDraggableState { sheetDrag.floatValue += it / d }, Orientation.Vertical,
+        onDragStarted = { sheetDragging = true; sheetH.stop() },
         onDragStopped = { v ->
-            val end = sheetHeight(sheet) - (sheetDrag + v / d * 0.25f)
-            sheet = (0..2).minBy { kotlin.math.abs(sheetHeight(it) - end) }
-            sheetDrag = 0f; sheetDragging = false
+            val now = (sheetH.value - sheetDrag.floatValue).coerceIn(104f, sheetHeight(2))
+            val end = now - v / d * 0.25f
+            val next = (0..2).minBy { kotlin.math.abs(sheetHeight(it) - end) }
+            sheetH.snapTo(now); sheetDrag.floatValue = 0f; sheetDragging = false
+            sheet = next
+            if (StyA11y.calm(sensorContext)) sheetH.snapTo(sheetHeight(next)) else sheetH.animateTo(sheetHeight(next), spring(stiffness = Spring.StiffnessMediumLow))
         },
     )
     // The view the map opens at, and the way back to it once zoomed in.
@@ -646,13 +665,15 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
             // It floats over the map, inset from the edges, with the card depth: folded, it still shows its heading and New path.
             val panelShape = RoundedCornerShape(StySize.radiusLg)
             val folded = 104.dp
-            val panelHeight by androidx.compose.animation.core.animateDpAsState(
-                (sheetHeight(sheet) - sheetDrag).coerceIn(104f, sheetHeight(2)).dp,
-                if (sheetDragging) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
-                label = "sheet",
-            )
+            // Its height is read as it is laid out (see sheetH), so dragging it does not compose the map again.
+            val sheetLayout = Modifier.layout { m, c ->
+                val hdp = (if (sheetH.value < 0f) sheetHeight(sheet) else sheetH.value) - sheetDrag.floatValue
+                val hpx = hdp.coerceIn(104f, sheetHeight(2)).dp.roundToPx().coerceIn(c.minHeight, c.maxHeight)
+                val p = m.measure(c.copy(minHeight = hpx, maxHeight = hpx))
+                layout(p.width, hpx) { p.place(0, 0) }
+            }
             val panelModifier = if (wide) Modifier.align(Alignment.TopStart).padding(start = StySize.space4, top = 72.dp, bottom = StySize.space4).width(PATH_PANEL.dp).fillMaxHeight()
-            else Modifier.align(Alignment.BottomCenter).padding(horizontal = StySize.space3).padding(bottom = StySize.space3).fillMaxWidth().height(panelHeight)
+            else Modifier.align(Alignment.BottomCenter).padding(horizontal = StySize.space3).padding(bottom = StySize.space3).fillMaxWidth().then(sheetLayout)
             // A drag anywhere on the sheet moves it, not only on its top (2026-12-15); lists inside scroll first.
             Column(panelModifier.styDepth(Depth.Card, panelShape).clip(panelShape).background(sty.surface.copy(alpha = 0.97f)).border(1.dp, sty.edge, panelShape)
                 .then(if (wide) Modifier else sheetGrab)) {

@@ -86,7 +86,7 @@ struct FolderPanel: View {
                 FolderIcon(color: folder.color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: 24, height: 19)
                 Text(folder.name).font(StyType.body).foregroundStyle(here ? Sty.honeyText : Sty.ink).lineLimit(1).padding(.leading, StySize.space2)
                 Spacer(minLength: 0)
-                if folder.pinned { StyIcon(ic: .pin, color: Sty.honey, size: 20).padding(.trailing, StySize.space2) }
+                if folder.pinned { PinBadge(size: 18).padding(.trailing, StySize.space2) }
             } tap: { ui.expanded[key] = true; onFolder(folder); close() }
             .contextMenu { if !inNote { folderMenu(lib, folder) } }
             if open {
@@ -101,7 +101,7 @@ struct FolderPanel: View {
         row(depth: 0, on: model.open === file || model.markdown === file) {
             Text(file.name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1)
             Spacer(minLength: 0)
-            if file.pinned { StyIcon(ic: .pin, color: Sty.honey, size: 20).padding(.trailing, StySize.space2) }
+            if file.pinned { PinBadge(size: 18).padding(.trailing, StySize.space2) }
         } tap: { onFile(file); close() }
         .padding(.leading, CGFloat(depth) * 20 + 40 + StySize.space3)
         .contextMenu {

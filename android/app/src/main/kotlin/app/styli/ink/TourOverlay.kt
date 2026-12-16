@@ -208,6 +208,9 @@ private val TOUR = listOf(
     TourStep("mesh", 4, false, "Beyond one device", listOf(
         p(null, "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between."),
     )),
+    TourStep("ai", 4, false, "What your AI does", listOf(
+        p(null, "An AI you run yourself, on your atrium, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server."),
+    )),
     TourStep("pair", 4, false, "Link your first device", listOf(
         p(null, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
     )),
@@ -245,7 +248,7 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
 
     val found = point.target?.let { TourState.frames[it] }?.translate(-origin)?.inflate(6 * d)?.takeIf { it.overlaps(size) }
     if (found != null) lastTarget = found
-    val target = found ?: lastTarget?.takeIf { point.target != null && step.id != "mesh" }
+    val target = found ?: lastTarget?.takeIf { point.target != null && step.id !in CHART_STEPS }
     val goOn: () -> Unit = { // the next point, or the next step
         when {
             TourState.sub < step.points.lastIndex -> TourState.sub += 1
@@ -287,9 +290,10 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
                 }
             },
     ) {
-        if (step.id == "mesh") {
+        if (step.id in CHART_STEPS) {
             Box(Modifier.fillMaxSize().background(sty.bg))
-            MeshChart(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = StySize.space6, start = StySize.space5, end = StySize.space5).widthIn(max = 420.dp).fillMaxWidth())
+            val at = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = StySize.space6, start = StySize.space5, end = StySize.space5).widthIn(max = 420.dp).fillMaxWidth()
+            if (step.id == "ai") AiTablet(at) else MeshChart(at)
         } else {
             val dim = Color.Black.copy(alpha = if (step.id == "nexus") 0.15f else 0.5f)
             Canvas(Modifier.fillMaxSize()) {
@@ -366,6 +370,81 @@ private val Hand = FontFamily(Font(R.font.caveat_semibold))
 
 /** One pen stroke of the chart: its points on the 342 by 452 grid, when it starts drawing (seconds), and if it is a honey link. */
 private class Stroke2(val pts: List<Offset>, val at: Float, val honey: Boolean)
+
+/** The steps drawn as a chart on a plain page, with no spotlight. */
+private val CHART_STEPS = setOf("mesh", "ai")
+
+private fun rrectPts(x: Float, y: Float, w: Float, h: Float, r: Float): List<Offset> {
+    val pts = mutableListOf<Offset>()
+    for ((cx, cy, a0) in listOf(Triple(x + w - r, y + r, -90.0), Triple(x + w - r, y + h - r, 0.0), Triple(x + r, y + h - r, 90.0), Triple(x + r, y + r, 180.0)))
+        for (k in 0..6) { val a = (a0 + k * 15) * PI / 180; pts += Offset(cx + r * cos(a).toFloat(), cy + r * sin(a).toFloat()) }
+    return pts + pts[0]
+}
+
+/** The AI step's strokes (as AiTablet in TourOverlay.swift): the tablet, then each row's small honey sketch in turn. */
+private val AI_STROKES: List<Stroke2> by lazy {
+    fun line(vararg p: Pair<Int, Int>) = p.map { Offset(it.first.toFloat(), it.second.toFloat()) }
+    fun wave(x: Float, y: Float, n: Int) = (0..n * 8).map { k -> Offset(x + k * 2, y - 4 * sin(k / 8f * PI.toFloat())) }
+    fun circle(cx: Float, cy: Float, r: Float) = (0..16).map { k -> val a = k / 16.0 * 2 * PI; Offset(cx + r * cos(a).toFloat(), cy + r * sin(a).toFloat()) }
+    fun row(k: Int) = 0.9f + 0.7f * k
+    listOf(
+        Stroke2(rrectPts(14f, 16f, 314f, 420f, 14f), 0f, false), Stroke2(rrectPts(24f, 26f, 294f, 400f, 8f), 0.3f, false),
+        Stroke2(wave(262f, 98f, 3), row(0), true), Stroke2(wave(262f, 116f, 2), row(0) + 0.15f, true),
+        Stroke2(rrectPts(258f, 184f, 26f, 20f, 3f), row(1), true), Stroke2(rrectPts(290f, 210f, 26f, 20f, 3f), row(1) + 0.15f, true), Stroke2(line(284 to 196, 292 to 212), row(1) + 0.3f, true),
+        Stroke2(circle(268f, 296f, 7f), row(2), true), Stroke2(circle(308f, 284f, 7f), row(2) + 0.15f, true), Stroke2(line(275 to 294, 301 to 286), row(2) + 0.3f, true),
+        Stroke2(line(262 to 384, 262 to 372), row(3), true), Stroke2(line(274 to 390, 274 to 366), row(3) + 0.06f, true), Stroke2(line(286 to 384, 286 to 372), row(3) + 0.12f, true),
+        Stroke2(line(298 to 394, 298 to 362), row(3) + 0.18f, true), Stroke2(line(310 to 384, 310 to 372), row(3) + 0.24f, true),
+    )
+}
+
+/** The AI step's chart: a carved tablet listing what the AI does, I to IV, each row coming in with its honey sketch. */
+@Composable
+private fun AiTablet(modifier: Modifier) {
+    val sty = LocalSty.current
+    val context = LocalContext.current
+    val reduced = remember(context) { isReducedMotion(context) }
+    val measurer = rememberTextMeasurer()
+    val paths = remember { AI_STROKES.mapIndexed { i, s -> sketch(s.pts, if (s.honey) 60 + i else i) } }
+    var t by remember { mutableFloatStateOf(if (reduced) 10f else 0f) }
+    LaunchedEffect(Unit) {
+        if (reduced) return@LaunchedEffect
+        val start = withFrameMillis { it }
+        while (t < 4.2f) t = withFrameMillis { (it - start) / 1000f }
+    }
+    val rows = listOf(
+        Triple("I", "Handwriting", "read into Markdown"), Triple("II", "Sketches", "turned into diagrams"),
+        Triple("III", "Links", "found between your notes"), Triple("IV", "Recordings", "written up as notes"),
+    )
+    Canvas(modifier.aspectRatio(342f / 452f).semantics {
+        contentDescription = "A carved tablet: I, handwriting read into Markdown; II, sketches turned into diagrams; III, links found between your notes; IV, recordings written up as notes"
+    }) {
+        val s = min(size.width / 342f, size.height / 452f)
+        translate(left = (size.width - 342f * s) / 2) {
+            scale(s, s, pivot = Offset.Zero) {
+                AI_STROKES.forEachIndexed { i, st ->
+                    val p = ((t - st.at) / 0.7f).coerceIn(0f, 1f)
+                    if (p <= 0f) return@forEachIndexed
+                    val pm = PathMeasure().apply { setPath(paths[i], false) }
+                    val part = Path().also { pm.getSegment(0f, pm.length * (1 - (1 - p).pow(3)), it, true) }
+                    drawPath(part, if (st.honey) sty.honey else sty.ink, style = Stroke(if (st.honey) 2.2f else 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                rows.forEachIndexed { k, (numeral, title, line) ->
+                    val fade = ((t - 0.9f - 0.7f * k) / 0.4f).coerceIn(0f, 1f)
+                    val y = 100f + k * 90f
+                    // The grid is in dp-free units scaled by s, so the type is sized in grid units too.
+                    fun text(str: String, font: androidx.compose.ui.text.font.FontFamily, size: Int, colour: Color) =
+                        measurer.measure(str, TextStyle(fontFamily = font, fontSize = (size / density / fontScale).sp, color = colour.copy(alpha = fade)))
+                    val n = text(numeral, DisplayFont, 26, sty.honeyText)
+                    drawText(n, topLeft = Offset(70f - n.size.width, y - n.size.height / 2f))
+                    val a = text(title, DisplayFont, 22, sty.ink)
+                    drawText(a, topLeft = Offset(86f, y - 10f - a.size.height / 2f))
+                    val b = text(line, Hand, 19, sty.inkMuted)
+                    drawText(b, topLeft = Offset(86f, y + 14f - b.size.height / 2f))
+                }
+            }
+        }
+    }
+}
 
 private val STROKES: List<Stroke2> by lazy {
     fun rrect(x: Float, y: Float, w: Float, h: Float, r: Float): List<Offset> {

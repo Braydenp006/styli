@@ -71,14 +71,48 @@ export function pathIcon(d, size = 20) {
 export function folderIcon(color, w = 64, h = 48) {
   const svg = document.createElementNS(NS, "svg");
   for (const [k, v] of Object.entries({ viewBox: "0 0 100 76", width: String(w), height: String(h), "aria-hidden": "true", focusable: "false", class: "sty-folder-icon" })) svg.setAttribute(k, v);
-  const part = (x, y, wd, ht, fill) => {
+  // A bound portfolio (2026-12-15, option F): the cover in the folder's colour, a darker spine, and at tile size the
+  // pages showing at the top and a tie.
+  const dark = `color-mix(in srgb, ${color} 72%, black)`;
+  const box = (x, y, wd, ht, rx, fill, extra = {}) => {
     const r = document.createElementNS(NS, "rect");
-    for (const [k, v] of Object.entries({ x, y, width: wd, height: ht, rx: 7, fill })) r.setAttribute(k, String(v));
+    for (const [k, v] of Object.entries({ x, y, width: wd, height: ht, rx, fill, ...extra })) r.setAttribute(k, String(v));
     svg.append(r);
   };
-  const back = `color-mix(in srgb, ${color} 72%, black)`;
-  part(0, 0, 42, 23, back);
-  part(0, 9, 100, 67, back);
-  part(0, 23, 100, 53, color);
+  if (w < 40) { // row size: the cover and its spine
+    box(4, 6, 92, 68, 8, color);
+    box(4, 6, 20, 68, 8, dark);
+    return svg;
+  }
+  box(10, 2, 84, 66, 5, "var(--raise)", { stroke: "var(--border-strong)", "stroke-width": 1.5 });
+  box(4, 8, 88, 66, 6, color);
+  box(4, 8, 14, 66, 6, dark);
+  box(80, 38.5, 12, 5, 2.5, dark); // the tie
+  const tie = document.createElementNS(NS, "circle");
+  for (const [k, v] of Object.entries({ cx: 80, cy: 41, r: 4, fill: "var(--surface)" })) tie.setAttribute(k, String(v));
+  svg.append(tie);
+  return svg;
+}
+
+// The pin mark: a small wax seal (honey-text wax, a honey ring), as the apps draw it after a pinned item's name. Its
+// wavy rim is worked out once.
+const SEAL_EDGE = (() => {
+  let d = "";
+  for (let k = 0; k <= 96; k++) {
+    const a = (k / 96) * 2 * Math.PI;
+    const r = 12 * (0.92 + 0.08 * Math.cos(a * 13));
+    d += `${k ? "L" : "M"}${(12 + r * Math.sin(a)).toFixed(2)} ${(12 - r * Math.cos(a)).toFixed(2)}`;
+  }
+  return d + "Z";
+})();
+export function sealIcon(size = 16) {
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: String(size), height: String(size), role: "img", "aria-label": "Pinned", class: "sty-seal" })) svg.setAttribute(k, v);
+  const edge = document.createElementNS(NS, "path");
+  edge.setAttribute("d", SEAL_EDGE);
+  edge.setAttribute("fill", "var(--honey-text)");
+  const ring = document.createElementNS(NS, "circle");
+  for (const [k, v] of Object.entries({ cx: 12, cy: 12, r: 7, fill: "none", stroke: "var(--honey)", "stroke-width": 1.2 })) ring.setAttribute(k, String(v));
+  svg.append(edge, ring);
   return svg;
 }

@@ -55,17 +55,21 @@ object Audire {
     fun parseFolders(json: String, list: List<AudireListed>): List<String> {
         val o = MiniJson.parse(json)
         val all = (o["folders"] as? List<Any?>).orEmpty().filterIsInstance<String>().toMutableSet()
-        for (r in list) {
+        for (r in list) { // and every folder a recording sits in, at any depth
             val parts = r.path.split("/")
-            if (parts.size > 2 && parts[0] == "Audire") all.add("Audire/" + parts[1])
+            if (parts.size > 2 && parts[0] == "Audire") for (k in 2 until parts.size) all.add(parts.subList(0, k).joinToString("/"))
         }
         return all.sortedBy { it.lowercase() }
     }
 
+    /** The folders directly inside [parent] ("Audire" for the top), by name. */
+    fun children(parent: String, folders: List<String>): List<String> =
+        folders.filter { it.startsWith("$parent/") && '/' !in it.substring(parent.length + 1) }.sortedBy { folderName(it).lowercase() }
+
     /** The folder in [folders] a recording shows in, or "" for one in the Audire folder itself or a note elsewhere. */
     fun folderOf(r: AudireListed, folders: List<String>): String {
         val dir = r.path.substringBeforeLast("/", "")
-        return folders.firstOrNull { dir == it || dir.startsWith("$it/") } ?: ""
+        return folders.filter { dir == it || dir.startsWith("$it/") }.maxByOrNull { it.length } ?: "" // the deepest
     }
 
     /** A folder's own name: "Audire/Work" is "Work". */

@@ -433,7 +433,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     var settingsKept by remember { mutableStateOf(false) }
                     if (tab == 4 && !settingsKept) settingsKept = true
                     if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
-                    if (tab == 2) Column(Modifier.fillMaxSize()) { AudireScreen(sync, ui, onOpen = { path -> openWhenHere = path; tab = 0 }) }
+                    if (tab == 2) Column(Modifier.fillMaxSize()) { AudireScreen(sync, ui, lib, onOpen = { path -> openWhenHere = path; tab = 0 }) }
                     if (tab == 3) Column(Modifier.fillMaxSize()) {
                         TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                     }
@@ -950,7 +950,7 @@ private fun Crumb(text: String, hovered: Boolean, modifier: Modifier, onClick: (
 }
 
 @Composable
-private fun Swatches(chosen: Int?, onPick: (Int?) -> Unit) {
+internal fun Swatches(chosen: Int?, onPick: (Int?) -> Unit) {
     val sty = LocalSty.current
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
         folderColours.forEach { (label, c) ->
@@ -966,7 +966,7 @@ private fun Swatches(chosen: Int?, onPick: (Int?) -> Unit) {
 }
 
 @Composable
-private fun NewFolderDialog(onDismiss: () -> Unit, onOk: (String, Int?) -> Unit) {
+internal fun NewFolderDialog(onDismiss: () -> Unit, onOk: (String, Int?) -> Unit) {
     var name by remember { mutableStateOf("") }
     var color by remember { mutableStateOf<Int?>(null) }
     val bad = name.isNotBlank() && !isPortableName(name)
@@ -1005,12 +1005,30 @@ private fun Section(text: String, open: Boolean? = null, onToggle: () -> Unit = 
 private fun SubHeading(text: String) =
     Text(text, color = LocalSty.current.inkMuted, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = StySize.space2, bottom = StySize.space2))
 
-/** The pin mark: a honey pin on a small badge, so a pinned file or folder is easy to spot. */
+/**
+ * The pin mark: a small wax seal, pressed on the lower-left corner of a card (the selection mark has the top right) and
+ * after the name in a list. Honey-text wax, a honey ring, and a carved S when there is room for it (2026-12-15).
+ */
 @Composable
-private fun PinBadge() {
+internal fun PinBadge(size: androidx.compose.ui.unit.Dp = 30.dp) {
     val sty = LocalSty.current
-    Box(Modifier.size(28.dp).clip(StyShapes.Badge).background(sty.surface).border(1.dp, sty.honeyText, StyShapes.Badge), contentAlignment = Alignment.Center) {
-        StyIcon(Ic.PIN, sty.honey, 20.dp)
+    Box(Modifier.size(size).semantics { contentDescription = "Pinned" }, contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val r = this.size.minDimension / 2
+            val edge = androidx.compose.ui.graphics.Path().apply {
+                for (k in 0..96) {
+                    val a = k / 96.0 * 2 * Math.PI
+                    val rr = r * (0.92f + 0.08f * kotlin.math.cos(a * 13).toFloat())
+                    val x = center.x + rr * kotlin.math.sin(a).toFloat(); val y = center.y - rr * kotlin.math.cos(a).toFloat()
+                    if (k == 0) moveTo(x, y) else lineTo(x, y)
+                }
+                close()
+            }
+            drawPath(edge, sty.honeyText)
+            val ring = maxOf(1.dp.toPx(), this.size.minDimension / 26)
+            drawCircle(sty.honey, radius = r * 0.6f - ring / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(ring))
+        }
+        if (size >= 22.dp) Text("S", color = sty.bg, fontFamily = DisplayFont, fontSize = (size.value * 0.4f).sp, lineHeight = (size.value * 0.4f).sp)
     }
 }
 
@@ -1028,7 +1046,7 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
         color?.let { Box(Modifier.fillMaxWidth().height(4.dp).clip(StyShapes.Stripe).background(Color(it))) }
         Box {
             Cover(file, w - cardInset(w) * 2, w * 1.1f - StySize.space2, Modifier.padding(top = StySize.space2), refresh) // the card's width less its padding
-            if (file.pinned) Box(Modifier.align(Alignment.TopEnd).padding(StySize.space1)) { PinBadge() }
+            if (file.pinned) Box(Modifier.align(Alignment.BottomStart).padding(StySize.space1)) { PinBadge() } // clear of the selection mark, top right
             (if (file.missing) "Missing" else if (file.contested) "Conflict" else null)?.let { label -> Box(
                 Modifier.align(Alignment.Center).clip(StyShapes.Md).background(sty.surface.copy(alpha = 0.9f)).border(1.dp, sty.danger, StyShapes.Md)
                     .then(if (onConflict != null && file.contested && !file.missing) Modifier.clickable(onClickLabel = "Settle the conflict", onClick = onConflict).heightIn(min = StySize.touch).wrapContentHeight() else Modifier)
@@ -1055,7 +1073,7 @@ private fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modi
     ) {
         Box {
             FolderIcon(folder.color?.let { Color(it) } ?: sty.borderStrong, Modifier.width(w * 0.73f).height(w * 0.59f))
-            if (folder.pinned) Box(Modifier.align(Alignment.TopEnd)) { PinBadge() }
+            if (folder.pinned) Box(Modifier.align(Alignment.BottomStart).offset((-4).dp, 4.dp)) { PinBadge() }
         }
         Text(folder.name, Modifier.padding(top = StySize.space2), color = sty.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         Text(if (total == 1) "1 file" else "$total files", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)

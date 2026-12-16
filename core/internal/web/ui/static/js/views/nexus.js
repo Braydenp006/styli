@@ -1192,7 +1192,8 @@ function create() {
     else if (sel?.path?.id === "tour") pathSelected(null);
     requestDraw();
   }
-  document.addEventListener("styli:tour", (e) => { if (e.detail?.reload) load(); else applyTour(); });
+  // After the tour the sample map goes at once, not when the real one has come.
+  document.addEventListener("styli:tour", (e) => { if (e.detail?.reload) { stage.hidden = true; load(); } else applyTour(); });
 
   // The order of the reveal: each topic's turn as they lie round the chart from the top, clockwise (a sweep across the
   // sky), and when each note comes out after it: the best-linked first, as a constellation's brightest stars.
@@ -1273,8 +1274,9 @@ function create() {
       canvas.setAttribute("aria-label", empty ? "No notes yet" : ariaLabel());
       status.textContent = empty ? "" : `${meta.length} ${meta.length === 1 ? "note" : "notes"}, ${edgeMeta.length} ${edgeMeta.length === 1 ? "link" : "links"}`;
       const when = (v) => (typeof v === "string" && v ? v : "");
-      const saved = when(res?.saved) ? h("p", { class: "nexus-note", title: fullDate(res.saved) }, savedNote(res.saved))
-        : away ? h("p", { class: "nexus-note", title: when(res.synced) ? fullDate(res.synced) : "" }, awayNote(when(res.synced))) : null;
+      const saved = when(res?.saved) ? h("p", { class: "nexus-note nexus-saved", title: fullDate(res.saved), hidden: !list.hidden }, savedNote(res.saved))
+        : away ? h("p", { class: "nexus-note nexus-saved", title: when(res.synced) ? fullDate(res.synced) : "", hidden: !list.hidden }, awayNote(when(res.synced))) : null;
+      if (saved) setTimeout(() => saved.remove(), 8000); // it goes 8 seconds after the Nexus opens
       setChildren(msg, saved, empty ? (away ? null : h("p", { class: "nexus-note" }, NO_NOTES)) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
       drawList();
       drawLegend();
@@ -1644,6 +1646,7 @@ function create() {
     if (showList && !panel.element.hidden) closePaths(); // the paths are drawn on the map
     list.hidden = !showList;
     stage.hidden = showList || !meta.length;
+    msg.querySelector(".nexus-saved")?.toggleAttribute("hidden", showList); // only with the map
     listBtn.setAttribute("aria-pressed", String(showList));
     listBtn.textContent = showList ? "Show as map" : "Show as list";
   });
