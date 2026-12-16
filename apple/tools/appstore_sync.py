@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Syncs Styli's App Store Connect draft metadata and framed screenshots (never submits for review).
+
+Uses the same App Store Connect API key env vars as testflight_distribute.py:
+  ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8
+
+Usage:
+  python3 apple/tools/appstore_sync.py [framed_screenshots_dir]
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import jwt
+
+API = "https://api.appstoreconnect.apple.com/v1"
+BUNDLE = "app.styli.ink"
+LOCALE = "en-US"
+
+APP_NAME = "Styli: Private Ink & Notes"
+SUBTITLE = "Handwriting, Markdown & Audio"
+KEYWORDS = "notebook,journal,pdf,annotate,transcribe,voice,offline,selfhosted,sync,graph,diagram,stylus,tablet"
+PROMO_TEXT = (
+    "Handwrite on iPad, type in plain Markdown, record and transcribe on-device, "
+    "and map how your ideas connect — synced only between your own devices, with zero cloud."
+)
+DESCRIPTION = """Styli is a private, local-first notes app built for people who think with a pen, a keyboard, and their voice — without handing their notes to a third-party cloud.
+
+Handwrite notebooks and annotate PDFs with Apple Pencil on iPad, type fast in standard CommonMark Markdown on iPhone, record and transcribe lectures or meetings on-device, and explore how every note connects on an interactive star-chart map.
+
+Tabularium — Your notebooks and Markdown together
+• Natural handwriting canvas with pen, highlighter, shapes, tables, charts, and PDF annotation
+• Standard CommonMark Markdown files with Mermaid diagrams and math (KaTeX) — plain files you always own
+• Visible in the Files app under On My iPad / On My iPhone
+• Import existing notes from Notability (.note), GoodNotes (.goodnotes), Samsung Notes (.sdocx), Evernote (.enex), Notion exports, and PDFs
+
+Nexus — See how your ideas connect
+• Interactive star-chart map of every linked note and topic
+• Build curated Paths through your notes for studying, projects, or research
+• Switch effortlessly between the constellation map and a searchable topic list
+
+Audire — On-device recording & transcription
+• Record meetings, lectures, or voice memos right from any screen — the bottom bar grows to show live levels and transcription
+• On-device speech recognition turns recordings into searchable transcripts and structured notes
+• Tap any word in the transcript to jump straight to that moment in the audio
+
+Private by design — Your devices, your server
+• Works completely offline with no account required
+• Optional self-hosted sync across your own trusted devices over Wi-Fi/LAN or your VPN via your own Styli atrium
+• Zero tracking, zero analytics, zero third-party cloud storage
+
+Built for iOS & iPadOS
+• Native Liquid Glass interface with automatic Light and Dark mode
+• Thoughtful accessibility: VoiceOver labels, Reduce Motion support, and high-contrast outlines"""
+
+REVIEW_NOTES = """No account or external server required: Styli works completely offline out of the box. You do not need to pair with a self-hosted server ("atrium") to review the app.
+
+How to test core features:
+1. Tabularium: Tap + (or hold down the Tabularium tab icon) to create a new Markdown note or handwritten Ink notebook.
+2. Nexus: Open the Nexus tab to view the map (the built-in interactive tour also includes a sample map and sample recordings).
+3. Audire: Open the Audire tab (or hold down the Audire tab icon -> Start recording) to record audio and see live on-device transcription. Background audio keeps active recordings running if the screen locks.
+4. Local Network (_styli._tcp): Used strictly to discover the user's own self-hosted Styli atrium on their LAN if they choose to pair devices in Settings -> Sync."""
+
+DISPLAY_TYPES = [
+    ("iphone", "APP_IPHONE_67"),
+    ("ipad", "APP_IPAD_PRO_3GEN_129"),
+]
+
+
+def token() -> str:
+    now = int(time.time())
+    return jwt.encode(
+        {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 1200, "aud": "appstoreconnect-v1"},
+        os.environ["ASC_KEY_P8"],
+        algorithm="ES256",
+        headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"},
+    )
+
+
+def call(method: str, path: str, body=None):
+    req = urllib.request.Request(
+        API + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + token(), "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read()
+            return r.status, json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            return e.code, {"raw": raw.decode(errors="replace")}
+
+
+def must(method: str, path: str, body=None):
+    status, out = call(method, path, body)
+    if status >= 300:
+        sys.exit(f"{method} {path} answered {status}: {json.dumps(out)[:500]}")
+    return out
+
+
+def upload_screenshot(set_id: str, path: Path) -> None:
+    data = path.read_bytes()
+    md5 = hashlib.md5(data).hexdigest()
+    res = must(
+        "POST",
+        "/appScreenshots",
+        {
+            "data": {
+                "type": "appScreenshots",
+                "attributes": {"fileSize": len(data), "fileName": path.name},
+                "relationships": {
+                    "appScreenshotSet": {"data": {"type": "appScreenshotSets", "id": set_id}}
+                },
+            }
+        },
+    )["data"]
+    sid = res["id"]
+    for op in res["attributes"].get("uploadOperations", []):
+        chunk = data[op["offset"] : op["offset"] + op["length"]]
+        headers = {h["name"]: h["value"] for h in op.get("requestHeaders", [])}
+        req = urllib.request.Request(op["url"], method=op["method"], data=chunk, headers=headers)
+        with urllib.request.urlopen(req, timeout=120):
+            pass
+    must(
+        "PATCH",
+        f"/appScreenshots/{sid}",
+        {
+            "data": {
+                "type": "appScreenshots",
+                "id": sid,
+                "attributes": {"uploaded": True, "sourceFileChecksum": md5},
+            }
+        },
+    )
+
+
+def sync_screenshots(loc_id: str, shots_dir: Path) -> None:
+    existing = must("GET", f"/appStoreVersionLocalizations/{loc_id}/appScreenshotSets?limit=50")["data"]
+    by_type = {s["attributes"]["screenshotDisplayType"]: s["id"] for s in existing}
+
+    for folder, display_type in DISPLAY_TYPES:
+        files = sorted((shots_dir / folder).glob("*.png")) if (shots_dir / folder).is_dir() else []
+        if not files:
+            continue
+        set_id = by_type.get(display_type)
+        if not set_id:
+            set_id = must(
+                "POST",
+                "/appScreenshotSets",
+                {
+                    "data": {
+                        "type": "appScreenshotSets",
+                        "attributes": {"screenshotDisplayType": display_type},
+                        "relationships": {
+                            "appStoreVersionLocalization": {
+                                "data": {"type": "appStoreVersionLocalizations", "id": loc_id}
+                            }
+                        },
+                    }
+                },
+            )["data"]["id"]
+
+        old = must("GET", f"/appScreenshotSets/{set_id}/appScreenshots?limit=50")["data"]
+        for item in old:
+            call("DELETE", f"/appScreenshots/{item['id']}")
+
+        for f in files[:10]:
+            upload_screenshot(set_id, f)
+            print(f"uploaded {display_type}: {f.name}")
+
+
+def main() -> int:
+    shots_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    apps = must("GET", f"/apps?filter[bundleId]={BUNDLE}")["data"]
+    if not apps:
+        sys.exit(f"no app with bundle ID {BUNDLE} in App Store Connect")
+    app_id = apps[0]["id"]
+
+    # 1. App Info (Name, Subtitle, Categories)
+    infos = must("GET", f"/apps/{app_id}/appInfos?limit=10")["data"]
+    editable_info = next(
+        (i for i in infos if i["attributes"].get("appStoreState") in (
+            "PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "WAITING_FOR_REVIEW"
+        )),
+        infos[0] if infos else None,
+    )
+    if editable_info:
+        info_id = editable_info["id"]
+        locs = must("GET", f"/appInfos/{info_id}/appInfoLocalizations?limit=50")["data"]
+        loc = next((l for l in locs if l["attributes"].get("locale") == LOCALE), locs[0] if locs else None)
+        if loc:
+            status, out = call(
+                "PATCH",
+                f"/appInfoLocalizations/{loc['id']}",
+                {"data": {"type": "appInfoLocalizations", "id": loc["id"], "attributes": {"name": APP_NAME, "subtitle": SUBTITLE}}},
+            )
+            if status < 300:
+                print(f"updated appInfoLocalization ({LOCALE}): name + subtitle")
+            else:
+                print(f"::warning::appInfoLocalization PATCH answered {status}: {json.dumps(out)[:300]}")
+        status, out = call(
+            "PATCH",
+            f"/appInfos/{info_id}",
+            {
+                "data": {
+                    "type": "appInfos",
+                    "id": info_id,
+                    "relationships": {
+                        "primaryCategory": {"data": {"type": "appCategories", "id": "PRODUCTIVITY"}},
+                        "secondaryCategory": {"data": {"type": "appCategories", "id": "EDUCATION"}},
+                    },
+                }
+            },
+        )
+        if status < 300:
+            print("updated categories: Productivity / Education")
+        else:
+            print(f"::warning::categories PATCH answered {status}: {json.dumps(out)[:300]}")
+
+    # 2. Editable App Store Version (Description, Keywords, Promo Text, Screenshots, Review Notes)
+    states = "PREPARE_FOR_SUBMISSION,DEVELOPER_REJECTED,REJECTED,METADATA_REJECTED"
+    versions = must("GET", f"/apps/{app_id}/appStoreVersions?filter[platform]=IOS&filter[appStoreState]={states}&limit=5")["data"]
+    if not versions:
+        print("::warning::no editable iOS App Store version draft found in App Store Connect; create a version draft first")
+        return 0
+
+    ver_id = versions[0]["id"]
+    vlocs = must("GET", f"/appStoreVersions/{ver_id}/appStoreVersionLocalizations?limit=50")["data"]
+    vloc = next((l for l in vlocs if l["attributes"].get("locale") == LOCALE), vlocs[0] if vlocs else None)
+    if not vloc:
+        sys.exit(f"no {LOCALE} version localization found on version {ver_id}")
+
+    loc_id = vloc["id"]
+    must(
+        "PATCH",
+        f"/appStoreVersionLocalizations/{loc_id}",
+        {
+            "data": {
+                "type": "appStoreVersionLocalizations",
+                "id": loc_id,
+                "attributes": {
+                    "description": DESCRIPTION,
+                    "keywords": KEYWORDS,
+                    "promotionalText": PROMO_TEXT,
+                },
+            }
+        },
+    )
+    print(f"updated version localization ({LOCALE}): description, keywords, promotional text")
+
+    # 3. Review notes
+    status, detail = call("GET", f"/appStoreVersions/{ver_id}/appStoreReviewDetail")
+    if status < 300 and detail and detail.get("data"):
+        did = detail["data"]["id"]
+        call("PATCH", f"/appStoreReviewDetails/{did}", {"data": {"type": "appStoreReviewDetails", "id": did, "attributes": {"notes": REVIEW_NOTES}}})
+        print("updated App Review notes")
+
+    # 4. Framed screenshots
+    if shots_dir and shots_dir.is_dir():
+        sync_screenshots(loc_id, shots_dir)
+
+    print("App Store Connect draft updated (not submitted for review)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

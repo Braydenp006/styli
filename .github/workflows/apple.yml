@@ -253,3 +253,31 @@ jobs:
           name: screenshots
           path: apple/Styli/screenshots/
           if-no-files-found: ignore
+
+      # Frame the simulator shots into App Store Connect 6.9" iPhone and 13" iPad slides.
+      - name: Build framed App Store screenshots
+        if: always()
+        run: |
+          if [ -d apple/Styli/screenshots ]; then
+            python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+            python3 apple/tools/appstore_shots.py apple/Styli/screenshots apple/Styli/appstore-screenshots || true
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: appstore-screenshots
+          path: apple/Styli/appstore-screenshots/
+          if-no-files-found: ignore
+
+      # Push draft App Store listing copy, review notes, and framed screenshots to App Store Connect (never submits).
+      - name: Sync App Store Connect draft listing
+        if: inputs.testflight || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
+            python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+            python3 apple/tools/appstore_sync.py apple/Styli/appstore-screenshots || echo "::warning::App Store draft sync did not complete"
+          fi

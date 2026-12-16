@@ -122,6 +122,7 @@ struct AppShell: View {
                 Text("Recording people may need their permission, and the rules differ by place: in some, everyone in the conversation has to agree. Styli keeps your recordings on your own devices.")
             }
             .onAppear {
+                ReviewPrompt.noteLaunch()
                 let c = core; model.onWritten = { [weak c] in c?.rescan() }
                 model.coreTrash = core.trash
                 if UserDefaults.standard.bool(forKey: "styliPanel") { model.panelShown = true }
@@ -269,10 +270,12 @@ struct AppShell: View {
     }
 
     private func closeAll() {
+        let hadNote = model.open != nil || model.markdown != nil
         model.editingCover = nil
         model.settling = nil
         model.markdown = nil
         model.closeNote()
+        if hadNote { ReviewPrompt.recordMoment() }
     }
 
     /// The .md file of a Markdown note: its place on disk, or the Markdown file inside it when that is a folder.

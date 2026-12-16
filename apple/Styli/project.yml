@@ -89,6 +89,8 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UISupportsDocumentBrowser: false
         UIApplicationSupportsIndirectInputEvents: true
+        # Standard HTTPS/TLS and local LAN sync only; avoids manual export-compliance prompts on every TestFlight upload.
+        ITSAppUsesNonExemptEncryption: false
     preBuildScripts:
       # One copy of the editor, as android/app/build.gradle.kts does: the web UI's editor bundle, tokens, fonts and
       # Document-view styles, laid out like the web UI's /static/ (the stylesheets' absolute URLs work unchanged),
