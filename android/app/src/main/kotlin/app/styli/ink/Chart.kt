@@ -154,16 +154,16 @@ data class Chart(
     fun kindOf(s: ChartSeries): ChartKind = if (kind == ChartKind.COMBO) s.kind else kind
 
     companion object {
-        /** Throwaway colours until the design system has a chart palette. */
-        val PALETTE = listOf(0xFF1565C0, 0xFFC62828, 0xFF2E7D32, 0xFFEF6C00, 0xFF4527A0, 0xFF00838F, 0xFFAD1457, 0xFF616161).map { it.toInt() }
+        /** Series palette, mirrored from chart-1..8 (light) in design/tokens.json. */
+        val PALETTE = listOf(0xFFC88A1E, 0xFF2F638E, 0xFFB34B3A, 0xFF3F7A52, 0xFF6F4A84, 0xFF2D7C7B, 0xFF9A5B2C, 0xFF6E6558).map { it.toInt() }
 
         /** The colour for series (or pie slice) number [i] when none was chosen. */
         fun colourFor(i: Int) = PALETTE[i % PALETTE.size]
 
-        /** Rising and falling (waterfall steps, candles), and totals. */
-        const val UP = 0xFF2E7D32.toInt()
-        const val DOWN = 0xFFC62828.toInt()
-        const val TOTAL = 0xFF1565C0.toInt()
+        /** Rising and falling (waterfall steps, candles), and totals (chart-4, chart-3, chart-2). */
+        const val UP = 0xFF3F7A52.toInt()
+        const val DOWN = 0xFFB34B3A.toInt()
+        const val TOTAL = 0xFF2F638E.toInt()
     }
 }
 

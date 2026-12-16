@@ -15,7 +15,7 @@ import { showToast } from "../toast.js";
 import { openDialog, textField, UserError } from "../dialogs.js";
 import {
   dropIndex, entryFor, moveEntry, removeEntry, saveBody, stateText, newPathFile, newPathText, suggestedStepText,
-  overviewNotes, skippedTitles, MAX_PATH_NOTES, roman, stopCount, offMapText,
+  overviewNotes, skippedTitles, MAX_PATH_NOTES, roman, stopCount, offMapText, parentsOf, childrenOf, toggleParent,
 } from "../pathlogic.js";
 import { here } from "../pathhere.js";
 
@@ -247,24 +247,36 @@ export function createPathsPanel(host) {
     const k = stop.k;
     const entries = path.entries;
     const entry = entries[k];
+    const prevs = parentsOf(entries, k);
+    const nexts = childrenOf(entries, k);
+    const navControls = (targets, isNext) => {
+      if (targets.length > 1) {
+        return h("div", { class: "paths-branch-choices" }, targets.map((t) => h("button", {
+          class: "sty-btn sty-btn--secondary paths-branch-btn", type: "button",
+          "aria-label": `${isNext ? "Next stop" : "Previous stop"}: ${entries[t].title}`,
+          title: entries[t].title,
+          onclick: () => host.focusStop(t),
+        }, isNext ? `${roman(t + 1)} ›` : `‹ ${roman(t + 1)}`)));
+      }
+      const target = targets[0];
+      return h("button", {
+        class: isNext ? "paths-stop-arrow is-next" : "paths-stop-arrow", type: "button",
+        "aria-label": isNext ? "Next stop" : "Previous stop", disabled: target === undefined,
+        onclick: () => { if (target !== undefined) host.focusStop(target); },
+      }, icon("back", 18));
+    };
     const about = h("textarea", {
       class: "sty-input", rows: 2, "aria-label": "About this stop", placeholder: "About this stop", disabled: lock,
       onchange: (ev) => setComment(k, ev.target.value),
     }, entry.comment || "");
     const el = h("div", { class: "paths-stop" },
-      // The note's name on the left with its folder beside it, and the arrows to the stops either side on the right.
+      // The note's name on the left with its folder beside it, and the arrows (or Roman numeral fork choices) on the right.
       h("div", { class: "paths-stop-main" },
         h("div", { class: "paths-stop-name" },
           h("h3", { class: "paths-stop-title" }, entry.title),
           stop.folder && stop.folder !== "." ? h("span", { class: "nexus-card-muted" }, stop.folder) : null),
-        h("button", {
-          class: "paths-stop-arrow", type: "button", "aria-label": "Previous stop", disabled: k === 0,
-          onclick: () => host.focusStop(k - 1),
-        }, icon("back", 18)),
-        h("button", {
-          class: "paths-stop-arrow is-next", type: "button", "aria-label": "Next stop", disabled: k === entries.length - 1,
-          onclick: () => host.focusStop(k + 1),
-        }, icon("back", 18))),
+        navControls(prevs, false),
+        navControls(nexts, true)),
       about,
       stop.cards || null,
       stop.onDevice
@@ -291,8 +303,8 @@ export function createPathsPanel(host) {
       const dy = ev.clientY - down.y;
       down = null;
       if (Math.abs(dx) > 60 && Math.abs(dy) < Math.abs(dx) / 2) {
-        const to = k + (dx < 0 ? 1 : -1);
-        if (path?.entries[to]) host.focusStop(to);
+        const targets = dx < 0 ? nexts : prevs;
+        if (targets.length === 1 && path?.entries[targets[0]]) host.focusStop(targets[0]);
       }
     });
     return el;
@@ -301,6 +313,20 @@ export function createPathsPanel(host) {
   function stopRow(entry, i, lock) {
     const text = stateText(entry.state);
     const atHere = here().at(path.id) === entry.id;
+    const earlier = i > 0 ? path.entries.slice(0, i).map((e, idx) => ({ e, idx })).filter(({ e }) => Boolean(e.id)) : [];
+    const curParents = parentsOf(path.entries, i);
+    const branchRow = !lock && earlier.length > 1
+      ? h("div", { class: "paths-branch-edit" },
+        h("span", { class: "paths-branch-label" }, "From:"),
+        earlier.map(({ e, idx }) => {
+          const on = curParents.includes(idx);
+          return h("button", {
+            class: on ? "sty-chip sty-chip--honey paths-branch-chip" : "sty-chip paths-branch-chip",
+            type: "button", title: e.title, "aria-pressed": on ? "true" : "false",
+            onclick: () => { entry.from = toggleParent(path.entries, i, e.id); save(); draw(); },
+          }, roman(idx + 1));
+        }))
+      : null;
     const row = h("li", { "data-index": String(i), class: atHere ? "is-here" : "" },
       h("div", { class: "paths-stop-head" },
         lock ? null : h("span", { class: "paths-grip", "aria-hidden": "true", title: "Drag to reorder" }, icon("grip", 18)),
@@ -309,6 +335,7 @@ export function createPathsPanel(host) {
         atHere ? h("span", { class: "sty-chip sty-chip--success" }, "You are here") : null),
       text ? h("span", { class: "sty-chip " + (entry.state === "missing" ? "sty-chip--danger" : "sty-chip--honey") }, text) : null,
       host.onMap(entry) ? null : h("p", { class: "paths-hint" }, offMapText(entry)),
+      branchRow,
       h("textarea", {
         class: "sty-input", rows: 1, "aria-label": `About ${entry.title} on this path`, placeholder: "About this stop", disabled: lock,
         onchange: (ev) => { entry.comment = ev.target.value; save(); },

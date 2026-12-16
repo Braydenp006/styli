@@ -37,11 +37,12 @@ func (b BadEntry) Unwrap() error { return b.Err }
 
 // Shown is one entry as the screens get it and send it back.
 type Shown struct {
-	Title   string `json:"title"`
-	Path    string `json:"path"`
-	ID      string `json:"id"`
-	Comment string `json:"comment"`
-	State   string `json:"state,omitempty"`
+	Title   string   `json:"title"`
+	Path    string   `json:"path"`
+	ID      string   `json:"id"`
+	From    []string `json:"from,omitempty"`
+	Comment string   `json:"comment"`
+	State   string   `json:"state,omitempty"`
 }
 
 // Opened is a path as the screens get it.
@@ -176,7 +177,7 @@ func Open(v *vault.Vault, id string, w Where) (Opened, error) {
 		return Gone
 	}
 	for i, e := range p.Entries {
-		out.Entries = append(out.Entries, Shown{Title: e.Title, Path: e.Path, ID: e.ID, Comment: e.Comment, State: state(e, statuses[i])})
+		out.Entries = append(out.Entries, Shown{Title: e.Title, Path: e.Path, ID: e.ID, From: append([]string(nil), e.From...), Comment: e.Comment, State: state(e, statuses[i])})
 	}
 	if strings.TrimSpace(p.Overview.Text) != "" {
 		out.Overview = &ShownOverview{Text: p.Overview.Text, Made: p.Overview.Made, Skip: append([]string{}, p.Overview.Skip...), Extra: p.Overview.Extra, Stale: p.OverviewStale(v)}
@@ -219,7 +220,7 @@ func Save(v *vault.Vault, id, title, description string, entries []Shown, overvi
 		p.Overview = Overview{Text: strings.TrimSpace(overview.Text), Made: overview.Made, Skip: overview.Skip, Extra: overview.Extra}
 	}
 	for _, e := range entries {
-		p.Entries = append(p.Entries, Entry{Title: e.Title, Path: e.Path, ID: e.ID, Comment: e.Comment})
+		p.Entries = append(p.Entries, Entry{Title: e.Title, Path: e.Path, ID: e.ID, From: append([]string(nil), e.From...), Comment: e.Comment})
 	}
 	if err := p.Check(); err != nil {
 		return "", BadEntry{err}

@@ -401,6 +401,25 @@ private struct StopRow: View {
                 if !entry.id.isEmpty && entry.id == ctl.here { Chip(text: "You are here") }
                 if !lock { IconBtn("Remove \(entry.title) from this path", CLOSE_X) { ctl.remove(i) } }
             }
+            let earlier = (!lock && i > 0) ? ctl.entries.prefix(i).enumerated().compactMap { idx, pe in pe.id.isEmpty ? nil : (idx, pe) } : []
+            if earlier.count > 1 {
+                let curParents = PathRules.parentsOf(ctl.entries, i)
+                FlowLayout(spacing: StySize.space1, lineSpacing: StySize.space1) {
+                    Text("From:").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+                    ForEach(earlier, id: \.0) { idx, pe in
+                        let on = curParents.contains(idx)
+                        Button { ctl.toggleParent(i, pe.id) } label: {
+                            Text(PathRules.roman(idx + 1))
+                                .font(StyType.caption).foregroundStyle(on ? Sty.honeyText : Sty.inkMuted)
+                                .padding(.horizontal, StySize.space2).padding(.vertical, 4)
+                                .background(on ? Sty.honeyTint : Sty.bg, in: StyShape.pill)
+                                .overlay { StyShape.pill.strokeBorder(on ? Sty.honeyText : Sty.edge, lineWidth: 1) }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Branch from \(pe.title)")
+                    }
+                }
+            }
             if let s = PathRules.stateText(entry.state) {
                 HStack {
                     Text(s).font(StyType.small).foregroundStyle(Sty.inkMuted)
@@ -597,8 +616,26 @@ struct PathStopView: View {
                         VStack(alignment: .leading, spacing: 2) { stopTitle(e); stopFolder }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    arrow(left: true, enabled: stop > 0) { onStop(stop - 1) }
-                    arrow(left: false, enabled: stop < last) { onStop(stop + 1) }
+                    let prevs = PathRules.parentsOf(ctl.entries, stop)
+                    let nexts = PathRules.childrenOf(ctl.entries, stop)
+                    if prevs.count > 1 {
+                        FlowLayout(spacing: StySize.space1, lineSpacing: StySize.space1) {
+                            ForEach(prevs, id: \.self) { t in
+                                branchArrow("Previous stop: \(ctl.entries[t].title)", "‹ \(PathRules.roman(t + 1))") { onStop(t) }
+                            }
+                        }
+                    } else {
+                        arrow(left: true, enabled: prevs.first != nil) { if let p = prevs.first { onStop(p) } }
+                    }
+                    if nexts.count > 1 {
+                        FlowLayout(spacing: StySize.space1, lineSpacing: StySize.space1) {
+                            ForEach(nexts, id: \.self) { t in
+                                branchArrow("Next stop: \(ctl.entries[t].title)", "\(PathRules.roman(t + 1)) ›") { onStop(t) }
+                            }
+                        }
+                    } else {
+                        arrow(left: false, enabled: nexts.first != nil) { if let n = nexts.first { onStop(n) } }
+                    }
                 }
                 VStack(alignment: .leading, spacing: StySize.space2) {
                     if !e.id.isEmpty && e.id == ctl.here { Chip(text: "You are here") }
@@ -629,8 +666,8 @@ struct PathStopView: View {
         // A swipe that is mostly sideways goes to the next or previous stop; up and down still scroll.
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { g in
             guard abs(g.translation.width) > 60, abs(g.translation.height) < abs(g.translation.width) / 2 else { return }
-            let to = g.translation.width < 0 ? stop + 1 : stop - 1
-            if ctl.entries.indices.contains(to) { onStop(to) }
+            let targets = g.translation.width < 0 ? PathRules.childrenOf(ctl.entries, stop) : PathRules.parentsOf(ctl.entries, stop)
+            if targets.count == 1, ctl.entries.indices.contains(targets[0]) { onStop(targets[0]) }
         })
         .onAppear { comment = e.comment }
         .onChange(of: stop) { old, s in
@@ -647,6 +684,19 @@ struct PathStopView: View {
 
     @ViewBuilder private var stopFolder: some View {
         if !info.folder.isEmpty && info.folder != "." { Text(info.folder).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1) }
+    }
+
+    /// A Roman numeral branch choice shown in place of a single arrow at a fork or rejoin.
+    private func branchArrow(_ what: String, _ label: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            Text(label).font(StyType.ui).foregroundStyle(Sty.honeyText)
+                .padding(.horizontal, StySize.space2).padding(.vertical, 6)
+                .frame(minHeight: 36)
+                .background(Sty.honeyTint, in: StyShape.pill)
+                .overlay { StyShape.pill.strokeBorder(Sty.honeyText, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(what)
     }
 
     /// An arrow beside the stop's name, to the stop before or after it.

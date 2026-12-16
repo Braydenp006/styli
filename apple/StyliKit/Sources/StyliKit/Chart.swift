@@ -247,14 +247,14 @@ public struct Chart: Hashable {
     /// How series [s] is drawn: its own kind in a combo, otherwise what the chart is.
     public func kindOf(_ s: ChartSeries) -> ChartKind { kind == .combo ? s.kind : kind }
 
-    /// Throwaway colours until the design system has a chart palette.
-    public static let PALETTE: [UInt32] = [0xFF1565C0, 0xFFC62828, 0xFF2E7D32, 0xFFEF6C00, 0xFF4527A0, 0xFF00838F, 0xFFAD1457, 0xFF616161]
+    /// Series palette, mirrored from chart-1..8 (light) in design/tokens.json.
+    public static let PALETTE: [UInt32] = [0xFFC88A1E, 0xFF2F638E, 0xFFB34B3A, 0xFF3F7A52, 0xFF6F4A84, 0xFF2D7C7B, 0xFF9A5B2C, 0xFF6E6558]
 
     /// The colour for series (or pie slice) number [i] when none was chosen.
     public static func colourFor(_ i: Int) -> UInt32 { PALETTE[i % PALETTE.count] }
 
-    /// Rising and falling (waterfall steps, candles), and totals.
-    public static let UP: UInt32 = 0xFF2E7D32
-    public static let DOWN: UInt32 = 0xFFC62828
-    public static let TOTAL: UInt32 = 0xFF1565C0
+    /// Rising and falling (waterfall steps, candles), and totals (chart-4, chart-3, chart-2).
+    public static let UP: UInt32 = 0xFF3F7A52
+    public static let DOWN: UInt32 = 0xFFB34B3A
+    public static let TOTAL: UInt32 = 0xFF2F638E
 }

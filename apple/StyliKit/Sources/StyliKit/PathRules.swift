@@ -153,15 +153,55 @@ public enum PathRules {
         public init(_ at: [Int], _ legs: [Leg]) { self.at = at; self.legs = legs }
     }
 
-    /// Where each stop of [entries] is on the map ([indexOf] gives a note's index, or nil) and the route between them.
+    /// Entry indices leading directly into stop [i]: explicit [from] parent IDs when set, else the previous stop.
+    public static func parentsOf(_ entries: [SyncCore.PathEntry], _ i: Int) -> [Int] {
+        guard entries.indices.contains(i) else { return [] }
+        let e = entries[i]
+        if !e.from.isEmpty {
+            var out: [Int] = []
+            for id in e.from {
+                if let j = entries.firstIndex(where: { !$0.id.isEmpty && $0.id == id }), j != i, !out.contains(j) {
+                    out.append(j)
+                }
+            }
+            return out
+        }
+        return i > 0 ? [i - 1] : []
+    }
+
+    /// Entry indices that stop [i] leads directly into (2+ at a fork).
+    public static func childrenOf(_ entries: [SyncCore.PathEntry], _ i: Int) -> [Int] {
+        entries.indices.filter { j in j != i && parentsOf(entries, j).contains(i) }
+    }
+
+    /// Toggles [parentId] on stop [i], returning [] when back to the linear previous-stop default.
+    public static func toggleParent(_ entries: [SyncCore.PathEntry], _ i: Int, _ parentId: String) -> [String] {
+        let cur = parentsOf(entries, i).compactMap { entries[$0].id.isEmpty ? nil : entries[$0].id }
+        let next = cur.contains(parentId) ? cur.filter { $0 != parentId } : cur + [parentId]
+        let prevId = i > 0 ? entries[i - 1].id : ""
+        return (next.isEmpty || (next.count == 1 && next[0] == prevId)) ? [] : next
+    }
+
+    /// Where each stop of [entries] is on the map ([indexOf] gives a note's index, or nil) and the route between them (following branches).
     public static func route(_ entries: [SyncCore.PathEntry], _ indexOf: (String) -> Int?, _ linked: (Int, Int) -> Bool) -> Route {
         let at = entries.map { e in (e.id.isEmpty || e.state == "missing" || e.state == "trash") ? -1 : (indexOf(e.id) ?? -1) }
-        let placed = at.filter { $0 >= 0 }
         var legs: [Leg] = []
-        if placed.count > 1 {
-            for k in 1..<placed.count {
-                let a = placed[k - 1], b = placed[k]
-                if a != b { legs.append(Leg(a, b, linked(a, b))) }
+        var seenEdge = Set<Int64>()
+        for j in entries.indices {
+            if at[j] < 0 { continue }
+            var visited = Set<Int>([j])
+            var queue = parentsOf(entries, j)
+            var head = 0
+            while head < queue.count {
+                let p = queue[head]; head += 1
+                if !visited.insert(p).inserted { continue }
+                if at[p] >= 0 {
+                    let a = at[p], b = at[j]
+                    let key = (Int64(a) << 32) | Int64(UInt32(bitPattern: Int32(b)))
+                    if a != b && seenEdge.insert(key).inserted { legs.append(Leg(a, b, linked(a, b))) }
+                } else {
+                    for gp in parentsOf(entries, p) where !visited.contains(gp) { queue.append(gp) }
+                }
             }
         }
         return Route(at, legs)

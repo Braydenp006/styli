@@ -133,14 +133,52 @@ object PathRules {
     /** A path on the map: [at] is each stop's note index (-1 when it has no spot), [legs] the route through those that do. */
     data class Route(val at: List<Int>, val legs: List<Leg>)
 
-    /** Where each stop of [entries] is on the map ([indexOf] gives a note's index, or null) and the route between them. */
+    /** Entry indices leading directly into stop [i]: explicit [from] parent IDs when set, else the previous stop. */
+    fun parentsOf(entries: List<SyncCore.PathEntry>, i: Int): List<Int> {
+        val e = entries.getOrNull(i) ?: return emptyList()
+        if (e.from.isNotEmpty()) {
+            val out = ArrayList<Int>(e.from.size)
+            for (id in e.from) {
+                val j = entries.indexOfFirst { it.id.isNotEmpty() && it.id == id }
+                if (j >= 0 && j != i && j !in out) out.add(j)
+            }
+            return out
+        }
+        return if (i > 0) listOf(i - 1) else emptyList()
+    }
+
+    /** Entry indices that stop [i] leads directly into (2+ at a fork). */
+    fun childrenOf(entries: List<SyncCore.PathEntry>, i: Int): List<Int> =
+        entries.indices.filter { j -> j != i && i in parentsOf(entries, j) }
+
+    /** Toggles [parentId] on stop [i], returning emptyList() when back to the linear previous-stop default. */
+    fun toggleParent(entries: List<SyncCore.PathEntry>, i: Int, parentId: String): List<String> {
+        val cur = parentsOf(entries, i).mapNotNull { entries[it].id.ifEmpty { null } }
+        val next = if (parentId in cur) cur.filter { it != parentId } else cur + parentId
+        val prevId = if (i > 0) entries[i - 1].id else ""
+        return if (next.isEmpty() || (next.size == 1 && next[0] == prevId)) emptyList() else next
+    }
+
+    /** Where each stop of [entries] is on the map ([indexOf] gives a note's index, or null) and the route between them (following branches). */
     fun route(entries: List<SyncCore.PathEntry>, indexOf: (String) -> Int?, linked: (Int, Int) -> Boolean): Route {
         val at = entries.map { e -> if (e.id.isEmpty() || e.state == "missing" || e.state == "trash") -1 else indexOf(e.id) ?: -1 }
-        val placed = at.filter { it >= 0 }
         val legs = ArrayList<Leg>()
-        for (k in 1 until placed.size) {
-            val a = placed[k - 1]; val b = placed[k]
-            if (a != b) legs.add(Leg(a, b, linked(a, b)))
+        val seenEdge = HashSet<Long>()
+        for (j in entries.indices) {
+            if (at[j] < 0) continue
+            val visited = HashSet<Int>().apply { add(j) }
+            val queue = ArrayDeque(parentsOf(entries, j))
+            while (queue.isNotEmpty()) {
+                val p = queue.removeFirst()
+                if (!visited.add(p)) continue
+                if (at[p] >= 0) {
+                    val a = at[p]; val b = at[j]
+                    val key = (a.toLong() shl 32) or (b.toLong() and 0xffffffffL)
+                    if (a != b && seenEdge.add(key)) legs.add(Leg(a, b, linked(a, b)))
+                } else {
+                    for (gp in parentsOf(entries, p)) if (gp !in visited) queue.add(gp)
+                }
+            }
         }
         return Route(at, legs)
     }

@@ -16,6 +16,7 @@ import { prefs } from "../prefs.js";
 import { dirname } from "../folders.js";
 import { createNotePane } from "./note.js";
 import { createHistoryPane } from "./history.js";
+import { createPdfPane } from "./pdfview.js";
 import { createFolderView } from "./folderview.js";
 import { createFolderTree } from "./foldertree.js";
 import { slideTabs } from "../atriumparts.js";
@@ -460,8 +461,9 @@ function dropArea(where, label) {
   });
   return el;
 }
+const pdfView = createPdfPane();
 const noteScreen = h("div", { class: "note-screen" }, panes, h("div", { class: "split-drop" }, dropArea("left", "Open here"), dropArea("right", "Open beside")));
-const workspaceEl = h("div", { class: "workspace" }, strip, tab.element, noteScreen, historyView.pane);
+const workspaceEl = h("div", { class: "workspace" }, strip, tab.element, noteScreen, historyView.pane, pdfView.pane);
 // data-view says what is on screen: a folder, a note, or a note's version history.
 export const element = h("div", { class: "vault", "data-view": "list" }, tree.element, workspaceEl);
 drawLayout();
@@ -487,6 +489,13 @@ export function show(route) {
     element.dataset.view = "history";
     drawPanes();
     historyView.show(route.id, route.version);
+    return;
+  }
+  if (route.name === "pdf") {
+    view = "pdf";
+    element.dataset.view = "pdf";
+    drawPanes();
+    pdfView.show(route.id, route.file, prefs.get().titles?.[route.id] || "PDF");
     return;
   }
   const page = pageKey(route);

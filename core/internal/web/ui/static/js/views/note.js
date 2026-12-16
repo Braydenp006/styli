@@ -27,6 +27,7 @@ import { splitCards, joinCards } from "../cardlogic.js";
 import { createAudireStrip } from "./audirenote.js";
 import { startRecording, canRecordHere } from "../audire.js";
 import { sumUp, noteLink } from "../sumup.js";
+import { isPdfName } from "./pdfview.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
@@ -1197,7 +1198,11 @@ export function createNotePane(host) {
     const items = [];
     if (note.files.length) {
       items.push({ label: `Attached files (${note.files.length})`, items: note.files.map((f) => ({
-        label: f.name, onSelect: () => window.open(`/api/notes/${encodeURIComponent(note.id)}/files/${f.index}`, "_blank", "noopener,noreferrer"),
+        label: f.name,
+        onSelect: () => {
+          if (isPdfName(f.name)) location.hash = href.pdf(note.id, f.index);
+          else window.open(`/api/notes/${encodeURIComponent(note.id)}/files/${f.index}`, "_blank", "noopener,noreferrer");
+        },
       })) });
     }
     if (note.has_note) {

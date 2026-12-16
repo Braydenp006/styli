@@ -374,7 +374,7 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** A path in the list: [path] is its file, with slashes; [modified] in epoch milliseconds; [about] its description's first line. */
     data class PathListed(val id: String, val title: String, val path: String, val modified: Long, val stops: Int = 0, val about: String = "")
     /** One stop of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved. */
-    data class PathEntry(val title: String, val path: String, val id: String, val comment: String, val state: String = "")
+    data class PathEntry(val title: String, val path: String, val id: String, val comment: String, val state: String = "", val from: List<String> = emptyList())
     /** An opened path; [path] is its own file, with slashes, which its links are relative to. Save it with [version] as the base. A path with [conflict] can't be saved here: it is settled in the Markdown editor. */
     data class PathDoc(val id: String, val path: String, val version: String, val conflict: Boolean, val title: String, val description: String, val entries: List<PathEntry>, val overview: PathOverview? = null)
 
@@ -388,7 +388,13 @@ class SyncCore(private val context: Context, private val root: File, private val
         val o = JSONObject(theCore().pathJSON(id))
         val a = o.optJSONArray("entries")
         PathDoc(o.getString("id"), o.optString("path"), o.getString("version"), o.optBoolean("conflict"), o.optString("title"), o.optString("description"),
-            (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { PathEntry(it.optString("title"), it.optString("path"), it.optString("id"), it.optString("comment"), it.optString("state")) } },
+            (0 until (a?.length() ?: 0)).map { i ->
+                a!!.getJSONObject(i).let {
+                    val f = it.optJSONArray("from")
+                    val from = (0 until (f?.length() ?: 0)).map { j -> f!!.getString(j) }
+                    PathEntry(it.optString("title"), it.optString("path"), it.optString("id"), it.optString("comment"), it.optString("state"), from)
+                }
+            },
             o.optJSONObject("overview")?.let { e ->
                 val skip = e.optJSONArray("skip")
                 PathOverview(e.optString("text"), e.optString("made"), (0 until (skip?.length() ?: 0)).map { skip!!.getString(it) }, e.optString("extra"), e.optBoolean("stale"))
@@ -398,7 +404,11 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** [overview] null leaves the file's overview as it is; an overview with no text removes it. */
     fun savePath(id: String, title: String, description: String, entries: List<PathEntry>, base: String, overview: PathOverview? = null): String {
         val a = org.json.JSONArray()
-        entries.forEach { e -> a.put(JSONObject().put("title", e.title).put("path", e.path).put("id", e.id).put("comment", e.comment)) }
+        entries.forEach { e ->
+            val obj = JSONObject().put("title", e.title).put("path", e.path).put("id", e.id).put("comment", e.comment)
+            if (e.from.isNotEmpty()) obj.put("from", org.json.JSONArray(e.from))
+            a.put(obj)
+        }
         val o = JSONObject().put("title", title).put("description", description).put("entries", a).put("base", base)
         if (overview != null) o.put("overview", JSONObject().put("text", overview.text).put("made", overview.made).put("skip", org.json.JSONArray(overview.skip)).put("extra", overview.extra))
         return asked { theCore().savePath(id, o.toString()) }.also { changes.trySend(Unit) }

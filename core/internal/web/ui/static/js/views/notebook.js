@@ -2,6 +2,7 @@
 // another in reading order. The atrium also turns it into a PDF (the Export as PDF link).
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
+import { href } from "../router.js";
 import { describeAIProgress, PROFILE_LABELS } from "../settingsform.js";
 
 const darkNow = () => matchMedia("(prefers-color-scheme: dark)").matches;
@@ -208,7 +209,7 @@ export function notebookView(note) {
     });
     if (res.pdf >= 0) {
       out.push(h("p", { class: "view-sub" }, "This note was made from a PDF. ",
-        h("a", { href: `${base}/files/${res.pdf}`, target: "_blank", rel: "noopener noreferrer" }, "Open the original PDF"), "."));
+        h("a", { href: href.pdf(id, res.pdf) }, "Open the original PDF"), "."));
     }
     setChildren(root, ...out);
     drawChosen();

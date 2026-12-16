@@ -124,6 +124,12 @@ final class PathController: ObservableObject {
         save()
     }
 
+    func toggleParent(_ i: Int, _ parentId: String) {
+        guard entries.indices.contains(i), !conflict else { return }
+        entries[i].from = PathRules.toggleParent(entries, i, parentId)
+        save()
+    }
+
     /// Adds `e` at the end of the path, unless its note is on it already.
     func add(_ e: SyncCore.PathEntry) {
         guard !conflict, ready else { return }

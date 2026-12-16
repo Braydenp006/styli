@@ -190,3 +190,40 @@ test("stopCount and offMapText word the panel", () => {
   assert.equal(offMapText({ state: "not_here" }), "Not on the map: this note isn't on this device.");
   assert.equal(offMapText({ state: "here" }), "Not on the map yet.");
 });
+
+test("parentsOf, childrenOf, toggleParent and routeOf handle forks and rejoins", async () => {
+  const { parentsOf, childrenOf, toggleParent, routeOf, saveBody } = await import("../ui/static/js/pathlogic.js");
+  const entries = [
+    { id: "n1", title: "Intro", path: "Intro.md", comment: "" },
+    { id: "n2", title: "Track A", path: "A.md", comment: "", from: ["n1"] },
+    { id: "n3", title: "Track B", path: "B.md", comment: "", from: ["n1"] },
+    { id: "n4", title: "Wrap", path: "Wrap.md", comment: "", from: ["n2", "n3"] },
+  ];
+  assert.deepEqual(parentsOf(entries, 0), []);
+  assert.deepEqual(childrenOf(entries, 0), [1, 2]);
+  assert.deepEqual(parentsOf(entries, 3), [1, 2]);
+  assert.deepEqual(childrenOf(entries, 3), []);
+
+  const idx = { n1: 10, n2: 20, n3: 30, n4: 40 };
+  const { route } = routeOf(entries, (id) => idx[id], (a, b) => a === 10 && b === 20);
+  assert.deepEqual(route, [
+    { a: 10, b: 20, linked: true },
+    { a: 10, b: 30, linked: false },
+    { a: 20, b: 40, linked: false },
+    { a: 30, b: 40, linked: false },
+  ]);
+
+  // Toggling n1 onto stop 2 (linear parent is n2) adds n1 beside n2; removing n2 leaves [n1].
+  const linear = [
+    { id: "n1", title: "A", path: "A.md", comment: "" },
+    { id: "n2", title: "B", path: "B.md", comment: "" },
+    { id: "n3", title: "C", path: "C.md", comment: "" },
+  ];
+  assert.deepEqual(toggleParent(linear, 2, "n1"), ["n2", "n1"]);
+  linear[2].from = ["n2", "n1"];
+  assert.deepEqual(toggleParent(linear, 2, "n2"), ["n1"]);
+
+  const body = saveBody({ title: "P", description: "", entries }, "v1");
+  assert.deepEqual(body.entries[3].from, ["n2", "n3"]);
+  assert.equal("from" in body.entries[0], false);
+});

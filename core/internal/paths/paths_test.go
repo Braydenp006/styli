@@ -22,7 +22,7 @@ func sameEntries(a, b []Entry) bool {
 		return false
 	}
 	for i := range a {
-		if a[i] != b[i] {
+		if !reflect.DeepEqual(a[i], b[i]) {
 			return false
 		}
 	}
@@ -305,5 +305,31 @@ func TestCardsBlockIsKept(t *testing.T) {
 	q, _ := Parse(p.String())
 	if len(q.Entries) != 2 || q.Cards != p.Cards {
 		t.Fatalf("%+v %q", q.Entries, q.Cards)
+	}
+}
+
+func TestBranchesRoundTrip(t *testing.T) {
+	in := Path{
+		Title: "Forked",
+		Entries: []Entry{
+			{Title: "Intro", Path: "Intro.md", ID: "n1"},
+			{Title: "Track A", Path: "A.md", ID: "n2", From: []string{"n1"}},
+			{Title: "Track B", Path: "B.md", ID: "n3", From: []string{"n1"}},
+			{Title: "Wrap", Path: "Wrap.md", ID: "n4", From: []string{"n2", "n3"}},
+		},
+	}
+	if err := in.Check(); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	got, ok := Parse(in.String())
+	if !ok {
+		t.Fatal("Parse returned ok=false")
+	}
+	if !sameEntries(got.Entries, in.Entries) {
+		t.Fatalf("entries = %+v, want %+v", got.Entries, in.Entries)
+	}
+	bad := Path{Title: "Bad", Entries: []Entry{{Title: "X", Path: "X.md", ID: "n1", From: []string{"a,b"}}}}
+	if err := bad.Check(); err == nil {
+		t.Fatal("Check accepted comma inside from ID")
 	}
 }

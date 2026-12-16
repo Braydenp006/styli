@@ -3,6 +3,7 @@
 //   #/                 all notes
 //   #/folder/<path>    one folder
 //   #/note/<id>        one note (add /page/<n> to open a notebook at that page)
+//   #/note/<id>/pdf/<n>  an attached PDF of that note, drawn in Styli's own PDF view
 //   #/note/<id>/history   its saved versions (add /<version> to open that one)
 //   #/trash  #/nexus  #/conflicts  #/activity  #/dashboard  #/settings
 //   #/nexus/path/<id>  the Nexus with one path selected (#/itinerarium/<id>, from before, opens it too)
@@ -20,6 +21,7 @@ export function parseRoute(hash) {
     case "note":
       if (rest.length === 1) return { name: "note", id: rest[0] };
       if (rest.length === 3 && rest[1] === "page" && /^[1-9]\d*$/.test(rest[2])) return { name: "note", id: rest[0], page: Number(rest[2]) };
+      if (rest.length === 3 && rest[1] === "pdf" && /^\d+$/.test(rest[2])) return { name: "pdf", id: rest[0], file: Number(rest[2]) };
       if (rest.length === 2 && rest[1] === "history") return { name: "history", id: rest[0] };
       if (rest.length === 3 && rest[1] === "history") return { name: "history", id: rest[0], version: rest[2] };
       return { name: "notfound" };
@@ -57,6 +59,7 @@ export const href = {
   home: () => "#/",
   folder: (path) => "#/folder/" + path.split("/").map(encodeURIComponent).join("/"),
   note: (id, page) => "#/note/" + encodeURIComponent(id) + (page > 0 ? "/page/" + page : ""),
+  pdf: (id, file) => "#/note/" + encodeURIComponent(id) + "/pdf/" + file,
   history: (id, version) => "#/note/" + encodeURIComponent(id) + "/history" + (version ? "/" + encodeURIComponent(version) : ""),
   trash: () => "#/trash",
   nexus: () => "#/nexus",

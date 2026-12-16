@@ -90,7 +90,7 @@ extension CoreAPI {
     public func openPath(_ id: String) throws -> SyncCore.PathDoc {
         let o = try CoreJson.object(try pathJSON(id))
         let entries = try CoreJson.objects(o["entries"]).map {
-            SyncCore.PathEntry(title: CoreJson.string($0["title"]), path: CoreJson.string($0["path"]), id: CoreJson.string($0["id"]), comment: CoreJson.string($0["comment"]), state: CoreJson.string($0["state"]))
+            SyncCore.PathEntry(title: CoreJson.string($0["title"]), path: CoreJson.string($0["path"]), id: CoreJson.string($0["id"]), comment: CoreJson.string($0["comment"]), state: CoreJson.string($0["state"]), from: (try? CoreJson.strings($0["from"])) ?? [])
         }
         var overview: PathOverview?
         if let e = o["overview"] as? [String: Any] {
@@ -105,7 +105,11 @@ extension CoreAPI {
     /// [overview] nil leaves the file's overview as it is; an overview with no text removes it.
     public func savePath(_ id: String, _ title: String, _ description: String, _ entries: [SyncCore.PathEntry], _ base: String, _ overview: PathOverview? = nil) throws -> String {
         var o: JsonMap = ["title": title, "description": description]
-        o.put("entries", entries.map { e -> Any? in ["title": e.title, "path": e.path, "id": e.id, "comment": e.comment] as JsonMap })
+        o.put("entries", entries.map { e -> Any? in
+            var m: JsonMap = ["title": e.title, "path": e.path, "id": e.id, "comment": e.comment]
+            if !e.from.isEmpty { m.put("from", e.from.map { $0 as Any? }) }
+            return m
+        })
         o.put("base", base)
         if let overview { o.put("overview", ["text": overview.text, "made": overview.made, "skip": overview.skip.map { $0 as Any? }, "extra": overview.extra] as JsonMap) }
         return try savePath(id, js: MiniJson.write(o))
@@ -235,9 +239,9 @@ public enum SyncCore {
 
     /// One stop of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved.
     public struct PathEntry: Equatable, Hashable {
-        public var title: String, path: String, id: String, comment: String, state: String
-        public init(title: String, path: String, id: String, comment: String, state: String = "") {
-            self.title = title; self.path = path; self.id = id; self.comment = comment; self.state = state
+        public var title: String, path: String, id: String, comment: String, state: String, from: [String]
+        public init(title: String, path: String, id: String, comment: String, state: String = "", from: [String] = []) {
+            self.title = title; self.path = path; self.id = id; self.comment = comment; self.state = state; self.from = from
         }
     }
 

@@ -172,6 +172,11 @@ class PathController(private val context: Context, private val scope: CoroutineS
     }
     fun remove(i: Int) { if (i in entries.indices) { entries.removeAt(i); save(reopen = overview != null) } }
     fun setComment(i: Int, c: String) { if (i in entries.indices && entries[i].comment != c) { entries[i] = entries[i].copy(comment = c); save() } }
+    fun toggleParent(i: Int, parentId: String) {
+        if (i !in entries.indices || conflict) return
+        entries[i] = entries[i].copy(from = PathRules.toggleParent(entries.toList(), i, parentId))
+        save()
+    }
 
     /** Adds [e] at the end of the path, unless its note is on it already. */
     fun add(e: SyncCore.PathEntry) {
@@ -536,6 +541,25 @@ private fun StopRow(ctl: PathController, i: Int, e: SyncCore.PathEntry, onMap: B
             )
             if (!lock) PanelIcon("Remove ${e.title} from this path", Icons24.CLOSE) { ctl.remove(i) }
         }
+        val earlier = if (!lock && i > 0) ctl.entries.take(i).mapIndexedNotNull { idx, pe -> if (pe.id.isNotEmpty()) idx to pe else null } else emptyList()
+        if (earlier.size > 1) {
+            val curParents = PathRules.parentsOf(ctl.entries, i)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space1), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+                Text("From:", Modifier.align(Alignment.CenterVertically), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+                for ((idx, pe) in earlier) {
+                    val on = idx in curParents
+                    Text(
+                        PathRules.roman(idx + 1),
+                        Modifier.clip(StyShapes.Badge)
+                            .background(if (on) sty.honeyTint else sty.bg)
+                            .border(1.dp, if (on) sty.honeyText else sty.edge, StyShapes.Badge)
+                            .clickable { ctl.toggleParent(i, pe.id) }
+                            .padding(horizontal = StySize.space2, vertical = 4.dp),
+                        color = if (on) sty.honeyText else sty.inkMuted, fontFamily = DisplayFont, style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
         PathRules.stateText(e.state)?.let { s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(s, Modifier.weight(1f, fill = false), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
@@ -671,21 +695,40 @@ fun PathStopView(ctl: PathController, info: PathStopInfo, onStop: (Int) -> Unit,
             detectHorizontalDragGestures(
                 onDragStart = { dx = 0f },
                 onDragEnd = {
-                    val to = if (dx < -60.dp.toPx()) info.stop + 1 else if (dx > 60.dp.toPx()) info.stop - 1 else -1
-                    if (to in ctl.entries.indices) onStop(to)
+                    val thresh = 60.dp.toPx()
+                    val prevs = PathRules.parentsOf(ctl.entries, info.stop)
+                    val nexts = PathRules.childrenOf(ctl.entries, info.stop)
+                    val to = if (dx < -thresh) nexts.singleOrNull() else if (dx > thresh) prevs.singleOrNull() else null
+                    if (to != null && to in ctl.entries.indices) onStop(to)
                 },
             ) { _, d -> dx += d }
         },
         verticalArrangement = Arrangement.spacedBy(StySize.space3),
     ) {
-        // The note's name on the left with its folder beside it (below it when they do not fit), arrows on the right.
+        val prevs = PathRules.parentsOf(ctl.entries, info.stop)
+        val nexts = PathRules.childrenOf(ctl.entries, info.stop)
+        // The note's name on the left with its folder beside it (below it when they do not fit), arrows or Roman numeral fork choices on the right.
         Row(verticalAlignment = Alignment.CenterVertically) {
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.Bottom) {
                 Text(e.title, Modifier.alignByBaseline(), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
                 if (info.folder.isNotEmpty() && info.folder != ".") Text(info.folder, Modifier.alignByBaseline(), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
-            StopArrow("Previous stop", info.stop > 0, mirrored = false) { onStop(info.stop - 1) }
-            StopArrow("Next stop", info.stop < ctl.entries.size - 1, mirrored = true) { onStop(info.stop + 1) }
+            if (prevs.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space1)) {
+                    for (t in prevs) BranchArrow("Previous stop: ${ctl.entries[t].title}", "‹ ${PathRules.roman(t + 1)}") { onStop(t) }
+                }
+            } else {
+                val p = prevs.firstOrNull()
+                StopArrow("Previous stop", p != null, mirrored = false) { if (p != null) onStop(p) }
+            }
+            if (nexts.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space1)) {
+                    for (t in nexts) BranchArrow("Next stop: ${ctl.entries[t].title}", "${PathRules.roman(t + 1)} ›") { onStop(t) }
+                }
+            } else {
+                val n = nexts.firstOrNull()
+                StopArrow("Next stop", n != null, mirrored = true) { if (n != null) onStop(n) }
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                 if (e.id.isNotEmpty() && e.id == ctl.here) Text(
@@ -708,6 +751,17 @@ fun PathStopView(ctl: PathController, info: PathStopInfo, onStop: (Int) -> Unit,
             OutlinedButton({ ctl.move(info.stop, info.stop + 1); onStop(info.stop + 1) }, enabled = info.stop < ctl.entries.size - 1) { Text("Move down") }
         }
     }
+}
+
+/** A Roman numeral branch choice shown in place of a single arrow at a fork or rejoin. */
+@Composable
+private fun BranchArrow(what: String, label: String, onClick: () -> Unit) {
+    val sty = LocalSty.current
+    Box(
+        Modifier.heightIn(min = 36.dp).clip(StyShapes.Badge).background(sty.honeyTint).border(1.dp, sty.honeyText, StyShapes.Badge)
+            .clickable(onClick = onClick).semantics { contentDescription = what }.padding(horizontal = StySize.space2, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = sty.honeyText, fontFamily = DisplayFont, style = MaterialTheme.typography.labelLarge) }
 }
 
 /** The way to the stop either side: a chevron beside the stop's name, greyed when there is no stop that way. */

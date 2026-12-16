@@ -1,6 +1,9 @@
 package paths
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func fakeLookup(idToPath, pathToID map[string]string) Lookup {
 	return Lookup{
@@ -84,7 +87,7 @@ func TestResolveMissingNoIDEntryIsUntouched(t *testing.T) {
 	if got[0] != Missing {
 		t.Fatalf("status = %v, want Missing", got[0])
 	}
-	if p.Entries[0] != orig {
+	if !reflect.DeepEqual(p.Entries[0], orig) {
 		t.Errorf("entry = %+v, want %+v", p.Entries[0], orig)
 	}
 }
@@ -99,7 +102,7 @@ func TestResolveTrashedNoteKeepsOldPath(t *testing.T) {
 	if got[0] != Missing {
 		t.Fatalf("status = %v, want Missing", got[0])
 	}
-	if p.Entries[0] != orig {
+	if !reflect.DeepEqual(p.Entries[0], orig) {
 		t.Errorf("entry = %+v, want %+v", p.Entries[0], orig)
 	}
 }
@@ -115,7 +118,7 @@ func TestResolveDoesNotRepointToNoteAtOldPath(t *testing.T) {
 	if got[0] != Missing {
 		t.Fatalf("status = %v, want Missing", got[0])
 	}
-	if p.Entries[0] != orig {
+	if !reflect.DeepEqual(p.Entries[0], orig) {
 		t.Errorf("entry = %+v, want %+v", p.Entries[0], orig)
 	}
 }

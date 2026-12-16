@@ -17,14 +17,31 @@ const Marker = "<!-- styli:path -->"
 // package). A path keeps that block as written, after everything else.
 const cardsMarker = "<!-- styli:cards -->"
 
-var entryLine = regexp.MustCompile(`^\s*\d+\.\s+\[(.*?)\]\((.*?)\)(?:\s*<!--\s*styli:id=(\S+?)\s*-->)?\s*$`)
+var entryLine = regexp.MustCompile(`^\s*\d+\.\s+\[(.*?)\]\((.*?)\)(?:\s*<!--\s*styli:([^>]*?)\s*-->)?\s*$`)
+
+func parseEntryComment(raw string) (id string, from []string) {
+	for _, tok := range strings.Fields(raw) {
+		switch {
+		case strings.HasPrefix(tok, "id="):
+			id = strings.TrimPrefix(tok, "id=")
+		case strings.HasPrefix(tok, "from="):
+			for _, f := range strings.Split(strings.TrimPrefix(tok, "from="), ",") {
+				if f != "" {
+					from = append(from, f)
+				}
+			}
+		}
+	}
+	return id, from
+}
 
 // Entry is one step of the path.
 type Entry struct {
-	Title   string // link text
-	Path    string // the file the link names, with %20 and the like undone (see link.go)
-	ID      string // from <!-- styli:id=ID -->; "" when the comment is absent
-	Comment string // commentary lines joined with "\n", unindented; "" when none
+	Title   string   // link text
+	Path    string   // the file the link names, with %20 and the like undone (see link.go)
+	ID      string   // from <!-- styli:id=ID -->; "" when the comment is absent
+	From    []string // optional parent stop IDs from from=ID1,ID2 (branches / rejoins); empty means previous stop
+	Comment string   // commentary lines joined with "\n", unindented; "" when none
 }
 
 // Path is a whole path file.
@@ -104,7 +121,8 @@ func Parse(src string) (p Path, ok bool) {
 			continue
 		}
 		if m := entryLine.FindStringSubmatch(line); m != nil {
-			p.Entries = append(p.Entries, Entry{Title: m[1], Path: readLink(m[2]), ID: m[3]})
+			id, from := parseEntryComment(m[3])
+			p.Entries = append(p.Entries, Entry{Title: m[1], Path: readLink(m[2]), ID: id, From: from})
 			continue
 		}
 		if len(p.Entries) == 0 {
@@ -137,8 +155,15 @@ func (p Path) String() string {
 		// Every entry is "1.": renderers still count 1, 2, 3, and moving an
 		// entry changes only its own lines, so reorders merge cleanly.
 		fmt.Fprintf(&b, "1. [%s](%s)", e.Title, writeLink(e.Path))
+		var meta []string
 		if e.ID != "" {
-			fmt.Fprintf(&b, " <!-- styli:id=%s -->", e.ID)
+			meta = append(meta, "id="+e.ID)
+		}
+		if len(e.From) > 0 {
+			meta = append(meta, "from="+strings.Join(e.From, ","))
+		}
+		if len(meta) > 0 {
+			fmt.Fprintf(&b, " <!-- styli:%s -->", strings.Join(meta, " "))
 		}
 		b.WriteString("\n")
 		for _, line := range strings.Split(e.Comment, "\n") {
@@ -195,6 +220,11 @@ func (p Path) Check() error {
 			return fmt.Errorf("%w: entry %d: title", ErrInvalid, i+1)
 		case strings.ContainsAny(e.ID, " \t\r\n") || strings.Contains(e.ID, "-->"):
 			return fmt.Errorf("%w: entry %d: ID", ErrInvalid, i+1)
+		}
+		for _, f := range e.From {
+			if f == "" || strings.ContainsAny(f, " \t\r\n,") || strings.Contains(f, "-->") {
+				return fmt.Errorf("%w: entry %d: from", ErrInvalid, i+1)
+			}
 		}
 		for _, line := range strings.Split(e.Comment, "\n") {
 			if readsAsMarkup(line) {

@@ -63,7 +63,11 @@ export function saveBody(path, base) {
   const body = {
     title: path.title,
     description: path.description,
-    entries: path.entries.map((e) => ({ title: e.title, path: e.path, id: e.id, comment: e.comment })),
+    entries: path.entries.map((e) => {
+      const out = { title: e.title, path: e.path, id: e.id, comment: e.comment };
+      if (e.from?.length) out.from = e.from.slice();
+      return out;
+    }),
     base,
   };
   if (path.overview && typeof path.overview === "object") body.overview = overviewBody(path.overview);
@@ -103,24 +107,76 @@ export function roman(n) {
   return out;
 }
 
+// The entry indexes that lead directly into stop `i`. When `entries[i].from`
+// lists parent stop IDs, those are used (skipping unknown or self IDs);
+// otherwise stop `i` follows stop `i - 1` (the linear default).
+export function parentsOf(entries, i) {
+  const e = entries[i];
+  if (!e) return [];
+  if (e.from?.length) {
+    const out = [];
+    for (const id of e.from) {
+      const j = entries.findIndex((x) => x.id && x.id === id);
+      if (j >= 0 && j !== i && !out.includes(j)) out.push(j);
+    }
+    return out;
+  }
+  return i > 0 ? [i - 1] : [];
+}
+
+// The entry indexes that stop `i` leads directly into (a fork has 2+).
+export function childrenOf(entries, i) {
+  const out = [];
+  for (let j = 0; j < entries.length; j++) {
+    if (j !== i && parentsOf(entries, j).includes(i)) out.push(j);
+  }
+  return out;
+}
+
+// Toggles parent `parentId` on entry `i` (keeping default linear `from: []`
+// when the only parent is the previous stop).
+export function toggleParent(entries, i, parentId) {
+  const cur = parentsOf(entries, i).map((j) => entries[j]?.id).filter(Boolean);
+  const next = cur.includes(parentId) ? cur.filter((id) => id !== parentId) : cur.concat([parentId]);
+  const prevId = i > 0 ? entries[i - 1]?.id : "";
+  if (next.length === 0 || (next.length === 1 && next[0] === prevId)) return [];
+  return next;
+}
+
 // Where each stop is on the map: `indexOf` gives a note ID's place among the
 // map's notes, or undefined. Answers { at: a map index or -1 for each entry,
-// route: [{ a, b, linked }] between stops that are both on the map, in order,
-// skipping the ones that are not }. `linked(a, b)` says whether the map has a
-// link between two of its notes.
+// route: [{ a, b, linked }] between placed stops following branches (or linear
+// order when `from` is absent), skipping off-map stops }. `linked(a, b)` says
+// whether the map has a link between two of its notes.
 export function routeOf(entries, indexOf, linked) {
   const at = entries.map((e) => {
     if (!e.id || e.state === "missing" || e.state === "trash") return -1;
     const i = indexOf(e.id);
     return Number.isInteger(i) ? i : -1;
   });
-  const placed = at.filter((i) => i >= 0);
   const route = [];
-  for (let k = 1; k < placed.length; k++) {
-    const a = placed[k - 1];
-    const b = placed[k];
-    if (a === b) continue;
-    route.push({ a, b, linked: Boolean(linked(a, b)) });
+  const seenEdge = new Set();
+  for (let j = 0; j < entries.length; j++) {
+    if (at[j] < 0) continue;
+    // Walk past any off-map ancestors to connect to the nearest placed parent(s).
+    const visited = new Set([j]);
+    const queue = [...parentsOf(entries, j)];
+    while (queue.length) {
+      const p = queue.shift();
+      if (visited.has(p)) continue;
+      visited.add(p);
+      if (at[p] >= 0) {
+        const a = at[p];
+        const b = at[j];
+        const key = `${a}->${b}`;
+        if (a !== b && !seenEdge.has(key)) {
+          seenEdge.add(key);
+          route.push({ a, b, linked: Boolean(linked(a, b)) });
+        }
+      } else {
+        for (const gp of parentsOf(entries, p)) if (!visited.has(gp)) queue.push(gp);
+      }
+    }
   }
   return { at, route };
 }
