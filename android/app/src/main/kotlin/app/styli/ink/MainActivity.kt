@@ -93,6 +93,7 @@ import app.styli.ink.proto.Template
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Shots.read(this)
         if (AppBackupPrefs.isEnabled(this)) StyliBackupAgent.changed(this) // settings changed since are sent at Android's next backup
         setContent { StyliTheme { Root() } }
     }
@@ -117,7 +118,7 @@ private fun Root() {
     }
     if (!allowed) { AccessScreen(); return }
     // Where the notes live: chosen at the first start, and changeable in Settings. [picked] is a folder just chosen that waits for a yes.
-    var rootDir by remember { mutableStateOf(Storage.saved(context)) }
+    var rootDir by remember { mutableStateOf(Storage.saved(context) ?: if (Shots.on) Storage.default().also { Storage.save(context, it) } else null) }
     var picked by remember { mutableStateOf<File?>(null) }
     val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -295,7 +296,7 @@ private fun Root() {
     }
     fun chooseNotes() = pickNotes.launch(arrayOf("*/*")) // .note and .sdocx have no MIME type of their own; the core says what it can't read
     // The first start (or the first since importing came in): offer it once, once the notes folder is chosen.
-    var offerImport by remember { mutableStateOf(!Storage.importOffered(context)) }
+    var offerImport by remember { mutableStateOf(!Storage.importOffered(context) && !Shots.on) }
     if (offerImport) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { Storage.markImportOffered(context); offerImport = false },

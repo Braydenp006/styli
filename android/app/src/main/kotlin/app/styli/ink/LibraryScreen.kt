@@ -174,7 +174,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var creating by remember { mutableStateOf(false) }
     var coverFor by remember { mutableStateOf<NoteFile?>(null) } // the note whose cover menu is open
     var action by remember { mutableStateOf<Action?>(null) }
-    var tab by remember { mutableIntStateOf(0) } // 0 Tabularium, 1 Nexus (paths are in it), 2 Audire, 3 Trash, 4 Settings
+    var tab by remember { mutableIntStateOf(Shots.tab) } // 0 Tabularium, 1 Nexus (paths are in it), 2 Audire, 3 Trash, 4 Settings
     var menuOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
     var newMarkdown by remember { mutableStateOf<Folder?>(null) } // the folder a new Markdown file is being named for

@@ -1,0 +1,112 @@
+name: Screenshots
+
+# Pictures of every screen, to look at without the devices: download them from the run's page (Artifacts). The iPhone and
+# iPad pictures come from the Apple workflow. Sample notes only, never a real vault.
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "core/internal/web/ui/**", "tools/a11y/**", ".github/workflows/screenshots.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The desktop app is the web UI in the system's web view: Chromium stands for Windows (WebView2), WebKit for macOS and
+  # Linux. Every page, light and dark, at a laptop window's size and a phone's.
+  desktop-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - run: make build
+      - run: npm ci && npx playwright install --with-deps chromium webkit && node shots.mjs ../../out/web-shots
+        working-directory: tools/a11y
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots-desktop-and-web
+          path: out/web-shots/
+          if-no-files-found: ignore
+
+  # The Android app in an emulator, as a phone and as a tablet (upright and on its side): each tab, light and dark.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "ndk;27.3.13750724" "cmake;3.22.1" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+      - name: Install gomobile at the version in go.mod
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      - run: make android-core ANDROID_HOME="$ANDROID_HOME"
+      - run: ./gradlew assembleDebug
+        working-directory: android
+      - name: Let the emulator use the processor's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Photograph each tab on a phone and a tablet
+        run: |
+          apk=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)
+          mkdir -p out/android-shots
+          tabs="tabularium nexus audire trash settings"
+          shoot() { # $1 the picture's name prefix
+            i=0
+            for t in $tabs; do
+              adb shell am force-stop app.styli.ink
+              adb shell am start -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab $i >/dev/null
+              sleep 8
+              adb exec-out screencap -p > "out/android-shots/$1-$t.png"
+              i=$((i+1))
+            done
+          }
+          for d in phone:pixel_7 tablet:pixel_tablet; do
+            name=${d%%:*}; device=${d#*:}
+            echo no | avdmanager create avd -n "$name" -k "system-images;android-35;google_apis;x86_64" -d "$device" --force
+            $ANDROID_HOME/emulator/emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+            adb wait-for-device
+            until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 5; done
+            sleep 10
+            adb install -r -g "$apk"
+            adb shell appops set app.styli.ink MANAGE_EXTERNAL_STORAGE allow # the notes folder is in shared storage
+            adb shell settings put system accelerometer_rotation 0
+            adb shell settings put system user_rotation 0
+            shoot "$name-light"
+            adb shell cmd uimode night yes
+            shoot "$name-dark"
+            adb shell cmd uimode night no
+            if [ "$name" = tablet ]; then
+              adb shell settings put system user_rotation 1 # turned a quarter: the Pixel Tablet starts on its side, so this is upright
+              shoot "tablet-turned-light"
+            fi
+            adb emu kill
+            while adb devices | grep -q emulator; do sleep 2; done
+          done
+          ls out/android-shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots-android
+          path: out/android-shots/
+          if-no-files-found: ignore

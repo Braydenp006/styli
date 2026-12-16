@@ -106,7 +106,7 @@ object TourState {
 
     /** The first start, on an empty notes folder: offer the tour once. */
     fun maybeOffer(context: Context, isEmpty: Boolean) {
-        if (!active && isEmpty && !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)) start(fromIntro = true)
+        if (!Shots.on && !active && isEmpty && !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)) start(fromIntro = true)
     }
 
     fun dismiss(context: Context) {
