@@ -448,7 +448,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 if (file.kind == FileKind.INK || file.kind == FileKind.MARKDOWN) {
                     val ext = if (file.kind == FileKind.INK) ".ink" else ".md"
                     DropdownMenuItem({ Text("Sum up") }, { menu = false; sumUp(folder, listOf(file), file.name, "From [" + file.name + "](" + (file.name + ext).replace(" ", "%20") + ")") })
-                    if (AudireLive.note == null) DropdownMenuItem({ Text("Record into this note") }, {
+                    if (AudireLive.note == null && !AudireLive.starting) DropdownMenuItem({ Text("Record into this note") }, {
                         menu = false
                         val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
                         if (!granted) {
@@ -517,13 +517,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var recordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) } // where the recording bar's glass is
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val sideBar = !phone && cfg.screenWidthDp > cfg.screenHeightDp
-    // The glass section pill's footprint in tablet landscape: 12 dp in from the edge, 76 dp of tabs, 12 dp of gap.
+    // The glass section pill's footprint in tablet landscape: 8 dp in from the edge, 76 dp of tabs, 8 dp of gap.
     // Everything anchored to the left keeps this much clear of it (the pill itself is a floating overlay).
-    val railW = if (sideBar) 76.dp + StySize.space3 * 2 else 0.dp
+    val railW = if (sideBar) 76.dp + StySize.space2 * 2 else 0.dp
     // A recording in the pill makes it wider (landscape) or taller (portrait); what is beside it moves to make room,
     // in step with the pill's own growth. The full view covers everything, so this stays put while it is open.
     val recRoom by androidx.compose.animation.core.animateDpAsState(
-        if (AudireLive.note != null) (if (sideBar) REC_COL_W else REC_ROW_H) else 0.dp,
+        if (AudireLive.note != null || AudireLive.starting) (if (sideBar) REC_COL_W else REC_ROW_H) else 0.dp,
         androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f), label = "recording room",
     )
     val pillDock = remember { PillDockState() }
@@ -531,7 +531,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     val scrollMinimize = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                val locked = pillDock.item != null || (AudireLive.note != null && !AudireLive.expanded)
+                val locked = pillDock.item != null || (AudireLive.note != null || AudireLive.starting) && !AudireLive.expanded
                 if (locked) {
                     if (barMinimized) barMinimized = false
                 } else if (available.y < -14f) {
@@ -543,7 +543,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             }
         }
     }
-    androidx.compose.runtime.LaunchedEffect(tab, pillDock.item?.slot, AudireLive.note != null) { barMinimized = false }
+    androidx.compose.runtime.LaunchedEffect(tab, pillDock.item?.slot, AudireLive.note != null, AudireLive.starting) { barMinimized = false }
     androidx.compose.runtime.CompositionLocalProvider(LocalPillDock provides pillDock, LocalPillVertical provides sideBar) {
     Box(Modifier.fillMaxSize().background(sty.bg)) {
         Box(Modifier.fillMaxSize().nestedScroll(scrollMinimize)) {
@@ -558,7 +558,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             Box(
                 // On a phone the panel would leave the page a sliver, so it lies over the page instead of pushing it aside.
                 Modifier.fillMaxSize().then(if (panelSettled && !phone) Modifier.padding(start = PANEL_W + railW) else Modifier)
-                    .graphicsLayer { translationX = if (panelSettled || phone) 0f else slide.value * PANEL_W.toPx() },
+                    .graphicsLayer { translationX = if (panelSettled || phone) 0f else slide.value * (PANEL_W + railW).toPx() },
             ) {
                 // The Tabularium stays built while another tab shows (only hidden), and Settings and the Nexus once opened: switching
                 // back then shows them at once, where they were. The other tabs are built when shown and let go when left.
@@ -837,9 +837,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 }
             }
             // The panel stays composed (only unplaced while shut), so opening it the first time does not build the whole tree mid-slide.
-            // In tablet landscape it opens beside the section pill rather than under it.
-            Box(Modifier.padding(start = railW).width(PANEL_W).fillMaxHeight().shownOnlyIf(panelSeen).graphicsLayer { translationX = (slide.value - 1f) * PANEL_W.toPx() }) {
-                FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
+            // In tablet landscape it runs under the section pill, so the pill frosts the panel's edge and the colours meet.
+            Box(Modifier.width(PANEL_W + railW).fillMaxHeight().shownOnlyIf(panelSeen).graphicsLayer { translationX = (slide.value - 1f) * (PANEL_W + railW).toPx() }) {
+                FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, startPad = if (sideBar) railW else 0.dp, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
             }
             }
             // The arrow stays in the bottom left corner of the screen, over the panel when it is open (not pushed by it).
@@ -873,7 +873,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         // Floating glass section pill: along the bottom in portrait/phone, vertical along the left on tablet landscape.
         // Integrates recording (pure glass) and docked cards/sheets (tinted glass), shrinks to a compact icon-only pill on scroll.
         val tabs = remember { listOf(Ic.LIBRARY to "Tabularium", Ic.NEXUS to "Nexus", Ic.MIC to "Audire", Ic.TRASH to "Trash", Ic.SETTINGS to "Settings") }
-        val recording = AudireLive.note != null && !AudireLive.expanded
+        val recording = (AudireLive.note != null || AudireLive.starting) && !AudireLive.expanded
         val docked = pillDock.item
         val expanded = recording || docked != null
         val heavyTint = docked?.tinted == true
@@ -897,7 +897,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             }
         }
         val pillAlign = if (sideBar) Alignment.CenterStart else Alignment.BottomCenter
-        val pillOuterMod = if (sideBar) Modifier.align(pillAlign).padding(start = StySize.space3, top = StySize.space6, bottom = StySize.space6)
+        val pillOuterMod = if (sideBar) Modifier.align(pillAlign).padding(start = StySize.space2, top = StySize.space6, bottom = StySize.space6)
         else Modifier.align(pillAlign).navigationBarsPadding().padding(horizontal = if (phone) StySize.space3 else StySize.space6, vertical = StySize.space2)
         Box(pillOuterMod) {
             // Shrunk by a scroll: never a single icon — every tab stays, only the names go; a tap brings them back.
@@ -907,8 +907,14 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 var spotSize by remember(sideBar) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
                 var tabsAt by remember(sideBar) { mutableStateOf(Offset.Zero) }
                 val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                // The glass sizes itself to its content (animateContentSize below), so the content itself must move in
+                // step with the same spring: the icons and the capsule shrink together, never one waiting for the other.
+                val glassSpring = androidx.compose.animation.core.spring<Dp>(dampingRatio = 0.82f, stiffness = 380f)
+                val rowW by androidx.compose.animation.core.animateDpAsState(if (mini) 48.dp else 76.dp, glassSpring, label = "pill row width")
+                val itemH by androidx.compose.animation.core.animateDpAsState(if (mini) 48.dp else 56.dp, glassSpring, label = "pill item height")
+                val labelAlpha by androidx.compose.animation.core.animateFloatAsState(if (mini) 0f else 1f, androidx.compose.animation.core.tween(120), label = "pill label")
                 val tabItems: @Composable () -> Unit = {
-                    val tabRowMod = (if (sideBar) Modifier.width(if (mini) 56.dp else 76.dp).heightIn(max = 520.dp) else if (mini) Modifier.height(48.dp) else Modifier.fillMaxWidth().height(56.dp))
+                    val tabRowMod = (if (sideBar) Modifier.width(rowW).heightIn(max = 520.dp) else if (mini) Modifier.height(itemH) else Modifier.fillMaxWidth().height(itemH))
                         .padding(StySize.space1)
                         .onGloballyPositioned { tabsAt = it.positionInRoot() }
                         .pointerInput(sideBar, tabs.size) {
@@ -970,29 +976,29 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     verticalArrangement = Arrangement.Center,
                                 ) {
                                     StyIcon(ic, if (tab == i) sty.honeyText else sty.ink, 20.dp)
-                                    if (!mini) Text(label, color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                    if (labelAlpha > 0.01f) Text(label, Modifier.alpha(labelAlpha), color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                                 }
                                 if (i != 4) sectionMenu(i)
                             }
                         }
                         if (sideBar) Column(Modifier.fillMaxWidth()) {
-                            tabs.indices.forEach { i -> renderItem(i, Modifier.fillMaxWidth().height(if (mini) 48.dp else 64.dp)) }
+                            tabs.indices.forEach { i -> renderItem(i, Modifier.fillMaxWidth().height(itemH)) }
                         } else Row(Modifier.fillMaxSize()) {
-                            tabs.indices.forEach { i -> renderItem(i, if (mini) Modifier.width(52.dp).height(48.dp) else Modifier.weight(1f).fillMaxHeight()) }
+                            tabs.indices.forEach { i -> renderItem(i, if (mini) Modifier.width(52.dp).height(itemH) else Modifier.weight(1f).fillMaxHeight()) }
                         }
                     }
                 }
                 val glassMod = Modifier
                     .then(if (sideBar) Modifier else Modifier.widthIn(max = if (phone) Dp.Unspecified else 600.dp))
                     .onGloballyPositioned { if (recording) recordingBar = it.boundsInRoot() }
-                    .styGlass(pillShape, tinted = heavyTint)
+                    .styGlass(pillShape, tinted = heavyTint, vertical = sideBar)
                     .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f))
                 if (sideBar) {
                     Row(glassMod, verticalAlignment = Alignment.CenterVertically) {
                         tabItems()
                         if (recording) {
                             Box(Modifier.width(1.dp).height(200.dp).background(sty.edge))
-                            RecordingBarVerticalContent()
+                            if (AudireLive.starting) RecordingSkeleton(vertical = true) else RecordingBarVerticalContent()
                         }
                         docked?.let { item ->
                             Box(Modifier.width(1.dp).height(200.dp).background(sty.edge))
@@ -1006,7 +1012,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space3).height(1.dp).background(sty.edge))
                         }
                         if (recording) {
-                            Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true }) {
+                            if (AudireLive.starting) RecordingSkeleton(vertical = false)
+                            else Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true }) {
                                 RecordingBarContent()
                             }
                             Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space3).height(1.dp).background(sty.edge))

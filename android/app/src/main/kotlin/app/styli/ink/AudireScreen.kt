@@ -59,6 +59,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -201,6 +203,30 @@ private fun RecordCircle(label: String, d: String, face: Color, icon: Color, onC
     }
 }
 
+/**
+ * What the pill shows between Record being tapped and the microphone really recording: the recording's place at once,
+ * a softly breathing placeholder rather than nothing. It cannot be tapped (there is nothing to pause or stop yet).
+ */
+@Composable
+fun RecordingSkeleton(modifier: Modifier = Modifier, vertical: Boolean = false) {
+    val sty = LocalSty.current
+    val pulse by rememberInfiniteTransition().animateFloat(
+        0.45f, 0.8f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(650), androidx.compose.animation.core.RepeatMode.Reverse), label = "skeleton breath",
+    )
+    Column(
+        modifier.padding(horizontal = StySize.space3, vertical = StySize.space2),
+        horizontalAlignment = if (vertical) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(StySize.space2),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(sty.inkMuted.copy(alpha = pulse)))
+            Box(Modifier.width(if (vertical) 44.dp else 72.dp).height(12.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse)))
+        }
+        if (vertical) Box(Modifier.width(6.dp).height(52.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse)))
+        else Box(Modifier.fillMaxWidth(0.4f).height(34.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse)))
+    }
+}
+
 /** Every recording in the notes, newest first, with Record and Audire's settings. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -250,6 +276,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     }
 
     fun begin() {
+        AudireLive.starting = true // the pill shows the recording's place at once, before the note is even made
         scope.launch {
             val into = inFolder
             val id = withContext(Dispatchers.IO) {
@@ -259,7 +286,8 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                     }
                 }
             }
-            id.onSuccess { AudireService.start(context, it) }.onFailure { Toast.makeText(context, "Could not make a note to record into. ${it.message}", Toast.LENGTH_LONG).show() }
+            id.onSuccess { AudireService.start(context, it) }
+                .onFailure { AudireLive.starting = false; Toast.makeText(context, "Could not make a note to record into. ${it.message}", Toast.LENGTH_LONG).show() }
         }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
@@ -287,7 +315,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                 androidx.compose.material3.DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
             }
         }
-        Button({ if (speech?.noticeSeen == false) notice = true else record() }, Modifier.tourTarget("audire.record"), enabled = AudireLive.note == null) { Text("Record") }
+        Button({ if (speech?.noticeSeen == false) notice = true else record() }, Modifier.tourTarget("audire.record"), enabled = AudireLive.note == null && !AudireLive.starting) { Text(if (AudireLive.starting) "Starting" else "Record") }
     }
     if (notice) AlertDialog(
         onDismissRequest = { notice = false },

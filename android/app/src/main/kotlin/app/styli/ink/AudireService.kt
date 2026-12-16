@@ -35,6 +35,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 object AudireLive {
     /** The note being recorded into, or null. */
     var note by mutableStateOf<String?>(null)
+    /** True from the moment Record is tapped until the service is really recording: the pill shows a skeleton meanwhile. */
+    var starting by mutableStateOf(false)
     var elapsedMs by mutableLongStateOf(0L)
     var level by mutableFloatStateOf(0f)
     var paused by mutableStateOf(false)
@@ -110,6 +112,7 @@ class AudireService : Service() {
         if (capture != null) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             AudireLive.problem = "Styli needs the microphone to record. Allow it in the system's settings for Styli."
+            AudireLive.starting = false
             return
         }
         val dir = File(root(this), System.currentTimeMillis().toString()).apply { mkdirs() }
@@ -123,12 +126,14 @@ class AudireService : Service() {
             rec?.release()
             dir.deleteRecursively()
             AudireLive.problem = "The microphone couldn't be opened. Another app may be using it."
+            AudireLive.starting = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             return
         }
         stopCapture.set(false)
         pausedFlag.set(false)
         unheard.set(0)
+        AudireLive.starting = false
         AudireLive.note = note; AudireLive.elapsedMs = 0; AudireLive.paused = false; AudireLive.level = 0f; AudireLive.liveText = ""
         currentDir = dir
         tail.clear()
@@ -202,7 +207,7 @@ class AudireService : Service() {
     }
 
     private fun stopRecording() {
-        val (note, dir) = halt() ?: return
+        val (note, dir) = halt() ?: run { AudireLive.starting = false; return } // stopped before it began: the skeleton goes too
         if (note != null && dir != null) queue { finish(dir) } else stopForeground(STOP_FOREGROUND_REMOVE)
     }
 

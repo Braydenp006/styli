@@ -84,19 +84,23 @@ fun Modifier.styDepth(depth: Depth, shape: Shape): Modifier = composed {
 /**
  * Liquid glass for what floats over the page (the recording bar, the player): a see-through surface lit from the top, a
  * rim that is bright along the top edge, and the card depth. The shadow is drawn only outside the shape, so it does not
- * muddy the glass. [tinted] makes the glass nearly opaque, for a sheet that covers the page it floats over.
+ * muddy the glass. [tinted] makes the glass nearly opaque, for a sheet that covers the page it floats over. [vertical]
+ * turns the light on its side for a tall narrow piece (the section pill standing up in tablet landscape): the wash and
+ * the bright rim run in from the start edge, so a long bar is not lit more at one end than the other.
  */
-fun Modifier.styGlass(shape: Shape, tinted: Boolean = false): Modifier = composed {
+fun Modifier.styGlass(shape: Shape, tinted: Boolean = false, vertical: Boolean = false): Modifier = composed {
     val sty = LocalSty.current
     val spec = StyDepth.spec(Depth.Card, sty.dark)
     val lit = Color.White.copy(alpha = if (sty.dark) 0.12f else 0.6f)
     val rim = Color.White.copy(alpha = if (sty.dark) 0.28f else 0.95f)
     val face = if (tinted) (if (sty.dark) 0.90f else 0.88f) else (if (sty.dark) 0.8f else 0.74f)
+    val wash = if (vertical) Brush.horizontalGradient(0f to lit, 0.4f to Color.Transparent) else Brush.verticalGradient(0f to lit, 0.55f to Color.Transparent)
+    val rimBrush = if (vertical) Brush.horizontalGradient(0f to rim, 0.45f to sty.border.copy(alpha = 0.7f)) else Brush.verticalGradient(0f to rim, 0.6f to sty.border.copy(alpha = 0.7f))
     drawBehind { clipPath(outlinePath(shape), ClipOp.Difference) { spec.layers.forEach { shadow(it, shape) } } }
         .clip(shape)
         .background(sty.surface.copy(alpha = face))
-        .background(Brush.verticalGradient(0f to lit, 0.55f to Color.Transparent))
-        .border(1.dp, Brush.verticalGradient(0f to rim, 0.6f to sty.border.copy(alpha = 0.7f)), shape)
+        .background(wash)
+        .border(1.dp, rimBrush, shape)
 }
 
 /**

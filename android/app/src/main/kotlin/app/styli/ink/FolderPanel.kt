@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 internal fun FolderPanel(
     lib: Library, ui: LibUi, drag: DragState, hover: Folder?, here: Folder,
     onOpen: (NoteFile) -> Unit, onAction: (Action) -> Unit, onTrash: (Dragged) -> Unit,
+    startPad: Dp = 0.dp, // the width the glass section pill covers at the panel's edge (tablet landscape): the surface runs under it, the rows do not
     bottomPad: Dp = 0.dp, // keeps the last rows clear of the glass section pill along the bottom
 ) {
     val sty = LocalSty.current
@@ -116,7 +117,7 @@ internal fun FolderPanel(
         }
     }
 
-    Column(Modifier.width(300.dp).fillMaxHeight().background(sty.sidebar).border(1.dp, sty.edge).statusBarsPadding().padding(vertical = StySize.space3, horizontal = StySize.space2)) {
+    Column(Modifier.width(300.dp + startPad).fillMaxHeight().background(sty.sidebar).border(1.dp, sty.edge).statusBarsPadding().padding(top = StySize.space3, bottom = StySize.space3, start = startPad + StySize.space2, end = StySize.space2)) {
         Text("Folders", Modifier.padding(horizontal = StySize.space2, vertical = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = bottomPad)) {
             // The top level: tap to go there, and a place to drop things too.
