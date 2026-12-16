@@ -355,3 +355,46 @@ enum Ogg {
 private func le16(_ v: UInt16) -> Data { Data([UInt8(v & 0xFF), UInt8(v >> 8)]) }
 private func le32(_ v: UInt32) -> Data { Data((0..<4).map { UInt8((v >> (8 * $0)) & 0xFF) }) }
 private func le64(_ v: UInt64) -> Data { Data((0..<8).map { UInt8((v >> (8 * UInt64($0))) & 0xFF) }) }
+
+extension Audire {
+    /// Pulls to-do items from the filled-out Audire section of a note's Markdown text.
+    public static func actionItems(_ noteText: String) -> [String] {
+        guard let range = noteText.range(of: "<!-- styli:audire made=") else { return [] }
+        let section = String(noteText[range.lowerBound...])
+        let headRe = try? NSRegularExpression(pattern: "^#{1,6}\\s+")
+        let actionHeadRe = try? NSRegularExpression(pattern: "^#{1,6}\\s+(?:action items?|to-?dos?|next steps?|follow[- ]?ups?)\\b", options: [.caseInsensitive])
+        let taskRe = try? NSRegularExpression(pattern: "^[-*+]\\s+\\[ \\]\\s+(.+)$")
+        let bulletRe = try? NSRegularExpression(pattern: "^[-*+]\\s+(.+)$")
+        let doneRe = try? NSRegularExpression(pattern: "^\\[[xX]\\]\\s+")
+        let stampRe = try? NSRegularExpression(pattern: "(?:\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\]\\([^)]*#t=\\d+[^)]*\\))+\\s*$")
+
+        var out: [String] = []
+        var seen = Set<String>()
+        var inActions = false
+        for raw in section.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty || line.hasPrefix("<!--") { continue }
+            let ns = line as NSString
+            let full = NSRange(location: 0, length: ns.length)
+            if headRe?.firstMatch(in: line, range: full) != nil {
+                inActions = actionHeadRe?.firstMatch(in: line, range: full) != nil
+                continue
+            }
+            var item: String?
+            if let m = taskRe?.firstMatch(in: line, range: full), m.numberOfRanges > 1 {
+                item = ns.substring(with: m.range(at: 1))
+            } else if inActions, let m = bulletRe?.firstMatch(in: line, range: full), m.numberOfRanges > 1 {
+                let b = ns.substring(with: m.range(at: 1))
+                let bNs = b as NSString
+                if doneRe?.firstMatch(in: b, range: NSRange(location: 0, length: bNs.length)) == nil { item = b }
+            }
+            guard var text = item else { continue }
+            if let stampRe {
+                text = stampRe.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: "")
+            }
+            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty && seen.insert(text.lowercased()).inserted { out.append(text) }
+        }
+        return out
+    }
+}

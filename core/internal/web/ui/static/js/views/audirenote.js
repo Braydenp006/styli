@@ -7,13 +7,48 @@ import { renderHtml } from "../rendermd.js";
 import { showToast } from "../toast.js";
 import { openDialog } from "../dialogs.js";
 import { stamp, timeLink, stateText, onRecorder, recorder, refreshRecorder } from "../audire.js";
+import { cardsChanged, openCount } from "../cardlogic.js";
 
 const SECTION_MARK = "<!-- styli:audire made=";
+const ACTION_HEAD = /^#{1,6}\s+(?:action items?|to-?dos?|next steps?|follow[- ]?ups?)\b/i;
 
 // filledText is the filled-out part of a note's text (from its marker on), or "" if it has none.
 export function filledText(text) {
   const i = (text || "").indexOf(SECTION_MARK);
   return i < 0 ? "" : text.slice(i);
+}
+
+// actionItems pulls to-do items from a filled-out Audire section: any Markdown
+// task item (- [ ] ...) anywhere in the section, plus plain bullets under an
+// "Action items" / "Next steps" / "To-dos" / "Follow-ups" heading. Trailing
+// timestamp links are stripped so each to-do reads cleanly.
+export function actionItems(filled) {
+  const out = [];
+  const seen = new Set();
+  let inActions = false;
+  for (const raw of (filled || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("<!--")) continue;
+    if (/^#{1,6}\s+/.test(line)) {
+      inActions = ACTION_HEAD.test(line);
+      continue;
+    }
+    let item = "";
+    const task = /^[-*+]\s+\[ \]\s+(.+)$/.exec(line);
+    if (task) item = task[1];
+    else if (inActions) {
+      const bullet = /^[-*+]\s+(.+)$/.exec(line);
+      if (bullet && !/^\[[xX]\]\s+/.test(bullet[1])) item = bullet[1];
+    }
+    if (!item) continue;
+    // Strip trailing Audire timestamp links like "[04:12](file.opus#t=252)".
+    item = item.replace(/(?:\s*\[\d{1,2}:\d{2}(?::\d{2})?\]\([^)]*#t=\d+[^)]*\))+\s*$/g, "").trim();
+    if (item && !seen.has(item.toLowerCase())) {
+      seen.add(item.toLowerCase());
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 // speakerKey is how a speaker is named in the note's speakers line: "You" is "you", "Speaker 3" is "3" (and "Person 3",
@@ -180,7 +215,27 @@ export function createAudireStrip(host) {
     const text = filledText(host.draft());
     if (!text) { setChildren(body, h("p", { class: "hint" }, "Not filled out yet.")); return; }
     const prose = h("div", { class: "prose audire-filled" });
-    setChildren(body, st?.section?.changed ? h("p", { class: "hint" }, "Your notes or the transcript changed since these were filled out. Fill out again to bring them up to date.") : null, prose);
+    const todos = actionItems(text);
+    const todoBtn = todos.length ? h("button", {
+      class: "sty-btn sty-btn--secondary", type: "button",
+      onclick: async () => {
+        todoBtn.disabled = true;
+        try {
+          const r = await api.post(`/api/notes/${encodeURIComponent(host.id)}/cards`, {
+            card: { kind: "todo", text: "Action items", items: todos.map((t) => ({ text: t, done: false })) },
+          });
+          if (r?.cards) cardsChanged(host.id, openCount(r.cards), body);
+          showToast(`Added ${todos.length} ${todos.length === 1 ? "to-do" : "to-dos"} to this note.`);
+        } catch (err) {
+          showToast(err instanceof ApiError ? err.message : "Couldn't add those to-dos.");
+          todoBtn.disabled = false;
+        }
+      },
+    }, "Add these as to-dos") : null;
+    setChildren(body,
+      st?.section?.changed ? h("p", { class: "hint" }, "Your notes or the transcript changed since these were filled out. Fill out again to bring them up to date.") : null,
+      todoBtn ? h("div", { class: "audire-filled-actions" }, todoBtn) : null,
+      prose);
     try {
       const { html } = await api.post("/api/render", { text });
       if (view === "filled") renderHtml(prose, html);

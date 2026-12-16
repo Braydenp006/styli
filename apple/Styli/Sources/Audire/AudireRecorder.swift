@@ -55,18 +55,22 @@ final class AudireRecorder: ObservableObject {
 
     // MARK: Recording
 
-    /// Starts recording into a new note in the Audire folder.
-    /// Starts recording into a new note, made in [into] (a folder inside Audire, "Audire/Work") when given.
-    func start(_ core: CoreBridge, into: String? = nil) async {
+    /// Starts recording into an existing note (`noteId`) or a new note in the Audire folder (or `into` inside Audire).
+    func start(_ core: CoreBridge, into: String? = nil, noteId: String? = nil) async {
         guard note == nil else { return }
         guard await AVAudioApplication.requestRecordPermission() else {
             problem = "Styli needs the microphone to record. Allow it in Settings, Styli."
             return
         }
         do {
-            let id = try await core.call { try $0.newRecordingNote() }
-            // The audio is attached by the note's id later, so the note can move now. If it can't, it stays in Audire.
-            if let into, into != "Audire" { _ = try? await core.call { try $0.moveNote(id, folder: into) } }
+            let id: String
+            if let noteId, !noteId.isEmpty {
+                id = noteId
+            } else {
+                id = try await core.call { try $0.newRecordingNote() }
+                // The audio is attached by the note's id later, so the note can move now. If it can't, it stays in Audire.
+                if let into, into != "Audire" { _ = try? await core.call { try $0.moveNote(id, folder: into) } }
+            }
             let d = try Self.root().appendingPathComponent(String(Int64(Date().timeIntervalSince1970 * 1000)), isDirectory: true)
             try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
             try id.write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)

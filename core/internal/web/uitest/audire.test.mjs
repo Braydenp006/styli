@@ -60,3 +60,26 @@ test("the Audire tab has its own address", () => {
   assert.deepEqual(parseRoute("#/audire/x"), { name: "notfound" });
   assert.equal(href.audire(), "#/audire");
 });
+
+test("actionItems extracts task items and Action items bullets without timestamp links", async () => {
+  const { actionItems } = await import("../ui/static/js/views/audirenote.js");
+  const filled = `<!-- styli:audire made=abc -->
+## Filled out from the recording
+
+### Discussion
+- Reviewed Q1 numbers [01:12](call.opus#t=72)
+- [ ] Send the deck to Dana [02:30](call.opus#t=150)
+
+### Action items
+- Book the room for Thursday [05:10](call.opus#t=310)
+- [x] Already done
+- Send the deck to Dana [05:45](call.opus#t=345)
+
+### Also discussed
+- Coffee machine needs descaling
+`;
+  assert.deepEqual(actionItems(filled), [
+    "Send the deck to Dana",
+    "Book the room for Thursday",
+  ]);
+});

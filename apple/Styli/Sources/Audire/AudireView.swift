@@ -359,6 +359,7 @@ private struct AudireNoteView: View {
     let onBack: () -> Void
     let onOpen: (String) -> Void
     @EnvironmentObject private var core: CoreBridge
+    @EnvironmentObject private var model: LibraryModel
     @Environment(\.bottomBarDocked) private var bottomBarDocked
     @ObservedObject private var rec = AudireRecorder.shared
     @StateObject private var player = AudirePlayer()
@@ -472,8 +473,29 @@ private struct AudireNoteView: View {
                      : r.listed.lengthMs == 0 ? "The audio of this recording isn't on this device yet." : (player.failed ?? "Reading the audio…"))
                     .font(StyType.small).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, minHeight: StySize.touch)
             }
+            let todos: [String] = {
+                guard n.filled, let root = model.root else { return [] }
+                let u = root.appendingPathComponent(r.listed.path)
+                var isDir: ObjCBool = false
+                let md = FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) && isDir.boolValue ? u.appendingPathComponent("note.md") : u
+                return (try? String(contentsOf: md, encoding: .utf8)).map(Audire.actionItems) ?? []
+            }()
             HStack(spacing: StySize.space2) {
                 Button("Open note") { onOpen(r.listed.path) }.buttonStyle(StyButtonStyle())
+                if !todos.isEmpty {
+                    Button("Add as to-dos") {
+                        let card = NoteCard("", NoteCards.TODO, "Action items", todos.map { CardItem(false, $0) })
+                        Task {
+                            do {
+                                _ = try await offMain { try coreCards(id, core.api).put(card, at: -1) }
+                                model.notice = "Added \(todos.count) \(todos.count == 1 ? "to-do" : "to-dos") to this note."
+                            } catch {
+                                model.notice = whyText(error, "Couldn't add those to-dos")
+                            }
+                        }
+                    }
+                    .buttonStyle(StyButtonStyle())
+                }
                 if n.recordings.contains(where: { !$0.cues.isEmpty }) {
                     Button { if n.filled && n.edited { askReplace = true } else { fill(false) } } label: {
                         ReservedLabel(n.filling ? "Filling out…" : n.filled ? "Fill out again" : "Fill out", ["Fill out", "Filling out…", "Fill out again"])

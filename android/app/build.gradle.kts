@@ -52,7 +52,8 @@ android {
         versionCode = System.getenv("STYLI_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1"
         // The Go core is built for 64-bit ARM only (see the Makefile), so the speech recognizer is too.
-        ndk { abiFilters += "arm64-v8a" }
+        // -PstyliCore=/path/to/stylicore.aar swaps in another core build (an x86_64 one for the emulator) and packages x86_64 too.
+        ndk { abiFilters += "arm64-v8a"; if (findProperty("styliCore") != null) abiFilters += "x86_64" }
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
     }
     // Audire's speech recognizer: whisper.cpp, built from source at a pinned commit (src/main/cpp/CMakeLists.txt).
@@ -130,7 +131,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
     // The Go core (core/mobile), built by `make android-core` into libs/ (not committed).
-    implementation(files("libs/stylicore.aar"))
+    // -PstyliCore=/path/to/stylicore.aar swaps in another core build (an x86_64 one for the emulator).
+    implementation(files(findProperty("styliCore")?.let { file(it.toString()) } ?: "libs/stylicore.aar"))
     implementation("androidx.webkit:webkit:1.14.0") // WebViewAssetLoader: serves the editor page from the app, no network
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("com.google.protobuf:protobuf-javalite:$protobufVersion")

@@ -167,5 +167,5 @@ func merge(sources [][]audire.Cue, speakers []string) []audire.Cue {
 		}
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Start < all[j].Start })
-	return all
+	return audire.DropEcho(all)
 }

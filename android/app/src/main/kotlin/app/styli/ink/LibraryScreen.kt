@@ -448,6 +448,20 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 if (file.kind == FileKind.INK || file.kind == FileKind.MARKDOWN) {
                     val ext = if (file.kind == FileKind.INK) ".ink" else ".md"
                     DropdownMenuItem({ Text("Sum up") }, { menu = false; sumUp(folder, listOf(file), file.name, "From [" + file.name + "](" + (file.name + ext).replace(" ", "%20") + ")") })
+                    if (AudireLive.note == null) DropdownMenuItem({ Text("Record into this note") }, {
+                        menu = false
+                        val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            ui.say("Allow the microphone in Audire first, then record into any note.")
+                        } else {
+                            val rel = (lib.path(folder) + (file.name + ext)).joinToString("/")
+                            cscope.launch {
+                                val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.noteId(rel) }.getOrDefault("") }
+                                if (id.isNotEmpty()) AudireService.start(context, id)
+                                else ui.say("That note isn't ready to record into yet.")
+                            }
+                        }
+                    })
                 }
                 if (file.hasPages) DropdownMenuItem({ Text("Cover...") }, { menu = false; coverFor = file })
                 if (file.hasPages) DropdownMenuItem({ Text("Export as PDF") }, { menu = false; onExport(file) })
@@ -503,6 +517,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var recordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) } // where the recording bar's glass is
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val sideBar = !phone && cfg.screenWidthDp > cfg.screenHeightDp
+    // The glass section pill's footprint in tablet landscape: 12 dp in from the edge, 76 dp of tabs, 12 dp of gap.
+    // Everything anchored to the left keeps this much clear of it (the pill itself is a floating overlay).
+    val railW = if (sideBar) 76.dp + StySize.space3 * 2 else 0.dp
+    // A recording in the pill makes it wider (landscape) or taller (portrait); what is beside it moves to make room,
+    // in step with the pill's own growth. The full view covers everything, so this stays put while it is open.
+    val recRoom by androidx.compose.animation.core.animateDpAsState(
+        if (AudireLive.note != null) (if (sideBar) REC_COL_W else REC_ROW_H) else 0.dp,
+        androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f), label = "recording room",
+    )
     val pillDock = remember { PillDockState() }
     var barMinimized by remember { mutableStateOf(false) }
     val scrollMinimize = remember {
@@ -534,7 +557,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             Box(Modifier.fillMaxSize().clipToBounds()) {
             Box(
                 // On a phone the panel would leave the page a sliver, so it lies over the page instead of pushing it aside.
-                Modifier.fillMaxSize().then(if (panelSettled && !phone) Modifier.padding(start = PANEL_W) else Modifier)
+                Modifier.fillMaxSize().then(if (panelSettled && !phone) Modifier.padding(start = PANEL_W + railW) else Modifier)
                     .graphicsLayer { translationX = if (panelSettled || phone) 0f else slide.value * PANEL_W.toPx() },
             ) {
                 // The Tabularium stays built while another tab shows (only hidden), and Settings and the Nexus once opened: switching
@@ -543,8 +566,19 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // The Nexus too, once opened, so the view stays where it was (2026-12-15).
                 var nexusKept by remember { mutableStateOf(false) }
                 if (tab == 1 && !nexusKept) nexusKept = true
-                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1) }
-                Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = if (phone) StySize.space4 else StySize.space6, vertical = StySize.space5)) {
+                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = railW).shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1) }
+                // The glass section pill is a floating overlay: in tablet landscape it stands along the left edge, so
+                // everything keeps clear of its width; in portrait it lies along the bottom, so the content (and the
+                // floating buttons, which hang from this Box's edges) keeps clear of its height. A recording widens or
+                // lengthens the pill, and the same clearance moves with it (recRoom).
+                Box(
+                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(
+                        start = if (sideBar) railW + recRoom else if (phone) StySize.space4 else StySize.space6,
+                        top = StySize.space5,
+                        end = if (phone) StySize.space4 else StySize.space6,
+                        bottom = if (sideBar) StySize.space5 else PILL_H + StySize.space2 + recRoom,
+                    ),
+                ) {
                     var settingsKept by remember { mutableStateOf(false) }
                     if (tab == 4 && !settingsKept) settingsKept = true
                     if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
@@ -734,8 +768,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                 }
                 if (tab == 0 && !(phone && ui.panelOpen)) { // a phone's folder panel lies over them
-                    // On a phone the buttons stand in a column in the bottom right corner, under the thumb, with New note lowest.
-                    val fabs: @Composable () -> Unit = {
+                    // On a phone the plus stands over the two write buttons side by side (a tidy .: rather than a
+                    // three-tall column), with the note buttons lowest, under the thumb.
+                    val fabPlus: @Composable () -> Unit = {
                         Box {
                             Box(
                                 Modifier.size(60.dp).tourTarget("tab.add").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab).clickable { plusOpen = true },
@@ -749,6 +784,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 DropdownMenuItem({ Text("Import files") }, { plusOpen = false; onImport(here) })
                             }
                         }
+                    }
+                    val fabWrite: @Composable () -> Unit = {
                         if (phone) {
                             // On a phone the honey button is the quick note in Markdown (typing is what a phone is for), and
                             // the new handwritten note is the glass one, as on the iPhone.
@@ -790,18 +827,24 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             ) { StyIcon(Ic.STYLUS, sty.onHoney, 28.dp) }
                         }
                     }
-                    if (phone) Column(Modifier.align(Alignment.BottomEnd).padding(end = StySize.space4, bottom = StySize.space4), verticalArrangement = Arrangement.spacedBy(StySize.space3)) { fabs() }
-                    else Row(Modifier.align(Alignment.BottomEnd).padding(end = StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabs() }
+                    // In portrait the buttons stand above the section pill (and above a recording bar in it); in tablet
+                    // landscape the pill is along the left, so the usual corner.
+                    if (phone) Column(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = StySize.space4, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                        fabPlus()
+                        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabWrite() }
+                    }
+                    else Row(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = StySize.space6, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabPlus(); fabWrite() }
                 }
             }
             // The panel stays composed (only unplaced while shut), so opening it the first time does not build the whole tree mid-slide.
-            Box(Modifier.width(PANEL_W).fillMaxHeight().shownOnlyIf(panelSeen).graphicsLayer { translationX = (slide.value - 1f) * PANEL_W.toPx() }) {
-                FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed)
+            // In tablet landscape it opens beside the section pill rather than under it.
+            Box(Modifier.padding(start = railW).width(PANEL_W).fillMaxHeight().shownOnlyIf(panelSeen).graphicsLayer { translationX = (slide.value - 1f) * PANEL_W.toPx() }) {
+                FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
             }
             }
             // The arrow stays in the bottom left corner of the screen, over the panel when it is open (not pushed by it).
             if (tab == 0) {
-                Row(Modifier.align(Alignment.BottomStart).padding(start = if (phone) StySize.space4 else StySize.space6, bottom = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                Row(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = if (sideBar) railW else if (phone) StySize.space4 else StySize.space6, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                     // The arrow opens and closes the folder panel (same look as the plus; it points back while the panel is open).
                     Box(
                         Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
@@ -857,21 +900,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         val pillOuterMod = if (sideBar) Modifier.align(pillAlign).padding(start = StySize.space3, top = StySize.space6, bottom = StySize.space6)
         else Modifier.align(pillAlign).navigationBarsPadding().padding(horizontal = if (phone) StySize.space3 else StySize.space6, vertical = StySize.space2)
         Box(pillOuterMod) {
-            if (barMinimized && !expanded) {
-                Box(
-                    Modifier.size(52.dp).styGlass(CircleShape)
-                        .semantics { contentDescription = "${tabs[tab].second}, expand menu bar" }
-                        .clickable { barMinimized = false },
-                    contentAlignment = Alignment.Center,
-                ) { StyIcon(tabs[tab].first, sty.honeyText, 22.dp) }
-            } else {
+            // Shrunk by a scroll: never a single icon — every tab stays, only the names go; a tap brings them back.
+            val mini = barMinimized && !expanded
                 val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(if (expanded) 28.dp else if (sideBar) 38.dp else 32.dp)
                 val spots = remember(sideBar) { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.unit.IntOffset>() }
                 var spotSize by remember(sideBar) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
                 var tabsAt by remember(sideBar) { mutableStateOf(Offset.Zero) }
                 val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                 val tabItems: @Composable () -> Unit = {
-                    val tabRowMod = (if (sideBar) Modifier.width(76.dp).heightIn(max = 520.dp) else Modifier.fillMaxWidth().height(56.dp))
+                    val tabRowMod = (if (sideBar) Modifier.width(if (mini) 56.dp else 76.dp).heightIn(max = 520.dp) else if (mini) Modifier.height(48.dp) else Modifier.fillMaxWidth().height(56.dp))
                         .padding(StySize.space1)
                         .onGloballyPositioned { tabsAt = it.positionInRoot() }
                         .pointerInput(sideBar, tabs.size) {
@@ -916,11 +953,16 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             Box(itemMod, contentAlignment = Alignment.Center) {
                                 Column(
                                     Modifier.fillMaxSize().tourTarget("bar.$i").clip(CircleShape)
+                                        .then(if (mini) Modifier.semantics { contentDescription = label } else Modifier) // the name is the label, which a shrunk tab does not show
                                         .onGloballyPositioned {
                                             spots[i] = (it.positionInRoot() - tabsAt).let { p -> IntOffset(p.x.roundToInt(), p.y.roundToInt()) }
                                             spotSize = it.size
                                         }
+                                        // No ripple: the honey spot sliding over is the feedback (a grey wash over the
+                                        // icon is what made a held tab's icon seem to pop out).
                                         .combinedClickable(
+                                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                            indication = null,
                                             onClick = { tab = i; if (i == 0) ui.openFolder = null },
                                             onLongClick = if (i == 4) null else ({ holdTab = i }),
                                         ),
@@ -928,15 +970,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     verticalArrangement = Arrangement.Center,
                                 ) {
                                     StyIcon(ic, if (tab == i) sty.honeyText else sty.ink, 20.dp)
-                                    Text(label, color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                    if (!mini) Text(label, color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                                 }
                                 if (i != 4) sectionMenu(i)
                             }
                         }
                         if (sideBar) Column(Modifier.fillMaxWidth()) {
-                            tabs.indices.forEach { i -> renderItem(i, Modifier.fillMaxWidth().height(64.dp)) }
+                            tabs.indices.forEach { i -> renderItem(i, Modifier.fillMaxWidth().height(if (mini) 48.dp else 64.dp)) }
                         } else Row(Modifier.fillMaxSize()) {
-                            tabs.indices.forEach { i -> renderItem(i, Modifier.weight(1f).fillMaxHeight()) }
+                            tabs.indices.forEach { i -> renderItem(i, if (mini) Modifier.width(52.dp).height(48.dp) else Modifier.weight(1f).fillMaxHeight()) }
                         }
                     }
                 }
@@ -972,7 +1014,6 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         tabItems()
                     }
                 }
-            }
         }
         // What is being dragged follows the finger.
         drag.item?.let { d -> DragGhost(drag, d) }
@@ -1542,6 +1583,9 @@ internal fun markdownCoverText(file: NoteFile): String = try {
 } catch (_: Exception) { "" }
 
 private val PANEL_W = 300.dp // the folder panel's width
+private val PILL_H = StySize.space2 * 2 + 56.dp // the glass section pill's height along the bottom: 56 dp of tabs, padded
+private val REC_ROW_H = 72.dp // what the recording bar adds to the pill's height in portrait (measured on the emulator)
+private val REC_COL_W = 80.dp // what the recording bar adds to the pill's width in tablet landscape (measured on the emulator)
 private val SWIPE_UP = 96.dp // how far a left-to-right swipe in a folder must go to take it up a level
 
 /** The look a new note starts with: the paper, template and colour chosen last in the new note dialog. */

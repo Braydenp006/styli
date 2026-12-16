@@ -35,3 +35,6 @@ core/graphify-out
 # Built apps (CI makes them; a signed build must not end up in this public repo)
 *.ipa
 *.apk
+
+# Python bytecode from the Apple screenshot tools
+__pycache__/

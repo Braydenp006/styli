@@ -478,6 +478,16 @@ struct LibraryView: View {
                         Button("Sum up") {
                             model.sumUp(folder, [file], name: file.name, sourceLine: "From [\(file.name)](\((file.name + ext).replacingOccurrences(of: " ", with: "%20")))", api: core.api)
                         }
+                        if AudireRecorder.shared.note == nil, let api = core.api, let lib = model.lib {
+                            Button("Record into this note") {
+                                let rel = (lib.path(folder) + [file.name + ext]).joined(separator: "/")
+                                Task {
+                                    let id = (try? await offMain { try api.idForPath(rel) }) ?? ""
+                                    if !id.isEmpty { await AudireRecorder.shared.start(core, noteId: id) }
+                                    else { model.notice = "That note isn't ready to record into yet." }
+                                }
+                            }
+                        }
                     }
                     Button("Delete", role: .destructive) { action = .deleteFile(folder, file) }
                 }

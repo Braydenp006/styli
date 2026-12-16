@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 internal fun FolderPanel(
     lib: Library, ui: LibUi, drag: DragState, hover: Folder?, here: Folder,
     onOpen: (NoteFile) -> Unit, onAction: (Action) -> Unit, onTrash: (Dragged) -> Unit,
+    bottomPad: Dp = 0.dp, // keeps the last rows clear of the glass section pill along the bottom
 ) {
     val sty = LocalSty.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -116,7 +118,7 @@ internal fun FolderPanel(
 
     Column(Modifier.width(300.dp).fillMaxHeight().background(sty.sidebar).border(1.dp, sty.edge).statusBarsPadding().padding(vertical = StySize.space3, horizontal = StySize.space2)) {
         Text("Folders", Modifier.padding(horizontal = StySize.space2, vertical = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = bottomPad)) {
             // The top level: tap to go there, and a place to drop things too.
             Row(
                 Modifier.fillMaxWidth().heightIn(min = StySize.touch).clip(StyShapes.Md)

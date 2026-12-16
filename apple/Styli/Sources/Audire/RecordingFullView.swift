@@ -13,6 +13,7 @@ struct RecordingFullView: View {
     @State private var drag: CGFloat = 0 // how far the view is pulled down
     @State private var shown = false // the contents fade in once the glass has started growing
     @State private var discarding = false
+    @State private var marked: String? // brief confirmation of the last marked moment
 
     private let shape = RoundedRectangle(cornerRadius: 40, style: .continuous)
 
@@ -87,6 +88,17 @@ struct RecordingFullView: View {
         HStack(spacing: StySize.space3) {
             Button("Discard") { discarding = true }.buttonStyle(DangerButtonStyle())
             Spacer()
+            Button(marked.map { "Marked \($0)" } ?? "Mark") {
+                guard let noteId = rec.note else { return }
+                let stamp = Audire.clock(rec.elapsedMs)
+                marked = stamp
+                Task {
+                    _ = try? await offMain { try coreCards(noteId, core.api).put(NoteCard("", NoteCards.STICKY, "Marked moment: \(stamp)"), at: -1) }
+                    try? await Task.sleep(for: .seconds(2))
+                    if marked == stamp { marked = nil }
+                }
+            }
+            .buttonStyle(StyButtonStyle())
             Button { rec.pause(!rec.paused) } label: { SteadyText(rec.paused ? "Resume" : "Pause", all: ["Resume", "Pause"]) }
                 .buttonStyle(StyButtonStyle())
             Button("Stop") { withAnimation(RecordingDock.morph(calm)) { rec.stop(core) } }.buttonStyle(StyButtonStyle(primary: true))

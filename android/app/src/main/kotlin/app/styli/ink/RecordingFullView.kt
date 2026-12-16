@@ -69,7 +69,9 @@ fun RecordingFullView(bar: Rect) {
     val scope = rememberCoroutineScope()
     val grown = remember { Animatable(0f) } // 0: the bar, 1: the whole screen
     var discarding by remember { mutableStateOf(false) }
-    val morph = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow) // a little give, like Liquid Glass
+    // A slow, soft grow that eases past the whole screen and settles back a touch (the Liquid Glass give). The spring
+    // is allowed to overshoot: clamping t at 1 landed the glass at full speed, a hard stop that read as a snap.
+    val morph = spring<Float>(dampingRatio = 0.75f, stiffness = 120f)
     // Back into the bar with no give: overshooting past the bar's size and back was the flicker at the end (2026-12-15).
     val fold = spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
     var pull by remember { mutableStateOf<Float?>(null) } // while a finger pulls it: how grown, set straight from the drag
@@ -105,11 +107,13 @@ fun RecordingFullView(bar: Rect) {
     ) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
-        val t = (pull ?: grown.value).coerceIn(0f, 1f)
+        // t is not clamped: while the spring settles it may pass 1 a touch, and the glass breathes past the screen
+        // edges and comes back. Only the parts that need a fraction (the corner radius) clamp it themselves.
+        val t = pull ?: grown.value
         val start = if (bar.isEmpty) Rect(0f, h - 200f, w, h) else bar
         val left = lerp(start.left, 0f, t); val top = lerp(start.top, 0f, t)
         val right = lerp(start.right, w, t); val bottom = lerp(start.bottom, h, t)
-        val shape = RoundedCornerShape(lerp(22f, 36f, t).dp)
+        val shape = RoundedCornerShape(lerp(22f, 36f, t.coerceIn(0f, 1f)).dp)
         Box(
             Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
                 .size(with(density) { (right - left).toDp() }, with(density) { (bottom - top).toDp() })
@@ -143,6 +147,14 @@ fun RecordingFullView(bar: Rect) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                     Button({ discarding = true }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White)) { Text("Discard") }
                     Spacer(Modifier.weight(1f))
+                    OutlinedButton({
+                        val noteId = AudireLive.note ?: return@OutlinedButton
+                        val stamp = Audire.clock(AudireLive.elapsedMs)
+                        Thread {
+                            runCatching { CoreCards(noteId).put(NoteCard("", NoteCards.STICKY, "Marked moment: $stamp"), -1) }
+                        }.start()
+                        android.widget.Toast.makeText(context, "Marked $stamp", android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("Mark") }
                     OutlinedButton({ AudireService.pause(context, !AudireLive.paused) }) { SteadyText(if (AudireLive.paused) "Resume" else "Pause", listOf("Resume", "Pause")) }
                     Button({ AudireService.stop(context) }) { Text("Stop") }
                 }

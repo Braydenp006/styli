@@ -104,7 +104,7 @@ fun AudireScreen(sync: SyncCore, ui: LibUi? = null, lib: Library? = null, onOpen
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(StySize.space4)) {
         val id = open
-        if (id == null) AudireList(sync, ui, lib, onShow = { open = it }) else AudireNoteView(sync, id, onBack = { open = null }, onOpen = onOpen)
+        if (id == null) AudireList(sync, ui, lib, onShow = { open = it }) else AudireNoteView(sync, ui, lib, id, onBack = { open = null }, onOpen = onOpen)
     }
 }
 
@@ -613,7 +613,7 @@ private fun AudireSettingsPanel(sync: SyncCore, settings: AudireSettings?, speec
 
 /** One note's recordings: the player, the transcript (a tap plays from that line), its speakers, and Fill out. */
 @Composable
-private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -698,8 +698,21 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
                     },
                     Modifier.fillMaxWidth().heightIn(min = 44.dp), color = sty.inkMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+                val todos = remember(n.filled, rec.listed.path, ui?.version) {
+                    if (!n.filled || lib == null) emptyList()
+                    else fileAtPath(lib, rec.listed.path)?.disk?.let { d ->
+                        val md = if (d.isDirectory) java.io.File(d, "note.md") else d
+                        runCatching { audireActionItems(md.readText()) }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.CenterHorizontally)) {
                     OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
+                    if (todos.isNotEmpty()) OutlinedButton({
+                        act {
+                            CoreCards(id).put(NoteCard("", NoteCards.TODO, "Action items", todos.map { CardItem(false, it) }), -1)
+                            ui?.say("Added ${todos.size} ${if (todos.size == 1) "to-do" else "to-dos"} to this note.")
+                        }
+                    }) { Text("Add as to-dos") }
                     if (n.recordings.any { it.cues.isNotEmpty() }) Button({ if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } }, enabled = !n.filling) {
                         ReservedLabel(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out", listOf("Fill out", "Filling out…", "Fill out again"))
                     }

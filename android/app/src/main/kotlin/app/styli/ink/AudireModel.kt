@@ -247,3 +247,33 @@ class AudioTail(private val capacity: Int) {
 
     @Synchronized fun clear() { end = 0; size = 0 }
 }
+
+private val AUDIRE_SECTION_MARK = "<!-- styli:audire made="
+private val AUDIRE_ACTION_HEAD = Regex("^#{1,6}\\s+(?:action items?|to-?dos?|next steps?|follow[- ]?ups?)\\b", RegexOption.IGNORE_CASE)
+private val AUDIRE_TASK_ITEM = Regex("^[-*+]\\s+\\[ ]\\s+(.+)$")
+private val AUDIRE_BULLET_ITEM = Regex("^[-*+]\\s+(.+)$")
+private val AUDIRE_DONE_PREFIX = Regex("^\\[[xX]]\\s+")
+private val AUDIRE_TRAILING_STAMP = Regex("(?:\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\([^)]*#t=\\d+[^)]*\\))+\\s*$")
+
+/** Pulls to-do items from the filled-out Audire section of a note's Markdown text. */
+fun audireActionItems(noteText: String): List<String> {
+    val start = noteText.indexOf(AUDIRE_SECTION_MARK)
+    if (start < 0) return emptyList()
+    val out = ArrayList<String>()
+    val seen = HashSet<String>()
+    var inActions = false
+    for (raw in noteText.substring(start).lines()) {
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("<!--")) continue
+        if (line.startsWith("#") && Regex("^#{1,6}\\s+").containsMatchIn(line)) {
+            inActions = AUDIRE_ACTION_HEAD.containsMatchIn(line)
+            continue
+        }
+        val item = AUDIRE_TASK_ITEM.matchEntire(line)?.groupValues?.get(1)
+            ?: if (inActions) AUDIRE_BULLET_ITEM.matchEntire(line)?.groupValues?.get(1)?.takeUnless { AUDIRE_DONE_PREFIX.containsMatchIn(it) } else null
+        if (item == null) continue
+        val clean = item.replace(AUDIRE_TRAILING_STAMP, "").trim()
+        if (clean.isNotEmpty() && seen.add(clean.lowercase())) out.add(clean)
+    }
+    return out
+}
