@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows && !darwin
 
 package systemlock
 
@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-// Supported says this system can tell when the computer locks: not yet (phase 7).
+// Supported says this system can tell when the computer locks: not built for this system.
 const Supported = false
 
 // Watch is not built for this system yet.

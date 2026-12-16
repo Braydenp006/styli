@@ -44,7 +44,7 @@ class StorageControls(val path: String, val isDefault: Boolean, val onChoose: ()
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
-    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
+    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), TABULARIUM("Tabularium"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
     IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), ATRIUM("Atrium"), LOCAL_AI("On-device AI"), NOTIFICATIONS("Notifications"), NEXUS("Nexus"), ACCESSIBILITY("Accessibility"), ABOUT("About"), LATER("Coming later"),
 }
 
@@ -107,6 +107,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
     when (s.section) {
         SettingsSection.PENMANSHIP -> SettingsCard { PenmanshipSettings(s) }
         SettingsSection.PAGES -> SettingsCard { PageSettings(s) }
+        SettingsSection.TABULARIUM -> SettingsCard { TabulariumSettings(s) }
         SettingsSection.SIDEBAR -> SidebarEditor(s)
         SettingsSection.TRASH -> TrashSettings(lib, ui)
         SettingsSection.IMPORT -> ImportSettings(storage)
@@ -161,6 +162,15 @@ private fun PageSettings(s: AppSettings) {
     Chips("Scrolling over pages", listOf("Grid (pull past the end to add a page)", "Seamless"), if (s.gridScroll) 0 else 1, special = true) { s.gridScroll = it == 0 }
     Chips("Scroll glide", AppSettings.LEVELS, s.scroll) { s.scroll = it }
     Chips("When a note opens", listOf("Where I left off", "At the top, fitted to the page"), if (s.startFit) 1 else 0) { s.startFit = it == 1 }
+}
+
+/** Settings, Tabularium: today's note, and what the files in the Templates folder are for. */
+@Composable
+private fun TabulariumSettings(s: AppSettings) {
+    Chips("Daily notes", listOf("On", "Off"), if (s.dailyNotes) 0 else 1) { s.dailyNotes = it == 0 }
+    if (s.dailyNotes) Chips("Today's note is", listOf("Like a quick note", "Handwritten", "Markdown"), s.dailyKind) { s.dailyKind = it }
+    Note("Today's note is in the Daily folder, named by the date. Open it from the plus button, or hold the quick note button. A note called Daily in the Templates folder is used for a new one.")
+    Note("Templates: any note in the Templates folder. New from template on the plus button copies one; in Markdown, {{title}}, {{date}} and {{time}} are filled in.")
 }
 
 /** This device's own accessibility settings ([StyA11y]): each follows the system until set here. */

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -158,7 +160,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onImport: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onImport: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, copyInk: ((NoteFile, Folder, String) -> NoteFile)? = null, onOpen: (NoteFile) -> Unit) {
     // While a tour step shows the sample (TourOverlay.kt), every tab is given it in place of the notes folder.
     val tour = TourState.shown
     @Suppress("NAME_SHADOWING") val lib = tour?.library ?: lib
@@ -178,6 +180,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var menuOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
     var newMarkdown by remember { mutableStateOf<Folder?>(null) } // the folder a new Markdown file is being named for
+    var picking by remember { mutableStateOf(false) } // choosing a template for a new note in [here]
     // "Edited 5 min ago" only needs to move once a minute; recomputing it on every scroll frame was wasted work.
     var minute by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -244,6 +247,81 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     }
     fun parentOf(f: NoteFile): Folder? = lib.root.allFiles().firstOrNull { it.second === f }?.first
     val cscope = androidx.compose.runtime.rememberCoroutineScope()
+    /** Asks the reader on the atrium to sum [files] up, and opens the Markdown file it writes beside them. */
+    fun sumUp(folder: Folder, files: List<NoteFile>, name: String, sourceLine: String) {
+        cscope.launch {
+            ui.say("Summing up…")
+            try {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val ids = files.filter { it.kind == FileKind.INK || it.kind == FileKind.MARKDOWN }.mapNotNull { file ->
+                        val ext = if (file.kind == FileKind.INK) ".ink" else ".md"
+                        val rel = (lib.path(folder) + (file.name + ext)).joinToString("/")
+                        sync.noteId(rel).ifEmpty { null }
+                    }.take(60)
+                    if (ids.isEmpty()) null else sync.pathOverview(ids).text
+                }
+                if (text == null) { ui.say("Nothing here the reader can sum up yet."); return@launch }
+                val f = lib.addFile(folder, summaryName(name), FileKind.MARKDOWN)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    MarkdownDoc(f.disk!!).also { it.load() }.save(summaryMarkdown(name, sourceLine, text))
+                }
+                ui.changed()
+                open(f)
+            } catch (e: Exception) {
+                ui.say(e.message ?: "Something went wrong.")
+            }
+        }
+    }
+    /** A new note [name] in [folder] from the template [t]: an ink one is copied page for page, a Markdown one filled in. */
+    fun fromTemplate(t: NoteFile, folder: Folder, name: String) {
+        cscope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val f = if (t.kind == FileKind.INK) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { copyInk!!(t, folder, name) }
+                } else {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MarkdownDoc(t.disk!!).load() }
+                    val made = lib.addFile(folder, name, FileKind.MARKDOWN)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        MarkdownDoc(made.disk!!).also { it.load() }.save(fillTemplate(text, name, isoDate(now), hourMinute(now)))
+                    }
+                    made
+                }
+                ui.changed()
+                open(f)
+            } catch (e: Exception) {
+                ui.say(e.message ?: "Something went wrong.")
+            }
+        }
+    }
+    /** Opens today's note in the Daily folder, making it (from the Daily template if there is one) when it is not there yet. */
+    fun openToday() {
+        cscope.launch {
+            try {
+                val kind = if (settings.dailyKind == 1 || (settings.dailyKind == 0 && !phone)) FileKind.INK else FileKind.MARKDOWN
+                val now = System.currentTimeMillis()
+                val name = isoDate(now)
+                val folder = lib.folderAtPath(DAILY_FOLDER)
+                folder.files.firstOrNull { it.name == name && it.kind == kind }?.let { open(it); return@launch }
+                val template = lib.root.folders.firstOrNull { it.name == TEMPLATES_FOLDER }?.files?.firstOrNull { it.name == "Daily" && it.kind == kind && !it.missing }
+                val f = when {
+                    kind == FileKind.INK && template != null && copyInk != null ->
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { copyInk(template, folder, name) }
+                    kind == FileKind.INK -> lib.newFile(folder, name, defaultLook(settings))
+                    else -> {
+                        val text = template?.let { t -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MarkdownDoc(t.disk!!).load() } }
+                        val made = lib.addFile(folder, name, FileKind.MARKDOWN)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MarkdownDoc(made.disk!!).also { it.load() }.save(dailyText(text, now)) }
+                        made
+                    }
+                }
+                ui.changed()
+                open(f)
+            } catch (e: Exception) {
+                ui.say(e.message ?: "Something went wrong.")
+            }
+        }
+    }
     fun restoreFromTrash(list: List<Trashed>) {
         cscope.launch {
             ui.working = true
@@ -326,6 +404,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             ui.changed()
         }
     }
+    // Search by meaning: the atrium's linking reader finds notes about the same thing, best first (null while it is asked).
+    var byMeaning by remember { mutableStateOf(false) }
+    var meaningHits by remember { mutableStateOf<Result<List<SyncCore.AtriumHit>>?>(null) }
+    LaunchedEffect(query, byMeaning) {
+        meaningHits = null
+        if (!byMeaning || query.isBlank()) return@LaunchedEffect
+        delay(400) // only once typing pauses
+        meaningHits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync.searchMeaning(query.trim()) }
+    }
     // Search asks the atrium too, while it can be reached, so notes not on this tablet are found by their text.
     var atriumHits by remember { mutableStateOf(emptyList<SyncCore.AtriumHit>()) }
     LaunchedEffect(query) {
@@ -355,6 +442,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 DropdownMenuItem({ Text(if (file.pinned) "Unpin" else "Pin") }, { menu = false; lib.setPinned(file, !file.pinned); ui.changed() })
                 DropdownMenuItem({ Text("Rename") }, { menu = false; action = Action.RenameFile(folder, file) })
                 DropdownMenuItem({ Text("Move to folder") }, { menu = false; action = Action.MoveFile(folder, file) })
+                if (file.kind == FileKind.INK || file.kind == FileKind.MARKDOWN) {
+                    val ext = if (file.kind == FileKind.INK) ".ink" else ".md"
+                    DropdownMenuItem({ Text("Sum up") }, { menu = false; sumUp(folder, listOf(file), file.name, "From [" + file.name + "](" + (file.name + ext).replace(" ", "%20") + ")") })
+                }
                 if (file.hasPages) DropdownMenuItem({ Text("Cover...") }, { menu = false; coverFor = file })
                 if (file.hasPages) DropdownMenuItem({ Text("Export as PDF") }, { menu = false; onExport(file) })
                 if (file.hasPages) DropdownMenuItem({ Text("Export chosen pages as PDF") }, { menu = false; onExportChosen(file) })
@@ -384,6 +475,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 DropdownMenuItem({ Text("Change colour") }, { menu = false; action = Action.ColourFolder(folder) })
                 DropdownMenuItem({ Text("Rename folder") }, { menu = false; action = Action.RenameFolder(folder) })
                 DropdownMenuItem({ Text("Move to folder") }, { menu = false; action = Action.MoveFolder(folder) })
+                DropdownMenuItem({ Text("Sum up this folder") }, { menu = false; sumUp(folder, folder.files.toList(), folder.name, "From the notes in " + folder.name + ".") })
                 DropdownMenuItem({ Text("Delete folder") }, { menu = false; action = Action.DeleteFolder(folder) })
             }
         }
@@ -491,6 +583,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         }
                         if (phone && !ui.selecting) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = StySize.space3).tourTarget("tab.search"), singleLine = true, placeholder = { Text("Search by name") })
                         Row(Modifier.padding(top = StySize.space2).tourTarget("tab.kinds").horizontalScroll(rememberScrollState()).padding(StySize.space1 + 2.dp), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { // room for the soft shadows, which the scroll would clip
+                            if (query.isNotBlank()) SoftChip(byMeaning, "Match meaning") { byMeaning = !byMeaning }
                             SoftChip(ui.filter == null, "All") { ui.filter = null }
                             for (k in FileKind.entries) SoftChip(ui.filter == k, kindLabel(k)) { ui.filter = k }
                         }
@@ -524,7 +617,23 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         ) {
                             // The lists are plain lists, so what this block draws changes only when it is told: reading the version makes it run again after a change.
                             @Suppress("UNUSED_EXPRESSION") ui.version
-                            if (query.isNotBlank()) {
+                            if (query.isNotBlank() && byMeaning) {
+                                val found = meaningHits
+                                when {
+                                    found == null -> fullWidth("meaning-wait") { Text("Searching by meaning…", color = sty.inkMuted) }
+                                    found.isFailure -> fullWidth("meaning-error") { Text(found.exceptionOrNull()?.message ?: "Something went wrong.", color = sty.inkMuted) }
+                                    else -> {
+                                        val list = found.getOrThrow()
+                                        val files = lib.root.allFiles()
+                                        val here = list.mapNotNull { h -> files.firstOrNull { (f, file) -> file.name == notHereName(h.path) && lib.path(f) == notHereFolder(h.path) } }
+                                            .filter { ui.filter == null || it.second.kind == ui.filter }
+                                        val elsewhere = list.mapNotNull { h -> notHere.firstOrNull { it.id == h.id } }
+                                        if (here.isEmpty() && elsewhere.isEmpty()) fullWidth("meaning-empty") { Text("Nothing about that yet.", color = sty.inkMuted) }
+                                        gridCards(here, "meaning")
+                                        notHereRows(elsewhere, "meaning", showFolder = true)
+                                    }
+                                }
+                            } else if (query.isNotBlank()) {
                                 val hits = lib.search(query, ui.filter)
                                 val elsewhere = atriumHits.mapNotNull { h -> notHere.firstOrNull { it.id == h.id } }
                                 if (hits.isEmpty() && elsewhere.isEmpty()) fullWidth("search-empty") { Text("Nothing named like that.", color = sty.inkMuted) }
@@ -603,8 +712,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.PLUS, sty.ink, 28.dp) }
                             DropdownMenu(plusOpen, { plusOpen = false }) {
+                                if (settings.dailyNotes) DropdownMenuItem({ Text("Today's note") }, { plusOpen = false; openToday() })
                                 DropdownMenuItem({ Text("New folder") }, { plusOpen = false; action = Action.NewFolder(here) })
                                 DropdownMenuItem({ Text("New Markdown file") }, { plusOpen = false; newMarkdown = here })
+                                DropdownMenuItem({ Text("New from template…") }, { plusOpen = false; picking = true })
                                 DropdownMenuItem({ Text("Import files") }, { plusOpen = false; onImport(here) })
                             }
                         }
@@ -621,7 +732,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey)
                                     .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
                                     // Quick notes only from the top of the Tabularium; inside a folder the note goes in that folder.
-                                    .clickable { if (here !== lib.root) newMarkdown = here else ui.attempt(context, "make the quick note") { open(lib.quickMarkdown()) } },
+                                    .combinedClickable(
+                                        onClick = { if (here !== lib.root) newMarkdown = here else ui.attempt(context, "make the quick note") { open(lib.quickMarkdown()) } },
+                                        onLongClick = { if (settings.dailyNotes) openToday() }, // holding it opens today's note
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.LINES, sty.onHoney, 26.dp) }
                         } else {
@@ -631,10 +745,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
                                     // Inside a folder: a handwritten note there, named by the time (ink has no title line to name it),
                                     // but not a quick note, so the AI does not file it.
-                                    .clickable {
-                                        if (here === lib.root) ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) }
-                                        else ui.attempt(context, "make the note") { open(lib.newFile(here, quickNoteName(System.currentTimeMillis()), defaultLook(settings))) }
-                                    },
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (here === lib.root) ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) }
+                                            else ui.attempt(context, "make the note") { open(lib.newFile(here, quickNoteName(System.currentTimeMillis()), defaultLook(settings))) }
+                                        },
+                                        onLongClick = { if (settings.dailyNotes) openToday() }, // holding it opens today's note
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.LINES, sty.ink, 26.dp) }
                             Box(
@@ -823,6 +940,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     newMarkdown?.let { folder ->
         // No name to ask for: the note opens on its "# " title line, and what is typed there names it on the way out.
         androidx.compose.runtime.LaunchedEffect(folder) { newMarkdown = null; ui.attempt(context, "make the file") { open(lib.addFile(folder, "Untitled", FileKind.MARKDOWN)) } }
+    }
+
+    if (picking) TemplateDialog(lib, inkToo = copyInk != null, onDismiss = { picking = false }) { t, name ->
+        picking = false
+        if (clash(name, here.files.map { it.name })) return@TemplateDialog
+        fromTemplate(t, here, name)
     }
 
     if (creating) NewFileDialog(lib, here, settings, onDismiss = { creating = false }) { name, folder, look ->
@@ -1241,11 +1364,12 @@ private fun NewFileDialog(lib: Library, start: Folder, settings: AppSettings, on
     var folder by remember { mutableStateOf(start) }
     var picking by remember { mutableStateOf(false) }
     var look by remember { mutableStateOf(defaultLook(settings)) }
+    val bad = name.isNotBlank() && !isPortableName(name.trim())
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("New file") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, isError = bad, supportingText = if (bad) { { Text(WINDOWS_NAME_HINT) } } else null)
                 Text("Folder", color = LocalSty.current.inkMuted, style = MaterialTheme.typography.labelMedium)
                 Box {
                     TextButton({ picking = true }) { Text(lib.path(folder).joinToString(" / ").ifEmpty { "Tabularium (top level)" }) }
@@ -1259,7 +1383,7 @@ private fun NewFileDialog(lib: Library, start: Folder, settings: AppSettings, on
                 Chips("Paper style", Paper.STYLES.map(Paper::label), Paper.STYLES.indexOf(look.template)) { look = look.copy(template = Paper.STYLES[it]) }
             }
         },
-        confirmButton = { Button({ onCreate(name, folder, look) }, enabled = name.isNotBlank()) { Text("Create") } },
+        confirmButton = { Button({ onCreate(name, folder, look) }, enabled = name.isNotBlank() && !bad) { Text("Create") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }
@@ -1320,3 +1444,46 @@ private val SWIPE_UP = 96.dp // how far a left-to-right swipe in a folder must g
 /** The look a new note starts with: the paper, template and colour chosen last in the new note dialog. */
 internal fun defaultLook(settings: AppSettings) =
     NewFileLook(PageSizes.Paper.entries[settings.newPaper], settings.newLandscape, false, Template.forNumber(settings.newTemplate) ?: Paper.NEW_NOTE, settings.newColor)
+
+/** Choose a template (a file in the top-level Templates folder) and a name for the note made from it. */
+@Composable
+private fun TemplateDialog(lib: Library, inkToo: Boolean, onDismiss: () -> Unit, onOk: (NoteFile, String) -> Unit) {
+    val sty = LocalSty.current
+    val templates = remember(lib) {
+        lib.root.folders.firstOrNull { it.name == TEMPLATES_FOLDER }?.files.orEmpty()
+            .filter { !it.missing && (it.kind == FileKind.MARKDOWN || (it.kind == FileKind.INK && inkToo)) }.sortedBy { it.name.lowercase() }
+    }
+    var chosen by remember { mutableStateOf(templates.firstOrNull()) }
+    var name by remember { mutableStateOf("") }
+    val bad = name.isNotBlank() && !isPortableName(name.trim())
+    if (templates.isEmpty()) {
+        AlertDialog(
+            onDismissRequest = onDismiss, title = { Text("New from template") },
+            text = { Text("Make a folder called Templates and put notes in it to use them as templates.") },
+            confirmButton = { Button(onDismiss) { Text("OK") } },
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text("New from template") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                for (t in templates) {
+                    Text(
+                        t.name + if (t.kind == FileKind.INK) " (handwritten)" else "",
+                        color = sty.ink,
+                        modifier = Modifier.fillMaxWidth().clip(StyShapes.Md).background(if (t === chosen) sty.honeyTint else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { chosen = t }.padding(horizontal = StySize.space3, vertical = StySize.space2)
+                            .semantics { selected = t === chosen },
+                    )
+                }
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Name") }, singleLine = true,
+                    isError = bad, supportingText = if (bad) { { Text(WINDOWS_NAME_HINT) } } else null,
+                )
+            }
+        },
+        confirmButton = { Button({ chosen?.let { onOk(it, name.trim()) } }, enabled = chosen != null && name.isNotBlank() && !bad) { Text("Create") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}

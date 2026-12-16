@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/store"
 )
 
@@ -36,16 +37,22 @@ func (s *server) searchRoutes(mux *http.ServeMux) {
 			Title   string `json:"title"`
 			Path    string `json:"path"`
 			Snippet string `json:"snippet"`
+			Page    int    `json:"page,omitempty"` // a notebook's page the words are on, to open it there
 		}
 		out := []hit{}
 		nb := s.notebooks(r)
 		for _, h := range hits {
-			if !nb { // an older device is never shown a notebook
-				if g, err := s.Vault.Get(h.ID); err != nil || g.Dir != "" {
-					continue
+			g, err := s.Vault.Get(h.ID)
+			if !nb && (err != nil || g.Dir != "") { // an older device is never shown a notebook
+				continue
+			}
+			page := 0
+			if err == nil && g.Dir != "" {
+				if md, _, err := s.Vault.NotebookNote(h.ID); err == nil {
+					page = aiqueue.PageAt(string(md), q)
 				}
 			}
-			out = append(out, hit{h.ID, h.Title, h.Path, h.Snippet})
+			out = append(out, hit{h.ID, h.Title, h.Path, h.Snippet, page})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"hits": out})
 	})

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"styli/core/internal/aiqueue"
 	"styli/core/internal/store"
 	"styli/core/internal/syncdev"
 	"styli/core/internal/vault"
@@ -23,6 +24,7 @@ type hitDTO struct {
 	Modified time.Time `json:"modified"`
 	Conflict bool      `json:"conflict"` // a sync merge left both versions to settle
 	Notebook bool      `json:"notebook"`
+	Page     int       `json:"page,omitempty"` // a notebook's page the searched words are on, to open it there
 }
 
 // listNotes searches or browses: ?q= &folder= &tag= (repeatable) &from= &to= &limit= &offset=
@@ -54,7 +56,13 @@ func (s *server) listNotes(w http.ResponseWriter, r *http.Request) {
 	out := make([]hitDTO, 0, len(hits))
 	for _, h := range hits {
 		g, _ := s.Vault.Get(h.ID) // the flag lives in the vault record, not the index
-		out = append(out, hitDTO{h.ID, h.Title, h.Path, h.Snippet, h.Modified, g.Conflict, g.Dir != ""})
+		page := 0
+		if q.Text != "" && g.Dir != "" {
+			if md, _, err := s.Vault.NotebookNote(h.ID); err == nil {
+				page = aiqueue.PageAt(string(md), q.Text)
+			}
+		}
+		out = append(out, hitDTO{h.ID, h.Title, h.Path, h.Snippet, h.Modified, g.Conflict, g.Dir != "", page})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"notes": out})
 }

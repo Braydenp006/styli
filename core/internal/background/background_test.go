@@ -175,3 +175,32 @@ func TestQuit(t *testing.T) {
 	}
 	NewController(t.TempDir(), nil, nil).Quit() // no quit func: nothing happens
 }
+
+func TestLaunchAgentStartsHiddenOnThisVault(t *testing.T) {
+	c := NewController(t.TempDir(), &Autostart{Dir: t.TempDir(), Exe: "/Applications/Styli.app/Contents/MacOS/styli-desktop", Vault: "/Users/b/My <notes> & more", Mac: true}, nil)
+	if _, err := c.Set(nil, ptr(true)); err != nil {
+		t.Fatal(err)
+	}
+	a := c.autostart.(*Autostart)
+	if !strings.HasSuffix(a.Path(), ".plist") || !strings.HasPrefix(filepath.Base(a.Path()), "app.styli.desktop.") {
+		t.Fatalf("path %s", a.Path())
+	}
+	b, err := os.ReadFile(a.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"<string>/Applications/Styli.app/Contents/MacOS/styli-desktop</string>",
+		"<string>--vault</string>",
+		"<string>/Users/b/My &lt;notes&gt; &amp; more</string>",
+		"<string>--hidden</string>",
+		"<key>RunAtLoad</key>\n\t<true/>",
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("missing %q in\n%s", want, b)
+		}
+	}
+	if _, err := LaunchAgent("styli", "/notes"); err == nil {
+		t.Fatal("a relative program path was accepted")
+	}
+}

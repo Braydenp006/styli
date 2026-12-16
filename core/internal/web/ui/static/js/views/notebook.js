@@ -212,7 +212,16 @@ export function notebookView(note) {
     }
     setChildren(root, ...out);
     drawChosen();
+    showWanted();
   }
+
+  // Opens at page n (counted from 1), from a search hit, once the pages are there.
+  let wanted = 0;
+  function showWanted() {
+    const fig = wanted ? root.querySelectorAll(".nb-figure")[wanted - 1] : null;
+    if (fig) { fig.scrollIntoView?.({ block: "start" }); wanted = 0; }
+  }
+  wrap.goToPage = (n) => { wanted = n; showWanted(); };
 
   load();
   return wrap;

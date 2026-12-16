@@ -420,6 +420,7 @@ private fun Root() {
             sync,
             { settling = it },
             root = root,
+            copyInk = { t, f, n -> vault.copyInk(library, t, f, n) },
         ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }
         }
         // Opening a note grows it in from slightly smaller over the Tabularium; closing it shrinks it away.

@@ -26,6 +26,7 @@ import { createSidePanel } from "./sidepanel.js";
 import { splitCards, joinCards } from "../cardlogic.js";
 import { createAudireStrip } from "./audirenote.js";
 import { startRecording, canRecordHere } from "../audire.js";
+import { sumUp, noteLink } from "../sumup.js";
 
 const AUTOSAVE_MS = 1500;
 let editorMod = null; // the shared Markdown editor, loaded on first use
@@ -47,6 +48,7 @@ export function createNotePane(host) {
   const pane = h("article", { class: "vault-note" });
   let cur = null; // the open note's state, or null
   let loadSeq = 0;
+  let pendingPage = 0; // the page a notebook still loading is to open at
 
   // Where a note's text lives: a notebook keeps its Markdown apart from its ink.
   const textUrl = (c) => `/api/notes/${encodeURIComponent(c.id)}${c.notebook ? "/markdown" : ""}`;
@@ -124,6 +126,7 @@ export function createNotePane(host) {
     c.els.modified = h("time", { datetime: note.modified, title: fullDate(note.modified) }, relativeTime(note.modified));
     c.els.convertSlot = h("div", { class: "nb-convert-slot" });
     c.els.pages = notebookView(note);
+    if (pendingPage) { c.els.pages.goToPage(pendingPage); pendingPage = 0; }
     c.els.inkWrap = h("div", { class: "nb-sheet" }, c.els.pages);
 
     c.els.disputed = h("div", { class: "conflict-slot" });
@@ -1205,6 +1208,7 @@ export function createNotePane(host) {
         { separator: true });
     }
     items.push(
+      { label: "Sum up", icon: "newnote", onSelect: () => sumUpHere(c) },
       { label: "Move…", icon: "move", onSelect: () => moveDialog(c) },
       { label: "Move to trash…", icon: "trash", danger: true, onSelect: () => trashDialog(c) });
     return items;
@@ -1223,7 +1227,22 @@ export function createNotePane(host) {
       { label: "Export chosen pages…", icon: "move", onSelect: () => choosePagesToExport(c) },
     ];
     if (c.ed) items.push({ separator: true }, { label: "Editor settings", items: mdMenuItems((patch) => { saveMdSettings(patch); c.ed.setSettings(patch); applyPage(); }) });
+    items.push({ label: "Sum up", icon: "newnote", onSelect: () => sumUpHere(c) });
     return items;
+  }
+
+  // Writes a summing up of this note beside it, and opens it.
+  async function sumUpHere(c) {
+    const { note } = c;
+    const name = note.has_note ? note.path : note.files[0]?.path ?? "";
+    const folder = name.includes("/") ? name.slice(0, name.lastIndexOf("/")) : "";
+    showToast("Summing up…");
+    try {
+      const id = await sumUp([c.id], folder, c.title, "From [" + c.title + "](" + noteLink(name) + ")");
+      location.hash = href.note(id);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : "Something went wrong.");
+    }
   }
 
   // The "Keep older versions" switch in the side panel: it flips the note's
@@ -1278,6 +1297,7 @@ export function createNotePane(host) {
 
   return {
     pane, open, clear, invalidate, canLeave, flush, isDirty,
+    goToPage: (n) => { if (cur?.notebook) cur.els.pages?.goToPage?.(n); else pendingPage = n; },
     exec: (name, arg) => cur?.ed?.exec(name, arg),
     setKeys: (keys) => cur?.ed?.setSettings({ keys }),
     setMode: (m) => { if (cur) setMode(cur, m); },

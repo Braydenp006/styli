@@ -37,6 +37,7 @@ public protocol CoreAPI: AnyObject {
     func notHereJSON() throws -> String
     func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws
     func searchAtrium(_ q: String?) throws -> String
+    func searchMeaning(_ q: String?) throws -> String
     func pdfPresetsJSON() throws -> String
     /// Convert reads notebooks on this device, and Related is found here (Settings, On-device AI; core/mobile/converthere.go).
     func convertsHere() -> Bool

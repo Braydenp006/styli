@@ -7,12 +7,12 @@ import UniformTypeIdentifiers
 enum LibAction: Identifiable {
     case renameFile(Folder, NoteFile), moveFile(Folder, NoteFile), deleteFile(Folder, NoteFile)
     case renameFolder(Folder), moveFolder(Folder), deleteFolder(Folder), colourFolder(Folder), newFolder(Folder)
-    case viewOptions, moveSelected, deleteSelected, newFile(Folder), newMarkdown(Folder)
+    case viewOptions, moveSelected, deleteSelected, newFile(Folder), newMarkdown(Folder), fromTemplate(Folder)
 
     var id: String {
         switch self {
         case .renameFile(_, let f), .moveFile(_, let f), .deleteFile(_, let f): return "\(self.kind)-\(ObjectIdentifier(f).hashValue)"
-        case .renameFolder(let f), .moveFolder(let f), .deleteFolder(let f), .colourFolder(let f), .newFolder(let f), .newFile(let f), .newMarkdown(let f):
+        case .renameFolder(let f), .moveFolder(let f), .deleteFolder(let f), .colourFolder(let f), .newFolder(let f), .newFile(let f), .newMarkdown(let f), .fromTemplate(let f):
             return "\(self.kind)-\(ObjectIdentifier(f).hashValue)"
         default: return kind
         }
@@ -34,12 +34,15 @@ struct LibraryView: View {
     @EnvironmentObject private var core: CoreBridge
     @Environment(\.horizontalSizeClass) private var width
     @State private var query = ""
+    @State private var byMeaning = false // search by meaning: the atrium's linking reader finds notes about the same thing
+    @State private var meaningHits: Result<[String], MeaningRefusal>? // the found notes' paths, best first; nil while asked
     @State private var action: LibAction?
     @State private var minute = 0 // "Edited 5 min ago" moves once a minute
     // The menu's glass pop-out (Select and View options). CI's screenshots open it with -styliMenu YES.
     @State private var menuOpen = UserDefaults.standard.bool(forKey: "styliMenu")
     // The plus button's pop-out (new folder, new Markdown file), the same glass card. CI opens it with -styliAdd YES.
     @State private var addOpen = UserDefaults.standard.bool(forKey: "styliAdd")
+    @State private var held = false // the quick note button was held: today's note opened, so the tap that ends it does nothing
     @State private var pickingFiles = false // Import files: the document picker is up
     @State private var pdfChoice: PdfChoice? // the PDFs picked, waiting for the person to choose a preset
     @State private var importInto: Folder? // the folder they go to (kept apart, as the picker clears pickingFiles before it answers)
@@ -66,6 +69,7 @@ struct LibraryView: View {
                 if compact { search }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: StySize.space2) {
+                        if !query.trimmingCharacters(in: .whitespaces).isEmpty { FilterChip(text: "Match meaning", on: byMeaning) { byMeaning.toggle() } }
                         FilterChip(text: "All", on: ui.filter == nil) { set { ui.filter = nil } }
                         ForEach(FileKind.allCases, id: \.self) { k in FilterChip(text: kindLabel(k), on: ui.filter == k) { set { ui.filter = k } } }
                     }
@@ -74,6 +78,7 @@ struct LibraryView: View {
                 .padding(.top, compact ? StySize.space3 : 0)
                 content(lib, inFolder, now: nowMs())
                     .padding(.top, StySize.space4).padding(.bottom, 96)
+                    .task(id: "\(byMeaning)|\(query)") { await findByMeaning() }
             }
             .padding(.horizontal, side)
         }
@@ -205,8 +210,10 @@ struct LibraryView: View {
     private func addPopout(_ btn: CGRect, _ g: GeometryProxy, _ here: Folder) -> some View {
         let close = { withAnimation(styMotion(.spring(duration: 0.25))) { addOpen = false } }
         return popout(btn, g, close: close) {
+            if AppSettingsStore.shared.settings.dailyNotes { menuRow("Today's note") { close(); model.openToday(phone: width == .compact) } }
             menuRow("New folder") { close(); action = .newFolder(here) }
             menuRow("New Markdown file") { close(); newMarkdown(here) }
+            menuRow("New from template…") { close(); action = .fromTemplate(here) }
             menuRow("Import files") { close(); importInto = here; pickingFiles = true }
         }
     }
@@ -289,7 +296,18 @@ struct LibraryView: View {
 
     @ViewBuilder private func content(_ lib: Library, _ inFolder: Folder?, now: Int) -> some View {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !q.isEmpty {
+        if !q.isEmpty && byMeaning {
+            switch meaningHits {
+            case nil: muted("Searching by meaning…")
+            case .failure(let e): muted(e.text)
+            case .success(let paths):
+                let files = lib.root.allFiles()
+                let ext: [FileKind: String] = [.ink: ".ink", .markdown: ".md", .pdf: ".pdf"]
+                let hits = paths.compactMap { p in files.first { (lib.path($0.0) + [$0.1.name + (ext[$0.1.kind] ?? "")]).joined(separator: "/") == p } }.filter { ui.filter == nil || $0.1.kind == ui.filter }
+                if hits.isEmpty { muted(paths.isEmpty ? "Nothing about that yet." : "What was found is not on this device yet.") }
+                grid(folders: [], files: hits, now: now)
+            }
+        } else if !q.isEmpty {
             let hits = lib.search(q, ui.filter)
             if hits.isEmpty { muted("Nothing named like that.") }
             grid(folders: [], files: hits, now: now)
@@ -309,6 +327,27 @@ struct LibraryView: View {
         } else {
             home(lib, now: now)
         }
+    }
+
+    /// Asks the atrium for the notes closest in meaning to the search, once typing pauses (SyncCore.kt's searchMeaning).
+    private func findByMeaning() async {
+        meaningHits = nil
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard byMeaning, !q.isEmpty else { return }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        guard !Task.isCancelled else { return }
+        let api = core.api
+        let found = await Task.detached { () -> Result<[String], MeaningRefusal> in
+            guard let api else { return .failure(MeaningRefusal(text: "Searching by meaning needs this device paired with an atrium.")) }
+            do {
+                let o = try JSONSerialization.jsonObject(with: Data(try api.searchMeaning(q).utf8)) as? [String: Any]
+                return .success(((o?["hits"] as? [[String: Any]]) ?? []).compactMap { $0["path"] as? String })
+            } catch {
+                let noReader = (error as NSError).localizedDescription.hasPrefix("no_reader:")
+                return .failure(MeaningRefusal(text: noReader ? "Searching by meaning needs a linking reader on the atrium (Settings, AI)." : "Can't reach the atrium to search by meaning right now."))
+            }
+        }.value
+        if !Task.isCancelled { meaningHits = found }
     }
 
     private func muted(_ s: String) -> some View { Text(s).font(StyType.body).foregroundStyle(Sty.inkMuted) }
@@ -409,6 +448,12 @@ struct LibraryView: View {
                     if file.hasPages { Button("Cover...") { model.coverFor = file } }
                     Button("Rename") { action = .renameFile(folder, file) }
                     Button("Move to folder") { action = .moveFile(folder, file) }
+                    if file.kind == .ink || file.kind == .markdown {
+                        let ext = file.kind == .ink ? ".ink" : ".md"
+                        Button("Sum up") {
+                            model.sumUp(folder, [file], name: file.name, sourceLine: "From [\(file.name)](\((file.name + ext).replacingOccurrences(of: " ", with: "%20")))", api: core.api)
+                        }
+                    }
                     Button("Delete", role: .destructive) { action = .deleteFile(folder, file) }
                 }
             }
@@ -427,6 +472,7 @@ struct LibraryView: View {
                     Button("Change colour") { action = .colourFolder(folder) }
                     Button("Rename folder") { action = .renameFolder(folder) }
                     Button("Move to folder") { action = .moveFolder(folder) }
+                    Button("Sum up this folder") { model.sumUp(folder, Array(folder.files), name: folder.name, sourceLine: "From the notes in \(folder.name).", api: core.api) }
                     Button("Delete folder", role: .destructive) { action = .deleteFolder(folder) }
                 }
             }
@@ -495,17 +541,20 @@ struct LibraryView: View {
                 Button { action = .newFile(here) } label: { fab { StyIcon(ic: .stylus, size: 28) } }
                     .buttonStyle(.plain).accessibilityLabel("New handwritten note")
                 Button {
+                    if held { held = false; return }
                     if !top { newMarkdown(here); return }
                     var made: NoteFile?
                     model.attempt("make the quick note") { made = try lib.quickMarkdown() }
                     if let f = made { model.show(f) }
                 } label: { honey { StyIcon(ic: .lines, color: Sty.onHoney, size: 26) } }
                 .buttonStyle(.plain).accessibilityLabel(top ? "Quick note" : "New note in \(here.name)")
+                .simultaneousGesture(holdForToday)
             } else {
                 // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                 // Inside a folder: a handwritten note in that folder, named by the time like a quick note (ink has no title line
                 // to name it), but not a quick note, so the AI does not file it.
                 Button {
+                    if held { held = false; return }
                     var made: NoteFile?
                     let look = defaultLook(model.settings)
                     if top { model.attempt("make the quick note") { made = try lib.quickNote(look) } }
@@ -516,12 +565,22 @@ struct LibraryView: View {
                     if let f = made { model.show(f) }
                 } label: { fab { StyIcon(ic: .lines, size: 26) } }
                 .buttonStyle(.plain).accessibilityLabel(top ? "Quick note" : "New note in \(here.name)")
+                .simultaneousGesture(holdForToday)
                 Button { action = .newFile(here) } label: { honey { StyIcon(ic: .stylus, color: Sty.onHoney, size: 28) } }
                     .buttonStyle(.plain).accessibilityLabel("New note")
             }
         }
         .padding(.trailing, phone ? StySize.space4 : StySize.space6)
         .padding(.bottom, StySize.space4)
+    }
+
+    /// Holding the quick note button opens today's note, when daily notes are on.
+    private var holdForToday: some Gesture {
+        LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+            guard AppSettingsStore.shared.settings.dailyNotes else { return }
+            held = true
+            model.openToday(phone: width == .compact)
+        }
     }
 
     private func honey<C: View>(@ViewBuilder _ icon: () -> C) -> some View {
@@ -597,6 +656,11 @@ struct LibraryView: View {
             NewFolderDialog(onDismiss: close) { name, color in
                 if clash(name, parent.folders.map(\.name)) { return }
                 close(); model.attempt("make the folder") { try lib.newFolder(name, color, parent: parent) }
+            }
+        case let .fromTemplate(here):
+            TemplateDialog(templates: model.templates(), onDismiss: close) { t, name in
+                if clash(name, here.files.map(\.name)) { return }
+                close(); model.fromTemplate(t, here, name)
             }
         case .viewOptions:
             ViewOptionsDialog(ui: ui, onChange: { model.changed() }, onDone: close)
@@ -811,3 +875,6 @@ struct PdfChoice {
     let into: Folder
     let presets: [PdfPreset]
 }
+
+/// Why a search by meaning found nothing to show, for the person.
+struct MeaningRefusal: Error { let text: String }

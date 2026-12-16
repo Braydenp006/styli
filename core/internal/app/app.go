@@ -492,6 +492,7 @@ func Run(parent context.Context, cfg Config) error {
 			deps.Nexus = ai
 			deps.Suggester = ai
 			deps.PathOverviews = ai
+			deps.Meaning = ai
 			deps.Audire = ai
 		}
 		pushStore := push.Open(cfg.ConfigDir, os.Getenv("STYLI_PUSH_RELAY"), os.Getenv("STYLI_PUSH_RELAY_SECRET"), cfg.Logf)

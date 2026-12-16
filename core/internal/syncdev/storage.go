@@ -263,6 +263,18 @@ func (e *Engine) NotHereList() ([]NotHere, error) {
 // Search asks the atrium's search index, as JSON {"hits":[{"id","title",
 // "path","snippet"}]}; snippets mark matches as store.MatchStart and MatchEnd
 // do. ErrOldAtrium means the atrium cannot search for devices.
+// SearchMeaning asks the atrium for the notes closest in meaning to q (GET /sync/v1/search/meaning), answering its
+// JSON as it is. NoMeaning tells its refusal when the atrium has no linking reader.
+func (e *Engine) SearchMeaning(ctx context.Context, q string) ([]byte, error) {
+	return e.askPath(ctx, http.MethodGet, "/sync/v1/search/meaning?q="+url.QueryEscape(q), 1<<20)
+}
+
+// NoMeaning is whether err is the atrium saying it cannot search by meaning (no linking reader, or too old to know how).
+func NoMeaning(err error) bool {
+	var ae *apiError
+	return errors.Is(err, ErrOldAtrium) || (errors.As(err, &ae) && ae.Code == "no_meaning")
+}
+
 func (e *Engine) Search(ctx context.Context, q string) ([]byte, error) {
 	const limit = 4 << 20
 	b, err := e.askPath(ctx, http.MethodGet, "/sync/v1/search?q="+url.QueryEscape(q), limit+1)

@@ -996,6 +996,28 @@ public final class Vault {
         try writeSeq(w.nextSeq); seq = w.nextSeq
     }
 
+    /// A new ink note called [name] in [folder] whose pages are a copy of [src]'s, for a template. The pages are read
+    /// again from disk (pictures too), so the copy never shares a page in memory with [src]. This device's own details
+    /// (opened, pinned), the cover and deleted pages are left behind. Nothing of [src] is changed.
+    public func copyInk(_ lib: Library, _ src: NoteFile, _ folder: Folder, _ name: String) throws -> NoteFile {
+        _ = flush()
+        return try lock.synchronized {
+            guard let from = src.disk else { throw ModelError.io("it has no place on disk") }
+            let nb = try readPages(from).notebook
+            let copy = NoteFile(name, .ink, nb, clock(), clock())
+            try lib.adopt(folder, copy)
+            do {
+                try writeWhole(copy, nb, copy.disk!)
+                savedNote[copy] = noteFingerprint(copy, view: false)
+            } catch { // only the copy just made
+                folder.files.removeAll { $0 === copy }
+                if let d = copy.disk { try? FileManager.default.removeItem(at: d) }
+                throw error
+            }
+            return copy
+        }
+    }
+
     /// Saves [n]'s pages as a new note "[name] (this device)" beside it, from memory. Null (and nothing left listed) if that fails.
     private func saveCopy(_ lib: Library, _ folder: Folder, _ n: NoteFile, _ name: String) -> NoteFile? {
         guard let nb = n.notebook else { return nil }

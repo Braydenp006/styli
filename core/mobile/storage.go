@@ -155,6 +155,17 @@ func (c *Core) SearchAtrium(q string) (string, error) {
 	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.Search(ctx, q) })
 }
 
+// SearchMeaning asks the atrium for the notes closest in meaning to q, best first, in SearchAtrium's shape (with no
+// snippet). An error that starts with "no_reader:" means the atrium has no linking reader to search by meaning with.
+// It must not be called on the UI thread.
+func (c *Core) SearchMeaning(q string) (string, error) {
+	out, err := c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.SearchMeaning(ctx, q) })
+	if syncdev.NoMeaning(err) {
+		err = errors.New("no_reader: searching by meaning needs a linking reader on the atrium")
+	}
+	return out, err
+}
+
 func (c *Core) eng() *syncdev.Engine {
 	c.mu.Lock()
 	defer c.mu.Unlock()

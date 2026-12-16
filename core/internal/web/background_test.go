@@ -15,11 +15,10 @@ import (
 func newBackgroundEnv(t *testing.T, signIn bool) (*tenv, *atomic.Int32) {
 	t.Helper()
 	quits := new(atomic.Int32)
-	var a *background.Autostart
+	c := background.NewController(t.TempDir(), nil, func() { quits.Add(1) })
 	if signIn {
-		a = &background.Autostart{Dir: filepath.Join(t.TempDir(), "autostart"), Exe: "/opt/styli/styli-desktop", Vault: "/home/b/notes"}
+		c = background.NewController(t.TempDir(), &background.Autostart{Dir: filepath.Join(t.TempDir(), "autostart"), Exe: "/opt/styli/styli-desktop", Vault: "/home/b/notes"}, func() { quits.Add(1) })
 	}
-	c := background.NewController(t.TempDir(), a, func() { quits.Add(1) })
 	e := newEnvDeps(t, nil, func(d *Deps) { d.Window = "wails://wails"; d.Background = c })
 	e.cookie = ""
 	return e, quits

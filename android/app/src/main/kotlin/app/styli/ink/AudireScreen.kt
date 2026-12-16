@@ -604,17 +604,18 @@ private fun AudireNoteView(sync: SyncCore, id: String, onBack: () -> Unit, onOpe
     )
     if (naming && rec != null) {
         var name by remember { mutableStateOf(rec.listed.title) }
+        val bad = name.isNotBlank() && !isPortableName(name.trim())
         AlertDialog(
             onDismissRequest = { naming = false },
             title = { Text("Rename recording") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                     Text("This renames its note too. The audio and the transcript stay as they are.", color = sty.inkMuted)
-                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") })
+                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, isError = bad, supportingText = if (bad) { { Text(WINDOWS_NAME_HINT) } } else null)
                 }
             },
             confirmButton = {
-                Button({ naming = false; act { sync.renameNote(id, name.trim()) } }, enabled = name.isNotBlank()) { Text("Rename") }
+                Button({ naming = false; act { sync.renameNote(id, name.trim()) } }, enabled = name.isNotBlank() && !bad) { Text("Rename") }
             },
             dismissButton = { androidx.compose.material3.TextButton({ naming = false }) { Text("Cancel") } },
         )

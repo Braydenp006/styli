@@ -433,6 +433,118 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    /// Sums [files] up with the atrium's reader and puts the summing up in `folder` as a new Markdown note (Android's
+    /// sumUp in LibraryScreen.kt): the reader is asked about the notes' IDs, off the main thread, then the note is written as
+    /// the Markdown import writes one. Says why when it cannot.
+    func sumUp(_ folder: Folder, _ files: [NoteFile], name: String, sourceLine: String, api: CoreAPI?) {
+        guard let vault, let lib else { return }
+        guard let api else { notice = "Pair this device with an atrium to sum up notes."; return }
+        Task { @MainActor [weak self] in
+            self?.notice = "Summing up…"
+            let read = await Task.detached { () -> Result<String?, Error> in
+                Result {
+                    var ids: [String] = []
+                    for f in files {
+                        let ext = f.kind == .ink ? ".ink" : f.kind == .markdown ? ".md" : ""
+                        guard !ext.isEmpty else { continue } // PDFs and the rest have nothing the reader reads
+                        let rel = (lib.path(folder) + [f.name + ext]).joined(separator: "/")
+                        let id = try api.noteId(rel)
+                        if !id.isEmpty && !ids.contains(id) { ids.append(id) }
+                        if ids.count >= PathRules.MAX_PATH_NOTES { break }
+                    }
+                    guard !ids.isEmpty else { return nil }
+                    return try api.pathOverview(ids).text
+                }
+            }.value
+            guard let self, self.vault === vault else { return }
+            guard case .success(let text) = read else {
+                if case .failure(let e) = read { self.notice = Self.message(e) }
+                return
+            }
+            guard let text else { self.notice = "Nothing here the reader can sum up yet."; return }
+            var made: NoteFile?
+            guard self.attempt("add it", { made = try lib.addFile(folder, summaryName(name), .markdown) }), let file = made else { return }
+            do {
+                guard let disk = file.diskURL else { throw ModelError.io("it has no place on disk") }
+                let doc = MarkdownDoc(disk)
+                _ = try? doc.load()
+                try doc.save(summaryMarkdown(name, sourceLine, text))
+            } catch {
+                vault.discardNew(lib, file)
+                self.changed()
+                self.notice = "Could not write the summing up: \(Self.message(error))"
+                return
+            }
+            self.changed()
+            self.show(file)
+        }
+    }
+
+    // MARK: Templates and today's note (LibraryScreen.kt's fromTemplate and openToday)
+
+    /// The files in the top-level Templates folder a note can be made from: Markdown ones, and ink ones too.
+    func templates() -> [NoteFile] {
+        guard let lib else { return [] }
+        return (lib.root.folders.first { $0.name == TEMPLATES_FOLDER }?.files ?? [])
+            .filter { !$0.missing && ($0.kind == .markdown || $0.kind == .ink) }
+            .sorted { $0.name.lowercased() < $1.name.lowercased() }
+    }
+
+    /// A new note [name] in [folder] from the template [t]: an ink one copied page for page, a Markdown one filled in.
+    func fromTemplate(_ t: NoteFile, _ folder: Folder, _ name: String) {
+        guard let made = makeFrom(t, folder, name, text: { fillTemplate($0, title: name, date: isoDate($1), time: hourMinute($1)) }) else { return }
+        changed()
+        show(made)
+    }
+
+    /// Opens today's note in the Daily folder, making it (from the Daily template if there is one) when it is not there yet.
+    func openToday(phone: Bool) {
+        guard let lib else { return }
+        let k = AppSettingsStore.shared.settings.dailyKind // what the Settings screen sets
+        let kind: FileKind = k == 1 || (k == 0 && !phone) ? .ink : .markdown
+        let name = isoDate(Int(Date().timeIntervalSince1970 * 1000))
+        var folder: Folder?
+        guard attempt("make the Daily folder", { folder = try lib.folderAtPath(DAILY_FOLDER) }), let folder else { return }
+        if let f = folder.files.first(where: { $0.name == name && $0.kind == kind }) { show(f); return }
+        var made: NoteFile?
+        if let t = templates().first(where: { $0.name == "Daily" && $0.kind == kind }) {
+            made = makeFrom(t, folder, name, text: { dailyText($0, $1) })
+        } else if kind == .ink {
+            _ = attempt("make today's note") { made = try lib.newFile(folder, name, defaultLook(settings)) }
+        } else {
+            made = makeFrom(nil, folder, name, text: { dailyText($0.isEmpty ? nil : $0, $1) })
+        }
+        guard let made else { return }
+        changed()
+        show(made)
+    }
+
+    /// A copy of [t] (or, with no template, an empty Markdown note) called [name] in [folder]; Markdown text goes
+    /// through [text] (the template's text and the time now). Nil, with a notice, if it could not be made.
+    private func makeFrom(_ t: NoteFile?, _ folder: Folder, _ name: String, text: (String, Int) -> String) -> NoteFile? {
+        guard let vault, let lib else { return nil }
+        if let t, t.kind == .ink {
+            var made: NoteFile?
+            _ = attempt("copy the template") { made = try vault.copyInk(lib, t, folder, name) }
+            return made
+        }
+        var made: NoteFile?
+        guard attempt("make the note", { made = try lib.addFile(folder, name, .markdown) }), let file = made else { return nil }
+        do {
+            let source = try t?.diskURL.map { try MarkdownDoc($0).load() } ?? ""
+            guard let disk = file.diskURL else { throw ModelError.io("it has no place on disk") }
+            let doc = MarkdownDoc(disk)
+            _ = try? doc.load()
+            _ = try doc.save(text(source, Int(Date().timeIntervalSince1970 * 1000)))
+        } catch {
+            vault.discardNew(lib, file)
+            changed()
+            notice = "Could not write the note: \(Self.message(error))"
+            return nil
+        }
+        return file
+    }
+
     // MARK: Folders from other apps (the person picks a folder in Files; the core looks inside it)
 
     /// The note folders found in the folder picked in Files, one line each (StyliKit's FolderImport).

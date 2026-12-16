@@ -127,6 +127,7 @@ struct SettingsView: View {
                 switch section {
                 case .penmanship: PenmanshipSettings().styCard()
                 case .pages: PageSettings().styCard()
+                case .tabularium: TabulariumSettings().styCard()
                 case .sidebar: SidebarEditor()
                 case .trash: TrashCard()
                 case .import: ImportCard()
@@ -197,6 +198,21 @@ private struct PageSettings: View {
             Chips(label: "Scrolling over pages", options: ["Grid (pull past the end to add a page)", "Seamless"], chosen: s.gridScroll ? 0 : 1, special: true) { i in store.change { $0.gridScroll = i == 0 } }
             Chips(label: "Scroll glide", options: AppSettings.LEVELS, chosen: s.scroll) { i in store.change { $0.scroll = i } }
             Chips(label: "When a note opens", options: ["Where I left off", "At the top, fitted to the page"], chosen: s.startFit ? 1 : 0) { i in store.change { $0.startFit = i == 1 } }
+        }
+    }
+}
+
+/// Settings, Tabularium: today's note, and what the files in the Templates folder are for (SettingsScreen.kt).
+private struct TabulariumSettings: View {
+    @ObservedObject private var store = AppSettingsStore.shared
+
+    var body: some View {
+        let s = store.settings
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Chips(label: "Daily notes", options: ["On", "Off"], chosen: s.dailyNotes ? 0 : 1) { i in store.change { $0.dailyNotes = i == 0 } }
+            if s.dailyNotes { Chips(label: "Today's note is", options: ["Like a quick note", "Handwritten", "Markdown"], chosen: s.dailyKind) { i in store.change { $0.dailyKind = i } } }
+            Note(text: "Today's note is in the Daily folder, named by the date. Open it from the plus button, or hold the quick note button. A note called Daily in the Templates folder is used for a new one.")
+            Note(text: "Templates: any note in the Templates folder. New from template on the plus button copies one; in Markdown, {{title}}, {{date}} and {{time}} are filled in.")
         }
     }
 }

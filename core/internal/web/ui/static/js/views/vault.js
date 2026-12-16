@@ -515,6 +515,7 @@ export function show(route) {
     prefs.opened(route.id);
     tree.draw();
     ensureOpen(route.id, edit);
+    if (route.page) entry(route.id).inst.goToPage?.(route.page); // from a search hit inside a notebook
     if (edit) entry(route.id).inst.open(route.id, { edit }); // already open: ask for the editor
     if (sideId) ensureOpen(sideId);
     drawPanes();

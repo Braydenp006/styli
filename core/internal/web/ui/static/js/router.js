@@ -2,7 +2,7 @@
 // route table of its own:
 //   #/                 all notes
 //   #/folder/<path>    one folder
-//   #/note/<id>        one note
+//   #/note/<id>        one note (add /page/<n> to open a notebook at that page)
 //   #/note/<id>/history   its saved versions (add /<version> to open that one)
 //   #/trash  #/nexus  #/conflicts  #/activity  #/dashboard  #/settings
 //   #/nexus/path/<id>  the Nexus with one path selected (#/itinerarium/<id>, from before, opens it too)
@@ -19,6 +19,7 @@ export function parseRoute(hash) {
       return { name: "folder", path: rest.join("/") };
     case "note":
       if (rest.length === 1) return { name: "note", id: rest[0] };
+      if (rest.length === 3 && rest[1] === "page" && /^[1-9]\d*$/.test(rest[2])) return { name: "note", id: rest[0], page: Number(rest[2]) };
       if (rest.length === 2 && rest[1] === "history") return { name: "history", id: rest[0] };
       if (rest.length === 3 && rest[1] === "history") return { name: "history", id: rest[0], version: rest[2] };
       return { name: "notfound" };
@@ -55,7 +56,7 @@ function decodeSafe(s) {
 export const href = {
   home: () => "#/",
   folder: (path) => "#/folder/" + path.split("/").map(encodeURIComponent).join("/"),
-  note: (id) => "#/note/" + encodeURIComponent(id),
+  note: (id, page) => "#/note/" + encodeURIComponent(id) + (page > 0 ? "/page/" + page : ""),
   history: (id, version) => "#/note/" + encodeURIComponent(id) + "/history" + (version ? "/" + encodeURIComponent(version) : ""),
   trash: () => "#/trash",
   nexus: () => "#/nexus",

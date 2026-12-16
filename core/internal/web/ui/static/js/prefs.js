@@ -19,9 +19,10 @@ function read() {
       colors: v.colors && typeof v.colors === "object" && !Array.isArray(v.colors) ? v.colors : {},
       nexusUsed: v.nexusUsed === true,
       importOffered: v.importOffered === true,
+      daily: v.daily !== false,
     };
   } catch {
-    return { pinNotes: [], pinFolders: [], recent: [], sort: "edited", pinnedOpen: true, recentOpen: true, titles: {}, tabs: [], treeOpen: [], treeHidden: false, colors: {}, nexusUsed: false, importOffered: false };
+    return { pinNotes: [], pinFolders: [], recent: [], sort: "edited", pinnedOpen: true, recentOpen: true, titles: {}, tabs: [], treeOpen: [], treeHidden: false, colors: {}, nexusUsed: false, importOffered: false, daily: true };
   }
 }
 

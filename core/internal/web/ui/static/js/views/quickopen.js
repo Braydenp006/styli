@@ -66,7 +66,7 @@ export function openPalette({ commands = false } = {}) {
     try {
       const { notes } = await api.get("/api/notes?" + new URLSearchParams({ q, limit: "12" }));
       if (mine !== seq) return;
-      rows = notes.map((n) => ({ label: n.title || n.path, sub: n.path.includes("/") ? n.path.slice(0, n.path.lastIndexOf("/")) : "", go: () => { location.hash = href.note(n.id); } }));
+      rows = notes.map((n) => ({ label: n.title || n.path, sub: n.path.includes("/") ? n.path.slice(0, n.path.lastIndexOf("/")) : "", go: () => { location.hash = href.note(n.id, n.page); } }));
     } catch {
       if (mine !== seq) return;
       rows = [];

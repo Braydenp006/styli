@@ -1,8 +1,9 @@
 // Package systemlock tells the desktop app when this computer locks, for
-// atrium lock's "lock when this computer locks". Linux only for now, through
-// D-Bus: logind's Lock signal and LockedHint for this session, and the
-// screensaver's ActiveChanged (freedesktop and GNOME). Windows and macOS wait
-// for phase 7.
+// atrium lock's "lock when this computer locks" (an optional switch, off until
+// set). Linux, through D-Bus: logind's Lock signal and LockedHint for this
+// session, and the screensaver's ActiveChanged (freedesktop and GNOME).
+// Windows and macOS ask every two seconds whether the session is locked
+// (watchPolled).
 package systemlock
 
 import (

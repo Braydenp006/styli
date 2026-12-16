@@ -171,6 +171,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/legal/{name}", getLegal)
 	mux.HandleFunc("GET /api/tour/sample", getTourSample)
 	mux.HandleFunc("GET /api/notes", s.listNotes)
+	mux.HandleFunc("GET /api/search/meaning", s.searchMeaning)
 	mux.HandleFunc("GET /api/paths", s.listPaths)
 	mux.HandleFunc("GET /api/paths/suggested", s.suggestedPaths)
 	mux.HandleFunc("POST /api/paths/suggested/{key}/accept", s.acceptSuggested)

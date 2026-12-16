@@ -833,6 +833,28 @@ class Vault(val root: File, private val device: String = newWriter(), private va
         writeSeq(w.nextSeq); seq = w.nextSeq
     }
 
+    /**
+     * A new ink note called [name] (or the next free name) in [folder] whose pages are a copy of [src]'s, for a template. The
+     * pages are read again from disk, so the copy never shares a page in memory with [src]; its pictures are copied first.
+     * This device's own details (opened, pinned), the cover and deleted pages are left behind. Nothing of [src] is changed.
+     */
+    fun copyInk(lib: Library, src: NoteFile, folder: Folder, name: String): NoteFile = synchronized(lock) {
+        flush()
+        val from = src.disk ?: throw IOException("it has no place on disk")
+        val nb = readPages(from).notebook
+        val copy = NoteFile(name, FileKind.INK, nb, clock(), clock())
+        lib.adopt(folder, copy)
+        try {
+            File(from, "pictures").listFiles { f -> f.isFile }?.forEach { pic ->
+                val to = File(copy.disk!!, "pictures/${pic.name}")
+                if (!to.exists()) { to.parentFile.mkdirs(); atomicWrite(to, pic.readBytes()) }
+            }
+            writeWhole(copy, nb, copy.disk!!)
+            savedNote[copy] = noteFingerprint(copy, view = false)
+        } catch (e: IOException) { folder.files.remove(copy); copy.disk?.deleteRecursively(); throw e } // only the copy just made
+        copy
+    }
+
     /** Saves [n]'s pages as a new note "[name] (this device)" beside it, from memory. Null (and nothing left listed) if that fails. */
     private fun saveCopy(lib: Library, folder: Folder, n: NoteFile, name: String): NoteFile? {
         val nb = n.notebook ?: return null

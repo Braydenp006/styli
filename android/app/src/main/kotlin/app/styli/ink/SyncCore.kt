@@ -357,6 +357,18 @@ class SyncCore(private val context: Context, private val root: File, private val
         }.getOrNull()
     }
 
+    /** Asks the atrium for the notes closest in meaning to [q], best first. Fails with a message for the person (no linking reader, offline, unpaired). */
+    fun searchMeaning(q: String): Result<List<AtriumHit>> {
+        val c = core ?: return Result.failure(java.io.IOException("Searching by meaning needs this device paired with an atrium."))
+        if (!c.paired()) return Result.failure(java.io.IOException("Searching by meaning needs this device paired with an atrium."))
+        return runCatching {
+            val a = JSONObject(c.searchMeaning(q)).optJSONArray("hits")
+            (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { AtriumHit(it.getString("id"), it.optString("title"), it.optString("path"), "") } }
+        }.recoverCatching { e ->
+            throw java.io.IOException(if (e.message.orEmpty().startsWith("no_reader:")) "Searching by meaning needs a linking reader on the atrium (Settings, AI)." else "Can't reach the atrium to search by meaning right now.")
+        }
+    }
+
     // ---- Paths through notes, shown in the Nexus (see core/mobile/paths.go). Not on the UI thread: they scan the folder. They throw an IOException that says why, for the person. ----
 
     /** A path in the list: [path] is its file, with slashes; [modified] in epoch milliseconds; [about] its description's first line. */

@@ -840,6 +840,8 @@ func TestStorageEndpoints(t *testing.T) {
 	}
 	e.call(t, "POST", "/api/notes/"+id+"/download", nil, 404)
 	e.call(t, "GET", "/api/atrium/search?q=n", nil, 404)
+	e.call(t, "GET", "/api/search/meaning?q=n", nil, 409) // no AI queue here: no linking reader
+	e.call(t, "GET", "/api/search/meaning?q=+", nil, 400)
 	eng := syncdev.New(e.v, nil, &tls.Config{}, "127.0.0.1:1", t.Logf)
 	e.ts.Config.Handler = New(Deps{Vault: e.v, Store: e.st, Settings: e.set, Maid: maid.New(e.v, e.set, t.Logf), Logf: t.Logf, Addr: e.host, Sync: eng})
 	if m := e.call(t, "POST", "/api/notes/"+id+"/download", nil, 200); m["here"] != true {
@@ -847,6 +849,7 @@ func TestStorageEndpoints(t *testing.T) {
 	}
 	e.call(t, "POST", "/api/notes/NOPE/open", nil, 404)
 	e.call(t, "GET", "/api/atrium/search?q=n", nil, 503)
+	e.call(t, "GET", "/api/search/meaning?q=n", nil, 503) // the atrium cannot be reached
 	// The device's storage settings save and are checked.
 	if m := e.call(t, "PUT", "/api/settings/device", map[string]any{"online_only": []string{"ink"}, "cache_limit_mb": 2048, "maid_off": true}, 200); m == nil {
 		t.Fatal("no settings back")

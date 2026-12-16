@@ -33,6 +33,8 @@ public final class AppSettings {
     public var newLandscape = false
     public var newColor = 0 // the paper colour of a new note; 0 is the default (Kotlin's Int, kept as written)
     public var startFit = false // open every note at the top, fitted to the page, instead of where it was left
+    public var dailyNotes = true // the plus button opens today's note, and holding the quick note button does too
+    public var dailyKind = 0 // what today's note is: 0 like a quick note, 1 handwritten, 2 Markdown
     public var penColor: UInt32 = 0xFF000000
     public var penWidth = 40
     public var highlighterColor: UInt32 = 0x99FFEB3B
@@ -53,7 +55,7 @@ public final class AppSettings {
     public func snapshot() -> JsonMap {
         let s = AppSettings.signed
         return ["pLines": pLines, "pShapes": pShapes, "pLevel": pLevel, "pHold": pHold, "solid": solid, "gridScroll": gridScroll, "scroll": scroll,
-            "pens": pens, "defPenColor": s(defPenColor), "defPenWidth": defPenWidth, "defHighlighterColor": s(defHighlighterColor), "defHighlighterWidth": defHighlighterWidth, "snapPdf": snapToPdfText, "newTemplate": newTemplate, "newPaper": newPaper, "newLandscape": newLandscape, "newColor": newColor, "startFit": startFit, "rail": rail, "penClick": penClick, "penHold": penHold, "sidebarV": 2, "inkSlots": inkSlots.map { String(s($0)) as Any? }, "clipSamples": clipSamples, "sidebar": sidebar.map { $0 as Any? }, "penSaved": penSaved.map { String(s($0)) as Any? }, "highSaved": highSaved.map { String(s($0)) as Any? },
+            "pens": pens, "defPenColor": s(defPenColor), "defPenWidth": defPenWidth, "defHighlighterColor": s(defHighlighterColor), "defHighlighterWidth": defHighlighterWidth, "snapPdf": snapToPdfText, "newTemplate": newTemplate, "newPaper": newPaper, "newLandscape": newLandscape, "newColor": newColor, "startFit": startFit, "dailyNotes": dailyNotes, "dailyKind": dailyKind, "rail": rail, "penClick": penClick, "penHold": penHold, "sidebarV": 2, "inkSlots": inkSlots.map { String(s($0)) as Any? }, "clipSamples": clipSamples, "sidebar": sidebar.map { $0 as Any? }, "penSaved": penSaved.map { String(s($0)) as Any? }, "highSaved": highSaved.map { String(s($0)) as Any? },
             "penColor": s(penColor), "penWidth": penWidth, "highlighterColor": s(highlighterColor), "highlighterWidth": highlighterWidth, "nexusPalette": nexusPalette, "nexusFade": nexusFade, "pathSuggestions": pathSuggestions]
     }
 
@@ -77,6 +79,7 @@ public final class AppSettings {
         if let x = AppSettings.colours(m["penSaved"]) { penSaved = Array(x.prefix(MAX_SAVED)) }
         if let x = AppSettings.colours(m["highSaved"]) { highSaved = Array(x.prefix(MAX_SAVED)) }
         if let x = m["startFit"] as? Bool { startFit = x }
+        if let x = m["dailyNotes"] as? Bool { dailyNotes = x }; if let x = int(m["dailyKind"]), (0...2).contains(x) { dailyKind = x }
         if let n = int(m["newTemplate"]), Paper.STYLES.contains(where: { $0.rawValue == n }) { newTemplate = n }
         if let x = level("newPaper", PageSizes.Paper.allCases.count) { newPaper = x }; if let x = m["newLandscape"] as? Bool { newLandscape = x }; if let x = int(m["newColor"]) { newColor = x }
         if let x = m["snapPdf"] as? Bool { snapToPdfText = x }

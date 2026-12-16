@@ -74,6 +74,8 @@ type Deps struct {
 	Suggester Suggester
 	// PathOverviews, if set, is the atrium's AI queue too (see pathoverview.go).
 	PathOverviews PathOverviewer
+	// Meaning, if set, is the atrium's AI queue too (see meaning.go).
+	Meaning MeaningSearcher
 	// Audire, if set, is the atrium's AI queue too (see audire.go).
 	Audire AudireFiller
 	// Recovery, if set, is the atrium's recovery after a lost atrium: it
@@ -175,6 +177,7 @@ func newHandler(d Deps) http.Handler {
 	s.pathOverviewRoutes(mux)
 	s.audireRoutes(mux)
 	s.searchRoutes(mux)
+	s.meaningRoutes(mux)
 	s.recoverRoutes(mux)
 	s.windowRoutes(mux)
 	s.settingsRoutes(mux)

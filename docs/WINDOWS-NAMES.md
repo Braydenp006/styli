@@ -6,7 +6,7 @@ Built in the security audit 2 commit (`98011ae`, `core/internal/vault/winnames.g
 
 - **Built:** steps 1 to 3 and the web part of step 5. `portableName`, `PortablePath` and `ErrNotPortable`; the vault refuses such names wherever it makes one (create, move, restore, recovery, notebooks), the filer and the itinerarium use the same rule, `abs` refuses them for reading on Windows, and the atrium renames ones it holds at start (`RenameUnportable`). The web UI says "Windows can't use this name. Avoid names like CON or NUL, the characters < > \" | ? *, and a dot or space at the end."
 - **Built 2026-12-15 (step 4):** every atrium, not only a Windows one, refuses a push with such a name (`not_portable`, `syncsrv` `groupPortable`), so the rule is the same everywhere; the device holds that note with "This note's name can't be used on Windows" and sends it once renamed. A pull on Windows waits with the same words. Tests: `syncdev/winnames_test.go`.
-- **Not built (step 5, tablet):** the tablet has no check or wording of its own when a name is typed.
+- **Built 2026-12-16 (step 5, tablet, iPhone and iPad):** every field that names a file or folder says "Windows can't use this name…" as it is typed and keeps its OK button off: new file, new folder, rename, rename recording and start a path (`PortableName.kt`, `PortableName.swift`, the same cases tested in `PortableNameTest` on both). The iPhone's rename recording is a system alert, so there the hint shows after Rename instead.
 - **Not done (step 6):** trying it on Windows in a VM.
 
 ## The problem

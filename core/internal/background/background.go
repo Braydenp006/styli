@@ -8,8 +8,9 @@
 //     the app hidden, or shown if it does not keep running.
 //
 // The first is a small file in this computer's settings folder. The second is
-// the autostart entry itself, so deleting that entry by hand turns it off.
-// Only Linux has the second for now; Windows and macOS wait for phase 7.
+// the autostart entry itself, so deleting that entry by hand turns it off:
+// a desktop entry on Linux, a LaunchAgent on macOS, a Run value in the
+// registry on Windows.
 package background
 
 import (
@@ -17,11 +18,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"unicode"
@@ -75,11 +76,20 @@ func InstanceID(vault string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// Autostart is the entry that opens the app when the person signs in.
+// starter opens the app when the person signs in, in this system's own way.
+type starter interface {
+	Enabled() bool
+	Enable() error
+	Disable() error
+}
+
+// Autostart is the entry file that opens the app when the person signs in:
+// a desktop entry on Linux, a LaunchAgent on macOS.
 type Autostart struct {
-	Dir   string // the folder the desktop reads entries from (see LinuxAutostartDir)
+	Dir   string // the folder the system reads entries from (see LinuxAutostartDir)
 	Exe   string // the program to start
 	Vault string // its notes folder
+	Mac   bool   // a LaunchAgent in ~/Library/LaunchAgents, not a desktop entry
 }
 
 // LinuxAutostartDir is where a Linux desktop looks for programs to start at
@@ -97,6 +107,9 @@ func LinuxAutostartDir() (string, error) {
 
 // Path is the entry's file.
 func (a *Autostart) Path() string {
+	if a.Mac {
+		return filepath.Join(a.Dir, launchLabel(a.Vault)+".plist")
+	}
 	return filepath.Join(a.Dir, "styli-"+InstanceID(a.Vault)+".desktop")
 }
 
@@ -108,7 +121,11 @@ func (a *Autostart) Enabled() bool {
 
 // Enable writes the entry.
 func (a *Autostart) Enable() error {
-	text, err := Entry(a.Exe, a.Vault)
+	entry := Entry
+	if a.Mac {
+		entry = LaunchAgent
+	}
+	text, err := entry(a.Exe, a.Vault)
 	if err != nil {
 		return err
 	}
@@ -127,17 +144,26 @@ func (a *Autostart) Disable() error {
 	return nil
 }
 
+// checkPaths refuses what an entry must never hold: a relative path, or a
+// control character that could end a line of it.
+func checkPaths(exe, vault string) error {
+	for _, p := range []string{exe, vault} {
+		if p == "" || !filepath.IsAbs(p) {
+			return fmt.Errorf("background: %q is not a full path", p)
+		}
+		if strings.IndexFunc(p, unicode.IsControl) >= 0 {
+			return fmt.Errorf("background: %q holds a control character", p)
+		}
+	}
+	return nil
+}
+
 // Entry is the text of a desktop entry that starts exe on vault, hidden.
 // Paths are quoted by the Desktop Entry rules, so a space, a quote or a dollar
 // sign in a folder name cannot split the command or run anything else.
 func Entry(exe, vault string) (string, error) {
-	for _, p := range []string{exe, vault} {
-		if p == "" || !filepath.IsAbs(p) {
-			return "", fmt.Errorf("background: %q is not a full path", p)
-		}
-		if strings.IndexFunc(p, unicode.IsControl) >= 0 {
-			return "", fmt.Errorf("background: %q holds a control character", p)
-		}
+	if err := checkPaths(exe, vault); err != nil {
+		return "", err
 	}
 	return "[Desktop Entry]\n" +
 		"Type=Application\n" +
@@ -146,6 +172,31 @@ func Entry(exe, vault string) (string, error) {
 		"Exec=" + execArg(exe) + " --vault " + execArg(vault) + " " + HiddenFlag + "\n" +
 		"Terminal=false\n" +
 		"X-GNOME-Autostart-enabled=true\n", nil
+}
+
+// launchLabel names one vault's LaunchAgent.
+func launchLabel(vault string) string { return "app.styli.desktop." + InstanceID(vault) }
+
+// LaunchAgent is the text of a macOS LaunchAgent that starts exe on vault,
+// hidden, when the person signs in. Each argument is its own string, escaped
+// as XML, so no shell ever reads it.
+func LaunchAgent(exe, vault string) (string, error) {
+	if err := checkPaths(exe, vault); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString(xml.Header + `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
+	b.WriteString("<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>" + launchLabel(vault) + "</string>\n")
+	b.WriteString("\t<key>ProgramArguments</key>\n\t<array>\n")
+	for _, arg := range []string{exe, "--vault", vault, HiddenFlag} {
+		b.WriteString("\t\t<string>")
+		if err := xml.EscapeText(&b, []byte(arg)); err != nil {
+			return "", err
+		}
+		b.WriteString("</string>\n")
+	}
+	b.WriteString("\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>ProcessType</key>\n\t<string>Interactive</string>\n</dict>\n</plist>\n")
+	return b.String(), nil
 }
 
 // execArg quotes one argument of an Exec line: inside double quotes, the
@@ -175,29 +226,23 @@ type State struct {
 // Controller is what the window's Settings and its Quit Styli reach.
 type Controller struct {
 	configDir string
-	autostart *Autostart // nil where opening at sign-in is not built
+	autostart starter // nil where opening at sign-in is not built
 	quit      func()
 
 	mu   sync.Mutex
 	keep bool
 }
 
-// NewController loads the saved choice. autostart is nil on a system without
+// NewController loads the saved choice. autostart is a plain nil (not a nil *Autostart) on a system without
 // opening at sign-in; quit closes the app for real.
-func NewController(configDir string, autostart *Autostart, quit func()) *Controller {
+func NewController(configDir string, autostart starter, quit func()) *Controller {
 	return &Controller{configDir: configDir, autostart: autostart, quit: quit, keep: loadPrefs(configDir).KeepRunning}
 }
 
-// ForThisSystem returns the controller for this system: the Linux entry on Linux,
-// none elsewhere.
+// ForThisSystem returns the controller for this system, with its own way of
+// opening at sign-in (systemStarter), or none where that is not built.
 func ForThisSystem(configDir, exe, vault string, quit func()) *Controller {
-	var a *Autostart
-	if runtime.GOOS == "linux" {
-		if dir, err := LinuxAutostartDir(); err == nil {
-			a = &Autostart{Dir: dir, Exe: exe, Vault: vault}
-		}
-	}
-	return NewController(configDir, a, quit)
+	return NewController(configDir, systemStarter(exe, vault), quit)
 }
 
 // KeepRunning says whether closing the window only hides it.

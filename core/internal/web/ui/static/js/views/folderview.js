@@ -19,6 +19,9 @@ import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName
 import { loadPdfjs } from "./notebook.js";
 import { thumbKey, getThumb, putThumb } from "../thumbcache.js";
 import { openQuickNote } from "../quicknote.js";
+import { openToday } from "../daily.js";
+import { sumUp } from "../sumup.js";
+import { newFromTemplate } from "../templates.js";
 
 const MATCH_START = "\u0001"; // the server marks search matches with these two control characters
 const MATCH_END = "\u0002";
@@ -30,6 +33,7 @@ export const DRAG_TYPE = "application/x-styli-notes";
 export function createFolderView(host) {
   let folder = "";
   let q = "";
+  let meaning = false; // search by meaning (the atrium's linking reader) instead of by the words
   let all = []; // every note under `folder` (or the search results)
   let state = { loading: false, error: null, loaded: false, truncated: false };
   let seq = 0;
@@ -45,12 +49,25 @@ export function createFolderView(host) {
   const title = h("h1", { class: "view-title" });
   const crumbBar = h("nav", { class: "crumbs", "aria-label": "Folder" });
   const searchInput = h("input", { type: "search", autocomplete: "off", spellcheck: "false", "aria-label": "Search notes" });
+  const meaningBox = h("input", { type: "checkbox", onchange: () => { meaning = meaningBox.checked; if (q) load({ search: true }); } });
+  const meaningToggle = h("label", { class: "sty-toggle", title: "Find notes about the same thing, not only with the same words" }, meaningBox, h("span"), "Match meaning");
   const newBtn = h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: () => newNoteDialog() }, icon("newnote", 18), "New note");
-  const quickBtn = h("button", { class: "sty-btn sty-btn--secondary fv-quick", type: "button", onclick: () => openQuickNote() }, icon("edit", 18), "Quick note");
+  const quickBtn = h("button", { class: "sty-btn sty-btn--secondary fv-quick", type: "button", onclick: () => { if (held) { held = false; return; } openQuickNote(); } }, icon("edit", 18), "Quick note");
+  // Holding the quick button opens today's note instead of a quick note.
+  let held = false;
+  let holdTimer = null;
+  const endHold = () => { clearTimeout(holdTimer); holdTimer = null; };
+  quickBtn.addEventListener("pointerdown", () => {
+    held = false; // a hold whose release fell outside the button left no click to clear it
+    if (!prefs.get().daily) return;
+    endHold();
+    holdTimer = setTimeout(() => { held = true; openToday(); }, 600);
+  });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) quickBtn.addEventListener(ev, endHold);
   const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
   const listBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show the list", "aria-expanded": "false", "aria-controls": "fv-drawer", onclick: () => setDrawer(!drawerOpen) }, icon("bullets", 22));
   const head = h("header", { class: "fv-head" }, treeBtn, h("div", { class: "fv-titles" }, title, crumbBar),
-    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), quickBtn, newBtn, listBtn, menuBtn));
+    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), meaningToggle, quickBtn, newBtn, listBtn, menuBtn));
   const actions = h("div", { class: "fv-actions", hidden: true, role: "toolbar", "aria-label": "Selected items" });
   const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
   const coverBox = h("div", { class: "fv-covers" });
@@ -91,15 +108,34 @@ export function createFolderView(host) {
 
   function listMenu() {
     const p = prefs.get();
-    return [
+    const items = [
+      p.daily ? { label: "Today's note", icon: "edit", onSelect: () => openToday() } : null,
       { label: "New note", icon: "newnote", onSelect: () => newNoteDialog() },
       { label: "New note in a new folder", icon: "folder", onSelect: () => newNoteDialog({ newFolder: true }) },
+      { label: "New from template…", icon: "newnote", onSelect: () => newFromTemplate(folder) },
+    ];
+    if (folder) items.push({ label: "Sum up this folder", icon: "newnote", onSelect: () => sumUpFolder() });
+    items.push(
       { separator: true },
       { label: "Sort by", items: [
         { label: "Name", checked: p.sort === "name", onSelect: () => { prefs.set({ sort: "name" }); draw(); } },
         { label: "Last edited", checked: p.sort === "edited", onSelect: () => { prefs.set({ sort: "edited" }); draw(); } },
       ] },
-    ];
+      { label: "Daily notes", checked: p.daily, onSelect: () => { prefs.set({ daily: !p.daily }); draw(); } },
+    );
+    return items.filter(Boolean);
+  }
+
+  // Writes a summing up of every listed note, saves it in this folder, and opens it.
+  async function sumUpFolder() {
+    const name = folder.slice(folder.lastIndexOf("/") + 1);
+    showToast("Summing up…");
+    try {
+      const id = await sumUp(all.map((n) => n.id), folder, name, "From the notes in " + name + ".");
+      location.hash = href.note(id);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : "Something went wrong.");
+    }
   }
 
   // ---- loading ----
@@ -110,7 +146,10 @@ export function createFolderView(host) {
     draw();
     try {
       let out = [];
-      for (let offset = 0; offset < MAX_NOTES; offset += PAGE) {
+      if (q && meaning) { // best first, from the atrium; only this folder's
+        const { notes } = await api.get("/api/search/meaning?" + new URLSearchParams({ q }));
+        out = folder ? notes.filter((n) => n.path.startsWith(folder + "/")) : notes;
+      } else for (let offset = 0; offset < MAX_NOTES; offset += PAGE) {
         const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
         if (q) params.set("q", q);
         if (folder) params.set("folder", folder);
@@ -122,7 +161,7 @@ export function createFolderView(host) {
       all = out;
       prefs.seen(out);
       notHere = (await api.get("/api/nothere").catch(() => ({ notes: [] }))).notes;
-      atriumHits = q ? new Set((await api.get("/api/atrium/search?" + new URLSearchParams({ q })).catch(() => ({ hits: [] }))).hits.map((x) => x.id)) : null;
+      atriumHits = q && !meaning ? new Set((await api.get("/api/atrium/search?" + new URLSearchParams({ q })).catch(() => ({ hits: [] }))).hits.map((x) => x.id)) : null;
       if (my !== seq) return;
       state = { loading: false, error: null, loaded: true, truncated: out.length >= MAX_NOTES };
       if (!search) host.refreshFolders();
@@ -158,6 +197,7 @@ export function createFolderView(host) {
     ]) : null);
     crumbBar.hidden = !folder;
     quickBtn.hidden = !!folder; // quick notes only from the top of the Tabularium; in a folder, New note puts it there
+    quickBtn.title = prefs.get().daily ? "Quick note (hold for today's note)" : "";
   }
 
   function dropLink(path, name) {
@@ -172,7 +212,7 @@ export function createFolderView(host) {
   }
 
   function buildItems() {
-    if (q) return sorted(all).map((n) => noteItem(n));
+    if (q) return (meaning ? all : sorted(all)).map((n) => noteItem(n)); // by meaning keeps the closest first
     const subs = childFolders(host.folders(), folder).map((p) => ({ key: "f:" + p, kind: "folder", path: p, name: basename(p),
       count: all.filter((n) => n.path.startsWith(p + "/")).length }));
     const notes = sorted(all.filter((n) => dirname(n.path) === folder)).map((n) => noteItem(n));
@@ -351,7 +391,7 @@ export function createFolderView(host) {
     onMenu(el, () => { if (!picked.has(it.key)) choose(i, {}); return itemMenu(); });
   }
 
-  const open = (it) => { location.hash = it.kind === "folder" ? href.folder(it.path) : href.note(it.id); };
+  const open = (it) => { location.hash = it.kind === "folder" ? href.folder(it.path) : href.note(it.id, q ? it.note?.page : 0); };
 
   function choose(i, { shift = false, toggle = false }) {
     const it = items[i];

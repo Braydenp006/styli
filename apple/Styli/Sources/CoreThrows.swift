@@ -161,6 +161,12 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func searchMeaning(_ v0: String?) throws -> String {
+        var e: NSError?
+        let r = searchMeaning(v0, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func setAiFlag(_ v0: String?, to v1: String?) throws -> String {
         var e: NSError?
         let r = setAiFlag(v0, to: v1, error: &e)

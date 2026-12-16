@@ -30,7 +30,8 @@ A window on Linux, Windows and macOS that is the Styli app on that machine: the 
 Two choices in Settings, Desktop app, both off by default and kept on this computer (`desktop-background.json` in the vault's config folder):
 
 - **Keep syncing when the window is closed.** Closing the window hides it and sync carries on. Opening Styli again (or a second copy) brings the window back. File, Quit Styli stops it, and so do signing out and shutting down. Off: closing quits, as before.
-- **Open Styli when I sign in.** Linux only for now: writes `~/.config/autostart/styli-<id>.desktop`, which starts the app with `--hidden`, one entry per vault. On Windows and macOS the switch shows "Not available on this system yet" (phase 7).
+- **Open Styli when I sign in.** Starts the app with `--hidden`, one entry per vault: on Linux `~/.config/autostart/styli-<id>.desktop`; on macOS a LaunchAgent, `~/Library/LaunchAgents/app.styli.desktop.<id>.plist` (built 2026-12-16); on Windows a `Styli-<id>` value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (built 2026-12-16, `starter_windows.go`). Other systems show "Not available on this system yet".
+- **Lock when this computer locks** (atrium lock, an optional switch, off until set): Linux through D-Bus; Windows and macOS (built 2026-12-16) ask every two seconds whether the session is locked (`WTSQuerySessionInformation` on Windows, so a UAC prompt is not a lock; CoreGraphics' `CGSSessionScreenIsLocked` on macOS), in `core/desktop/systemlock`. The Windows code was built and its tests run under Wine, which cannot answer the lock question; the macOS code first compiles in `release.yml`. Both are tried by hand in phase 6.5.
 
 There is no tray icon (Wails v2 has none). One copy runs per vault (`SingleInstanceLock`, keyed on the vault path). The routes (`GET`/`PUT /api/window/background`, `POST /api/window/quit`) are only on the window's handler. Code: `core/internal/background`, `core/internal/web/background.go`, `core/desktop/main.go`.
 
@@ -60,7 +61,7 @@ Still to do before this file's decisions move into `DESIGN.md` and the file goes
 
 1. **The user tries the desktop app on Linux for a while,** as a device and as an atrium ("Become the atrium"). Untried on screen: the window size being kept, the error page when a second copy opens the same vault, setting the web password from the atrium's window, the setup wizard and the atrium lock.
 2. **Not checked:** the real `Origin` and `Sec-Fetch-Site` headers Wails sends (the guard accepts no Origin or the window's own); a burst of about a dozen `/api/activity` requests seen once (cause not found; since 2026-12-15 the toasts' poll keeps at least 2 s between looks, `MIN_GAP_MS` in `toasts.js`); the editor copies the whole note on each keystroke (`tools/editor/src/editor.js`, `u.state.doc.toString()`).
-3. **Windows and macOS** (phase 7 for the extras): desktop builds and icons, open at sign-in, and locking when the computer locks.
+3. **Windows and macOS:** desktop builds and icons; open at sign-in and locking when the computer locks are built (2026-12-16) and wait for a try on each (phase 6.5).
 4. **Then** move the decisions into `DESIGN.md` (How it is built, desktop app) and delete this file.
 
 ## Risks

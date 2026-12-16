@@ -41,11 +41,16 @@ struct NameField: View {
                 .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
                 .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
                 .stySurface(in: StyShape.md, border: Sty.borderStrong)
+            // Every NameField names a file or folder, so each says as it is typed when Windows can't hold the name.
+            if let hint = portableNameHint(text) { Text(hint).font(StyType.caption).foregroundStyle(Sty.danger) }
         }
     }
 }
 
 private func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+/// Blank or a name Windows can't hold: the dialog's OK button stays off.
+private func unusable(_ s: String) -> Bool { blank(s) || portableNameHint(s) != nil }
 
 struct NameDialog: View {
     let title: String
@@ -60,7 +65,7 @@ struct NameDialog: View {
             NameField(text: t)
         } buttons: {
             Button("Cancel", action: onDismiss).buttonStyle(StyButtonStyle())
-            Button("Save") { onOk(t.wrappedValue) }.buttonStyle(StyButtonStyle(primary: true)).disabled(blank(t.wrappedValue))
+            Button("Save") { onOk(t.wrappedValue) }.buttonStyle(StyButtonStyle(primary: true)).disabled(unusable(t.wrappedValue))
         }
     }
 }
@@ -181,7 +186,7 @@ struct NewFolderDialog: View {
             Swatches(chosen: color) { color = $0 }
         } buttons: {
             Button("Cancel", action: onDismiss).buttonStyle(StyButtonStyle())
-            Button("Create") { onOk(name, color) }.buttonStyle(StyButtonStyle(primary: true)).disabled(blank(name))
+            Button("Create") { onOk(name, color) }.buttonStyle(StyButtonStyle(primary: true)).disabled(unusable(name))
         }
     }
 }
@@ -239,7 +244,7 @@ struct NewFileDialog: View {
             TemplatePicker(look: l) { t in edit { $0.template = t } }
         } buttons: {
             Button("Cancel", action: onDismiss).buttonStyle(StyButtonStyle())
-            Button("Create") { onCreate(name, here, l) }.buttonStyle(StyButtonStyle(primary: true)).disabled(blank(name))
+            Button("Create") { onCreate(name, here, l) }.buttonStyle(StyButtonStyle(primary: true)).disabled(unusable(name))
         }
     }
 
@@ -314,5 +319,39 @@ struct TemplatePicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Paper.label(t)).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Choose a template (a file in the top-level Templates folder) and a name for the note made from it (LibraryScreen.kt).
+struct TemplateDialog: View {
+    let templates: [NoteFile]
+    let onDismiss: () -> Void
+    let onOk: (NoteFile, String) -> Void
+    @State private var chosen: NoteFile?
+    @State private var name = ""
+
+    var body: some View {
+        if templates.isEmpty {
+            DialogCard(title: "New from template", onDismiss: onDismiss) {
+                Text("Make a folder called Templates and put notes in it to use them as templates.").font(StyType.body).foregroundStyle(Sty.ink)
+            } buttons: { Button("OK", action: onDismiss).buttonStyle(StyButtonStyle(primary: true)) }
+        } else {
+            DialogCard(title: "New from template", onDismiss: onDismiss) {
+                ForEach(templates.indices, id: \.self) { i in
+                    let t = templates[i]
+                    let on = t === (chosen ?? templates.first)
+                    Button { chosen = t } label: {
+                        Text(t.name + (t.kind == .ink ? " (handwritten)" : "")).font(StyType.body).foregroundStyle(Sty.ink)
+                            .padding(.horizontal, StySize.space3).frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+                            .background(on ? Sty.honeyTint : .clear, in: StyShape.md).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+                NameField(label: "Name", text: $name)
+            } buttons: {
+                Button("Cancel", action: onDismiss).buttonStyle(StyButtonStyle())
+                Button("Create") { onOk(chosen ?? templates[0], name.trimmingCharacters(in: .whitespaces)) }
+                    .buttonStyle(StyButtonStyle(primary: true)).disabled(unusable(name))
+            }
+        }
     }
 }

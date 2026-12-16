@@ -797,11 +797,12 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
         else OutlinedButton(startPath, Modifier.padding(top = StySize.space1)) { Text("Start a path from here") }
     }
 
+    val badStart = startName.isNotBlank() && !isPortableName(startName.trim())
     if (starting) AlertDialog(
         onDismissRequest = { if (!startBusy) starting = false },
         title = { Text("Start a path") },
         text = {
-            OutlinedTextField(startName, { startName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
+            OutlinedTextField(startName, { startName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") }, isError = badStart, supportingText = if (badStart) { { Text(WINDOWS_NAME_HINT) } } else null)
         },
         confirmButton = {
             Button({
@@ -825,7 +826,7 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
                         Toast.makeText(context, e.message ?: "This path could not be made.", Toast.LENGTH_LONG).show()
                     } finally { startBusy = false }
                 }
-            }, enabled = startName.isNotBlank() && !startBusy) { ReservedLabel(if (startBusy) "Starting…" else "Start path", listOf("Starting…", "Start path")) }
+            }, enabled = startName.isNotBlank() && !badStart && !startBusy) { ReservedLabel(if (startBusy) "Starting…" else "Start path", listOf("Starting…", "Start path")) }
         },
         dismissButton = { TextButton({ starting = false }, enabled = !startBusy) { Text("Cancel") } },
     )

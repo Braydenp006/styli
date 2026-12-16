@@ -232,3 +232,26 @@ func PageDescription(note string, n, count int) string {
 	}
 	return head + ", not turned into text yet"
 }
+
+// PageAt is the page of a notebook's Markdown note where the first of words is found (any case), from the page marker
+// before it, so a search can open the notebook there. 0 when no word is found or the note has no page markers.
+func PageAt(note, words string) int {
+	low := strings.ToLower(note)
+	at := -1
+	for _, w := range strings.Fields(strings.ToLower(words)) {
+		if i := strings.Index(low, w); i >= 0 && (at < 0 || i < at) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return 0
+	}
+	page := 0
+	for _, m := range markerRe.FindAllStringSubmatchIndex(note, -1) {
+		if m[0] > at {
+			break
+		}
+		page, _ = strconv.Atoi(note[m[2]:m[3]])
+	}
+	return page
+}

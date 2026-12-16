@@ -41,7 +41,7 @@ func TestOverviewLeavesOutLockedNotesAndCleansTheAnswer(t *testing.T) {
 	if strings.Contains(asked, "private") || !strings.Contains(asked, "1. Title: Bread") || !strings.Contains(asked, "2. Title: Knead") {
 		t.Fatalf("asked %q", asked)
 	}
-	if !strings.Contains(prompt, "overview of the path") {
+	if !strings.Contains(prompt, "Write an overview") {
 		t.Fatalf("prompt %q", prompt)
 	}
 }
