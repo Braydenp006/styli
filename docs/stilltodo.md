@@ -2,12 +2,14 @@
 
 Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, the plan files in `docs/`, `notes.txt`, `newidea.txt` and the `shortcut:` comments in the code. Written 2026-12-11, for review. Each item says where it is planned. Built work is in `DESIGN.md` and `HANDOFF.md`.
 
-## Where we are (2026-12-14, end of session)
+## Where we are (2026-12-15, end of session)
 
-- **Last commit:** `0fb98f3` "importing notes (good notes, md files)", pushed to main: whole-folder import (Obsidian, Logseq, Joplin, Bear, Markdown folders, folders of Notability, Samsung and GoodNotes files) on every platform, the GoodNotes reader, and the last two Swift ports. CI on that commit was still running when this was written: check it first (`gh run list --commit 0fb98f3`). It is the first build of the Swift code written on Linux that day (`FolderImport.swift`, the iOS import screen in `SettingsView.swift`, `LibraryModel.swift`, `CoreBridge.swift`, `CanvasDrawing.swift`, `CanvasSelection.swift`).
-- **Not tried on a device yet:** folder import and GoodNotes import on the tablet (release build), the iPhone and iPad, and the desktop app's folder dialog and "Find notes on this computer".
-- **Waiting on you:** sample files, all throwaway, never real notes, in `samples/` (ignored by git): a richer GoodNotes notebook (colours, highlighter, pencil, a text box, a picture, a shape, several pages, a page on a PDF); a few handwritten PDF exports from other apps; Samsung Notes with a text box; Notability with styled text.
-- **Suggested next, in order:** (1) try the imports on the tablet; (2) editable PDFs, phase E1 (ink annotations and hand-drawn paths to strokes, a cleaned PDF copy; needs no samples: test PDFs can be made); (3) Evernote (`.enex`) and Notion importers (item 28; no samples needed); (4) backups (item 18, Opus); (5) phase 6 leftovers (items 3, 5, 6, 7). Open question in `goodnotes-and-editable-pdf-plan.md`: where the "Make handwriting editable" button goes.
+- **Phase 6 is done** and tagged `v0.1.0`: desktop builds for Linux, macOS (Apple silicon and Intel) and Windows, and the `styli` server for each system, from `release.yml` (artifacts on the run, not a public release). The Windows service install and Android's settings-only backup are built. Worker pull moved to phase 7.
+- **Phase 6.5, hand testing,** holds every check that needs a real device (roadmap in `DESIGN.md`). You are not doing these yet.
+- **Screenshots** of every screen come from CI (`screenshots.yml`, and the Apple workflow for iPhone and iPad): view the latest on the `screenshots` branch on github.com.
+- **Apple CI** had failed since the morning of 2026-12-15 (a download check, then two Swift errors); fixed, but the Swift written on Linux that day is compiling for the first time, so more errors may follow.
+- **Open:** the Windows `.exe` gets its icon from `go-winres` since after the `v0.1.0` tag (the tagged build has none); the iPad's sections inside still differ from the iPhone's in places (check the screenshots).
+- **Suggested next:** look at the screenshots; then phase 7 (editable PDFs E1, Evernote and Notion import, backups, worker pull), and the security review before real use.
 
 ## Features still planned
 
@@ -129,5 +131,5 @@ Each is a `shortcut:` comment in the code, so `/ponytail-debt` lists them.
 
 - Once their last steps are done, move the decisions of `DESKTOP-APP.md`, `WINDOWS-NAMES.md`, `ATRIUM-HANDOVER.md` and `ANDROID-ATRIUM.md` into `DESIGN.md` and delete those files.
 - `README.md` still shows the project at phase 1 and says "hub". It is left as you wrote it until you want it changed.
-- Prune the merged branches on GitHub. (Yours: GitHub refused deletes from here.)
+- ~~Prune the merged branches on GitHub.~~ Done 2026-12-16. Left: `device-setup` and `swift-port`, each with one commit not in main (probably superseded; check before deleting). Old handoff worktrees' leftover diffs are in `.handoff/archive/`.
 - Once agreed, move the decisions of `audire-and-nexus-paths-plan.md` into `DESIGN.md` and delete that file, like the other plans.

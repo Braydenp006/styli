@@ -1,0 +1,67 @@
+name: Publish screenshots
+
+# After a Screenshots or Apple run on main, its pictures go to the `screenshots` branch, one folder per source, each with a
+# README that shows them, so they can be looked at on github.com from any device. Sample notes only, never a real vault.
+# The branch holds only the latest pictures: each publish replaces its folder and its one commit.
+on:
+  workflow_run:
+    workflows: ["Screenshots", "Apple"]
+    types: [completed]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-screenshots # one at a time: they push to the same branch
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          pattern: screenshots*
+          path: got
+      - name: Put them on the screenshots branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event.workflow_run.name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN: ${{ github.event.workflow_run.html_url }}
+        run: |
+          shopt -s nullglob
+          [ -n "$(find got -name '*.png' 2>/dev/null | head -1)" ] || { echo "no pictures in this run"; exit 0; }
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git clone --depth 1 --branch screenshots "$url" site 2>/dev/null; then :; else
+            git init -q site && git -C site checkout -q --orphan screenshots && git -C site remote add origin "$url"
+          fi
+          # Each artifact becomes a folder: screenshots-android -> android, screenshots (Apple) -> apple.
+          for a in got/*/; do
+            name=$(basename "$a"); name=${name#screenshots-}; [ "$name" = screenshots ] && name=apple
+            rm -rf "site/$name" && mkdir -p "site/$name" && cp "$a"*.png "site/$name/"
+            {
+              echo "# $name"; echo
+              echo "From [$SOURCE]($RUN), commit \`${SHA::7}\`, $(date -u '+%Y-%m-%d %H:%M UTC')."; echo
+              for f in $(cd "site/$name" && ls *.png); do echo "### ${f%.png}"; echo; echo "<img src=\"$f\" width=\"420\">"; echo; done
+            } > "site/$name/README.md"
+          done
+          {
+            echo "# Styli screenshots"; echo
+            echo "The latest pictures of every screen, from CI, with sample notes only."; echo
+            for d in $(cd site && ls -d */ | tr -d /); do echo "- [$d]($d/)"; done
+          } > site/README.md
+          cd site
+          git add -A
+          git diff --cached --quiet && { echo "nothing changed"; exit 0; }
+          # One commit only, so the branch does not grow with every run's pictures.
+          git commit -q -m "screenshots from $SOURCE ${SHA::7}"
+          tree=$(git rev-parse HEAD^{tree}); new=$(git commit-tree "$tree" -m "latest screenshots")
+          git push -f origin "$new:refs/heads/screenshots"
