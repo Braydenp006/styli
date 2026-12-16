@@ -85,7 +85,7 @@ jobs:
           cmake -S core/desktop/audio -B out/audio-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=${{ matrix.cpu }}
           cmake --build out/audio-build --config Release -j
           cp out/audio-build/styli-audio out/audio-build/whisper-cli out/audio-build/THIRD-PARTY-NOTICES.txt out/
-          lipo -archs out/styli-desktop out/styli-audio out/whisper-cli # each must say ${{ matrix.cpu }}
+          for f in styli-desktop styli-audio whisper-cli; do [ "$(lipo -archs out/$f)" = "${{ matrix.cpu }}" ] || { echo "$f is $(lipo -archs out/$f)"; exit 1; }; done
           app=out/Styli.app/Contents && mkdir -p $app/MacOS $app/Resources
           cp out/styli-desktop out/styli-audio out/whisper-cli $app/MacOS/
           cp out/THIRD-PARTY-NOTICES.txt $app/Resources/

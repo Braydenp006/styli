@@ -1,5 +1,6 @@
 import Foundation
 import SherpaOnnxC
+import StyliKit
 import Stylicore
 
 /// Audire's voice model runner for the core (core/mobile/voiceprint.go): sherpa-onnx with the downloaded CAM++ model
