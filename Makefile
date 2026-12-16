@@ -77,7 +77,8 @@ ios-core:
 # needs, from sherpa-onnx's v1.13.4 release, each kept only if its SHA-256 is the one GitHub publishes for it.
 #   sherpa-onnx 1.13.4    Apache-2.0;  onnxruntime 1.27.0    MIT
 SHERPA = https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4
-SHA256 = $(shell command -v sha256sum 2>/dev/null || echo shasum -a 256)
+# macOS has its own BSD sha256sum now, which cannot read the list to check from a pipe: use shasum there.
+SHA256 = $(if $(filter Darwin,$(shell uname)),shasum -a 256,sha256sum)
 ios-sherpa:
 	rm -rf $(OUT)/sherpa && mkdir -p $(OUT)/sherpa apple/Frameworks
 	curl -fsSL -o $(OUT)/sherpa/sherpa.zip $(SHERPA)/sherpa-onnx-v1.13.4-ios-no-tts.xcframework.zip

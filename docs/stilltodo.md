@@ -12,13 +12,13 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 ## Features still planned
 
 1. **Android as the atrium.** The tablet (or a phone) runs the atrium. Your answers: it may be the tablet you write on and it should still write, or we say openly that a tablet atrium has limits and a PC or server is better; the web UI for other devices can wait. The plan must be rewritten for those answers before any code. (Phase 6, `ANDROID-ATRIUM.md`)
-2. **Worker pull.** A paired device with a worker role takes AI reading jobs from the atrium. Waits for the Android atrium. (Phase 6, AI conversion rules in `DESIGN.md`)
-3. **Windows service install.** Run the atrium as a Windows service. (Phase 6, build plan)
+2. **Worker pull.** A paired device with a worker role takes AI reading jobs from the atrium. Moved to phase 7 (2026-12-15). (AI conversion rules in `DESIGN.md`)
+3. ~~**Windows service install.**~~ Built 2026-12-15: `styli service install --vault DIR`. Try it on Windows in phase 6.5.
 4. **Phone notifications** (optional). The Activity tab already has a disabled "Phone notifications…" button. (Phase 6, build plan)
-5. **Desktop app on Windows and macOS.** Builds and icons, open at sign-in, and locking the window when the computer locks (Linux has all three). (Phase 6 and 7, `DESKTOP-APP.md`)
+5. **Desktop app on Windows and macOS.** Linux, macOS (Apple silicon and Intel) and Windows 0.1 builds come from `release.yml` on a `v*` tag since 2026-12-15. Open at sign-in and locking with the computer are Linux only (phase 7, `DESKTOP-APP.md`)
 6. **Confirming a replacement atrium from a desktop device's window.** The tablet can, and so can `styli join --confirm-atrium` on a computer. (`ATRIUM-HANDOVER.md`)
 7. **Windows names, the last parts.** A sync push does not check the name, so a Windows atrium holds such a note with the general "held" reason instead of "This note's name can't be used on Windows"; the tablet has no check of its own when a name is typed. (`WINDOWS-NAMES.md`, steps 4 and 5)
-8. **App backup opt-in on Android.** Backup is off now; your answer asks for a Settings switch, with a warning, to turn it on. (`ANDROID-ATRIUM.md`)
+8. ~~**App backup opt-in on Android.**~~ Built 2026-12-15, settings only (`StyliBackupAgent.kt`).
 9. **GoodNotes: the rest; CollaNote.** GoodNotes handwriting is read since 2026-12-14 (`importer/goodnotes.go`); its text boxes, shapes, pictures and strokes moved after drawing are left out and counted until a richer sample notebook shows how they are stored. CollaNote's `.cnote` has no public description or reader; it is refused with a message to export as PDF. (Phase 7, `goodnotes-and-editable-pdf-plan.md`)
 10. **Samsung Notes text boxes, Notability fonts and colours.** Still counted, not read: there is no public description of either, and no sample file here holds them. Needs a few sample files made in each app (never real notes) before a reader can be built and tested. (Phase 7, `importer/samsung.go`, `importer/notability.go`)
 11. **Reader fine-tuning.** A small local vision model trained to write Styli's Markdown, Mermaid and `[?]` format, from corrected output and, as an opt-in, your own edits. Never sent outside. (Phase 7)
@@ -98,7 +98,7 @@ Other:
 
 ## Hand checks
 
-The full list is `HANDS-ON-TESTS.md`. The main ones:
+All gathered in phase 6.5 of the roadmap in `DESIGN.md` (2026-12-15); the full list is `HANDS-ON-TESTS.md`. The main ones:
 
 - A real atrium move between two machines (handover and recovery).
 - Pairing the tablet with the three steps, and the storage choice sticking.

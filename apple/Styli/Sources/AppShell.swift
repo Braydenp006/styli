@@ -135,7 +135,12 @@ struct AppShell: View {
         if width == .regular {
             HStack(spacing: 0) {
                 SectionRail(selection: $section)
-                page(section).frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The Nexus stays under the other sections, as in the iPhone's TabView, so a switch does not rebuild its map.
+                ZStack {
+                    page(.nexus).opacity(section == .nexus ? 1 : 0).allowsHitTesting(section == .nexus).accessibilityHidden(section != .nexus)
+                    if section != .nexus { page(section) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock(space: recordingSpace) } // while recording, on every section
             }
             .background(Sty.bg.ignoresSafeArea())
@@ -157,7 +162,7 @@ struct AppShell: View {
         case .tabularium: LibraryView().id(tour.active ? "tour-tab" : "live-tab")
         case .trash: TrashView { AppSettingsStore.shared.open(.trash); section = .settings }.id(tour.active ? "tour-trash" : "live-trash")
         case .settings: SettingsView()
-        case .nexus: NexusView()
+        case .nexus: NexusView(visible: s == section)
         case .audire: AudireView().id(tour.active ? "tour-audire" : "live-audire")
         }
     }

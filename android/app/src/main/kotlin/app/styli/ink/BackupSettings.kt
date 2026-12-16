@@ -21,14 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 
 /**
- * Opt-in preference for Android app backup (docs/ANDROID-ATRIUM.md, step 7).
- * Backup is off by default so this device's private key never leaves the tablet
- * without explicit consent.
+ * The switch for Android app backup (docs/ANDROID-ATRIUM.md, step 7): off by default, and when on, settings only
+ * (StyliBackupAgent). Notes and this device's key never go to Google.
  */
 object AppBackupPrefs {
     private fun prefs(c: Context) = c.getSharedPreferences("app_backup", Context.MODE_PRIVATE)
     fun isEnabled(c: Context): Boolean = prefs(c).getBoolean("enabled", false)
-    fun setEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean("enabled", on).apply()
+    fun setEnabled(c: Context, on: Boolean) { prefs(c).edit().putBoolean("enabled", on).commit(); StyliBackupAgent.changed(c) } // commit: the agent may read it at once
 }
 
 @Composable
@@ -41,12 +40,11 @@ internal fun AppBackupSettings() {
     if (askConfirm) {
         AlertDialog(
             onDismissRequest = { askConfirm = false },
-            title = { Text("Turn on app backup?") },
+            title = { Text("Back up settings to Google?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
-                    Note("App backup is off by default for security.")
-                    Note("Turning this on allows Android to back up Styli's private app data — including this device's key and, on an atrium, sync metadata for every note — to your Google account.")
-                    Note("Your notes themselves live in shared storage and are backed up separately.")
+                    Note("Android will back up Styli's settings on this tablet, such as accessibility, to your Google account, so a new tablet can get them back.")
+                    Note("Your notes, this device's key and its pairing are never backed up. After a restore, pair this tablet again.")
                 }
             },
             confirmButton = {
@@ -74,8 +72,8 @@ internal fun AppBackupSettings() {
         horizontalArrangement = Arrangement.spacedBy(StySize.space3),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
-            Text("Allow Android app backup", color = sty.ink, style = MaterialTheme.typography.titleSmall)
-            Note(if (enabled) "On: this device's key and private settings may be backed up to your Google account." else "Off (recommended): this device's key stays only on this tablet.")
+            Text("Back up settings to Google", color = sty.ink, style = MaterialTheme.typography.titleSmall)
+            Note(if (enabled) "On: settings only go to your Google account. Notes and this device's key never do." else "Off: nothing of Styli's goes to your Google account.")
         }
         Switch(enabled, { v ->
             if (!v) {

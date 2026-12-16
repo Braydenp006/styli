@@ -93,6 +93,7 @@ import app.styli.ink.proto.Template
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (AppBackupPrefs.isEnabled(this)) StyliBackupAgent.changed(this) // settings changed since are sent at Android's next backup
         setContent { StyliTheme { Root() } }
     }
 

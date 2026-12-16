@@ -29,6 +29,7 @@ struct NexusView: View {
     @EnvironmentObject private var core: CoreBridge
     @Environment(\.tourFeed) private var tour // the first-run tour's made-up map, shown in place of the atrium's
     @EnvironmentObject private var folder: NotesFolder
+    var visible = true // false while another section shows over it on iPad, which keeps it so the map is not rebuilt
     @State private var load = NexusLoad.loading
     @State private var local: [String: LocalNote]? // the notes on this device, by the atrium's id
     @State private var savedGone = false // the "Saved map from…" line goes 8 seconds after the Nexus opens
@@ -54,7 +55,7 @@ struct NexusView: View {
                 // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
                 if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.") } else {
                     ZStack(alignment: .topLeading) {
-                        NexusChart(m: m, local: local, shown: !asList, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, onOpen: { opening = $0 },
+                        NexusChart(m: m, local: local, shown: !asList && visible, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, onOpen: { opening = $0 },
                                    reveal: tour?.reveal == true, tourRoute: tour?.showPath == true ? tour?.route : nil)
                             .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
                         if asList {

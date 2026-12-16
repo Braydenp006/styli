@@ -267,20 +267,17 @@ private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     }
     Note("Changing folder asks first, and can move your notes across. The old folder is never deleted.")
     SyncStorageSettings(sync)
-    if (APP_BACKUP_READY) AppBackupSettings()
+    AppBackupSettings()
 }
 
-// Hidden until they work (2026-12-15): the in-app llama.cpp and voice models are not bundled, and the manifest has no
-// backup agent, so these screens could only show errors or do nothing.
+// Hidden until it worked (2026-12-15): the in-app llama.cpp and voice models were not bundled.
 const val LOCAL_AI_READY = true // llama.cpp is in the app (android/llama); mirrors localAIShown in core/mobile/localai.go
 
 /** Settings, Coming later: what is built in part but hidden, and what is planned (the iPhone's list is in SettingsView.swift). */
 private val COMING_LATER = listOf(
     "Instant notifications through Google's push service, in place of a check about every 15 minutes.",
-    "Back up this app to your Google account.",
     "Storage per notebook, and pen and palm rejection.",
 )
-const val APP_BACKUP_READY = false
 
 /** Bringing notes over from another app (see NoteImport). */
 @Composable

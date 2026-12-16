@@ -20,10 +20,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The atrium check (Notifications.kt) carries on after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- No backup or device transfer: the app's private files hold its device key and pairing, which must stay on this
-         tablet. The notes themselves are in shared storage and are not affected. After a restore, pair again. -->
+    <!-- Android's Auto Backup and full device transfer stay off (fullBackupContent, data_extraction_rules): the app's private
+         files hold its device key and pairing, which must stay on this tablet. Only StyliBackupAgent runs, and only when the
+         switch in Settings is on, and it sends settings alone. After a restore, pair again. -->
     <application
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:backupAgent=".StyliBackupAgent"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"

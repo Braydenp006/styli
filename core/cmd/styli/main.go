@@ -26,11 +26,18 @@ import (
 // Version is the build version; the Makefile can override it with -ldflags.
 var Version = "dev"
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	// Windows starts a service without a terminal and expects it to report in
+	// before it serves anything.
+	if isService() {
+		os.Exit(runService(os.Args[1:]))
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli version")
+		fmt.Fprintln(stderr, "usage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli service install --vault DIR | styli version")
 		return 2
 	}
 	switch args[0] {
@@ -47,12 +54,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return follow(args[1:], stdin, stdout, stderr)
 	case "ink":
 		return inkCmd(args[1:], stdout, stderr)
+	case "service":
+		return serviceCmd(args[1:], stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "unknown command %q\nusage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli version\n", args[0])
+	fmt.Fprintf(stderr, "unknown command %q\nusage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli service install --vault DIR | styli version\n", args[0])
 	return 2
 }
 
 func serve(args []string, stdout, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serveCtx(ctx, args, stdout, stderr)
+}
+
+func serveCtx(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	cfg := app.Config{}
@@ -95,8 +110,6 @@ func serve(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Styli is running on %s\n", addr)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	err := app.Run(ctx, cfg)
 	for errors.Is(err, app.ErrBecameAtrium) {
 		// The atrium moved to this machine: it runs as the atrium now, on the
