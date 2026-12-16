@@ -53,7 +53,7 @@ From now on the Play workflow builds a signed bundle on each push to main and ke
    - IAM and admin, Service accounts, Create service account (any name, no roles needed). Open it, Keys, Add key, Create
      new key, JSON. A `.json` file downloads.
    - Back in Play Console: Users and permissions, Invite new users. Paste the service account's email (ends in
-     `.iam.gserviceaccount.com`). Under App permissions add Styli, and tick **Release apps to testing tracks**. Invite.
+     `.iam.gserviceaccount.com`). Under App permissions add Styli, and tick **Release apps to testing tracks** (and **Manage store presence** if you want CI to sync the Play Store listing text and Feature Graphic automatically via `android/tools/play_sync.py`). Invite.
    - Add the key to GitHub, then delete the downloaded file:
      ```sh
      gh secret set PLAY_SERVICE_ACCOUNT_JSON -R braydenp006/styli < the-key-file.json

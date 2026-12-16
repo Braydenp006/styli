@@ -105,3 +105,21 @@ jobs:
           track: internal
           status: completed
           mappingFile: android/app/build/outputs/mapping/release/mapping.txt
+
+      # Build the 1024x500 Play Feature Graphic and sync the store listing text/graphics (never promotes a track).
+      - name: Build Play Store assets
+        if: steps.secrets.outputs.sign == 'true'
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 android/tools/play_assets.py android/play-assets
+      - if: steps.secrets.outputs.sign == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-assets
+          path: android/play-assets/
+          if-no-files-found: ignore
+      - name: Sync Play Store listing
+        if: steps.secrets.outputs.upload == 'true'
+        run: |
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+          python3 android/tools/play_sync.py android/play-assets || echo "::warning::Play Store listing sync did not complete"

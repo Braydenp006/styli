@@ -15,7 +15,7 @@ Ready-to-paste metadata, review notes, featuring nomination, and Custom Product 
 - **Primary Category**: Productivity
 - **Secondary Category**: Education
 - **Age Rating**: 4+
-- **Privacy Nutrition Label**: **Data Not Collected** (see `docs/PRIVACY.md` and `apple/Styli/Resources/PrivacyInfo.xcprivacy`)
+- **Privacy Nutrition Label**: **Data Not Collected** (see `core/internal/legal/privacy.md` — the canonical in-app & store privacy policy, contact `brayden@styli.ink` — plus `docs/PRIVACY.md` and `apple/Styli/Resources/PrivacyInfo.xcprivacy`)
 
 ### Promotional Text *(166 / 170 chars — conversion-focused, editable anytime without a new build)*
 > Handwrite on iPad, type in plain Markdown, record and transcribe on-device, and map how your ideas connect — synced only between your own devices, with zero cloud.

@@ -37,7 +37,11 @@ Every push to `main` that changes the app, and any run by hand with "Also send i
 1. The Apple Developer Program ($99 a year): TestFlight needs it.
 2. App Store Connect, Apps, +, New App: iOS, bundle ID `app.styli.ink` (register it under Certificates, Identifiers and Profiles first if it isn't offered), any free name, SKU `styli`. Then TestFlight, Internal testing: add a group with yourself in it.
 3. An API key with the **Admin** role (Users and Access, Integrations; cloud signing needs Admin), and four repository secrets: `gh secret set ASC_KEY_ID`, `gh secret set ASC_ISSUER_ID`, `gh secret set ASC_KEY_P8 < AuthKey_XXXX.p8`, `gh secret set APPLE_TEAM_ID` (Membership details).
-4. Each build asks about export compliance in App Store Connect until the app's Info.plist answers it.
+4. `Info.plist` sets `ITSAppUsesNonExemptEncryption: false` and `Resources/PrivacyInfo.xcprivacy` declares Styli's 4 Required Reason APIs (`UserDefaults`, file timestamps, disk space, `systemUptime`) with `NSPrivacyTracking: false` and no collected data.
+
+### App Store listing draft
+
+Each CI run on `main` also frames the simulator screenshots into 6.9" iPhone (`1320×2868`) and 13" iPad (`2064×2752`) marketing slides (`apple/tools/appstore_shots.py`, uploaded as the `appstore-screenshots` artifact) and syncs the draft metadata, App Review notes, and screenshots to App Store Connect (`apple/tools/appstore_sync.py`, never submitting for review). Full copy, Custom Product Page variants, and the Featuring Nomination pitch live in `docs/APPSTORE.md`; `Sources/ReviewPrompt.swift` handles gentle in-app `StoreKit` rating prompts after meaningful use.
 
 Each runner has an empty keychain, so Xcode makes a new Apple Development certificate for every archive, and Apple caps how many an account holds. `apple/tools/ci_dev_certs.py` keeps them from piling up: before the archive it revokes the ones earlier runs left (older than an hour), and afterwards it revokes the run's own. It only touches development certificates the API key made (named "Created via API"), never distribution certificates or ones made by hand.
 
