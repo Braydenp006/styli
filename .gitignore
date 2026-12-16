@@ -8,6 +8,7 @@ android/app/build/
 android/app/.cxx/
 android/llama/build/
 android/llama/.cxx/
+android/.third-party/
 android/app/libs/
 # Apple
 apple/Frameworks/

@@ -78,12 +78,12 @@ func TestTheTabletsOwnTranscriptAndAudioFile(t *testing.T) {
 	if _, err := c.RecordingFile(id, "Other.opus"); err == nil {
 		t.Fatal("a recording the note doesn't have was found")
 	}
-	if _, err := c.PutTranscriptCues(id, audio, "nonsense", ""); err == nil {
+	if _, err := c.PutTranscriptCues(id, audio, "nonsense", "", ""); err == nil {
 		t.Fatal("a transcript that isn't JSON was saved")
 	}
 	c.SetAudireTapOnly(true)
 	cues := `[{"start_ms":0,"end_ms":2500,"text":" Hello, everyone."},{"start_ms":2500,"end_ms":2500,"text":"  "},{"start_ms":3000,"end_ms":5000,"text":"Q1 numbers <are> due."}]`
-	if _, err := c.PutTranscriptCues(id, audio, cues, ""); err != nil {
+	if _, err := c.PutTranscriptCues(id, audio, cues, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	js, err := c.RecordingsJSON(id)

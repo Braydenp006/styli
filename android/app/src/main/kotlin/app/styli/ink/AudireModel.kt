@@ -137,15 +137,20 @@ object Audire {
         return "…" + if (at >= 0) end.substring(at + 1) else end
     }
 
-    /** The key a speaker is named by: "You" is "you", "Person 3" is "3"; "" for none. */
+    /** The key a speaker is named by: "You" is "you", "Speaker 3" is "3" (and "Person 3", as transcripts said before 2026-12-15); "" for none. */
     fun speakerKey(speaker: String): String = when {
         speaker == "You" -> "you"
-        speaker.startsWith("Person ") -> speaker.removePrefix("Person ").takeIf { k -> k.isNotEmpty() && k.all { it.isDigit() } } ?: ""
-        else -> ""
+        else -> listOf("Speaker ", "Person ").firstNotNullOfOrNull { p ->
+            if (speaker.startsWith(p)) speaker.removePrefix(p).takeIf { k -> k.isNotEmpty() && k.all { it.isDigit() } } else null
+        } ?: ""
     }
 
-    /** The name a line shows: the name given to its speaker, else the speaker as written. */
-    fun shownSpeaker(speaker: String, names: Map<String, String>): String = names[speakerKey(speaker)] ?: speaker
+    /** How a speaker with no name of its own is shown: You, or Speaker N. */
+    fun unnamed(key: String): String = if (key == "you") "You" else "Speaker $key"
+
+    /** The name a line shows: the name given to its speaker, else You or Speaker N, else the speaker as written. */
+    fun shownSpeaker(speaker: String, names: Map<String, String>): String =
+        speakerKey(speaker).let { k -> names[k] ?: if (k.isEmpty()) speaker else unnamed(k) }
 
     /** A length or a moment as the screens write it: 4:05, or 1:02:09 past an hour. */
     fun clock(ms: Long): String {

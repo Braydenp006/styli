@@ -175,7 +175,7 @@ A note can also be recorded into from anywhere: **Record** in any note's menu (a
 2. **While recording.** The note is open as usual, with a recording bar along the bottom of the app on every screen: the time, a level meter, Pause, Stop, and **Mark** (computer), which puts a timestamp link at the cursor so you can jump to that moment later. Under them, a line of **live transcript**: the last few seconds as heard so far (asked for 2026-12-13). It is only a guide: the transcript kept is made from the whole recording at Stop. On the computer and Android it is whisper.cpp on the last eight seconds every few seconds, with the tiny or base model if downloaded, else the model in Settings, so it runs a few seconds behind and keeps the processor busy; on the iPad and iPhone it is Apple's recognizer on the device, as you speak. Nothing leaves the device.
 3. **Stop.** The recording is saved and attached to the note, and this device transcribes it. The note can be used and edited meanwhile.
 4. **Fill out.** When the transcript is done, the AI fills out the notes by itself, as Granola does when a call ends. "Fill out my notes" is also a button, to run it again or to run it yourself, and Settings, Audire, "Fill out notes" can be set to **Only when I tap** (decided 2026-12-13). It runs on the device or on the reader, by your setting (below).
-5. **Afterwards.** The note has three views: **My notes**, **Filled out** and **Transcript**. The transcript lists what was said with times and who said it (You, Person 1, Person 2…, renamed as you like; see Who spoke); tapping a line plays from there. A playback bar has play, a scrubber and speed (1x, 1.5x, 2x). Every timestamp link, in the filled-out notes or from Mark, plays from its moment.
+5. **Afterwards.** The note has three views: **My notes**, **Filled out** and **Transcript**. The transcript lists what was said with times and who said it (You, Speaker 1, Speaker 2…, renamed as you like; see Who spoke); tapping a line plays from there. A playback bar has play, a scrubber and speed (1x, 1.5x, 2x). Every timestamp link, in the filled-out notes or from Mark, plays from its moment.
 
 ## Files
 
@@ -184,7 +184,7 @@ A recording follows the plain-files rule. Everything is a file of the note, and 
 **A typed note (`Dec 13 14.02.md`):** the recording and its transcript are attached files in the note's group, beside it:
 
 - `Dec 13 14.02.opus`: the audio, never changed once written (like a PDF in a notebook, so it never needs merging);
-- `Dec 13 14.02.vtt`: the transcript, in WebVTT, the standard caption format, with each line's time and who spoke (`<v You>`, `<v Person 1>`, `<v Person 2>`…). Any player and any text editor can open it. Transcribing again writes a new version of it, and the old one goes into history.
+- `Dec 13 14.02.vtt`: the transcript, in WebVTT, the standard caption format, with each line's time and who spoke (`<v You>`, `<v Speaker 1>`, `<v Speaker 2>`…). Any player and any text editor can open it. Transcribing again writes a new version of it, and the old one goes into history.
 
 A second recording into the same note is `Dec 13 14.02 2.opus` and `.vtt`.
 
@@ -243,11 +243,11 @@ Every library is pinned to a release commit, and their licence texts ship with t
 
 **Transcribing again.** A recording made on a slow phone can be transcribed again on a faster device (say, the desktop with its GPU): "Transcribe again on this device", once the audio has synced there.
 
-**Who spoke (decided 2026-12-13).** Lines are marked **You**, then **Person 1**, **Person 2** and so on, and each can be renamed per recording ("Person 1" to "Dana").
+**Who spoke (decided 2026-12-13; Person N became Speaker N on 2026-12-15).** Lines are marked **You**, then **Speaker 1**, **Speaker 2** and so on, and each can be renamed per recording ("Speaker 1" to "Dana"). Older transcripts that say Person N are read the same way.
 
-- **On a call recorded with the computer's sound,** your microphone is its own source, so every line from it is You for certain. The computer's sound is split into Person 1, Person 2… by speaker diarization.
-- **On one microphone** (a phone, a tablet, a room), the whole recording is split into speakers. Which one is you can't be known for sure, so the first speaker is Person 1 like everyone else, and "This is me" on a speaker renames it You.
-- **Diarization runs on the device too.** The likely tool is sherpa-onnx (Apache 2.0, runs offline on Android, iOS, Linux, Windows and macOS) with its small speaker models, tens of MB; to try in the spikes (A0). Without it on a device, lines are only split into You and Person 1 on calls, and not split on one microphone.
+- **On a call recorded with the computer's sound,** your microphone is its own source, so every line from it is You for certain. The computer's sound is split into Speaker 1, Speaker 2… by speaker diarization.
+- **On one microphone** (a phone, a tablet, a room), the whole recording is split into speakers. A line is You when it matches the voiceprint saved by Remember my voice (Settings, On-device AI, Your voice); everyone else is Speaker 1, Speaker 2…
+- **Diarization runs on the device too.** The likely tool is sherpa-onnx (Apache 2.0, runs offline on Android, iOS, Linux, Windows and macOS) with its small speaker models, tens of MB. Built 2026-12-15 on iPhone and Android (sherpa-onnx 1.13.4 with the CAM++ model, downloaded on first use; see docs/LOCAL-AI.md). Without the model on a device, lines are only split into You and Speaker 1 on calls, and not split on one microphone.
 - **Names are kept in the note, not the transcript:** a hidden line, `<!-- styli:speakers rec=FILE 1=Dana 2=Sam -->`, after the filled-out section, one per recording. So renaming merges like any edit to the note, and the transcript file stays as it was written. The filled-out notes and the transcript view show the names.
 
 ## Recording calls on computers
@@ -322,7 +322,7 @@ Paths first, since they replace something that exists and keep the app's tabs se
 | **P6** | Removing the board, overview cards, quizzes, their sync calls and the Itinerarium screens on every platform; the board and road tokens | Sonnet, reviewed |
 | **P7** | Paths and cards on iPad and iPhone (when the Swift port is back on main) | Sonnet |
 | **A0** | Spikes: whisper.cpp base and small on the SM-P620; Apple's long-form speech API in the simulator; capturing the computer's sound on Linux; sherpa-onnx speaker diarization on the tablet and the desktop | You and Sonnet |
-| **A1** | Core: the recording's files, VTT, timestamp links, search of transcripts, the Audire list API. Desktop app on Linux: record the microphone and the computer's sound, the temporary file and crash recovery, Ogg Opus audio (`styli-audio`, shipped with the app), whisper.cpp shipped with the app, speakers (You, Person 1… and renaming), playback, the three views, the notice | Sonnet; crash recovery and anything that deletes the temporary file, Opus |
+| **A1** | Core: the recording's files, VTT, timestamp links, search of transcripts, the Audire list API. Desktop app on Linux: record the microphone and the computer's sound, the temporary file and crash recovery, Ogg Opus audio (`styli-audio`, shipped with the app), whisper.cpp shipped with the app, speakers (You, Speaker 1… and renaming), playback, the three views, the notice | Sonnet; crash recovery and anything that deletes the temporary file, Opus |
 | **A2** | Filling out: the prompt, the reader route over sync, the marker section, Fill out again, the setting | Sonnet; the atrium writing into notes, Opus |
 | **A3** | Android tablet and phone: recording with the foreground service, whisper.cpp through JNI, handwritten recordings (with the merge change for the marker) | Sonnet; the merge change, Opus |
 | **A4** | iPad and iPhone: recording, Apple's speech recognition, playback | Sonnet |
@@ -345,6 +345,6 @@ Answered by you on 2026-12-13 and written into the parts above.
 7. **Recording in a browser:** not in the first version. (The iPhone already runs the Swift app; the plan's old wording is fixed.)
 8. **Audio format:** Opus audio in an Ogg file (`.opus`); first AAC, changed the same day so the desktop app needs no FFmpeg.
 9. **Filling out:** by itself once transcribed, like Granola, with a "Fill out my notes" button and an **Only when I tap** setting.
-10. **Speakers:** You, then Person 1, Person 2 and so on, renamed per recording.
+10. **Speakers:** You, then Speaker 1, Speaker 2 and so on, renamed per recording.
 11. **Live transcript:** first not needed; then asked for on 2026-12-13, with a bit of it in the recording bar. Built (see How a recording goes).
 12. **Where recordings go:** an `Audire` folder, like Quick notes; the filer files them when it is on.

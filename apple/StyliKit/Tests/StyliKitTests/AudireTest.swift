@@ -60,7 +60,8 @@ final class AudireTest: XCTestCase {
 
     func testSpeakersAndTimesAreShownInWords() {
         XCTAssertEqual(Audire.speakerKey("You"), "you"); XCTAssertEqual(Audire.speakerKey("Person 3"), "3"); XCTAssertEqual(Audire.speakerKey("Person x"), "")
-        XCTAssertEqual(Audire.shownSpeaker("Person 2", ["2": "Sam"]), "Sam"); XCTAssertEqual(Audire.shownSpeaker("Person 1", [:]), "Person 1")
+        XCTAssertEqual(Audire.shownSpeaker("Person 2", ["2": "Sam"]), "Sam"); XCTAssertEqual(Audire.shownSpeaker("Person 1", [:]), "Speaker 1")
+        XCTAssertEqual(Audire.speakerKey("Speaker 4"), "4"); XCTAssertEqual(Audire.shownSpeaker("Speaker 4", [:]), "Speaker 4")
         XCTAssertEqual(Audire.clock(-5), "0:00"); XCTAssertEqual(Audire.clock(245_999), "4:05"); XCTAssertEqual(Audire.clock(3_729_000), "1:02:09")
         XCTAssertEqual(Audire.rawMs(32_000), 1000)
         let s: [Int16] = [0, 16384, -16384, 1]

@@ -1,6 +1,21 @@
 import Foundation
 import Stylicore
+#if canImport(StyliLlama)
 import StyliLlama
+#else
+// The simulator build leaves llama.cpp out (its released xcframework has no simulator library; see apple.yml), so
+// on-device AI says it is not there.
+private let notHere = "On-device AI is not in simulator builds."
+private func styli_llama_complete(_: String, _: String, _: String, _: String, _: UnsafePointer<UInt8>?, _: Int,
+                                  _ err: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> UnsafeMutablePointer<CChar>? {
+    err.pointee = strdup(notHere); return nil
+}
+private func styli_llama_embed(_: String, _: String, _: UnsafeMutablePointer<Int32>,
+                               _ err: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> UnsafeMutablePointer<Float>? {
+    err.pointee = strdup(notHere); return nil
+}
+private func styli_llama_free(_ p: UnsafeMutableRawPointer?) { free(p) }
+#endif
 
 /// On-device AI for iOS and iPadOS: native/llama/styli_llama.cpp over llama.cpp's Metal framework (docs/LOCAL-AI.md).
 /// Enforces a strict load -> run -> unload lifecycle on every on-click job.

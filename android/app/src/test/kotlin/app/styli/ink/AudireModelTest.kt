@@ -102,7 +102,7 @@ class AudireModelTest {
 
     @Test fun speakersAndTimesAreShownInWords() {
         assertEquals("you", Audire.speakerKey("You")); assertEquals("3", Audire.speakerKey("Person 3")); assertEquals("", Audire.speakerKey("Person x"))
-        assertEquals("Sam", Audire.shownSpeaker("Person 2", mapOf("2" to "Sam"))); assertEquals("Person 1", Audire.shownSpeaker("Person 1", emptyMap()))
+        assertEquals("Sam", Audire.shownSpeaker("Person 2", mapOf("2" to "Sam"))); assertEquals("Speaker 1", Audire.shownSpeaker("Person 1", emptyMap())); assertEquals("4", Audire.speakerKey("Speaker 4")); assertEquals("Speaker 4", Audire.shownSpeaker("Speaker 4", emptyMap()))
         assertEquals("0:00", Audire.clock(-5)); assertEquals("4:05", Audire.clock(245_999)); assertEquals("1:02:09", Audire.clock(3_729_000))
         assertEquals("148 MB", Audire.size(147_951_465)); assertEquals("1.5 GB", Audire.size(1_533_294_080))
         assertEquals(1000, Audire.rawMs(32_000))

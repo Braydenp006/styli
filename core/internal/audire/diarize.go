@@ -76,9 +76,9 @@ func DeleteVoiceprint(configDir string) error {
 // Diarize labels cues by voice similarity.
 //   - If selfVoice is non-empty and a cue's embedding matches at >= selfThreshold,
 //     it is labeled "You".
-//   - Otherwise, cues are clustered online into "Person 1", "Person 2", ...
+//   - Otherwise, cues are clustered online into "Speaker 1", "Speaker 2", ...
 //     whenever similarity to existing cluster centroids is < clusterThreshold.
-//   - Cues without a valid embedding keep their existing Speaker (or "Person 1").
+//   - Cues without a valid embedding keep their existing Speaker (or "Speaker 1").
 func Diarize(cues []Cue, embeddings [][]float32, selfVoice []float32, selfThreshold, clusterThreshold float64) []Cue {
 	if selfThreshold <= 0 {
 		selfThreshold = DefaultSelfThreshold
@@ -100,14 +100,14 @@ func Diarize(cues []Cue, embeddings [][]float32, selfVoice []float32, selfThresh
 		out[i] = c
 		if i >= len(embeddings) {
 			if out[i].Speaker == "" {
-				out[i].Speaker = "Person 1"
+				out[i].Speaker = "Speaker 1"
 			}
 			continue
 		}
 		emb := normalizeVec(embeddings[i])
 		if len(emb) == 0 {
 			if out[i].Speaker == "" {
-				out[i].Speaker = "Person 1"
+				out[i].Speaker = "Speaker 1"
 			}
 			continue
 		}
@@ -134,7 +134,7 @@ func Diarize(cues []Cue, embeddings [][]float32, selfVoice []float32, selfThresh
 			}
 			clusters[bestIdx].count++
 		} else {
-			label := fmt.Sprintf("Person %d", len(clusters)+1)
+			label := fmt.Sprintf("Speaker %d", len(clusters)+1)
 			sum := make([]float64, len(emb))
 			for k := range emb {
 				sum[k] = float64(emb[k])

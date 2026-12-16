@@ -276,7 +276,6 @@ const val LOCAL_AI_READY = true // llama.cpp is in the app (android/llama); mirr
 
 /** Settings, Coming later: what is built in part but hidden, and what is planned (the iPhone's list is in SettingsView.swift). */
 private val COMING_LATER = listOf(
-    "Remember my voice: Audire marks the lines you said as You.",
     "Instant notifications through Google's push service, in place of a check about every 15 minutes.",
     "Back up this app to your Google account.",
     "Storage per notebook, and pen and palm rejection.",

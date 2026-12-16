@@ -129,6 +129,7 @@ final class CoreBridge: ObservableObject {
                 }
                 c.setChangeListener(listener)
                 c.setNativeAIRunner(LocalLlamaEngine())
+                c.setSpeakerEmbedder(VoiceEmbedder())
                 return c
             }
             Task { @MainActor [weak self] in self?.opened(result, on: notes) }

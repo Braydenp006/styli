@@ -95,6 +95,7 @@ class SyncCore(private val context: Context, private val root: File, private val
             c.setChangeListener(object : ChangeListener { override fun onChanged() { changes.trySend(Unit) } })
             core = c
             c.setNativeAIRunner(LocalLlamaEngine(context.applicationContext))
+            c.setSpeakerEmbedder(VoiceEmbedder())
             isAtrium = c.isAtrium
             Notify.rememberRoot(context, root); Notify.schedule(context)
             if (isAtrium) runCatching { AtriumService.start(context) }
@@ -491,11 +492,12 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** Copies the finished recording [file] (Ogg Opus) into note [id] and returns the recording's name. */
     fun addRecording(id: String, file: java.io.File): String = asked { theCore().addRecordingFile(id, file.path) }.also { changes.trySend(Unit) }
     /** Saves the transcript; returns whether filling out started by itself. */
-    fun putTranscript(id: String, audio: String, cues: List<AudireCue>, speaker: String = ""): Boolean =
-        asked { theCore().putTranscriptCues(id, audio, Audire.cuesJson(cues), speaker) }.also { changes.trySend(Unit) }
+    /** Saves a transcript; with no [speaker], the lines are told apart by voice from [raw], the recording's raw audio. */
+    fun putTranscript(id: String, audio: String, cues: List<AudireCue>, raw: String, speaker: String = ""): Boolean =
+        asked { theCore().putTranscriptCues(id, audio, Audire.cuesJson(cues), speaker, raw) }.also { changes.trySend(Unit) }
     /** The recording's audio file on this device, to play or transcribe again. */
     fun recordingFile(id: String, audio: String): java.io.File = java.io.File(asked { theCore().recordingFile(id, audio) })
-    /** Names the speakers of a recording ("you", "1".. to a name; "" puts back You or Person N). */
+    /** Names the speakers of a recording ("you", "1".. to a name; "" puts back You or Speaker N). */
     fun setSpeakers(id: String, audio: String, names: Map<String, String>) { asked { theCore().setSpeakers(id, audio, Audire.namesJson(names)) }; changes.trySend(Unit) }
     /** Renames a recording's note (its file in the Audire folder); returns its new path. The audio keeps its name. */
     fun renameNote(id: String, name: String): String = asked { theCore().renameNote(id, name) }.also { changes.trySend(Unit) }
@@ -594,6 +596,11 @@ class SyncCore(private val context: Context, private val root: File, private val
 
     fun linkNoteHere(noteId: String): String = asked { theCore().linkNoteHere(noteId) }
 
+    /** Whether Audire can tell speakers apart here: the voice model is downloaded (core/mobile/voiceprint.go). */
+    fun voiceModelHere(): Boolean = runCatching { org.json.JSONObject(core?.voiceModelJSON() ?: "{}").optBoolean("here") }.getOrDefault(false)
+    /** Downloads the voice model (about 30 MB), checked by SHA-256; an error message, or null. Not on the UI thread. */
+    fun downloadVoiceModel(): String? = runCatching { theCore().downloadVoiceModel() }.exceptionOrNull()?.message
+    fun deleteVoiceModel(): String? = runCatching { theCore().deleteVoiceModel() }.exceptionOrNull()?.message
     fun hasVoiceprint(): Boolean = runCatching { core?.hasVoiceprint() ?: false }.getOrDefault(false)
     fun enrollVoice(wavPath: String): String? = runCatching {
         val c = core ?: error("sync core is not open")

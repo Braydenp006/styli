@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Cue is one line of a transcript: when it was said, who said it ("You", "Person 1"… as the transcriber marked it;
+// Cue is one line of a transcript: when it was said, who said it ("You", "Speaker 1"… as the transcriber marked it;
 // "" when it could not tell) and what was said.
 type Cue struct {
 	Start   time.Duration `json:"start_ms"`
@@ -31,7 +31,7 @@ var ErrNotVTT = errors.New("audire: not a WebVTT transcript")
 // MaxTranscript is the largest transcript read: about 40 hours of talking.
 const MaxTranscript = 8 << 20
 
-// FormatVTT writes cues as a WebVTT file, each with its speaker as a voice tag (<v Person 1>).
+// FormatVTT writes cues as a WebVTT file, each with its speaker as a voice tag (<v Speaker 1>).
 func FormatVTT(cues []Cue) []byte {
 	var b bytes.Buffer
 	b.WriteString("WEBVTT\n")

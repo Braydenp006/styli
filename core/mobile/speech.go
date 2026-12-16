@@ -66,8 +66,9 @@ func (c *Core) UseSpeechModel(path string) error {
 func (c *Core) AudireNoticeSeen() error { return c.speech().NoticeSeen() }
 
 // PutTranscriptCues is PutTranscript from the app's own transcription: cuesJSON is [{"start_ms","end_ms","text"}] and
-// speaker, where one is given, names every line ("" for none: one microphone, not split into speakers yet).
-func (c *Core) PutTranscriptCues(id, audio, cuesJSON, speaker string) (bool, error) {
+// speaker, where one is given, names every line. With "", the lines are told apart by voice from rawPath, the
+// recording's raw audio (16 kHz, 16-bit, mono), once the voice model is on this device (voiceprint.go).
+func (c *Core) PutTranscriptCues(id, audio, cuesJSON, speaker, rawPath string) (bool, error) {
 	var in []struct {
 		Start int64  `json:"start_ms"`
 		End   int64  `json:"end_ms"`
@@ -79,6 +80,9 @@ func (c *Core) PutTranscriptCues(id, audio, cuesJSON, speaker string) (bool, err
 	cues := make([]audire.Cue, 0, len(in))
 	for _, q := range in {
 		cues = append(cues, audire.Cue{Start: time.Duration(q.Start) * time.Millisecond, End: time.Duration(q.End) * time.Millisecond, Speaker: speaker, Text: q.Text})
+	}
+	if speaker == "" {
+		cues = c.labelSpeakers(cues, rawPath)
 	}
 	return c.PutTranscript(id, audio, string(audire.FormatVTT(cues)))
 }

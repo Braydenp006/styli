@@ -7,6 +7,7 @@ Started 2026-12-11. One Swift app for iPad and iPhone, ported from the Android t
 ```
 apple/
   Frameworks/Stylicore.xcframework   the Go core (make ios-core, on a Mac; not committed)
+  Frameworks/sherpa-onnx.xcframework, onnxruntime.xcframework   Audire's voice model runner (make ios-sherpa; not committed)
   StyliKit/                          Swift package: the tablet's logic, ported from Kotlin, with its tests
   Styli/                             the app (SwiftUI), iPad and iPhone; project.yml makes the Xcode project
 ```
@@ -18,6 +19,7 @@ apple/
 ## Building on a Mac
 
 1. `make ios-core` (needs Xcode, then `go install golang.org/x/mobile/cmd/gomobile@latest`, `go install golang.org/x/mobile/cmd/gobind@latest` and `gomobile init`). It writes `apple/Frameworks/Stylicore.xcframework`, for devices and the simulator, iOS 17 and up.
+   Then `make ios-sherpa`: it downloads sherpa-onnx and onnxruntime (checked by SHA-256) into `apple/Frameworks`. llama.cpp comes through the `native/llama` package, which Xcode fetches; it has no simulator library, so on a simulator remove the StyliLlama lines from `project.yml` first, as `.github/workflows/apple.yml` does.
 2. `brew install xcodegen`, then `cd apple/Styli && xcodegen`. It writes `Styli.xcodeproj` from `project.yml` (the project file is not committed, so it never goes out of step).
 3. Open `Styli.xcodeproj`, pick your team under Signing (a free Apple ID can install on your own devices for 7 days), and run on an iPad, an iPhone or a simulator.
 

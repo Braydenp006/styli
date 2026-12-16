@@ -30,7 +30,6 @@ struct LocalAISettingsView: View {
     @State private var askDownload: [String: Any]?
     @State private var askDelete: [String: Any]?
     @State private var pickingTask: String?
-    @State private var hasVoice = false
     @State private var toast: String?
 
     private let ramMB = LocalLlamaEngine.deviceRamMB
@@ -143,37 +142,7 @@ struct LocalAISettingsView: View {
                 .styCard()
             }
 
-            // Audire speaker recognition & "Remember my voice" voiceprint card.
-            VStack(alignment: .leading, spacing: StySize.space2) {
-                Text("Your voice (Audire speakers)").font(StyType.heading).foregroundStyle(Sty.ink)
-                Note(text: hasVoice
-                    ? "Your voiceprint is saved on this device. Audire labels you as \"You\" and separates other voices as Person 1, Person 2…"
-                    : "Save a tiny voiceprint (~1 KB) on this device so Audire automatically recognizes your voice as \"You\" and separates other speakers. Only the voiceprint is kept; nothing is synced or sent anywhere.")
-                if hasVoice {
-                    Button("Forget my voice") {
-                        Task {
-                            do {
-                                try await core.call { try $0.deleteVoiceprint() }
-                                toast = "Voiceprint removed from this device."
-                                await reload()
-                            } catch { toast = error.localizedDescription }
-                        }
-                    }
-                    .buttonStyle(StyButtonStyle())
-                } else {
-                    Button("Remember my voice") {
-                        Task {
-                            do {
-                                try await core.call { try $0.enrollVoice("") }
-                                toast = "Voiceprint saved."
-                                await reload()
-                            } catch { toast = error.localizedDescription }
-                        }
-                    }
-                    .buttonStyle(StyButtonStyle(primary: true))
-                }
-            }
-            .styCard()
+            VoiceSettingsView()
         }
         .task {
             while !Task.isCancelled {
@@ -239,7 +208,6 @@ struct LocalAISettingsView: View {
     }
 
     private func reload() async {
-        hasVoice = (try? await core.call { $0.hasVoiceprint() }) ?? false
         guard let raw = try? await core.call({ $0.localAIJSON(ramMB) }),
               let data = raw.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }

@@ -127,7 +127,7 @@ func (r *Recorder) finish(sid string, j *Job) {
 	var sources [][]audire.Cue
 	speakers := []string{""}
 	if s.file.Call {
-		speakers = []string{"You", "Person 1"}
+		speakers = []string{"You", "Speaker 1"}
 	}
 	for i, raw := range raws {
 		if !hasSound(raw) {

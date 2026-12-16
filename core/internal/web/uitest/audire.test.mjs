@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 globalThis.location = { protocol: "http:", host: "atrium.local", hash: "" }; // a browser, not the desktop window
 const { stamp, markLink, timeLink, canRecordHere, lastWords } = await import("../ui/static/js/audire.js");
-const { filledText, speakerKey } = await import("../ui/static/js/views/audirenote.js");
+const { filledText, speakerKey, speakerLabel } = await import("../ui/static/js/views/audirenote.js");
 const { parseRoute, href } = await import("../ui/static/js/router.js");
 
 test("times read as minutes and seconds, with hours past an hour", () => {
@@ -49,6 +49,9 @@ test("the filled-out part starts at its marker", () => {
 test("speakers are keyed as the note's speakers line keys them", () => {
   assert.equal(speakerKey("You"), "you");
   assert.equal(speakerKey("Person 3"), "3");
+  assert.equal(speakerKey("Speaker 3"), "3");
+  assert.equal(speakerLabel("Person 3"), "Speaker 3");
+  assert.equal(speakerLabel("You"), "You");
   assert.equal(speakerKey("Dana"), "Dana");
 });
 

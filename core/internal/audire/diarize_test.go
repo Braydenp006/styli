@@ -32,14 +32,14 @@ func TestVoiceprintPersistenceAndDiarization(t *testing.T) {
 	}
 	embs := [][]float32{
 		{0.98, 0.1, 0, 0},   // matches myVoice -> You
-		{0, 1, 0.05, 0},     // speaker A -> Person 1
-		{0, 0, 1, 0.05},     // speaker B -> Person 2
+		{0, 1, 0.05, 0},     // speaker A -> Speaker 1
+		{0, 0, 1, 0.05},     // speaker B -> Speaker 2
 		{0.95, -0.05, 0, 0}, // matches myVoice -> You
-		{0.05, 0.99, 0, 0},  // matches speaker A -> Person 1
+		{0.05, 0.99, 0, 0},  // matches speaker A -> Speaker 1
 	}
 
 	labeled := Diarize(cues, embs, loaded, 0, 0)
-	want := []string{"You", "Person 1", "Person 2", "You", "Person 1"}
+	want := []string{"You", "Speaker 1", "Speaker 2", "You", "Speaker 1"}
 	for i, w := range want {
 		if labeled[i].Speaker != w {
 			t.Errorf("cue %d: got %q, want %q", i, labeled[i].Speaker, w)

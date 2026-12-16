@@ -35,6 +35,13 @@ targets:
         embed: true
         codeSign: true
       - sdk: libresolv.tbd # Go's net package looks up names through the system resolver (res_9_*)
+      # Audire's voice model runner (Sources/Audire/VoiceEmbedder.swift), both static, from `make ios-sherpa`
+      - framework: ../Frameworks/sherpa-onnx.xcframework
+        embed: false
+      - framework: ../Frameworks/onnxruntime.xcframework
+        embed: false
+      - sdk: libc++.tbd # sherpa-onnx and onnxruntime are C++
+      - sdk: CoreML.framework # onnxruntime can run models through Core ML
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink

@@ -1,7 +1,7 @@
 # Build and test the Go core. Run from the repo root.
 OUT := $(CURDIR)/out
 
-.PHONY: build desktop desktop-audio test test-full cross ui-assets proto proto-swift apple-names android-core ios-core apple-check
+.PHONY: build desktop desktop-audio test test-full cross ui-assets proto proto-swift apple-names android-core ios-core ios-sherpa apple-check
 build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
 
@@ -72,6 +72,23 @@ IOS_VERSION ?= 17.0
 ios-core:
 	mkdir -p apple/Frameworks
 	cd core && PATH="$$PATH:$$HOME/go/bin" gomobile bind -target=ios,iossimulator -iosversion $(IOS_VERSION) -o ../apple/Frameworks/Stylicore.xcframework ./mobile
+
+# sherpa-onnx (Audire's voice model runner, apple/Styli/Sources/Audire/VoiceEmbedder.swift) and the onnxruntime it
+# needs, from sherpa-onnx's v1.13.4 release, each kept only if its SHA-256 is the one GitHub publishes for it.
+#   sherpa-onnx 1.13.4    Apache-2.0;  onnxruntime 1.27.0    MIT
+SHERPA = https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4
+SHA256 = $(shell command -v sha256sum 2>/dev/null || echo shasum -a 256)
+ios-sherpa:
+	rm -rf $(OUT)/sherpa && mkdir -p $(OUT)/sherpa apple/Frameworks
+	curl -fsSL -o $(OUT)/sherpa/sherpa.zip $(SHERPA)/sherpa-onnx-v1.13.4-ios-no-tts.xcframework.zip
+	curl -fsSL -o $(OUT)/sherpa/ort.tar.bz2 $(SHERPA)/sherpa-onnx-v1.13.4-ios-no-tts.tar.bz2
+	cd $(OUT)/sherpa && printf '%s  %s\n%s  %s\n' \
+		74306ad04310d921ce0ba9b356a349a2020a0eb79994da33e356e67f303e42c6 sherpa.zip \
+		dcc5f1748144e88bdb17dfb7b9e5d06d194f478cdb6047adc133f9480c473b1a ort.tar.bz2 | $(SHA256) -c
+	rm -rf apple/Frameworks/sherpa-onnx.xcframework apple/Frameworks/onnxruntime.xcframework
+	cd apple/Frameworks && unzip -q $(OUT)/sherpa/sherpa.zip
+	tar -xjf $(OUT)/sherpa/ort.tar.bz2 -C $(OUT)/sherpa ./build-ios-no-tts/ios-onnxruntime/1.27.0/onnxruntime.xcframework
+	mv $(OUT)/sherpa/build-ios-no-tts/ios-onnxruntime/1.27.0/onnxruntime.xcframework apple/Frameworks/
 
 # What can be checked for Apple without a Mac: core/mobile compiles for iOS (pure Go), and gobind can still generate
 # the Objective-C headers Swift will import, so a change that breaks the Apple binding shows up on Linux too.

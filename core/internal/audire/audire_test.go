@@ -91,7 +91,7 @@ func TestSpeakers(t *testing.T) {
 		t.Fatalf("%+v %q", n, note)
 	}
 	n := ReadNames(note, "N.opus")
-	if n.Label("Person 2") != "Sam Lee" || n.Label("Person 4") != "Person 4" || n.Label("You") != "You" {
+	if n.Label("Person 2") != "Sam Lee" || n.Label("Person 4") != "Speaker 4" || n.Label("Speaker 2") != "Sam Lee" || n.Label("You") != "You" {
 		t.Fatalf("%+v", n)
 	}
 	note = SetNames(note, "N.opus", Names{"2": "Sam"})

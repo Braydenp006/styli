@@ -1,7 +1,26 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.protobuf")
+}
+
+// sherpa-onnx, for telling Audire's speakers apart (VoiceEmbedder.kt): its released library, onnxruntime linked in,
+// downloaded once into android/.third-party and used only if its SHA-256 is the one GitHub publishes for it.
+//   sherpa-onnx 1.13.4    Apache-2.0 (onnxruntime included, MIT)
+val sherpaAar: File = rootProject.file(".third-party/sherpa-onnx-static-link-onnxruntime-1.13.4.aar").also { aar ->
+    val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-static-link-onnxruntime-1.13.4.aar"
+    val sha = "dc5ac19a28dee3bffc5e5a5d50cb6afa977703fc4a7ee535a308506990fdd295"
+    fun sum(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+    if (!aar.isFile || sum(aar) != sha) {
+        aar.parentFile.mkdirs()
+        val tmp = File(aar.path + ".tmp")
+        URI(url).toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        check(sum(tmp) == sha) { tmp.delete(); "sherpa-onnx download did not match its SHA-256" }
+        tmp.renameTo(aar)
+    }
 }
 
 // One copy of the editor: its bundle, tokens, fonts and Document-view styles come from the web UI, laid out like the web
@@ -96,6 +115,7 @@ protobuf {
 
 dependencies {
     implementation(project(":llama")) // libstyli_llama.so, the on-device AI (LocalLlamaEngine)
+    implementation(files(sherpaAar)) // sherpa-onnx, Audire's voice model (VoiceEmbedder)
     // androidx.ink is still alpha: its API can change between releases, so the version is pinned.
     val ink = "1.1.0-alpha12"
     implementation("androidx.ink:ink-authoring:$ink")

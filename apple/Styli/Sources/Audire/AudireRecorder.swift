@@ -192,10 +192,11 @@ final class AudireRecorder: ObservableObject {
         say(id, "Transcribing")
         defer { say(id, nil) }
         let cues = try await AudireSpeech.transcribe(raw) { [weak self] p in Task { @MainActor in self?.say(id, "Transcribing \(p)%") } }
-        let json = Audire.cuesJson(cues)
+        let json = Audire.cuesJson(cues), rawPath = raw.path
+        if (try? await core.call({ $0.voiceModelJSON() }))?.contains("\"here\":true") == true { say(id, "Telling speakers apart") }
         _ = try await core.call { c -> Bool in
             var started = ObjCBool(false)
-            try c.putTranscriptCues(id, audio: audio, cuesJSON: json, speaker: "", ret0_: &started)
+            try c.putTranscriptCues(id, audio: audio, cuesJSON: json, speaker: "", rawPath: rawPath, ret0_: &started)
             return started.boolValue
         }
     }
@@ -213,7 +214,7 @@ final class AudireRecorder: ObservableObject {
 }
 
 /// Takes the microphone's buffers on the audio thread, turns them into 16 kHz 16-bit mono and appends them to the raw file.
-private final class Capture: @unchecked Sendable {
+final class Capture: @unchecked Sendable {
     private let lock = NSLock()
     private var out: FileHandle?
     private var conv: AVAudioConverter?

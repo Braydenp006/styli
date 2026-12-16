@@ -157,7 +157,7 @@ func said(text string) bool {
 }
 
 // merge puts the sources' lines in time order, each marked with its speaker: on a call, the microphone is You and the
-// computer's sound is Person 1 (the design's "Who spoke"; splitting the others needs diarization, a later step).
+// computer's sound is Speaker 1 (the design's "Who spoke"; splitting the others needs diarization, a later step).
 func merge(sources [][]audire.Cue, speakers []string) []audire.Cue {
 	var all []audire.Cue
 	for i, cs := range sources {

@@ -436,7 +436,7 @@ private struct AudireNoteView: View {
                 ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: StySize.space2) {
                     Text("Speakers").font(StyType.small).foregroundStyle(Sty.inkMuted)
                     ForEach(keys, id: \.self) { k in
-                        Button { name = r.names[k] ?? ""; renaming = k } label: { Chip(text: r.names[k] ?? (k == "you" ? "You" : "Person \(k)"), color: Sty.ink, background: Sty.surface) }.buttonStyle(.plain)
+                        Button { name = r.names[k] ?? ""; renaming = k } label: { Chip(text: r.names[k] ?? Audire.unnamed(k), color: Sty.ink, background: Sty.surface) }.buttonStyle(.plain)
                     }
                 } }.scrollClipDisabled()
             }

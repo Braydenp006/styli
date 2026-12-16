@@ -5,6 +5,7 @@ The starting frame of the SwiftUI app, ported from the Android tablet app. **It 
 ## Open it (on a Mac)
 
 1. From the repo root: `make ios-core` (writes `apple/Frameworks/Stylicore.xcframework`; see docs/APPLE.md for gomobile).
+   Then `make ios-sherpa` (sherpa-onnx and onnxruntime for Audire's speakers). For a simulator, see docs/APPLE.md: llama.cpp has no simulator library.
 2. `brew install xcodegen`, then in `apple/Styli`: `xcodegen` (writes `Styli.xcodeproj` and `Info.plist` from `project.yml`; neither is committed).
 3. `open Styli.xcodeproj`, pick your team under Signing, and run on an iPad, an iPhone or a simulator.
 

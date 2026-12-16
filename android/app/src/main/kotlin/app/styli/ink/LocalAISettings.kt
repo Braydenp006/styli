@@ -60,12 +60,10 @@ internal fun LocalAISettings(sync: SyncCore) {
     var askDownload by remember { mutableStateOf<JSONObject?>(null) }
     var askDelete by remember { mutableStateOf<JSONObject?>(null) }
     var pickingForTask by remember { mutableStateOf<String?>(null) }
-    var hasVoice by remember { mutableStateOf(false) }
 
     fun reload() {
         scope.launch {
             snap = withContext(Dispatchers.IO) { runCatching { JSONObject(sync.localAIJson(ramMB)) }.getOrNull() }
-            hasVoice = withContext(Dispatchers.IO) { sync.hasVoiceprint() }
         }
     }
 
@@ -90,7 +88,6 @@ internal fun LocalAISettings(sync: SyncCore) {
         while (true) {
             val got = withContext(Dispatchers.IO) { runCatching { JSONObject(sync.localAIJson(ramMB)) }.getOrNull() }
             snap = got
-            hasVoice = withContext(Dispatchers.IO) { sync.hasVoiceprint() }
             val dl = got?.optJSONObject("download")
             delay(if (dl != null && dl.optString("error").isEmpty()) 800 else 4000)
         }
@@ -240,30 +237,5 @@ internal fun LocalAISettings(sync: SyncCore) {
         }
     }
 
-    // Audire speaker recognition & "Remember my voice" voiceprint card.
-    SettingsCard {
-        Text("Your voice (Audire speakers)", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
-        Note(if (hasVoice) "Your voiceprint is saved on this device. Audire labels you as \"You\" and separates other voices as Person 1, Person 2…"
-             else "Save a tiny voiceprint (~1 KB) on this device so Audire automatically recognizes your voice as \"You\" and separates other speakers. Only the voiceprint is kept; nothing is synced or sent anywhere.")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
-            if (hasVoice) {
-                OutlinedButton({
-                    scope.launch {
-                        val err = withContext(Dispatchers.IO) { sync.deleteVoiceprint() }
-                        if (err != null) Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-                        else Toast.makeText(context, "Voiceprint removed from this device.", Toast.LENGTH_SHORT).show()
-                        reload()
-                    }
-                }) { Text("Forget my voice") }
-            } else {
-                Button({
-                    scope.launch {
-                        val err = withContext(Dispatchers.IO) { sync.enrollVoice("") }
-                        Toast.makeText(context, err ?: "Voiceprint saved.", Toast.LENGTH_LONG).show()
-                        reload()
-                    }
-                }) { Text("Remember my voice") }
-            }
-        }
-    }
+    VoiceSettings(sync)
 }

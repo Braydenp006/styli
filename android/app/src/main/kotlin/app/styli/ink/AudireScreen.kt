@@ -681,7 +681,7 @@ private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: Audir
     if (keys.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalAlignment = Alignment.CenterVertically) {
         Text("Speakers", color = sty.inkMuted)
         keys.forEach { k ->
-            val shown = rec.names[k] ?: if (k == "you") "You" else "Person $k"
+            val shown = rec.names[k] ?: Audire.unnamed(k)
             Text(shown, Modifier.clip(StyShapes.Crumb).border(1.dp, sty.edge, StyShapes.Crumb).clickable { renaming = k }.padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink)
         }
     }
@@ -690,7 +690,7 @@ private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: Audir
         AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("Name this speaker") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(if (k == "you") "You" else "Person $k") }) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(Audire.unnamed(k)) }) },
             confirmButton = {
                 Button({
                     val names = rec.names.toMutableMap().apply { if (name.isBlank()) remove(k) else put(k, name.trim()) }

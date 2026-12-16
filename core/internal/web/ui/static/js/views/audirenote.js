@@ -16,14 +16,21 @@ export function filledText(text) {
   return i < 0 ? "" : text.slice(i);
 }
 
-// speakerKey is how a speaker is named in the note's speakers line: "You" is "you", "Person 3" is "3" (audire.Key).
+// speakerKey is how a speaker is named in the note's speakers line: "You" is "you", "Speaker 3" is "3" (and "Person 3",
+// as transcripts said before 2026-12-15) (audire.Key).
 export function speakerKey(speaker) {
   if (/^you$/i.test(speaker)) return "you";
-  const m = /^Person (\d+)$/.exec(speaker);
+  const m = /^(?:Speaker|Person) (\d+)$/.exec(speaker);
   return m ? m[1] : speaker;
 }
 
-const nameOf = (names, speaker) => (speaker && names?.[speakerKey(speaker)]) || speaker;
+// speakerLabel is how an unnamed speaker is shown: "Speaker N" for a numbered one, else as the transcript says.
+export function speakerLabel(speaker) {
+  const k = speakerKey(speaker);
+  return /^\d+$/.test(k) ? `Speaker ${k}` : speaker;
+}
+
+const nameOf = (names, speaker) => (speaker && names?.[speakerKey(speaker)]) || (speaker && speakerLabel(speaker));
 
 // host: { id, draft() the note's text now, showSheet(bool) shows or hides the note's own text, dirty() unsaved
 // edits?, reloadNote() reopens the note from the server (only called when nothing is unsaved) }
@@ -142,8 +149,8 @@ export function createAudireStrip(host) {
     const names = speakers.length ? h("div", { class: "audire-speakers" },
       h("span", { class: "hint" }, "Who spoke:"),
       ...speakers.map((sp) => h("label", { class: "audire-speaker" },
-        h("span", {}, sp),
-        h("input", { class: "sty-input", type: "text", value: r.names[speakerKey(sp)] || "", placeholder: sp, maxlength: "60", "aria-label": `Name for ${sp}`,
+        h("span", {}, speakerLabel(sp)),
+        h("input", { class: "sty-input", type: "text", value: r.names[speakerKey(sp)] || "", placeholder: speakerLabel(sp), maxlength: "60", "aria-label": `Name for ${speakerLabel(sp)}`,
           onchange: (e) => rename(r, sp, e.target.value) })))) : null;
     const lines = h("ol", { class: "audire-lines" }, ...r.cues.map((c) => h("li", {},
       h("button", { type: "button", class: "audire-line", onclick: () => play(r.audio, c.start_ms / 1000) },

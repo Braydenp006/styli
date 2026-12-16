@@ -166,7 +166,7 @@ func (c *Core) AddRecordingFile(id, file string) (string, error) {
 	return name, nil
 }
 
-// PutTranscript saves the transcript (WebVTT, speakers as <v You>, <v Person 1>...) of recording audio in note id;
+// PutTranscript saves the transcript (WebVTT, speakers as <v You>, <v Speaker 1>...) of recording audio in note id;
 // transcribing again replaces it. Unless the person fills out only when they tap, or the note was filled out already, the
 // notes are then filled out in the background, and AudireJSON says "filling" meanwhile. It returns whether that started.
 // It must not be called on the UI thread.
@@ -205,7 +205,7 @@ func (c *Core) RecordingsJSON(id string) (string, error) {
 }
 
 // SetSpeakers names the speakers of recording audio in note id: namesJSON is {"you" or "1".."99": name}, and an empty
-// name puts back You or Person N. It must not be called on the UI thread.
+// name puts back You or Speaker N. It must not be called on the UI thread.
 func (c *Core) SetSpeakers(id, audio, namesJSON string) error {
 	var names audire.Names
 	if err := json.Unmarshal([]byte(namesJSON), &names); err != nil {

@@ -55,6 +55,8 @@ jobs:
           "$(go env GOPATH)/bin/gomobile" init
       - name: The Go core for iOS (apple/Frameworks/Stylicore.xcframework)
         run: make ios-core
+      - name: sherpa-onnx and onnxruntime for iOS (Audire's voice model; checked by SHA-256)
+        run: make ios-sherpa
 
       - name: StyliKit tests on macOS
         working-directory: apple/StyliKit
@@ -81,11 +83,19 @@ jobs:
           xcodebuild test -scheme "$scheme" -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
             -skipPackagePluginValidation -skipMacroValidation
 
+      # llama.cpp's released xcframework (b13358) has no simulator library, so the simulator build leaves the StyliLlama
+      # package out (LocalLlamaEngine.swift then says on-device AI is not there).
       - name: Build the app for the simulator
         working-directory: apple/Styli
         run: |
           brew install xcodegen
-          xcodegen
+          python3 -c '
+          import re; s = open("project.yml").read()
+          s = re.sub(r"\n  StyliLlama:[^\n]*\n    path:[^\n]*", "", s)
+          s = re.sub(r"\n      - package: StyliLlama\n        product: StyliLlama", "", s)
+          assert "StyliLlama" not in s, "StyliLlama is still in the simulator spec"
+          open("project-sim.yml", "w").write(s)'
+          xcodegen --spec project-sim.yml
           xcodebuild build -project Styli.xcodeproj -scheme Styli -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
 
@@ -93,6 +103,7 @@ jobs:
       - name: Build the app for a device (Styli.ipa)
         working-directory: apple/Styli
         run: |
+          xcodegen
           xcodebuild build -project Styli.xcodeproj -scheme Styli -configuration Release -destination "generic/platform=iOS" \
             -derivedDataPath build/dev -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
           mkdir -p Payload && cp -R build/dev/Build/Products/Release-iphoneos/Styli.app Payload/

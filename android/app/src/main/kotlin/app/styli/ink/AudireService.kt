@@ -278,7 +278,8 @@ class AudireService : Service() {
             if (model.isEmpty()) { dir.deleteRecursively(); return } // transcribed once a speech model is here (Transcribe)
             working(note, "Transcribing")
             val cues = Whisper.transcribe(model, raw.path) { p -> working(note, "Transcribing $p%") }
-            sync.putTranscript(note, audio, cues)
+            if (sync.voiceModelHere()) working(note, "Telling speakers apart")
+            sync.putTranscript(note, audio, cues, raw.path)
             dir.deleteRecursively()
         } finally {
             working(note, null)
@@ -296,7 +297,8 @@ class AudireService : Service() {
             AudireAudio.decode(sync.recordingFile(note, audio), tmp) { p -> working(note, "Reading the recording $p%") }
             working(note, "Transcribing")
             val cues = Whisper.transcribe(model, tmp.path) { p -> working(note, "Transcribing $p%") }
-            sync.putTranscript(note, audio, cues)
+            if (sync.voiceModelHere()) working(note, "Telling speakers apart")
+            sync.putTranscript(note, audio, cues, tmp.path)
         } finally {
             tmp.delete()
             working(note, null)

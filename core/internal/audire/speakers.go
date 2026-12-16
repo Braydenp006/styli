@@ -13,7 +13,7 @@ import (
 //
 //	<!-- styli:speakers rec=Dec%2013%2014.02.opus 1=Dana 2=Sam%20Lee -->
 //
-// keyed by the number of "Person N" (or "you" for "You"), each value escaped like a query value. Renaming merges like
+// keyed by the number of "Speaker N" (or "you" for "You"), each value escaped like a query value. Renaming merges like
 // any edit to the note, and the transcript file stays as it was written.
 
 const speakersMark = "<!-- styli:speakers "
@@ -23,23 +23,31 @@ var speakersRe = regexp.MustCompile(`(?m)^<!-- styli:speakers ([^\n]*?) -->[ \t]
 // Names maps a speaker's key ("1", "2"… or "you") to the name the person gave it.
 type Names map[string]string
 
-// Key is the key of a speaker as the transcript marks it: "You" is "you", "Person 3" is "3", anything else itself.
+// Key is the key of a speaker as the transcript marks it: "You" is "you", "Speaker 3" is "3" (and "Person 3", as
+// transcripts said before 2026-12-15), anything else itself.
 func Key(speaker string) string {
 	if strings.EqualFold(speaker, "You") {
 		return "you"
 	}
-	if n, ok := strings.CutPrefix(speaker, "Person "); ok {
-		if _, err := strconv.Atoi(n); err == nil {
-			return n
+	for _, p := range []string{"Speaker ", "Person "} {
+		if n, ok := strings.CutPrefix(speaker, p); ok {
+			if _, err := strconv.Atoi(n); err == nil {
+				return n
+			}
 		}
 	}
 	return speaker
 }
 
-// Label is the name a speaker is shown with: the person's own name for it, or as the transcript marks it.
+// Label is the name a speaker is shown with: the person's own name for it, else "Speaker N" for a numbered speaker,
+// else as the transcript marks it.
 func (n Names) Label(speaker string) string {
-	if name := n[Key(speaker)]; name != "" {
+	k := Key(speaker)
+	if name := n[k]; name != "" {
 		return name
+	}
+	if _, err := strconv.Atoi(k); err == nil {
+		return "Speaker " + k
 	}
 	return speaker
 }

@@ -26,3 +26,8 @@ Allows powerful-enough devices (tablets, phones, laptops) to opt into running AI
 ## Bundling the native `llama.cpp` runtime (for release builds)
 - **Android (`LocalLlamaEngine.kt`):** Build `llama.cpp` (+ `mtmd` for vision) with Android NDK (arm64-v8a, Vulkan/CPU) exposing `nativeComplete` and `nativeEmbed` JNI entrypoints as `libstyli_llama.so` in `android/app/src/main/jniLibs/arm64-v8a/`.
 - **iOS / iPadOS (`LocalLlamaEngine.swift`):** Build `llama.cpp` as `llama.xcframework` with Metal enabled and call it from `LocalLlamaEngine.complete` / `LocalLlamaEngine.embed`.
+
+## Telling Audire's speakers apart
+- **Runner:** sherpa-onnx 1.13.4 with onnxruntime, through `SpeakerEmbedder` (`VoiceEmbedder.kt`, `VoiceEmbedder.swift`): it turns stretches of a recording's raw 16 kHz audio into voice vectors. Android gets sherpa's released AAR at build time (checked by SHA-256, kept in `android/.third-party`); iPhone gets its xcframeworks from `make ios-sherpa`.
+- **Model:** 3D-Speaker CAM++ (VoxCeleb, English), about 30 MB, downloaded from Settings, On-device AI, Your voice, and kept only if its SHA-256 matches.
+- **Labels:** You when a line matches the voiceprint from Remember my voice, else Speaker 1, Speaker 2… (`core/mobile/voiceprint.go`). Lines shorter than 3 s are heard with the audio around them; slices of 1.5 s mixed voices up in tests.

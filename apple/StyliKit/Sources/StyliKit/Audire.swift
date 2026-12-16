@@ -96,18 +96,25 @@ public enum Audire {
         String(decoding: (try? JSONSerialization.data(withJSONObject: names, options: [.sortedKeys])) ?? Data("{}".utf8), as: UTF8.self)
     }
 
-    /// The key a speaker is named by: "You" is "you", "Person 3" is "3"; "" for none.
+    /// The key a speaker is named by: "You" is "you", "Speaker 3" is "3" (and "Person 3", as transcripts said before
+    /// 2026-12-15); "" for none.
     public static func speakerKey(_ speaker: String) -> String {
         if speaker == "You" { return "you" }
-        if speaker.hasPrefix("Person ") {
-            let k = String(speaker.dropFirst("Person ".count))
+        for p in ["Speaker ", "Person "] where speaker.hasPrefix(p) {
+            let k = String(speaker.dropFirst(p.count))
             return !k.isEmpty && k.allSatisfy(\.isASCII) && k.allSatisfy(\.isNumber) ? k : ""
         }
         return ""
     }
 
-    /// The name a line shows: the name given to its speaker, else the speaker as written.
-    public static func shownSpeaker(_ speaker: String, _ names: [String: String]) -> String { names[speakerKey(speaker)] ?? speaker }
+    /// How a speaker with no name of its own is shown: You, or Speaker N.
+    public static func unnamed(_ key: String) -> String { key == "you" ? "You" : "Speaker \(key)" }
+
+    /// The name a line shows: the name given to its speaker, else You or Speaker N, else the speaker as written.
+    public static func shownSpeaker(_ speaker: String, _ names: [String: String]) -> String {
+        let k = speakerKey(speaker)
+        return names[k] ?? (k.isEmpty ? speaker : unnamed(k))
+    }
 
     /// A length or a moment as the screens write it: 4:05, or 1:02:09 past an hour.
     public static func clock(_ ms: Int64) -> String {

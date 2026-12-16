@@ -184,7 +184,7 @@ func TestRecordingACallMarksYouAndTheOthers(t *testing.T) {
 		t.Fatalf("stop: %q %v", got, err)
 	}
 	cues := g.transcribed(id)
-	if len(cues) != 2 || cues[0].Speaker != "Person 1" || cues[0].Text != "Hello from them." || cues[1].Speaker != "You" {
+	if len(cues) != 2 || cues[0].Speaker != "Speaker 1" || cues[0].Text != "Hello from them." || cues[1].Speaker != "You" {
 		t.Fatalf("cues: %+v", cues)
 	}
 	gr, _ := g.v.Get(id)
