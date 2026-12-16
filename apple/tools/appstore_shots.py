@@ -37,50 +37,40 @@ SIZES = {
 }
 
 # Maps CI's shot-*.png filenames to ordered App Store slides.
-# Optional 8th item: (accent_kind, handwritten_callout) for sketchy honey flair.
+# Optional 8th item: decorative background accent kind ("constellation" or None).
 SLIDES = [
     # iPhone 6.9"
     ("01-iphone-tabularium.png", "shot-tabularium.png", "iphone", "light",
      "TABULARIUM", "Write by hand or type\nin plain Markdown",
-     "Notebooks, PDFs and standard Markdown files you always own.",
-     ("underline", "handwritten or typed")),
+     "Notebooks, PDFs and standard Markdown files you always own.", None),
     ("02-iphone-nexus.png", "shot-nexus.png", "iphone", "dark",
      "NEXUS", "See how your\nideas connect",
-     "Explore linked notes and study Paths on a star-chart map.",
-     ("constellation", "1,300+ linked notes")),
+     "Explore linked notes and study Paths on a star-chart map.", "constellation"),
     ("03-iphone-audire.png", "shot-audire.png", "iphone", "light",
      "AUDIRE", "Record & transcribe\non your device",
-     "Live transcription that stays private — tap any word to replay.",
-     ("voice", "stays on your device")),
+     "Live transcription that stays private — tap any word to replay.", None),
     ("04-iphone-panel.png", "shot-panel.png", "iphone", "light",
      "ORGANIZED", "Every folder a swipe\naway from any note",
-     "Import from Notability, GoodNotes, Samsung Notes, Notion & PDFs.",
-     ("underline", "all your notebooks")),
+     "Import from Notability, GoodNotes, Samsung Notes, Notion & PDFs.", None),
     ("05-iphone-settings.png", "shot-settings.png", "iphone", "dark",
      "PRIVATE BY DESIGN", "Your devices, your server,\nzero third-party cloud",
-     "Works offline out of the box, or syncs through your own atrium.",
-     ("nocloud", "zero cloud")),
+     "Works offline out of the box, or syncs through your own atrium.", None),
     # iPad 13" portrait
     ("01-ipad-note.png", "shot-ipad-note.png", "ipad", "light",
      "APPLE PENCIL", "Natural handwriting,\ndiagrams and PDFs",
-     "Pens, shapes, tables, charts and handwriting-to-Markdown AI.",
-     ("underline", "real ink + local AI")),
+     "Pens, shapes, tables, charts and handwriting-to-Markdown AI.", None),
     ("02-ipad-nexus.png", "shot-ipad-nexus-portrait.png", "ipad", "dark",
      "NEXUS", "Map every link\nacross your vault",
-     "Switch between the constellation map and curated study Paths.",
-     ("constellation", "star-chart map")),
+     "Switch between the constellation map and curated study Paths.", "constellation"),
     ("03-ipad-tabularium.png", "shot-ipad-tabularium-portrait.png", "ipad", "light",
      "TABULARIUM", "All your notebooks and\nMarkdown in one place",
-     "Plain files in the Files app, with import from your old apps.",
-     ("underline", "plain files you own")),
+     "Plain files in the Files app, with import from your old apps.", None),
     ("04-ipad-audire.png", "shot-ipad-audire-portrait.png", "ipad", "light",
      "AUDIRE", "Record lectures and\nmeetings on-device",
-     "Live transcription and speaker labels with zero cloud upload.",
-     ("voice", "private transcripts")),
+     "Live transcription and speaker labels with zero cloud upload.", None),
     ("05-ipad-note-dark.png", "shot-ipad-note-dark.png", "ipad", "dark",
      "DARK & LIGHT MODE", "Crafted for iPadOS\nand Liquid Glass",
-     "Follows system appearance, Reduce Motion and VoiceOver.",
-     ("underline", "light & dark paper")),
+     "Follows system appearance, Reduce Motion and VoiceOver.", None),
 ]
 
 # Honey illustrated editorial posters generated without needing a simulator shot.
@@ -143,7 +133,7 @@ def make_slide(
     eyebrow: str,
     title: str,
     subtitle: str,
-    accent: tuple[str, str] | None = None,
+    accent: str | None = None,
 ) -> None:
     W, H = SIZES[device]
     tok = load_tokens(theme)
@@ -163,7 +153,7 @@ def make_slide(
     bdraw.rectangle([0, 0, W, 14 if not device.startswith("ipad") else 18], fill=(hr, hg, hb, 235))
     canvas = Image.alpha_composite(canvas, band)
 
-    if accent and accent[0] == "constellation":
+    if accent == "constellation":
         canvas = appstore_art.draw_constellation_bg(canvas, W, H, hex_rgba(tok["honey"]))
 
     draw = ImageDraw.Draw(canvas)
@@ -175,7 +165,6 @@ def make_slide(
     eye_font = load_font("Inter-SemiBold.ttf", 34 if not is_ipad else 38)
     title_font = load_font("Marcellus-Regular.ttf", 104 if not is_ipad else 112)
     sub_font = load_font("Inter-Regular.ttf", 44 if not is_ipad else 46)
-    hand_font = load_font("Caveat-SemiBold.ttf", 56 if not is_ipad else 62)
 
     # Eyebrow pill in honey-tint with honey-text token
     eye_y = top_y
@@ -210,7 +199,6 @@ def make_slide(
 
     # Hand-drawn honey underline under the final headline line
     accent_color = hex_rgba(tok["honey"])
-    accent_text = hex_rgba(tok["honey-text"])
     if last_lw > 0:
         ul_w = min(last_lw * 0.65, W * 0.44)
         appstore_art.draw_sketch_underline(
@@ -224,31 +212,6 @@ def make_slide(
         lw = draw.textlength(line, font=sub_font)
         draw.text(((W - lw) / 2, y), line, font=sub_font, fill=hex_rgba(tok["ink-muted"]))
         y += int(sub_font.size * 1.32)
-
-    # Optional handwritten Caveat callout + sketchy honey arrow/doodle above the device
-    if accent:
-        akind, callout = accent
-        y += int(H * 0.01)
-        cw = draw.textlength(callout, font=hand_font)
-        cx = (W - cw) / 2
-        draw.text((cx, y), callout, font=hand_font, fill=accent_text)
-        # Small sketchy doodle on the left + curved arrow on the right pointing down to the device
-        if akind == "voice":
-            appstore_art.draw_icon_voice(draw, cx - 54, y + hand_font.size * 0.62, 0.72, accent_color, 4)
-        elif akind == "nocloud":
-            appstore_art.draw_cloud(draw, cx - 56, y + hand_font.size * 0.60, 0.56, accent_color, 4, crossed=True, seed=91)
-        arr_x = cx + cw + 22
-        arr_y = y + hand_font.size * 0.58
-        appstore_art.draw_curved_arrow(
-            draw,
-            (arr_x, arr_y),
-            (arr_x + 42, arr_y + 18),
-            (arr_x + 14, arr_y + 64),
-            accent_color,
-            width=5 if not is_ipad else 6,
-            seed=len(callout) * 7,
-        )
-        y += int(hand_font.size * 1.15)
 
     # Device screenshot frame: hardware rim, deep black bezel, screenshot.
     shot = Image.open(src).convert("RGBA")
