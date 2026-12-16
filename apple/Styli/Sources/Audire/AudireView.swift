@@ -448,7 +448,8 @@ private struct AudireNoteView: View {
 
     /// The player and the note's buttons, handed to the bottom pill when the section bar sits along the bottom.
     private var dockControls: BottomDockItem? {
-        guard bottomBarDocked, let n = note, let r else { return nil }
+        guard bottomBarDocked, let n = note, n.recordings.indices.contains(which) else { return nil }
+        let r = n.recordings[which]
         return BottomDockItem(id: "audire-ctl-\(id)-\(which)-\(n.filling)-\(n.filled)-\(n.edited)-\(r.listed.hasAudio)-\(r.listed.lengthMs)-\(player.ready)-\(player.failed ?? "")") { AnyView(controlsContent(n, r)) }
     }
 
