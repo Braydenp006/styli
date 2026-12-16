@@ -51,6 +51,8 @@ enum NotePdfs {
         guard size.width > 0, size.height > 0 else { return }
         ctx.saveGState()
         ctx.clip(to: sheet)
+        ctx.setFillColor(UIColor.white.cgColor) // a PDF page has no background of its own: white, not the dark paper (PdfPages.kt)
+        ctx.fill(sheet)
         // A PDF's y goes up: start at the sheet's bottom left, flip, and scale the page's points to the sheet.
         ctx.translateBy(x: sheet.minX, y: sheet.maxY)
         ctx.scaleBy(x: sheet.width / size.width, y: -sheet.height / size.height)

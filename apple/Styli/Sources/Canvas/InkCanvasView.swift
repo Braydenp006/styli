@@ -115,6 +115,8 @@ final class InkCanvasView: UIView {
     var dottedPaths: [String: (Item, CGPath, CGRect)] = [:]
     var pictureImages: [String: UIImage] = [:]
     var toneSeen: [ObjectIdentifier: Bool] = [:] // how each page was last drawn: the caches above hold colours made for that
+    var pageShots: [ObjectIdentifier: PageShot] = [:] // a small picture of each page seen from afar (CanvasDrawing.swift)
+    var shotTick = 0 // counts uses of those pictures, so the least recently used goes first
 
     /// True when the app is in dark mode: the page is dark and black ink is drawn white (see [TextRender.tone]); stored colours never change.
     var darkPage = false {

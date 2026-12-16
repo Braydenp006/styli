@@ -85,10 +85,14 @@ struct AppShell: View {
             .onChange(of: folder.url, initial: true) { _, url in model.use(url) }
             // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
             // Any type: .note and .sdocx have no type of their own; the core says what it can't read.
-            .fileImporter(isPresented: $model.pickingNotes, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-                switch result {
-                case .success(let urls): model.importNotes(urls)
-                case .failure(let e): model.notice = e.localizedDescription
+            // On a view beside the sections, not around them: on iPad (no TabView between) a picker around them stops theirs
+            // (Add a PDF, the folder pickers in Settings) from opening.
+            .background {
+                Color.clear.fileImporter(isPresented: $model.pickingNotes, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                    switch result {
+                    case .success(let urls): model.importNotes(urls)
+                    case .failure(let e): model.notice = e.localizedDescription
+                    }
                 }
             }
             // Offered once the notes folder is open.

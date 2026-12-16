@@ -51,11 +51,39 @@ extension InkCanvasView {
         ctx.fill(bounds)
         let pages: [PageModel]
         if let l = layout { let v = vp.visible(); pages = l.visible(v[0], v[1], v[2], v[3]) } else { pages = [work] }
-        // shortcut: every page is drawn stroke by stroke; Android drew pages seen small from a cached picture of each.
+        // Pages seen small (the overview) are drawn from a small picture of each, not stroke by stroke, so panning stays smooth.
+        // While the view is flying (into a page, out to the overview) pages up to a little wider use their picture too.
+        let t0 = CACurrentMediaTime()
+        var made = 0
+        var waiting = false
+        let flying = animator?.isRunning == true
         for p in pages {
             activate(p)
+            let g = geometry
+            let limit = (flying && p !== flyTarget ? Self.FLY_PAGE_PX : Self.SMALL_PAGE_PX) * Self.PX
+            if !sampling && !g.infinite && dragMap == nil && CGFloat(Double(g.pageW) * g.scale) < limit {
+                let sheet = CGRect(x: sx(0), y: sy(0), width: sx(Double(g.pageW)) - sx(0), height: sy(Double(g.pageH)) - sy(0))
+                let old = pageShots[ObjectIdentifier(p)].flatMap { $0.page === p ? $0 : nil }
+                let fresh = old.map { $0.rev == p.revision && $0.dark == darkPage } ?? false
+                // Pictures are made until the frame has spent CACHE_S on them (always at least one), so a first overview fills in over a few frames.
+                var shot = fresh ? old : nil
+                if shot == nil {
+                    if made == 0 || CACurrentMediaTime() - t0 < Self.CACHE_S { made += 1; shot = renderShot(p) } else { shot = old } // an out-of-date picture beats none
+                }
+                if let shot {
+                    shotTick += 1; pageShots[ObjectIdentifier(p)]?.used = shotTick
+                    ctx.interpolationQuality = .medium
+                    shot.image.draw(in: sheet)
+                } else {
+                    ctx.setFillColor(cgColor(paperFill(p))); ctx.fill(sheet)
+                }
+                ctx.setStrokeColor(cgColor(Self.sheetEdgeColor)); ctx.setLineWidth(Self.PX); ctx.stroke(sheet)
+                if shot == nil || shot?.rev != p.revision || shot?.dark != darkPage { waiting = true }
+                continue
+            }
             drawPage(ctx)
         }
+        if waiting { DispatchQueue.main.async { [weak self] in self?.invalidate() } } // some pages still wait for a fresh picture
         activate(work)
         drawPlusCells(ctx)
         drawChosen(ctx)
@@ -701,5 +729,56 @@ extension InkCanvasView {
             ctx.addLine(to: pt(pts[k]))
             ctx.strokePath()
         }
+    }
+}
+
+/// A small picture of a page, kept until the page changes or the app goes dark or light.
+struct PageShot {
+    weak var page: PageModel? // the page it shows: an ObjectIdentifier alone could be a new page at the same address
+    let image: UIImage
+    let rev: Int
+    let dark: Bool
+    let bytes: Int
+    var used: Int
+}
+
+extension InkCanvasView {
+    static let SMALL_PAGE_PX: CGFloat = 560 // a page narrower than this (Android pixels) on screen is drawn from its picture
+    static let FLY_PAGE_PX: CGFloat = 640 // the same while flying (the picture is 600 wide, so the swap is not seen)
+    static let CACHE_PX = 600 // the width of that picture's sheet, in pixels
+    static let CACHE_PX_LONG = 360 // the same, for a notebook of over 60 pages
+    static let PAGE_PIC_BYTES = 2_200_000 // about what one picture takes (an A4 page at CACHE_PX)
+    static let PAGE_CACHE_MIN = 80 * 1024 * 1024
+    static let PAGE_CACHE_MAX = 160 * 1024 * 1024
+    static let CACHE_S = 0.006 // the most time a frame spends making pictures once it has made one
+
+    /// Draws page [p] whole into a small picture and keeps it (renderCached on Android). Nil for an infinite canvas.
+    func renderShot(_ p: PageModel) -> PageShot? {
+        let ps = p.page
+        guard !ps.infinite, ps.width > 0, ps.height > 0 else { return nil }
+        let m = Int(PageGeometry.MARGIN)
+        let px = notebook.pages.count > 60 ? Self.CACHE_PX_LONG : Self.CACHE_PX
+        let ph = Int(Int64(px) * Int64(ps.height) / Int64(ps.width))
+        let w = px + 2 * m, h = ph + 2 * m
+        let tmp = PageGeometry(Int(ps.width), Int(ps.height), false, pxPerUnit)
+        tmp.fit(w, h) // the page at the picture's size, the margin round it
+        let keepActive = active, keepGeometry = geometry
+        active = p
+        geometry = PageView(tmp, 0.0, 0.0, Int(ps.width), Int(ps.height), false)
+        defer { active = keepActive; geometry = keepGeometry }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1 // one point is one pixel: the picture is only seen small
+        let full = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format).image { drawPage($0.cgContext) }
+        guard let cg = full.cgImage?.cropping(to: CGRect(x: m, y: m, width: px, height: ph)) else { return nil }
+        let shot = PageShot(page: p, image: UIImage(cgImage: cg), rev: p.revision, dark: darkPage, bytes: px * ph * 4, used: shotTick)
+        pageShots[ObjectIdentifier(p)] = shot
+        // Room for a picture of every page (a long notebook would otherwise throw pictures out as fast as it made them), within limits.
+        let cap = min(max(notebook.pages.count * Self.PAGE_PIC_BYTES, Self.PAGE_CACHE_MIN), Self.PAGE_CACHE_MAX)
+        var total = pageShots.values.reduce(0) { $0 + $1.bytes }
+        while total > cap, let oldest = pageShots.min(by: { $0.value.used < $1.value.used }), oldest.key != ObjectIdentifier(p) {
+            total -= oldest.value.bytes
+            pageShots[oldest.key] = nil
+        }
+        return shot
     }
 }
