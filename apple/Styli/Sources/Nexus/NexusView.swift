@@ -30,6 +30,7 @@ struct NexusView: View {
     @Environment(\.tourFeed) private var tour // the first-run tour's made-up map, shown in place of the atrium's
     @EnvironmentObject private var folder: NotesFolder
     var visible = true // false while another section shows over it on iPad, which keeps it so the map is not rebuilt
+    var newPath: Binding<Bool> = .constant(false) // the menu bar's Nexus shortcut asks for a new path
     @State private var load = NexusLoad.loading
     @State private var local: [String: LocalNote]? // the notes on this device, by the atrium's id
     @State private var savedGone = false // the "Saved map from…" line goes 8 seconds after the Nexus opens
@@ -114,6 +115,14 @@ struct NexusView: View {
         .opensNote($opening, root: folder.url, core: core)
         .notice($paths.notice)
         .onAppear { savedGone = false }
+        .onChange(of: newPath.wrappedValue, initial: true) { _, on in
+            guard on else { return }
+            newPath.wrappedValue = false
+            asList = false
+            paths.open(nil)
+            showPaths(true)
+            paths.creatingPath = true
+        }
         .task { try? await Task.sleep(for: .seconds(8)); withAnimation(styMotion(.easeOut(duration: 0.3))) { savedGone = true } }
     }
 
@@ -283,6 +292,7 @@ private struct NexusChart: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.bottomBarDocked) private var bottomBarDocked
     @ObservedObject private var settings = AppSettingsStore.shared
     @StateObject private var tilt = TiltReader()
     @State private var prep: NexusPrep?
@@ -428,34 +438,21 @@ private struct NexusChart: View {
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
-                if pathsOpen && !(width != .regular && picked >= 0 && stop < 0) {
-                    PathsSheet(sheet: $sheet, height: sheetHeight, active: !wide) { grab in
-                        VStack(spacing: 0) {
-                            if let grab {
-                                Button { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = (sheet + 1) % 3 } } label: {
-                                    Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity, minHeight: 28)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Make the paths panel taller or shorter")
-                                .sheetGrab(grab)
-                            }
-                            PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen,
-                                       stop: stop < 0 ? nil : PathStopInfo(stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: local?[m.ids[picked]], looked: local != nil),
-                                       onLeaveStop: { picked = -1 }, grab: grab,
-                                       onTall: { if !wide { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = 2 } } }) { showPaths(false) }
-                                .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
-                                .frame(maxHeight: .infinity, alignment: .top)
-                        }
-                    }
-                    .frame(width: wide ? PATH_PANEL : nil)
-                    .clipShape(StyShape.lg)
-                    .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
-                    .padding(wide ? EdgeInsets(top: 72, leading: StySize.space4, bottom: StySize.space4, trailing: 0)
-                                  : EdgeInsets(top: 0, leading: StySize.space3, bottom: StySize.space3, trailing: StySize.space3))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .topLeading : .bottom)
+                let showPathsSheet = pathsOpen && !(width != .regular && picked >= 0 && stop < 0)
+                let showNoteCard = picked >= 0 && stop < 0
+                let dockPaths = shown && bottomBarDocked && !wide && showPathsSheet
+                let dockCard = shown && bottomBarDocked && width != .regular && showNoteCard
+                if showPathsSheet && !dockPaths {
+                    pathsSheetContent(r: r, stop: stop, sheetHeight: sheetHeight, wide: wide)
+                        .frame(width: wide ? PATH_PANEL : nil)
+                        .clipShape(StyShape.lg)
+                        .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
+                        .padding(wide ? EdgeInsets(top: 72, leading: StySize.space4, bottom: StySize.space4, trailing: 0)
+                                      : EdgeInsets(top: 0, leading: StySize.space3, bottom: StySize.space3, trailing: StySize.space3))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .topLeading : .bottom)
                 }
 
-                if picked >= 0 && stop < 0 {
+                if showNoteCard && !dockCard {
                     let wideCard = width == .regular
                     let file = local?[m.ids[picked]]
                     NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
@@ -478,6 +475,7 @@ private struct NexusChart: View {
                         .transition(.opacity)
                 }
             }
+            .preference(key: BottomDockKey.self, value: dockItem(geo: geo, r: r, stop: stop, sheetHeight: sheetHeight, wide: wide, dockCard: dockCard, dockPaths: dockPaths))
             .onAppear {
                 stage = geo.size
                 home = NexusMap.fit(m, geo.size.width, geo.size.height, 24)
@@ -508,6 +506,52 @@ private struct NexusChart: View {
         }
         .onChange(of: paths.opened) { _, n in if n > 0 { fitPath() } }
         .notice($offMap)
+    }
+
+    /// The Paths sheet's inner content, shared between the standalone panel/sheet and the bottom pill dock.
+    private func pathsSheetContent(r: PathRules.Route?, stop: Int, sheetHeight: Double, wide: Bool) -> some View {
+        PathsSheet(sheet: $sheet, height: sheetHeight, active: !wide) { grab in
+            VStack(spacing: 0) {
+                if let grab {
+                    Button { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = (sheet + 1) % 3 } } label: {
+                        Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity, minHeight: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Make the paths panel taller or shorter")
+                    .sheetGrab(grab)
+                }
+                PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen,
+                           stop: stop < 0 ? nil : PathStopInfo(stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: local?[m.ids[picked]], looked: local != nil),
+                           onLeaveStop: { picked = -1 }, grab: grab,
+                           onTall: { if !wide { withAnimation(styMotion(.spring(duration: 0.3))) { sheet = 2 } } }) { showPaths(false) }
+                    .padding(.horizontal, StySize.space4).padding(.top, wide ? StySize.space3 : 0).padding(.bottom, StySize.space3)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+    }
+
+    /// Hands the phone's note card or Paths sheet to the bottom pill bar so they share one card surface.
+    private func dockItem(geo: GeometryProxy, r: PathRules.Route?, stop: Int, sheetHeight: Double, wide: Bool, dockCard: Bool, dockPaths: Bool) -> BottomDockItem? {
+        if dockCard {
+            let file = local?[m.ids[picked]]
+            let maxH = geo.size.height * 0.6
+            return BottomDockItem(id: "nexus-card-\(picked)-\(local != nil)-\(paths.id ?? "")-\(paths.ready)-\(paths.conflict)") {
+                AnyView(
+                    NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
+                              onStartPath: { id in showPaths(true); paths.open(id) },
+                              onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil,
+                              compact: true, docked: true) { picked = -1 }
+                        .frame(maxHeight: maxH)
+                )
+            }
+        }
+        if dockPaths {
+            let h = min(sheetHeight, max(110, geo.size.height - 96))
+            return BottomDockItem(id: "nexus-paths-\(sheet)-\(stop)-\(picked)-\(paths.id ?? "")") {
+                AnyView(pathsSheetContent(r: r, stop: stop, sheetHeight: h, wide: false))
+            }
+        }
+        return nil
     }
 
     private func draw(_ g: GraphicsContext, _ size: CGSize, _ route: PathRules.Route?) {
@@ -684,6 +728,7 @@ private struct NexusCard: View {
     /// Set while a path is picked that this note can join: "Add to this path" in place of "Start a path from here".
     let onAddToPath: (() -> Void)?
     var compact = false // a phone: a small card along the bottom that opens upward on "Show related"
+    var docked = false // true when merged into the bottom pill bar (which provides the surface and border)
     let onClose: () -> Void
     @State private var starting = false
     @State private var expanded = false
@@ -699,7 +744,13 @@ private struct NexusCard: View {
                 }
             }
         }
-        .stySurface(in: StyShape.lg, border: Sty.borderStrong)
+        .background {
+            if !docked {
+                StyShape.lg.fill(Sty.surface)
+                    .overlay { StyShape.lg.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                    .styDepth(.card, in: StyShape.lg)
+            }
+        }
         .onChange(of: i) { _, _ in expanded = false } // another note starts small again
         .sheet(isPresented: $starting) {
             StartPathDialog(m: m, i: i, file: file, onCancel: { starting = false }) { id in starting = false; onStartPath(id) }
@@ -820,9 +871,10 @@ private struct StartPathDialog: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: StySize.space3) {
                 TextField("Name", text: $name).textFieldStyle(.roundedBorder).font(StyType.body)
+                if let hint = portableNameHint(name) { Text(hint).font(StyType.caption).foregroundStyle(Sty.danger) }
                 Button { start() } label: { ReservedLabel(busy ? "Starting…" : "Start path", ["Starting…", "Start path"]) }
                     .buttonStyle(StyButtonStyle(primary: true))
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || portableNameHint(name) != nil || busy)
                 Spacer()
             }
             .padding(StySize.space4)

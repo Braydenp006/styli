@@ -125,6 +125,12 @@ private struct PathList: View {
                 }
             }
         }
+        // A shortcut outside the panel (the Nexus one in the menu bar) can ask it to start a new path.
+        .onChange(of: ctl.creatingPath, initial: true) { _, on in
+            guard on else { return }
+            ctl.creatingPath = false
+            naming = true
+        }
         .task(id: ctl.listed) {
             let api = core.api
             do {

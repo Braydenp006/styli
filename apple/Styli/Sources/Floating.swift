@@ -80,3 +80,30 @@ private struct FloatingDialog<C: View>: View {
         .onAppear { withAnimation(styMotion(.easeOut(duration: still ? 0.1 : 0.2))) { on = true } }
     }
 }
+
+/// A bottom card, sheet or control bar that merges into the bottom pill menu bar when the bar sits along the bottom.
+/// Equality compares `id` only so SwiftUI's preference pass stays stable and does not reset child `@State` on every redraw.
+struct BottomDockItem: Equatable {
+    let id: String
+    let build: () -> AnyView
+
+    static func == (lhs: BottomDockItem, rhs: BottomDockItem) -> Bool { lhs.id == rhs.id }
+}
+
+struct BottomDockKey: PreferenceKey {
+    static let defaultValue: BottomDockItem? = nil
+
+    static func reduce(value: inout BottomDockItem?, nextValue: () -> BottomDockItem?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+private struct BottomBarDockedKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// True while the section bar sits along the bottom (iPhone and iPad portrait), so bottom cards merge into its pill.
+    var bottomBarDocked: Bool {
+        get { self[BottomBarDockedKey.self] }
+        set { self[BottomBarDockedKey.self] = newValue }
+    }
+}

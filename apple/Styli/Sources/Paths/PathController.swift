@@ -19,6 +19,8 @@ final class PathController: ObservableObject {
     @Published private(set) var overview: PathOverview?
     /// Taps on the map add notes to the path, in the order tapped.
     @Published var adding = false
+    /// Asks the Paths panel to start a new path (set by a shortcut outside it).
+    @Published var creatingPath = false
     /// The note this device is at on the picked path, or "".
     @Published private(set) var here = ""
     /// Counts each time a path is opened afresh, so the map fits itself to it once and not on every save.

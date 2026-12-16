@@ -5,6 +5,7 @@ import SwiftUI
 /// The Trash tab: files deleted on this device, newest first, as cards like the Tabularium's. Select picks several to
 /// restore at once. A file goes back to the folder it came from (made again if it is gone); deleting for good always asks first.
 struct TrashView: View {
+    var emptyTrash: Binding<Bool> = .constant(false)
     let onSettings: () -> Void
     @EnvironmentObject private var model: LibraryModel
     @Environment(\.horizontalSizeClass) private var width
@@ -37,6 +38,11 @@ struct TrashView: View {
         .background(Sty.bg.ignoresSafeArea())
         .styDialog(isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
             if let list = ask { purgeDialog(list) }
+        }
+        .onChange(of: emptyTrash.wrappedValue, initial: true) { _, on in
+            guard on else { return }
+            emptyTrash.wrappedValue = false
+            if !items.isEmpty { ask = items }
         }
     }
 

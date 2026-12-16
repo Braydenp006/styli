@@ -359,6 +359,7 @@ private struct AudireNoteView: View {
     let onBack: () -> Void
     let onOpen: (String) -> Void
     @EnvironmentObject private var core: CoreBridge
+    @Environment(\.bottomBarDocked) private var bottomBarDocked
     @ObservedObject private var rec = AudireRecorder.shared
     @StateObject private var player = AudirePlayer()
     @State private var note: AudireNote?
@@ -386,8 +387,9 @@ private struct AudireNoteView: View {
             if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
             if let n = note, let r { content(n, r) } else if note != nil { Text("This note has no recordings now.").foregroundStyle(Sty.inkMuted) } else { Text("Reading the recording…").foregroundStyle(Sty.inkMuted) }
             Spacer(minLength: 0)
-            if let n = note, let r { controls(n, r) }
+            if !bottomBarDocked, let n = note, let r { controls(n, r) }
         }
+        .preference(key: BottomDockKey.self, value: dockControls)
         .task(id: "\(id)-\(rec.changes)") {
             while !Task.isCancelled {
                 do { note = try Audire.parseNote(try await core.call { try $0.recordingsJSON(id) }); error = nil } catch { self.error = whyText(error, "This recording couldn't be read") }
@@ -444,9 +446,23 @@ private struct AudireNoteView: View {
         }
     }
 
+    /// The player and the note's buttons, handed to the bottom pill when the section bar sits along the bottom.
+    private var dockControls: BottomDockItem? {
+        guard bottomBarDocked, let n = note, let r else { return nil }
+        return BottomDockItem(id: "audire-ctl-\(id)-\(which)-\(n.filling)-\(n.filled)-\(n.edited)-\(r.listed.hasAudio)-\(r.listed.lengthMs)-\(player.ready)-\(player.failed ?? "")") { AnyView(controlsContent(n, r)) }
+    }
+
     /// The pill along the bottom, two rows: the player, then Open note and Fill out. Fill out keeps the room of its longest
-    /// label, so it never changes size.
+    /// label, so it never changes size. It floats only when the section bar is not along the bottom; otherwise the bottom bar
+    /// docks it.
     private func controls(_ n: AudireNote, _ r: AudireRecording) -> some View {
+        controlsContent(n, r)
+            .styGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.bottom, StySize.space2)
+    }
+
+    /// What the pill holds, shared by the floating pill and the docked bottom bar.
+    private func controlsContent(_ n: AudireNote, _ r: AudireRecording) -> some View {
         VStack(spacing: StySize.space2) {
             if player.ready {
                 PlayerBar(player: player)
@@ -466,8 +482,6 @@ private struct AudireNoteView: View {
             }
         }
         .padding(StySize.space3)
-        .styGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .padding(.bottom, StySize.space2)
     }
 
     /// The line's text with the word being said marked. Only a line's start and end are known, so the word is found by how far
@@ -547,6 +561,7 @@ private struct AudireNoteView: View {
     private func rename() {
         let n = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty else { return }
+        if let hint = portableNameHint(n) { error = hint; return } // a system alert can't show it as it is typed
         Task {
             do {
                 _ = try await core.call { try $0.renameNote(id, name: n) }

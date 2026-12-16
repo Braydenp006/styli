@@ -62,6 +62,12 @@ struct AppShell: View {
     @ObservedObject private var rec = AudireRecorder.shared
     @ObservedObject private var tour = TourState.shared
     @AppStorage(StyA11y.outlinesKey) private var outlines = "" // colours are read when drawn: a change draws the screens again
+    // Asked for from the section bar's hold-down menus: the Trash clears its trash, the Nexus makes a path, Audire warns.
+    @State private var emptyTrashRequest = false
+    @State private var newPathRequest = false
+    @State private var audireNotice = false
+    /// A bottom card, sheet or control bar from the active section, merged into the bottom pill.
+    @State private var docked: BottomDockItem?
 
     var body: some View {
         shell.id(outlines)
@@ -102,6 +108,19 @@ struct AppShell: View {
             } message: {
                 Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex), Notion (its zipped export) and PDFs, or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
             }
+            // Recording from the section bar without having been told (AudireView's own notice): said once, then it records.
+            .alert("Let people know you're recording", isPresented: $audireNotice) {
+                Button("Record") {
+                    Task {
+                        _ = try? await core.call { try $0.audireNoticeSeen() }
+                        await rec.start(core, into: nil)
+                    }
+                }
+                Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; model.notice = "Copied: \(Audire.chatLine)" }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Recording people may need their permission, and the rules differ by place: in some, everyone in the conversation has to agree. Styli keeps your recordings on your own devices.")
+            }
             .onAppear {
                 let c = core; model.onWritten = { [weak c] in c?.rescan() }
                 model.coreTrash = core.trash
@@ -136,45 +155,62 @@ struct AppShell: View {
     }
 
     @ViewBuilder private var shell: some View {
-        if width == .regular {
-            // The iPhone's floating glass bar: along the bottom in portrait, standing at the left in landscape. The sections
-            // run under it, as under the iPhone's tab bar.
-            GeometryReader { g in
-                let side = g.size.width > g.size.height
-                // The Nexus stays under the other sections, as in the iPhone's TabView, so a switch does not rebuild its map.
-                ZStack {
-                    page(.nexus).opacity(section == .nexus ? 1 : 0).allowsHitTesting(section == .nexus).accessibilityHidden(section != .nexus)
-                    if section != .nexus { page(section) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .leading, spacing: 0) { if side { SectionBar(selection: $section, vertical: true) } }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: StySize.space2) {
-                        RecordingDock(space: recordingSpace) // while recording, on every section
-                        if !side { SectionBar(selection: $section, vertical: false) }
-                    }
-                }
+        // One bar on every width: the iPhone's floating glass bar, along the bottom in portrait and standing at the left in
+        // landscape. The sections run under it, as under the iPhone's tab bar.
+        GeometryReader { g in
+            let side = width == .regular && g.size.width > g.size.height
+            // The Nexus stays under the other sections, so a switch does not rebuild its map.
+            ZStack {
+                page(.nexus).opacity(section == .nexus ? 1 : 0).allowsHitTesting(section == .nexus).accessibilityHidden(section != .nexus)
+                if section != .nexus { page(section) }
             }
-            .background(Sty.bg.ignoresSafeArea())
-        } else {
-            TabView(selection: $section) {
-                ForEach(AppSection.allCases) { s in
-                    page(s)
-                        .safeAreaInset(edge: .bottom, spacing: 0) { RecordingDock(space: recordingSpace, morphs: s == section) } // above the tabs while recording
-                        .tabItem { Label(s.title, systemImage: s.icon) }
-                        .tag(s)
-                }
+            .environment(\.bottomBarDocked, !side)
+            .onPreferenceChange(BottomDockKey.self) { docked = $0 }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .leading, spacing: 0) { if side { sectionBar(vertical: true) } }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if side { RecordingDock(space: recordingSpace) } // while recording, on every section
+                else { sectionBar(vertical: false) } // the bar grows it out of its own pill
             }
-            .tint(Sty.honeyText)
         }
+        .background(Sty.bg.ignoresSafeArea())
+    }
+
+    /// The bar, its hold-down menus asking the section for what they name. `RecordingDock.glassID` in `recordingSpace`
+    /// lets the recording bar grow out of the pill into RecordingFullView.
+    private func sectionBar(vertical: Bool) -> some View {
+        let here: Folder? = model.lib.map { lib in model.ui.openFolder.flatMap { lib.contains($0) ? $0 : nil } ?? lib.root }
+        return SectionBar(selection: $section, vertical: vertical,
+                          compact: width == .compact,
+                          recordingSpace: recordingSpace,
+                          docked: vertical ? nil : docked,
+                          trashEmpty: (model.lib?.trash ?? []).isEmpty,
+                          onNewMarkdown: {
+                              guard let here else { return }
+                              section = .tabularium
+                              model.request = .newMarkdown(here)
+                          },
+                          onNewInk: {
+                              guard let here else { return }
+                              section = .tabularium
+                              model.request = .newFile(here)
+                          },
+                          onNewPath: { section = .nexus; newPathRequest = true },
+                          onStartRecording: {
+                              Task {
+                                  let seen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
+                                  if seen { await rec.start(core, into: nil) } else { audireNotice = true }
+                              }
+                          },
+                          onClearTrash: { section = .trash; emptyTrashRequest = true })
     }
 
     @ViewBuilder private func page(_ s: AppSection) -> some View {
         switch s {
         case .tabularium: LibraryView().id(tour.active ? "tour-tab" : "live-tab")
-        case .trash: TrashView { AppSettingsStore.shared.open(.trash); section = .settings }.id(tour.active ? "tour-trash" : "live-trash")
+        case .trash: TrashView(emptyTrash: $emptyTrashRequest) { AppSettingsStore.shared.open(.trash); section = .settings }.id(tour.active ? "tour-trash" : "live-trash")
         case .settings: SettingsView()
-        case .nexus: NexusView(visible: s == section)
+        case .nexus: NexusView(visible: s == section, newPath: $newPathRequest)
         case .audire: AudireView().id(tour.active ? "tour-audire" : "live-audire")
         }
     }
@@ -288,29 +324,75 @@ private struct Toast: View {
 
 /// The iPad's section bar, styled as the iPhone's tab bar: a capsule of liquid glass floating over the page, each section an
 /// icon over its name, spread evenly along the bar, the chosen one in honey. `vertical` stands it at the left (landscape).
+/// Flat along the bottom, it grows the recording bar out of its own pill; a hold-down on a section offers what it makes.
 private struct SectionBar: View {
     @Binding var selection: AppSection
     let vertical: Bool
+    var compact = false
+    var recordingSpace: Namespace.ID
+    var docked: BottomDockItem? = nil
+    var trashEmpty = false
+    var onNewMarkdown: () -> Void = {}
+    var onNewInk: () -> Void = {}
+    var onNewPath: () -> Void = {}
+    var onStartRecording: () -> Void = {}
+    var onClearTrash: () -> Void = {}
+    @EnvironmentObject private var core: CoreBridge
+    @ObservedObject private var rec = AudireRecorder.shared
 
     var body: some View {
         let items = ForEach(AppSection.allCases) { s in item(s) }
+        let recording = rec.note != nil && !rec.expanded
+        let expanded = recording || docked != nil
+        let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 32, style: .continuous)
         Group {
             if vertical {
                 VStack(spacing: StySize.space1) { items }.frame(width: 76).frame(maxHeight: 560)
+                    .padding(StySize.space1)
+                    .styGlass(in: Capsule())
+                    .padding(.leading, StySize.space3)
+                    .padding(.vertical, StySize.space6)
+                    .frame(maxHeight: .infinity) // centred along its edge
             } else {
-                HStack(spacing: StySize.space1) { items }.frame(height: 56).frame(maxWidth: 600)
+                VStack(spacing: 0) {
+                    // Any bottom card, sheet or player from the active section merges into the pill above the tabs.
+                    if let docked {
+                        docked.build().transition(.move(edge: .bottom).combined(with: .opacity))
+                        Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+                    }
+                    // While recording the bar grows upward: the recording bar sits on top of the sections, one surface.
+                    if recording {
+                        RecordingDockContent().transition(.move(edge: .bottom).combined(with: .opacity))
+                        Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+                    }
+                    HStack(spacing: StySize.space1) { items }.frame(height: 56).padding(StySize.space1)
+                }
+                .frame(maxWidth: compact ? .infinity : 600)
+                .clipShape(shape)
+                .background {
+                    let bg = ZStack {
+                        // Liquid Glass while idle; smoothly fades into the solid card surface when anything merges in.
+                        shape.fill(Color.clear).styGlass(in: shape).opacity(expanded ? 0 : 1)
+                        shape.fill(Sty.surface)
+                            .overlay { shape.strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                            .styDepth(.card, in: shape)
+                            .opacity(expanded ? 1 : 0)
+                    }
+                    if recording { bg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace) }
+                    else { bg }
+                }
+                .animation(RecordingDock.morph(StyA11y.calm), value: expanded)
+                .animation(RecordingDock.morph(StyA11y.calm), value: docked?.id)
+                .padding(.bottom, compact ? StySize.space2 : StySize.space3)
+                .padding(.horizontal, compact ? StySize.space3 : StySize.space6)
+                .frame(maxWidth: .infinity)
             }
         }
-        .padding(StySize.space1)
-        .styGlass(in: Capsule())
-        .padding(vertical ? .leading : .bottom, StySize.space3)
-        .padding(vertical ? .vertical : .horizontal, StySize.space6)
-        .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil) // centred along its edge
     }
 
-    private func item(_ s: AppSection) -> some View {
+    @ViewBuilder private func item(_ s: AppSection) -> some View {
         let on = s == selection
-        return Button { selection = s } label: {
+        let button = Button { selection = s } label: {
             VStack(spacing: 2) {
                 Image(systemName: s.icon).font(.system(size: 20, weight: on ? .semibold : .regular))
                 Text(s.title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
@@ -324,6 +406,31 @@ private struct SectionBar: View {
         .accessibilityLabel(s.title)
         .accessibilityAddTraits(on ? .isSelected : [])
         .tourTarget("bar.\(s.rawValue)") // the tour asks for a tap here
+        if s == .settings { button } else { button.contextMenu { menu(s) } } // Settings makes nothing: nothing to offer
+    }
+
+    /// What a hold-down on a section offers: the section's own making, so it need not be open first.
+    @ViewBuilder private func menu(_ s: AppSection) -> some View {
+        switch s {
+        case .tabularium:
+            Button { onNewMarkdown() } label: { Label("New Markdown note", systemImage: "doc.text") }
+            Button { onNewInk() } label: { Label("New ink note", systemImage: "pencil.tip") }
+        case .nexus:
+            Button { onNewPath() } label: { Label("New path", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+        case .audire:
+            if rec.note == nil {
+                Button { onStartRecording() } label: { Label("Start recording", systemImage: "mic") }
+            } else {
+                Button { rec.pause(!rec.paused) } label: {
+                    Label(rec.paused ? "Resume recording" : "Pause recording", systemImage: rec.paused ? "play.fill" : "pause.fill")
+                }
+                Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) } } label: { Label("Stop recording", systemImage: "stop.fill") }
+            }
+        case .trash:
+            Button(role: .destructive) { onClearTrash() } label: { Label("Clear trash", systemImage: "trash") }.disabled(trashEmpty)
+        case .settings:
+            EmptyView()
+        }
     }
 }
 

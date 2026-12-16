@@ -8,9 +8,7 @@ import SwiftUI
 struct RecordingDock: View {
     let space: Namespace.ID
     var morphs = true // false on the tabs not shown: one bar only may take part in the morph
-    @EnvironmentObject private var core: CoreBridge
     @ObservedObject private var rec = AudireRecorder.shared
-    private var calm: Bool { StyA11y.calm }
 
     static let glassID = "recordingGlass"
     /// The grow and shrink: a spring with a little give, like Liquid Glass; none when the system asks for less motion.
@@ -19,6 +17,28 @@ struct RecordingDock: View {
     static func fold(_ calm: Bool) -> Animation { calm ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0) }
 
     private let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
+    var body: some View {
+        if rec.note != nil && !rec.expanded {
+            RecordingDockContent()
+                .background {
+                    // Liquid glass, floating off the edges; the same glass as the full view's, so it grows into it.
+                    if morphs { shape.fill(Color.clear).styGlass(in: shape).matchedGeometryEffect(id: Self.glassID, in: space) }
+                    else { shape.fill(Color.clear).styGlass(in: shape) }
+                }
+                // Like the full view (AppShell): no fade, so the one glass never dips while it turns into the other.
+                .padding(.horizontal, StySize.space3).padding(.bottom, StySize.space2)
+                .transition(.identity)
+        }
+    }
+}
+
+/// What the recording bar holds, without its glass: the section bar grows it upward out of its own pill while recording.
+/// A tap grows it into RecordingFullView (the full view's glass shares `RecordingDock.glassID` in its space).
+struct RecordingDockContent: View {
+    @EnvironmentObject private var core: CoreBridge
+    @ObservedObject private var rec = AudireRecorder.shared
+    private var calm: Bool { StyA11y.calm }
 
     var body: some View {
         if rec.note != nil && !rec.expanded {
@@ -37,7 +57,7 @@ struct RecordingDock: View {
                     .frame(height: 8)
                     .accessibilityHidden(true)
                     Button { rec.pause(!rec.paused) } label: { SteadyText(rec.paused ? "Resume" : "Pause", all: ["Resume", "Pause"]) }.buttonStyle(StyButtonStyle()).lineLimit(1).fixedSize()
-                    Button("Stop") { withAnimation(Self.morph(calm)) { rec.stop(core) } }.buttonStyle(StyButtonStyle(primary: true)).lineLimit(1).fixedSize()
+                    Button("Stop") { withAnimation(RecordingDock.morph(calm)) { rec.stop(core) } }.buttonStyle(StyButtonStyle(primary: true)).lineLimit(1).fixedSize()
                 }
                 if !rec.liveText.isEmpty {
                     Text(Audire.lastWords(rec.liveText, 120)).font(StyType.caption).foregroundStyle(Sty.inkMuted)
@@ -47,19 +67,11 @@ struct RecordingDock: View {
             }
             .padding(.horizontal, StySize.space4).padding(.vertical, StySize.space3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                // Liquid glass, floating off the edges; the same glass as the full view's, so it grows into it.
-                if morphs { shape.fill(Color.clear).styGlass(in: shape).matchedGeometryEffect(id: Self.glassID, in: space) }
-                else { shape.fill(Color.clear).styGlass(in: shape) }
-            }
-            .contentShape(shape)
-            .onTapGesture { withAnimation(Self.morph(calm)) { rec.expanded = true } }
-            .padding(.horizontal, StySize.space3).padding(.bottom, StySize.space2)
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(RecordingDock.morph(calm)) { rec.expanded = true } }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Recording")
-            .accessibilityAction(named: "Show full screen") { withAnimation(Self.morph(calm)) { rec.expanded = true } }
-            // Like the full view (AppShell): no fade, so the one glass never dips while it turns into the other.
-            .transition(.identity)
+            .accessibilityAction(named: "Show full screen") { withAnimation(RecordingDock.morph(calm)) { rec.expanded = true } }
         }
     }
 }

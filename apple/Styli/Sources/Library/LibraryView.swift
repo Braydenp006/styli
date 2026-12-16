@@ -146,7 +146,7 @@ struct LibraryView: View {
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute += 1 } }
         .styDialog(item: $action) { a in dialog(lib, a) }
         .background { AtriumMovedPrompt() } // a new atrium that replaces a lost one: follow it?
-        .onChange(of: model.request?.id) { if let r = model.request { model.request = nil; action = r } }
+        .onChange(of: model.request?.id, initial: true) { if let r = model.request { model.request = nil; action = r } }
     }
 
     // MARK: The bar at the top
