@@ -39,11 +39,22 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if importer.IsEnex(name, data) { // an Evernote export: its notes as Markdown in one folder, answered as one note
-		final, rep, err := importer.ImportEnex(name, data, filepath.Join(notesDir, ImportFolder), true)
+	enex := importer.IsEnex(name, data)
+	if enex || importer.IsMarkdownZip(data) { // an Evernote export or a zipped folder (a Notion export, a vault): one folder, answered as one note
+		var final string
+		var rep *importer.TreeReport
+		if enex {
+			final, rep, err = importer.ImportEnex(name, data, filepath.Join(notesDir, ImportFolder), true)
+		} else {
+			final, rep, err = importer.ImportZipTree(name, data, filepath.Join(notesDir, ImportFolder), true)
+		}
 		switch {
-		case errors.Is(err, importer.ErrNotRecognised):
+		case errors.Is(err, importer.ErrNotRecognised) && enex:
 			return "", errors.New("not_recognised: That Evernote export has no notes Styli can read.")
+		case errors.Is(err, importer.ErrNotRecognised):
+			return "", errors.New("not_recognised: That zip has no notes Styli can read.")
+		case errors.Is(err, importer.ErrTooBig):
+			return "", errors.New("too_large: " + importer.ErrTooBig.Error())
 		case err != nil:
 			return "", err
 		}
@@ -56,7 +67,7 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 	case errors.Is(err, importer.ErrGoodNotes):
 		return "", errors.New("goodnotes: " + importer.ErrGoodNotes.Error())
 	case errors.Is(err, importer.ErrNotRecognised):
-		return "", errors.New("not_recognised: Styli can bring in Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex) files, or a .zip of them.")
+		return "", errors.New("not_recognised: Styli can bring in Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex) files, a Notion export, or a .zip of them.")
 	case err != nil:
 		return "", err
 	}

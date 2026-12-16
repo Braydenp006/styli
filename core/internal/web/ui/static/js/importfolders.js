@@ -11,6 +11,8 @@ export const APP_LABELS = {
   samsung: "Samsung Notes",
   goodnotes: "GoodNotes notebooks",
   collanote: "CollaNote notes",
+  evernote: "Evernote exports",
+  notion: "Notion export",
 };
 
 // plural says a count with its noun: "1 note", "2 notes".

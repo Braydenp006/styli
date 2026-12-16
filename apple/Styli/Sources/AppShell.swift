@@ -100,7 +100,7 @@ struct AppShell: View {
                 Button("Choose files") { Storage.markImportOffered(); offerImport = false; model.pickingNotes = true }
                 Button("Not now", role: .cancel) { Storage.markImportOffered(); offerImport = false }
             } message: {
-                Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex), or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
+                Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex) and Notion (its zipped export), or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
             }
             .onAppear {
                 let c = core; model.onWritten = { [weak c] in c?.rescan() }

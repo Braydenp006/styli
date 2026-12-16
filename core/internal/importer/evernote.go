@@ -90,9 +90,26 @@ func (e *enex) skip(what string, n int) { e.skips[what] += n }
 // under _resources/ where the note had them. The new folder is named after
 // the export.
 func ImportEnex(name string, data []byte, destParent string, notebooks bool) (string, *TreeReport, error) {
-	notes, err := parseEnex(name, data)
+	fsys, skips, err := enexFS(name, data)
 	if err != nil {
 		return "", nil, err
+	}
+	folder, rep, err := ImportTree(fsys, strings.TrimSuffix(name, path.Ext(name)), destParent, notebooks)
+	if rep != nil {
+		for what, n := range skips {
+			rep.Skipped = addSkip(rep.Skipped, what, n)
+		}
+	}
+	return folder, rep, err
+}
+
+// enexFS is an export's notes and attachments as files, with names every
+// device can hold (so the links between them need no fixing), and what was
+// left out.
+func enexFS(name string, data []byte) (fstest.MapFS, map[string]int, error) {
+	notes, err := parseEnex(name, data)
+	if err != nil {
+		return nil, nil, err
 	}
 	e := &enex{
 		links:    map[string]string{},
@@ -103,9 +120,11 @@ func ImportEnex(name string, data []byte, destParent string, notebooks bool) (st
 	taken := map[string]bool{}
 	titles := make([]string, len(notes))
 	for i := range notes {
-		title := uniqueName(taken, exTitle(notes[i].Title))
+		title := uniqueName(taken, portable(exTitle(notes[i].Title)))
 		titles[i] = title
-		e.links[strings.ToLower(title)] = title + ".md"
+		if k := strings.ToLower(strings.TrimSpace(notes[i].Title)); e.links[k] == "" { // links name a note by its own title
+			e.links[k] = title + ".md"
+		}
 	}
 	for i := range notes {
 		n := &notes[i]
@@ -117,13 +136,7 @@ func ImportEnex(name string, data []byte, destParent string, notebooks bool) (st
 		}
 		e.fsys[titles[i]+".md"] = &fstest.MapFile{Data: []byte(text)}
 	}
-	folder, rep, err := ImportTree(e.fsys, strings.TrimSuffix(name, path.Ext(name)), destParent, notebooks)
-	if rep != nil {
-		for what, n := range e.skips {
-			rep.Skipped = addSkip(rep.Skipped, what, n)
-		}
-	}
-	return folder, rep, err
+	return e.fsys, e.skips, nil
 }
 
 // parseEnex reads the notes out of an export, one at a time.
@@ -255,7 +268,7 @@ func (e *enex) resources(n *enexNote) map[string]enexFile {
 		if name == "" {
 			name = hash + exExt(res.Mime)
 		}
-		file := uniqueName(e.resNames, name)
+		file := uniqueName(e.resNames, portable(name))
 		e.fsys["_resources/"+file] = &fstest.MapFile{Data: data}
 		out[hash] = enexFile{file: file, name: name, mime: res.Mime}
 	}

@@ -301,7 +301,7 @@ private fun Root() {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { Storage.markImportOffered(context); offerImport = false },
             title = { Text("Bring notes over from another app?") },
-            text = { Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex), or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
+            text = { Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex) and Notion (its zipped export), or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
             confirmButton = { Button({ Storage.markImportOffered(context); offerImport = false; chooseNotes() }) { Text("Choose files") } },
             dismissButton = { TextButton({ Storage.markImportOffered(context); offerImport = false }) { Text("Not now") } },
         )

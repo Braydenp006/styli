@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -301,5 +302,71 @@ func TestImportZipTreeStaysInside(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(parent), "escape.md")); err == nil {
 		t.Fatal("a zip member escaped the destination")
+	}
+}
+
+// TestDetectOffersTheFolderThatHoldsThemTogether: note files spread over
+// subfolders are offered as their parent, so their layout comes in whole;
+// one folder alone is offered as itself, and a scan root never.
+func TestDetectOffersTheFolderThatHoldsThemTogether(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"School/Maths/a.goodnotes":  "x",
+		"School/Maths/b.goodnotes":  "x",
+		"School/Physics/c.note":     "x",
+		"School/Physics/Old/d.enex": "x",
+		"Work/Plans/e.goodnotes":    "x",
+		"top.goodnotes":             "x",
+		"Loose/f.cnote":             "x",
+	})
+	var got []string
+	for _, f := range Detect(map[string]int{root: 4}, "") {
+		rel, _ := filepath.Rel(root, f.Path)
+		got = append(got, fmt.Sprintf("%s %s %d", filepath.ToSlash(rel), f.App, f.Notes))
+	}
+	sort.Strings(got)
+	want := []string{". goodnotes 1", "Loose collanote 1", "School goodnotes 4", "Work/Plans goodnotes 1"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("found\n%v\nwant\n%v", got, want)
+	}
+}
+
+// TestImportFolderKeepsLayoutAndConvertsEvernote: an Evernote export in a
+// folder becomes a folder of Markdown notes where it was, beside the rest.
+func TestImportFolderKeepsLayoutAndConvertsEvernote(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "School")
+	enex := `<en-export><note><title>Week: 1</title><content><![CDATA[<en-note><div>cells</div></en-note>]]></content></note></en-export>`
+	writeTree(t, src, map[string]string{
+		"Biology/Lectures.enex": enex,
+		"Biology/Lectures/x.md": "a folder already named like the export",
+		"Maths/sum.md":          "1+1",
+	})
+	final, rep, err := ImportFolder(src, filepath.Join(t.TempDir(), "Imported"), t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"Maths/sum.md", "Biology/Lectures/x.md", "Biology/Lectures 2/Week 1.md"} {
+		if _, err := os.Stat(filepath.Join(final, filepath.FromSlash(p))); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if rep.Notes != 3 {
+		t.Errorf("%d notes, want 3", rep.Notes)
+	}
+	// A zip of exports comes in the same way.
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("Home.enex")
+	w.Write([]byte(enex))
+	zw.Close()
+	if !IsMarkdownZip(buf.Bytes()) {
+		t.Fatal("a zip of .enex files is not taken as a folder of notes")
+	}
+	final, _, err = ImportZipTree("Exports.zip", buf.Bytes(), filepath.Join(t.TempDir(), "Imported"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(final, "Home", "Week 1.md")); err != nil {
+		t.Error(err)
 	}
 }

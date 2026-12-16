@@ -41,7 +41,7 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 26. **First-run tours on every version.** The app is hard to understand when it opens empty and has few descriptions, so the Android and Swift apps, the desktop app and the atrium each get a short tour that plays the first time they open, with an option to skip it and not show it again. Built once all the functionality is in. (Your to-do, 2026-12-13)
 
 27. ~~**Importing whole folders from other apps**~~ Built 2026-12-14: Obsidian and Logseq vaults, Joplin and Bear Markdown exports, any Markdown folder, and folders of Notability or Samsung Notes files; found on their own on the desktop app and the tablet, picked in Files on the iPhone and iPad, or uploaded as a zip from any browser. Copy only. (Importing whole folders in `DESIGN.md`)
-28. **Notion import.** Evernote is built (2026-12-16, `importer/evernote.go`); Apple Notes gets a short guide instead of a reader (decided 2026-12-16). Notion: the Markdown & CSV export (IDs off the names, links fixed, CSVs as tables). (Phase 7)
+28. **Evernote and Notion import: built** (2026-12-16, `importer/evernote.go`, `importer/notion.go`). Apple Notes gets a short guide instead of a reader (decided 2026-12-16). A real Notion export, if the user has one, would be worth a check. (Phase 7)
 29. **Universal import: editable PDFs and scans.** Making any PDF's handwriting editable (ink annotations and hand-drawn paths to strokes, a cleaned copy of the PDF, on import and as a button), filled-outline ink, then scanned pages and photos through the AI reader. Decided 2026-12-14, phase 7. (`goodnotes-and-editable-pdf-plan.md`, phases E1 to E4)
 
 ## For the future (List for the future in `DESIGN.md`)

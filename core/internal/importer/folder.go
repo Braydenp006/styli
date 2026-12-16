@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"testing/fstest"
 
 	"styli/core/internal/vault"
 )
@@ -32,6 +33,8 @@ const (
 	AppSamsung    = "samsung"
 	AppGoodNotes  = "goodnotes"
 	AppCollaNote  = "collanote"
+	AppEvernote   = "evernote"
+	AppNotion     = "notion"
 )
 
 const (
@@ -55,13 +58,14 @@ var ErrInsideNotes = errors.New("That folder holds your Styli notes, so it can't
 
 // Found is a folder of notes from another app.
 type Found struct {
-	Path      string `json:"path"` // absolute
-	Name      string `json:"name"` // the folder's own name
-	App       string `json:"app"`
-	Notes     int    `json:"notes"` // Markdown notes or note files
-	Bytes     int64  `json:"bytes"`
-	CanImport bool   `json:"can_import"`
-	Why       string `json:"why,omitempty"` // why it can't, as a sentence
+	Path      string         `json:"path"` // absolute
+	Name      string         `json:"name"` // the folder's own name
+	App       string         `json:"app"`
+	Notes     int            `json:"notes"` // Markdown notes or note files
+	Bytes     int64          `json:"bytes"`
+	CanImport bool           `json:"can_import"`
+	Why       string         `json:"why,omitempty"` // why it can't, as a sentence
+	byApp     map[string]int // for a folder of note files: how many each app made, all the way down
 }
 
 // noteFileApp says which app a note file comes from by its extension, or "".
@@ -75,6 +79,8 @@ func noteFileApp(name string) string {
 		return AppGoodNotes
 	case ".cnote", ".collanote":
 		return AppCollaNote
+	case ".enex":
+		return AppEvernote
 	}
 	return ""
 }
@@ -134,7 +140,7 @@ func Detect(roots map[string]int, notesDir string) []Found {
 		if err != nil {
 			continue
 		}
-		detectIn(root, depth, notesDir, &visited, seen, &out)
+		out = append(out, detectIn(root, depth, true, notesDir, &visited, seen)...)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Path != out[j].Path {
@@ -145,19 +151,21 @@ func Detect(roots map[string]int, notesDir string) []Found {
 	return out
 }
 
-func detectIn(dir string, depth int, notesDir string, visited *int, seen map[string]bool, out *[]Found) {
+func detectIn(dir string, depth int, root bool, notesDir string, visited *int, seen map[string]bool) []Found {
 	if seen[dir] || *visited >= maxScanDirs || within(dir, notesDir) {
-		return
+		return nil
 	}
 	seen[dir] = true
 	*visited++
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return nil
 	}
 	has := map[string]bool{}
 	md := 0
+	notion := false
 	byApp := map[string]int{}
+	var size int64 // of the note files right here
 	for _, e := range ents {
 		n := e.Name()
 		if e.IsDir() {
@@ -167,10 +175,16 @@ func detectIn(dir string, depth int, notesDir string, visited *int, seen map[str
 		if !e.Type().IsRegular() {
 			continue
 		}
+		if stem, ext := splitExt(n); (ext == ".md" || ext == ".csv") && notionIDRe.MatchString(strings.TrimSuffix(stem, "_all")) {
+			notion = true // a Notion export's page or database
+		}
 		if strings.EqualFold(path.Ext(n), ".md") {
 			md++
 		} else if a := noteFileApp(n); a != "" {
 			byApp[a]++
+			if fi, err := e.Info(); err == nil {
+				size += fi.Size()
+			}
 		}
 	}
 	vaultApp := ""
@@ -179,6 +193,8 @@ func detectIn(dir string, depth int, notesDir string, visited *int, seen map[str
 		vaultApp = AppObsidian
 	case has["logseq"] && (has["pages"] || has["journals"]):
 		vaultApp = AppLogseq
+	case notion:
+		vaultApp = AppNotion
 	case has["_resources"] && md > 0:
 		vaultApp = AppJoplin
 	case md >= minLooseMD && !has[".git"] && !within(notesDir, dir):
@@ -190,11 +206,66 @@ func detectIn(dir string, depth int, notesDir string, visited *int, seen map[str
 		if files > maxTreeFiles || size > maxTreeBytes {
 			f.CanImport, f.Why = false, ErrTooBig.Error()
 		}
-		*out = append(*out, f)
-		return // a vault's own subfolders are part of it
+		return []Found{f} // a vault's own subfolders are part of it
 	}
+	var below []Found
+	if depth > 0 && !has[".git"] {
+		for _, e := range ents {
+			if e.IsDir() && !skipDir(e.Name()) && !scanSkip[e.Name()] {
+				below = append(below, detectIn(filepath.Join(dir, e.Name()), depth-1, false, notesDir, visited, seen)...)
+			}
+		}
+	}
+	// Folders of note files below this one, and this one's own: offered as this one folder when it holds them
+	// together (its own and some below, or two or more below), so the folders inside keep their layout.
+	var files, vaults []Found
+	for _, f := range below {
+		if isNoteFileApp(f.App) {
+			files = append(files, f)
+		} else {
+			vaults = append(vaults, f)
+		}
+	}
+	own := 0
+	for _, n := range byApp {
+		own += n
+	}
+	if !root && (own > 0 && len(files) > 0 || len(files) >= 2) {
+		count := map[string]int{}
+		for a, n := range byApp {
+			count[a] += n
+		}
+		f := Found{Path: dir, Name: filepath.Base(dir), Bytes: size, CanImport: true}
+		for _, g := range files {
+			for a, n := range g.byApp {
+				count[a] += n
+			}
+			f.Bytes += g.Bytes
+		}
+		rank := func(a string) int { // CollaNote's files are left out, so it names the folder only when it is all there is
+			if a == AppCollaNote {
+				return -1
+			}
+			return count[a]
+		}
+		for a, n := range count {
+			f.Notes += n
+			if f.App == "" || rank(a) > rank(f.App) || rank(a) == rank(f.App) && a < f.App {
+				f.App = a // named after the app most of its files come from
+			}
+		}
+		if f.Why = whyNot(f.App); f.Why != "" {
+			f.CanImport = false
+		}
+		if f.Bytes > maxTreeBytes {
+			f.CanImport, f.Why = false, ErrTooBig.Error()
+		}
+		f.byApp = count
+		return append(vaults, f)
+	}
+	var out []Found
 	for app, n := range byApp {
-		f := Found{Path: dir, Name: filepath.Base(dir), App: app, Notes: n, CanImport: whyNot(app) == "", Why: whyNot(app)}
+		f := Found{Path: dir, Name: filepath.Base(dir), App: app, Notes: n, CanImport: whyNot(app) == "", Why: whyNot(app), byApp: map[string]int{app: n}}
 		for _, e := range ents {
 			if noteFileApp(e.Name()) == app {
 				if fi, err := e.Info(); err == nil {
@@ -202,16 +273,19 @@ func detectIn(dir string, depth int, notesDir string, visited *int, seen map[str
 				}
 			}
 		}
-		*out = append(*out, f)
+		out = append(out, f)
 	}
-	if depth <= 0 || has[".git"] {
-		return
+	return append(out, below...)
+}
+
+// isNoteFileApp says whether app names one of the apps that keep a note per
+// file (as against a vault of Markdown).
+func isNoteFileApp(app string) bool {
+	switch app {
+	case AppNotability, AppSamsung, AppGoodNotes, AppCollaNote, AppEvernote:
+		return true
 	}
-	for _, e := range ents {
-		if e.IsDir() && !skipDir(e.Name()) && !scanSkip[e.Name()] {
-			detectIn(filepath.Join(dir, e.Name()), depth-1, notesDir, visited, seen, out)
-		}
-	}
+	return false
 }
 
 // countTree counts the files ImportTree would copy under dir and the
@@ -287,7 +361,26 @@ func ImportFolder(src, destParent, notesDir string, notebooks bool) (string, *Tr
 	if !fi.IsDir() {
 		return "", nil, fmt.Errorf("%w: %s", ErrNotRecognised, filepath.Base(src))
 	}
-	return ImportTree(os.DirFS(src), filepath.Base(src), destParent, notebooks)
+	return importAnyTree(os.DirFS(src), filepath.Base(src), destParent, notebooks)
+}
+
+// importAnyTree is ImportTree, with a Notion export first given clean names
+// and working links.
+func importAnyTree(fsys fs.FS, title, destParent string, notebooks bool) (string, *TreeReport, error) {
+	if !IsNotionExport(fsys) {
+		return ImportTree(fsys, title, destParent, notebooks)
+	}
+	clean, skips, err := notionTree(fsys)
+	if err != nil {
+		return "", nil, err
+	}
+	final, rep, err := ImportTree(clean, title, destParent, notebooks)
+	if rep != nil {
+		for what, n := range skips {
+			rep.Skipped = addSkip(rep.Skipped, what, n)
+		}
+	}
+	return final, rep, err
 }
 
 // IsMarkdownZip says whether a zip holds Markdown notes, so it is brought in
@@ -298,7 +391,8 @@ func IsMarkdownZip(data []byte) bool {
 		return false
 	}
 	return zipHas(z, func(n string) bool {
-		return strings.EqualFold(path.Ext(n), ".md") && !strings.Contains(n, "__MACOSX/")
+		ext := strings.ToLower(path.Ext(n))
+		return (ext == ".md" || ext == ".enex" || ext == ".zip") && !strings.Contains(n, "__MACOSX/") // .zip: an export split in parts
 	})
 }
 
@@ -311,13 +405,72 @@ func ImportZipTree(name string, data []byte, destParent string, notebooks bool) 
 	}
 	var fsys fs.FS = z
 	title := strings.TrimSuffix(name, path.Ext(name))
+	if parts, err := zipParts(z); err != nil {
+		return "", nil, err
+	} else if parts != nil {
+		return importAnyTree(parts, title, destParent, notebooks)
+	}
 	// A zip of one folder (how Files and Finder compress a folder) is that folder.
 	if top := zipTop(z); top != "" {
 		if sub, err := fs.Sub(z, top); err == nil {
 			fsys, title = sub, top
 		}
 	}
-	return ImportTree(fsys, title, destParent, notebooks)
+	return importAnyTree(fsys, title, destParent, notebooks)
+}
+
+// zipParts reads a zip that holds only zips (how Notion splits a large export:
+// Export-…-Part-1.zip, Part-2.zip, …) as the one tree they make together, or
+// nil when the zip holds anything else.
+func zipParts(z *zip.Reader) (fs.FS, error) {
+	var parts []*zip.File
+	for _, f := range z.File {
+		switch {
+		case strings.HasPrefix(f.Name, "__MACOSX/") || f.FileInfo().IsDir():
+		case strings.EqualFold(path.Ext(f.Name), ".zip"):
+			parts = append(parts, f)
+		default:
+			return nil, nil
+		}
+	}
+	if len(parts) == 0 {
+		return nil, nil
+	}
+	u := unionFS{tree: fstest.MapFS{}, from: map[string]fs.FS{}}
+	for _, f := range parts {
+		data, err := readCapped(z, f.Name)
+		if err != nil {
+			return nil, err
+		}
+		inner, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s", ErrNotRecognised, f.Name)
+		}
+		for _, g := range inner.File {
+			if g.FileInfo().IsDir() || !fs.ValidPath(g.Name) {
+				continue
+			}
+			if _, dup := u.from[g.Name]; !dup {
+				u.tree[g.Name] = &fstest.MapFile{}
+				u.from[g.Name] = inner
+			}
+		}
+	}
+	return u, nil
+}
+
+// unionFS is several zips read as one tree: the layout is in tree, and each
+// file is opened from the zip it came from.
+type unionFS struct {
+	tree fstest.MapFS
+	from map[string]fs.FS
+}
+
+func (u unionFS) Open(name string) (fs.File, error) {
+	if src, ok := u.from[name]; ok {
+		return src.Open(name)
+	}
+	return u.tree.Open(name)
 }
 
 // zipTop is the one folder everything in the zip is inside, or "".
@@ -352,6 +505,7 @@ const (
 	kindMD = iota
 	kindNotebook
 	kindFile
+	kindEnex // an Evernote export, its notes written in a folder of their own
 )
 
 // ImportTree copies a folder of notes (fsys) into destParent as a new
@@ -405,6 +559,29 @@ func ImportTree(fsys fs.FS, title, destParent string, notebooks bool) (string, *
 				return "", nil, err
 			}
 			rep.Notes++
+		case kindEnex:
+			notes, skips, err := enexFS(path.Base(e.src), data)
+			if err != nil {
+				addSkip(rep.Skipped, "Evernote export that couldn't be read", 1)
+				continue
+			}
+			for what, n := range skips {
+				addSkip(rep.Skipped, what, n)
+			}
+			for f, mf := range notes {
+				p := filepath.Join(out, filepath.FromSlash(f))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					return "", nil, err
+				}
+				if err := writeNew(p, mf.Data); err != nil {
+					return "", nil, err
+				}
+				if strings.HasSuffix(f, ".md") {
+					rep.Notes++
+				} else {
+					rep.Files++
+				}
+			}
 		case kindNotebook:
 			nbs, err := importFile(path.Base(e.src), data, false)
 			if err != nil {
@@ -534,6 +711,9 @@ func planTree(fsys fs.FS, rep *TreeReport, notebooks bool) ([]treeEntry, error) 
 		switch {
 		case strings.EqualFold(path.Ext(name), ".md"):
 			kind = kindMD
+		case noteFileApp(name) == AppEvernote: // its notes go in a folder named after it, where it was
+			out = append(out, treeEntry{p, place(parent, strings.TrimSuffix(name, path.Ext(name))), kindEnex})
+			return nil
 		case noteFileApp(name) == AppNotability || noteFileApp(name) == AppSamsung || noteFileApp(name) == AppGoodNotes:
 			if !notebooks {
 				addSkip(rep.Skipped, "handwritten note (this atrium keeps no notebooks)", 1)
@@ -631,7 +811,7 @@ func linkIndex(entries []treeEntry) func(from, target string) (string, bool) {
 	byPath := map[string]string{}   // lower-case path, with and without .md → path
 	add := func(m map[string][]string, k, v string) { m[strings.ToLower(k)] = append(m[strings.ToLower(k)], v) }
 	for _, e := range entries {
-		if e.kind == kindNotebook {
+		if e.kind == kindNotebook || e.kind == kindEnex {
 			continue
 		}
 		// Links name a file as it was in the other app, so a renamed file is found by its old name and path too.

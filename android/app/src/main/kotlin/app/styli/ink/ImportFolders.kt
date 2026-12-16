@@ -38,6 +38,8 @@ object FolderImport {
         "samsung" -> "Samsung Notes"
         "goodnotes" -> "GoodNotes notebooks"
         "collanote" -> "CollaNote notes"
+        "evernote" -> "Evernote exports"
+        "notion" -> "Notion export"
         else -> app
     }
 
@@ -163,7 +165,7 @@ fun ImportFolderSection(storage: StorageControls) {
         }
     }
     Text("Folders from other apps", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
-    Note("Obsidian and Logseq vaults, Markdown exports and folders of Notability or Samsung Notes files. Your folders are only read: nothing in them is changed.")
+    Note("Obsidian and Logseq vaults, Markdown exports and folders of Notability, Samsung Notes, GoodNotes or Evernote files, with the folders inside them kept as they are. Your folders are only read: nothing in them is changed.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
         Button({ pick.launch(null) }) { Text("Choose a folder") }
         Button({ scan(android.os.Environment.getExternalStorageDirectory().path) }, enabled = !looking) { SteadyText(if (looking) "Looking…" else "Find notes on this tablet", listOf("Looking…", "Find notes on this tablet")) }

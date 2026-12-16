@@ -590,12 +590,12 @@ private struct ImportCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
-            Note(text: "Bring notes over from Notability (.note files), Samsung Notes (.sdocx files) or GoodNotes (.goodnotes files), or a .zip of them: each becomes a notebook in the \(NoteImport.FOLDER) folder, with its ink, text and pictures. An Evernote export (.enex file) becomes a folder of Markdown notes.")
+            Note(text: "Bring notes over from Notability (.note files), Samsung Notes (.sdocx files) or GoodNotes (.goodnotes files), or a .zip of them: each becomes a notebook in the \(NoteImport.FOLDER) folder, with its ink, text and pictures. An Evernote export (.enex file) or a Notion export (.zip) becomes a folder of Markdown notes.")
             Button("Choose files") { model.pickingNotes = true }.buttonStyle(StyButtonStyle())
             Note(text: "Audio recordings and anything else Styli can't show yet are left out, and the summary says what. GoodNotes text boxes, shapes and pictures are not brought in yet, only the handwriting.")
 
             Text("Folders from other apps").font(StyType.bodyStrong).foregroundStyle(Sty.ink).padding(.top, StySize.space2)
-            Note(text: "Pick a folder in Files and Styli brings in the notes it finds in it: Obsidian and Logseq vaults, Markdown exports, and folders of Notability or Samsung Notes files. Your folders are only read.")
+            Note(text: "Pick a folder in Files and Styli brings in the notes it finds in it: Obsidian and Logseq vaults, Markdown exports, and folders of Notability, Samsung Notes, GoodNotes or Evernote files, with the folders inside them kept as they are. Your folders are only read.")
             Button("Choose a folder") { picking = true }.buttonStyle(StyButtonStyle())
             ForEach(model.foundFolders) { f in
                 HStack(alignment: .top, spacing: StySize.space3) {

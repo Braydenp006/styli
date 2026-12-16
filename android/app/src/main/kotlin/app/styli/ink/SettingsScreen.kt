@@ -282,7 +282,7 @@ private val COMING_LATER = listOf(
 /** Bringing notes over from another app (see NoteImport). */
 @Composable
 private fun ImportSettings(storage: StorageControls) {
-    Note("Import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex), or a .zip into ${NoteImport.FOLDER}.")
+    Note("Import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex), a Notion export (.zip), or a .zip into ${NoteImport.FOLDER}.")
     Button(storage.onImport) { Text("Choose files") }
     Note("Audio and unsupported items are skipped; GoodNotes imports handwriting only.")
     ImportFolderSection(storage)

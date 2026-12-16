@@ -77,6 +77,8 @@ public enum FolderImport {
         case "samsung": return "Samsung Notes"
         case "goodnotes": return "GoodNotes notebooks"
         case "collanote": return "CollaNote notes"
+        case "evernote": return "Evernote exports"
+        case "notion": return "Notion export"
         default: return app
         }
     }
