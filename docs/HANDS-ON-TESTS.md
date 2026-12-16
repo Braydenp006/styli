@@ -63,6 +63,15 @@ Things that are built but only unit-tested or never tried on a real device. Tick
 - [ ] Charts fine tuning and maps on the tablet.
 - [ ] Mermaid diagrams in the tablet's Read view.
 - [ ] Notability and Samsung Notes import with real files (and a zip of them), at first start and from Settings.
+- [ ] GoodNotes import with a real notebook: moved strokes, shapes, connectors and pictures where GoodNotes shows them.
+- [ ] Evernote (.enex) and Notion (its Markdown & CSV zip) through Import notes on the tablet, the iPhone and the web: links between notes, pictures, checklists, code blocks, and a Notion database as a table.
+- [ ] Folder import of a folder with folders inside (GoodNotes files and an Evernote export in subfolders): offered as one folder, and the layout kept.
+- [ ] Add a PDF with handwriting (one with ink annotations, one exported from Xournal++ or a tablet app): the question shows, "Make it editable" gives strokes where the ink was and the printed ink is gone, "Keep it as it is" adds it as before.
+- [ ] A PDF of handwriting saved by a fountain-pen app (GoodNotes, Notability, Apple Notes): the ink becomes strokes, printed text stays.
+- [ ] The plus button's "Import files" on the tablet, a phone and the iPhone: pick a PDF, a .md, a .goodnotes and an Evernote export together inside a folder; each lands in that folder, read the right way. From the top of the Tabularium, the notes from other apps go to Imported.
+- [ ] A turned PDF page with handwriting (scanned sideways): the strokes sit on the ink after "Make it editable". And a PDF added with an atrium preset still asks about its handwriting and keeps the preset.
+- [ ] The Apple Notes guide (`docs/APPLE-NOTES.md`) on an iPhone with iOS 26: Export as Markdown, zip, Import notes.
+- [ ] "Make handwriting editable" from a PDF notebook's menu, then undo on a page (the printed handwriting comes back) and redo; and the offer on first opening a PDF notebook that came by sync, shown once only.
 - [ ] PDF export of chosen pages, and adding a page now takes two taps.
 - [ ] Paths in the Nexus on the tablet and the iPhone: make a path by tapping notes, reorder stops, "Write an overview", a stop's card with Previous and Next, and sticky notes and to-dos on a note showing on the web too.
 - [ ] Pinch to zoom on the tablet Nexus.

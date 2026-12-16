@@ -77,6 +77,42 @@ final class CoreBridge: ObservableObject {
         return json
     }
 
+    /// The core's Mobile.importNotesInto: importNotes into `destDir`, a folder inside `notesDir` (the plus button's Import files).
+    nonisolated static func importNotesInto(_ path: String, _ name: String, _ notesDir: String, _ destDir: String) throws -> String {
+        var err: NSError?
+        let json = MobileImportNotesInto(path, name, notesDir, destDir, &err)
+        if let err { throw err }
+        return json
+    }
+
+    /// The core's Mobile.pdfInk (ImportNotes.kt, addPdfEditable): how many strokes of handwriting the PDF at `path` holds
+    /// that can be made editable; 0 when it has none or can't be read. Blocks.
+    nonisolated static func pdfInk(_ path: String) -> Int {
+        var n = 0
+        var err: NSError?
+        guard MobilePdfInk(path, &n, &err), err == nil else { return 0 }
+        return n
+    }
+
+    /// The core's Mobile.importPdfEditable (ImportNotes.kt, addPdfEditable): makes a notebook in `destDir` of the PDF at
+    /// `path` with its handwriting as strokes (the PDF kept as it is), and answers JSON with its title. Blocks. Throws the
+    /// core's sentence to show. `preset` is the atrium's PDF preset chosen ("" none), kept in its note.json.
+    nonisolated static func importPdfEditable(_ path: String, _ name: String, _ destDir: String, _ preset: String) throws -> String {
+        var err: NSError?
+        let json = MobileImportPdfEditable(path, name, destDir, preset, &err)
+        if let err { throw err }
+        return json
+    }
+
+    /// The core's Mobile.liftPdf (MainActivity.kt, makePdfInkEditable): the handwriting found in the PDF at `path`, page by
+    /// page, as JSON (see LiftedStroke.pages); with `cleanOut` not empty, the PDF without it is written there. Blocks.
+    nonisolated static func liftPdf(_ path: String, _ cleanOut: String) throws -> String {
+        var err: NSError?
+        let json = MobileLiftPdf(path, cleanOut, &err)
+        if let err { throw err }
+        return json
+    }
+
     /// The core's Mobile.findNoteFolders (ImportNotes.kt): looks inside `root`, down `depth` levels, for folders of notes
     /// from other apps that could come into `notesDir`/Imported, and answers JSON. Apps cannot see each other's folders on
     /// iOS, so the person picks one in Files and this looks inside it. Needs no open core, so it works before pairing.

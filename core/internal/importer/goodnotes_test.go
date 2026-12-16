@@ -270,3 +270,41 @@ func FuzzGoodNotesStroke(f *testing.F) {
 		gnStrokePaths(b)
 	})
 }
+
+func TestGoodNotesFountainAndCutStrokes(t *testing.T) {
+	read := func(blob []byte) []gnPath {
+		t.Helper()
+		raw, err := appleLZ4(blob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ps, err := gnStrokePaths(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ps
+	}
+	none := func(n int) []any { // the arrays after the stroke's own, empty
+		out := make([]any, n)
+		for i := range out {
+			out[i] = uint32(0)
+		}
+		return out
+	}
+	// A fountain pen: flags 4 then 5, a start (x, y, r, turn), a segment of nine.
+	fountain := append([]any{uint16(2), uint32(2), []uint16{4, 5}, uint32(4), []float32{1, 2, 0.5, 9},
+		uint32(9), []float32{3, 4, 0.6, 5, 6, 0.7, 9, 9, 9}}, none(7)...)
+	ps := read(gnTpl(gnPressure, fountain...))
+	if len(ps) != 1 || len(ps[0].x) != 3 || ps[0].x[1] != 3 || ps[0].y[2] != 6 || math.Abs(ps[0].r[2]-0.7) > 1e-6 {
+		t.Errorf("fountain pen: %+v", ps)
+	}
+	// A pen stroke the eraser cut in two: flags 2 and 3, segments (cx, cy, ex, ey, cr, er);
+	// one point that is not a number is dropped.
+	nan := float32(math.NaN())
+	cut := append([]any{uint16(2), float32(-1), uint32(4), []uint16{2, 3, 2, 3}, uint32(6), []float32{1, 1, 0.5, 10, 10, 0.5},
+		uint32(12), []float32{2, 2, 3, 3, 0.6, 0.7, nan, 11, 12, 12, 0.6, 0.7}}, none(7)...)
+	ps = read(gnTpl(gnPressureCut, cut...))
+	if len(ps) != 2 || len(ps[0].x) != 3 || ps[0].x[2] != 3 || math.Abs(ps[0].r[2]-0.7) > 1e-6 || len(ps[1].x) != 2 || ps[1].x[1] != 12 {
+		t.Errorf("cut stroke: %+v", ps)
+	}
+}

@@ -483,6 +483,13 @@ const (
 	gnPressure = "vA(v)A(u)A(u)A(v)A(v)A(u)A(u)A(u)A(u)A(v)"
 	gnUniform  = "vuA(v)A(S(uu))A(S(uuuu))"
 	gnPencil   = "vuA(v)A(S(uuuuu))A(S(uuuuuuuuuuu))"
+	// gnPressureCut is a pressure pen's stroke after the eraser cut it: the
+	// pieces are sub-paths, flags 2 start and 3 continue, a segment (cx, cy,
+	// ex, ey, cr, er). The fountain pen uses gnPressure's layout with flags 4
+	// and 5, a start (x, y, r, a turn) and a segment (cx, cy, cr, ex, ey, er,
+	// and three more of the nib), then its filled outline, not needed since
+	// the middle line is there.
+	gnPressureCut = "vuA(v)A(u)A(u)A(v)A(v)A(u)A(u)A(u)A(u)A(v)"
 )
 
 var errTpl = errors.New("unknown stroke container")
@@ -521,8 +528,12 @@ func gnStrokePaths(raw []byte) ([]gnPath, error) {
 		return out
 	}
 	switch {
+	case sig == gnPressure && len(vals[1].list) > 0 && vals[1].list[0].num == 4: // a fountain pen's flags start at 4
+		return gnWalk(gnRepack(nums(1), nums(2), nums(3), 4, 5, 4, 9, [3]int{0, 1, 2}, [6]int{0, 1, 2, 3, 4, 5}))
 	case sig == gnPressure: // flags, starts (x, y, r), segments (cx, cy, cr, ex, ey, er)
 		return gnWalk(nums(1), nums(2), nums(3), 3, 6, -1)
+	case sig == gnPressureCut:
+		return gnWalk(gnRepack(nums(2), nums(3), nums(4), 2, 3, 3, 6, [3]int{0, 1, 2}, [6]int{0, 1, 4, 2, 3, 5}))
 	case strings.HasPrefix(sig, gnUniform) && (len(sig) == len(gnUniform) || sig[len(gnUniform):] == "vA(f)"):
 		return gnWalk(nums(2), nums(3), nums(4), 2, 4, vals[1].num*11/24) // its one width is 11/12 of a unit per step
 	case strings.HasPrefix(sig, gnPencil):
@@ -530,6 +541,38 @@ func gnStrokePaths(raw []byte) ([]gnPath, error) {
 		return gnWalkPencil(nums(2), nums(3), nums(4), vals[1].num*11/24)
 	}
 	return nil, errTpl
+}
+
+// gnRepack turns another container's layout into gnWalk's: flags start and
+// cont become 0 and 1, a start of ms numbers becomes (x, y, r) from the places
+// st says, a segment of ss numbers (cx, cy, cr, ex, ey, er) from sg. Counts
+// that do not fit come back as a flag gnWalk refuses.
+func gnRepack(flags, starts, segs []float64, start, cont float64, ms, ss int, st [3]int, sg [6]int) ([]float64, []float64, []float64, int, int, float64) {
+	f := make([]float64, len(flags))
+	for i, v := range flags {
+		switch v {
+		case start:
+			f[i] = 0
+		case cont:
+			f[i] = 1
+		default:
+			f[i] = -1
+		}
+	}
+	if len(starts)%ms != 0 || len(segs)%ss != 0 {
+		return []float64{-1}, nil, nil, 3, 6, -1
+	}
+	s3 := make([]float64, 0, len(starts)/ms*3)
+	for i := 0; i+ms <= len(starts); i += ms {
+		s3 = append(s3, starts[i+st[0]], starts[i+st[1]], starts[i+st[2]])
+	}
+	g6 := make([]float64, 0, len(segs)/ss*6)
+	for i := 0; i+ss <= len(segs); i += ss {
+		for _, k := range sg {
+			g6 = append(g6, segs[i+k])
+		}
+	}
+	return f, s3, g6, 3, 6, -1
 }
 
 // gnWalk follows the node flags (0 starts a sub-path, 1 continues it with a
@@ -583,7 +626,33 @@ func gnWalk(flags, starts, segs []float64, ms, ss int, half float64) ([]gnPath, 
 	if si != len(starts) || gi != len(segs) {
 		return nil, errTpl // the container holds more than the flags say: not the layout thought
 	}
-	return out, nil
+	return gnNumbers(out), nil
+}
+
+// gnNumbers drops the points that are not numbers (a cut pencil stroke has
+// some) and gives a width that is not one the one before it; a sub-path left
+// with no points goes.
+func gnNumbers(paths []gnPath) []gnPath {
+	var out []gnPath
+	for _, p := range paths {
+		var q gnPath
+		last := 0.5
+		for i := range p.x {
+			if math.IsNaN(p.x[i]) || math.IsNaN(p.y[i]) {
+				continue
+			}
+			r := p.r[i]
+			if math.IsNaN(r) || r < 0 {
+				r = last
+			}
+			last = r
+			q.x, q.y, q.r = append(q.x, p.x[i]), append(q.y, p.y[i]), append(q.r, r)
+		}
+		if len(q.x) > 0 {
+			out = append(out, q)
+		}
+	}
+	return out
 }
 
 // gnWalkPencil is gnWalk for the pencil's container: a start is (x, y,
@@ -591,7 +660,7 @@ func gnWalk(flags, starts, segs []float64, ms, ss int, half float64) ([]gnPath, 
 // end in that form. Pressure, when the pencil sent one, sets the width.
 func gnWalkPencil(flags, starts, segs []float64, half float64) ([]gnPath, error) {
 	r := func(p float64) float64 {
-		if p <= 0 || p > 1 {
+		if !(p > 0 && p <= 1) { // NaN too
 			return half
 		}
 		return half * p
@@ -693,7 +762,7 @@ func tplRead(sig string, b []byte) ([]tplVal, error) {
 			v := math.Float32frombits(binary.LittleEndian.Uint32(b[p:]))
 			p += 4
 			if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-				return tplVal{}, errTpl
+				return tplVal{num: math.NaN()}, nil // a cut pencil stroke has some; a point that is one is dropped (gnWalk)
 			}
 			return tplVal{num: float64(v)}, nil
 		case 'A':

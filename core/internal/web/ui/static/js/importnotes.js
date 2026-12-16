@@ -12,9 +12,9 @@ import { showToast } from "./toast.js";
 import { folderSummary, foundLine } from "./importfolders.js";
 
 export const IMPORT_FOLDER = "Imported";
-const ACCEPT = ".note,.sdocx,.zip,.goodnotes,.enex";
+const ACCEPT = ".note,.sdocx,.zip,.goodnotes,.enex,.pdf";
 const MAX_BYTES = 256 * 1024 * 1024; // the atrium takes no more in one file
-export const IMPORT_HELP = "Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes) files, a .zip of them, Evernote exports (.enex), a Notion export (the .zip Notion makes with Markdown & CSV), or a zipped folder of Markdown notes (an Obsidian vault, a Logseq graph, a Joplin or Bear Markdown export). Notebooks open as handwritten notes; Evernote and Notion notes become Markdown notes with their attachments, and Notion databases become tables; Markdown notes keep their folders, and their [[links]] become ordinary links. CollaNote files can't be brought in: export them as PDF.";
+export const IMPORT_HELP = "Notability (.note), Samsung Notes (.sdocx) and GoodNotes (.goodnotes) files, a .zip of them, PDFs (handwriting on them becomes editable), Evernote exports (.enex), a Notion export (the .zip Notion makes with Markdown & CSV), or a zipped folder of Markdown notes (an Obsidian vault, a Logseq graph, a Joplin or Bear Markdown export). Notebooks open as handwritten notes; Evernote and Notion notes become Markdown notes with their attachments, and Notion databases become tables; Markdown notes keep their folders, and their [[links]] become ordinary links. CollaNote files can't be brought in: export them as PDF. Apple Notes can't be read directly: export its notes as Markdown and zip them, or as PDFs for handwriting.";
 
 // pickFiles opens the system's file picker. Resolves to the files chosen, or
 // an empty list if the picker was closed.

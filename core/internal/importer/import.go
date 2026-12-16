@@ -46,6 +46,13 @@ func Import(name string, data []byte) ([]*Notebook, error) {
 
 func importFile(name string, data []byte, outer bool) ([]*Notebook, error) {
 	ext := strings.ToLower(path.Ext(name))
+	if IsPDF(data) { // a PDF: a notebook drawn on it, its handwriting editable
+		nb, err := PDFNotebook(name, data)
+		if err != nil {
+			return nil, err
+		}
+		return []*Notebook{nb}, nil
+	}
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		if ext == ".goodnotes" {

@@ -200,12 +200,13 @@ private fun Root() {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); vault.saveCovers(covers.shelf); stopped = true; vault.baseline = null; Thread { vault.mark() }.apply { isDaemon = true }.start() } }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    // "Add a PDF": the person picks one, and it becomes a note in the folder they were in (see importPdf).
-    var pdfFolder by remember { mutableStateOf<Folder?>(null) }
-    // The atrium's PDF presets, waiting for the person to choose one before the PDF is added (see the dialog below).
-    var pdfChoice by remember { mutableStateOf<Triple<Folder, android.net.Uri, List<SyncCore.PdfPreset>>?>(null) }
-    // "Add a Markdown file": the same, for a text file (see importMarkdown).
-    var mdFolder by remember { mutableStateOf<Folder?>(null) }
+    // "Import files" (the plus button): the folder the person was in; each picked file goes to the reader its type needs.
+    var importInto by remember { mutableStateOf<Folder?>(null) }
+    // The atrium's PDF presets, waiting for the person to choose one before the PDFs are added (see the dialog below).
+    var pdfChoice by remember { mutableStateOf<Triple<Folder, List<android.net.Uri>, List<SyncCore.PdfPreset>>?>(null) }
+    // "This PDF has handwriting": the number of strokes found, and where the answer goes (true editable, false as it is, null cancel).
+    var inkAsk by remember { mutableStateOf<Pair<Int, kotlinx.coroutines.CompletableDeferred<Boolean?>>?>(null) }
+    val askInk: suspend (Int) -> Boolean? = { n -> kotlinx.coroutines.CompletableDeferred<Boolean?>().also { inkAsk = n to it }.await().also { inkAsk = null } }
     // "Export as PDF": the person picks where it goes, then the pages are made one at a time with a progress box they can cancel (see PdfExport).
     var exportFile by remember { mutableStateOf<NoteFile?>(null) }
     var exportPages by remember { mutableStateOf<List<PageModel>?>(null) } // only these pages of exportFile, when the person chose some
@@ -241,15 +242,21 @@ private fun Root() {
             confirmButton = {}, dismissButton = { TextButton({ exportJob?.cancel() }) { Text("Cancel") } },
         )
     }
-    val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val folder = pdfFolder
-        if (uri != null && folder != null && library.contains(folder)) pdfScope.launch {
-            val ps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SyncCore.current?.pdfPresets().orEmpty() }
-            if (ps.isEmpty()) importPdf(context, vault, library, ui, folder, uri) else pdfChoice = Triple(folder, uri, ps)
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val folder = importInto
+        if (uris.isNotEmpty() && folder != null && library.contains(folder)) pdfScope.launch {
+            val io = kotlinx.coroutines.Dispatchers.IO
+            val byKind = kotlinx.coroutines.withContext(io) { uris.groupBy { importKind(displayName(context, it)) } }
+            byKind[ImportKind.MARKDOWN]?.forEach { importMarkdown(context, vault, library, ui, folder, it) }
+            // Notes from other apps go where the person is; from the top of the Tabularium, into Imported as from Settings.
+            byKind[ImportKind.NOTES]?.let { importNotes(context, vault, library, ui, it, folder.takeIf { f -> f !== library.root }) }
+            val pdfs = byKind[ImportKind.PDF] ?: return@launch
+            val ps = kotlinx.coroutines.withContext(io) { SyncCore.current?.pdfPresets().orEmpty() }
+            if (ps.isEmpty()) pdfs.forEach { importPdf(context, vault, library, ui, folder, it, ask = askInk) } else pdfChoice = Triple(folder, pdfs, ps)
         }
     }
     // The atrium has PDF presets: the person chooses one (which kind, and where the notebook goes) before the PDF is added.
-    pdfChoice?.let { (dest, uri, presets) ->
+    pdfChoice?.let { (dest, uris, presets) ->
         val sty = LocalSty.current
         var chosen by remember(pdfChoice) { mutableStateOf(0) }
         androidx.compose.material3.AlertDialog(
@@ -280,15 +287,20 @@ private fun Root() {
                         android.widget.Toast.makeText(context, "The folder ${p.folder} could not be made: ${e.message}", android.widget.Toast.LENGTH_LONG).show(); dest
                     }
                     ui.changed(); pdfChoice = null
-                    pdfScope.launch { importPdf(context, vault, library, ui, target, uri, p.id) }
+                    pdfScope.launch { uris.forEach { importPdf(context, vault, library, ui, target, it, p.id, ask = askInk) } }
                 }) { Text("Add PDF") }
             },
             dismissButton = { TextButton({ pdfChoice = null }) { Text("Cancel") } },
         )
     }
-    val pickMarkdown = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val folder = mdFolder
-        if (uri != null && folder != null && library.contains(folder)) pdfScope.launch { importMarkdown(context, vault, library, ui, folder, uri) }
+    inkAsk?.let { (n, answer) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { answer.complete(null) },
+            title = { Text("This PDF has handwriting") },
+            text = { Text("Make it editable, so you can move, change and erase it? The PDF itself is kept as it is. (${if (n == 1) "1 stroke" else "$n strokes"} found.)") },
+            confirmButton = { Button({ answer.complete(true) }) { Text("Make it editable") } },
+            dismissButton = { TextButton({ answer.complete(false) }) { Text("Keep it as it is") } },
+        )
     }
     // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
     val pickNotes = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -301,7 +313,7 @@ private fun Root() {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { Storage.markImportOffered(context); offerImport = false },
             title = { Text("Bring notes over from another app?") },
-            text = { Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex) and Notion (its zipped export), or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
+            text = { Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex), Notion (its zipped export) and PDFs, or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
             confirmButton = { Button({ Storage.markImportOffered(context); offerImport = false; chooseNotes() }) { Text("Choose files") } },
             dismissButton = { TextButton({ Storage.markImportOffered(context); offerImport = false }) { Text("Not now") } },
         )
@@ -400,8 +412,7 @@ private fun Root() {
             library, ui, settings,
             StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }, ::chooseNotes, root.path,
                 { p -> pdfScope.launch { importFolder(context, vault, library, ui, p) } }),
-            { folder -> pdfFolder = folder; pickPdf.launch(arrayOf("application/pdf")) },
-            { folder -> mdFolder = folder; pickMarkdown.launch(arrayOf("text/markdown", "text/plain", "text/x-markdown", "application/octet-stream")) },
+            { folder -> importInto = folder; pickFiles.launch(arrayOf("*/*")) }, // the type of each file picks its reader (see importKind)
             { f -> requestExport(f) },
             { f -> if (vault.lock.use(f)) { wanted = f; chooseOnOpen = f; open = f } else syncing(context, f) },
             { items -> exportItems = items; pickExportDir.launch(null) },
@@ -520,8 +531,85 @@ private suspend fun addPdfPages(context: android.content.Context, vault: Vault, 
     say("Added ${sizes.size} pages")
 }
 
+/**
+ * "Make handwriting editable" (docs/goodnotes-and-editable-pdf-plan.md, E3): for each PDF of the open note that pages are drawn
+ * on, the core finds the handwriting in it and writes a copy without it. That copy is kept as a new PDF of the note (the old one
+ * is never changed) and the pages that had handwriting move onto it with their strokes, one undo step per page. With [quiet]
+ * (the check on first open) nothing is said when there is none. Returns how many pages changed.
+ */
+internal suspend fun makePdfInkEditable(context: android.content.Context, vault: Vault, file: NoteFile, canvas: InkCanvasView, quiet: Boolean = false): Int {
+    val io = kotlinx.coroutines.Dispatchers.IO
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val dir = file.disk ?: return 0
+    if (!quiet) say("Looking for handwriting…")
+    var pages = 0
+    for (source in canvas.pdfSources().sorted()) {
+        val src = java.io.File(dir, PdfSources.name(source))
+        if (!src.isFile) continue
+        val tmp = kotlinx.coroutines.withContext(io) { java.io.File.createTempFile("clean", ".pdf", context.cacheDir) }
+        try {
+            val found = kotlinx.coroutines.withContext(io) {
+                runCatching { liftedPages(app.styli.core.mobile.Mobile.liftPdf(src.path, tmp.path)) }.getOrNull()
+            } ?: continue
+            if (found.none { it.second.isNotEmpty() } || tmp.length() == 0L) continue
+            val clean = vault.nextPdfSource(file)
+            try {
+                kotlinx.coroutines.withContext(io) { tmp.inputStream().use { vault.storePdf(file, it, clean) } }
+            } catch (e: Exception) { vault.dropPdf(file, clean); say("Could not keep the PDF without its handwriting: ${e.message}"); continue }
+            val n = canvas.liftPdfInk(source, clean, found)
+            if (n == 0) vault.dropPdf(file, clean) else pages += n
+        } finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + io) { tmp.delete() } }
+    }
+    if (pages > 0) say("The handwriting on ${if (pages == 1) "1 page" else "$pages pages"} can now be changed. Undo on a page puts it back as it was.")
+    else if (!quiet) say("No handwriting Styli can make editable was found in this note's PDF.")
+    return pages
+}
+
+/**
+ * How many strokes of handwriting the pages of the open note are drawn over (in its PDFs, on the pages it shows), for the
+ * offer on first open. Reads every PDF of the note, so it is done once per note (see [PdfInkAsked]).
+ */
+internal suspend fun pdfInkShown(file: NoteFile, canvas: InkCanvasView): Int {
+    val dir = file.disk ?: return 0
+    var n = 0
+    for (source in canvas.pdfSources()) {
+        val shown = canvas.pdfPagesOf(source)
+        val src = java.io.File(dir, PdfSources.name(source))
+        if (!src.isFile) continue
+        val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { liftedPages(app.styli.core.mobile.Mobile.liftPdf(src.path, "")) }.getOrNull()
+        } ?: continue
+        found.forEachIndexed { i, p -> if (i + 1 in shown) n += p.second.size }
+    }
+    return n
+}
+
+/** The notes whose PDF handwriting was offered on first open (asked once per note on this device), by when the note was made. */
+internal object PdfInkAsked {
+    // shortcut: kept per device by the note's creation time; move it into note.json if notes ever share one.
+    private fun prefs(c: android.content.Context) = c.getSharedPreferences("pdf-ink-asked", android.content.Context.MODE_PRIVATE)
+    fun asked(c: android.content.Context, f: NoteFile) = prefs(c).getBoolean(f.created.toString(), false)
+    fun mark(c: android.content.Context, f: NoteFile) = prefs(c).edit().putBoolean(f.created.toString(), true).apply()
+}
+
+/** The core's LiftPdf answer: for each PDF page, its size and the strokes found on it. */
+private fun liftedPages(json: String): List<Pair<Pair<Int, Int>, List<LiftedStroke>>> {
+    val pages = org.json.JSONObject(json).getJSONArray("pages")
+    return (0 until pages.length()).map { i ->
+        val p = pages.getJSONObject(i)
+        val a = p.getJSONArray("strokes")
+        val strokes = (0 until a.length()).map { k ->
+            val s = a.getJSONObject(k)
+            val xs = s.getJSONArray("x"); val ys = s.getJSONArray("y")
+            val tool = if (s.optString("tool") == "highlighter") app.styli.ink.proto.Tool.TOOL_HIGHLIGHTER else app.styli.ink.proto.Tool.TOOL_PEN
+            LiftedStroke(tool, s.getInt("color"), s.getInt("width"), (0 until minOf(xs.length(), ys.length())).map { j -> Pt(xs.getInt(j).toFloat(), ys.getInt(j).toFloat(), 0L, 1f) })
+        }
+        (p.optInt("w") to p.optInt("h")) to strokes
+    }
+}
+
 /** Makes a note from the PDF at [uri]: the pages first (a size for each), then the file copied in, off the UI thread. Anything that goes wrong leaves nothing behind. */
-private suspend fun importPdf(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, folder: Folder, uri: android.net.Uri, preset: String? = null) {
+private suspend fun importPdf(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, folder: Folder, uri: android.net.Uri, preset: String? = null, ask: (suspend (Int) -> Boolean?)? = null) {
     val io = kotlinx.coroutines.Dispatchers.IO
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     val resolver = context.contentResolver
@@ -531,6 +619,7 @@ private suspend fun importPdf(context: android.content.Context, vault: Vault, li
     }?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.trim()?.ifEmpty { null } ?: "PDF"
     val sizes = kotlinx.coroutines.withContext(io) { resolver.openFileDescriptor(uri, "r")?.use { PdfPages.sizes(it) } }
     if (sizes.isNullOrEmpty()) { say("That file could not be read as a PDF (it may be damaged or protected by a password)"); return }
+    if (ask != null && addPdfEditable(context, vault, lib, ui, folder, uri, name, ask, preset)) return
     val file = try { lib.newPdf(folder, name, sizes, preset) } catch (e: java.io.IOException) { say("Could not add it: ${e.message}"); ui.changed(); return }
     file.loadError = "it is still being copied" // nothing is written for it, and it cannot be opened, until the PDF is in
     ui.changed()
@@ -538,9 +627,23 @@ private suspend fun importPdf(context: android.content.Context, vault: Vault, li
         kotlinx.coroutines.withContext(io) { (resolver.openInputStream(uri) ?: throw java.io.IOException("could not open it")).use { vault.storePdf(file, it) } }
     } catch (e: Exception) { vault.discardNew(lib, file); ui.changed(); say("Could not copy the PDF: ${e.message}"); return }
     file.loadError = null
+    if (ask != null) PdfInkAsked.mark(context, file) // its handwriting, if any, was asked about as it came in
     ui.changed()
     say("Added \"${file.name}\" (${sizes.size} pages)")
 }
+
+/** Which reader a picked file goes to, by its name: everything that is not a PDF or a Markdown file is the core's to read. */
+internal enum class ImportKind { PDF, MARKDOWN, NOTES }
+
+internal fun importKind(name: String?): ImportKind = when (name?.substringAfterLast('.', "")?.lowercase()) {
+    "pdf" -> ImportKind.PDF
+    "md", "markdown", "txt" -> ImportKind.MARKDOWN
+    else -> ImportKind.NOTES
+}
+
+private fun displayName(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+}.getOrNull()
 
 /** "Add a Markdown file": copies the text file at [uri] into [folder] as a new Markdown file. A file that is not valid text is refused. */
 private suspend fun importMarkdown(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, folder: Folder, uri: android.net.Uri) {
@@ -1360,6 +1463,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                         if (cover != null) Item("Page settings...") { open = null; pageSettings = true } else {
                         pageMenu()
                         Item("Export as PDF") { open = null; onExport(null) }
+                        if (canvas?.pdfSources()?.isNotEmpty() == true) Item("Make handwriting editable") { open = null; canvas?.let { c -> pdfScope.launch { makePdfInkEditable(context, vault, file, c) } } }
                         if (canvas?.canChoosePages() == true) Item("Export chosen pages as PDF") { open = null; canvas?.startChoosingPages() }
                         if (!phone) CycleRow("Toolbar position", RailSide.entries, RailSide.entries[settings.rail], { it.label }, { null }) { settings.rail = it.ordinal }
                         PopHeading("For testing")
@@ -1377,6 +1481,22 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         LaunchedEffect(sel == null) { if (sel == null) { selPanel = null; barDrag = androidx.compose.ui.geometry.Offset.Zero } }
         LaunchedEffect(open) { popDrag = androidx.compose.ui.geometry.Offset.Zero }
         LaunchedEffect(canvas) { while (true) { kotlinx.coroutines.delay(1000); canvas?.let { keep(it); ink = it.penColor; hlInk = it.highlighterColor; penW = it.penWidth; hlW = it.highlighterWidth } } }
+        // A PDF note whose pages still show handwriting printed in the PDF: offered once per note, on first open (E3).
+        var inkOffer by remember(file) { mutableStateOf(0) }
+        LaunchedEffect(canvas) {
+            val c = canvas ?: return@LaunchedEffect
+            if (cover != null || PdfInkAsked.asked(context, file) || c.pdfSources().isEmpty()) return@LaunchedEffect
+            val n = pdfInkShown(file, c)
+            PdfInkAsked.mark(context, file)
+            if (n > 0) inkOffer = n
+        }
+        if (inkOffer > 0) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { inkOffer = 0 },
+            title = { Text("This PDF has handwriting") },
+            text = { Text("Make it editable, so you can move, change and erase it? The PDF itself is kept as it is, and undo on a page puts it back.") },
+            confirmButton = { Button({ inkOffer = 0; canvas?.let { c -> pdfScope.launch { makePdfInkEditable(context, vault, file, c) } } }) { Text("Make it editable") } },
+            dismissButton = { TextButton({ inkOffer = 0 }) { Text("Not now") } },
+        )
         LaunchedEffect(Unit) { // a few test clips, once
             if (!settings.clipSamples && shelf.clips.isEmpty()) { sampleClips().forEach { shelf.add(it) }; clips = shelf.clips }
             settings.clipSamples = true

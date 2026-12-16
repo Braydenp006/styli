@@ -9,7 +9,8 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 - **Screenshots** of every screen come from CI (`screenshots.yml`, and the Apple workflow for iPhone and iPad): view the latest on the `screenshots` branch on github.com.
 - **Apple CI** had failed since the morning of 2026-12-15 (a download check, then two Swift errors); fixed, but the Swift written on Linux that day is compiling for the first time, so more errors may follow.
 - **Open:** the Windows `.exe` gets its icon from `go-winres` since after the `v0.1.0` tag (the tagged build has none); the iPad's sections inside still differ from the iPhone's in places (check the screenshots).
-- **Suggested next (2026-12-16):** phase 7, universal import (Evernote, Notion, then editable PDFs E1 to E4); the roadmap is now phases 7 to 11 in `DESIGN.md`, with AI tuning last.
+- **Phase 7 so far (2026-12-16):** GoodNotes (G2), Evernote, Notion, folders that keep their layout and convert Evernote exports inside them, editable PDF handwriting E1 to E4 (ink annotations, hand-drawn lines and handwriting stored as filled shapes become strokes on import, from a PDF notebook's menu, and offered on first open), GoodNotes' fountain pen and cut strokes, and the Apple Notes guide are built. The apps' side of E2 and E3 has not run on a device, and the Swift compiles first on Apple CI (hand checks in `HANDS-ON-TESTS.md`).
+- **Suggested next (2026-12-16):** the rest of phase 7 (scanned pages and photos through the AI reader, worker pull); the roadmap is phases 7 to 11 in `DESIGN.md`, with AI tuning last.
 
 ## Features still planned
 
@@ -41,8 +42,9 @@ Everything planned for Styli that is not built yet, gathered from `DESIGN.md`, t
 26. **First-run tours on every version.** The app is hard to understand when it opens empty and has few descriptions, so the Android and Swift apps, the desktop app and the atrium each get a short tour that plays the first time they open, with an option to skip it and not show it again. Built once all the functionality is in. (Your to-do, 2026-12-13)
 
 27. ~~**Importing whole folders from other apps**~~ Built 2026-12-14: Obsidian and Logseq vaults, Joplin and Bear Markdown exports, any Markdown folder, and folders of Notability or Samsung Notes files; found on their own on the desktop app and the tablet, picked in Files on the iPhone and iPad, or uploaded as a zip from any browser. Copy only. (Importing whole folders in `DESIGN.md`)
-28. **Evernote and Notion import: built** (2026-12-16, `importer/evernote.go`, `importer/notion.go`). Apple Notes gets a short guide instead of a reader (decided 2026-12-16). A real Notion export, if the user has one, would be worth a check. (Phase 7)
-29. **Universal import: editable PDFs and scans.** Making any PDF's handwriting editable (ink annotations and hand-drawn paths to strokes, a cleaned copy of the PDF, on import and as a button), filled-outline ink, then scanned pages and photos through the AI reader. Decided 2026-12-14, phase 7. (`goodnotes-and-editable-pdf-plan.md`, phases E1 to E4)
+28. **Evernote and Notion import: built** (2026-12-16, `importer/evernote.go`, `importer/notion.go`); Apple Notes has a guide, `docs/APPLE-NOTES.md`. A real Notion export, if you have one, would be worth a check. (Phase 7)
+29. **Editable PDF handwriting: built** (E1 to E4, 2026-12-16). Left: a fountain pen's changing width comes out even; the "already asked" mark is kept per device. Turned pages and presets with handwriting done 2026-12-16, and the plus button's "Import files" takes any file. No PDF exported from GoodNotes, Notability or Samsung Notes has been tried. (Phase 7, `goodnotes-and-editable-pdf-plan.md`)
+30. **Universal import: scans.** Scanned pages and photos through the AI reader (the editable-PDF part is item 29). Decided 2026-12-14, phase 7. (`goodnotes-and-editable-pdf-plan.md`)
 
 ## For the future (List for the future in `DESIGN.md`)
 

@@ -39,6 +39,9 @@ const (
 type Notebook struct {
 	Title string
 	Made  time.Time // zero when the other app did not say
+	// Preset is the atrium's PDF preset the person chose for a PDF ("" none),
+	// written into note.json as the apps write it.
+	Preset string
 	// PDFs are the documents pages are drawn on: PDFs[0] becomes source.pdf,
 	// PDFs[1] source-2.pdf, and so on.
 	PDFs  [][]byte
@@ -202,6 +205,9 @@ func writeInto(dir string, nb *Notebook, writer string) error {
 	}
 	meta := map[string]any{"title": SafeName(nb.Title), "kind": kind}
 	meta["made"] = time.Now().UnixMilli()
+	if nb.Preset != "" {
+		meta["preset"] = nb.Preset
+	}
 	if !nb.Made.IsZero() {
 		meta["made"] = nb.Made.UnixMilli()
 	}

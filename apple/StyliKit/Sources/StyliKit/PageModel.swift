@@ -2,6 +2,29 @@ import Foundation
 
 /// A finished stroke. [id] is 32 hex characters (16 random bytes, as the log wants). Never changes once made.
 /// A class: Kotlin compares strokes by identity, and so does this port.
+/// A stroke found in a PDF, before it is a page's (see PageModel.liftInk).
+public struct LiftedStroke {
+    public let tool: Tool
+    public let color: UInt32
+    public let width: Int
+    public let pts: [Pt]
+    public init(_ tool: Tool, _ color: UInt32, _ width: Int, _ pts: [Pt]) { self.tool = tool; self.color = color; self.width = width; self.pts = pts }
+
+    /// The core's LiftPdf answer (Mobile.liftPdf): for each PDF page, its size in page units and the strokes found on it.
+    public static func pages(_ json: String) -> [(size: (Int, Int), strokes: [LiftedStroke])] {
+        guard let o = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any], let pages = o["pages"] as? [[String: Any]] else { return [] }
+        return pages.map { p in
+            let strokes = (p["strokes"] as? [[String: Any]] ?? []).map { s -> LiftedStroke in
+                let xs = s["x"] as? [Int] ?? [], ys = s["y"] as? [Int] ?? []
+                let color = UInt32(bitPattern: Int32(truncatingIfNeeded: s["color"] as? Int ?? 0))
+                let pts = zip(xs, ys).map { Pt(Float($0), Float($1), 0, 1) }
+                return LiftedStroke(s["tool"] as? String == "highlighter" ? .highlighter : .pen, color, s["width"] as? Int ?? 1, pts)
+            }
+            return ((p["w"] as? Int ?? 0, p["h"] as? Int ?? 0), strokes)
+        }
+    }
+}
+
 public final class Item: Equatable {
     public let id: String
     public let tool: Tool
@@ -282,6 +305,17 @@ public final class PageModel: Equatable {
         endErase()
         if p.width == 0 || p.height == 0 || p == page { return false }
         commit(nowWith(page: p))
+        return true
+    }
+
+    /// A PDF's handwriting made editable (PageModel.kt's liftInk; E3): the page is drawn on `p` from now on (its PDF without the
+    /// handwriting) and the handwriting comes in as `strokes`, on top. One undo step, so undo gives the page back its PDF with the
+    /// handwriting printed on it, and no strokes. False if there is nothing to add.
+    @discardableResult
+    public func liftInk(_ p: PageSet, _ strokes: [LiftedStroke]) -> Bool {
+        endErase()
+        if strokes.isEmpty || p.width == 0 || p.height == 0 { return false }
+        commit(nowWith(items: items + strokes.map { Item(PageModel.newId(), $0.tool, $0.color, $0.width, $0.pts) }, page: p))
         return true
     }
 

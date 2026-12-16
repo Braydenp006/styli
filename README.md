@@ -62,6 +62,7 @@ The reader also handles links, grouping notes together if they are the same topi
 - Hub rebuilding protocol
 - Pinning
 - Trash and recovery
+- Import from Notability, Samsung Notes, GoodNotes, Evernote, Notion, Obsidian and other Markdown folders, and PDFs (with their handwriting made editable)
 
 ## What can I run it on?
 

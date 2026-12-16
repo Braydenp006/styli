@@ -847,6 +847,35 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         rebuildLayout(false)
     }
 
+    /**
+     * Makes the handwriting of this note's PDF number [source] editable (E3): every page drawn on it whose PDF page has some
+     * ([found], one entry per PDF page: its size in page units and its strokes) is drawn on PDF number [clean] from now on (the
+     * copy without it), with the strokes added, sized to the page. One undo step per page. Returns how many pages changed.
+     */
+    fun liftPdfInk(source: Int, clean: Int, found: List<Pair<Pair<Int, Int>, List<LiftedStroke>>>): Int {
+        var n = 0
+        for (p in notebook.pages) {
+            val k = p.page.pdfPage
+            if (k <= 0 || p.page.pdfSource != source) continue
+            val (size, strokes) = found.getOrNull(k - 1) ?: continue
+            if (strokes.isEmpty()) continue
+            // The PDF page is drawn to fill the page: its strokes are stretched the same way.
+            val sx = if (size.first > 0) p.page.width.toFloat() / size.first else 1f
+            val sy = if (size.second > 0) p.page.height.toFloat() / size.second else 1f
+            val sw = kotlin.math.sqrt(sx * sy)
+            val fitted = strokes.map { s -> LiftedStroke(s.tool, s.color, maxOf(1, (s.width * sw).roundToInt()), s.pts.map { Pt(it.x * sx, it.y * sy, it.t, it.p) }) }
+            if (p.liftInk(p.page.toBuilder().setPdfSource(clean).build(), fitted)) n++
+        }
+        if (n > 0) changed(true)
+        return n
+    }
+
+    /** The PDFs of this note that pages are drawn on (0 is source.pdf). */
+    fun pdfSources(): Set<Int> = notebook.pages.filter { it.page.pdfPage > 0 }.mapTo(HashSet()) { it.page.pdfSource }
+
+    /** The pages (from 1) of this note's PDF number [source] that some page is drawn on. */
+    fun pdfPagesOf(source: Int): Set<Int> = notebook.pages.filter { it.page.pdfPage > 0 && it.page.pdfSource == source }.mapTo(HashSet()) { it.page.pdfPage }
+
     private fun layoutKey() = notebook.pages.map { listOf(it.page.col, it.page.row, it.page.width, it.page.height, if (it.page.infinite) 1 else 0) }
 
     /** Makes [p] the page the code works on, with its place on the surface. */

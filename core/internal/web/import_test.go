@@ -139,3 +139,26 @@ func TestImportEvernote(t *testing.T) {
 		t.Fatalf("import %v", got)
 	}
 }
+
+// TestImportPDF: a PDF brought in becomes a notebook with its handwriting
+// editable, both PDFs served.
+func TestImportPDF(t *testing.T) {
+	e := newEnv(t)
+	e.v.SetNotebooks(true)
+	vault.Settle = 0
+	data := must(os.ReadFile(filepath.Join("..", "importer", "testdata", "handwriting.pdf")))
+	got := e.call(t, "POST", "/api/import", map[string]any{"name": "Lecture 3.pdf", "data": data}, 201)
+	n := got["notes"].([]any)[0].(map[string]any)
+	if n["title"] != "Lecture 3" {
+		t.Fatalf("note %v", n)
+	}
+	for _, f := range []string{"source.pdf", "source-2.pdf"} {
+		if _, err := os.Stat(filepath.Join(e.root, "Imported", "Lecture 3.ink", f)); err != nil {
+			t.Error(err)
+		}
+	}
+	pages := e.call(t, "GET", "/api/notes/"+n["id"].(string)+"/pages", nil, 200)
+	if len(pages["pages"].([]any)) != 1 {
+		t.Errorf("pages %v", pages)
+	}
+}

@@ -246,6 +246,58 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    /// MainActivity.kt's makePdfInkEditable (E3): for each PDF of the open note that pages are drawn on, the core finds the
+    /// handwriting and writes a copy without it; that copy is kept as a new PDF of the note (the old one is never changed) and
+    /// the pages that had handwriting move onto it with their strokes, one undo step per page.
+    func makePdfInkEditable(_ file: NoteFile, _ controller: CanvasController) {
+        guard let vault, let dir = Self.disk(file) else { return }
+        notice = "Looking for handwriting…"
+        Task { @MainActor [weak self] in
+            var pages = 0
+            for source in controller.pdfSources.sorted() {
+                let src = dir.appendingPathComponent(PdfSources.name(source))
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("clean-\(UUID().uuidString).pdf")
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                let found = await Task.detached { () -> [(size: (Int, Int), strokes: [LiftedStroke])] in
+                    guard FileManager.default.fileExists(atPath: src.path), let json = try? CoreBridge.liftPdf(src.path, tmp.path) else { return [] }
+                    return LiftedStroke.pages(json)
+                }.value
+                guard let self, self.vault === vault else { return }
+                if !found.contains(where: { !$0.strokes.isEmpty }) || !FileManager.default.fileExists(atPath: tmp.path) { continue }
+                let clean = vault.nextPdfSource(file)
+                let copied = await Task.detached { () -> Result<Void, Error> in
+                    guard let input = InputStream(url: tmp) else { return .failure(ModelError.io("could not open it")) }
+                    defer { input.close() }
+                    return Result { try vault.storePdf(file, input, clean) }
+                }.value
+                if case .failure(let e) = copied { vault.dropPdf(file, clean); self.notice = "Could not keep the PDF without its handwriting: \(Self.message(e))"; continue }
+                if let nb = file.notebook { NotePdfs.remember(nb, dir) }
+                let n = controller.liftPdfInk(source, clean, found)
+                if n == 0 { vault.dropPdf(file, clean) } else { pages += n }
+            }
+            self?.notice = pages > 0
+                ? "The handwriting on \(pages == 1 ? "1 page" : "\(pages) pages") can now be changed. Undo on a page puts it back as it was."
+                : "No handwriting Styli can make editable was found in this note's PDF."
+        }
+    }
+
+    /// MainActivity.kt's pdfInkShown: how many strokes of handwriting the open note's pages are drawn over, for the offer on
+    /// first open. Reads every PDF of the note, so it is done once per note (see PdfInkAsked).
+    func pdfInkShown(_ file: NoteFile, _ controller: CanvasController) async -> Int {
+        guard let dir = Self.disk(file) else { return 0 }
+        var n = 0
+        for source in controller.pdfSources {
+            let shown = controller.pdfPagesOf(source)
+            let src = dir.appendingPathComponent(PdfSources.name(source))
+            let found = await Task.detached { () -> [(size: (Int, Int), strokes: [LiftedStroke])] in
+                guard FileManager.default.fileExists(atPath: src.path), let json = try? CoreBridge.liftPdf(src.path, "") else { return [] }
+                return LiftedStroke.pages(json)
+            }.value
+            for (i, p) in found.enumerated() where shown.contains(i + 1) { n += p.strokes.count }
+        }
+        return n
+    }
+
     /// Renames a note from its editor (a tap on its name). A note is renamed closed, as from the Tabularium: the open one is
     /// saved and handed back first, then opened again under its new name.
     func renameNote(_ f: NoteFile, _ name: String) {
@@ -306,19 +358,26 @@ final class LibraryModel: ObservableObject {
 
     // MARK: Import notes (ImportNotes.kt's importNotes; the reading and writing are StyliKit's NoteImport.bringIn and the core's)
 
-    /// Brings in the files picked with the document picker, then shows the new notes in the library and says what came of it.
-    func importNotes(_ urls: [URL]) {
+    /// Brings in the files picked with the document picker into `folder` (nil: the Imported folder), then shows the new notes in
+    /// the library and says what came of it.
+    func importNotes(_ urls: [URL], into folder: Folder? = nil) {
         guard !urls.isEmpty, let vault, let lib else { return }
         let ui = self.ui, wrote = onWritten
         notice = urls.count == 1 ? "Importing the file…" : "Importing \(urls.count) files…"
         let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let dest = folder?.diskURL
         Task { @MainActor [weak self] in
-            let got = await Task.detached { () -> NoteImport.Imported in
+            var got = await Task.detached { () -> NoteImport.Imported in
                 // A picked file is readable only inside its security scope.
                 let scoped = urls.map { $0.startAccessingSecurityScopedResource() }
                 defer { for (u, s) in zip(urls, scoped) where s { u.stopAccessingSecurityScopedResource() } }
-                return NoteImport.bringIn(urls.map { ($0, $0.lastPathComponent) }, vault: vault, ui: ui, cacheDir: cache, core: CoreBridge.importNotes)
+                let core: (String, String, String) throws -> String = { p, n, root in
+                    guard let dest else { return try CoreBridge.importNotes(p, n, root) }
+                    return try CoreBridge.importNotesInto(p, n, root, dest.path)
+                }
+                return NoteImport.bringIn(urls.map { ($0, $0.lastPathComponent) }, vault: vault, ui: ui, cacheDir: cache, core: core)
             }.value
+            if dest != nil, let folder { got.into = folder.name }
             if !got.titles.isEmpty {
                 wrote() // the core looks at the folder too
                 var tries = 0
@@ -335,6 +394,42 @@ final class LibraryModel: ObservableObject {
                 }
             }
             self?.notice = got.summary
+        }
+    }
+
+    /// "Import files" for a Markdown or text file (MainActivity.kt's importMarkdown): a new Markdown note in `folder` with its
+    /// text. A file that is not valid text is refused.
+    func importMarkdown(_ url: URL, into folder: Folder) {
+        guard let vault, let lib else { return }
+        let base = url.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespaces)
+        Task { @MainActor [weak self] in
+            let read = await Task.detached { () -> Result<String, Error> in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard let input = InputStream(url: url) else { return .failure(ModelError.io("could not open it")) }
+                defer { input.close() }
+                return Result { try MarkdownDoc.decode(MarkdownDoc.readLimited(input)) }
+            }.value
+            guard let self, self.vault === vault else { return }
+            guard case .success(let text) = read else {
+                if case .failure(let e) = read { self.notice = Self.message(e) }
+                return
+            }
+            var made: NoteFile?
+            guard self.attempt("add it", { made = try lib.addFile(folder, base.isEmpty ? "Markdown" : base, .markdown) }), let file = made else { return }
+            do {
+                guard let disk = file.diskURL else { throw ModelError.io("it has no place on disk") }
+                let doc = MarkdownDoc(disk)
+                _ = try? doc.load()
+                try doc.save(text)
+            } catch {
+                vault.discardNew(lib, file)
+                self.changed()
+                self.notice = "Could not copy the file: \(Self.message(error))"
+                return
+            }
+            self.changed()
+            self.notice = "Added \"\(file.name)\""
         }
     }
 
@@ -418,6 +513,74 @@ final class LibraryModel: ObservableObject {
 
     // MARK: Add a PDF (MainActivity.kt's importPdf)
 
+    /// "This PDF has handwriting. Make it editable?" while it is asked: how many strokes were found, and where the answer
+    /// goes (true editable, false as it is, nil cancel). LibraryView shows it; answer may be called more than once.
+    struct InkAsk: Identifiable {
+        let id = UUID()
+        let strokes: Int
+        let answer: (Bool?) -> Void
+    }
+    @Published var inkAsk: InkAsk?
+
+    private func askInk(_ n: Int) async -> Bool? {
+        await withCheckedContinuation { (c: CheckedContinuation<Bool?, Never>) in
+            var done = false
+            inkAsk = InkAsk(strokes: n) { [weak self] a in
+                guard !done else { return }
+                done = true
+                self?.inkAsk = nil
+                c.resume(returning: a)
+            }
+        }
+    }
+
+    /// ImportNotes.kt's addPdfEditable: when the PDF at `url` has handwriting, asks; on yes the core writes the notebook into
+    /// `folder` with its handwriting editable and the library picks it up as it does imported notes. False when the PDF should
+    /// be added as it always is; true when it was handled here (added, failed with a notice, or cancelled).
+    private func addPdfEditable(_ url: URL, into folder: Folder, name: String, preset: String?, vault: Vault, lib: Library) async -> Bool {
+        guard let dir = folder.diskURL else { return false }
+        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let tmp = cache.appendingPathComponent("pdf-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let strokes = await Task.detached { () -> Int in
+            guard (try? FileManager.default.copyItem(at: url, to: tmp)) != nil else { return 0 }
+            return CoreBridge.pdfInk(tmp.path)
+        }.value
+        guard strokes > 0 else { return false }
+        switch await askInk(strokes) {
+        case nil: return true
+        case false?: return false
+        case true?: break
+        }
+        let ui = self.ui
+        let answer = await Task.detached { () -> Result<String, Error> in
+            ui.disk.lock()
+            defer { ui.disk.unlock() }
+            vault.mark()
+            return Result { try CoreBridge.importPdfEditable(tmp.path, name + ".pdf", dir.path, preset ?? "") }
+        }.value
+        guard case .success(let json) = answer else {
+            if case .failure(let e) = answer { notice = NoteImport.errorText(name, e.localizedDescription) }
+            return true
+        }
+        let title = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["title"] as? String ?? name
+        onWritten()
+        var tries = 0
+        while true { // as importNotes: the new files count as settled only after a moment
+            try? await Task.sleep(for: .seconds(2.5))
+            guard self.vault === vault else { return true }
+            let seen = await Task.detached { vault.look() }.value
+            if !ui.disk.try() { continue }
+            let r = vault.rescan(lib, seen, nil)
+            ui.disk.unlock()
+            if r.changed { changed() }
+            tries += 1
+            if !r.pending || tries > 3 { break }
+        }
+        notice = "Added \"\(title)\" with its handwriting editable"
+        return true
+    }
+
     /// Makes a note in `folder` from the PDF at `url` (picked with the document picker): a page for each of its pages first,
     /// then the file copied in off the main thread. Anything that goes wrong leaves nothing behind.
     func importPdf(_ url: URL, into folder: Folder, preset: String? = nil) {
@@ -431,6 +594,7 @@ final class LibraryModel: ObservableObject {
             guard let self, self.vault === vault else { return } // the folder changed meanwhile
             guard let sizes, !sizes.isEmpty else { self.notice = "That file could not be read as a PDF (it may be damaged or protected by a password)"; return }
             let base = url.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespaces)
+            if await self.addPdfEditable(url, into: folder, name: base.isEmpty ? "PDF" : base, preset: preset, vault: vault, lib: lib) { return }
             var made: NoteFile?
             guard self.attempt("add it", { made = try lib.newPdf(folder, base.isEmpty ? "PDF" : base, sizes, preset: preset) }), let file = made else { return }
             self.copying[ObjectIdentifier(file)] = true
@@ -447,6 +611,7 @@ final class LibraryModel: ObservableObject {
                 return
             }
             self.changed()
+            PdfInkAsked.mark(file) // its handwriting, if any, was asked about as it came in
             self.notice = "Added \"\(file.name)\" (\(sizes.count == 1 ? "1 page" : "\(sizes.count) pages"))"
         }
     }
@@ -524,4 +689,13 @@ final class LibraryModel: ObservableObject {
             }
         }
     }
+}
+
+/// MainActivity.kt's PdfInkAsked: the notes whose PDF handwriting was offered on first open (asked once per note on this
+/// device), by when the note was made.
+enum PdfInkAsked {
+    // shortcut: kept per device by the note's creation time; move it into note.json if notes ever share one.
+    private static func key(_ f: NoteFile) -> String { "pdfInkAsked.\(f.created)" }
+    static func asked(_ f: NoteFile) -> Bool { UserDefaults.standard.bool(forKey: key(f)) }
+    static func mark(_ f: NoteFile) { UserDefaults.standard.set(true, forKey: key(f)) }
 }

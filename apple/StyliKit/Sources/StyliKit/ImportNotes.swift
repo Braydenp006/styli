@@ -25,12 +25,12 @@ public enum NoteImport {
     }
 
     /// One short message for a finished import: how many notes came in, what was left out, and what failed.
-    public static func summary(_ titles: [String], _ skipped: [String], _ failed: [String]) -> String {
+    public static func summary(_ titles: [String], _ skipped: [String], _ failed: [String], where place: String = FOLDER) -> String {
         var s = ""
         switch titles.count {
         case 0: break
-        case 1: s += "Brought in \"\(titles[0])\" to \(FOLDER)."
-        default: s += "Brought in \(titles.count) notes to \(FOLDER)."
+        case 1: s += "Brought in \"\(titles[0])\" to \(place)."
+        default: s += "Brought in \(titles.count) notes to \(place)."
         }
         if !skipped.isEmpty {
             if !s.isEmpty { s += " " }
@@ -74,9 +74,11 @@ public enum NoteImport {
     /// What came of bringing in some files: the titles of the new notes, the core's "left out" lines, and a sentence per failure.
     public struct Imported: Equatable {
         public var titles: [String] = [], skipped: [String] = [], failed: [String] = []
+        /// The folder the notes went to, as the person reads it.
+        public var into = NoteImport.FOLDER
         public init(titles: [String] = [], skipped: [String] = [], failed: [String] = []) { self.titles = titles; self.skipped = skipped; self.failed = failed }
         /// What the person reads at the end ([summary], with the left-out lines merged).
-        public var summary: String { NoteImport.summary(titles, mergeSkipped(skipped), failed) }
+        public var summary: String { NoteImport.summary(titles, mergeSkipped(skipped), failed, where: into) }
     }
 
     /// importNotes without its Android parts: brings in [files] (each picked file and the name it shows), one at a time.

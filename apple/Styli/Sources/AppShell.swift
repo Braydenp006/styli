@@ -86,7 +86,7 @@ struct AppShell: View {
             // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
             // Any type: .note and .sdocx have no type of their own; the core says what it can't read.
             // On a view beside the sections, not around them: on iPad (no TabView between) a picker around them stops theirs
-            // (Add a PDF, the folder pickers in Settings) from opening.
+            // (Import files, the folder pickers in Settings) from opening.
             .background {
                 Color.clear.fileImporter(isPresented: $model.pickingNotes, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                     switch result {
@@ -100,7 +100,7 @@ struct AppShell: View {
                 Button("Choose files") { Storage.markImportOffered(); offerImport = false; model.pickingNotes = true }
                 Button("Not now", role: .cancel) { Storage.markImportOffered(); offerImport = false }
             } message: {
-                Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex) and Notion (its zipped export), or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
+                Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex), Notion (its zipped export) and PDFs, or a .zip of them. They go in the \(NoteImport.FOLDER) folder. You can do this later in Settings, under Import notes.")
             }
             .onAppear {
                 let c = core; model.onWritten = { [weak c] in c?.rescan() }

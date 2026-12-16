@@ -388,6 +388,35 @@ final class InkCanvasView: UIView {
         onChanged?()
     }
 
+    /// The PDFs of this note that pages are drawn on (0 is source.pdf).
+    func pdfSources() -> Set<Int> { Set(notebook.pages.filter { $0.page.pdfPage > 0 }.map { Int($0.page.pdfSource) }) }
+
+    /// The pages (from 1) of this note's PDF number `source` that some page is drawn on.
+    func pdfPagesOf(_ source: Int) -> Set<Int> { Set(notebook.pages.filter { $0.page.pdfPage > 0 && Int($0.page.pdfSource) == source }.map { Int($0.page.pdfPage) }) }
+
+    /// InkCanvasView.kt's liftPdfInk (E3): every page drawn on PDF `source` whose PDF page has handwriting (`found`, one entry per
+    /// PDF page) is drawn on PDF `clean` from now on, with the strokes added, sized to the page. One undo step per page. Returns
+    /// how many pages changed.
+    func liftPdfInk(_ source: Int, _ clean: Int, _ found: [(size: (Int, Int), strokes: [LiftedStroke])]) -> Int {
+        var n = 0
+        for p in notebook.pages {
+            let k = Int(p.page.pdfPage)
+            guard k > 0, Int(p.page.pdfSource) == source, k <= found.count else { continue }
+            let (size, strokes) = found[k - 1]
+            if strokes.isEmpty { continue }
+            // The PDF page is drawn to fill the page: its strokes are stretched the same way.
+            let sx: Float = size.0 > 0 ? Float(p.page.width) / Float(size.0) : 1
+            let sy: Float = size.1 > 0 ? Float(p.page.height) / Float(size.1) : 1
+            let sw = (sx * sy).squareRoot()
+            let fitted = strokes.map { s in LiftedStroke(s.tool, s.color, max(1, Int((Float(s.width) * sw).rounded())), s.pts.map { Pt($0.x * sx, $0.y * sy, $0.t, $0.p) }) }
+            var to = p.page
+            to.pdfSource = UInt32(clean)
+            if p.liftInk(to, fitted) { n += 1 }
+        }
+        if n > 0 { changed(true) }
+        return n
+    }
+
     /// Gives every page of the notebook the paper and, unless it is a PDF page (which keeps its own size), the [page]'s size.
     func setAllPages(_ page: PageSet) {
         for p in notebook.pages {

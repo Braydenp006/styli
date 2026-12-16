@@ -113,6 +113,7 @@ private struct InkScreen: View {
     let cover: CoverEdit? // set when this is the cover editor: the page is the note's cover
     @State private var coverName: String? // naming a cover design to save (the cover editor only)
     @State private var renaming: String? // the new name being typed, after a tap on the note's name
+    @State private var inkOffer = 0 // strokes of handwriting printed in this note's PDF, offered once on first open (E3)
 
     init(file: NoteFile, notebook: Notebook, settings: AppSettings, cover: CoverEdit? = nil, onBack: @escaping () -> Void) {
         self.file = file
@@ -204,6 +205,21 @@ private struct InkScreen: View {
         .sheet(item: $exported) { e in ShareSheet(items: [e.url]) }
         .modifier(DataWindows(controller: rail.controller))
         .alert(exportError ?? "", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") { exportError = nil } }
+        .alert("This PDF has handwriting", isPresented: Binding(get: { inkOffer > 0 }, set: { if !$0 { inkOffer = 0 } })) {
+            Button("Make it editable") { inkOffer = 0; model.makePdfInkEditable(file, rail.controller) }
+            Button("Not now", role: .cancel) { inkOffer = 0 }
+        } message: {
+            Text("Make it editable, so you can move, change and erase it? The PDF itself is kept as it is, and undo on a page puts it back.")
+        }
+        // A PDF note whose pages still show handwriting printed in the PDF: offered once per note, on first open (E3).
+        .task {
+            if cover != nil || PdfInkAsked.asked(file) { return }
+            try? await Task.sleep(for: .seconds(1)) // the canvas is made first
+            if rail.controller.pdfSources.isEmpty { return }
+            let n = await model.pdfInkShown(file, rail.controller)
+            PdfInkAsked.mark(file)
+            if n > 0 { inkOffer = n }
+        }
         .background(Sty.bg.ignoresSafeArea())
         .onChange(of: rail.open) { popSize = .zero }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); rail.keep(file) } } // the pens are changed from the menus: keep them
@@ -431,6 +447,7 @@ private struct InkScreen: View {
                 Button("Selection outline: " + (rail.settings.solid ? "solid" : "dashed")) { rail.setOutline(!rail.settings.solid) }
             }
             Button("Export as PDF") { export(nil) }
+            if !rail.controller.pdfSources.isEmpty { Button("Make handwriting editable") { rail.open = nil; model.makePdfInkEditable(file, rail.controller) } }
             Button("Export chosen pages as PDF") {
                 rail.open = nil
                 if rail.controller.canChoosePages { rail.controller.startChoosingPages() }

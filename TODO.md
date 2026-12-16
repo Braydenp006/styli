@@ -33,7 +33,7 @@ The iPhone and iPad share one Swift app (`apple/`), so everything here applies t
 - [ ] **Exporting several notes at once** as PDF from Select mode (Android has "Export as PDF" there).
 - [ ] **Search by text.** The iPhone searches names only; Android also asks the atrium, so notes are found by their words, including notes not on the device.
 - [ ] **Notes on the atrium that are not on this device.** Android shows them as rows to open or keep; the iPhone does not show them (the core's `notHereJSON` is bound but unused).
-- [ ] **"Add a Markdown file"**, bringing in an existing `.md` file (the iPhone has only "New Markdown file").
+- [x] **"Add a Markdown file"**, bringing in an existing `.md` file: done 2026-12-16 through the plus button's "Import files", which takes any file on both apps.
 - [ ] **Opening handwritten notes from the Nexus and Audire.** Only Markdown notes open from there so far (`Common.swift`, `LocalNote.canOpen`).
 
 ## The note sheet and the AI

@@ -71,7 +71,7 @@ func (s *server) importNotes(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, importer.ErrGoodNotes):
 			code, msg = "goodnotes", importer.ErrGoodNotes.Error()
 		case errors.Is(err, importer.ErrNotRecognised):
-			code, msg = "not_recognised", "Styli can bring in Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex) files, a Notion export, or a .zip of them."
+			code, msg = "not_recognised", "Styli can bring in Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex) files, PDFs, a Notion export, or a .zip of them."
 		}
 		fail(w, http.StatusUnprocessableEntity, code, msg)
 		return

@@ -27,11 +27,11 @@ object NoteImport {
     }
 
     /** One short message for a finished import: how many notes came in, what was left out, and what failed. */
-    fun summary(titles: List<String>, skipped: List<String>, failed: List<String>): String = buildString {
+    fun summary(titles: List<String>, skipped: List<String>, failed: List<String>, where: String = FOLDER): String = buildString {
         when (titles.size) {
             0 -> {}
-            1 -> append("Brought in \"${titles[0]}\" to $FOLDER.")
-            else -> append("Brought in ${titles.size} notes to $FOLDER.")
+            1 -> append("Brought in \"${titles[0]}\" to $where.")
+            else -> append("Brought in ${titles.size} notes to $where.")
         }
         if (skipped.isNotEmpty()) {
             if (isNotEmpty()) append(' ')
@@ -68,8 +68,10 @@ object NoteImport {
     }
 }
 
-/** Brings in the files at [uris] (see [NoteImport]), then shows the new notes in the library. */
-internal suspend fun importNotes(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, uris: List<android.net.Uri>) {
+/** Brings in the files at [uris] (see [NoteImport]) into [into], or the Imported folder when null, then shows the new notes in the library. */
+internal suspend fun importNotes(context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, uris: List<android.net.Uri>, into: Folder? = null) {
+    val dest = into?.disk ?: java.io.File(vault.root, NoteImport.FOLDER)
+    val where = if (into?.disk != null) into.name else NoteImport.FOLDER
     val io = kotlinx.coroutines.Dispatchers.IO
     val resolver = context.contentResolver
     Toast.makeText(context, if (uris.size == 1) "Importing the file…" else "Importing ${uris.size} files…", Toast.LENGTH_SHORT).show()
@@ -94,7 +96,7 @@ internal suspend fun importNotes(context: android.content.Context, vault: Vault,
                             }
                         }
                     }
-                    ui.disk.withLock { Mobile.importNotes(tmp.path, name, vault.root.path) }
+                    ui.disk.withLock { Mobile.importNotesInto(tmp.path, name, vault.root.path, dest.path) }
                 } finally { tmp.delete() }
             }
         }
@@ -116,5 +118,55 @@ internal suspend fun importNotes(context: android.content.Context, vault: Vault,
             if (!r.pending || ++tries > 3) break
         }
     }
-    Toast.makeText(context, NoteImport.summary(titles, NoteImport.mergeSkipped(skipped), failed), Toast.LENGTH_LONG).show()
+    Toast.makeText(context, NoteImport.summary(titles, NoteImport.mergeSkipped(skipped), failed, where), Toast.LENGTH_LONG).show()
+}
+
+/**
+ * "Make handwriting editable" for a PDF being added to [folder] (docs/goodnotes-and-editable-pdf-plan.md, E2): the core
+ * counts the handwriting in it, and when there is some, [ask] asks the person. Yes: the core writes the notebook into the
+ * folder (the PDF kept as it is, the handwriting as strokes on a copy without it), and the library picks it up as it does
+ * imported notes. Returns false when the PDF should be added as it always is (no handwriting, "keep as it is", or anything
+ * that went wrong before a note was made), true when it was handled here (added, or the person cancelled).
+ */
+internal suspend fun addPdfEditable(
+    context: android.content.Context, vault: Vault, lib: Library, ui: LibUi, folder: Folder, uri: android.net.Uri, name: String,
+    ask: suspend (Int) -> Boolean?, preset: String? = null,
+): Boolean {
+    val io = kotlinx.coroutines.Dispatchers.IO
+    val dir = folder.disk ?: return false
+    val tmp = kotlinx.coroutines.withContext(io) {
+        runCatching {
+            File.createTempFile("pdf", ".pdf", context.cacheDir).also { f ->
+                (context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("it could not be opened")).use { input -> f.outputStream().use { input.copyTo(it) } }
+            }
+        }.getOrNull()
+    } ?: return false
+    try {
+        val strokes = kotlinx.coroutines.withContext(io) { runCatching { Mobile.pdfInk(tmp.path) }.getOrDefault(0L) }
+        if (strokes <= 0L) return false
+        when (ask(strokes.toInt())) {
+            null -> return true // cancelled: nothing is added
+            false -> return false
+            true -> {}
+        }
+        kotlinx.coroutines.withContext(io) { ui.disk.withLock { vault.mark() } }
+        val answer = kotlinx.coroutines.withContext(io) { runCatching { ui.disk.withLock { Mobile.importPdfEditable(tmp.path, "$name.pdf", dir.path, preset.orEmpty()) } } }
+        answer.onFailure {
+            Toast.makeText(context, NoteImport.errorText(name, it.message), Toast.LENGTH_LONG).show()
+            return true
+        }
+        val title = runCatching { org.json.JSONObject(answer.getOrThrow()).optString("title") }.getOrNull()?.ifEmpty { null } ?: name
+        SyncCore.current?.let { s -> Thread { runCatching { s.rescan() } }.start() }
+        var tries = 0
+        while (true) { // as importNotes: the new files count as settled only after a moment
+            kotlinx.coroutines.delay(2500)
+            val r = ui.disk.withLock { vault.rescan(lib, kotlinx.coroutines.withContext(io) { vault.look() }, null) }
+            if (r.changed) ui.changed()
+            if (!r.pending || ++tries > 3) break
+        }
+        Toast.makeText(context, "Added \"$title\" with its handwriting editable", Toast.LENGTH_LONG).show()
+        return true
+    } finally {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + io) { tmp.delete() }
+    }
 }

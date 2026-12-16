@@ -158,7 +158,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onAddPdf: (Folder) -> Unit, onAddMarkdown: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onImport: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, onOpen: (NoteFile) -> Unit) {
     // While a tour step shows the sample (TourOverlay.kt), every tab is given it in place of the notes folder.
     val tour = TourState.shown
     @Suppress("NAME_SHADOWING") val lib = tour?.library ?: lib
@@ -604,10 +604,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             ) { StyIcon(Ic.PLUS, sty.ink, 28.dp) }
                             DropdownMenu(plusOpen, { plusOpen = false }) {
                                 DropdownMenuItem({ Text("New folder") }, { plusOpen = false; action = Action.NewFolder(here) })
-                                DropdownMenuItem({ Text("Add a PDF") }, { plusOpen = false; onAddPdf(here) })
                                 DropdownMenuItem({ Text("New Markdown file") }, { plusOpen = false; newMarkdown = here })
-                                DropdownMenuItem({ Text("Add a Markdown file") }, { plusOpen = false; onAddMarkdown(here) })
-                                DropdownMenuItem({ Text("Import notes from other services: later") }, { plusOpen = false }, enabled = false)
+                                DropdownMenuItem({ Text("Import files") }, { plusOpen = false; onImport(here) })
                             }
                         }
                         if (phone) {

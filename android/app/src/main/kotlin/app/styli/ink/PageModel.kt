@@ -10,6 +10,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** A stroke found in a PDF, before it is a page's (see [PageModel.liftInk]). */
+class LiftedStroke(val tool: Tool, val color: Int, val width: Int, val pts: List<Pt>)
+
 /** A finished stroke. [id] is 32 hex characters (16 random bytes, as the log wants). Never changes once made. */
 class Item(val id: String, val tool: Tool, val color: Int, val width: Int, val pts: List<Pt>) {
     /** The box round the points (left, top, right, bottom; page units), worked out once: the eraser skips strokes it cannot reach. */
@@ -236,6 +239,18 @@ class PageModel(page: PageSet = A4_LINED) {
         endErase()
         if (p.width == 0 || p.height == 0 || p == page) return false
         commit(now().copy(page = p))
+        return true
+    }
+
+    /**
+     * A PDF's handwriting made editable (docs/goodnotes-and-editable-pdf-plan.md, E3): the page is drawn on [p] from now on (its
+     * PDF without the handwriting) and the handwriting comes in as [strokes], on top. One undo step, so undo gives the page back
+     * its PDF with the handwriting printed on it, and no strokes. False if there is nothing to add.
+     */
+    fun liftInk(p: PageSet, strokes: List<LiftedStroke>): Boolean {
+        endErase()
+        if (strokes.isEmpty() || p.width == 0 || p.height == 0) return false
+        commit(now().copy(page = p, items = items + strokes.map { Item(newId(), it.tool, it.color, it.width, it.pts) }))
         return true
     }
 

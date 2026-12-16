@@ -40,9 +40,9 @@ struct LibraryView: View {
     @State private var menuOpen = UserDefaults.standard.bool(forKey: "styliMenu")
     // The plus button's pop-out (new folder, new Markdown file), the same glass card. CI opens it with -styliAdd YES.
     @State private var addOpen = UserDefaults.standard.bool(forKey: "styliAdd")
-    @State private var pickingPdf = false // Add a PDF: the document picker is up
+    @State private var pickingFiles = false // Import files: the document picker is up
     @State private var pdfChoice: PdfChoice? // the PDFs picked, waiting for the person to choose a preset
-    @State private var pdfInto: Folder? // the folder it adds to (kept apart, as the picker clears pickingPdf before it answers)
+    @State private var importInto: Folder? // the folder they go to (kept apart, as the picker clears pickingFiles before it answers)
     @State private var dragging: (token: String, item: AnyObject)? // a note or folder being dragged onto a folder
     @State private var dropOver: ObjectIdentifier? // the folder it is over
 
@@ -102,10 +102,18 @@ struct LibraryView: View {
                 CoverPicker(file: f, c: c) { model.coverFor = nil; model.changed() }.id(ObjectIdentifier(f))
             }
         }
-        .fileImporter(isPresented: $pickingPdf, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-            let into = pdfInto ?? lib.root
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            let into = importInto ?? lib.root
             switch result {
-            case .success(let urls):
+            case .success(let picked):
+                // Each file goes to the reader its type needs (MainActivity.kt's importKind), so nothing is asked about it.
+                let kind = { (u: URL) in u.pathExtension.lowercased() }
+                for u in picked where ["md", "markdown", "txt"].contains(kind(u)) { model.importMarkdown(u, into: into) }
+                // Notes from other apps go where the person is; from the top of the Tabularium, into Imported as from Settings.
+                let notes = picked.filter { !["pdf", "md", "markdown", "txt"].contains(kind($0)) }
+                if !notes.isEmpty { model.importNotes(notes, into: into === lib.root ? nil : into) }
+                let urls = picked.filter { kind($0) == "pdf" }
+                guard !urls.isEmpty else { return }
                 // With the atrium's PDF presets the person first chooses one (which kind, and where it goes), as on the tablet.
                 let api = core.api
                 Task {
@@ -114,6 +122,13 @@ struct LibraryView: View {
                 }
             case .failure(let e): model.notice = e.localizedDescription
             }
+        }
+        .alert("This PDF has handwriting", isPresented: Binding(get: { model.inkAsk != nil }, set: { if !$0 { model.inkAsk?.answer(nil) } }), presenting: model.inkAsk) { a in
+            Button("Make it editable") { a.answer(true) }
+            Button("Keep it as it is") { a.answer(false) }
+            Button("Cancel", role: .cancel) { a.answer(nil) }
+        } message: { a in
+            Text("Make it editable, so you can move, change and erase it? The PDF itself is kept as it is. (\(a.strokes == 1 ? "1 stroke" : "\(a.strokes) strokes") found.)")
         }
         .styDialog(isPresented: Binding(get: { pdfChoice != nil }, set: { if !$0 { pdfChoice = nil } })) {
             if let c = pdfChoice {
@@ -191,9 +206,8 @@ struct LibraryView: View {
         let close = { withAnimation(styMotion(.spring(duration: 0.25))) { addOpen = false } }
         return popout(btn, g, close: close) {
             menuRow("New folder") { close(); action = .newFolder(here) }
-            menuRow("Add a PDF") { close(); pdfInto = here; pickingPdf = true }
             menuRow("New Markdown file") { close(); newMarkdown(here) }
-            menuRow("Import notes from other services: later", enabled: false) {}
+            menuRow("Import files") { close(); importInto = here; pickingFiles = true }
         }
     }
 

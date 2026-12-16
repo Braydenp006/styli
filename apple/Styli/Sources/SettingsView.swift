@@ -590,7 +590,7 @@ private struct ImportCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
-            Note(text: "Bring notes over from Notability (.note files), Samsung Notes (.sdocx files) or GoodNotes (.goodnotes files), or a .zip of them: each becomes a notebook in the \(NoteImport.FOLDER) folder, with its ink, text and pictures. An Evernote export (.enex file) or a Notion export (.zip) becomes a folder of Markdown notes.")
+            Note(text: "Bring notes over from Notability (.note files), Samsung Notes (.sdocx files) or GoodNotes (.goodnotes files), or a .zip of them: each becomes a notebook in the \(NoteImport.FOLDER) folder, with its ink, text and pictures. An Evernote export (.enex file) or a Notion export (.zip) becomes a folder of Markdown notes, and a PDF a notebook with its handwriting editable. Apple Notes can't be read directly: export its notes as Markdown and zip them, or as PDFs for handwriting.")
             Button("Choose files") { model.pickingNotes = true }.buttonStyle(StyButtonStyle())
             Note(text: "Audio recordings and anything else Styli can't show yet are left out, and the summary says what. GoodNotes text boxes, shapes and pictures are not brought in yet, only the handwriting.")
 

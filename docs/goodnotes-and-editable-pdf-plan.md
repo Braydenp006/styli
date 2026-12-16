@@ -81,10 +81,10 @@ Once the strokes are editable, the same ink is still printed on the PDF under th
 | --- | --- | --- |
 | G1 | GoodNotes reader: pages, pen, highlighter, pencil, paper PDF; refusal of unknown versions | Claude (format work), tests from samples |
 | G2 | GoodNotes moved strokes, shapes, connectors, pictures (**built 2026-12-16** by Claude: the field meanings were design work); text boxes wait for a sample | Claude |
-| E1 | `pdfink`: ink annotations and stroked paths to strokes; the cleaned PDF | Claude (rewriting a PDF must not lose the page) |
-| E2 | "Make handwriting editable" on import, on every platform | Workers (UI), Claude (the core call) |
-| E3 | The button on an existing PDF notebook, tablet and iPhone and iPad | Workers, reviewed against the paste code |
-| E4 | Filled outlines: centerline; also GoodNotes' fountain-pen ink and eraser-cut strokes, which it stores as filled outlines | Claude, once there are sample exports that use them |
+| E1 | `pdfink`: ink annotations and stroked paths to strokes; the cleaned PDF (**built 2026-12-16** by Claude) | Claude (rewriting a PDF must not lose the page) |
+| E2 | "Make handwriting editable" on import, on every platform (**built 2026-12-16** by Claude, the first-open offer moved to E3) | Workers (UI), Claude (the core call) |
+| E3 | The button on an existing PDF notebook, tablet and iPhone and iPad, and the offer on first open (**built 2026-12-16** by Claude) | Workers, reviewed against the paste code |
+| E4 | Filled outlines: centerline; also GoodNotes' fountain-pen ink and eraser-cut strokes, which it stores as filled outlines | Claude. **Built 2026-12-16** (`pdfink/outline.go`; GoodNotes reads their middle line) |
 
 G1 and E1 do not depend on each other. E2 needs E1.
 

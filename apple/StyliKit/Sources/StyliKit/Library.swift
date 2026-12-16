@@ -32,6 +32,8 @@ public final class NoteFile {
     var stamp = 0
     /// Where this file is on disk now (set and moved by [Vault]); null until it is first saved.
     var disk: URL?
+    /// [disk], for the app (adding a picked Markdown file writes into it).
+    public var diskURL: URL? { disk }
     /// One of the PDFs kept in this note's folder (0 is the first), never changed, drawn behind the ink of the pages that name it.
     public func pdfFile(_ source: Int = 0) -> URL? { disk.map { $0.child(PdfSources.name(source)) } }
     /// True if this file has ink pages to open: an ink note, or a PDF that was imported (a PDF placeholder has none).
@@ -68,6 +70,8 @@ public final class Folder {
 
     /// Where this folder is on disk now (set and moved by [Vault]); null until it is first saved.
     var disk: URL?
+    /// Where this folder is on disk now, for the core to write a note into (the app's editable PDF import); read only.
+    public var diskURL: URL? { disk }
 
     public init(_ name: String, _ color: UInt32? = nil) { self.name = name; self.color = color }
 

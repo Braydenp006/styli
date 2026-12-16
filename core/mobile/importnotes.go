@@ -29,6 +29,18 @@ const importMax = 256 << 20
 // An error's text is a sentence to show; "goodnotes:" or "not_recognised:"
 // starts it when the file is one Styli can't read.
 func ImportNotes(path, name, notesDir string) (string, error) {
+	return ImportNotesInto(path, name, notesDir, filepath.Join(notesDir, ImportFolder))
+}
+
+// ImportNotesInto is ImportNotes into destDir, a folder inside notesDir (the
+// folder the person is in when they import from the plus button); the
+// answer's folders are still relative to notesDir.
+func ImportNotesInto(path, name, notesDir, destDir string) (string, error) {
+	rel, err := filepath.Rel(notesDir, destDir)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return "", errors.New("the folder to bring the notes into is not in the notes folder")
+	}
+	at := func(folder string) string { return filepath.ToSlash(filepath.Join(rel, filepath.Base(folder))) }
 	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
 	if fi, err := os.Stat(path); err != nil {
 		return "", err
@@ -44,9 +56,9 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 		var final string
 		var rep *importer.TreeReport
 		if enex {
-			final, rep, err = importer.ImportEnex(name, data, filepath.Join(notesDir, ImportFolder), true)
+			final, rep, err = importer.ImportEnex(name, data, destDir, true)
 		} else {
-			final, rep, err = importer.ImportZipTree(name, data, filepath.Join(notesDir, ImportFolder), true)
+			final, rep, err = importer.ImportZipTree(name, data, destDir, true)
 		}
 		switch {
 		case errors.Is(err, importer.ErrNotRecognised) && enex:
@@ -58,8 +70,7 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 		case err != nil:
 			return "", err
 		}
-		folder := ImportFolder + "/" + filepath.Base(final)
-		b, err := json.Marshal(map[string]any{"notes": []map[string]string{{"title": filepath.Base(final), "folder": folder}}, "skipped": rep.SkippedLines()})
+		b, err := json.Marshal(map[string]any{"notes": []map[string]string{{"title": filepath.Base(final), "folder": at(final)}}, "skipped": rep.SkippedLines()})
 		return string(b), err
 	}
 	nbs, err := importer.Import(name, data)
@@ -67,11 +78,11 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 	case errors.Is(err, importer.ErrGoodNotes):
 		return "", errors.New("goodnotes: " + importer.ErrGoodNotes.Error())
 	case errors.Is(err, importer.ErrNotRecognised):
-		return "", errors.New("not_recognised: Styli can bring in Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex) files, a Notion export, or a .zip of them.")
+		return "", errors.New("not_recognised: Styli can bring in Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes) and Evernote (.enex) files, PDFs, a Notion export, or a .zip of them.")
 	case err != nil:
 		return "", err
 	}
-	dir := filepath.Join(notesDir, ImportFolder)
+	dir := destDir
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -92,7 +103,7 @@ func ImportNotes(path, name, notesDir string) (string, error) {
 			}
 			continue
 		}
-		out = append(out, note{Title: strings.TrimSuffix(filepath.Base(folder), ".ink"), Folder: ImportFolder + "/" + filepath.Base(folder)})
+		out = append(out, note{Title: strings.TrimSuffix(filepath.Base(folder), ".ink"), Folder: at(folder)})
 		for k, n := range nb.Skipped {
 			skipped[k] += n
 		}

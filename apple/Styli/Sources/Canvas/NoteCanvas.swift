@@ -110,6 +110,18 @@ final class CanvasController: ObservableObject {
         return !made.isEmpty
     }
 
+    /// The PDFs of this note that pages are drawn on, and the pages of one of them shown (see InkCanvasView.pdfSources).
+    var pdfSources: Set<Int> { view?.pdfSources() ?? [] }
+    func pdfPagesOf(_ source: Int) -> Set<Int> { view?.pdfPagesOf(source) ?? [] }
+
+    /// Makes PDF `source`'s handwriting editable on the pages drawn on it (see InkCanvasView.liftPdfInk).
+    func liftPdfInk(_ source: Int, _ clean: Int, _ found: [(size: (Int, Int), strokes: [LiftedStroke])]) -> Int {
+        guard let v = view else { return 0 }
+        let n = v.liftPdfInk(source, clean, found)
+        refresh()
+        return n
+    }
+
     /// Whether the system draws the page dark.
     var darkPage: Bool { view?.darkPage ?? false }
 
