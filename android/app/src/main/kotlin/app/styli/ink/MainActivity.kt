@@ -1391,9 +1391,12 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                                     Modifier.offset { androidx.compose.ui.unit.IntOffset(x, 0) }.pointerInput(Unit) { detectTapGestures { } }.width(panelW).heightIn(max = 380.dp),
                                     shape = StyShapes.Lg, color = sty.surface, shadowElevation = 8.dp, border = androidx.compose.foundation.BorderStroke(1.dp, sty.edge),
                                 ) {
-                                    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
-                                        DragHandle { barDrag += it }
-                                        when (panel) { "layers" -> layersMenu(); "text" -> textMenu(); "shape" -> shapeMenu(); "connector" -> connectorMenu(); "table" -> tableMenu() }
+                                    // The grab strip sits over the panel, out of its scroll: inside it the scroll would eat the drag, and it would scroll away with the content.
+                                    Box {
+                                        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 6.dp)) {
+                                            when (panel) { "layers" -> layersMenu(); "text" -> textMenu(); "shape" -> shapeMenu(); "connector" -> connectorMenu(); "table" -> tableMenu() }
+                                        }
+                                        DragHandle(Modifier.align(Alignment.TopCenter)) { barDrag += it }
                                     }
                                 }
                             }
