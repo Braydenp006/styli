@@ -412,8 +412,8 @@ private struct StopRow: View {
                             Text(PathRules.roman(idx + 1))
                                 .font(StyType.caption).foregroundStyle(on ? Sty.honeyText : Sty.inkMuted)
                                 .padding(.horizontal, StySize.space2).padding(.vertical, 4)
-                                .background(on ? Sty.honeyTint : Sty.bg, in: StyShape.pill)
-                                .overlay { StyShape.pill.strokeBorder(on ? Sty.honeyText : Sty.edge, lineWidth: 1) }
+                                .background(on ? Sty.honeyTint : Sty.bg, in: Capsule())
+                                .overlay(Capsule().strokeBorder(on ? Sty.honeyText : Sty.edge, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Branch from \(pe.title)")
@@ -692,8 +692,8 @@ struct PathStopView: View {
             Text(label).font(StyType.ui).foregroundStyle(Sty.honeyText)
                 .padding(.horizontal, StySize.space2).padding(.vertical, 6)
                 .frame(minHeight: 36)
-                .background(Sty.honeyTint, in: StyShape.pill)
-                .overlay { StyShape.pill.strokeBorder(Sty.honeyText, lineWidth: 1) }
+                .background(Sty.honeyTint, in: Capsule())
+                .overlay(Capsule().strokeBorder(Sty.honeyText, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(what)
