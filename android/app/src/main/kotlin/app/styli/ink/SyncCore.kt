@@ -345,15 +345,15 @@ class SyncCore(private val context: Context, private val root: File, private val
     }
     private fun history(o: JSONObject) = History(o.optBoolean("on"), o.optInt("window_minutes"), o.optInt("max_versions"), o.optInt("max_age_days"), o.optInt("per_period"), o.optString("period"))
 
-    /** A match from the atrium's search: [snippet] marks each matched word between \u0001 and \u0002. */
-    data class AtriumHit(val id: String, val title: String, val path: String, val snippet: String)
+    /** A match from the atrium's search: [snippet] marks each matched word between \u0001 and \u0002; [page] is 1-based for a notebook hit. */
+    data class AtriumHit(val id: String, val title: String, val path: String, val snippet: String, val page: Int = 0)
     /** Searches the atrium, so notes not on this tablet are found too. Null when it cannot be asked (offline, unpaired, an older atrium): search only what is here then. */
     fun searchAtrium(q: String): List<AtriumHit>? {
         val c = core ?: return null
         if (!c.paired()) return null
         return runCatching {
             val a = JSONObject(c.searchAtrium(q)).optJSONArray("hits")
-            (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { AtriumHit(it.getString("id"), it.optString("title"), it.optString("path"), it.optString("snippet")) } }
+            (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { AtriumHit(it.getString("id"), it.optString("title"), it.optString("path"), it.optString("snippet"), it.optInt("page", 0)) } }
         }.getOrNull()
     }
 

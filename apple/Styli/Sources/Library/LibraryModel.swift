@@ -17,6 +17,8 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var undo: (() -> Void)?
     /// The ink note that is open (its pages may still be on their way: then "Opening…" shows).
     @Published var open: NoteFile?
+    /// 1-based page from a search hit, to jump to when [open] appears.
+    var openPage: (NoteFile, Int)?
     /// The Markdown file that is open in the editor.
     @Published var markdown: NoteFile?
     /// The note whose conflicts are being settled.
@@ -103,7 +105,7 @@ final class LibraryModel: ObservableObject {
     func close() {
         timer?.invalidate(); timer = nil
         if let v = vault, let l = lib { v.save(l); try? v.writeSettings(settings.snapshot()); v.lock.shut() }
-        vault = nil; lib = nil; root = nil; open = nil; markdown = nil; settling = nil; wanted = nil
+        vault = nil; lib = nil; root = nil; open = nil; openPage = nil; markdown = nil; settling = nil; wanted = nil
     }
 
     /// Call after changing the library, so lists draw again and any note brought back gets its pages read.
@@ -186,7 +188,7 @@ final class LibraryModel: ObservableObject {
     // MARK: Opening a note
 
     /// Opens `f`: a Markdown file in the editor, an ink note on the canvas (once its pages are read). Says why when it cannot.
-    func show(_ f: NoteFile) {
+    func show(_ f: NoteFile, page: Int = 0) {
         guard let lib, let vault else { return }
         if copying[ObjectIdentifier(f)] == true { notice = "\"\(f.name)\" is still being copied in. Try again in a moment."; return }
         if !f.hasPages && f.kind != .markdown { notice = "Styli can't open \(kindLabel(f.kind)) files yet."; return }
@@ -195,6 +197,7 @@ final class LibraryModel: ObservableObject {
         if f.kind == .markdown { markdown = f; changed(); return }
         if !vault.lock.use(f) { notice = "\"\(f.name)\" is being synced. Try again in a moment."; return }
         wanted = f
+        openPage = page > 0 ? (f, page) : nil
         open = f
         changed()
     }
@@ -323,6 +326,7 @@ final class LibraryModel: ObservableObject {
     func closeNote() {
         guard let f = open else { return }
         open = nil
+        openPage = nil
         if let v = vault, let l = lib { v.autosave(l, nil) }
         vault?.lock.leave(f)
         changed()

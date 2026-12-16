@@ -175,4 +175,14 @@ final class CoreAPITest: XCTestCase {
         XCTAssertThrowsError(try MiniJson.parse("{\"a\":}"))
         XCTAssertThrowsError(try MiniJson.parse("{\"a\":1-}"))
     }
+
+    func testSearchAtriumReadsPageNumber() {
+        let core = FakeCore()
+        core.answers["searchAtrium"] = #"{"hits":[{"id":"n1","title":"Algebra","path":"Maths/Algebra.ink","snippet":"...","page":3},{"id":"n2","title":"Notes","path":"Notes.md","snippet":"..."}]}"#
+        let hits = core.searchAtrium("matrix")
+        XCTAssertEqual([
+            SyncCore.AtriumHit(id: "n1", title: "Algebra", path: "Maths/Algebra.ink", snippet: "...", page: 3),
+            SyncCore.AtriumHit(id: "n2", title: "Notes", path: "Notes.md", snippet: "...", page: 0),
+        ], hits)
+    }
 }

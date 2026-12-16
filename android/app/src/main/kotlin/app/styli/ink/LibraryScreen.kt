@@ -160,7 +160,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onImport: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, copyInk: ((NoteFile, Folder, String) -> NoteFile)? = null, onOpen: (NoteFile) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onImport: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, copyInk: ((NoteFile, Folder, String) -> NoteFile)? = null, onOpen: (NoteFile, Int) -> Unit) {
     // While a tour step shows the sample (TourOverlay.kt), every tab is given it in place of the notes folder.
     val tour = TourState.shown
     @Suppress("NAME_SHADOWING") val lib = tour?.library ?: lib
@@ -199,9 +199,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.compose.runtime.LaunchedEffect(creating, action) { if (!creating && action == null) focus.clearFocus() }
 
-    fun open(f: NoteFile) {
+    fun open(f: NoteFile, page: Int = 0) {
         if (!f.hasPages && f.kind != FileKind.MARKDOWN) { ui.say("Styli can't open ${kindLabel(f.kind)} files yet."); return }
-        lib.open(f); onOpen(f)
+        lib.open(f); onOpen(f, page)
         val ext = when (f.kind) { FileKind.INK -> ".ink"; FileKind.MARKDOWN -> ".md"; else -> null }
         val folder = lib.root.allFiles().firstOrNull { it.second === f }?.first
         if (ext != null && folder != null) {
@@ -382,14 +382,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     AtriumMovedPrompt(sync) // a new atrium that replaces a lost one: follow it?
 
     // A note opened from that list is opened once the library has found its files.
-    var openWhenHere by remember { mutableStateOf<String?>(null) }
+    var openWhenHere by remember { mutableStateOf<Pair<String, Int>?>(null) }
     LaunchedEffect(ui.version, openWhenHere) {
-        val f = openWhenHere?.let { fileAtPath(lib, it) } ?: return@LaunchedEffect
+        val target = openWhenHere ?: return@LaunchedEffect
+        val f = fileAtPath(lib, target.first) ?: return@LaunchedEffect
         openWhenHere = null
-        open(f)
+        open(f, target.second)
     }
     /** Brings [n] here: to open it (cached, cleared again if room runs short) or, with [keep], for good. */
-    fun fetch(n: SyncCore.NotHere, keep: Boolean) {
+    fun fetch(n: SyncCore.NotHere, keep: Boolean, page: Int = 0) {
         cscope.launch {
             ui.working = true
             val r = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { if (keep) sync.download(n.id) else sync.openNote(n.id) } } } finally { ui.working = false }
@@ -398,7 +399,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 when {
                     !here -> Toast.makeText(context, "The atrium can't be reached. It downloads at the next sync.", Toast.LENGTH_LONG).show()
                     keep -> Toast.makeText(context, "\"${notHereName(n.path)}\" is on this device now.", Toast.LENGTH_SHORT).show()
-                    else -> openWhenHere = n.path
+                    else -> openWhenHere = n.path to page
                 }
             }
             ui.changed()
@@ -423,7 +424,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     }
 
     @Composable
-    fun Card(folder: Folder, file: NoteFile) {
+    fun Card(folder: Folder, file: NoteFile, page: Int = 0) {
         var menu by remember { mutableStateOf(false) }
         val w = noteWidth(ui.noteSize, phone, screenDp)
         val item = Dragged(null, file, folder, file.name, { CardFace(folder.color, file, w, cardSub(file, now), Modifier) })
@@ -431,7 +432,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             CardFace(
                 folder.color, file, w, cardSub(file, now),
                 modifier = Modifier.alpha(if (drag.item?.file === file) 0.3f else 1f) // the one being carried leaves a faint ghost behind
-                    .dragSource(drag, item, { if (ui.selecting) ui.toggle(file) else open(file) }, { menu = true }, { moved(item, it) }, enabled = !ui.selecting, onTrash = { trashed(item) }),
+                    .dragSource(drag, item, { if (ui.selecting) ui.toggle(file) else open(file, page) }, { menu = true }, { moved(item, it) }, enabled = !ui.selecting, onTrash = { trashed(item) }),
                 picked = if (ui.selecting) file in ui.selected else null,
                 onConflict = if (ui.selecting) null else ({ onConflict(file) }),
                 refresh = ui.version,
@@ -488,13 +489,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     fun LazyGridScope.gridTiles(values: List<Folder>, group: String) =
         items(values, key = { libKey(group, it) }) { FolderTile(it) }
 
-    fun LazyGridScope.gridCards(values: List<Pair<Folder, NoteFile>>, group: String) =
-        items(values, key = { libKey(group, it.second) }) { (folder, file) -> Card(folder, file) }
+    fun LazyGridScope.gridCards(values: List<Pair<Folder, NoteFile>>, group: String, pages: Map<NoteFile, Int> = emptyMap()) =
+        items(values, key = { libKey(group, it.second) }) { (folder, file) -> Card(folder, file, pages[file] ?: 0) }
 
-    fun LazyGridScope.notHereRows(list: List<SyncCore.NotHere>, group: String, showFolder: Boolean) {
+    fun LazyGridScope.notHereRows(list: List<SyncCore.NotHere>, group: String, showFolder: Boolean, pages: Map<String, Int> = emptyMap()) {
         if (list.isEmpty()) return
         fullWidth("$group-nothere-heading") { Box(Modifier.padding(top = StySize.space5)) { Section("Not on this device") } }
-        items(list, key = { "$group-nothere-${it.id}" }) { n -> NotHereCard(n, noteWidth(ui.noteSize, phone, screenDp), showFolder, { fetch(n, keep = false) }, { fetch(n, keep = true) }) }
+        items(list, key = { "$group-nothere-${it.id}" }) { n -> NotHereCard(n, noteWidth(ui.noteSize, phone, screenDp), showFolder, { fetch(n, keep = false, page = pages[n.id] ?: 0) }, { fetch(n, keep = true) }) }
     }
 
     var recordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) } // where the recording bar's glass is
@@ -520,12 +521,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // The Nexus too, once opened, so the view stays where it was (2026-12-15).
                 var nexusKept by remember { mutableStateOf(false) }
                 if (tab == 1 && !nexusKept) nexusKept = true
-                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, onOpen, ui, shown = tab == 1) }
+                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1) }
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = if (phone) StySize.space4 else StySize.space6, vertical = StySize.space5)) {
                     var settingsKept by remember { mutableStateOf(false) }
                     if (tab == 4 && !settingsKept) settingsKept = true
                     if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
-                    if (tab == 2) Column(Modifier.fillMaxSize()) { AudireScreen(sync, ui, lib, onOpen = { path -> openWhenHere = path; tab = 0 }) }
+                    if (tab == 2) Column(Modifier.fillMaxSize()) { AudireScreen(sync, ui, lib, onOpen = { path -> openWhenHere = path to 0; tab = 0 }) }
                     if (tab == 3) Column(Modifier.fillMaxSize()) {
                         TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                     }
@@ -634,11 +635,18 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     }
                                 }
                             } else if (query.isNotBlank()) {
-                                val hits = lib.search(query, ui.filter)
+                                val files = lib.root.allFiles()
+                                val hitPages = mutableMapOf<NoteFile, Int>()
+                                val fromAtrium = atriumHits.mapNotNull { h ->
+                                    files.firstOrNull { (f, file) -> file.name == notHereName(h.path) && lib.path(f) == notHereFolder(h.path) }
+                                        ?.also { if (h.page > 0) hitPages.putIfAbsent(it.second, h.page) }
+                                }.filter { ui.filter == null || it.second.kind == ui.filter }
+                                val hits = (lib.search(query, ui.filter) + fromAtrium).distinctBy { it.second }
                                 val elsewhere = atriumHits.mapNotNull { h -> notHere.firstOrNull { it.id == h.id } }
-                                if (hits.isEmpty() && elsewhere.isEmpty()) fullWidth("search-empty") { Text("Nothing named like that.", color = sty.inkMuted) }
-                                gridCards(hits, "search")
-                                notHereRows(elsewhere, "search", showFolder = true)
+                                val elsewherePages = atriumHits.filter { it.page > 0 }.associate { it.id to it.page }
+                                if (hits.isEmpty() && elsewhere.isEmpty()) fullWidth("search-empty") { Text("Nothing matched that.", color = sty.inkMuted) }
+                                gridCards(hits, "search", hitPages)
+                                notHereRows(elsewhere, "search", showFolder = true, pages = elsewherePages)
                             } else if (inFolder != null) {
                                 val folders = inFolder.folders.sortedBy { it.name.lowercase() }
                                 val files = visible(inFolder.files)
@@ -729,7 +737,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.STYLUS, sty.ink, 28.dp) }
                             Box(
-                                Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey)
+                                Modifier.size(60.dp).tourTarget("tab.quick").clip(StyShapes.Fab).background(sty.honey)
                                     .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
                                     // Quick notes only from the top of the Tabularium; inside a folder the note goes in that folder.
                                     .combinedClickable(
@@ -741,7 +749,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         } else {
                             // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                             Box(
-                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
+                                Modifier.size(60.dp).tourTarget("tab.quick").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
                                     .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
                                     // Inside a folder: a handwritten note there, named by the time (ink has no title line to name it),
                                     // but not a quick note, so the AI does not file it.

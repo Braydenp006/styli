@@ -187,6 +187,7 @@ private val TOUR = listOf(
         p("tab.recent", "The notes you opened last stay at hand."),
         p("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
         p("tab.add", "Make a new folder or note here, or bring in a PDF."),
+        p("tab.quick", "Tap Quick note to jot something down fast, or hold it to open today's daily note."),
         tap(1, "Now tap Nexus to see how your notes link together."),
     )),
     TourStep("nexus", 1, true, "Your Nexus", listOf(

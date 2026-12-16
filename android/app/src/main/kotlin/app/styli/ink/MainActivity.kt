@@ -211,6 +211,7 @@ private fun Root() {
     var exportFile by remember { mutableStateOf<NoteFile?>(null) }
     var exportPages by remember { mutableStateOf<List<PageModel>?>(null) } // only these pages of exportFile, when the person chose some
     var chooseOnOpen by remember { mutableStateOf<NoteFile?>(null) } // "Export chosen pages as PDF" in the Tabularium: the note opens with its pages to choose from
+    var openPage by remember { mutableStateOf<Pair<NoteFile, Int>?>(null) } // 1-based page from a search hit, to jump to on open
     var exportProgress by remember { mutableStateOf<ExportStatus?>(null) }
     var exportItems by remember { mutableStateOf<List<Any>?>(null) } // notes and folders chosen in select mode, waiting for a place to put their PDFs
     var exportJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -421,7 +422,7 @@ private fun Root() {
             { settling = it },
             root = root,
             copyInk = { t, f, n -> vault.copyInk(library, t, f, n) },
-        ) { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }
+        ) { f, page -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; openPage = if (page > 0) f to page else null; open = f } else syncing(context, f) }
         }
         // Opening a note grows it in from slightly smaller over the Tabularium; closing it shrinks it away.
         noteShift.AnimatedContent(
@@ -439,6 +440,7 @@ private fun Root() {
                 // A new canvas view for each file, so it starts on that file's own pages.
                 file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { only -> requestExport(file, only) }, convertSave = { vault.save(library) },
                     chooseAtStart = chooseOnOpen === file, onChooseStarted = { chooseOnOpen = null },
+                    initialPage = openPage?.takeIf { it.first === file }?.second ?: 0, onInitialPageUsed = { openPage = null },
                     relatedFiles = { library.root.allFiles().map { it.second } }, libraryVersion = { ui.version },
                     openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
@@ -752,7 +754,7 @@ private fun AccessScreen() {
 
 // Phase 0a prototype only: not styled with the Styli design system on purpose.
 @Composable
-private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: (List<PageModel>?) -> Unit, cover: CoverEdit? = null, chooseAtStart: Boolean = false, onChooseStarted: () -> Unit = {}, convertSave: () -> List<String> = { emptyList() }, relatedFiles: () -> List<NoteFile> = { emptyList() }, libraryVersion: () -> Int = { 0 }, openNote: (NoteFile) -> Unit = {}, onLibrary: () -> Unit) {
+private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: (List<PageModel>?) -> Unit, cover: CoverEdit? = null, chooseAtStart: Boolean = false, onChooseStarted: () -> Unit = {}, initialPage: Int = 0, onInitialPageUsed: () -> Unit = {}, convertSave: () -> List<String> = { emptyList() }, relatedFiles: () -> List<NoteFile> = { emptyList() }, libraryVersion: () -> Int = { 0 }, openNote: (NoteFile) -> Unit = {}, onLibrary: () -> Unit) {
     val notebook = file.notebook!!
     val pdfPages = remember(file) { file.disk?.let { PdfSources(it) } } // the PDFs behind this note's pages, opened as they are needed
     androidx.compose.runtime.DisposableEffect(pdfPages) { onDispose { pdfPages?.close() } }
@@ -948,6 +950,10 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     if (chooseAtStart) { // opened from the Tabularium to export chosen pages
                         onChooseStarted()
                         if (!it.startChoosingPages()) Toast.makeText(context, "Pages can be chosen only in a note of two or more pages, and not on a canvas", Toast.LENGTH_LONG).show()
+                    }
+                    if (initialPage > 0) { // opened from a search hit: jump to the page the words were found on
+                        onInitialPageUsed()
+                        it.post { it.readingOrder().getOrNull(initialPage - 1)?.let { target -> it.showPage(target) } }
                     }
                     // Show the opened file's own first page in the page buttons (the file already has its look).
                     val p = it.page

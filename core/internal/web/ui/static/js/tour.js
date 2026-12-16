@@ -30,6 +30,7 @@ const STEPS = [
     [".ftree", "Folders keep related notes together, with folders inside them as deep as you like."],
     [".fv-list, .fv-grid", "Your notes, newest first. Open one to read or write in it."],
     ["main .sty-btn--primary", "Make a new note here."],
+    [".fv-quick", "Tap Quick note to jot something down fast, or hold it to open today's daily note."],
     open("nexus", "Now open Nexus to see how your notes link together."),
   ] },
   { id: "nexus", route: "#/nexus", sample: true, light: true, title: "Your Nexus", points: [

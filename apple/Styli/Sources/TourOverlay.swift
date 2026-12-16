@@ -135,6 +135,7 @@ private let TOUR: [TourStep] = [
         P("tab.recent", "The notes you opened last stay at hand."),
         P("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
         P("tab.add", "Make a new folder or note here."),
+        P("tab.quick", "Tap Quick note to jot something down fast, or hold it to open today's daily note."),
         Tap(.nexus, "Now tap Nexus to see how your notes link together."),
     ]),
     TourStep(id: "nexus", section: .nexus, sample: true, title: "Your Nexus", points: [

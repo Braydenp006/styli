@@ -16,7 +16,8 @@ struct NoteScreen: View {
                 MissingNote(file: file) { model.closeNote() }
             } else if let nb = file.notebook {
                 // A new canvas for each file, so it starts on that file's own pages.
-                InkScreen(file: file, notebook: nb, settings: model.settings) { model.closeNote() }.id(ObjectIdentifier(file))
+                let startPage = model.openPage?.0 === file ? (model.openPage?.1 ?? 0) : 0
+                InkScreen(file: file, notebook: nb, settings: model.settings, initialPage: startPage) { model.closeNote() }.id(ObjectIdentifier(file))
             } else if let why = file.loadError {
                 NoteMessage(text: "This note could not be read, so it is left exactly as it is: \(why)") { model.closeNote() }
             } else {
@@ -111,14 +112,16 @@ private struct InkScreen: View {
     @State private var highlights: [HighlightRow] = []
 
     let cover: CoverEdit? // set when this is the cover editor: the page is the note's cover
+    let initialPage: Int // 1-based page from a search hit, to jump to on open (0 for default)
     @State private var coverName: String? // naming a cover design to save (the cover editor only)
     @State private var renaming: String? // the new name being typed, after a tap on the note's name
     @State private var inkOffer = 0 // strokes of handwriting printed in this note's PDF, offered once on first open (E3)
 
-    init(file: NoteFile, notebook: Notebook, settings: AppSettings, cover: CoverEdit? = nil, onBack: @escaping () -> Void) {
+    init(file: NoteFile, notebook: Notebook, settings: AppSettings, cover: CoverEdit? = nil, initialPage: Int = 0, onBack: @escaping () -> Void) {
         self.file = file
         self.notebook = notebook
         self.cover = cover
+        self.initialPage = initialPage
         self.onBack = onBack
         let r = RailState(settings: settings, file: file)
         r.noPictures = cover != nil
@@ -213,6 +216,14 @@ private struct InkScreen: View {
         }
         // A PDF note whose pages still show handwriting printed in the PDF: offered once per note, on first open (E3).
         .task {
+            if initialPage > 0 {
+                model.openPage = nil
+                try? await Task.sleep(for: .milliseconds(50))
+                rail.controller.with { v in
+                    let order = v.readingOrder()
+                    if initialPage <= order.count { v.showPage(order[initialPage - 1]) }
+                }
+            }
             if cover != nil || PdfInkAsked.asked(file) { return }
             try? await Task.sleep(for: .seconds(1)) // the canvas is made first
             if rail.controller.pdfSources.isEmpty { return }

@@ -36,6 +36,7 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var byMeaning = false // search by meaning: the atrium's linking reader finds notes about the same thing
     @State private var meaningHits: Result<[String], MeaningRefusal>? // the found notes' paths, best first; nil while asked
+    @State private var atriumHits: [SyncCore.AtriumHit] = [] // content hits from the atrium's search (with 1-based page for notebooks)
     @State private var action: LibAction?
     @State private var minute = 0 // "Edited 5 min ago" moves once a minute
     // The menu's glass pop-out (Select and View options). CI's screenshots open it with -styliMenu YES.
@@ -78,7 +79,9 @@ struct LibraryView: View {
                 .padding(.top, compact ? StySize.space3 : 0)
                 content(lib, inFolder, now: nowMs())
                     .padding(.top, StySize.space4).padding(.bottom, 96)
-                    .task(id: "\(byMeaning)|\(query)") { await findByMeaning() }
+                    .task(id: "\(byMeaning)|\(query)") {
+                        if byMeaning { await findByMeaning() } else { await findOnAtrium() }
+                    }
             }
             .padding(.horizontal, side)
         }
@@ -308,9 +311,18 @@ struct LibraryView: View {
                 grid(folders: [], files: hits, now: now)
             }
         } else if !q.isEmpty {
-            let hits = lib.search(q, ui.filter)
-            if hits.isEmpty { muted("Nothing named like that.") }
-            grid(folders: [], files: hits, now: now)
+            let files = lib.root.allFiles()
+            let ext: [FileKind: String] = [.ink: ".ink", .markdown: ".md", .pdf: ".pdf"]
+            var hitPages: [ObjectIdentifier: Int] = [:]
+            let fromAtrium = atriumHits.compactMap { h -> (Folder, NoteFile)? in
+                guard let found = files.first(where: { (lib.path($0.0) + [$0.1.name + (ext[$0.1.kind] ?? "")]).joined(separator: "/") == h.path }) else { return nil }
+                if h.page > 0 && hitPages[ObjectIdentifier(found.1)] == nil { hitPages[ObjectIdentifier(found.1)] = h.page }
+                return found
+            }.filter { ui.filter == nil || $0.1.kind == ui.filter }
+            var seen = Set<ObjectIdentifier>()
+            let hits = (lib.search(q, ui.filter) + fromAtrium).filter { seen.insert(ObjectIdentifier($0.1)).inserted }
+            if hits.isEmpty { muted("Nothing matched that.") }
+            grid(folders: [], files: hits, now: now, pages: hitPages)
         } else if let f = inFolder {
             let files = visible(lib, f.files)
             if f.folders.isEmpty && f.files.isEmpty {
@@ -348,6 +360,18 @@ struct LibraryView: View {
             }
         }.value
         if !Task.isCancelled { meaningHits = found }
+    }
+
+    /// Asks the atrium's full-text search so notes on this device are found by their words too, with the page a hit came from.
+    private func findOnAtrium() async {
+        atriumHits = []
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !byMeaning, !q.isEmpty else { return }
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        guard !Task.isCancelled else { return }
+        let api = core.api
+        let found = await Task.detached { api?.searchAtrium(q) ?? [] }.value
+        if !Task.isCancelled { atriumHits = found }
     }
 
     private func muted(_ s: String) -> some View { Text(s).font(StyType.body).foregroundStyle(Sty.inkMuted) }
@@ -404,14 +428,14 @@ struct LibraryView: View {
     }
 
     /// Folders first, packed close together from the left (not spread over columns as wide as the covers), then the files.
-    private func grid(folders: [Folder], files: [(Folder, NoteFile)], now: Int) -> some View {
+    private func grid(folders: [Folder], files: [(Folder, NoteFile)], now: Int, pages: [ObjectIdentifier: Int] = [:]) -> some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
             if !folders.isEmpty {
                 FlowLayout(spacing: gridGap(ui.folderSize), lineSpacing: gridGap(ui.folderSize)) { ForEach(folders.indices, id: \.self) { i in tile(folders[i]) } }
             }
             if !files.isEmpty {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: gridGap(ui.noteSize)) {
-                    ForEach(files.indices, id: \.self) { i in card(files[i].0, files[i].1, now: now) }
+                    ForEach(files.indices, id: \.self) { i in card(files[i].0, files[i].1, now: now, page: pages[ObjectIdentifier(files[i].1)] ?? 0) }
                 }
             }
         }
@@ -435,11 +459,11 @@ struct LibraryView: View {
 
     // MARK: Cards and tiles
 
-    private func card(_ folder: Folder, _ file: NoteFile, now: Int) -> some View {
+    private func card(_ folder: Folder, _ file: NoteFile, now: Int, page: Int = 0) -> some View {
         CardFace(color: folder.color, file: file, width: noteWidth(ui.noteSize), sub: cardSub(file, now),
                  picked: ui.selecting ? ui.selected.contains { ($0 as AnyObject) === file } : nil,
                  onConflict: ui.selecting ? nil : { model.settling = file }, refresh: model.version)
-            .onTapGesture { if ui.selecting { set { ui.toggle(file) } } else { model.show(file) } }
+            .onTapGesture { if ui.selecting { set { ui.toggle(file) } } else { model.show(file, page: page) } }
             .contextMenu {
                 if !ui.selecting {
                     if file.contested && !file.missing { Button("Settle conflict") { model.settling = file } }
@@ -548,6 +572,7 @@ struct LibraryView: View {
                     if let f = made { model.show(f) }
                 } label: { honey { StyIcon(ic: .lines, color: Sty.onHoney, size: 26) } }
                 .buttonStyle(.plain).accessibilityLabel(top ? "Quick note" : "New note in \(here.name)")
+                .tourTarget("tab.quick")
                 .simultaneousGesture(holdForToday)
             } else {
                 // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
@@ -565,6 +590,7 @@ struct LibraryView: View {
                     if let f = made { model.show(f) }
                 } label: { fab { StyIcon(ic: .lines, size: 26) } }
                 .buttonStyle(.plain).accessibilityLabel(top ? "Quick note" : "New note in \(here.name)")
+                .tourTarget("tab.quick")
                 .simultaneousGesture(holdForToday)
                 Button { action = .newFile(here) } label: { honey { StyIcon(ic: .stylus, color: Sty.onHoney, size: 28) } }
                     .buttonStyle(.plain).accessibilityLabel("New note")

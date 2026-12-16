@@ -156,7 +156,7 @@ extension CoreAPI {
     public func searchAtrium(_ q: String) -> [SyncCore.AtriumHit]? {
         if !paired() { return nil }
         return try? CoreJson.objects(try CoreJson.object(try searchAtrium(Optional(q)))["hits"]).map {
-            SyncCore.AtriumHit(id: try CoreJson.requireString($0, "id"), title: CoreJson.string($0["title"]), path: CoreJson.string($0["path"]), snippet: CoreJson.string($0["snippet"]))
+            SyncCore.AtriumHit(id: try CoreJson.requireString($0, "id"), title: CoreJson.string($0["title"]), path: CoreJson.string($0["path"]), snippet: CoreJson.string($0["snippet"]), page: CoreJson.int($0["page"]))
         }
     }
 
@@ -225,10 +225,12 @@ public enum SyncCore {
         public init(id: String, path: String, kind: String, downloading: Bool) { self.id = id; self.path = path; self.kind = kind; self.downloading = downloading }
     }
 
-    /// A match from the atrium's search: [snippet] marks each matched word between \u{1} and \u{2}.
+    /// A match from the atrium's search: [snippet] marks each matched word between \u{1} and \u{2}; [page] is 1-based for a notebook hit.
     public struct AtriumHit: Equatable, Hashable {
-        public var id: String, title: String, path: String, snippet: String
-        public init(id: String, title: String, path: String, snippet: String) { self.id = id; self.title = title; self.path = path; self.snippet = snippet }
+        public var id: String, title: String, path: String, snippet: String, page: Int
+        public init(id: String, title: String, path: String, snippet: String, page: Int = 0) {
+            self.id = id; self.title = title; self.path = path; self.snippet = snippet; self.page = page
+        }
     }
 
     /// One stop of a path. [path] is the link as written, relative to the path's own folder. [state] is "here", "not_here" (Download), "trash" (Restore) or "missing"; it is only shown, never saved.
