@@ -224,7 +224,7 @@ struct AppShell: View {
                 if !side && section != .nexus { Color.clear.frame(height: barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false).animation(RecordingDock.morph(StyA11y.calm), value: barH) }
             }
             // The bar floats low over the page in portrait and along the left in landscape, integrating recording and docked cards.
-            // A tap anywhere on the page closes a section's hold card (the card itself floats above the bar).
+            // A tap anywhere on the page closes a section's grown menu (the menu itself is inside the pill).
             .overlay {
                 if heldSection != nil {
                     Color.clear.contentShape(Rectangle())
@@ -443,8 +443,7 @@ private struct SectionBar: View {
     @Namespace private var tabSpace // the honey lens slides from the tab just left to the one just tapped
     @State private var rowWidth: CGFloat = 0
     @State private var colHeight: CGFloat = 0
-    @State private var wholeW: CGFloat = 0 // the whole pill, so the hold card clears it (it opens above or beside the bar)
-    @State private var wholeH: CGFloat = 0
+    @State private var swallowed = false // the release of the hold that opened a section's menu is not a tap
 
     var body: some View {
         glassShell
@@ -453,55 +452,22 @@ private struct SectionBar: View {
     /// One glass surface for the bar in whichever state it is in: the whole pill, or the same pill shrunk to its icons.
     /// Minimizing is one view changing size, not two swapping, so the icons stay put inside the glass. No
     /// GlassEffectContainer: it let the surfaces merge and refract each other's icons; one surface renders clean.
+    /// A hold grows the same pill into the held section's menu (never a card floating off the bar).
     @ViewBuilder private var glassShell: some View {
         Group {
             if vertical { verticalBar } else { horizontalBar }
         }
         .animation(RecordingDock.morph(StyA11y.calm), value: minimized)
-        .background {
-            GeometryReader { b in
-                Color.clear
-                    .onAppear { wholeW = b.size.width; wholeH = b.size.height }
-                    .onChange(of: b.size.width) { _, v in wholeW = v }
-                    .onChange(of: b.size.height) { _, v in wholeH = v }
-            }
-        }
-        // The hold card never touches the bar: along the bottom it floats above the whole pill (over the recording
-        // strip and a docked card too), standing at the left it opens beside it. The padding is what moves it out:
-        // the overlay aligns the padded child to the bar, and the spacer lands between them.
-        .overlay(alignment: vertical ? .leading : .bottom) { holdCard }
-    }
-
-    /// What a hold on a section opened: the section's own making, laid out like the system's own menu — glass, no
-    /// button chrome, plain rows with separators — floating off the bar. A tap on the page (the shell's scrim) or on
-    /// any of its buttons closes it.
-    @ViewBuilder private var holdCard: some View {
-        if let s = held {
-            VStack(alignment: .leading, spacing: 0) {
-                menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } }
-            }
-            .padding(.vertical, 6).padding(.horizontal, 10)
-            .frame(width: 250, alignment: .leading)
-            .buttonStyle(.plain) // no blue button chrome: a menu row, as the system's menus draw them
-            .font(StyType.body)
-            .foregroundStyle(Sty.ink)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-                shape.fill(Color.clear).styGlass(in: shape, tinted: true, interactive: false)
-            }
-            .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Sty.edge, lineWidth: 1) }
-            .padding(vertical ? .leading : .bottom, (vertical ? wholeW : wholeH) + StySize.space2)
-            .transition(.scale(scale: 0.92, anchor: vertical ? .leading : .bottom).combined(with: .opacity))
-        }
+        .animation(RecordingDock.morph(StyA11y.calm), value: held)
     }
 
     /// The bar standing at the left (iPad landscape): a Liquid Glass pill that integrates recording and docked cards.
     /// It is always only the icons, one width: it never shrinks or grows sideways. While recording it grows upward
-    /// (the strip sits over the tabs, as the bottom bar grows up in portrait); a docked card or sheet still opens
-    /// beside it, widening the glass.
+    /// (the strip sits over the tabs, as the bottom bar grows up in portrait); a held section's menu grows upward
+    /// too, a column over the icons; a docked card or sheet still opens beside it, widening the glass.
     @ViewBuilder private var verticalBar: some View {
         let recording = (rec.note != nil || rec.starting) && !rec.expanded
-        let expanded = recording || docked != nil
+        let expanded = recording || docked != nil || held != nil
         let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 38, style: .continuous)
         let heavyTint = docked?.tinted == true
         let barBg = ZStack {
@@ -510,7 +476,11 @@ private struct SectionBar: View {
                 .opacity(heavyTint ? 1 : 0) // a merged card deepens the glass, it does not replace it; the deepening crossfades
         }
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                if let s = held {
+                    menuColumn(s)
+                    Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+                }
                 if recording {
                     RecordingDockVerticalContent().transition(.move(edge: .bottom).combined(with: .opacity))
                     Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space2)
@@ -553,7 +523,7 @@ private struct SectionBar: View {
 
     @ViewBuilder private var horizontalBar: some View {
         let recording = (rec.note != nil || rec.starting) && !rec.expanded
-        let expanded = recording || docked != nil
+        let expanded = recording || docked != nil || held != nil
         let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 32, style: .continuous)
         // Liquid Glass always, tinted with the surface colour so its icons read over any page. A merged card deepens the
         // tint, it does not replace the glass with an opaque surface.
@@ -566,6 +536,16 @@ private struct SectionBar: View {
         // Pushed down by a scroll, the same bar shrinks: the names go and the pill closes around the icons, which stay
         // put (one view either way, so nothing swaps and the icons never float out of the glass).
         VStack(spacing: 0) {
+            // A held section grows the pill upward: its making in a row over the tabs, one glass, nothing floating off.
+            if let s = held {
+                HStack(spacing: 0) { menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } } }
+                    .padding(.horizontal, StySize.space2)
+                    .buttonStyle(.plain) // no blue button chrome: a menu row, as the system's menus draw them
+                    .font(StyType.body)
+                    .foregroundStyle(Sty.ink)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+            }
             // Any bottom card, sheet or player from the active section merges into the pill above the tabs.
             if let docked {
                 docked.build().transition(.move(edge: .bottom).combined(with: .opacity))
@@ -611,6 +591,8 @@ private struct SectionBar: View {
     @ViewBuilder private func item(_ s: AppSection) -> some View {
         let on = s == selection
         let tap: () -> Void = {
+            if swallowed { swallowed = false; return } // the release of the hold that opened a menu is not a tap
+            if held == s { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil }; return } // the tab whose menu is open closes it
             if minimized && on {
                 onExpand() // the pill is down to its icons: tapping the section in use brings the bar back
             } else {
@@ -636,12 +618,13 @@ private struct SectionBar: View {
             if s == .settings {
                 Button(action: tap) { label } // Settings makes nothing: nothing to offer
             } else {
-                // A hold opens the section's card above the bar with a haptic. The tab itself never moves (a system
-                // Menu lifted a copy of it out of the bar, and its popup would not open above the bar either).
+                // A hold grows the pill into the section's menu with a haptic; the tab itself never moves, and the
+                // release that ends the hold is swallowed — it opens the menu, it does not switch section.
                 Button(action: tap) { label }
                     .simultaneousGesture(
                         LongPressGesture(minimumDuration: 0.35).onEnded { _ in
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            swallowed = true
                             withAnimation(styMotion(.snappy(duration: 0.2))) { held = s }
                         }
                     )
@@ -654,8 +637,8 @@ private struct SectionBar: View {
         .tourTarget("bar.\(s.rawValue)") // the tour asks for a tap here
     }
 
-    /// What a hold-down on a section offers: the section's own making, so it need not be open first. [after] closes the
-    /// hold card, once the chosen thing has been asked for. The rows are one helper, so the card looks like one menu.
+    /// What a hold-down on a section offers: the section's own making, so it need not be open first. [after] closes
+    /// the menu, once the chosen thing has been asked for. The rows are one helper, so the pill looks like one menu.
     @ViewBuilder private func menu(_ s: AppSection, after: @escaping () -> Void = {}) -> some View {
         switch s {
         case .tabularium:
@@ -679,9 +662,23 @@ private struct SectionBar: View {
         }
     }
 
-    /// One row of a hold card, drawn as the system draws its menu rows: the whole row answers, tall as a touch.
+    /// One row of a grown menu, drawn as the system draws its menu rows: the whole row answers, tall as a touch.
     private func row(_ text: String, _ symbol: String) -> some View {
-        Label(text, systemImage: symbol).frame(minHeight: 40, alignment: .leading).contentShape(Rectangle())
+        Label(text, systemImage: symbol).frame(minHeight: 40).padding(.horizontal, StySize.space2).contentShape(Rectangle())
+    }
+
+    /// The held section's menu grown out of the standing pill: the same rows as a column over the icons (the pill
+    /// widens to them, as it widens for a docked card).
+    private func menuColumn(_ s: AppSection) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 220, alignment: .leading)
+        .buttonStyle(.plain) // no blue button chrome: a menu row, as the system's menus draw them
+        .font(StyType.body)
+        .foregroundStyle(Sty.ink)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 

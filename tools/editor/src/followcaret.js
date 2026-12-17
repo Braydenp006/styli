@@ -3,9 +3,12 @@
 // note view). After each change or cursor move, every ancestor that scrolls is scrolled so the caret line stays
 // on screen, the visible bottom being the visual viewport's (the on-screen keyboard takes its height out of it).
 // A second pass runs after the frame: on iOS the keyboard's arrival moves the page around the view while the
-// synchronous pass runs, and the settled geometry is the one the caret must be visible in.
+// synchronous pass runs, and the settled geometry is the one the caret must be visible in. The padding the caret
+// keeps from the edge is exported (CARET_PAD) so the tests follow its tuning.
 
-const PAD = 48; // the caret keeps this much clear of the edge: the floating format bar sits over the bottom while typing
+const PAD = 80; // the caret keeps this much clear of the edge, so Enter leaves a few lines below before the next follow
+
+export const CARET_PAD = PAD;
 
 export function followCaret(u) {
   if (!(u.docChanged || u.selectionSet)) return;

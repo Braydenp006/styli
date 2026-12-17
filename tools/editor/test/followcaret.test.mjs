@@ -2,7 +2,7 @@
 // editor's own non-scrolling scroller inside a scrolling page container, with the browser globals stubbed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { followCaret, move } from "../src/followcaret.js";
+import { followCaret, move, CARET_PAD } from "../src/followcaret.js";
 
 // An element with just what the follow reads: a computed overflowY, sizes, a rect and a scrollTop.
 function el(overflowY, { top = 0, bottom = 800, scrolls = true, scroller = false } = {}) {
@@ -41,9 +41,9 @@ function setup({ caretTop, caretBottom, visibleBottom = 800, rect = { top: 0, bo
 }
 
 test("a caret below the fold scrolls the page down to bring it in", () => {
-  const { page, view } = setup({ caretTop: 850, caretBottom: 874 }); // 48 of padding: 874 - (800 - 48) = 122
+  const { page, view } = setup({ caretTop: 850, caretBottom: 874 });
   assert.equal(move(view), true);
-  assert.equal(page.scrollTop, 42 + 122);
+  assert.equal(page.scrollTop, 42 + (874 - (800 - CARET_PAD)));
 });
 
 test("a caret already on screen moves nothing", () => {
@@ -53,15 +53,15 @@ test("a caret already on screen moves nothing", () => {
 });
 
 test("a caret above the top scrolls the page up", () => {
-  const { page, view } = setup({ caretTop: 0, caretBottom: 24 }); // (0 + 48) - 0 = 48 up
+  const { page, view } = setup({ caretTop: 0, caretBottom: 24 });
   assert.equal(move(view), true);
-  assert.equal(page.scrollTop, 42 - 48);
+  assert.equal(page.scrollTop, 42 - CARET_PAD);
 });
 
 test("the keyboard's height is respected: the visual viewport, not the rect, is the bottom", () => {
   const { page, view } = setup({ caretTop: 470, caretBottom: 494, visibleBottom: 500 });
   assert.equal(move(view), true);
-  assert.equal(page.scrollTop, 42 + (494 - (500 - 48))); // 42
+  assert.equal(page.scrollTop, 42 + (494 - (500 - CARET_PAD)));
 });
 
 test("a non-scrolling page (a short note) moves nothing, and nothing breaks", () => {
@@ -74,11 +74,10 @@ test("followCaret runs the move again after the frame, once the platform has set
   const { page, view, frames } = setup({ caretTop: 850, caretBottom: 874 });
   const before = page.scrollTop;
   followCaret({ docChanged: true, selectionSet: false, view });
-  assert.equal(page.scrollTop, before + 122);
+  assert.equal(page.scrollTop, before + (874 - (800 - CARET_PAD)));
   assert.equal(frames.length, 1);
-  page.getBoundingClientRect = () => ({ top: 0, bottom: 800 });
   frames[0]();
-  assert.equal(page.scrollTop, before + 122); // the caret is now on screen: no further move
+  assert.equal(page.scrollTop, before + (874 - (800 - CARET_PAD))); // the caret is now on screen: no further move
 });
 
 test("followCaret skips updates that change nothing the caret depends on", () => {
