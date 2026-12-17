@@ -253,13 +253,13 @@ struct MessagesPickerView: View {
     }
 
     private func sharedFile(_ note: SharedNoteEntry) -> URL? {
-        AppGroup.containerURL
+        AppGroup.containerURL?
             .appendingPathComponent("shared-files", isDirectory: true)
             .appendingPathComponent(note.relPath)
     }
 
     private func sharedPDF(_ note: SharedNoteEntry) -> URL? {
-        AppGroup.containerURL
+        AppGroup.containerURL?
             .appendingPathComponent("shared-pdfs", isDirectory: true)
             .appendingPathComponent(note.relPath)
             .appendingPathExtension("pdf")

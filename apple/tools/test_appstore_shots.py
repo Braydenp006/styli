@@ -217,5 +217,87 @@ class WatchShotsTest(unittest.TestCase):
                 self.assertEqual(appstore_sync.watch_display_type(self.shots), expected)
 
 
+class ImessageShotsTest(unittest.TestCase):
+    """Hand-captured Messages PNGs are checked for exact size and opacity, then copied untouched."""
+
+    def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmpdir.name)
+        self.imessage = self.tmp / "screenshots"
+        self.out = self.tmp / "out"
+
+    def tearDown(self) -> None:
+        self._tmpdir.cleanup()
+
+    def capture(self, dev: str, size: tuple[int, int], name: str = "01-messages.png") -> Path:
+        path = self.imessage / dev / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", size, WHITE).save(path)
+        return path
+
+    def test_accepts_every_accepted_size_into_its_own_folder(self) -> None:
+        expected = {
+            dev: [(size, self.capture(dev, size, f"0{index}-{dev}.png"))
+                  for index, size in enumerate(sizes)]
+            for dev, sizes in appstore_shots.IMESSAGE_SIZES.items()
+        }
+        total = sum(len(pairs) for pairs in expected.values())
+        self.assertEqual(appstore_shots.validate_and_copy_imessage_shots(self.imessage, self.out), total)
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["imessage"])
+        for dev, pairs in expected.items():
+            with self.subTest(device=dev):
+                self.assertEqual(
+                    sorted(p.name for p in (self.out / "imessage" / dev).iterdir()),
+                    sorted(src.name for _, src in pairs),
+                )
+            for size, src in pairs:
+                with self.subTest(device=dev, size=size):
+                    out = self.out / "imessage" / dev / src.name
+                    self.assertEqual(out.read_bytes(), src.read_bytes())
+                    with Image.open(out) as img:
+                        img.load()
+                        self.assertEqual(img.mode, "RGB")
+                        self.assertEqual(img.size, size)
+
+    def test_accepts_fully_opaque_rgba_flattened_to_rgb(self) -> None:
+        path = self.imessage / "iphone" / "01-drawer.png"
+        path.parent.mkdir(parents=True)
+        Image.new("RGBA", (1290, 2796), (14, 20, 30, 255)).save(path)
+        self.assertEqual(appstore_shots.validate_and_copy_imessage_shots(self.imessage, self.out), 1)
+        with Image.open(self.out / "imessage" / "iphone" / path.name) as img:
+            img.load()
+            self.assertEqual(img.mode, "RGB")
+            self.assertEqual(img.getpixel((10, 10)), (14, 20, 30))
+
+    def test_rejects_wrong_dimensions(self) -> None:
+        self.capture("iphone", (1290, 2795), "01-drawer.png")
+        with self.assertRaises(ValueError):
+            appstore_shots.validate_and_copy_imessage_shots(self.imessage, self.out)
+        self.assertFalse((self.out / "imessage").exists())
+
+    def test_rejects_transparent_png(self) -> None:
+        path = self.imessage / "ipad" / "01-drawer.png"
+        path.parent.mkdir(parents=True)
+        img = Image.new("RGBA", (2064, 2752), (14, 20, 30, 255))
+        img.paste((14, 20, 30, 0), (0, 0, 200, 200))
+        img.save(path)
+        with self.assertRaises(ValueError):
+            appstore_shots.validate_and_copy_imessage_shots(self.imessage, self.out)
+        self.assertFalse((self.out / "imessage").exists())
+
+    def test_sync_declares_messages_display_types(self) -> None:
+        self.assertEqual(
+            appstore_sync.IMESSAGE_DISPLAY_TYPES,
+            [
+                ("imessage/iphone", "IMESSAGE_APP_IPHONE_67"),
+                ("imessage/ipad", "IMESSAGE_APP_IPAD_PRO_3GEN_129"),
+            ],
+        )
+        self.assertEqual(
+            appstore_sync.DISPLAY_TYPES,
+            [("iphone", "APP_IPHONE_67"), ("ipad", "APP_IPAD_PRO_3GEN_129")],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

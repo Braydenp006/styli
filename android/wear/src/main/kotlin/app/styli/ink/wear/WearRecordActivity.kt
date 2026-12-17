@@ -1,6 +1,7 @@
 package app.styli.ink.wear
 
 import android.Manifest
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -67,11 +68,20 @@ private val Stop = Color(0xFFC6453A)
 class WearRecordActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Screenshot hook for the Play Store pictures: debug builds only, never a build the store ships.
+        val shotState = if (
+            (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            intent.getBooleanExtra("styliShots", false)
+        ) {
+            intent.getStringExtra("styliWearState")
+        } else {
+            null
+        }
         // Anything left from a previous meeting (the phone was away, or the watch was shut down).
         WearTransfer.flushPending(this)
         setContent {
             WatchTheme {
-                RecordScreen()
+                RecordScreen(shotState)
             }
         }
     }
@@ -92,12 +102,14 @@ private fun WatchTheme(content: @Composable () -> Unit) = MaterialTheme(
 )
 
 @Composable
-private fun RecordScreen() {
+private fun RecordScreen(shotState: String?) {
     val context = LocalContext.current
     val recorder = remember { WearRecorder(context) }
     var permitted by remember {
         mutableStateOf(
-            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            // A screenshot needs no microphone, so it never asks for one.
+            shotState != null ||
+                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         )
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -105,6 +117,9 @@ private fun RecordScreen() {
     }
     LaunchedEffect(permitted) {
         if (!permitted) ask.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    LaunchedEffect(shotState) {
+        if (shotState != null) recorder.applyShotState(shotState)
     }
 
     // A meeting is longer than the screen timeout, so the screen stays on while recording.
@@ -153,7 +168,7 @@ private fun RecordScreen() {
                 textAlign = TextAlign.Center
             )
         } else {
-            Caption()
+            Caption(shotState)
         }
     }
 }
@@ -232,10 +247,11 @@ private fun RecordButton(recording: Boolean, level: Float, enabled: Boolean, onC
 }
 
 @Composable
-private fun Caption() {
+private fun Caption(shotState: String?) {
     val pending = WearTransfer.pendingCount
     val status = WearTransfer.lastStatus
     val text = when {
+        shotState == "synced" -> "Saved · synced to atrium"
         pending == 1 -> "1 recording waiting for the phone"
         pending > 1 -> "$pending recordings waiting for the phone"
         else -> status

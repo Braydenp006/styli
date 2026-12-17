@@ -3,6 +3,7 @@ package app.styli.ink
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -66,7 +67,16 @@ class SendNoteActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = Storage.saved(this) ?: Vault.rootDir()
-        setContent { StyliTheme { SendNoteScreen(root, this@SendNoteActivity) } }
+        // Pictures for the docs, the press and the README only, and only in a debug build: `styliShots` stands sample
+        // notes in for whatever is in the folder, `styliSendState` picks the screen, `styliSendQuery` fills the search.
+        val shots = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            intent?.getBooleanExtra("styliShots", false) == true
+        val state = if (shots) intent?.getStringExtra("styliSendState") else null
+        val wanted = if (shots) intent?.getStringExtra("styliSendQuery").orEmpty() else ""
+        val initialQuery = if (state == "search") wanted.ifBlank { "Physics" } else ""
+        setContent {
+            StyliTheme { SendNoteScreen(root, this@SendNoteActivity, shots, state, initialQuery) }
+        }
     }
 }
 
@@ -107,6 +117,19 @@ private fun loadNotes(root: File): List<SharedNote> {
     }
     walk(root, emptyList())
     return out.sortedByDescending { it.modified }
+}
+
+/** The four notes the screenshot picker shows when the folder has none. Sample data only, never a real vault. */
+private fun sampleNotes(root: File): List<SharedNote> {
+    val now = System.currentTimeMillis()
+    fun sample(folder: String, title: String, kind: String, snippet: String, minutesAgo: Long) =
+        SharedNote(File(root, "$folder/$title"), title, folder, kind, snippet, now - minutesAgo * 60_000)
+    return listOf(
+        sample("Physics", "Formulas", "Handwritten", "v = u + at\ns = ut + ½at²\nv² = u² + 2as", 4),
+        sample("Work", "Atrium sync notes", "Markdown", "Atrium sync notes\nChanges queue while a phone is away\nThe atrium merges when it returns", 40),
+        sample("Reading", "Field architecture", "PDF", "PDF document", 180),
+        sample("Physics", "Lecture 1", "Handwritten", "Handwritten note", 400),
+    )
 }
 
 /** The first lines of a Markdown file that say something: not blank, not a comment, headings without their `#`. */
@@ -170,21 +193,36 @@ private fun deliver(activity: Activity, out: File, mime: String): Boolean {
     }
 }
 
+/**
+ * [shots] stands [sampleNotes] in for an empty folder, and [sendState] (`"picker"`, `"confirm"` or `"search"`) opens
+ * the screen in one of the states a picture of it wants: the search pre-filled with [initialQuery], or the export
+ * question already asked for the first handwritten note.
+ */
 @Composable
-private fun SendNoteScreen(root: File, activity: ComponentActivity) {
+private fun SendNoteScreen(
+    root: File,
+    activity: ComponentActivity,
+    shots: Boolean = false,
+    sendState: String? = null,
+    initialQuery: String = "",
+) {
     val sty = LocalSty.current
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var notes by remember { mutableStateOf<List<SharedNote>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery) }
     var asking by remember { mutableStateOf<SharedNote?>(null) }
     var exporting by remember { mutableStateOf<SharedNote?>(null) }
     var progress by remember { mutableStateOf(0 to 0) }
 
-    LaunchedEffect(root) {
+    LaunchedEffect(root, shots, sendState) {
         notes = withContext(Dispatchers.IO) { runCatching { loadNotes(root) }.getOrDefault(emptyList()) }
+        if (shots && notes.isEmpty()) notes = sampleNotes(root)
+        when (sendState) {
+            "confirm" -> asking = notes.firstOrNull { it.kind == "Handwritten" } ?: notes.firstOrNull()
+        }
         loading = false
     }
 

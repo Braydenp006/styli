@@ -145,6 +145,27 @@ class WearRecorder(private val context: Context) {
         elapsedMs = 0L
     }
 
+    /**
+     * Screenshot hook, debug builds only: puts the screen in the state a Play Store picture needs,
+     * with no microphone and no real meeting. [WearRecordActivity] refuses to call it in release.
+     */
+    fun applyShotState(state: String) {
+        when (state) {
+            "recording" -> {
+                recording = true
+                paused = false
+                elapsedMs = 84_000L
+                level = 0.72f
+            }
+            "ready", "synced" -> {
+                recording = false
+                paused = false
+                elapsedMs = 0L
+                level = 0f
+            }
+        }
+    }
+
     private fun poll() {
         val media = recorder ?: return
         if (!paused) {

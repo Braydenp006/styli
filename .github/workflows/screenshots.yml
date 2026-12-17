@@ -63,6 +63,8 @@ jobs:
       - run: make android-core ANDROID_HOME="$ANDROID_HOME"
       - run: ./gradlew assembleDebug
         working-directory: android
+      - run: ./gradlew :wear:assembleDebug
+        working-directory: android
       - name: Let the emulator use the processor's virtualisation
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -124,6 +126,22 @@ jobs:
             adb shell cmd uimode night yes
             shoot "$name-dark"
             adb shell cmd uimode night no
+            if [ "$name" = phone ]; then
+              # SendNoteActivity, the messaging screen: docs, press and the README only, since Play has no
+              # messaging-extension slot for an activity inside app.styli.ink. A directory of its own, so no
+              # picture from here can reach out/android-shots or the framed Play listing.
+              mkdir -p out/android-messaging-shots
+              i=0
+              for st in picker confirm search; do
+                i=$((i+1))
+                adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+                adb shell am force-stop app.styli.ink
+                adb shell am start -W -n app.styli.ink/.SendNoteActivity --ez styliShots true --es styliSendState "$st" >/dev/null
+                sleep 5 # sample notes, then the frame
+                adb exec-out screencap -p > "out/android-messaging-shots/messaging-0$i-$st.png"
+              done
+              ls out/android-messaging-shots
+            fi
             if [ "$name" = tablet ]; then
               adb shell settings put system user_rotation 1 # turned a quarter: the Pixel Tablet starts on its side, so this is upright
               shoot "tablet-turned-light"
@@ -132,6 +150,38 @@ jobs:
             while adb devices | grep -q emulator; do sleep 2; done
           done
           ls out/android-shots
+      # The watch, in a round Wear OS emulator: ready, recording, synced. Non-fatal, because the wear system
+      # image is missing from some runners and none of the phone or tablet pictures should depend on it.
+      - name: Photograph the watch when a Wear OS image is available
+        continue-on-error: true
+        run: |
+          apk=$(find android/wear/build/outputs/apk/debug -name '*.apk' | head -1)
+          if [ -z "$apk" ]; then echo "::warning::no Wear OS debug apk to photograph"; exit 0; fi
+          mkdir -p out/android-shots
+          sdkmanager "system-images;android-34;android-wear;x86_64" >/dev/null || exit 0
+          echo no | avdmanager create avd -n wear -k "system-images;android-34;android-wear;x86_64" -d "wearos_large_round" --force || exit 0
+          $ANDROID_HOME/emulator/emulator -avd wear -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+          adb wait-for-device || exit 0
+          booted=0
+          for _ in $(seq 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then booted=1; break; fi
+            sleep 5
+          done
+          if [ $booted = 0 ]; then echo "::warning::the Wear OS emulator did not boot"; adb emu kill || true; exit 0; fi
+          sleep 5
+          adb shell svc power stayon true || true
+          adb install -r -g "$apk" || exit 0
+          shoot() { # $1 the state the watch shows, $2 the picture's name
+            adb shell am force-stop app.styli.ink
+            adb shell am start -W -n app.styli.ink/app.styli.ink.wear.WearRecordActivity --ez styliShots true --es styliWearState "$1" >/dev/null || true
+            sleep 4
+            adb exec-out screencap -p > "out/android-shots/$2" || true
+          }
+          shoot ready wear-ready.png
+          shoot recording wear-recording.png
+          shoot synced wear-synced.png
+          adb emu kill || true
+          ls out/android-shots/wear-*.png || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -147,6 +197,14 @@ jobs:
             python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
             python3 android/tools/play_assets.py out/play-assets out/android-shots || true
           fi
+      # The messaging screen, kept apart from the Play listing: a docs and press artifact, never uploaded to Play.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots-android-messaging
+          path: out/android-messaging-shots/
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

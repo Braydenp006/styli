@@ -131,6 +131,7 @@ def main() -> int:
             ("phone", "phoneScreenshots"),
             ("tablet7", "sevenInchScreenshots"),
             ("tablet", "tenInchScreenshots"),
+            ("wear", "wearScreenshots"),
         ]:
             d = assets_dir / folder
             if d.is_dir():

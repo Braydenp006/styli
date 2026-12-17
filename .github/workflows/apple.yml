@@ -327,7 +327,7 @@ jobs:
           python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
           brew install ffmpeg >/dev/null 2>&1 || true
           if [ -d apple/Styli/screenshots ]; then
-            python3 apple/tools/appstore_shots.py apple/Styli/screenshots apple/Styli/appstore-screenshots || true
+            python3 apple/tools/appstore_shots.py apple/Styli/screenshots apple/Styli/appstore-screenshots --imessage-dir apple/StyliMessages/screenshots || true
           fi
           python3 apple/tools/appstore_header.py apple/Styli/appstore-screenshots || true
           if [ -d apple/Styli/raw-previews ]; then

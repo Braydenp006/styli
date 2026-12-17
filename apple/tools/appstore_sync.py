@@ -75,6 +75,12 @@ DISPLAY_TYPES = [
     ("ipad", "APP_IPAD_PRO_3GEN_129"),
 ]
 
+# Hand-captured Messages screenshots land under imessage/{iphone,ipad} after validation.
+IMESSAGE_DISPLAY_TYPES = [
+    ("imessage/iphone", "IMESSAGE_APP_IPHONE_67"),
+    ("imessage/ipad", "IMESSAGE_APP_IPAD_PRO_3GEN_129"),
+]
+
 PREVIEW_TYPES = [
     ("iphone", "IPHONE_67"),
     ("ipad", "IPAD_PRO_3GEN_129"),
@@ -483,6 +489,9 @@ def main() -> int:
         watch_dir = shots_dir / "watch"
         if watch_dir.is_dir() and any(watch_dir.glob("*.png")):
             display_types.append(("watch", watch_display_type(watch_dir)))
+        for folder, dtype in IMESSAGE_DISPLAY_TYPES:
+            if any((shots_dir / folder).glob("*.png")):
+                display_types.append((folder, dtype))
         sync_screenshots(loc_id, shots_dir, display_types)
         previews_dir = shots_dir / "previews"
         if previews_dir.is_dir():

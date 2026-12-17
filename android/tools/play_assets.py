@@ -9,6 +9,8 @@
   popout compositions used by the App Store set.
 - Every device gets the same sequence: 01-canvas, 02-nexus, 03-audire, 04-beyond,
   05-tabularium, 06-private-ai, 07-everything.
+- Copies the Wear OS shots raw and square (384x384 or larger, no alpha) into wear/,
+  never into the framed phone and tablet folders.
 
 Usage:
   python3 android/tools/play_assets.py <out_dir> [raw_screenshots_dir]
@@ -37,6 +39,16 @@ PLAY_SIZES = {
 }
 
 PLAY_DEVICES = ("phone", "tablet7", "tablet")
+
+# The watch set is Play's square Wear OS slot: raw screens, no frame, no bezel, no alpha.
+# (output name, raw shot name inside the screenshots directory)
+WEAR_MIN_SIZE = 384
+WEAR_BG = (12, 11, 10)
+WEAR_SHOTS = (
+    ("01-wear-ready.png", "wear-ready.png"),
+    ("02-wear-recording.png", "wear-recording.png"),
+    ("03-wear-synced.png", "wear-synced.png"),
+)
 
 # (index, slug) — the exact card sequence every Play device gets.
 PLAY_CARDS = (
@@ -409,6 +421,32 @@ def write_card(out_dir: Path, shots_dir: Path | None, device: str, index: str, s
     return out
 
 
+def export_wear_shots(shots_dir: Path, out_dir: Path) -> int:
+    """Write the watch shots raw and square into `out_dir/wear`: 1:1, opaque RGB, full bleed."""
+    shots_dir = Path(shots_dir)
+    target = Path(out_dir) / "wear"
+    written = 0
+    for out_name, shot_name in WEAR_SHOTS:
+        src = shots_dir / shot_name
+        if not src.is_file():
+            continue
+        with Image.open(src) as shot:
+            img = shot.convert("RGBA")
+        side = min(img.size)
+        left = (img.width - side) // 2
+        top = (img.height - side) // 2
+        img = img.crop((left, top, left + side, top + side))
+        if side < WEAR_MIN_SIZE:
+            img = img.resize((WEAR_MIN_SIZE, WEAR_MIN_SIZE), Image.Resampling.LANCZOS)
+        # Play rejects alpha; the screen's own black shows through and the pixels stay full bleed.
+        flat = Image.new("RGB", img.size, WEAR_BG)
+        flat.paste(img, (0, 0), img)
+        target.mkdir(parents=True, exist_ok=True)
+        flat.save(target / out_name, format="PNG", optimize=True)
+        written += 1
+    return written
+
+
 def build_play_assets(out_dir: Path, shots_dir: Path | None = None) -> list[Path]:
     """Write the Feature Graphic plus the seven cards for phone, tablet7 and tablet."""
     out_dir = Path(out_dir)
@@ -433,6 +471,11 @@ def main() -> int:
     for path in written:
         print(f"ok   {path}")
     print(f"{len(written)} Play asset(s) built")
+
+    # The watch pictures stay raw and square in their own folder, away from the framed phone and tablet cards.
+    if args.shots_dir is not None and args.shots_dir.is_dir():
+        wear = export_wear_shots(args.shots_dir, args.out_dir)
+        print(f"{wear} Wear OS screenshot(s) built in {args.out_dir / 'wear'}")
     return 0
 
 

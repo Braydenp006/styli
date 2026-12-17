@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +43,13 @@ SIZES = {
 
 # Watch screenshots are uploaded raw as captured: no frame, background or text is added.
 WATCH_SIZES = ((416, 496), (422, 514))
+
+# Messages screenshots are captured by hand — MobileSMS is not automatable in CI — and
+# committed under apple/StyliMessages/screenshots/{iphone,ipad}/. They are only validated here.
+IMESSAGE_SIZES = {
+    "iphone": ((1290, 2796), (1320, 2868)),   # 6.7" and 6.9" iPhone
+    "ipad": ((2064, 2752), (2048, 2732)),     # 13" iPad portrait
+}
 
 WATCH_SHOTS = (
     ("01-watch-ready.png", "shot-watch-ready.png"),
@@ -408,6 +416,7 @@ def main() -> int:
     p.add_argument("shots_dir", nargs="?", type=Path, help="Directory containing CI shot-*.png captures")
     p.add_argument("out_dir", nargs="?", type=Path, help="Output directory for framed App Store PNGs")
     p.add_argument("--single", type=Path, help="Frame a single input image")
+    p.add_argument("--imessage-dir", type=Path, help="Directory holding committed imessage/{iphone,ipad} PNGs")
     p.add_argument("--out", type=Path, help="Output PNG path for --single")
     p.add_argument("--device", choices=sorted(SIZES), default="iphone")
     p.add_argument("--theme", choices=["light", "dark"], default="light")
@@ -450,6 +459,9 @@ def main() -> int:
 
     made += export_watch_shots(args.shots_dir, args.out_dir)
 
+    if args.imessage_dir and args.imessage_dir.is_dir():
+        made += validate_and_copy_imessage_shots(args.imessage_dir, args.out_dir)
+
     print(f"{made} slide(s) built")
     return 0 if made > 0 else 1
 
@@ -472,6 +484,47 @@ def export_watch_shots(shots_dir: Path, out_dir: Path) -> int:
         flat.save(out, format="PNG", optimize=True)
         print(f"ok   {out}")
         made += 1
+    return made
+
+
+def validate_and_copy_imessage_shots(imessage_dir: Path, out_dir: Path) -> int:
+    """Validate the hand-captured Messages screenshots and copy them to ``out_dir/imessage``.
+
+    Each ``imessage_dir/{iphone,ipad}/*.png`` must decode, be exactly one of IMESSAGE_SIZES and
+    carry no transparency. Accepted PNGs land under ``out_dir/imessage/{device}``, kept apart from
+    the framed ``iphone/``, ``ipad/`` and raw ``watch/`` folders App Store Connect already knows.
+    """
+    made = 0
+    for dev in ("iphone", "ipad"):
+        for src in sorted((imessage_dir / dev).glob("*.png")):
+            try:
+                with Image.open(src) as raw:
+                    raw.load()
+                    shot = raw.copy()
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"{src}: not a readable PNG ({exc})") from exc
+
+            if shot.size not in IMESSAGE_SIZES[dev]:
+                accepted = " or ".join(f"{w}x{h}" for w, h in IMESSAGE_SIZES[dev])
+                raise ValueError(
+                    f"{src}: {shot.size[0]}x{shot.size[1]} is not an accepted {dev} size ({accepted})"
+                )
+
+            flat = shot
+            if shot.mode != "RGB":
+                rgba = shot.convert("RGBA")
+                if rgba.getchannel("A").getextrema()[0] < 255:
+                    raise ValueError(f"{src}: screenshots must be opaque (RGB, no alpha)")
+                flat = rgba.convert("RGB")
+
+            out = out_dir / "imessage" / dev / src.name
+            out.parent.mkdir(parents=True, exist_ok=True)
+            if flat is shot:
+                shutil.copyfile(src, out)
+            else:
+                flat.save(out, format="PNG", optimize=True)
+            print(f"ok   {out}")
+            made += 1
     return made
 
 
