@@ -3,6 +3,7 @@
 
 import AVFoundation
 import Foundation
+import StyliKit
 import WatchConnectivity
 
 /// Takes the recordings the Apple Watch sends (WatchConnectivity) and hands them to Audire's recorder. WatchConnectivity
