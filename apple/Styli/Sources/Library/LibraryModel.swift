@@ -89,9 +89,16 @@ final class LibraryModel: ObservableObject {
     static func tourSample(_ folders: [(String, [(String, FileKind)])], _ trash: [(String, FileKind, String, Int)]) -> LibraryModel {
         let m = LibraryModel()
         let l = Library()
+        var inkNotes = 0 // the first gets the tour's "Beyond one device" sketch, the rest a page of handwriting
         for (name, notes) in folders {
             guard let f: Folder = name.isEmpty ? l.root : (try? l.newFolder(name)) else { continue }
-            for (n, k) in notes { _ = try? (k == .ink ? l.newFile(f, n) : l.addFile(f, n, k)) }
+            for (n, k) in notes {
+                guard k == .ink else { _ = try? l.addFile(f, n, k); continue }
+                // Each ink note's page 1 is drawn in, so Tabularium's thumbnails have something in them.
+                guard let made = try? l.newFile(f, n), let page = made.notebook?.current, page.items.isEmpty else { continue }
+                inkNotes += 1
+                if inkNotes == 1 { Self.seedBeyondOneDevice(on: page) } else { Self.seedSampleSketch(on: page, seed: inkNotes) }
+            }
         }
         for (n, k, from, at) in trash {
             l.trash.append(Trashed(NoteFile(n, k, k == .ink ? Notebook() : nil, at, at), [from], at))
@@ -243,6 +250,49 @@ final class LibraryModel: ObservableObject {
             let by = oy + Float(ly) * scale - fs * 0.65
             _ = page.addText(max(800, bx), by, boxW, fs, text, color: isHoney ? 0xFFF2A20F : 0)
         }
+    }
+
+    /// Seeds an ink note of the tour with a page of its own: a few wavy lines of handwriting, then a box with an arrow
+    /// through it, so no thumbnail is blank. [seed] varies the lines from note to note.
+    private static func seedSampleSketch(on page: PageModel, seed: Int) {
+        let pw = page.page.width > 0 ? Float(page.page.width) : 21000
+        let ph = page.page.height > 0 ? Float(page.page.height) : 29700
+        let left = pw * 0.12
+        let top = ph * 0.11
+        let lineH = ph * 0.085
+
+        _ = page.addText(left, ph * 0.04, pw * 0.70, 700, seed % 2 == 0 ? "Notes" : "On hand", color: 0)
+        let lines = 3 + seed % 3
+        for row in 0..<lines { // handwriting from afar: a wave per line, the last of each paragraph short
+            let y = top + Float(row) * lineH
+            let len = pw * (row % 3 == 2 ? 0.40 : 0.66)
+            let n = 36
+            var pts: [Pt] = []
+            for i in 0...n {
+                let f = Float(i) / Float(n)
+                let wave = Float(sin(Double(f) * Double.pi * Double(4 + (seed + row) % 3))) * lineH * 0.16
+                pts.append(Pt(left + len * f, y + wave, i * 6, 0.7))
+            }
+            _ = page.add(.pen, 0xFF000000, 58, pts)
+        }
+
+        // A diagram below: a box, and a honey arrow running into it.
+        let bx = left
+        let by = top + Float(lines) * lineH + ph * 0.03
+        let bw = pw * 0.34
+        let bh = ph * 0.15
+        var t = 0
+        var box: [Pt] = []
+        for (x, y) in [(bx, by), (bx + bw, by), (bx + bw, by + bh), (bx, by + bh), (bx, by)] {
+            box.append(Pt(x, y, t, 0.65)); t += 40
+        }
+        _ = page.add(.pen, 0xFF000000, 62, box)
+        let ay = by + bh / 2
+        var shaft: [Pt] = []
+        for i in 0...20 { shaft.append(Pt(bx + bw * 1.30 - bw * 0.62 * Float(i) / 20, ay, t + i * 6, 0.7)) }
+        _ = page.add(.pen, 0xFFF2A20F, 58, shaft)
+        let tipX = bx + bw * 1.30
+        _ = page.add(.pen, 0xFFF2A20F, 58, [Pt(tipX - 520, ay - 380, t, 0.7), Pt(tipX, ay, t + 30, 0.7), Pt(tipX - 520, ay + 380, t + 60, 0.7)])
     }
 
     /// What the cover menu needs: the designs, the folder, and a way to open the cover editor on a note.

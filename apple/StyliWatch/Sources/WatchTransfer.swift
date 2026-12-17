@@ -26,6 +26,12 @@ final class WatchTransfer: NSObject, ObservableObject, WCSessionDelegate {
         pendingCount = session.outstandingFileTransfers.count
     }
 
+    /// Debug/CI only: paints a screenshot state without a real transfer (`-styliShots YES`).
+    func applyShotState(_ state: String) {
+        pendingCount = 0
+        lastStatus = state == "synced" ? "Saved · synced to atrium" : nil
+    }
+
     func sendRecording(at url: URL, durationMs: Int64) {
         guard WCSession.isSupported() else {
             lastStatus = "Will retry when iPhone is nearby"

@@ -98,6 +98,8 @@ jobs:
           xcodegen --spec project-sim.yml
           xcodebuild build -project Styli.xcodeproj -scheme Styli -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
+          xcodebuild build -project Styli.xcodeproj -target StyliWatch -destination "generic/platform=watchOS Simulator" \
+            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO || true
 
       # Unsigned: `xtool install Styli.ipa` on Linux signs it with your Apple ID as it installs. See docs/APPLE.md.
       - name: Build the app for a device (Styli.ipa)
@@ -199,12 +201,15 @@ jobs:
             echo "STYLI-SHOT-BEGIN $id"; base64 -i "shot-$id.jpg" | fold -w 1000; echo "STYLI-SHOT-END $id"
             if [ "$id" = "$phone" ]; then
               # Each section on the iPhone, the folder panel and the Tabularium's menu, populated with sample data.
-              for shot in tabularium nexus audire trash settings panel menu add; do
+              for shot in tabularium nexus audire trash settings panel menu add note audire-open local-ai; do
                 xcrun simctl terminate "$id" "$bundle" || true
                 case "$shot" in
                   panel) extra="-styliPanel YES"; s=tabularium; mode=light ;;
                   menu) extra="-styliMenu YES"; s=tabularium; mode=light ;;
                   add) extra="-styliAdd YES"; s=tabularium; mode=light ;;
+                  note) extra="-styliNote YES"; s=tabularium; mode=light ;;
+                  audire-open) extra="-styliAudireOpen YES"; s=audire; mode=light ;;
+                  local-ai) extra="-styliSettingsSection localAI"; s=settings; mode=light ;;
                   nexus|settings) extra=""; s=$shot; mode=dark ;;
                   *) extra=""; s=$shot; mode=light ;;
                 esac
@@ -230,6 +235,20 @@ jobs:
                 done
               done
               xcrun simctl ui "$id" appearance light || true
+              # Portrait extras for the App Store's iPhone and iPad set: Audire open on a recording, the folder panel, and Local AI.
+              for shot in audire-open panel local-ai; do
+                xcrun simctl terminate "$id" "$bundle" || true
+                case "$shot" in
+                  audire-open) extra="-styliSection audire -styliAudireOpen YES"; name=audire-open ;;
+                  panel) extra="-styliSection tabularium -styliPanel YES"; name=panel-portrait ;;
+                  *) extra="-styliSection settings -styliSettingsSection localAI"; name=local-ai-portrait ;;
+                esac
+                xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES $extra
+                sleep 7
+                xcrun simctl io "$id" screenshot "shot-ipad-$name.png"
+                sips -s format jpeg -s formatOptions 60 -Z 900 "shot-ipad-$name.png" --out "shot-ipad-$name.jpg" >/dev/null
+                echo "STYLI-SHOT-BEGIN ipad-$name"; base64 -i "shot-ipad-$name.jpg" | fold -w 1000; echo "STYLI-SHOT-END ipad-$name"
+              done
               # The iPad's note screen: a sample notebook, then a tool popout, the note menu, the page settings and the sheet, for checking the tablet layout without an iPad.
               for shot in note note-pen note-more note-page note-sheet note-dark; do
                 xcrun simctl terminate "$id" "$bundle" || true
@@ -262,6 +281,32 @@ jobs:
             xcrun simctl terminate "$id" "$bundle" || true
             xcrun simctl shutdown "$id" || true
           done
+          # One watchOS simulator photographs the Watch app's three states. Skipped when the runner has no watchOS runtime.
+          (
+            watch=$(xcrun simctl list devices available --json | python3 -c '
+            import json, re, sys
+            devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "watchOS" in rt for d in ds]
+            series = [d for d in devs if re.match(r"Apple Watch Series 1[0-2].*46mm", d["name"])]
+            ultra = [d for d in devs if re.match(r"Apple Watch Ultra [34]", d["name"])]
+            pick = series or ultra or devs
+            print(pick[-1]["udid"] if pick else "")')
+            if [ -n "$watch" ]; then
+              watchapp=$(find build/dd/Build/Products -name StyliWatch.app -maxdepth 3 | head -1)
+              if [ -n "$watchapp" ]; then
+                xcrun simctl boot "$watch" || true
+                xcrun simctl bootstatus "$watch" -b
+                xcrun simctl install "$watch" "$watchapp"
+                for state in ready recording synced; do
+                  xcrun simctl terminate "$watch" app.styli.ink.watchkitapp >/dev/null 2>&1 || true
+                  xcrun simctl launch "$watch" app.styli.ink.watchkitapp -styliShots YES -styliWatchState "$state"
+                  sleep 6
+                  xcrun simctl io "$watch" screenshot "shot-watch-$state.png"
+                done
+                xcrun simctl terminate "$watch" app.styli.ink.watchkitapp >/dev/null 2>&1 || true
+                xcrun simctl shutdown "$watch" || true
+              fi
+            fi
+          ) || true
           mkdir -p screenshots && cp shot-*.png screenshots/
           mkdir -p raw-previews && cp raw-preview-*.mp4 raw-previews/ 2>/dev/null || true
           exit $ok

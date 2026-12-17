@@ -93,6 +93,17 @@ jobs:
               adb exec-out screencap -p > "out/android-shots/$1-$t.png"
               i=$((i+1))
             done
+            # The richer states play_assets.py frames for cards 01, 03, 05 and 06: light mode only.
+            if [ "${1##*-}" = light ]; then
+              adb shell am force-stop app.styli.ink; adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ez styliNote true >/dev/null; sleep 5
+              adb exec-out screencap -p > "out/android-shots/$1-canvas.png"
+              adb shell am force-stop app.styli.ink; adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 0 --ez styliPanel true >/dev/null; sleep 5
+              adb exec-out screencap -p > "out/android-shots/$1-panel.png"
+              adb shell am force-stop app.styli.ink; adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 2 --ez styliAudireOpen true >/dev/null; sleep 5
+              adb exec-out screencap -p > "out/android-shots/$1-audire-open.png"
+              adb shell am force-stop app.styli.ink; adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 4 --es styliSettingsSection localAI >/dev/null; sleep 5
+              adb exec-out screencap -p > "out/android-shots/$1-local-ai.png"
+            fi
           }
           for d in phone:pixel_7 tablet:pixel_tablet; do
             name=${d%%:*}; device=${d#*:}

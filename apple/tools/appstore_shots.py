@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Composite raw iOS simulator screenshots into App Store Connect marketing slides.
+"""Composite raw iOS simulator screenshots into App Store Connect marketing cards.
 
 Reads Styli's official colours from design/tokens.json and bundled fonts from
-apple/Styli/Resources/Fonts/. Outputs flattened RGB PNGs (no alpha) at Apple's
-required 6.9" iPhone (1320x2868) and 13" iPad (2064x2752) resolutions.
+apple/Styli/Resources/Fonts/. Every device gets the same seven-card story in
+order 01..07 — canvas, nexus, audire, beyond, tabularium, private AI, closing —
+drawn with appstore_art's hand-drawn device frame rather than a glossy hardware
+bezel. Outputs flattened RGB PNGs (no alpha) at Apple's required 6.9" iPhone
+(1320x2868) and 13" iPad (2064x2752) resolutions.
 
 Usage:
   # Batch mode (from CI's apple/Styli/screenshots/ directory):
   python3 apple/tools/appstore_shots.py apple/Styli/screenshots out/appstore
 
-  # Single slide:
-  python3 apple/tools/appstore_shots.py --single shot.png --out slide.png \
-    --device iphone --theme dark --eyebrow "NEXUS" \
-    --title "See how your ideas connect" \
-    --subtitle "Explore linked notes on an interactive star-chart map."
+  # Single card:
+  python3 apple/tools/appstore_shots.py --single shot.png --out card.png \
+    --device iphone --theme light --layout canvas \
+    --eyebrow "INK & MARKDOWN" --title "Write by hand or type\nin plain Markdown" \
+    --subtitle "Handwriting becomes clean Markdown."
 """
 
 from __future__ import annotations
@@ -21,8 +24,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 import appstore_art
 
@@ -36,51 +40,109 @@ SIZES = {
     "ipad-landscape": (2752, 2064), # 13" iPad landscape
 }
 
-# Maps CI's shot-*.png filenames to ordered App Store slides.
-# Optional 8th item: decorative background accent kind ("constellation" or None).
-SLIDES = [
-    # iPhone 6.9"
-    ("01-iphone-tabularium.png", "shot-tabularium.png", "iphone", "light",
-     "TABULARIUM", "Write by hand or type\nin plain Markdown",
-     "Notebooks, PDFs and standard Markdown files you always own.", None),
-    ("02-iphone-nexus.png", "shot-nexus.png", "iphone", "dark",
-     "NEXUS", "See how your\nideas connect",
-     "Explore linked notes and study Paths on a star-chart map.", "constellation"),
-    ("03-iphone-audire.png", "shot-audire.png", "iphone", "light",
-     "AUDIRE", "Record & transcribe\non your device",
-     "Live transcription that stays private — tap any word to replay.", None),
-    ("04-iphone-panel.png", "shot-panel.png", "iphone", "light",
-     "ORGANIZED", "Every folder a swipe\naway from any note",
-     "Import from Notability, GoodNotes, Samsung Notes, Notion & PDFs.", None),
-    ("05-iphone-settings.png", "shot-settings.png", "iphone", "dark",
-     "PRIVATE BY DESIGN", "Your devices, your server,\nzero third-party cloud",
-     "Works offline out of the box, or syncs through your own atrium.", None),
-    # iPad 13" portrait
-    ("01-ipad-note.png", "shot-ipad-note.png", "ipad", "light",
-     "APPLE PENCIL", "Natural handwriting,\ndiagrams and PDFs",
-     "Pens, shapes, tables, charts and handwriting-to-Markdown AI.", None),
-    ("02-ipad-nexus.png", "shot-ipad-nexus-portrait.png", "ipad", "dark",
-     "NEXUS", "Map every link\nacross your vault",
-     "Switch between the constellation map and curated study Paths.", "constellation"),
-    ("03-ipad-tabularium.png", "shot-ipad-tabularium-portrait.png", "ipad", "light",
-     "TABULARIUM", "All your notebooks and\nMarkdown in one place",
-     "Plain files in the Files app, with import from your old apps.", None),
-    ("04-ipad-audire.png", "shot-ipad-audire-portrait.png", "ipad", "light",
-     "AUDIRE", "Record lectures and\nmeetings on-device",
-     "Live transcription and speaker labels with zero cloud upload.", None),
-    ("05-ipad-note-dark.png", "shot-ipad-note-dark.png", "ipad", "dark",
-     "DARK & LIGHT MODE", "Crafted for iPadOS\nand Liquid Glass",
-     "Follows system appearance, Reduce Motion and VoiceOver.", None),
-]
+# Watch screenshots are uploaded raw as captured: no frame, background or text is added.
+WATCH_SIZES = ((416, 496), (422, 514))
 
-# Honey illustrated editorial posters generated without needing a simulator shot.
-POSTERS = [
-    ("06-iphone-everything.png", "iphone", "everything"),
-    ("07-iphone-beyond.png", "iphone", "beyond"),
-    ("08-iphone-private-ai.png", "iphone", "private-ai"),
-    ("06-ipad-everything.png", "ipad", "everything"),
-    ("07-ipad-pillars.png", "ipad", "triptych"),
-]
+WATCH_SHOTS = (
+    ("01-watch-ready.png", "shot-watch-ready.png"),
+    ("02-watch-recording.png", "shot-watch-recording.png"),
+    ("03-watch-synced.png", "shot-watch-synced.png"),
+)
+
+# Compositions: how the hand-drawn frame sits on the card.
+# ``margin`` is the horizontal slack around the frame (fraction of W), ``shift``
+# slides it off centre, ``crop_bottom`` trims tab bars and lets it run to the edge.
+LAYOUTS = ("canvas", "constellation", "popout", "waveform")
+
+GEOMETRY = {
+    "canvas":        {"tilt": -2.2, "crop_bottom": 0.06, "shift": 0.00},
+    "constellation": {"tilt": 0.0,  "crop_bottom": 0.00, "shift": 0.03},
+    "waveform":      {"tilt": 1.8,  "crop_bottom": 0.00, "shift": 0.00},
+    "popout":        {"tilt": 0.0,  "crop_bottom": 0.05, "shift": 0.00},
+}
+
+POSTER_LAYOUTS = ("beyond", "everything")
+
+
+@dataclass(frozen=True)
+class Card:
+    """One card of the sequence. ``sources`` are preferred-first capture names."""
+
+    slug: str
+    layout: str
+    theme: str
+    eyebrow: str
+    title: str
+    subtitle: str
+    sources: tuple[str, ...] = field(default_factory=tuple)
+    popout_sources: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def has_ui(self) -> bool:
+        """False for the two illustrated cards that carry no screenshot."""
+        return self.layout not in POSTER_LAYOUTS
+
+
+# One story per device, always seven cards in order 01..07.
+SEQUENCE: dict[str, tuple[Card, ...]] = {
+    "iphone": (
+        Card("canvas", "canvas", "light", "INK & MARKDOWN",
+             "Write by hand or type\nin plain Markdown",
+             "Pens, shapes and PDFs; the AI turns ink into Markdown.",
+             ("shot-note.png", "shot-tabularium.png")),
+        Card("nexus", "constellation", "dark", "NEXUS",
+             "See how your\nideas connect",
+             "Explore linked notes and study Paths on a star-chart map.",
+             ("shot-nexus.png",)),
+        Card("audire", "waveform", "light", "AUDIRE",
+             "Record & transcribe\non your device",
+             "Live transcription that stays private — tap any word to replay.",
+             ("shot-audire-open.png", "shot-audire.png")),
+        Card("beyond", "beyond", "light", "BEYOND ONE DEVICE",
+             "Handwrite here,\nread it everywhere",
+             "Tablet, phone, laptop and your own atrium, kept in step."),
+        Card("tabularium", "popout", "light", "TABULARIUM",
+             "Every folder one swipe\naway from any note",
+             "Notebooks, PDFs and Markdown files you always own.",
+             ("shot-tabularium.png",), ("shot-panel.png",)),
+        Card("private-ai", "private-ai", "light", "PRIVATE BY DESIGN",
+             "Your AI and your\natrium, both at home",
+             "On-device AI, your own atrium.",
+             ("shot-local-ai.png", "shot-settings.png")),
+        Card("everything", "everything", "light", "STYLI",
+             "Every way you think,\nkept at home",
+             "Every way you think, kept at home."),
+    ),
+    "ipad": (
+        Card("canvas", "canvas", "light", "INK & MARKDOWN",
+             "Write by hand or type\nin plain Markdown",
+             "Pens, shapes, tables and PDFs; the AI turns ink into Markdown.",
+             ("shot-ipad-note.png", "shot-ipad-tabularium-portrait.png")),
+        Card("nexus", "constellation", "dark", "NEXUS",
+             "Map every link\nacross your vault",
+             "Switch between the constellation map and curated study Paths.",
+             ("shot-ipad-nexus-portrait.png",)),
+        Card("audire", "waveform", "light", "AUDIRE",
+             "Record lectures\non-device",
+             "Live transcription and speaker labels with zero cloud upload.",
+             ("shot-ipad-audire-open.png", "shot-ipad-audire-portrait.png")),
+        Card("beyond", "beyond", "light", "BEYOND ONE DEVICE",
+             "Handwrite here,\nread it everywhere",
+             "Tablet, phone, laptop and your own atrium, kept in step."),
+        Card("tabularium", "popout", "light", "TABULARIUM",
+             "All your notebooks\nin one place",
+             "Plain files in the Files app, with import from your old apps.",
+             ("shot-ipad-tabularium-portrait.png",),
+             ("shot-ipad-panel-portrait.png",)),
+        Card("private-ai", "private-ai", "light", "PRIVATE BY DESIGN",
+             "Private local AI\nand atrium sync",
+             "On-device AI, your own atrium.",
+             ("shot-ipad-local-ai-portrait.png", "shot-ipad-settings-portrait.png")),
+        Card("everything", "everything", "light", "STYLI",
+             "Every way you think,\nkept at home",
+             "Every way you think, kept at home."),
+    ),
+}
 
 
 def load_tokens(theme: str) -> dict[str, str]:
@@ -119,10 +181,10 @@ def wrap_lines(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFon
     return out
 
 
-def rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
-    m = Image.new("L", size, 0)
-    ImageDraw.Draw(m).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1], radius=radius, fill=255)
-    return m
+def line_height(draw: ImageDraw.ImageDraw, font: ImageFont.ImageFont) -> int:
+    """Cap-to-descender height, so labels never rely on ``font.size``."""
+    _left, top, _right, bottom = draw.textbbox((0, 0), "Ag", font=font)
+    return max(1, bottom - top)
 
 
 def make_slide(
@@ -133,10 +195,14 @@ def make_slide(
     eyebrow: str,
     title: str,
     subtitle: str,
-    accent: str | None = None,
+    layout: str = "canvas",
+    popout_src: Path | None = None,
 ) -> None:
+    if layout not in LAYOUTS:
+        raise ValueError(f"unknown layout {layout!r}")
     W, H = SIZES[device]
     tok = load_tokens(theme)
+    geom = GEOMETRY[layout]
 
     canvas = Image.new("RGBA", (W, H), hex_rgba(tok["bg"]))
     draw = ImageDraw.Draw(canvas)
@@ -153,7 +219,7 @@ def make_slide(
     bdraw.rectangle([0, 0, W, 14 if not device.startswith("ipad") else 18], fill=(hr, hg, hb, 235))
     canvas = Image.alpha_composite(canvas, band)
 
-    if accent == "constellation":
+    if layout == "constellation":
         canvas = appstore_art.draw_constellation_bg(canvas, W, H, hex_rgba(tok["honey"]))
 
     draw = ImageDraw.Draw(canvas)
@@ -213,119 +279,65 @@ def make_slide(
         draw.text(((W - lw) / 2, y), line, font=sub_font, fill=hex_rgba(tok["ink-muted"]))
         y += int(sub_font.size * 1.32)
 
-    # Device screenshot frame: hardware rim, deep black bezel, screenshot.
+    # Hand-drawn device frame fitted under the copy, always on its own layer so
+    # layout art (bleed, bridge, popout card) can sit behind or in front of it.
     shot = Image.open(src).convert("RGBA")
     frame_top = y + int(H * 0.03)
-    frame_margin_x = int(W * (0.085 if not is_ipad else 0.065))
-
-    if is_ipad:
-        # iPad Pro: brushed aluminium rim, uniform black bezel.
-        bezel, outer_r, inner_r, rim = 42, 76, 38, 9
-        rim_fill, rim_hl, btn_fill = "#9C9892", "#CCC8C0", "#8A867F"
-        protrude = 5
-    else:
-        # iPhone 16 Pro: titanium rim, titanium side buttons.
-        bezel, outer_r, inner_r, rim = 26, 108, 84, 8
-        rim_fill, rim_hl, btn_fill = "#7D7872", "#B5AFA6", "#6C6862"
-        protrude = 6
-
-    inset = bezel + rim
-    avail_w = W - 2 * frame_margin_x - 2 * inset
-    avail_h = H - frame_top - int(H * 0.03) - 2 * inset
-    scale = min(avail_w / shot.width, avail_h / shot.height)
-    sw, sh = max(1, int(shot.width * scale)), max(1, int(shot.height * scale))
-    shot = shot.resize((sw, sh), Image.Resampling.LANCZOS)
-
-    fw, fh = sw + 2 * bezel, sh + 2 * bezel
-    fx = (W - fw) // 2
-    fy = frame_top
-    rx0, ry0, rx1, ry1 = fx - rim, fy - rim, fx + fw + rim, fy + fh + rim
-
-    # Soft shadow behind the hardware frame
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sdraw = ImageDraw.Draw(shadow)
-    sdraw.rounded_rectangle(
-        [rx0, ry0 + 24, rx1, ry1 + 24],
-        radius=outer_r + rim,
-        fill=(0, 0, 0, 95 if theme == "light" else 160),
+    margin_x = int(W * (0.075 if not is_ipad else 0.06))
+    shift = int(W * geom["shift"])
+    box = (
+        margin_x + shift,
+        frame_top,
+        W - margin_x + shift,
+        H if geom["crop_bottom"] > 0 else H - int(H * 0.03),
     )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=36))
-    canvas = Image.alpha_composite(canvas, shadow)
 
-    # Hardware layer: protruding buttons, rim, bezel, bezel details.
-    hw = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    h = ImageDraw.Draw(hw)
-    rim_c, hl_c, btn_c = hex_rgba(rim_fill), hex_rgba(rim_hl), hex_rgba(btn_fill)
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    layer, rect = appstore_art.draw_handdrawn_device_frame(
+        layer, shot, box, device=device, theme=theme, tilt=geom["tilt"],
+        crop_bottom=geom["crop_bottom"], seed=100,
+    )
 
-    buttons: list[list[int]] = []
-    if is_ipad:
-        # Power on the top-right edge, volume rocker on the right edge near the top.
-        pw = int(fw * 0.075)
-        buttons.append([fx + int(fw * 0.78), ry0 - protrude,
-                        fx + int(fw * 0.78) + pw, ry0 + 10])
-        vol_h = int(fh * 0.05)
-        for off in (int(fh * 0.035), int(fh * 0.10)):
-            buttons.append([rx1 - 10, fy + off, rx1 + protrude, fy + off + vol_h])
-    else:
-        # Left: Action, Volume Up, Volume Down. Right: Power.
-        act_h = int(fh * 0.045)
-        buttons.append([rx0 - protrude, fy + int(fh * 0.145), rx0 + 10,
-                        fy + int(fh * 0.145) + act_h])
-        for off in (int(fh * 0.215), int(fh * 0.305)):
-            bh = int(fh * 0.072)
-            buttons.append([rx0 - protrude, fy + off, rx0 + 10, fy + off + bh])
-        buttons.append([rx1 - 10, fy + int(fh * 0.235), rx1 + protrude,
-                        fy + int(fh * 0.235) + int(fh * 0.085)])
-
-    for bx0, by0, bx1, by1 in buttons:
-        h.rounded_rectangle([bx0, by0, bx1, by1], radius=min(8, (protrude + 10) // 2),
-                            fill=btn_c, outline=hl_c, width=2)
-
-    # Outer rim with highlight, then the deep black inner bezel.
-    h.rounded_rectangle([rx0, ry0, rx1, ry1], radius=outer_r + rim, fill=rim_c,
-                        outline=hl_c, width=3)
-    h.rounded_rectangle([fx, fy, fx + fw, fy + fh], radius=outer_r,
-                        fill=hex_rgba("#0B0B0D"), outline=(0, 0, 0, 90), width=2)
-
-    if is_ipad:
-        # Front camera lens dot centred in the top bezel.
-        lr = max(4, int(sw * 0.006))
-        lx, ly = fx + bezel + sw // 2, fy + bezel // 2
-        h.ellipse([lx - lr, ly - lr, lx + lr, ly + lr], fill=hex_rgba("#101012"),
-                  outline=hex_rgba("#2C2C30"), width=2)
-    else:
-        # Subtle top earpiece slit.
-        slit_w, slit_h = int(sw * 0.14), max(4, int(sw * 0.006))
-        sx = fx + bezel + (sw - slit_w) // 2
-        sy = fy + (bezel - slit_h) // 2
-        h.rounded_rectangle([sx, sy, sx + slit_w, sy + slit_h], radius=slit_h // 2,
-                            fill=hex_rgba("#232326"))
-
-    canvas = Image.alpha_composite(canvas, hw)
-
-    # Paste rounded screenshot inside the bezel
-    mask = rounded_mask((sw, sh), inner_r)
-    canvas.paste(shot, (fx + bezel, fy + bezel), mask)
+    if layout == "constellation":
+        canvas = appstore_art.draw_constellation_bleed(canvas, W, H, rect, seed=500)
+    canvas = Image.alpha_composite(canvas, layer)
     draw = ImageDraw.Draw(canvas)
 
-    if not is_ipad:
-        # Dynamic Island pill with front camera lens and glint.
-        di_w = int(sw * 0.285)
-        di_h = int(sw * 0.082)
-        di_x = fx + bezel + (sw - di_w) // 2
-        di_y = fy + bezel + int(sw * 0.026)
-        draw.rounded_rectangle([di_x, di_y, di_x + di_w, di_y + di_h],
-                               radius=di_h // 2, fill=hex_rgba("#08080A"))
-        lens_r = max(3, int(di_h * 0.28))
-        lens_cx = di_x + int(di_w * 0.70)
-        lens_cy = di_y + di_h // 2
-        draw.ellipse([lens_cx - lens_r, lens_cy - lens_r,
-                      lens_cx + lens_r, lens_cy + lens_r], fill=hex_rgba("#182032"))
-        glint_r = max(1, lens_r // 3)
-        gx = lens_cx - max(1, lens_r // 2)
-        gy = lens_cy - max(1, lens_r // 2)
-        draw.ellipse([gx - glint_r, gy - glint_r, gx + glint_r, gy + glint_r],
-                     fill=hex_rgba("#4B6D9B"))
+    if layout == "waveform":
+        canvas = appstore_art.draw_waveform_bridge(
+            canvas, rect, hex_rgba(tok["ink"]), side="right", seed=610,
+        )
+        draw = ImageDraw.Draw(canvas)
+
+    if layout == "popout" and popout_src is not None:
+        card = Image.open(popout_src).convert("RGBA")
+        canvas = appstore_art.draw_popout_card(
+            canvas, card, rect, theme=theme,
+            border_color=hex_rgba(tok["ink"], 238), seed=640,
+        )
+        draw = ImageDraw.Draw(canvas)
+
+    if layout == "canvas":
+        # Caveat callout in the upper-right margin, arrow curving onto the canvas.
+        label = "ink -> Markdown"
+        label_font = load_font("Caveat-SemiBold.ttf", 58 if not is_ipad else 66)
+        label_w = draw.textlength(label, font=label_font)
+        label_y = frame_top - line_height(draw, label_font) - int(H * 0.008)
+        callout = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
+        cdraw = ImageDraw.Draw(callout)
+        appstore_art.draw_curved_arrow(
+            cdraw,
+            (W * 0.945 * 2, (frame_top + int(H * 0.015)) * 2),
+            (W * 0.985 * 2, (frame_top + int(H * 0.075)) * 2),
+            (W * 0.845 * 2, (frame_top + int(H * 0.085)) * 2),
+            accent_color, 10 if not is_ipad else 12, seed=430,
+        )
+        canvas = Image.alpha_composite(canvas, callout.resize((W, H), Image.Resampling.LANCZOS))
+        draw = ImageDraw.Draw(canvas)
+        draw.text(
+            (W - int(W * 0.045) - label_w, label_y), label,
+            font=label_font, fill=hex_rgba(tok["honey-text"]),
+        )
 
     out.parent.mkdir(parents=True, exist_ok=True)
     # App Store Connect requires flattened RGB (no alpha channel).
@@ -333,25 +345,74 @@ def make_slide(
 
 
 def make_poster(out: Path, device: str, kind: str) -> None:
-    """Build a honey editorial poster slide (no simulator screenshot required)."""
+    """Build a honey editorial card that needs no simulator screenshot."""
     size = SIZES[device]
     tok = load_tokens("light")
+    out.parent.mkdir(parents=True, exist_ok=True)
     if kind == "everything":
         appstore_art.make_everything_poster(out, size, tok, hex_rgba, load_font)
-    elif kind == "triptych":
-        appstore_art.make_triptych_poster(out, size, tok, hex_rgba, load_font)
     else:
         appstore_art.make_card_poster(out, size, kind, tok, hex_rgba, load_font)
 
 
+def make_private_ai(src: Path, out: Path, device: str, card: Card) -> None:
+    """Amber card: the framed capture flanked by an atrium drawing and a crossed-out cloud."""
+    appstore_art.make_ai_atrium_amber_slide(
+        src, out, SIZES[device], load_tokens("light"), hex_rgba, load_font,
+        device=device, eyebrow=card.eyebrow, title=card.title, subtitle=card.subtitle,
+    )
+
+
+def card_filename(device: str, index: int, card: Card) -> str:
+    return f"{index:02d}-{device}-{card.slug}.png"
+
+
+def pick_source(shots_dir: Path, names: tuple[str, ...]) -> Path | None:
+    """First existing capture among ``names`` (preferred first, fallbacks after)."""
+    for name in names:
+        path = shots_dir / name
+        if path.exists():
+            return path
+    return None
+
+
+def has_sources(device: str, shots_dir: Path) -> bool:
+    return any((shots_dir / name).exists() for card in SEQUENCE[device] for name in card.sources)
+
+
+def build_device(device: str, shots_dir: Path, out_dir: Path) -> list[Path]:
+    """Write the seven cards for ``device``, skipping ones whose capture is absent."""
+    written: list[Path] = []
+    for index, card in enumerate(SEQUENCE[device], start=1):
+        out = out_dir / device / card_filename(device, index, card)
+        if card.layout in POSTER_LAYOUTS:
+            make_poster(out, device, card.layout)
+        else:
+            src = pick_source(shots_dir, card.sources)
+            if src is None:
+                continue
+            if card.layout == "private-ai":
+                make_private_ai(src, out, device, card)
+            else:
+                popout = pick_source(shots_dir, card.popout_sources) if card.popout_sources else None
+                make_slide(
+                    src, out, device, card.theme, card.eyebrow, card.title, card.subtitle,
+                    layout=card.layout, popout_src=popout,
+                )
+        written.append(out)
+    return written
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("shots_dir", nargs="?", type=Path, help="Directory containing CI shot-*.png files")
+    p.add_argument("shots_dir", nargs="?", type=Path, help="Directory containing CI shot-*.png captures")
     p.add_argument("out_dir", nargs="?", type=Path, help="Output directory for framed App Store PNGs")
     p.add_argument("--single", type=Path, help="Frame a single input image")
     p.add_argument("--out", type=Path, help="Output PNG path for --single")
     p.add_argument("--device", choices=sorted(SIZES), default="iphone")
     p.add_argument("--theme", choices=["light", "dark"], default="light")
+    p.add_argument("--layout", choices=list(LAYOUTS), default="canvas")
+    p.add_argument("--popout", type=Path, help="Detail crop for the popout layout")
     p.add_argument("--eyebrow", default="STYLI")
     p.add_argument("--title", default="Private notes you own")
     p.add_argument("--subtitle", default="Handwriting, Markdown and on-device AI.")
@@ -368,6 +429,8 @@ def main() -> int:
             args.eyebrow,
             args.title.replace("\\n", "\n"),
             args.subtitle.replace("\\n", "\n"),
+            layout=args.layout,
+            popout_src=args.popout,
         )
         print(f"ok   {args.out}")
         return 0
@@ -377,27 +440,39 @@ def main() -> int:
         return 2
 
     made = 0
-    devices_built: set[str] = set()
-    for out_name, src_name, device, theme, eyebrow, title, subtitle, accent in SLIDES:
-        src = args.shots_dir / src_name
-        if not src.exists():
+    for device in ("iphone", "ipad"):
+        if not has_sources(device, args.shots_dir):
+            print(f"skip {device}: no captures in {args.shots_dir}")
             continue
-        out = args.out_dir / device / out_name
-        make_slide(src, out, device, theme, eyebrow, title, subtitle, accent=accent)
-        print(f"ok   {out}")
-        devices_built.add(device)
-        made += 1
+        for out in build_device(device, args.shots_dir, args.out_dir):
+            print(f"ok   {out}")
+            made += 1
 
-    for out_name, device, kind in POSTERS:
-        if devices_built and device not in devices_built:
-            continue
-        out = args.out_dir / device / out_name
-        make_poster(out, device, kind)
-        print(f"ok   {out}")
-        made += 1
+    made += export_watch_shots(args.shots_dir, args.out_dir)
 
     print(f"{made} slide(s) built")
     return 0 if made > 0 else 1
+
+
+def export_watch_shots(shots_dir: Path, out_dir: Path) -> int:
+    """Copy the Watch screenshots untouched: exact size when Apple's, flattened to RGB on black."""
+    made = 0
+    for out_name, src_name in WATCH_SHOTS:
+        src = shots_dir / src_name
+        if not src.exists():
+            continue
+        with Image.open(src) as raw:
+            shot = raw.convert("RGBA")
+        if shot.size not in WATCH_SIZES:
+            shot = shot.resize(WATCH_SIZES[0], Image.Resampling.LANCZOS)
+        flat = Image.new("RGB", shot.size, (0, 0, 0))
+        flat.paste(shot, mask=shot.getchannel("A"))
+        out = out_dir / "watch" / out_name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        flat.save(out, format="PNG", optimize=True)
+        print(f"ok   {out}")
+        made += 1
+    return made
 
 
 if __name__ == "__main__":

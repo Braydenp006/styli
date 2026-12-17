@@ -64,6 +64,24 @@ final class WatchRecorder: NSObject, ObservableObject {
         reset()
     }
 
+    /// Debug/CI only: paints a screenshot state without touching the microphone (`-styliShots YES`).
+    func applyShotState(_ state: String) {
+        switch state {
+        case "recording":
+            recording = true
+            paused = false
+            elapsedMs = 84_000
+            level = 0.72
+            problem = nil
+        default:
+            recording = false
+            paused = false
+            elapsedMs = 0
+            level = 0
+            problem = nil
+        }
+    }
+
     private func begin() {
         do {
             let session = AVAudioSession.sharedInstance()

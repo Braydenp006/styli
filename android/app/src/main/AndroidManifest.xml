@@ -42,7 +42,41 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="styli" />
+            </intent-filter>
         </activity>
+        <!-- Send Note picker for Messages / Share apps: shows all notes as preview cards, sends full files, and exports ink to PDF. -->
+        <activity
+            android:name=".SendNoteActivity"
+            android:label="Send Styli note"
+            android:configChanges="uiMode"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- A Markdown file in the editor. Not exported: only this app opens it, and only a file inside the notes folder. -->
         <activity
             android:name=".MarkdownActivity"
@@ -76,5 +110,37 @@
                 <action android:name="android.intent.action.USER_UNLOCKED" />
             </intent-filter>
         </receiver>
+        <!-- Home screen widgets: Daily Note and Nexus Map chart. -->
+        <receiver
+            android:name=".DailyNoteWidgetProvider"
+            android:label="Styli Daily Note"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_info" />
+        </receiver>
+        <receiver
+            android:name=".NexusChartWidgetProvider"
+            android:label="Styli Nexus Map"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_nexus_info" />
+        </receiver>
+        <!-- Wear OS companion receiver: ingests watch recordings into AudireService. -->
+        <service
+            android:name=".WatchReceiverService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/styli/watch-recording" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

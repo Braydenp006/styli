@@ -646,3 +646,424 @@ def make_triptych_poster(
     canvas = Image.alpha_composite(canvas, art_small)
     out.parent.mkdir(parents=True, exist_ok=True)
     canvas.convert("RGB").save(out, format="PNG", optimize=True)
+
+
+# --- Hand-drawn device frames, constellation bleed, waveform and popout accents ---
+
+# Nexus "Chart" dark palette stops, shared by the bleed rays and the popout matte.
+_TEAL = (140, 192, 187)
+_SAGE = (169, 194, 148)
+_ROSE = (214, 143, 134)
+_TERRA = (217, 154, 114)
+_STARLIGHT = (243, 236, 223)
+_INK = (26, 23, 19)
+
+
+def _blit(dst: Image.Image, src: Image.Image, xy: tuple[int, int]) -> None:
+    """Paste ``src`` onto ``dst`` at ``xy`` through its own alpha, clipped to the canvas."""
+    x, y = xy
+    x0, y0 = max(0, -x), max(0, -y)
+    x1, y1 = min(src.width, dst.width - x), min(src.height, dst.height - y)
+    if x1 <= x0 or y1 <= y0:
+        return
+    part = src.crop((x0, y0, x1, y1))
+    dst.paste(part, (max(0, x), max(0, y)), part.getchannel("A"))
+
+
+def _text_height(draw: ImageDraw.ImageDraw, font: ImageFont.ImageFont) -> int:
+    """Cap-to-descender height of a font, so line spacing never needs ``font.size``."""
+    _left, top, _right, bottom = draw.textbbox((0, 0), "Ag", font=font)
+    return max(1, bottom - top)
+
+
+def draw_handdrawn_device_frame(
+    canvas: Image.Image,
+    shot: Image.Image,
+    box: tuple[int, int, int, int],
+    *,
+    device: str,
+    theme: str,
+    tilt: float = 0.0,
+    crop_bottom: float = 0.0,
+    seed: int = 100,
+    border_color: RGBA | None = None,
+) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    """Fit ``shot`` into a wobbly hand-drawn device outline and composite it.
+
+    ``box`` is the (x0, y0, x1, y1) area the device is fitted into, top aligned and
+    centred horizontally. ``crop_bottom`` trims that fraction off the shot's bottom
+    (tab bars, home indicators) and lets the frame run down to the canvas bottom.
+    The outline is a double-pass sketchy ink line with a camera dot / earpiece tick
+    and a soft warm drop shadow; ``tilt`` rotates the whole device layer. Returns the
+    canvas and the rect the device covers on it.
+    """
+    from PIL import ImageFilter
+
+    W, H = canvas.size
+    canvas = canvas.convert("RGBA")
+    screen = shot.convert("RGBA")
+    x0, y0, x1, y1 = box
+
+    cropped = crop_bottom > 0.0
+    if cropped:
+        keep = max(1, int(round(screen.height * (1.0 - min(1.0, crop_bottom)))))
+        screen = screen.crop((0, 0, screen.width, keep))
+        y1 = H
+
+    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
+    if cropped:
+        ph = bh
+        pw = max(1, int(round(ph * screen.width / screen.height)))
+        if pw > bw:
+            pw = bw
+            ph = max(1, int(round(pw * screen.height / screen.width)))
+    else:
+        fit = min(bw / screen.width, bh / screen.height)
+        pw = max(1, int(round(screen.width * fit)))
+        ph = max(1, int(round(screen.height * fit)))
+    px0 = x0 + (bw - pw) // 2
+    py0 = y0
+    px1, py1 = px0 + pw, py0 + ph
+
+    corner = 0.070 if device == "iphone" else 0.045
+    r = max(4, int(round(min(pw, ph) * corner)))
+    bezel = max(4, int(round(min(pw, ph) * (0.016 if device == "iphone" else 0.012))))
+    ink_w = max(3, int(round(min(pw, ph) * 0.0075)))
+    if border_color is None:
+        border_color = (_STARLIGHT[0], _STARLIGHT[1], _STARLIGHT[2], 238) if theme == "dark" else (_INK[0], _INK[1], _INK[2], 238)
+
+    mask = Image.new("L", (pw, ph), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, pw - 1, ph - 1], radius=r, fill=255)
+    device_layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    device_layer.paste(screen.resize((pw, ph), Image.Resampling.LANCZOS), (0, 0), mask)
+
+    # Ink outline on a 2x layer: two wandering passes of the same rounded rectangle.
+    ink_layer = Image.new("RGBA", (pw * 2, ph * 2), (0, 0, 0, 0))
+    idr = ImageDraw.Draw(ink_layer)
+    ins = max(2, bezel // 2)
+    draw_sketch_rrect(
+        idr, ins * 2, ins * 2, (pw - 2 * ins) * 2, (ph - 2 * ins) * 2,
+        r=(r + bezel) * 2, color=border_color, width=ink_w * 2, seed=seed, wobble=4.0,
+    )
+    draw_sketch_rrect(
+        idr, (ins + 1) * 2, (ins + 1) * 2, (pw - 2 * ins - 2) * 2, (ph - 2 * ins - 2) * 2,
+        r=(r + bezel) * 2, color=border_color, width=max(2, ink_w - 1) * 2,
+        seed=seed + 17, wobble=2.6,
+    )
+
+    # Subtle camera dot / earpiece tick, in layer (2x) units.
+    cam_cy = max(bezel * 2.4, ph * 0.028)
+    cam_r = max(3.0, pw * 0.018)
+    tick_w = max(3, ink_w * 2 - 2)
+    if device == "ipad":
+        draw_stroke(idr, _circle_pts(pw, cam_cy, cam_r, 14), border_color, tick_w,
+                    seed=seed + 31, wobble=1.0, step=6.0)
+    else:
+        draw_stroke(idr, _circle_pts(pw + pw * 0.075, cam_cy, cam_r, 14), border_color, tick_w,
+                    seed=seed + 31, wobble=1.0, step=6.0)
+        draw_stroke(idr, [(pw - pw * 0.105, cam_cy), (pw - pw * 0.020, cam_cy)], border_color,
+                    tick_w, seed=seed + 37, wobble=1.2, step=8.0)
+
+    device_layer = Image.alpha_composite(
+        device_layer, ink_layer.resize((pw, ph), Image.Resampling.LANCZOS)
+    )
+
+    # Soft warm drop shadow sitting under the device.
+    pad = max(6, int(round(min(pw, ph) * 0.04)))
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle(
+        [int(px0 + pad * 0.3), int(py0 + pad * 0.6), int(px1 + pad * 0.5), int(py1 + pad * 0.6)],
+        radius=r, fill=(74, 52, 24, 96 if theme == "dark" else 72),
+    )
+    canvas = Image.alpha_composite(canvas, shadow.filter(ImageFilter.GaussianBlur(radius=pad * 0.9)))
+
+    if abs(tilt) > 0.01:
+        device_layer = device_layer.rotate(tilt, resample=Image.Resampling.BICUBIC, expand=True)
+    dest = (
+        int(round((px0 + px1 - device_layer.width) / 2.0)),
+        int(round((py0 + py1 - device_layer.height) / 2.0)),
+    )
+    placed = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    _blit(placed, device_layer, dest)
+    rect = placed.getbbox() or (px0, py0, px1, py1)
+    return Image.alpha_composite(canvas, placed), rect
+
+
+def draw_constellation_bleed(
+    canvas: Image.Image,
+    W: int,
+    H: int,
+    frame_rect: tuple[int, int, int, int],
+    seed: int = 500,
+) -> Image.Image:
+    """Star-chart background whose coloured rays and glowing nodes bleed off the device."""
+    from PIL import ImageFilter
+
+    canvas = draw_constellation_bg(canvas.convert("RGBA"), W, H, _STARLIGHT, seed=seed)
+    fx0, fy0, fx1, fy1 = frame_rect
+    palette = (_TEAL, _SAGE, _ROSE, _TERRA, _STARLIGHT)
+    scale = max(1.0, W / 1320.0)
+    stroke = max(2, int(round(1.8 * scale))) * 2
+
+    rays = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
+    rd = ImageDraw.Draw(rays)
+    glow = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+
+    # (anchor x, anchor y, outward x, outward y, reach) around left, right and top edges.
+    anchors: list[tuple[float, float, float, float, float]] = []
+    for frac, reach in ((0.26, 0.66), (0.52, 0.82), (0.76, 0.55)):
+        anchors.append((fx0, fy0 + (fy1 - fy0) * frac, -1.0, 0.0, fx0 * reach))
+    for frac, reach in ((0.20, 0.62), (0.48, 0.84), (0.72, 0.58)):
+        anchors.append((fx1, fy0 + (fy1 - fy0) * frac, 1.0, 0.0, (W - fx1) * reach))
+    for frac, reach in ((0.30, 0.70), (0.62, 0.52)):
+        anchors.append((fx0 + (fx1 - fx0) * frac, fy0, 0.0, -1.0, fy0 * reach))
+
+    for i, (ax, ay, ux, uy, reach) in enumerate(anchors):
+        reach = max(24.0, reach)
+        swing = math.sin((seed + i * 3) * 1.7) * 0.26
+        dx = ux * math.cos(swing) - uy * math.sin(swing)
+        dy = ux * math.sin(swing) + uy * math.cos(swing)
+        ex, ey = ax + dx * reach, ay + dy * reach
+        mx = (ax + ex) / 2.0 - dy * reach * 0.22
+        my = (ay + ey) / 2.0 + dx * reach * 0.22
+        tint = palette[(seed + i) % len(palette)]
+        draw_stroke(
+            rd, _quad_pts((ax * 2, ay * 2), (mx * 2, my * 2), (ex * 2, ey * 2), 20),
+            (tint[0], tint[1], tint[2], 118), stroke, seed=seed + i * 7, wobble=2.6, step=16.0,
+        )
+        nr = (4.6 + (i % 3) * 1.4) * scale * 2.0
+        gd.ellipse(
+            [ex * 2 - nr * 3, ey * 2 - nr * 3, ex * 2 + nr * 3, ey * 2 + nr * 3],
+            fill=(tint[0], tint[1], tint[2], 70),
+        )
+        rd.ellipse(
+            [ex * 2 - nr, ey * 2 - nr, ex * 2 + nr, ey * 2 + nr],
+            fill=(tint[0], tint[1], tint[2], 215),
+        )
+        core = max(1.6, nr * 0.42)
+        rd.ellipse(
+            [ex * 2 - core, ey * 2 - core, ex * 2 + core, ey * 2 + core],
+            fill=(_STARLIGHT[0], _STARLIGHT[1], _STARLIGHT[2], 220),
+        )
+        draw_stroke(
+            rd, _circle_pts(ex * 2, ey * 2, nr * 2.1, 20),
+            (tint[0], tint[1], tint[2], 150), stroke, seed=seed + 40 + i, wobble=1.2, step=8.0,
+        )
+        sx, sy = ax + dx * reach * 0.45, ay + dy * reach * 0.45
+        rd.ellipse(
+            [sx * 2 - nr * 0.55, sy * 2 - nr * 0.55, sx * 2 + nr * 0.55, sy * 2 + nr * 0.55],
+            fill=(tint[0], tint[1], tint[2], 170),
+        )
+
+    blur = max(6, int(round(12 * scale)))
+    canvas = Image.alpha_composite(
+        canvas, glow.filter(ImageFilter.GaussianBlur(radius=blur)).resize((W, H), Image.Resampling.LANCZOS)
+    )
+    return Image.alpha_composite(canvas, rays.resize((W, H), Image.Resampling.LANCZOS))
+
+
+def draw_waveform_bridge(
+    canvas: Image.Image,
+    frame_rect: tuple[int, int, int, int],
+    color: RGBA,
+    side: str = "right",
+    seed: int = 610,
+) -> Image.Image:
+    """Hand-drawn ink audio waveform straddling one vertical edge of the device frame."""
+    canvas = canvas.convert("RGBA")
+    W, H = canvas.size
+    fx0, fy0, fx1, fy1 = frame_rect
+    edge = fx1 if side == "right" else fx0
+    span = max(140.0, (fx1 - fx0) * 0.34)
+    mid_y = fy0 + (fy1 - fy0) * 0.58
+    amp = max(24.0, (fy1 - fy0) * 0.075)
+
+    art = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(art)
+    bar_w = max(3, int(round(span * 0.018))) * 2
+    heights = (0.30, 0.62, 0.42, 0.88, 0.54, 0.74, 0.34, 0.58, 0.26, 0.46)
+    for i, hf in enumerate(heights):
+        x = edge - span * 0.5 + span * (i + 0.5) / len(heights)
+        bar_h = amp * max(0.18, hf + 0.14 * math.sin((seed + i) * 1.9))
+        draw_stroke(
+            ad, [(x * 2, (mid_y - bar_h) * 2), (x * 2, (mid_y + bar_h) * 2)],
+            color, bar_w, seed=seed + i * 5, wobble=1.8, step=10.0,
+        )
+    baseline = _wave_pts(edge - span * 0.72, mid_y, amp * 0.22, 1.8, span * 1.44, 28)
+    draw_stroke(
+        ad, _xf(baseline, 0.0, 0.0, 2.0), color,
+        max(3, int(round(span * 0.012))) * 2, seed=seed + 61, wobble=1.2, step=12.0,
+    )
+    return Image.alpha_composite(canvas, art.resize((W, H), Image.Resampling.LANCZOS))
+
+
+def draw_popout_card(
+    canvas: Image.Image,
+    card_img: Image.Image,
+    anchor_rect: tuple[int, int, int, int],
+    *,
+    theme: str,
+    border_color: RGBA,
+    seed: int = 640,
+) -> Image.Image:
+    """Zoomed-in detail card hanging off a lower corner of ``anchor_rect`` with a wobbly border."""
+    from PIL import ImageFilter
+
+    canvas = canvas.convert("RGBA")
+    W, H = canvas.size
+    ax0, ay0, ax1, ay1 = anchor_rect
+    aw, ah = max(1, ax1 - ax0), max(1, ay1 - ay0)
+    card = card_img.convert("RGBA")
+
+    cw = max(80, int(round(aw * 0.56)))
+    ch = max(60, int(round(cw * card.height / card.width)))
+    if ch > int(ah * 0.72):
+        ch = max(60, int(ah * 0.72))
+        cw = max(80, int(round(ch * card.width / card.height)))
+
+    margin = max(10, int(round(min(W, H) * 0.03)))
+    if seed % 2 == 0:  # lower-right corner
+        bx1 = min(W - margin, ax1 + int(cw * 0.26))
+        bx0 = bx1 - cw
+    else:  # lower-left corner
+        bx0 = max(margin, ax0 - int(cw * 0.26))
+        bx1 = bx0 + cw
+    by1 = min(H - margin, ay1 + int(ch * 0.16))
+    by0 = by1 - ch
+    if by0 < margin:
+        by0 = margin
+        by1 = by0 + ch
+
+    r = max(10, int(round(min(cw, ch) * 0.09)))
+    mask = Image.new("L", (cw, ch), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, cw - 1, ch - 1], radius=r, fill=255)
+    layer = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    layer.paste(card.resize((cw, ch), Image.Resampling.LANCZOS), (0, 0), mask)
+
+    ink = Image.new("RGBA", (cw * 2, ch * 2), (0, 0, 0, 0))
+    draw_sketch_rrect(
+        ImageDraw.Draw(ink), 6, 6, cw * 2 - 12, ch * 2 - 12, r=r * 2,
+        color=border_color, width=max(4, int(round(min(cw, ch) * 0.02))) * 2,
+        seed=seed, wobble=4.0,
+    )
+    layer = Image.alpha_composite(layer, ink.resize((cw, ch), Image.Resampling.LANCZOS))
+
+    pad = max(6, int(round(min(cw, ch) * 0.06)))
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle(
+        [bx0, by0 + pad // 2, bx1, by1 + pad // 2], radius=r,
+        fill=(64, 46, 22, 104 if theme == "light" else 84),
+    )
+    canvas = Image.alpha_composite(canvas, shadow.filter(ImageFilter.GaussianBlur(radius=pad)))
+    _blit(canvas, layer, (bx0, by0))
+    return canvas
+
+
+def make_ai_atrium_amber_slide(
+    src: Path,
+    out: Path,
+    size: tuple[int, int],
+    tok: dict[str, str],
+    hex_rgba: Callable[[str, int], RGBA],
+    load_font: Callable[[str, int], ImageFont.FreeTypeFont],
+    *,
+    device: str,
+    eyebrow: str,
+    title: str,
+    subtitle: str,
+) -> None:
+    """Amber card: the framed screenshot flanked by a hand-drawn atrium and a crossed-out cloud."""
+    W, H = size
+    is_landscape = W > H
+    is_ipad = W > 1600 and not is_landscape
+    canvas = _honey_canvas(W, H, tok, hex_rgba)
+    ink = hex_rgba(tok["on-honey"], 255)
+    draw = ImageDraw.Draw(canvas)
+
+    if is_landscape:
+        eye_font = load_font("Inter-SemiBold.ttf", 26)
+        title_font = load_font("Marcellus-Regular.ttf", 68)
+        sub_font = load_font("Caveat-SemiBold.ttf", 44)
+    else:
+        eye_font = load_font("Inter-SemiBold.ttf", 34 if not is_ipad else 44)
+        title_font = load_font("Marcellus-Regular.ttf", 116 if not is_ipad else 146)
+        sub_font = load_font("Caveat-SemiBold.ttf", 62 if not is_ipad else 76)
+
+    eye_w = draw.textlength(eyebrow, font=eye_font)
+    draw.text(((W - eye_w) / 2, int(H * (0.042 if is_landscape else 0.052))), eyebrow, font=eye_font, fill=ink)
+
+    title_y = int(H * (0.082 if is_landscape else 0.092))
+    line_h = _text_height(draw, title_font)
+    for line in title.split("\n"):
+        line_w = draw.textlength(line, font=title_font)
+        draw.text(((W - line_w) / 2, title_y), line, font=title_font, fill=ink)
+        title_y += int(line_h * (1.20 if is_landscape else 1.30))
+
+    # Flanking pen illustrations stay behind the device frame.
+    art = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(art)
+    stroke_w = 9 if not is_ipad else 11
+    flank = (1.55 if is_landscape else (1.45 if not is_ipad else 1.85)) * 2.0
+    draw_atrium(ad, W * 0.112 * 2, H * 0.60 * 2, flank, ink, stroke_w, seed=910)
+    draw_cloud(ad, W * 0.888 * 2, H * 0.46 * 2, flank * 0.92, ink, stroke_w, crossed=True, seed=940)
+    canvas = Image.alpha_composite(canvas, art.resize((W, H), Image.Resampling.LANCZOS))
+
+    shot = Image.open(src)
+    shot.load()
+    box = (int(W * 0.24), int(H * 0.255), int(W * 0.76), int(H * 0.875)) if is_landscape else (int(W * 0.20), int(H * 0.295), int(W * 0.80), int(H * 0.885))
+    canvas, _ = draw_handdrawn_device_frame(
+        canvas, shot, box, device=device, theme="light", seed=960, border_color=ink,
+    )
+
+    draw = ImageDraw.Draw(canvas)
+    sub_w = draw.textlength(subtitle, font=sub_font)
+    draw.text(
+        ((W - sub_w) / 2, H - _text_height(draw, sub_font) - int(H * 0.045)),
+        subtitle, font=sub_font, fill=ink,
+    )
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    canvas.convert("RGB").save(out, format="PNG", optimize=True)
+
+
+def make_beyond_landscape_poster(
+    out: Path,
+    size: tuple[int, int],
+    tok: dict[str, str],
+    hex_rgba: Callable[[str, int], RGBA],
+    load_font: Callable[[str, int], ImageFont.FreeTypeFont],
+) -> None:
+    """Landscape honey poster: 'Beyond one device' on the left, the device mesh on the right."""
+    W, H = size
+    canvas = _honey_canvas(W, H, tok, hex_rgba)
+    ink = hex_rgba(tok["on-honey"], 255)
+
+    art = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(art)
+    margin_x = int(W * 0.042)
+    margin_y = int(H * 0.072)
+    border_w = max(8, int(round(min(W, H) * 0.014)))
+    draw_sketch_rrect(
+        ad, margin_x * 2, margin_y * 2, (W - 2 * margin_x) * 2, (H - 2 * margin_y) * 2,
+        r=max(60, int(min(W, H) * 0.12)), color=ink, width=border_w, seed=810, wobble=3.4,
+    )
+
+    mesh_s = min((W * 0.44) / 300.0, (H * 0.62) / 420.0) * 2.0
+    draw_beyond_mesh(ad, W * 0.70 * 2, H * 0.52 * 2, max(0.6, mesh_s), ink, width=border_w, seed=820)
+
+    canvas = Image.alpha_composite(canvas, art.resize((W, H), Image.Resampling.LANCZOS))
+    draw = ImageDraw.Draw(canvas)
+
+    title_font = load_font("Marcellus-Regular.ttf", max(28, int(H * 0.145)))
+    cap_font = load_font("Caveat-SemiBold.ttf", max(18, int(H * 0.072)))
+    text_x = int(W * 0.088)
+    ty = int(H * 0.305)
+    line_h = _text_height(draw, title_font)
+    for line in ("Beyond", "one device"):
+        draw.text((text_x, ty), line, font=title_font, fill=ink)
+        ty += int(line_h * 1.22)
+    draw.text((text_x, ty + int(H * 0.055)), "your own atrium at home", font=cap_font, fill=ink)
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    canvas.convert("RGB").save(out, format="PNG", optimize=True)

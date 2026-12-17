@@ -102,7 +102,7 @@ Android's note sheet (`ConvertedSheet`) has no iPhone version yet, so all of the
 Recording, transcribing, playing, renaming speakers and filling out are built on the Linux desktop, Android and the iPhone. Still to do:
 
 - **Who spoke (voiceprint tuning):** splitting a recording into speakers with CAM++ (`sherpa-onnx`) and "Remember my voice" are wired, but currently enrolling a voiceprint causes every speaker in a recording to match as `You`. Needs real multi-speaker testing and threshold tuning (e.g. `selfLikeness = 0.50` in `core/mobile/voiceprint.go` vs `DefaultSelfThreshold = 0.68` in `core/internal/audire/diarize.go`).
-- **Mark and recording into an open note** on Android (the iPhone's are in Part 1).
+- **Mark during recording** on Android (attaching an in-progress recording to an open note is built on both iOS and Android).
 - **Filling out on this device** on Android, where a device has a model the app can use.
 - **Recording calls on Windows and macOS** (waits for those desktop builds).
 - **Dropping the repeated lines** a speaker's echo makes on a call.

@@ -221,7 +221,23 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         suspend fun read(): NexusLoad = try {
             val json = withContext(Dispatchers.IO) { core.nexus() }
             val now = load
-            if (now is NexusLoad.Ready && json == lastMap) now else NexusLoad.Ready(withContext(Dispatchers.IO) { NexusMap.parse(json) }).also { lastMap = json }
+            if (now is NexusLoad.Ready && json == lastMap) now else {
+                val parsed = withContext(Dispatchers.IO) { NexusMap.parse(json) }
+                withContext(Dispatchers.IO) {
+                    WidgetSync.refreshNexus(
+                        context,
+                        noteCount = parsed.size,
+                        linkCount = parsed.ea.size,
+                        titles = parsed.titles.toList(),
+                        xs = parsed.x.toList(),
+                        ys = parsed.y.toList(),
+                        degrees = parsed.links.map { it.size },
+                        ea = parsed.ea.toList(),
+                        eb = parsed.eb.toList(),
+                    )
+                }
+                NexusLoad.Ready(parsed).also { lastMap = json }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             NexusLoad.Off(e.message ?: "The atrium could not be reached.")
         }

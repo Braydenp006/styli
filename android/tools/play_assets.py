@@ -3,11 +3,12 @@
 
 - Always generates the mandatory 1024x500 RGB Feature Graphic (feature-graphic.png)
   using Styli's honey Roman colonnade + Marcellus wordmark.
-- Frames Phone (1080x1920) and 10" Tablet (1920x1200) Play Store slides with realistic
-  Android hardware frames, honey eyebrow pills, sketchy underlines, and the asymmetrical
-  Nexus star-chart backdrop.
-- Appends honey editorial posters (matching the App Store Connect set) for both Phone
-  and 10" Tablet.
+- Frames the seven hand-drawn Play Store cards for Phone (1080x1920), 7" Tablet and
+  10" Tablet (both 1920x1200 landscape) with appstore_art's sketchy device outline,
+  honey eyebrow pills, sketchy underlines and the canvas / constellation / waveform /
+  popout compositions used by the App Store set.
+- Every device gets the same sequence: 01-canvas, 02-nexus, 03-audire, 04-beyond,
+  05-tabularium, 06-private-ai, 07-everything.
 
 Usage:
   python3 android/tools/play_assets.py <out_dir> [raw_screenshots_dir]
@@ -19,7 +20,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 REPO = Path(__file__).resolve().parents[2]
 TOKENS_PATH = REPO / "design" / "tokens.json"
@@ -31,45 +32,70 @@ import appstore_header
 
 PLAY_SIZES = {
     "phone": (1080, 1920),
+    "tablet7": (1920, 1200),
     "tablet": (1920, 1200),
 }
 
-PLAY_SLIDES = [
-    # Phone (1080x1920)
-    ("phone", "01-phone-tabularium.png", "phone-light-tabularium.png", "light",
-     "TABULARIUM", "Write by hand or type\nin plain Markdown",
-     "Notebooks, PDFs and standard Markdown files you always own.", None),
-    ("phone", "02-phone-nexus.png", "phone-dark-nexus.png", "dark",
-     "NEXUS", "See how your\nideas connect",
-     "Explore linked notes and study Paths on a star-chart map.", "constellation"),
-    ("phone", "03-phone-audire.png", "phone-light-audire.png", "light",
-     "AUDIRE", "Record & transcribe\non your device",
-     "On-device Whisper transcription — tap any word to replay.", None),
-    ("phone", "04-phone-settings.png", "phone-dark-settings.png", "dark",
-     "PRIVATE BY DESIGN", "Your devices, your server,\nzero third-party cloud",
-     "Works offline out of the box, or syncs through your own atrium.", None),
-    # 10" Tablet landscape (1920x1200)
-    ("tablet", "01-tablet-tabularium.png", "tablet-light-tabularium.png", "light",
-     "TABULARIUM", "Handwriting & Markdown together",
-     "Low-latency stylus notebooks, PDFs and plain Markdown files.", None),
-    ("tablet", "02-tablet-nexus.png", "tablet-dark-nexus.png", "dark",
-     "NEXUS", "Map every link across your vault",
-     "Explore related notes and curated study Paths on a star chart.", "constellation"),
-    ("tablet", "03-tablet-audire.png", "tablet-light-audire.png", "light",
-     "AUDIRE", "On-device lecture & meeting notes",
-     "Private Whisper transcription and speaker labels with zero cloud.", None),
-    ("tablet", "04-tablet-settings.png", "tablet-dark-settings.png", "dark",
-     "SELF-HOSTED SYNC", "Your devices, zero third-party cloud",
-     "Sync over Wi-Fi or VPN through your own atrium — no Play Services.", None),
-]
+PLAY_DEVICES = ("phone", "tablet7", "tablet")
 
-PLAY_POSTERS = [
-    ("phone", "05-phone-everything.png", "everything"),
-    ("phone", "06-phone-beyond.png", "beyond"),
-    ("phone", "07-phone-private-ai.png", "private-ai"),
-    ("tablet", "05-tablet-everything.png", "everything-landscape"),
-    ("tablet", "06-tablet-pillars.png", "triptych-landscape"),
-]
+# (index, slug) — the exact card sequence every Play device gets.
+PLAY_CARDS = (
+    ("01", "canvas"),
+    ("02", "nexus"),
+    ("03", "audire"),
+    ("04", "beyond"),
+    ("05", "tabularium"),
+    ("06", "private-ai"),
+    ("07", "everything"),
+)
+
+CARD_THEME = {"canvas": "light", "nexus": "dark", "audire": "light", "tabularium": "light"}
+
+CARD_COMPOSITION = {
+    "canvas": "canvas",
+    "nexus": "constellation",
+    "audire": "waveform",
+    "tabularium": "popout",
+}
+
+# Raw screenshot candidates per card: (theme, name stem) in preference order, looked up
+# for the device's own prefix first and then for the other one.
+CARD_SOURCES = {
+    "canvas": (("light", "light-canvas"), ("light", "light-tabularium")),
+    "nexus": (("dark", "dark-nexus"),),
+    "audire": (("light", "light-audire-open"), ("light", "light-audire")),
+    "tabularium": (("light", "light-tabularium"),),
+    "private-ai": (("light", "light-local-ai"), ("dark", "dark-settings")),
+}
+
+POPOUT_SOURCES = (("light", "light-panel"),)
+
+CARD_COPY = {
+    "phone": {
+        "canvas": ("CANVAS", "Write by hand or type\nin plain Markdown",
+                   "Ink strokes become plain Markdown files you always own."),
+        "nexus": ("NEXUS", "See how your\nideas connect",
+                  "Explore linked notes and study Paths on a star-chart map."),
+        "audire": ("AUDIRE", "Record & transcribe\non your device",
+                   "On-device Whisper transcription — tap any word to replay."),
+        "tabularium": ("TABULARIUM", "Every note\nin your vault",
+                       "Notebooks, PDFs and Markdown files side by side."),
+        "private-ai": ("PRIVATE AI", "Your notes stay\non your devices",
+                       "the model runs at home"),
+    },
+    "tablet": {
+        "canvas": ("CANVAS", "Handwriting & Markdown together",
+                   "Low-latency stylus notebooks, PDFs and plain Markdown files."),
+        "nexus": ("NEXUS", "Map every link across your vault",
+                  "Explore related notes and curated study Paths on a star chart."),
+        "audire": ("AUDIRE", "On-device lecture & meeting notes",
+                   "Private Whisper transcription and speaker labels with zero cloud."),
+        "tabularium": ("TABULARIUM", "Notebooks, PDFs and Markdown",
+                       "Every note in one hand-drawn library."),
+        "private-ai": ("PRIVATE AI", "Your notes stay on your devices",
+                       "the model runs at home"),
+    },
+}
 
 
 def load_tokens(theme: str) -> dict[str, str]:
@@ -108,10 +134,36 @@ def wrap_lines(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFon
     return out
 
 
-def rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
-    m = Image.new("L", size, 0)
-    ImageDraw.Draw(m).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1], radius=radius, fill=255)
-    return m
+def _is_landscape(device: str) -> bool:
+    W, H = PLAY_SIZES[device]
+    return W > H
+
+
+def _frame_device(device: str) -> str:
+    """draw_handdrawn_device_frame keys off the Apple names for corner radius and camera."""
+    return "iphone" if device == "phone" else "ipad"
+
+
+def _shot_prefixes(device: str) -> tuple[str, ...]:
+    """Tablets use tablet-* shots and degrade to the phone-* set when one is missing."""
+    return ("tablet", "phone") if device in ("tablet7", "tablet") else ("phone",)
+
+
+def _resolve_shot(
+    shots_dir: Path | None, device: str, candidates: tuple[tuple[str, str], ...],
+) -> tuple[Path, str] | None:
+    if shots_dir is None:
+        return None
+    for prefix in _shot_prefixes(device):
+        for theme, stem in candidates:
+            path = shots_dir / f"{prefix}-{stem}.png"
+            if path.is_file():
+                return path, theme
+    return None
+
+
+def _card_copy(device: str, slug: str) -> tuple[str, str, str]:
+    return CARD_COPY["tablet" if _is_landscape(device) else "phone"][slug]
 
 
 def make_feature_graphic(out: Path) -> None:
@@ -123,6 +175,37 @@ def make_feature_graphic(out: Path) -> None:
     frame.resize((1024, 500), Image.Resampling.LANCZOS).convert("RGB").save(out, format="PNG", optimize=True)
 
 
+def _draw_ink_to_markdown_callout(
+    canvas: Image.Image,
+    rect: tuple[int, int, int, int],
+    tok: dict[str, str],
+    landscape: bool,
+) -> Image.Image:
+    """Honey curved arrow pointing into the page plus a Caveat 'ink -> Markdown' note."""
+    W, H = canvas.size
+    x0, y0 = rect[0], rect[1]
+    honey = hex_rgba(tok["honey"], 230)
+
+    art = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
+    appstore_art.draw_curved_arrow(
+        ImageDraw.Draw(art),
+        ((x0 - W * 0.105) * 2, (y0 + H * 0.20) * 2),
+        ((x0 - W * 0.010) * 2, (y0 + H * 0.225) * 2),
+        ((x0 + W * 0.075) * 2, (y0 + H * 0.045) * 2),
+        honey, width=10 if landscape else 8, seed=721,
+    )
+    canvas = Image.alpha_composite(canvas, art.resize((W, H), Image.Resampling.LANCZOS))
+
+    draw = ImageDraw.Draw(canvas)
+    cap_font = load_font("Caveat-SemiBold.ttf", max(28, int(H * 0.045)) if landscape else max(26, int(H * 0.030)))
+    ty = y0 + H * 0.055
+    for line in ("ink ->", "Markdown"):
+        lw = draw.textlength(line, font=cap_font)
+        draw.text((x0 - W * 0.105 + (W * 0.075 - lw) / 2.0, ty), line, font=cap_font, fill=hex_rgba(tok["ink"]))
+        ty += int(cap_font.size * 1.05)
+    return canvas
+
+
 def make_play_slide(
     src: Path,
     out: Path,
@@ -131,11 +214,14 @@ def make_play_slide(
     eyebrow: str,
     title: str,
     subtitle: str,
-    accent: str | None = None,
+    composition: str = "canvas",
+    popout_src: Path | None = None,
 ) -> None:
+    """Header copy over one hand-drawn card: the screenshot framed with a composition flourish."""
     W, H = PLAY_SIZES[device]
+    landscape = W > H
     tok = load_tokens(theme)
-    is_tablet = device == "tablet"
+    frame_w = hex_rgba(tok["ink"], 238)
 
     canvas = Image.new("RGBA", (W, H), hex_rgba(tok["bg"]))
     band = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -144,24 +230,21 @@ def make_play_slide(
     hr, hg, hb, _ = hex_rgba(tok["honey"])
     for y in range(int(H * 0.42)):
         bdraw.line([(0, y), (W, y)], fill=(sr, sg, sb, int(110 * (1 - y / (H * 0.42)))))
-    bdraw.rectangle([0, 0, W, 12 if not is_tablet else 14], fill=(hr, hg, hb, 235))
+    bdraw.rectangle([0, 0, W, 14 if landscape else 12], fill=(hr, hg, hb, 235))
     canvas = Image.alpha_composite(canvas, band)
-
-    if accent == "constellation":
-        canvas = appstore_art.draw_constellation_bg(canvas, W, H, hex_rgba(tok["honey"]))
 
     draw = ImageDraw.Draw(canvas)
 
     pad_x = int(W * 0.07)
-    eye_y = int(H * (0.045 if is_tablet else 0.052))
-    eye_font = load_font("Inter-SemiBold.ttf", 24 if is_tablet else 28)
-    title_font = load_font("Marcellus-Regular.ttf", 66 if is_tablet else 82)
-    sub_font = load_font("Inter-Regular.ttf", 30 if is_tablet else 34)
+    eye_y = int(H * (0.045 if landscape else 0.052))
+    eye_font = load_font("Inter-SemiBold.ttf", 24 if landscape else 28)
+    title_font = load_font("Marcellus-Regular.ttf", 66 if landscape else 82)
+    sub_font = load_font("Inter-Regular.ttf", 30 if landscape else 34)
 
     # Honey-tinted eyebrow pill
     ew = draw.textlength(eyebrow, font=eye_font)
-    pill_px = 22 if is_tablet else 24
-    pill_py = 8 if is_tablet else 9
+    pill_px = 22 if landscape else 24
+    pill_py = 8 if landscape else 9
     pill_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(pill_layer).rounded_rectangle(
         [(W - ew) / 2 - pill_px, eye_y - pill_py, (W + ew) / 2 + pill_px, eye_y + eye_font.size + pill_py + 4],
@@ -196,79 +279,36 @@ def make_play_slide(
         draw.text(((W - lw) / 2, y), line, font=sub_font, fill=hex_rgba(tok["ink-muted"]))
         y += int(sub_font.size * 1.3)
 
-    # Hardware-accurate Android phone (Pixel) / tablet frame
-    shot = Image.open(src).convert("RGBA")
-    frame_top = y + int(H * 0.028)
-    if is_tablet:
-        bezel, outer_r, inner_r, rim = 28, 48, 22, 7
-        rim_fill, rim_hl, btn_fill = "#9C9892", "#CCC8C0", "#8A867F"
-        protrude = 4
+    # Hand-drawn device outline, fitted into the box left and right of the composition's margin.
+    frame_top = y + int(H * (0.030 if landscape else 0.028))
+    if landscape:
+        box = [int(W * 0.205), frame_top, int(W * 0.795), H - int(H * 0.025)]
     else:
-        bezel, outer_r, inner_r, rim = 20, 78, 60, 6
-        rim_fill, rim_hl, btn_fill = "#7D7872", "#B5AFA6", "#6C6862"
-        protrude = 5
+        box = [int(W * 0.165), frame_top, int(W * 0.835), H - int(H * 0.025)]
+    if composition == "constellation":
+        shift = int(W * 0.03)
+        box = [box[0] + shift, box[1], box[2] + shift, box[3]]
 
-    inset = bezel + rim
-    avail_w = W - 2 * int(W * (0.06 if is_tablet else 0.085)) - 2 * inset
-    avail_h = H - frame_top - int(H * 0.03) - 2 * inset
-    scale = min(avail_w / shot.width, avail_h / shot.height)
-    sw, sh = max(1, int(shot.width * scale)), max(1, int(shot.height * scale))
-    shot = shot.resize((sw, sh), Image.Resampling.LANCZOS)
-
-    fw, fh = sw + 2 * bezel, sh + 2 * bezel
-    fx, fy = (W - fw) // 2, frame_top
-    rx0, ry0, rx1, ry1 = fx - rim, fy - rim, fx + fw + rim, fy + fh + rim
-
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle(
-        [rx0, ry0 + 20, rx1, ry1 + 20], radius=outer_r + rim, fill=(0, 0, 0, 95 if theme == "light" else 160)
+    shot = Image.open(src)
+    shot.load()
+    canvas, rect = appstore_art.draw_handdrawn_device_frame(
+        canvas, shot, (box[0], box[1], box[2], box[3]),
+        device=_frame_device(device), theme=theme,
+        tilt=-2.2 if composition == "canvas" else (1.8 if composition == "waveform" else 0.0),
+        crop_bottom=0.06 if composition == "canvas" else (0.05 if composition == "popout" else 0.0),
+        seed=len(eyebrow) * 13, border_color=frame_w,
     )
-    canvas = Image.alpha_composite(canvas, shadow.filter(ImageFilter.GaussianBlur(radius=30)))
 
-    hw = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    hd = ImageDraw.Draw(hw)
-    rim_c, hl_c, btn_c = hex_rgba(rim_fill), hex_rgba(rim_hl), hex_rgba(btn_fill)
-
-    buttons: list[list[int]] = []
-    if is_tablet:
-        # Landscape tablet: Power & Volume buttons on top-right edge
-        buttons.append([fx + int(fw * 0.80), ry0 - protrude, fx + int(fw * 0.86), ry0 + 8])
-        buttons.append([fx + int(fw * 0.68), ry0 - protrude, fx + int(fw * 0.77), ry0 + 8])
-    else:
-        # Android phone: Power + Volume rocker on right edge
-        buttons.append([rx1 - 8, fy + int(fh * 0.22), rx1 + protrude, fy + int(fh * 0.29)])
-        buttons.append([rx1 - 8, fy + int(fh * 0.32), rx1 + protrude, fy + int(fh * 0.44)])
-
-    for bx0, by0, bx1, by1 in buttons:
-        hd.rounded_rectangle([bx0, by0, bx1, by1], radius=4, fill=btn_c, outline=hl_c, width=2)
-
-    hd.rounded_rectangle([rx0, ry0, rx1, ry1], radius=outer_r + rim, fill=rim_c, outline=hl_c, width=2)
-    hd.rounded_rectangle([fx, fy, fx + fw, fy + fh], radius=outer_r, fill=hex_rgba("#0B0B0D"))
-
-    if is_tablet:
-        # Centered landscape webcam dot in top bezel
-        lr = max(4, int(bezel * 0.22))
-        lx, ly = fx + bezel + sw // 2, fy + bezel // 2
-        hd.ellipse([lx - lr, ly - lr, lx + lr, ly + lr], fill=hex_rgba("#182032"), outline=hex_rgba("#38383C"), width=1)
-    else:
-        # Subtle earpiece slit in top bezel
-        slit_w, slit_h = int(sw * 0.14), max(3, int(sw * 0.005))
-        sx = fx + bezel + (sw - slit_w) // 2
-        sy = fy + (bezel - slit_h) // 2
-        hd.rounded_rectangle([sx, sy, sx + slit_w, sy + slit_h], radius=slit_h // 2, fill=hex_rgba("#232326"))
-
-    canvas = Image.alpha_composite(canvas, hw)
-    canvas.paste(shot, (fx + bezel, fy + bezel), rounded_mask((sw, sh), inner_r))
-
-    if not is_tablet:
-        # Subtle Android punch-hole camera centered near top of the screen
-        d = ImageDraw.Draw(canvas)
-        pr = max(8, int(sw * 0.022))
-        px = fx + bezel + sw // 2
-        py = fy + bezel + int(sw * 0.048)
-        d.ellipse([px - pr, py - pr, px + pr, py + pr], fill=hex_rgba("#0B0B0D"))
-        lr = max(3, pr // 2)
-        d.ellipse([px - lr, py - lr, px + lr, py + lr], fill=hex_rgba("#182032"))
+    if composition == "canvas":
+        canvas = _draw_ink_to_markdown_callout(canvas, rect, tok, landscape)
+    elif composition == "constellation":
+        canvas = appstore_art.draw_constellation_bleed(canvas, W, H, rect, seed=500)
+    elif composition == "waveform":
+        canvas = appstore_art.draw_waveform_bridge(canvas, rect, hex_rgba(tok["honey"], 235), seed=610)
+    elif composition == "popout" and popout_src is not None:
+        card = Image.open(popout_src)
+        card.load()
+        canvas = appstore_art.draw_popout_card(canvas, card, rect, theme=theme, border_color=frame_w, seed=640)
 
     out.parent.mkdir(parents=True, exist_ok=True)
     canvas.convert("RGB").save(out, format="PNG", optimize=True)
@@ -326,55 +366,61 @@ def _make_tablet_everything_poster(out: Path) -> None:
     canvas.convert("RGB").save(out, format="PNG", optimize=True)
 
 
-def _make_tablet_triptych_poster(out: Path) -> None:
-    """1920x1200 landscape 3-card honey poster: Beyond one device / Ink, voice & typing / Private local AI."""
-    W, H = PLAY_SIZES["tablet"]
+def write_card(out_dir: Path, shots_dir: Path | None, device: str, index: str, slug: str) -> Path | None:
+    """Write one card (`<index>-<device>-<slug>.png`); None when its screenshot is missing."""
+    out = out_dir / device / f"{index}-{device}-{slug}.png"
     tok = load_tokens("light")
-    canvas = appstore_art._honey_canvas(W, H, tok, hex_rgba)
-    ink = hex_rgba(tok["on-honey"], 255)
-    art = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
-    ad = ImageDraw.Draw(art)
-    draw = ImageDraw.Draw(canvas)
+    size = PLAY_SIZES[device]
+    landscape = _is_landscape(device)
 
-    card_font = load_font("Marcellus-Regular.ttf", 62)
-    outer_x = int(W * 0.05)
-    gap = int(W * 0.032)
-    card_w = (W - 2 * outer_x - 2 * gap) // 3
-    card_top = int(H * 0.085)
-    card_h = int(H * 0.83)
+    if slug == "beyond":
+        if landscape:
+            appstore_art.make_beyond_landscape_poster(out, size, tok, hex_rgba, load_font)
+        else:
+            appstore_art.make_card_poster(out, size, "beyond", tok, hex_rgba, load_font)
+        return out
 
-    cards = [
-        ("Beyond\none device", appstore_art.draw_beyond_mesh, 1.02, 800),
-        ("Ink, voice\n& typing", appstore_art.draw_stylus_and_wave, 1.24, 840),
-        ("Private\nlocal AI", appstore_art.draw_atrium_no_cloud, 1.18, 880),
-    ]
-    for idx, (title, fn, sc, seed) in enumerate(cards):
-        cx0 = outer_x + idx * (card_w + gap)
-        appstore_art.draw_sketch_rrect(ad, cx0 * 2, card_top * 2, card_w * 2, card_h * 2,
-                                       r=90, color=ink, width=9, seed=seed, wobble=2.6)
-        ty = card_top + int(card_h * 0.085)
-        for line in title.split("\n"):
-            lw = draw.textlength(line, font=card_font)
-            draw.text((cx0 + (card_w - lw) / 2, ty), line, font=card_font, fill=ink)
-            ty += int(card_font.size * 1.15)
-        fn(ad, (cx0 + card_w / 2) * 2, (card_top + card_h * 0.62) * 2, sc * 2.0, ink, width=9, seed=seed + 5)
+    if slug == "everything":
+        if landscape:
+            _make_tablet_everything_poster(out)
+        else:
+            appstore_art.make_everything_poster(out, size, tok, hex_rgba, load_font)
+        return out
 
-    canvas = Image.alpha_composite(canvas, art.resize((W, H), Image.Resampling.LANCZOS))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    canvas.convert("RGB").save(out, format="PNG", optimize=True)
+    found = _resolve_shot(shots_dir, device, CARD_SOURCES[slug])
+    if found is None:
+        return None
+    src, _theme = found
+    eyebrow, title, subtitle = _card_copy(device, slug)
+
+    if slug == "private-ai":
+        appstore_art.make_ai_atrium_amber_slide(
+            src, out, size, tok, hex_rgba, load_font,
+            device=_frame_device(device), eyebrow=eyebrow, title=title, subtitle=subtitle,
+        )
+        return out
+
+    popout = _resolve_shot(shots_dir, device, POPOUT_SOURCES) if slug == "tabularium" else None
+    make_play_slide(
+        src, out, device, CARD_THEME[slug], eyebrow, title, subtitle,
+        composition=CARD_COMPOSITION[slug],
+        popout_src=popout[0] if popout else None,
+    )
+    return out
 
 
-def make_play_poster(out: Path, device: str, kind: str) -> None:
-    tok = load_tokens("light")
-    if kind == "everything":
-        appstore_art.make_everything_poster(out, PLAY_SIZES[device], tok, hex_rgba, load_font)
-    elif kind == "everything-landscape":
-        _make_tablet_everything_poster(out)
-    elif kind == "triptych-landscape":
-        _make_tablet_triptych_poster(out)
-    else:
-        # Render phone honey card at 1320x2868 proportions or directly at 1080x1920
-        appstore_art.make_card_poster(out, PLAY_SIZES[device], kind, tok, hex_rgba, load_font)
+def build_play_assets(out_dir: Path, shots_dir: Path | None = None) -> list[Path]:
+    """Write the Feature Graphic plus the seven cards for phone, tablet7 and tablet."""
+    out_dir = Path(out_dir)
+    fg = out_dir / "feature-graphic.png"
+    make_feature_graphic(fg)
+    written = [fg]
+    for device in PLAY_DEVICES:
+        for index, slug in PLAY_CARDS:
+            out = write_card(out_dir, shots_dir, device, index, slug)
+            if out is not None:
+                written.append(out)
+    return written
 
 
 def main() -> int:
@@ -383,32 +429,10 @@ def main() -> int:
     p.add_argument("shots_dir", nargs="?", type=Path, help="Optional directory of raw Android screenshots (out/android-shots)")
     args = p.parse_args()
 
-    fg = args.out_dir / "feature-graphic.png"
-    make_feature_graphic(fg)
-    print(f"ok   {fg}")
-
-    devices_built: set[str] = set()
-    made = 0
-    if args.shots_dir and args.shots_dir.is_dir():
-        for device, out_name, src_name, theme, eyebrow, title, subtitle, accent in PLAY_SLIDES:
-            src = args.shots_dir / src_name
-            if not src.exists():
-                continue
-            out = args.out_dir / device / out_name
-            make_play_slide(src, out, device, theme, eyebrow, title, subtitle, accent=accent)
-            print(f"ok   {out}")
-            devices_built.add(device)
-            made += 1
-
-    for device, out_name, kind in PLAY_POSTERS:
-        if devices_built and device not in devices_built:
-            continue
-        out = args.out_dir / device / out_name
-        make_play_poster(out, device, kind)
-        print(f"ok   {out}")
-        made += 1
-
-    print(f"{made} Play slide(s) built")
+    written = build_play_assets(args.out_dir, args.shots_dir)
+    for path in written:
+        print(f"ok   {path}")
+    print(f"{len(written)} Play asset(s) built")
     return 0
 
 

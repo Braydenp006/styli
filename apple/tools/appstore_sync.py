@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import struct
 import sys
 import time
 import urllib.error
@@ -84,6 +85,15 @@ CREATIVE_ASSETS = [
     ("header/header.mp4", "PRODUCT_PAGE_HEADER_ASSET"),
     ("search-results/search-results.mp4", "APP_STORE_SEARCH_RESULTS_ASSET"),
 ]
+
+
+def watch_display_type(watch_dir: Path) -> str:
+    """The watch display type that matches the first watch screenshot's exact size."""
+    first = next(iter(sorted(watch_dir.glob("*.png"))), None)
+    if first is None:
+        return "APP_WATCH_SERIES_10"
+    width, height = struct.unpack(">II", first.read_bytes()[16:24])
+    return "APP_WATCH_ULTRA" if (width, height) == (422, 514) else "APP_WATCH_SERIES_10"
 
 
 def token() -> str:
@@ -158,11 +168,11 @@ def upload_screenshot(set_id: str, path: Path) -> None:
     )
 
 
-def sync_screenshots(loc_id: str, shots_dir: Path) -> None:
+def sync_screenshots(loc_id: str, shots_dir: Path, display_types: list[tuple[str, str]] | None = None) -> None:
     existing = must("GET", f"/appStoreVersionLocalizations/{loc_id}/appScreenshotSets?limit=50")["data"]
     by_type = {s["attributes"]["screenshotDisplayType"]: s["id"] for s in existing}
 
-    for folder, display_type in DISPLAY_TYPES:
+    for folder, display_type in (display_types if display_types is not None else DISPLAY_TYPES):
         files = sorted((shots_dir / folder).glob("*.png")) if (shots_dir / folder).is_dir() else []
         if not files:
             continue
@@ -469,7 +479,11 @@ def main() -> int:
 
     # 4. Framed screenshots, App Preview videos, and Header / Search Results creative assets
     if shots_dir and shots_dir.is_dir():
-        sync_screenshots(loc_id, shots_dir)
+        display_types = list(DISPLAY_TYPES)
+        watch_dir = shots_dir / "watch"
+        if watch_dir.is_dir() and any(watch_dir.glob("*.png")):
+            display_types.append(("watch", watch_display_type(watch_dir)))
+        sync_screenshots(loc_id, shots_dir, display_types)
         previews_dir = shots_dir / "previews"
         if previews_dir.is_dir():
             sync_previews(loc_id, previews_dir)

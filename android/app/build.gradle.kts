@@ -135,6 +135,7 @@ dependencies {
     implementation(files(findProperty("styliCore")?.let { file(it.toString()) } ?: "libs/stylicore.aar"))
     implementation("androidx.webkit:webkit:1.14.0") // WebViewAssetLoader: serves the editor page from the app, no network
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
     implementation("com.google.protobuf:protobuf-javalite:$protobufVersion")
     testImplementation("junit:junit:4.13.2")
 }

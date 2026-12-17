@@ -324,6 +324,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             }
         }
     }
+    androidx.compose.runtime.LaunchedEffect(MainActivity.pendingDeepLink) {
+        when (MainActivity.pendingDeepLink) {
+            "daily" -> { MainActivity.pendingDeepLink = null; tab = 0; openToday() }
+            "nexus" -> { MainActivity.pendingDeepLink = null; tab = 1 }
+        }
+    }
     fun restoreFromTrash(list: List<Trashed>) {
         cscope.launch {
             ui.working = true

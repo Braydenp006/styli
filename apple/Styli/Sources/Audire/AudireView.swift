@@ -218,6 +218,8 @@ struct AudireView: View {
     }
 
     private func read() async {
+        // CI's screenshot of one note's recordings (-styliAudireOpen YES): a made-up note, as AudireNoteView.sampleNote makes.
+        if UserDefaults.standard.bool(forKey: "styliAudireOpen"), showing == nil { showing = "__sample__" }
         if let tour, let got = try? Audire.parseList(tour.audire) {
             list = got.0; tapOnly = got.1.tapOnly; folders = []; inFolder = nil; error = nil; noticeSeen = true
             return
@@ -484,6 +486,21 @@ private struct AudireNoteView: View {
     @State private var naming = false // the recording's own name
     @State private var newName = ""
 
+    /// CI's screenshot recording (`-styliAudireOpen YES`): a made-up note, so the player and the transcript show something
+    /// with nothing recorded. Its id is never a real note's.
+    private static let sampleId = "__sample__"
+    private static let sampleNote = """
+        {"recordings":[{"note":"__sample__","title":"Design review — Atrium sync","path":"Audire/Product",\
+        "audio":"design-review.ogg","audio_file":0,"length_ms":184000,"made":0,"state":"transcribed",\
+        "names":{"1":"Maya","2":"Sam"},\
+        "cues":[\
+        {"start_ms":0,"end_ms":28000,"speaker":"Speaker 1","text":"Let's start with the atrium: what has to be true before a note ever leaves the tablet."},\
+        {"start_ms":28000,"end_ms":71000,"speaker":"Speaker 2","text":"The atrium holds the vault, so a handwriting page only leaves when the whole notebook is there."},\
+        {"start_ms":71000,"end_ms":118000,"speaker":"Speaker 1","text":"That leaves pairing: one code, one tap, and the device is trusted from then on."},\
+        {"start_ms":118000,"end_ms":184000,"speaker":"Speaker 2","text":"Every device talks to your own atrium, so nothing goes through anyone else's server."}\
+        ]}]}
+        """
+
     var body: some View {
         let r = note?.recordings.indices.contains(which) == true ? note?.recordings[which] : nil
         VStack(alignment: .leading, spacing: StySize.space3) {
@@ -504,12 +521,15 @@ private struct AudireNoteView: View {
         }
         .preference(key: BottomDockKey.self, value: dockControls)
         .task(id: "\(id)-\(rec.changes)") {
+            if id == Self.sampleId { note = try? Audire.parseNote(Self.sampleNote); error = nil; return } // nothing to ask the core
             while !Task.isCancelled {
                 do { note = try Audire.parseNote(try await core.call { try $0.recordingsJSON(id) }); error = nil } catch { self.error = whyText(error, "This recording couldn't be read") }
                 try? await Task.sleep(for: .seconds(4))
             }
         }
-        .task(id: "\(id)-\(r?.listed.audio ?? "")-\(r?.listed.lengthMs ?? 0)") { if let r { await player.load(core, id, r.listed) } }
+        .task(id: "\(id)-\(r?.listed.audio ?? "")-\(r?.listed.lengthMs ?? 0)") {
+            if id != Self.sampleId, let r { await player.load(core, id, r.listed) } // the sample has no audio on disk
+        }
         .onDisappear { player.release() }
         .alert("Replace the filled-out notes?", isPresented: $askReplace) {
             Button("Replace", role: .destructive) { fill(true) }

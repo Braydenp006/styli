@@ -115,7 +115,8 @@ fun AudireScreen(sync: SyncCore, ui: LibUi? = null, lib: Library? = null, onOpen
  * under them the last few seconds as live transcription heard them (a guide: the transcript is made at Stop).
  */
 @Composable
-fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.geometry.Rect) -> Unit = {}) {
+fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+                 currentNoteId: String? = null, onAttach: () -> Unit = {}) {
     Column(
         modifier.fillMaxWidth().padding(horizontal = StySize.space3, vertical = StySize.space2) // floats off the edges
             .onGloballyPositioned { onGlass(it.boundsInRoot()) } // where RecordingFullView grows from and shrinks back to
@@ -124,7 +125,7 @@ fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.ge
             // Squarer once the live words show under the row, so the two lines read as one pill.
             .styGlass(androidx.compose.foundation.shape.RoundedCornerShape(if (AudireLive.liveText.isEmpty()) 32.dp else 24.dp))
             .clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true },
-    ) { RecordingBarContent() }
+    ) { RecordingBarContent(currentNoteId = currentNoteId, onAttach = onAttach) }
 }
 
 /**
@@ -132,7 +133,7 @@ fun RecordingBar(modifier: Modifier = Modifier, onGlass: (androidx.compose.ui.ge
  * as live transcription heard them (a guide: the transcript is made at Stop). No glass of its own: the pill brings it.
  */
 @Composable
-fun RecordingBarContent(modifier: Modifier = Modifier) {
+fun RecordingBarContent(modifier: Modifier = Modifier, currentNoteId: String? = null, onAttach: () -> Unit = {}) {
     val sty = LocalSty.current
     val context = LocalContext.current
     Column(
@@ -158,6 +159,19 @@ fun RecordingBarContent(modifier: Modifier = Modifier) {
         }
         if (AudireLive.liveText.isNotEmpty()) {
             Text(Audire.lastWords(AudireLive.liveText, 120), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // Recording somewhere else while a note is open: the person can move the recording into that note without stopping it.
+        if (!AudireLive.starting && !currentNoteId.isNullOrBlank() && AudireLive.note != null) {
+            if (AudireLive.note == currentNoteId) {
+                Text("Attached to this note", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(
+                    "Attach to this note", color = sty.onHoney, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+                    modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(99)).background(sty.honey)
+                        .clickable(onClickLabel = "Attach the recording to this note", onClick = onAttach)
+                        .padding(horizontal = StySize.space3, vertical = StySize.space1),
+                )
+            }
         }
     }
 }

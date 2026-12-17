@@ -94,8 +94,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Shots.read(this)
+        handleDeepLink(intent)
         if (AppBackupPrefs.isEnabled(this)) StyliBackupAgent.changed(this) // settings changed since are sent at Android's next backup
         setContent { StyliTheme { Root() } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    private fun handleDeepLink(intent: android.content.Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme?.equals("styli", ignoreCase = true) == true) {
+            pendingDeepLink = data.host?.lowercase()
+        }
+    }
+
+    companion object {
+        var pendingDeepLink by mutableStateOf<String?>(null)
     }
 
     // The pen's side button is read here, before any view sees the event, so it works while the pen hovers too.
@@ -405,6 +422,7 @@ private fun Root() {
     val noteShift = androidx.compose.animation.core.updateTransition(open, "open or close a note")
     val libraryShown = noteShift.currentState == null || noteShift.targetState == null
     androidx.compose.runtime.LaunchedEffect(open == null) { if (open == null) ui.changed() } // what was done in the note shows on its card
+    androidx.compose.runtime.LaunchedEffect(open == null, root) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WidgetSync.refreshDaily(context, root) } }
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     val libraryScale by noteShift.animateFloat({ androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow) }, "Tabularium") { if (it == null) 1f else 1.05f }
     Box(Modifier.fillMaxSize()) {
@@ -449,10 +467,25 @@ private fun Root() {
         } }
         // Recording while inside a note: shrinks to just the floating glass recording pill, which still grows full screen.
         var noteRecordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+        // The ink note on screen, by its id here, so a recording made anywhere can be attached to it.
+        var openNoteId by remember { mutableStateOf<String?>(null) }
+        androidx.compose.runtime.LaunchedEffect(open) {
+            val rel = open?.disk?.let { ConvertState.relPath(vault.root, it) }
+            openNoteId = rel?.let { r ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { SyncCore.current?.idHere(r) }.getOrNull() }
+            }
+        }
         if (open != null && AudireLive.note != null) {
             RecordingBar(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = StySize.space2),
                 onGlass = { noteRecordingBar = it },
+                currentNoteId = openNoteId,
+                onAttach = {
+                    openNoteId?.let {
+                        AudireService.attach(context, it)
+                        Toast.makeText(context, "Recording attached to this note", Toast.LENGTH_SHORT).show()
+                    }
+                },
             )
             RecordingFullView(noteRecordingBar)
         }

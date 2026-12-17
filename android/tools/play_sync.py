@@ -127,7 +127,11 @@ def main() -> int:
         fg = assets_dir / "feature-graphic.png"
         if fg.is_file():
             upload_images(tok, edit_id, "featureGraphic", [fg])
-        for folder, img_type in [("phone", "phoneScreenshots"), ("tablet", "tenInchScreenshots")]:
+        for folder, img_type in [
+            ("phone", "phoneScreenshots"),
+            ("tablet7", "sevenInchScreenshots"),
+            ("tablet", "tenInchScreenshots"),
+        ]:
             d = assets_dir / folder
             if d.is_dir():
                 upload_images(tok, edit_id, img_type, sorted(d.glob("*.png")))

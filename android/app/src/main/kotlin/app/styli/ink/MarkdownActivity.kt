@@ -18,17 +18,50 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
 import java.io.File
 
 /**
  * A Markdown file open in the editor: the web UI's own editor page (format bar, Document and Markdown views, vim keys and
  * the rest of its settings), shown in a WebView that loads from the app's files and cannot reach the network. The page
  * can read and write only the one file it was opened on, through [Bridge] and [MarkdownDoc], which never overwrites text
- * it has not seen. The page's own back button, and the system's, save first and then close.
+ * it has not seen. The page's own back button, and the system's, save first and then close. While a note is open a
+ * recording can be attached to it from the page, without stopping it.
  */
 class MarkdownActivity : ComponentActivity() {
     private var web: WebView? = null
     private var ready = false
+    @Volatile private var noteId: String? = null // this note's id here, once the core has answered
+    private var resumed = false
+    private var pushed = "" // the recording state last sent to the page
+    private val tick = object : Runnable { // how often the page hears where the recording stands
+        override fun run() {
+            pushRecording()
+            web?.postDelayed(this, REC_EVERY_MS)
+        }
+    }
+
+    /** The recording as the page reads it: whether one is on, where it goes, and whether it goes into this note. */
+    private fun recordingState(): String {
+        val id = noteId
+        val live = AudireLive.note
+        return try {
+            JSONObject().put("on", live != null).put("starting", AudireLive.starting).put("paused", AudireLive.paused)
+                .put("live", AudireLive.liveText)
+                .put("attached", id != null && live == id)
+                .put("canAttach", id != null && live != null && live != id)
+                .toString()
+        } catch (e: Exception) { "{}" }
+    }
+
+    /** Tells the page where the recording stands, when that changed (or when [force]): `window.styliRecording(...)`. */
+    private fun pushRecording(force: Boolean = false) {
+        if (!resumed) return
+        val state = recordingState()
+        if (!force && state == pushed) return
+        pushed = state
+        web?.evaluateJavascript("window.styliRecording && window.styliRecording($state)", null)
+    }
 
     private inner class Bridge(private val doc: MarkdownDoc, private val first: String) {
         @JavascriptInterface fun load(): String { ready = true; return first }
@@ -39,15 +72,34 @@ class MarkdownActivity : ComponentActivity() {
         /** The note's Markdown as safe HTML, from the Go core: the same renderer the atrium's web UI uses. Empty if it fails. */
         @JavascriptInterface fun render(text: String): String = try { app.styli.core.mobile.Mobile.renderMarkdown(text) } catch (e: Exception) { "<p>This note could not be shown: ${android.text.Html.escapeHtml(e.message ?: "error")}</p>" }
         @JavascriptInterface fun close() { runOnUiThread { finish() } }
+
+        // ---- The recording, so the page can show it and put it in this note ----
+
+        @JavascriptInterface fun recording(): String = recordingState()
+        @JavascriptInterface fun recPause() { AudireService.pause(this@MarkdownActivity, !AudireLive.paused) }
+        @JavascriptInterface fun recStop() { AudireService.stop(this@MarkdownActivity) }
+        @JavascriptInterface fun recAttach() {
+            val id = noteId ?: return
+            AudireService.attach(this@MarkdownActivity, id)
+            runOnUiThread { pushRecording(true) }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val file = openable(intent.getStringExtra(PATH), Storage.saved(this) ?: Vault.rootDir())
+        val root = Storage.saved(this) ?: Vault.rootDir()
+        val file = openable(intent.getStringExtra(PATH), root)
         if (file == null) { Toast.makeText(this, "That file cannot be opened here.", Toast.LENGTH_LONG).show(); finish(); return }
         val doc = MarkdownDoc(file)
         val first = try { doc.load() } catch (e: Exception) { Toast.makeText(this, e.message ?: "Could not open the file.", Toast.LENGTH_LONG).show(); finish(); return }
+
+        // The note's id here, so a recording can be attached to it. Asking the core looks through all the notes.
+        Thread {
+            val rel = ConvertState.relPath(root, file)
+            noteId = rel?.let { r -> runCatching { SyncCore.current?.idHere(r) }.getOrNull() }
+            runOnUiThread { pushRecording(true) }
+        }.start()
 
         val loader = WebViewAssetLoader.Builder().addPathHandler("/static/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         val page = WebView(this).apply {
@@ -89,19 +141,32 @@ class MarkdownActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); SyncCore.current?.let { s -> Thread { s.enter() }.start() } } // the editor is part of the app: sync goes on while it is in front
     override fun onStop() { SyncCore.current?.leave(); super.onStop() }
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        pushRecording(force = true)
+        val page = web ?: return
+        page.removeCallbacks(tick)
+        page.postDelayed(tick, REC_EVERY_MS)
+    }
+
     override fun onPause() {
+        web?.removeCallbacks(tick)
+        resumed = false
         // The page saves by itself when it is hidden, but a WebView that is paused may not run that in time: ask now.
         web?.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'))", null)
         super.onPause()
     }
 
     override fun onDestroy() {
+        web?.removeCallbacks(tick)
         web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         super.onDestroy()
     }
 
     companion object {
         private const val PATH = "path"
+        private const val REC_EVERY_MS = 800L // how often the page is told where the recording stands, at most
 
         fun intent(context: Context, file: File) = Intent(context, MarkdownActivity::class.java).putExtra(PATH, file.path)
 

@@ -58,6 +58,13 @@ struct WatchRecordView: View {
         } message: {
             Text(recorder.problem ?? "")
         }
+        .onAppear {
+            if UserDefaults.standard.bool(forKey: "styliShots"),
+               let state = UserDefaults.standard.string(forKey: "styliWatchState") {
+                recorder.applyShotState(state)
+                transfer.applyShotState(state)
+            }
+        }
     }
 
     private var clock: some View {
