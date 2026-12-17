@@ -12,7 +12,9 @@ import WebKit
 // and uses their answers at once, as Android's JavaScript interface allows. WebKit's message handlers only answer later,
 // so a script injected before the page defines `window.Styli` and asks through `prompt()`, which WebKit hands to the app
 // (WKUIDelegate) and which the page waits on. `Styli.close()` needs no answer and is a plain WKScriptMessageHandler
-// message. The app calls into the page with evaluateJavaScript: `pagehide` (save). The page's own back button saves, then closes.
+// message. The app calls into the page with evaluateJavaScript: `pagehide` (save), and `window.styliRecording` — the
+// state of a recording in flight, for the mic the page's bar carries beside its settings menu (see host.js).
+// The page's own back button saves, then closes.
 
 /// Opens `file` (a `.md` inside `root`) in the editor, or says in a sentence why it cannot.
 struct MarkdownEditorView: View {
@@ -20,15 +22,20 @@ struct MarkdownEditorView: View {
     let onClose: () -> Void
     let onFolders: () -> Void
     let onRename: () -> Void
+    let onRecPause: () -> Void
+    let onRecStop: () -> Void
     @State private var opened: Result<EditorDoc, EditorError>
 
     /// `onSaved` runs after each write (have the core rescan); `onClose` once the text is safely written and the page asks to
-    /// close; `onFolders` when the page's folders arrow asks for the folder panel.
-    init(file: URL, root: URL, onSaved: @escaping () -> Void = {}, onFolders: @escaping () -> Void = {}, onRename: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
+    /// close; `onFolders` when the page's folders arrow asks for the folder panel; `onRecPause`/`onRecStop` when the page's
+    /// recording mic (host.js) pauses or stops the recording in flight.
+    init(file: URL, root: URL, onSaved: @escaping () -> Void = {}, onFolders: @escaping () -> Void = {}, onRename: @escaping () -> Void = {}, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
         self.onSaved = onSaved
         self.onClose = onClose
         self.onFolders = onFolders
         self.onRename = onRename
+        self.onRecPause = onRecPause
+        self.onRecStop = onRecStop
         guard EditorDoc.openable(file, root: root) else {
             _opened = State(initialValue: .failure(EditorError("That file cannot be opened here.")))
             return
@@ -42,7 +49,8 @@ struct MarkdownEditorView: View {
     var body: some View {
         switch opened {
         case .success(let doc):
-            EditorWebView(doc: doc, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename).background(Sty.bg.ignoresSafeArea())
+            EditorWebView(doc: doc, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename,
+                          onRecPause: onRecPause, onRecStop: onRecStop).background(Sty.bg.ignoresSafeArea())
         case .failure(let e):
             VStack(spacing: StySize.space4) {
                 Text(e.message).font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
@@ -65,8 +73,13 @@ private struct EditorWebView: UIViewRepresentable {
     let onClose: () -> Void
     let onFolders: () -> Void
     let onRename: () -> Void
+    let onRecPause: () -> Void
+    let onRecStop: () -> Void
+    @ObservedObject private var rec = AudireRecorder.shared // the recording's state reaches the page's mic (see updateUIView)
 
-    func makeCoordinator() -> Coordinator { Coordinator(doc: doc, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(doc: doc, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename, onRecPause: onRecPause, onRecStop: onRecStop)
+    }
 
     func makeUIView(context: Context) -> WKWebView {
         let c = context.coordinator
@@ -92,7 +105,19 @@ private struct EditorWebView: UIViewRepresentable {
         return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {}
+    func updateUIView(_ web: WKWebView, context: Context) {
+        // The recording reaches the page as one push, only when it truly changed (the clock's ticks do not push): the
+        // mic beside the page's settings menu (host.js) shows pause, stop and the words heard, where the recording bar
+        // over the editing bar got in the way. The page pulls the state itself as it opens (Styli.recording()).
+        let key = "\(rec.note != nil)-\(rec.starting)-\(rec.paused)-\(rec.expanded)-\(rec.liveText)"
+        guard key != context.coordinator.pushedRec else { return }
+        context.coordinator.pushedRec = key
+        let state: [String: Any] = ["on": (rec.note != nil || rec.starting) && !rec.expanded,
+                                    "starting": rec.starting, "paused": rec.paused, "live": rec.liveText]
+        if let data = try? JSONSerialization.data(withJSONObject: state), let js = String(data: data, encoding: .utf8) {
+            web.evaluateJavaScript("window.styliRecording && window.styliRecording(\(js))")
+        }
+    }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         // The page saves on pagehide, answered by the coordinator, which is kept until then. The handler is removed after,
@@ -110,11 +135,15 @@ private struct EditorWebView: UIViewRepresentable {
         let onClose: () -> Void
         let onFolders: () -> Void
         let onRename: () -> Void // a tap on the name, after the page saved its text
+        let onRecPause: () -> Void
+        let onRecStop: () -> Void
         weak var web: WKWebView?
         private var observers: [NSObjectProtocol] = []
+        var pushedRec = "" // the recording state last pushed into the page (updateUIView)
 
-        init(doc: EditorDoc, onSaved: @escaping () -> Void, onClose: @escaping () -> Void, onFolders: @escaping () -> Void, onRename: @escaping () -> Void) {
+        init(doc: EditorDoc, onSaved: @escaping () -> Void, onClose: @escaping () -> Void, onFolders: @escaping () -> Void, onRename: @escaping () -> Void, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}) {
             self.doc = doc; self.onSaved = onSaved; self.onClose = onClose; self.onFolders = onFolders; self.onRename = onRename
+            self.onRecPause = onRecPause; self.onRecStop = onRecStop
             super.init()
             // The page saves by itself when it is hidden, but a suspended web view may not run that in time: ask now, and
             // keep the app awake until the page has answered.
@@ -130,13 +159,15 @@ private struct EditorWebView: UIViewRepresentable {
 
         deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
-        // Styli.close() and Styli.folders()
+        // Styli.close(), Styli.folders(), Styli.recPause() and Styli.recStop()
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == scheme else { return }
             switch (message.body as? [String: Any])?["op"] as? String {
             case "close": onClose()
             case "folders": onFolders()
             case "rename": onRename()
+            case "recPause": onRecPause()
+            case "recStop": onRecStop()
             default: break
             }
         }
@@ -165,6 +196,10 @@ private struct EditorWebView: UIViewRepresentable {
                 } catch { return (error as? EditorError)?.message ?? "could not write the file" }
             case "theirs": return try? doc.theirs()
             case "useTheirs": return try? doc.useTheirs()
+            case "recording":
+                // What the recording mic in the page (host.js) opens on: the state right now, pulled as the page opens.
+                let r = AudireRecorder.shared
+                return ["on": (r.note != nil || r.starting) && !r.expanded, "starting": r.starting, "paused": r.paused, "live": r.liveText]
             case "render":
                 // The note's Markdown as safe HTML, from the Go core: the same renderer the atrium's web UI uses.
                 var err: NSError?
@@ -216,6 +251,9 @@ private let bridgeScript = """
     close: () => window.webkit.messageHandlers.styli.postMessage({ op: "close" }),
     folders: () => window.webkit.messageHandlers.styli.postMessage({ op: "folders" }),
     rename: () => window.webkit.messageHandlers.styli.postMessage({ op: "rename" }),
+    recording: () => ask("recording", []),
+    recPause: () => window.webkit.messageHandlers.styli.postMessage({ op: "recPause" }),
+    recStop: () => window.webkit.messageHandlers.styli.postMessage({ op: "recStop" }),
   });
 })();
 """

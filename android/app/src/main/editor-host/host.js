@@ -2,7 +2,7 @@
 // (Styli.load) and taking every save (Styli.save). It has no other way to reach the device, and no network.
 import { createEditor } from "/static/vendor/editor/styli-editor.js";
 import { h } from "/static/js/dom.js";
-import { icon } from "/static/js/icons.js";
+import { icon, pathIcon } from "/static/js/icons.js";
 import { showMenu, closeMenu } from "/static/js/menu.js";
 import { createFormatBar } from "/static/js/formatbar.js";
 import { renderHtml } from "/static/js/rendermd.js";
@@ -45,6 +45,44 @@ menuBtn.addEventListener("click", () => {
 const foldersBtn = typeof Styli.folders === "function"
   ? h("button", { class: "folders-btn", type: "button", "aria-label": "Folders", onclick: () => Styli.folders() }, icon("chevron", 20))
   : null;
+// A recording in flight (Audire) shows as a mic beside the settings menu, not a bar over the editing bar: the app
+// pushes every change (window.styliRecording) and the taps go back through Styli.recPause()/recStop(). Where the app
+// offers no recording bridge (the tablet keeps its own bar), the mic never shows. Collapsed it is only the icon —
+// red while it hears, muted while paused — and open it adds pause, stop and the last words heard.
+let rec = null; // { starting, paused, live } while a recording runs
+let recOpen = false;
+const recBtn = typeof Styli.recording === "function"
+  ? h("button", { class: "sty-icon-btn rec-btn", type: "button", "aria-label": "Recording", "aria-haspopup": "dialog",
+      onclick: () => { recOpen = !recOpen; drawRec(); } }, icon("audire", 20))
+  : null;
+const recCard = h("div", { class: "rec-card", role: "group", "aria-label": "Recording", hidden: true });
+window.styliRecording = (s) => { rec = s && s.on ? s : null; if (!rec) recOpen = false; drawRec(); };
+function drawRec() {
+  if (!recBtn) return;
+  recBtn.hidden = !rec;
+  recBtn.classList.toggle("is-on", !!rec && !rec.starting && !rec.paused);
+  recBtn.setAttribute("aria-expanded", String(recOpen));
+  recBtn.setAttribute("aria-label", !rec ? "Recording" : rec.starting ? "Starting a recording"
+    : recOpen ? "Hide the recording controls" : "Recording: show the controls");
+  recCard.hidden = !(rec && recOpen);
+  if (!rec || !recOpen) return;
+  recCard.style.top = `${document.getElementById("bar").getBoundingClientRect().bottom + 8}px`;
+  recCard.replaceChildren(rec.starting
+    ? h("span", { class: "rec-skel" }, "Starting a recording")
+    : h("div", { class: "rec-row" },
+        h("button", { class: "sty-icon-btn", type: "button", "aria-label": rec.paused ? "Resume recording" : "Pause recording",
+          onclick: () => Styli.recPause() }, pathIcon(rec.paused ? "M8.5 5.5v13l10 -6.5z" : "M9 6v12M15 6v12", 18)),
+        h("button", { class: "sty-icon-btn rec-stop", type: "button", "aria-label": "Stop recording",
+          onclick: () => Styli.recStop() }, pathIcon("M7.5 7.5h9v9h-9z", 18)),
+        h("span", { class: "rec-live", title: rec.live || "" }, rec.live || "")));
+}
+if (recBtn) {
+  recBtn.hidden = true;
+  menuBtn.before(recBtn);
+  document.body.append(recCard);
+  const s = Styli.recording(); // a recording already running as the page opened: ask for its state
+  if (s && s.on) { rec = s; drawRec(); }
+}
 document.getElementById("bar").append(
   h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Close and go back", onclick: () => leave() }, icon("back", 22)),
   h("div", { class: "titles" }, typeof Styli.rename === "function"

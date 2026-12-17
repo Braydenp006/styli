@@ -22,6 +22,20 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 #read { margin: 0 auto; padding: 16px 20px 40vh; box-sizing: border-box; }
 .prose a { color: var(--honey-text); }
 
+/* A recording in flight (host.js's mic beside the settings menu): red while it hears, and the card that opens
+   from it — pause, stop and the last words heard — floating under the bar's right side. */
+.rec-btn.is-on { color: var(--danger); }
+.rec-card { position: fixed; right: 12px; z-index: 30; min-width: 230px; max-width: min(320px, calc(100vw - 24px)); padding: 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: var(--shadow-card); }
+.rec-row { display: flex; align-items: center; gap: 8px; }
+.rec-live { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-muted); font: 400 13px/1.3 var(--font-sans); }
+.rec-stop { background: var(--honey); border-color: var(--honey); color: var(--on-honey); }
+.rec-stop:hover { background: var(--honey); }
+.rec-skel { display: inline-block; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raise); color: var(--ink-muted);
+  font: 500 13px/1 var(--font-sans); animation: rec-pulse 1.2s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: 0.45; } }
+
 /* A phone (DESIGN.md, iPhone layout): a plain bar of floating glass buttons, the views in the menu, and the format bar
    floating above the keyboard only while typing. No empty space to scroll past the text. */
 @media (max-width: 600px) {
