@@ -162,7 +162,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
   # The iMessage extension: shows all notes as preview cards, sends full .md/.pdf files, and exports .ink notes to PDF.
   StyliMessages:
-    type: app-extension
+    type: app-extension.messages
     platform: iOS
     deploymentTarget: "17.0"
     sources:
