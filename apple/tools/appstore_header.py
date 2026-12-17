@@ -33,6 +33,7 @@ import appstore_shots
 
 HEADER_SIZE = (3840, 1646)   # 21:9 Product Page Header
 SEARCH_SIZE = (1920, 1280)   # 3:2  Search Results Card
+_SEARCH_PHONE = (0.625, 0.092, 0.245, 0.815)  # (x, y, w, h) fraction of SEARCH_SIZE (~2.22:1)
 FPS = 30
 DURATION = 8.0
 
@@ -315,9 +316,9 @@ def _build_search_scene(W: int, H: int) -> tuple[Image.Image, list[TimedStroke],
     strokes.append(TimedStroke(_sk(_arc_pts(ax0 + W * 0.046, ty_bot - 8, W * 0.032, H * 0.095, 180, 0, 20), 53, 10, 1.3), ink, sw, 1.05, 1.50))
 
     # --- Center-right Roman aqueduct / triple arch ruin ---
-    qx0, qy_top, qy_bot = W * 0.425, H * 0.685, H * 0.875
-    strokes.append(TimedStroke(_sk([(qx0, qy_top), (qx0 + W * 0.215, qy_top + 6)], 60, 14, 1.6), ink, sw, 1.10, 1.65))
-    strokes.append(TimedStroke(_sk([(qx0 + 6, qy_top + 24), (qx0 + W * 0.215, qy_top + 28)], 62, 14, 1.4), ink, sw, 1.18, 1.72))
+    qx0, qy_top, qy_bot = W * 0.410, H * 0.685, H * 0.875
+    strokes.append(TimedStroke(_sk([(qx0, qy_top), (qx0 + W * 0.210, qy_top + 6)], 60, 14, 1.6), ink, sw, 1.10, 1.65))
+    strokes.append(TimedStroke(_sk([(qx0 + 6, qy_top + 24), (qx0 + W * 0.210, qy_top + 28)], 62, 14, 1.4), ink, sw, 1.18, 1.72))
     # Left pillar + 2.5 arches
     strokes.append(TimedStroke(_sk([(qx0 + W * 0.014, qy_top + 26), (qx0 + W * 0.014, qy_bot)], 65, 14, 1.4), ink, sw, 1.28, 1.78))
     strokes.append(TimedStroke(_sk([(qx0 + W * 0.038, qy_top + 26), (qx0 + W * 0.038, qy_bot)], 67, 14, 1.4), ink, sw, 1.32, 1.82))
@@ -327,9 +328,9 @@ def _build_search_scene(W: int, H: int) -> tuple[Image.Image, list[TimedStroke],
                                    ink, sw, 1.45 + ai * 0.16, 1.95 + ai * 0.16))
 
     # --- Rolling hills + looping ink ribbon ---
-    hill1 = _cubic_pts((W * 0.22, H * 0.94), (W * 0.38, H * 0.85), (W * 0.50, H * 0.82), (W * 0.635, H * 0.88), 32)
+    hill1 = _cubic_pts((W * 0.22, H * 0.94), (W * 0.37, H * 0.85), (W * 0.49, H * 0.82), (W * 0.624, H * 0.88), 32)
     hill2 = _cubic_pts((W * 0.02, H * 0.955), (W * 0.12, H * 0.935), (W * 0.20, H * 0.96), (W * 0.34, H * 0.95), 24)
-    hill3 = _cubic_pts((W * 0.855, H * 0.86), (W * 0.91, H * 0.87), (W * 0.95, H * 0.89), (W * 0.99, H * 0.895), 16)
+    hill3 = _cubic_pts((W * 0.870, H * 0.86), (W * 0.915, H * 0.87), (W * 0.955, H * 0.89), (W * 0.99, H * 0.895), 16)
     strokes.append(TimedStroke(_sk(hill1, 90, 16, 1.6), ink, sw, 0.95, 1.85))
     strokes.append(TimedStroke(_sk(hill2, 92, 16, 1.5), ink, sw_fine, 1.10, 1.75))
     strokes.append(TimedStroke(_sk(hill3, 94, 14, 1.4), ink, sw, 1.65, 2.05))
@@ -341,15 +342,15 @@ def _build_search_scene(W: int, H: int) -> tuple[Image.Image, list[TimedStroke],
         + _cubic_pts((W * 0.315, H * 0.74), (W * 0.325, H * 0.80), (W * 0.385, H * 0.80), (qx0 + W * 0.012, H * 0.775), 18)[1:]
     )
     loop_right = (
-        _cubic_pts((W * 0.858, H * 0.79), (W * 0.905, H * 0.80), (W * 0.925, H * 0.74), (W * 0.912, H * 0.715), 18)
-        + _cubic_pts((W * 0.912, H * 0.715), (W * 0.898, H * 0.695), (W * 0.885, H * 0.74), (W * 0.915, H * 0.775), 16)[1:]
-        + _cubic_pts((W * 0.915, H * 0.775), (W * 0.94, H * 0.80), (W * 0.97, H * 0.77), (W * 0.995, H * 0.765), 14)[1:]
+        _cubic_pts((W * 0.870, H * 0.79), (W * 0.910, H * 0.80), (W * 0.930, H * 0.74), (W * 0.918, H * 0.715), 18)
+        + _cubic_pts((W * 0.918, H * 0.715), (W * 0.904, H * 0.695), (W * 0.892, H * 0.74), (W * 0.920, H * 0.775), 16)[1:]
+        + _cubic_pts((W * 0.920, H * 0.775), (W * 0.945, H * 0.80), (W * 0.972, H * 0.77), (W * 0.995, H * 0.765), 14)[1:]
     )
     strokes.append(TimedStroke(_sk(loop_mid, 110, 12, 1.4), ink, sw, 1.25, 2.25))
     strokes.append(TimedStroke(_sk(loop_right, 114, 12, 1.4), ink, sw, 2.05, 2.65))
 
     # --- Right side: Hand-drawn sketchy iPhone frame + checklist ---
-    px, py, pw, ph = W * 0.640, H * 0.070, W * 0.220, H * 0.860
+    px, py, pw, ph = W * _SEARCH_PHONE[0], H * _SEARCH_PHONE[1], W * _SEARCH_PHONE[2], H * _SEARCH_PHONE[3]
     outer_r = pw * 0.145
     inner_m = pw * 0.032
     strokes.append(TimedStroke(_sk(appstore_art._rrect_pts(px, py, pw, ph, outer_r), 200, 18, 2.0), ink, sw + 2, 1.15, 2.15))
@@ -400,7 +401,7 @@ def _draw_phone_island_overlay(img: Image.Image, t: float) -> None:
     if t < 1.55:
         return
     W, H = img.size
-    px, py, pw, ph = W * 0.640, H * 0.070, W * 0.220, H * 0.860
+    px, py, pw, ph = W * _SEARCH_PHONE[0], H * _SEARCH_PHONE[1], W * _SEARCH_PHONE[2], H * _SEARCH_PHONE[3]
     alpha = int(255 * _ease_out((t - 1.55) / 0.45))
     di_w, di_h = pw * 0.29, pw * 0.084
     di_x = px + (pw - di_w) / 2
