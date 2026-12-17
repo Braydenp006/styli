@@ -160,7 +160,12 @@ private fun Root() {
         }
     }
     val ui = remember { LibUi() }
-    val settings = remember(vault) { AppSettings().also { s -> vault.readSettings()?.let(s::restore) } }
+    val settings = remember(vault) {
+        AppSettings().also { s ->
+            vault.readSettings()?.let(s::restore)
+            if (Shots.on && Shots.settingsSection == "localAI") s.section = SettingsSection.LOCAL_AI
+        }
+    }
     // Sync with the atrium, through the Go core: opened in the background, running while the app is in front.
     var editingMarkdown by remember { mutableStateOf<NoteFile?>(null) } // the Markdown note handed to MarkdownActivity
     val sync = remember(vault) { SyncCore(context, root, vault.lock).also { s -> vault.onLetGo = s::notebookClosed } }

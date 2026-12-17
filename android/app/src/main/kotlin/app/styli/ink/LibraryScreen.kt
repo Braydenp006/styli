@@ -211,6 +211,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             Thread { sync.opened(rel) }.start()
         }
     }
+    // CI's screenshots (Shots.kt): the panel, the Settings section and the note the workflow asked for, once.
+    LaunchedEffect(Unit) {
+        if (!Shots.on) return@LaunchedEffect
+        if (Shots.panel) ui.panelOpen = true
+        if (Shots.settingsSection == "localAI") settings.section = SettingsSection.LOCAL_AI
+        if (Shots.note) lib.root.allFiles().map { it.second }.firstOrNull { it.kind == FileKind.INK }?.let { open(it) }
+    }
     fun placeName(f: Folder): String = lib.path(f).lastOrNull() ?: "Tabularium"
     fun movedText(old: String, now: String, to: Folder): String =
         if (old == now) "\"$old\" moved to ${placeName(to)}."

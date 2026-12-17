@@ -90,12 +90,21 @@ import java.util.Date
 // recordings with the player, the transcript, the speakers and Fill out. Recording itself is AudireService's.
 
 private const val CHAT_LINE = "Just so you know, I'm recording this to take notes."
+
+/** CI's screenshots (Shots.kt): a made-up note, so Audire's sheet is photographed with a transcript and two speakers. */
+private const val SAMPLE_AUDIRE = "__sample__"
+private val SAMPLE_AUDIRE_JSON = """{"recordings":[{"note":"Design review","title":"Design review — Atrium sync","path":"Audire/Design review","audio":"design-review.opus","audio_file":1,"length_ms":184000,"made":1767225600000,"state":"transcribed",
+"cues":[{"start_ms":0,"end_ms":21000,"speaker":"Speaker 1","text":"The atrium has been up a week and nothing has come back broken."},
+{"start_ms":21000,"end_ms":58000,"speaker":"Speaker 2","text":"Two devices were offline for an hour and both merged to the same page."},
+{"start_ms":58000,"end_ms":112000,"speaker":"Speaker 1","text":"Good. The stroke log stays append-only, so a conflict is two logs to join."},
+{"start_ms":112000,"end_ms":184000,"speaker":"Speaker 2","text":"I'll write that up as a note, with the queue diagram beside it."}],
+"names":{"1":"Maya","2":"Sam"}}],"section":null,"filling":false}"""
 private val RECORD_RED = Color(0xFFD64545)
 
 /** The Audire tab. [onOpen] opens a note by its path in the notes folder. */
 @Composable
 fun AudireScreen(sync: SyncCore, ui: LibUi? = null, lib: Library? = null, onOpen: (String) -> Unit) {
-    var open by remember { mutableStateOf<String?>(null) } // the note whose recordings show
+    var open by remember { mutableStateOf<String?>(if (Shots.on && Shots.audireOpen) SAMPLE_AUDIRE else null) } // the note whose recordings show
     androidx.activity.compose.BackHandler(open != null) { open = null }
     val context = LocalContext.current
     LaunchedEffect(AudireLive.problem) {
@@ -666,6 +675,8 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
     var naming by remember { mutableStateOf(false) } // the recording's own name
     var hasModel by remember { mutableStateOf(true) }
     LaunchedEffect(id, AudireLive.changes) {
+        // The made-up note of CI's screenshots (Shots.kt) is never asked of the core.
+        if (id == SAMPLE_AUDIRE) { note = Audire.parseNote(SAMPLE_AUDIRE_JSON); return@LaunchedEffect }
         while (true) {
             val got = withContext(Dispatchers.IO) { runCatching { sync.recordingsOf(id) } }
             got.onSuccess { note = it; error = null }.onFailure { error = it.message }
@@ -675,7 +686,7 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
     }
     fun act(f: () -> Unit) = scope.launch {
         withContext(Dispatchers.IO) { runCatching { f() } }.onFailure { Toast.makeText(context, it.message ?: "That didn't work", Toast.LENGTH_LONG).show() }
-        withContext(Dispatchers.IO) { runCatching { sync.recordingsOf(id) } }.onSuccess { note = it }
+        if (id != SAMPLE_AUDIRE) withContext(Dispatchers.IO) { runCatching { sync.recordingsOf(id) } }.onSuccess { note = it }
     }
     val n = note
     val rec = n?.recordings?.getOrNull(which)

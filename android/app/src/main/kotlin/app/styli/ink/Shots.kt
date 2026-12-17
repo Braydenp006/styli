@@ -13,10 +13,22 @@ object Shots {
         private set
     var tab = 0
         private set
+    var note = false // open a note on the canvas (`--ez styliNote true`)
+        private set
+    var panel = false // on the Tabularium with the folder panel open (`--ez styliPanel true`)
+        private set
+    var audireOpen = false // on the made-up Audire note (`--ez styliAudireOpen true`)
+        private set
+    var settingsSection: String? = null // "localAI" for Settings' On-device AI (`--es styliSettingsSection localAI`)
+        private set
 
     fun read(a: Activity) {
         if (a.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         on = a.intent.getBooleanExtra("styliShots", false)
         tab = if (on) a.intent.getIntExtra("styliTab", 0).coerceIn(0, 4) else 0
+        note = on && a.intent.getBooleanExtra("styliNote", false)
+        panel = on && a.intent.getBooleanExtra("styliPanel", false)
+        audireOpen = on && a.intent.getBooleanExtra("styliAudireOpen", false)
+        settingsSection = if (on) a.intent.getStringExtra("styliSettingsSection") else null
     }
 }

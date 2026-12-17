@@ -28,14 +28,14 @@ fun Library.addSamples() {
     delete(physics, newFile(physics, "Scrap notes", lined)); delete(root.folders.first { it.name == "Archive" }, newFile(root.folders.first { it.name == "Archive" }, "Old draft", blank))
     delete(ideas, newFile(ideas, "Rejected idea", blank)); delete(maths, newFile(maths, "Practice sheet", grid))
     setPinned(formulas, true); setPinned(maths, true)
-    // A few notes get some handwriting, so their covers show a real page.
-    for ((i, f) in listOf(formulas, labs.files[0], maths.files[0], physics.files[0], root.files[0]).withIndex()) scribble(f, i)
+    // Every note gets some handwriting, so no cover in the Tabularium grid is blank.
+    for ((i, f) in root.allFiles().map { it.second }.withIndex()) scribble(f, i)
     open(formulas)
 }
 
 /** Throwaway: a few wavy pen lines on a file's first page, standing in for handwriting. */
 private fun scribble(file: NoteFile, seed: Int) {
-    val page = file.notebook!!.pages.first()
+    val page = file.notebook?.pages?.firstOrNull() ?: return
     val w = page.page.width.toFloat()
     for (line in 0 until 5 + seed % 3) {
         val y0 = 3500f + line * 2800f

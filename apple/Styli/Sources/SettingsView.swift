@@ -11,6 +11,10 @@ final class AppSettingsStore: ObservableObject {
 
     private init() {
         if let json = UserDefaults.standard.string(forKey: Self.key), let m = try? MiniJson.parse(json) { settings.restore(m) }
+        if UserDefaults.standard.string(forKey: "styliSettingsSection") == "localAI" {
+            settings.section = .localAI
+            opening = .localAI
+        }
     }
 
     /// A section another screen asks Settings to show (Trash's "Trash settings"); a phone opens its page, then clears it.
