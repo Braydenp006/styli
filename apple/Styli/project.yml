@@ -167,6 +167,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ../StyliMessages/Sources
+      - path: ../StyliMessages/Resources
     dependencies:
       - package: StyliKit
         product: StyliKit
@@ -177,6 +178,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink.messages
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_ENTITLEMENTS: ../StyliMessages/StyliMessages.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: iMessageAppIcon
         GENERATE_INFOPLIST_FILE: NO
     info:
       path: ../StyliMessages/Info.plist
@@ -184,6 +186,7 @@ targets:
         CFBundleDisplayName: Styli
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        MSMessagesExtensionStoreIconName: iMessageAppIcon
         NSExtension:
           NSExtensionPointIdentifier: com.apple.message-payload-provider
           NSExtensionPrincipalClass: MessagesViewController
@@ -194,6 +197,7 @@ targets:
     deploymentTarget: "10.0"
     sources:
       - path: ../StyliWatch/Sources
+      - path: ../StyliWatch/Resources
     dependencies:
       - sdk: WatchConnectivity.framework
       - sdk: AVFoundation.framework
@@ -203,11 +207,13 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
     info:
       path: ../StyliWatch/Info.plist
       properties:
         CFBundleDisplayName: Styli
+        CFBundleIconName: AppIcon
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         WKApplication: true
