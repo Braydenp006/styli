@@ -30,29 +30,25 @@
     },
     {
       "filename": "iMessageAppIcon-60x45@2x.png",
-      "idiom": "universal",
-      "platform": "ios",
+      "idiom": "iphone",
       "scale": "2x",
       "size": "60x45"
     },
     {
       "filename": "iMessageAppIcon-60x45@3x.png",
-      "idiom": "universal",
-      "platform": "ios",
+      "idiom": "iphone",
       "scale": "3x",
       "size": "60x45"
     },
     {
       "filename": "iMessageAppIcon-67x50@2x.png",
       "idiom": "ipad",
-      "platform": "ios",
       "scale": "2x",
       "size": "67x50"
     },
     {
       "filename": "iMessageAppIcon-74x55@2x.png",
       "idiom": "ipad",
-      "platform": "ios",
       "scale": "2x",
       "size": "74x55"
     },

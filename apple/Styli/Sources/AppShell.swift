@@ -592,11 +592,11 @@ private struct SectionBar: View {
         VStack(spacing: 0) {
             // A held section grows the pill upward: its making in a row over the tabs, one glass, nothing floating off.
             if let s = held {
-                HStack(spacing: 0) { menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } } }
+                HStack(spacing: StySize.space2) { menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } } }
                     .padding(.horizontal, StySize.space2)
-                    .buttonStyle(.plain) // no blue button chrome: a menu row, as the system's menus draw them
-                    .font(StyType.body)
-                    .foregroundStyle(Sty.ink)
+                    .padding(.vertical, StySize.space2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .buttonStyle(.plain)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
             }
@@ -692,12 +692,11 @@ private struct SectionBar: View {
     }
 
     /// What a hold-down on a section offers: the section's own making, so it need not be open first. [after] closes
-    /// the menu, once the chosen thing has been asked for. The rows are one helper, so the pill looks like one menu.
+    /// the menu, once the chosen thing has been asked for.
     @ViewBuilder private func menu(_ s: AppSection, after: @escaping () -> Void = {}) -> some View {
         switch s {
         case .tabularium:
-            Button { onNewMarkdown(); after() } label: { row("New Markdown note", "doc.text") }
-            Divider()
+            Button { onNewMarkdown(); after() } label: { row("New Markdown", "doc.text") }
             Button { onNewInk(); after() } label: { row("New ink note", "pencil.tip") }
         case .nexus:
             Button { onNewPath(); after() } label: { row("New path", "point.topleft.down.to.point.bottomright.curvepath") }
@@ -705,33 +704,39 @@ private struct SectionBar: View {
             if rec.note == nil && !rec.starting {
                 Button { onStartRecording(); after() } label: { row("Start recording", "mic") }
             } else if rec.note != nil {
-                Button { rec.pause(!rec.paused); after() } label: { row(rec.paused ? "Resume recording" : "Pause recording", rec.paused ? "play.fill" : "pause.fill") }
-                Divider()
+                Button { rec.pause(!rec.paused); after() } label: { row(rec.paused ? "Resume" : "Pause", rec.paused ? "play.fill" : "pause.fill") }
                 Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) }; after() } label: { row("Stop recording", "stop.fill") }
             }
         case .trash:
-            Button(role: .destructive) { onClearTrash(); after() } label: { row("Clear trash", "trash") }.disabled(trashEmpty)
+            Button(role: .destructive) { onClearTrash(); after() } label: { row("Clear trash", "trash", destructive: true) }.disabled(trashEmpty)
         case .settings:
             EmptyView()
         }
     }
 
-    /// One row of a grown menu, drawn as the system draws its menu rows: the whole row answers, tall as a touch.
-    private func row(_ text: String, _ symbol: String) -> some View {
-        Label(text, systemImage: symbol).frame(minHeight: 40).padding(.horizontal, StySize.space2).contentShape(Rectangle())
+    /// One action button in a grown hold-menu: a tactile rounded pill button inside the glass bar.
+    private func row(_ text: String, _ symbol: String, destructive: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous)
+        return Label(text, systemImage: symbol)
+            .font(StyType.ui)
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
+            .foregroundStyle(destructive ? Sty.danger : Sty.ink)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .padding(.horizontal, StySize.space3)
+            .background(destructive ? Sty.danger.opacity(0.12) : Sty.raise.opacity(0.85), in: shape)
+            .overlay { shape.strokeBorder(destructive ? Sty.danger.opacity(0.35) : Sty.border, lineWidth: 1) }
+            .contentShape(shape)
     }
 
-    /// The held section's menu grown out of the standing pill: the same rows as a column over the icons (the pill
-    /// widens to them, as it widens for a docked card).
+    /// The held section's menu grown out of the standing pill: the same action buttons as a column over the icons.
     private func menuColumn(_ s: AppSection) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: StySize.space2) {
             menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } }
         }
-        .padding(.horizontal, 10)
+        .padding(StySize.space2)
         .frame(width: 220, alignment: .leading)
-        .buttonStyle(.plain) // no blue button chrome: a menu row, as the system's menus draw them
-        .font(StyType.body)
-        .foregroundStyle(Sty.ink)
+        .buttonStyle(.plain)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
