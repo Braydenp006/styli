@@ -293,12 +293,14 @@ private struct NexusChart: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.bottomBarDocked) private var bottomBarDocked
+    @Environment(\.onScrollMinimize) private var onMinimize
     @ObservedObject private var settings = AppSettingsStore.shared
     @StateObject private var tilt = TiltReader()
     @State private var prep: NexusPrep?
     @State private var stage = CGSize.zero
     @State private var view: NexusCam?
     @State private var picked = -1
+    @State private var settleTask: Task<Void, Never>? = nil // the bar comes back once the map goes still
     @State private var flight: Task<Void, Never>?
     // A pinch or drag under way: the view it started from, and how far it has gone.
     @State private var base: NexusCam?
@@ -386,10 +388,21 @@ private struct NexusChart: View {
 
     private var gestures: some Gesture {
         SimultaneousGesture(
-            MagnifyGesture().onChanged { v in begin(); zoom = v.magnification; anchor = v.startLocation; applyGesture() },
-            DragGesture().onChanged { v in begin(); pan = v.translation; applyGesture() }
+            MagnifyGesture().onChanged { v in begin(); zoom = v.magnification; anchor = v.startLocation; tuckBar(); applyGesture() },
+            DragGesture().onChanged { v in begin(); pan = v.translation; if abs(v.translation.width) + abs(v.translation.height) > 20 { tuckBar() }; applyGesture() }
         )
-        .onEnded { _ in base = nil; zoom = 1; pan = .zero }
+        .onEnded { _ in base = nil; zoom = 1; pan = .zero; bringBarBack() }
+    }
+
+    /// Moving around the map tucks the bar away, as a scroll does on the other pages; coming to rest brings it back.
+    private func tuckBar() {
+        settleTask?.cancel()
+        onMinimize(true)
+    }
+
+    private func bringBarBack() {
+        settleTask?.cancel()
+        settleTask = Task { try? await Task.sleep(for: .milliseconds(700)); guard !Task.isCancelled else { return }; onMinimize(false) }
     }
 
     private func tap(_ p: CGPoint) {

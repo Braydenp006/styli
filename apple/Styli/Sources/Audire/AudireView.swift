@@ -101,11 +101,16 @@ struct AudireView: View {
         withAnimation(styMotion(.snappy(duration: 0.2))) { selecting = false; picked = [] }
     }
 
-    /// Deletes every picked recording everywhere, one after another, through the same call as a single delete.
+    /// Deletes every picked recording everywhere, one after another, through the same call as a single delete. They leave
+    /// the page at once (the snappy rule: the list believes it, the work catches up in the background); the notice after says
+    /// what actually happened, and the reread sets the list straight if something refused.
     private func deletePicked() {
         let ids = shownNow.filter { picked.contains($0.note) && pickable($0) }.map(\.note)
         endSelecting()
         guard !ids.isEmpty else { return }
+        withAnimation(styMotion(.snappy(duration: 0.2))) {
+            list = (list ?? []).filter { !ids.contains($0.note) }
+        }
         Task {
             var done = 0
             var why: String?
@@ -317,10 +322,40 @@ struct AudireView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .styTrackScrollMinimize()
             .tourTarget("audire.list")
             .environment(\.defaultMinListRowHeight, 0)
         } else {
-            Text("Reading the recordings…").font(StyType.body).foregroundStyle(Sty.inkMuted)
+            ListSkeleton(rows: 4)
+        }
+    }
+
+    /// While the recordings are read: a quiet pulsing stand-in for the list, so the page answers at once (the snappy rule:
+    /// work in the background, show where it will land).
+    private struct ListSkeleton: View {
+        let rows: Int
+        @State private var lit = false
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                ForEach(0..<rows, id: \.self) { _ in
+                    HStack(spacing: StySize.space3) {
+                        Circle().fill(Sty.raise).frame(width: 20, height: 20)
+                        VStack(alignment: .leading, spacing: StySize.space1) {
+                            Capsule().fill(Sty.raise).frame(width: 170, height: 12)
+                            Capsule().fill(Sty.raise).frame(width: 90, height: 10).opacity(0.7)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(StySize.space2)
+                }
+            }
+            .opacity(lit ? 0.45 : 0.9)
+            .onAppear {
+                guard !StyA11y.calm else { return }
+                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { lit = true }
+            }
+            .accessibilityLabel("Reading the recordings")
         }
     }
 
@@ -409,11 +444,8 @@ struct AudireView: View {
     private func row(_ r: AudireListed) -> some View {
         HStack(spacing: StySize.space3) {
             if selecting {
-                Image(systemName: picked.contains(r.note) ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(picked.contains(r.note) ? Sty.honeyText : Sty.inkMuted)
+                SelectHex(picked: picked.contains(r.note)) // the Tabularium's mark, not a round checkbox (DESIGN-SYSTEM.md)
                     .opacity(pickable(r) ? 1 : 0.4)
-                    .accessibilityHidden(true) // the row says it is selected
             } else {
                 Image(systemName: "mic").foregroundStyle(Sty.inkMuted)
             }

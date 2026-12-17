@@ -69,6 +69,9 @@ struct AppShell: View {
     /// True while a scrolling screen has pushed the bottom bar down to the icon of the section in use, as the iPhone's
     /// bar does; a recording or a merged card keeps it open, and a tap on the icon brings it back.
     @State private var barMinimized = false
+    @State private var heldSection: AppSection? = nil // a section's hold card, open above the bar
+    @State private var barH: CGFloat = 64 // the bar's measured height, so a page's fixed buttons clear it however tall it grows (recording, a docked card)
+    @State private var barW: CGFloat = 96 // and its width, for the standing bar in landscape
     /// A bottom card, sheet or control bar from the active section, merged into the bottom pill.
     @State private var docked: BottomDockItem?
     /// Sample data feed for CI screenshots (-styliSample YES), without showing the tour overlay.
@@ -92,9 +95,13 @@ struct AppShell: View {
             .overlay(alignment: .top) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
             .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { closeAll() } })) {
                 cover.overlay { panel(inNote: true) }.environmentObject(model).environmentObject(core)
-                    // Recording while a note is open: its pill floats over the note, and grows full screen from there.
-                    .overlay(alignment: .bottom) {
-                        if (rec.note != nil || rec.starting) && !rec.expanded { RecordingDock(space: recordingSpace).padding(.bottom, 4) }
+                    // Recording while a note or the Markdown editor is open: a mic at the top right (the old bottom pill
+                    // covered the editors' own bars — the ink tools, the Markdown editing bar). A tap opens what it is
+                    // doing: the clock, pause, stop and the live words; the clock grows it full screen.
+                    .overlay(alignment: .topTrailing) {
+                        if (rec.note != nil || rec.starting) && !rec.expanded {
+                            RecordingMic().padding(.top, 108).padding(.trailing, StySize.space3)
+                        }
                     }
                     .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
                     .overlay(alignment: .top) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
@@ -205,25 +212,51 @@ struct AppShell: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .leading, spacing: 0) {
-                // The standing bar's width: the 76 column with its padding, floated space3 from the edge (52 + space3 minimized).
-                if side { Color.clear.frame(width: barMinimized ? 64 : 96).allowsHitTesting(false) }
+                // The standing bar's real width, measured: it grows with the recording strip and docked cards.
+                if side { Color.clear.frame(width: barW + StySize.space3).allowsHitTesting(false).animation(RecordingDock.morph(StyA11y.calm), value: barW) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // The bar's own height (the tabs 56 with their padding, 52 as the minimized capsule) plus the gap it floats
-                // above the home indicator, so a page's fixed bottom buttons (the Tabularium's) sit clear of the glass.
-                if !side { Color.clear.frame(height: (barMinimized ? 52 : 64) + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) }
+                // The bar's real height, measured: the Tabularium's fixed bottom buttons sit above the larger recording
+                // pill (and a docked card) instead of under it. The gap it floats above the home indicator is added on.
+                if !side { Color.clear.frame(height: barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false).animation(RecordingDock.morph(StyA11y.calm), value: barH) }
             }
             // The bar floats low over the page in portrait and along the left in landscape, integrating recording and docked cards.
+            // A tap anywhere on the page closes a section's hold card (the card itself floats above the bar).
+            .overlay {
+                if heldSection != nil {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture { withAnimation(styMotion(.snappy(duration: 0.2))) { heldSection = nil } }
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .leading) {
-                if side { sectionBar(vertical: true).padding(.leading, StySize.space3) }
+                if side {
+                    sectionBar(vertical: true)
+                        .background {
+                            GeometryReader { b in Color.clear
+                                .onAppear { barW = b.size.width }
+                                .onChange(of: b.size.width) { _, w in barW = w }
+                            }
+                        }
+                        .padding(.leading, StySize.space3)
+                }
             }
             .overlay(alignment: .bottom) {
-                if !side { sectionBar(vertical: false).padding(.bottom, max(g.safeAreaInsets.bottom - 14, 10)) }
+                if !side {
+                    sectionBar(vertical: false)
+                        .background {
+                            GeometryReader { b in Color.clear
+                                .onAppear { barH = b.size.height }
+                                .onChange(of: b.size.height) { _, h in barH = h }
+                            }
+                        }
+                        .padding(.bottom, max(g.safeAreaInsets.bottom - 14, 10))
+                }
             }
             .ignoresSafeArea(.container, edges: .bottom)
         }
         .background(Sty.bg.ignoresSafeArea())
-        .onChange(of: section) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
+        .onChange(of: section) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false; heldSection = nil } }
         .onChange(of: docked?.slot) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
         .onChange(of: rec.note != nil || rec.starting) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
     }
@@ -238,6 +271,7 @@ struct AppShell: View {
                           docked: docked,
                           trashEmpty: (model.lib?.trash ?? []).isEmpty,
                           minimized: barMinimized,
+                          held: $heldSection,
                           onExpand: { withAnimation(styMotion(.spring(duration: 0.34, bounce: 0.16))) { barMinimized = false } },
                           onNewMarkdown: {
                               guard let here else { return }
@@ -392,6 +426,7 @@ private struct SectionBar: View {
     var docked: BottomDockItem? = nil
     var trashEmpty = false
     var minimized = false
+    @Binding var held: AppSection? // the section whose hold card is open; the shell owns it (the scrim lives there)
     var onExpand: () -> Void = {}
     var onNewMarkdown: () -> Void = {}
     var onNewInk: () -> Void = {}
@@ -416,6 +451,23 @@ private struct SectionBar: View {
             if vertical { verticalBar } else { horizontalBar }
         }
         .animation(RecordingDock.morph(StyA11y.calm), value: minimized)
+        // The hold card floats above the bar (beside it, when the bar stands at the left): never over the tabs.
+        .overlay(alignment: vertical ? .trailing : .top) { holdCard }
+    }
+
+    /// What a hold on a section opened: the section's own making in a small card off the bar. A tap on the page (the
+    /// shell's scrim) or on any of its buttons closes it.
+    @ViewBuilder private var holdCard: some View {
+        if let s = held {
+            VStack(alignment: .leading, spacing: StySize.space1) {
+                menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } }
+            }
+            .padding(StySize.space2)
+            .frame(width: 250, alignment: .leading)
+            .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
+            .padding(vertical ? StySize.space1 : StySize.space2)
+            .transition(.scale(scale: 0.9, anchor: vertical ? .leading : .bottom).combined(with: .opacity))
+        }
     }
 
     /// The bar standing at the left (iPad landscape): a Liquid Glass pill that integrates recording vertically and expands
@@ -554,11 +606,16 @@ private struct SectionBar: View {
             if s == .settings {
                 Button(action: tap) { label } // Settings makes nothing: nothing to offer
             } else {
-                // A Menu with a primary action, not .contextMenu: a tap still switches section, a hold opens the menu
-                // from the tab, and the tab stays in the glass (a context menu lifted a copy of it out of the bar).
-                Menu(content: { menu(s) }, label: { label }, primaryAction: tap)
-                    .menuStyle(.button)
-                    .menuIndicator(.hidden)
+                // A hold opens the section's card above the bar with a haptic (never a system Menu: it grows from the tab
+                // and covers it, and it gives no say in where it lands). The tab itself never moves.
+                Button(action: tap) { label }
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 0.35).onEnded { _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(styMotion(.snappy(duration: 0.2))) { held = s }
+                        }
+                    )
+                    .accessibilityAction(named: "More") { withAnimation(styMotion(.snappy(duration: 0.2))) { held = s } }
             }
         }
         .buttonStyle(.plain)
@@ -567,25 +624,26 @@ private struct SectionBar: View {
         .tourTarget("bar.\(s.rawValue)") // the tour asks for a tap here
     }
 
-    /// What a hold-down on a section offers: the section's own making, so it need not be open first.
-    @ViewBuilder private func menu(_ s: AppSection) -> some View {
+    /// What a hold-down on a section offers: the section's own making, so it need not be open first. [after] closes the
+    /// hold card, once the chosen thing has been asked for.
+    @ViewBuilder private func menu(_ s: AppSection, after: @escaping () -> Void = {}) -> some View {
         switch s {
         case .tabularium:
-            Button { onNewMarkdown() } label: { Label("New Markdown note", systemImage: "doc.text") }
-            Button { onNewInk() } label: { Label("New ink note", systemImage: "pencil.tip") }
+            Button { onNewMarkdown(); after() } label: { Label("New Markdown note", systemImage: "doc.text") }
+            Button { onNewInk(); after() } label: { Label("New ink note", systemImage: "pencil.tip") }
         case .nexus:
-            Button { onNewPath() } label: { Label("New path", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+            Button { onNewPath(); after() } label: { Label("New path", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
         case .audire:
             if rec.note == nil && !rec.starting {
-                Button { onStartRecording() } label: { Label("Start recording", systemImage: "mic") }
+                Button { onStartRecording(); after() } label: { Label("Start recording", systemImage: "mic") }
             } else if rec.note != nil {
-                Button { rec.pause(!rec.paused) } label: {
+                Button { rec.pause(!rec.paused); after() } label: {
                     Label(rec.paused ? "Resume recording" : "Pause recording", systemImage: rec.paused ? "play.fill" : "pause.fill")
                 }
-                Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) } } label: { Label("Stop recording", systemImage: "stop.fill") }
+                Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) }; after() } label: { Label("Stop recording", systemImage: "stop.fill") }
             }
         case .trash:
-            Button(role: .destructive) { onClearTrash() } label: { Label("Clear trash", systemImage: "trash") }.disabled(trashEmpty)
+            Button(role: .destructive) { onClearTrash(); after() } label: { Label("Clear trash", systemImage: "trash") }.disabled(trashEmpty)
         case .settings:
             EmptyView()
         }
@@ -605,5 +663,75 @@ private struct ComingSoon: View {
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Sty.bg.ignoresSafeArea())
+    }
+}
+
+/// Recording while a note or the Markdown editor is open: a mic in glass at the top right, out of the way of the editors'
+/// own bars (the old bottom pill covered them). Collapsed it is only the mic — red while it hears, muted when paused —
+/// with no live words; open, it adds the clock, pause and stop, and the last words heard. The clock grows the recording
+/// full screen (RecordingFullView, as a tap on the bar's strip does).
+private struct RecordingMic: View {
+    @State private var open = false
+    @EnvironmentObject private var core: CoreBridge
+    @ObservedObject private var rec = AudireRecorder.shared
+
+    var body: some View {
+        if (rec.note != nil || rec.starting) && !rec.expanded {
+            VStack(alignment: .trailing, spacing: StySize.space2) {
+                Button {
+                    withAnimation(styMotion(.snappy(duration: 0.2))) { open.toggle() }
+                } label: {
+                    Image(systemName: "mic.fill").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(rec.note != nil ? (rec.paused ? Sty.inkMuted : Color.red) : Sty.inkMuted)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .styGlass(in: Circle(), tinted: true)
+                .accessibilityLabel(rec.starting ? "Starting recording" : (open ? "Hide the recording controls" : "Recording: show the controls"))
+
+                if open {
+                    VStack(alignment: .leading, spacing: StySize.space2) {
+                        if rec.starting {
+                            RecordingSkeleton().transition(.opacity)
+                        } else {
+                            HStack(spacing: StySize.space2) {
+                                Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 10, height: 10)
+                                Text(Audire.clock(rec.elapsedMs)).font(StyType.ui).foregroundStyle(Sty.ink).monospacedDigit().lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.expanded = true } }
+                            .accessibilityLabel("Recording, show full screen")
+                            HStack(spacing: StySize.space2) {
+                                Button { rec.pause(!rec.paused) } label: {
+                                    Image(systemName: rec.paused ? "play.fill" : "pause.fill").font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Sty.ink)
+                                        .frame(width: 34, height: 34).background(Sty.raise.opacity(0.75), in: Circle())
+                                        .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
+                                }
+                                .buttonStyle(.plain).accessibilityLabel(rec.paused ? "Resume recording" : "Pause recording")
+                                Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) } } label: {
+                                    Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Sty.onHoney)
+                                        .frame(width: 34, height: 34).background(Sty.honey, in: Circle())
+                                        .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
+                                }
+                                .buttonStyle(.plain).accessibilityLabel("Stop recording")
+                            }
+                            if !rec.liveText.isEmpty {
+                                Text(Audire.lastWords(rec.liveText, 120)).font(StyType.caption).foregroundStyle(Sty.inkMuted)
+                                    .lineLimit(1).truncationMode(.head)
+                                    .accessibilityLabel("Heard: \(rec.liveText)")
+                            }
+                        }
+                    }
+                    .padding(StySize.space2)
+                    .frame(width: 210, alignment: .leading)
+                    .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
+                    .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
+                }
+            }
+        }
     }
 }

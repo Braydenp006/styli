@@ -338,10 +338,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     fun delete(items: List<Any>, scope: DeleteScope) {
         val files = items.flatMap { x -> (x as? NoteFile)?.let { listOf(it) } ?: ((x as? Folder)?.allFiles()?.map { it.second } ?: emptyList()) }
         val firstName = (items.firstOrNull() as? NoteFile)?.name ?: (items.firstOrNull() as? Folder)?.name ?: ""
+        // The snappy rule: the page believes the delete at once (select mode closes, the cards go) and the work catches
+        // up behind it; no waiting box. They come back if the disk refuses, and the undo toast is as before.
+        ui.hidden.addAll(files)
+        if (ui.selecting) ui.stopSelect()
         cscope.launch {
-            ui.working = true
-            val why = try { deleteItems(lib, items, scope, ui.disk) } finally { ui.working = false }
-            if (ui.selecting) ui.stopSelect()
+            val why = try { deleteItems(lib, items, scope, ui.disk) } finally { ui.hidden.removeAll(files) }
             ui.changed()
             if (why != null) { ui.say("Not everything was deleted. $why"); return@launch }
             val what = if (items.size == 1) "\"$firstName\"" else "${items.size} items"
@@ -358,7 +360,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             delete(listOf(file), DeleteScope.THIS_DEVICE)
         } else if (d.folder != null) action = Action.DeleteFolder(d.folder) // a folder takes many files with it, so it asks
     }
-    fun visible(files: List<NoteFile>) = lib.sorted(files.filter { ui.filter == null || it.kind == ui.filter }, ui.sort)
+    fun visible(files: List<NoteFile>) = lib.sorted(files.filter { (ui.filter == null || it.kind == ui.filter) && it !in ui.hidden }, ui.sort)
 
     // Notes on the atrium that are not on this tablet (see NotHereUi.kt), read again after every change to the library and
     // after every sync pass (a note that arrives as not here changes no file, so the library does not see it).

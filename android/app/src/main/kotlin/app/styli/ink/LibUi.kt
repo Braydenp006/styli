@@ -66,6 +66,9 @@ class LibUi {
     val disk = kotlinx.coroutines.sync.Mutex()
     /** A delete or restore is going on: the screen waits behind a box, so nothing else changes the same files. */
     var working by androidx.compose.runtime.mutableStateOf(false)
+    /** Files being deleted in the background: held from view at once (the page believes the delete; the work catches up),
+     * until the library itself has them in the trash. A rescan cannot land mid-way: the delete holds the disk lock. */
+    val hidden = androidx.compose.runtime.mutableStateListOf<NoteFile>()
 
     /** Call after changing the library, so lists redraw. Read [version] in a composable to depend on it. */
     fun changed() { tick++ }

@@ -13,7 +13,7 @@ import { openDialog, textField, UserError } from "../dialogs.js";
 import { noteFileName, folderPath } from "../names.js";
 import { showMenu, closeMenu } from "../menu.js";
 import { prefs } from "../prefs.js";
-import { moveNoteDialog, trashNoteDialog } from "../noteactions.js";
+import { moveNoteDialog, trashNoteDialog, trashManyDialog } from "../noteactions.js";
 import { showToast } from "../toast.js";
 import { childFolders, dirname, basename, folderColor, crumbs, coverText, byName, newNoteFolder } from "../folders.js";
 import { loadPdfjs } from "./notebook.js";
@@ -669,12 +669,34 @@ export function createFolderView(host) {
 
   // One confirmation per note, so what each delete does is always spelled out.
   async function trashNotes(notes) {
+    if (notes.length > 1) return trashMany(notes);
     for (const n of notes) {
       const res = await trashNoteDialog({ id: n.id });
       if (!res) break;
       host.noteTrashed({ id: n.id, title: n.title || basename(n.path), local: res.local });
     }
     picked.clear();
+    load();
+    host.refreshFolders();
+  }
+
+  // A group asks once (never per note), and the page believes it at once: the rows go, the trash calls catch up behind
+  // them, and the reload at the end sets the list straight — whatever refused comes back.
+  async function trashMany(notes) {
+    const res = await trashManyDialog({ count: notes.length });
+    if (!res) return;
+    const gone = new Set(notes.map((n) => n.id));
+    picked.clear();
+    syncPicked();
+    drawActions();
+    items = items.filter((x) => x.kind !== "note" || !gone.has(x.note.id));
+    draw();
+    for (const n of notes) {
+      try {
+        await api.post(`/api/notes/${encodeURIComponent(n.id)}/${res.local ? "clear" : "trash"}`);
+        host.noteTrashed({ id: n.id, title: n.title || basename(n.path), local: res.local });
+      } catch (e) { /* the reload brings back whatever refused */ }
+    }
     load();
     host.refreshFolders();
   }

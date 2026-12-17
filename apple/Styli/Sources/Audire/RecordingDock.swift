@@ -1,36 +1,15 @@
 import StyliKit
 import SwiftUI
 
-/// Along the bottom of the app on every section while recording (RecordingBar in AudireScreen.kt): the red dot, the
-/// time and the level, Pause and Stop, and under them the last few seconds as live transcription heard them (a guide:
-/// the transcript is made at Stop). Nothing shows while not recording. A tap on it grows it into RecordingFullView: the
-/// bar's glass and the full view's share `glassID` in `space`, so the one turns into the other.
-struct RecordingDock: View {
-    let space: Namespace.ID
-    var morphs = true // false on the tabs not shown: one bar only may take part in the morph
-    @ObservedObject private var rec = AudireRecorder.shared
-
+/// The recording bar's shared look and motion (RecordingBar in AudireScreen.kt). The bar itself lives in the section
+/// pill (RecordingDockContent, RecordingDockVerticalContent below); a note or the Markdown editor open shows RecordingMic
+/// at the top right instead (AppShell), which grows into RecordingFullView.
+enum RecordingDock {
     static let glassID = "recordingGlass"
     /// The grow and shrink: a spring with a little give, like Liquid Glass; none when the system asks for less motion.
     static func morph(_ calm: Bool) -> Animation { calm ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.18) }
     /// The shrink back into the bar: the same spring with no give, so the bar does not overshoot and flicker as it lands.
     static func fold(_ calm: Bool) -> Animation { calm ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0) }
-
-    var body: some View {
-        // A single row is a sleek pill; with the live words under it, a softer rounded card.
-        let pillShape = RoundedRectangle(cornerRadius: rec.liveText.isEmpty ? 32 : 24, style: .continuous)
-        if (rec.note != nil || rec.starting) && !rec.expanded {
-            RecordingDockContent()
-                .background {
-                    // Liquid glass, floating off the edges; the same glass as the full view's, so it grows into it.
-                    if morphs { pillShape.fill(Color.clear).styGlass(in: pillShape).matchedGeometryEffect(id: Self.glassID, in: space) }
-                    else { pillShape.fill(Color.clear).styGlass(in: pillShape) }
-                }
-                // Like the full view (AppShell): no fade, so the one glass never dips while it turns into the other.
-                .padding(.horizontal, StySize.space3).padding(.bottom, StySize.space2)
-                .transition(.identity)
-        }
-    }
 }
 
 /// What the recording bar holds, without its glass: the section bar grows it upward out of its own pill while recording.

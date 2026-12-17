@@ -82,3 +82,49 @@ export async function trashNoteDialog({ id, files = 0, before }) {
   });
   return ok ? result : null;
 }
+
+// trashManyDialog({ count, files }) asks once for a whole group (Select mode never asks per note), with the same
+// choices as trashNoteDialog. It trashes nothing itself: it resolves to { local } — the caller trashes each note
+// with that scope — or null when cancelled.
+export async function trashManyDialog({ count, files = 0 }) {
+  let days = null;
+  let device = false; // only a device can delete from itself alone; the atrium holds the full copy
+  await Promise.all([
+    api.get("/api/settings").then((st) => { days = st.trash_retention_days; }).catch(() => {}), // the wording below copes
+    api.get("/api/sync").then(() => { device = true; }).catch(() => {}),
+  ]);
+  const keep = days === 0 ? "They stay in the trash until you delete them for good."
+    : days ? `They stay in the trash for ${days} ${days === 1 ? "day" : "days"}, then they are deleted for good.`
+      : "You can bring them back from the trash.";
+  const what = `${count} ${count === 1 ? "note" : "notes"}`;
+  const together = files ? `The notes and their ${files === 1 ? "attached file" : files + " attached files"} move together. ` : "";
+  if (!device) {
+    const ok = await openDialog({
+      title: `Move ${what} to the trash everywhere?`,
+      description: `They go to the trash on every device. ${together}${keep}`,
+      submitLabel: "Move to trash everywhere",
+      danger: true,
+      onSubmit: async () => {},
+    });
+    return ok ? { local: false } : null;
+  }
+  const labels = { device: "Delete from this device", everywhere: "Move to trash everywhere" };
+  const choice = (value, label, help, checked) => h("label", { class: "choice" },
+    h("input", { type: "radio", name: "where", value, checked, onchange: (e) => {
+      e.target.form.querySelector("[type=submit]").textContent = labels[value];
+    } }),
+    h("span", {}, h("strong", {}, label), h("span", { class: "sty-help" }, help)));
+  let local = false;
+  const ok = await openDialog({
+    title: `Delete ${what}?`,
+    description: `${together}${keep}`,
+    fields: [h("fieldset", { class: "choices" },
+      h("legend", { class: "sr-only" }, "Where to delete them"),
+      choice("device", "This device only", "They move to this device's trash and stay on the atrium and your other devices.", true),
+      choice("everywhere", "Everywhere", "They go to the trash on every device.", false))],
+    submitLabel: labels.device,
+    danger: true,
+    onSubmit: async (form) => { local = form.get("where") === "device"; },
+  });
+  return ok ? { local } : null;
+}

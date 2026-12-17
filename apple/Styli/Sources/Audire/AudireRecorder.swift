@@ -77,6 +77,12 @@ final class AudireRecorder: ObservableObject {
             problem = "Styli needs the microphone to record. Allow it in Settings, Styli."
             return
         }
+        // Speech permission is asked for before the microphone starts, so its one prompt comes before the recording:
+        // asked after the audio session was live, it could arrive mid-recording and hold the live words back. When live
+        // words can't be, the reason shows where they would.
+        if let why = await live.start { [weak self] text in Task { @MainActor [weak self] in if self?.note != nil { self?.liveText = text } } } {
+            liveText = why
+        }
         do {
             let id: String
             if let noteId, !noteId.isEmpty {
@@ -106,8 +112,7 @@ final class AudireRecorder: ObservableObject {
             input.installTap(onBus: 0, bufferSize: 4096, format: from) { buf, _ in cap.take(buf); heard.take(buf) }
             e.prepare()
             try e.start()
-            engine = e; dir = d; note = id; elapsedMs = 0; level = 0; paused = false; liveText = ""; starting = false
-            await live.start { [weak self] text in Task { @MainActor [weak self] in if self?.note != nil { self?.liveText = text } } }
+            engine = e; dir = d; note = id; elapsedMs = 0; level = 0; paused = false; starting = false // liveText stays: it holds the reason when live words can't be
         } catch {
             starting = false
             problem = "Recording couldn't start: \(whyText(error, "the microphone couldn't be opened"))"
@@ -301,11 +306,17 @@ final class AudireLiveSpeech: @unchecked Sendable {
     var paused: Bool { get { lock.withLock { _paused } } set { lock.withLock { _paused = newValue; if newValue { endLocked() } } } }
     private var _paused = false
 
-    /// Starts hearing, if speech recognition is allowed and works on this device in this language (else nothing shows).
-    func start(heard: @escaping @Sendable (String) -> Void) async {
+    /// Starts hearing, if speech recognition is allowed and works on this device in this language. Returns a sentence
+    /// saying why not when it can't (shown where the live words would be, instead of silence: live text "sometimes never
+    /// showing" was this, gone unanswered).
+    func start(heard: @escaping @Sendable (String) -> Void) async -> String? {
         let ok = await withCheckedContinuation { k in SFSpeechRecognizer.requestAuthorization { k.resume(returning: $0 == .authorized) } }
-        guard ok, let r = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")), r.supportsOnDeviceRecognition else { return }
+        guard ok else { return "Speech recognition isn't allowed, so the live words are off." }
+        guard let r = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")), r.supportsOnDeviceRecognition else {
+            return "This device can't hear this language on its own, so the live words are off."
+        }
         lock.withLock { rec = r; self.heard = heard; carried = ""; current = ""; _paused = false }
+        return nil
     }
 
     /// Hears a buffer from the microphone (the audio thread).

@@ -292,7 +292,7 @@ struct LibraryView: View {
 
     // MARK: The lists
 
-    private func visible(_ lib: Library, _ files: [NoteFile]) -> [NoteFile] { lib.sorted(files.filter { ui.filter == nil || $0.kind == ui.filter }, ui.sort) }
+    private func visible(_ lib: Library, _ files: [NoteFile]) -> [NoteFile] { lib.sorted(files.filter { f in (ui.filter == nil || f.kind == ui.filter) && !ui.hidden.contains { h in h === f } }, ui.sort) }
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: noteWidth(ui.noteSize)), spacing: gridGap(ui.noteSize), alignment: .top)]
@@ -798,11 +798,16 @@ struct LibraryView: View {
         guard let lib = model.lib else { return }
         let files = items.flatMap { x -> [NoteFile] in (x as? NoteFile).map { [$0] } ?? ((x as? Folder)?.allFiles().map { $0.1 } ?? []) }
         let name = (items.first as? NoteFile)?.name ?? (items.first as? Folder)?.name ?? ""
+        // The snappy rule: the page believes the delete at once (select mode closes, the cards go) and the work catches
+        // up behind it. The files come back if the disk refuses, and the undo toast is as before.
+        ui.hidden.append(contentsOf: files)
+        if ui.selecting { ui.stopSelect() }
+        model.changed()
         Task { @MainActor in
             let got = await model.trashWork { lock, onUI in try deleteItems(lib, items, scope, lock, onUI: onUI) }
+            ui.hidden.removeAll { h in files.contains { f in f === h } }
             let why: String?
             do { why = try got.get() } catch { why = LibraryModel.message(error) }
-            if ui.selecting { ui.stopSelect() }
             model.changed()
             if let why { model.notice = "Not everything was deleted. \(why)"; return }
             let what = items.count == 1 ? "\"\(name)\"" : "\(items.count) items"

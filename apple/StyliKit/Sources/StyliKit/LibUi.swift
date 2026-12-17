@@ -35,6 +35,9 @@ public final class LibUi {
     public let disk = NSLock()
     /// A delete or restore is going on: the screen waits behind a box, so nothing else changes the same files.
     public var working = false
+    /// Files being deleted in the background: held from view at once (the page believes the delete; the work catches up),
+    /// until the library itself has them in the trash. A rescan cannot land mid-way: the delete holds the disk lock.
+    public var hidden: [NoteFile] = []
 
     /// Call after changing the library, so lists redraw. Read [version] to depend on it.
     public func changed() { tick += 1 }
