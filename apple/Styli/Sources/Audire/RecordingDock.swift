@@ -72,8 +72,9 @@ struct RecordingDockContent: View {
     }
 }
 
-/// Vertical recording strip integrated into the iPad landscape left pill bar: dot, clock, vertical level bar, and icon
-/// Pause/Stop buttons. Tapping it grows the pill into RecordingFullView.
+/// Vertical recording strip integrated into the iPad landscape left pill bar: the pill grows upward, the strip sitting
+/// over the tabs (never a panel out to the side of the bar). Dot, clock, vertical level bar, and icon Pause/Stop
+/// buttons, all in the pill's own width. Tapping it grows the pill into RecordingFullView.
 struct RecordingDockVerticalContent: View {
     @EnvironmentObject private var core: CoreBridge
     @ObservedObject private var rec = AudireRecorder.shared
@@ -113,7 +114,7 @@ struct RecordingDockVerticalContent: View {
                 }
             }
             .padding(.vertical, StySize.space3).padding(.horizontal, StySize.space1)
-            .frame(width: 64)
+            .frame(width: 44)
             .contentShape(Rectangle())
             .onTapGesture { withAnimation(RecordingDock.morph(calm)) { rec.expanded = true } }
             .accessibilityElement(children: .contain)
@@ -135,7 +136,7 @@ struct RecordingSkeleton: View {
             if vertical {
                 VStack(spacing: StySize.space2) {
                     Circle().fill(Sty.raise).frame(width: 10, height: 10)
-                    Capsule().fill(Sty.raise).frame(width: 40, height: 12)
+                    Capsule().fill(Sty.raise).frame(width: 36, height: 12)
                     Capsule().fill(Sty.raise).frame(width: 6, height: 52)
                     Circle().fill(Sty.raise).frame(width: 34, height: 34)
                     Circle().fill(Sty.raise).frame(width: 34, height: 34)

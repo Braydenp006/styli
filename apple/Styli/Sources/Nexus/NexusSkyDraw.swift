@@ -25,6 +25,13 @@ enum NexusSkyDraw {
 
     struct Ring { let x: CGFloat; let y: CGFloat; let r: CGFloat; let color: Color? }
 
+    /// The plate's corners: rounded like the iPhone's own frame, so the chart's square edges do not look alien on it.
+    /// Also the shape the map's content is clipped to (NexusView's draw), so nothing draws over the rounded border.
+    static let CORNER: CGFloat = 48
+    static func plate(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> Path {
+        Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: min(CORNER, min(w, h) / 3))
+    }
+
     private static func circle(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat) -> Path {
         Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r))
     }
@@ -32,11 +39,11 @@ enum NexusSkyDraw {
     static func drawChart(_ c: GraphicsContext, w: CGFloat, h: CGFloat, paper: Color, line: Color, dark: Bool,
                           cx: CGFloat, cy: CGFloat, scale: CGFloat, specks: [NexusSky.Speck], rings: [Ring]) {
         guard w > 0, h > 0 else { return }
-        c.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(paper))
+        c.fill(plate(0, 0, w, h), with: .color(paper))
 
         // The chart stays inside its frame, as on a printed plate.
         var g = c
-        g.clip(to: Path(CGRect(x: 6, y: 6, width: w - 12, height: h - 12)))
+        g.clip(to: plate(6, 6, w - 12, h - 12))
         let grid = line.opacity(dark ? 0.14 : 0.2)
         for (i, r) in CHART_RINGS.enumerated() {
             let style = i == DOTTED_RING ? StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 5]) : StrokeStyle(lineWidth: 1)
@@ -69,8 +76,8 @@ enum NexusSkyDraw {
             g.stroke(circle(ring.x, ring.y, ring.r), with: .color((ring.color ?? line).opacity(dark ? 0.45 : 0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
         }
 
-        c.stroke(Path(CGRect(x: 3, y: 3, width: w - 6, height: h - 6)), with: .color(line.opacity(0.5)), lineWidth: 1.5)
-        c.stroke(Path(CGRect(x: 6, y: 6, width: w - 12, height: h - 12)), with: .color(line.opacity(0.5)), lineWidth: 0.75)
+        c.stroke(plate(3, 3, w - 6, h - 6), with: .color(line.opacity(0.5)), lineWidth: 1.5)
+        c.stroke(plate(6, 6, w - 12, h - 12), with: .color(line.opacity(0.5)), lineWidth: 0.75)
     }
 
     // Fine meridians every 15 degrees between the first circle and the rim, the degree scale and the rim's circles.

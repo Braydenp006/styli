@@ -21,6 +21,7 @@ function fakeContext() {
     },
     restore() { calls.push(["restore"]); },
     rect(x, y, w, h) { calls.push(["rect", x, y, w, h]); },
+    roundRect(x, y, w, h, r) { calls.push(["roundRect", x, y, w, h, r]); },
     clip() { calls.push(["clip"]); },
     beginPath() {
       calls.push(["beginPath"]);
@@ -79,10 +80,11 @@ test("speckField is deterministic per seed and varies across seeds", () => {
 test("drawChart fills once, strokes the graticule, the rim and the ecliptic, and double rules the frame", () => {
   const g = fakeContext();
   drawChart(g, 200, 120, base());
-  assert.equal(count(g.calls, "fillRect"), 1);
-  assert.equal(count(g.calls, "strokeRect"), 2);
-  // the five circles, then the spokes, meridians, rim and ecliptic each in one path
-  assert.equal(count(g.calls, "stroke"), CHART_RINGS.length + 4);
+  // the rounded paper, the clip and the two frame rules
+  assert.equal(count(g.calls, "roundRect"), 4);
+  // the five circles, then the spokes, meridians, rim and ecliptic each in one path, and the two frame rules
+  assert.equal(count(g.calls, "stroke"), CHART_RINGS.length + 4 + 2);
+  assert.equal(count(g.calls, "fill"), 2); // the paper and the rim's dark blocks; the specks are another fill, not passed here
   // the rim: 36 dark blocks, each an outer and an inner arc
   assert.ok(count(g.calls, "arc") >= CHART_RINGS.length + 4 + 72 + 2);
   const dashes = g.calls.filter((c) => c[0] === "setLineDash").map((c) => c[1]);

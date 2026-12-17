@@ -75,7 +75,7 @@ internal fun VoiceSettings(sync: SyncCore) {
     SettingsCard {
         Text("Your voice", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
         if (!model) {
-            Note("Audire can tell the people in a recording apart, as Speaker 1, Speaker 2 and so on, on this tablet. It needs the voice model, about 30 MB.")
+            Note("Audire can tell the people in a recording apart, as Speaker 1, Speaker 2 and so on, on this tablet. It needs the CAM++ voice model, run by sherpa-onnx, about 30 MB.")
             Button({
                 busy = "Downloading"
                 scope.launch {
@@ -87,8 +87,8 @@ internal fun VoiceSettings(sync: SyncCore) {
             }, enabled = busy == null) { SteadyText(if (busy == "Downloading") "Downloading…" else "Download voice model", listOf("Downloading…", "Download voice model")) }
             return@SettingsCard
         }
-        Note(if (voice) "Audire tells speakers apart on this tablet, and knows your voice: your lines show as You."
-             else "Audire tells speakers apart on this tablet. Read a sentence aloud once and your own lines will show as You. Only a voiceprint is kept, on this tablet; the recording is deleted.")
+        Note(if (voice) "Audire tells speakers apart on this tablet with the CAM++ voice model, and knows your voice: your lines show as You."
+             else "Audire tells speakers apart on this tablet with the CAM++ voice model. Read a sentence aloud once and your own lines will show as You. Only a voiceprint is kept, on this tablet; the recording is deleted.")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
             if (voice) OutlinedButton({
                 scope.launch { withContext(Dispatchers.IO) { sync.deleteVoiceprint() }?.let { say(it) } ?: say("Your voice is forgotten on this tablet"); reload() }

@@ -67,6 +67,12 @@ private let scheme = "styli-app" // the editor's files, served from the app (nev
 private let host = "editor"
 private let pageURL = URL(string: "\(scheme)://\(host)/static/host/index.html")!
 
+/// The editor's web view. iOS 26 floats the web view's own keyboard accessory over the page above the keyboard, a
+/// second pill over the page's format bar: it is turned off (nil accessory), so the page's bar is the one bar there.
+final class BarlessWebView: WKWebView {
+    override var inputAccessoryView: UIView? { get { nil } set {} }
+}
+
 private struct EditorWebView: UIViewRepresentable {
     let doc: EditorDoc
     let onSaved: () -> Void
@@ -87,7 +93,7 @@ private struct EditorWebView: UIViewRepresentable {
         config.setURLSchemeHandler(c.files, forURLScheme: scheme)
         config.userContentController.add(c, name: "styli")
         config.userContentController.addUserScript(WKUserScript(source: bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = BarlessWebView(frame: .zero, configuration: config)
         web.isOpaque = false
         web.backgroundColor = .clear
         web.navigationDelegate = c

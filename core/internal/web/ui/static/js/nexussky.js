@@ -144,13 +144,17 @@ export function drawChart(g, w, h, o) {
   const specks = opts.specks || [];
   const rings = opts.rings || [];
 
+  // The plate's corners: rounded like the iPhone's own frame, so the chart's square edges do not look alien on it.
+  const r = Math.min(48, Math.min(w, h) / 3);
   g.fillStyle = rgba(paper, 1);
-  g.fillRect(0, 0, w, h);
+  g.beginPath();
+  g.roundRect(0, 0, w, h, r);
+  g.fill();
 
   // The chart stays inside its frame, as on a printed plate.
   g.save();
   g.beginPath();
-  g.rect(12, 12, w - 24, h - 24);
+  g.roundRect(12, 12, w - 24, h - 24, r);
   g.clip();
   g.strokeStyle = rgba(line, dark ? 0.14 : 0.2);
   g.lineWidth = 1;
@@ -209,7 +213,11 @@ export function drawChart(g, w, h, o) {
 
   g.strokeStyle = rgba(line, 0.5);
   g.lineWidth = 1.5;
-  g.strokeRect(8, 8, w - 16, h - 16);
+  g.beginPath();
+  g.roundRect(8, 8, w - 16, h - 16, r);
+  g.stroke();
   g.lineWidth = 0.75;
-  g.strokeRect(12, 12, w - 24, h - 24);
+  g.beginPath();
+  g.roundRect(12, 12, w - 24, h - 24, r);
+  g.stroke();
 }

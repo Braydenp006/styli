@@ -57,6 +57,7 @@ const recBtn = typeof Styli.recording === "function"
   : null;
 const recCard = h("div", { class: "rec-card", role: "group", "aria-label": "Recording", hidden: true });
 window.styliRecording = (s) => { rec = s && s.on ? s : null; if (!rec) recOpen = false; drawRec(); };
+if (recBtn) { recBtn.hidden = true; }
 function drawRec() {
   if (!recBtn) return;
   recBtn.hidden = !rec;
@@ -76,13 +77,6 @@ function drawRec() {
           onclick: () => Styli.recStop() }, pathIcon("M7.5 7.5h9v9h-9z", 18)),
         h("span", { class: "rec-live", title: rec.live || "" }, rec.live || "")));
 }
-if (recBtn) {
-  recBtn.hidden = true;
-  menuBtn.before(recBtn);
-  document.body.append(recCard);
-  const s = Styli.recording(); // a recording already running as the page opened: ask for its state
-  if (s && s.on) { rec = s; drawRec(); }
-}
 document.getElementById("bar").append(
   h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Close and go back", onclick: () => leave() }, icon("back", 22)),
   h("div", { class: "titles" }, typeof Styli.rename === "function"
@@ -91,6 +85,14 @@ document.getElementById("bar").append(
         onclick: () => { if (save()) Styli.rename(); else if (!blocked) setStatus("Not saved yet", true); } }, Styli.title())
     : h("h1", {}, Styli.title())),
   h("div", { class: "seg", role: "group", "aria-label": "View" }, modeBtns), status, menuBtn);
+if (recBtn) {
+  // Into the bar beside the settings menu, now that the append above has put menuBtn there (before() on a
+  // detached node does nothing), and the state asked for: a recording already running as the page opened.
+  menuBtn.before(recBtn);
+  document.body.append(recCard);
+  const s = Styli.recording();
+  if (s && s.on) { rec = s; drawRec(); }
+}
 if (foldersBtn) document.body.append(foldersBtn);
 document.getElementById("bar").after(fmt.element);
 

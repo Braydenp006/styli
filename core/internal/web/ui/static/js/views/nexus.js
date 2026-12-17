@@ -289,7 +289,7 @@ function create() {
     drawChart(g, w, hh, chartOf(c, w, hh));
     g.save();
     g.beginPath();
-    g.rect(13, 13, w - 26, hh - 26); // inside the chart's inner frame (nexussky.js): notes never draw over the border
+    g.roundRect(13, 13, w - 26, hh - 26, Math.min(48, Math.min(w, hh) / 3)); // inside the chart's rounded inner frame (nexussky.js): notes never draw over the border
     g.clip();
     g.translate(w / 2 + panX, hh / 2 + panY);
     g.scale(zoom, zoom);

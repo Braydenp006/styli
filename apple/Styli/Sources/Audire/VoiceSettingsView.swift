@@ -23,7 +23,7 @@ struct VoiceSettingsView: View {
             Text("Your voice").font(StyType.heading).foregroundStyle(Sty.ink)
             if let toast { Note(text: toast) }
             if !model {
-                Note(text: "Audire can tell the people in a recording apart, as Speaker 1, Speaker 2 and so on, on this device. It needs the voice model, about 30 MB.")
+                Note(text: "Audire can tell the people in a recording apart, as Speaker 1, Speaker 2 and so on, on this device. It needs the CAM++ voice model, run by sherpa-onnx, about 30 MB.")
                 Button(busy == "Downloading" ? "Downloading…" : "Download voice model") {
                     busy = "Downloading"
                     Task {
@@ -34,8 +34,8 @@ struct VoiceSettingsView: View {
                 }
                 .buttonStyle(StyButtonStyle(primary: true)).disabled(busy != nil)
             } else {
-                Note(text: voice ? "Audire tells speakers apart on this device, and knows your voice: your lines show as You."
-                    : "Audire tells speakers apart on this device. Read a sentence aloud once and your own lines will show as You. Only a voiceprint is kept, on this device; the recording is deleted.")
+                Note(text: voice ? "Audire tells speakers apart on this device with the CAM++ voice model, and knows your voice: your lines show as You."
+                    : "Audire tells speakers apart on this device with the CAM++ voice model. Read a sentence aloud once and your own lines will show as You. Only a voiceprint is kept, on this device; the recording is deleted.")
                 HStack(spacing: StySize.space2) {
                     if voice {
                         Button("Forget my voice") {

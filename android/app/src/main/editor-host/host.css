@@ -25,7 +25,7 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 /* A recording in flight (host.js's mic beside the settings menu): red while it hears, and the card that opens
    from it — pause, stop and the last words heard — floating under the bar's right side. */
 .rec-btn.is-on { color: var(--danger); }
-.rec-card { position: fixed; right: 12px; z-index: 30; min-width: 230px; max-width: min(320px, calc(100vw - 24px)); padding: 10px;
+.rec-card { position: fixed; right: 12px; z-index: 30; min-width: 170px; max-width: min(320px, calc(100vw - 24px)); padding: 8px;
   border: 1px solid var(--border); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--surface) 82%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: var(--shadow-card); }
 .rec-row { display: flex; align-items: center; gap: 8px; }

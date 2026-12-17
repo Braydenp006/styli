@@ -619,7 +619,7 @@ private struct NexusChart: View {
         NexusSkyDraw.drawChart(g, w: w, h: h, paper: paper, line: ink, dark: dark, cx: ox, cy: oy, scale: s, specks: Self.specks, rings: rings)
 
         var c = g
-        c.clip(to: Path(CGRect(x: 6, y: 6, width: w - 12, height: h - 12))) // the map stays inside the chart's frame
+        c.clip(to: NexusSkyDraw.plate(6, 6, w - 12, h - 12)) // the map stays inside the chart's rounded frame
         let toScreen = CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: mx, ty: my)
         let hair = 1 / displayScale // a hairline: thousands a frame cost little
         // A picked path: the rest of the map steps back.

@@ -542,7 +542,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         val shown = rings.filter { (rings.size <= 12 || it.first == only) && (rv == null || rv >= turn(it.first) + 1.2f) }
                             .map { (t, at, reach) -> NexusSky.Ring(ox + at.first.toFloat() * s, oy + at.second.toFloat() * s, ((reach + 28) * s).toFloat(), topicColour[t]) }
                         NexusSky.drawChart(c, w, h, paper, ink, dark, ox, oy, s, specks, shown, Typeface.SERIF)
-                        c.save(); c.clipRect(12f, 12f, w - 12f, h - 12f) // the map stays inside the chart's frame
+                        c.save(); c.clipPath(android.graphics.Path().apply { addRoundRect(12f, 12f, w - 12f, h - 12f, minOf(48f, minOf(w, h) / 3f), minOf(48f, minOf(w, h) / 3f), android.graphics.Path.Direction.CW) }) // the map stays inside the chart's rounded frame
 
                         c.save(); c.translate(mx, my); c.scale(s, s)
                         paint.style = Paint.Style.STROKE; paint.strokeWidth = 0f; paint.strokeCap = Paint.Cap.BUTT // a hairline: thousands a frame cost little, a 1 dp line many times more

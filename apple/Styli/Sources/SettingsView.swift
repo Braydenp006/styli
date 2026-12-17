@@ -49,7 +49,13 @@ struct SettingsView: View {
             Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
             Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
             HStack(alignment: .top, spacing: StySize.space5) {
-                VStack(spacing: StySize.space1) { ForEach(SettingsSection.shown, id: \.self) { sectionButton($0) } }.frame(width: 220)
+                // The groups scroll on a short window (iPad in landscape): without this the groups below the fold
+                // cannot be reached.
+                ScrollView {
+                    VStack(spacing: StySize.space1) { ForEach(SettingsSection.shown, id: \.self) { sectionButton($0) } }
+                        .padding(.vertical, StySize.space1)
+                }
+                .frame(width: 220)
                 content
             }
             .padding(.top, StySize.space4)

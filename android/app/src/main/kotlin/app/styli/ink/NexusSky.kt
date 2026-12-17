@@ -105,12 +105,14 @@ object NexusSky {
     ) {
         if (!(w > 0f) || !(h > 0f)) return
 
+        // The plate's corners: rounded like the iPhone's own frame, so the chart's square edges do not look alien on it.
+        val r = minOf(48f, minOf(w, h) / 3f)
         fill.color = rgba(paper, 1.0)
-        c.drawRect(0f, 0f, w, h, fill)
+        c.drawRoundRect(0f, 0f, w, h, r, r, fill)
 
         // The chart stays inside its frame, as on a printed plate.
         c.save()
-        c.clipRect(12f, 12f, w - 12f, h - 12f) // Android takes right and bottom, the web width and height
+        c.clipPath(Path().apply { addRoundRect(12f, 12f, w - 12f, h - 12f, r, r, Path.Direction.CW) }) // Android takes right and bottom, the web width and height
         stroke.pathEffect = null
         stroke.strokeWidth = 1f
         stroke.color = rgba(line, if (dark) 0.14 else 0.2)
@@ -173,9 +175,9 @@ object NexusSky {
 
         stroke.color = rgba(line, 0.5)
         stroke.strokeWidth = 1.5f
-        c.drawRect(8f, 8f, w - 8f, h - 8f, stroke)
+        c.drawRoundRect(8f, 8f, w - 8f, h - 8f, r, r, stroke)
         stroke.strokeWidth = 0.75f
-        c.drawRect(12f, 12f, w - 12f, h - 12f, stroke)
+        c.drawRoundRect(12f, 12f, w - 12f, h - 12f, r, r, stroke)
     }
 
     // Fine meridians every 15 degrees between the first circle and the rim, the degree scale and the rim's circles.

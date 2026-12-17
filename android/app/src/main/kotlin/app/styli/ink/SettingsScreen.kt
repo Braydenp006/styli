@@ -94,9 +94,10 @@ private fun SettingsSidebar(s: AppSettings, across: Boolean = false) {
             }
         }
     }
-    // Spaced and padded for the soft shadows, which a scrolling row would otherwise clip.
+    // Spaced and padded for the soft shadows, which a scrolling row would otherwise clip. The standing column scrolls
+    // too: on a short window (the tablet in landscape) the groups below the fold could not be reached.
     if (across) Row(Modifier.padding(top = StySize.space3).horizontalScroll(rememberScrollState()).padding(StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { items(Modifier) }
-    else Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(StySize.space2)) { items(Modifier.fillMaxWidth()) }
+    else Column(Modifier.width(220.dp).verticalScroll(rememberScrollState()).padding(vertical = StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) { items(Modifier.fillMaxWidth()) }
 }
 
 /** Each group is its own composable: a change in one group cannot invalidate the others. */
