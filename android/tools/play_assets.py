@@ -318,8 +318,12 @@ def make_play_slide(
     elif composition == "waveform":
         canvas = appstore_art.draw_waveform_bridge(canvas, rect, hex_rgba(tok["honey"], 235), seed=610)
     elif composition == "popout" and popout_src is not None:
-        card = Image.open(popout_src)
-        card.load()
+        raw_card = Image.open(popout_src)
+        raw_card.load()
+        cw, ch = raw_card.size
+        # Crop to the folder drawer strip so the pop-out card zooms in on Folders rather than a tiny full screen.
+        crop_w = int(cw * (0.42 if cw > ch else 0.72))
+        card = raw_card.crop((0, int(ch * 0.06), max(1, crop_w), int(ch * 0.78)))
         canvas = appstore_art.draw_popout_card(canvas, card, rect, theme=theme, border_color=frame_w, seed=640)
 
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -318,7 +318,11 @@ def make_slide(
         draw = ImageDraw.Draw(canvas)
 
     if layout == "popout" and popout_src is not None:
-        card = Image.open(popout_src).convert("RGBA")
+        raw_card = Image.open(popout_src).convert("RGBA")
+        cw, ch = raw_card.size
+        # Crop to the folder drawer strip so the pop-out card zooms in on Folders rather than a tiny full screen.
+        crop_w = int(cw * (0.44 if is_ipad else 0.72))
+        card = raw_card.crop((0, int(ch * 0.06), max(1, crop_w), int(ch * 0.78)))
         canvas = appstore_art.draw_popout_card(
             canvas, card, rect, theme=theme,
             border_color=hex_rgba(tok["ink"], 238), seed=640,

@@ -705,18 +705,20 @@ def draw_handdrawn_device_frame(
     x0, y0, x1, y1 = box
 
     cropped = crop_bottom > 0.0
-    if cropped:
-        keep = max(1, int(round(screen.height * (1.0 - min(1.0, crop_bottom)))))
-        screen = screen.crop((0, 0, screen.width, keep))
-        y1 = H
-
     bw, bh = max(1, x1 - x0), max(1, y1 - y0)
     if cropped:
-        ph = bh
-        pw = max(1, int(round(ph * screen.width / screen.height)))
+        # Scale the full screenshot slightly taller so the bottom bleeds naturally past H
+        # instead of slicing off the shot and drawing an amputated bottom border.
+        target_h = int(round((H - y0) / max(0.5, 1.0 - min(0.25, crop_bottom))))
+        pw = max(1, int(round(target_h * screen.width / screen.height)))
         if pw > bw:
             pw = bw
             ph = max(1, int(round(pw * screen.height / screen.width)))
+        else:
+            ph = target_h
+        # Keep gentle tilt on bottom-cropped frames so neither bottom corner dangles above H.
+        if abs(tilt) > 1.5 and (y0 + ph) > H:
+            tilt = math.copysign(1.5, tilt)
     else:
         fit = min(bw / screen.width, bh / screen.height)
         pw = max(1, int(round(screen.width * fit)))
@@ -725,44 +727,54 @@ def draw_handdrawn_device_frame(
     py0 = y0
     px1, py1 = px0 + pw, py0 + ph
 
-    corner = 0.070 if device == "iphone" else 0.045
-    r = max(4, int(round(min(pw, ph) * corner)))
-    bezel = max(4, int(round(min(pw, ph) * (0.016 if device == "iphone" else 0.012))))
+    corner = 0.065 if device == "iphone" else 0.042
+    r = max(8, int(round(min(pw, ph) * corner)))
     ink_w = max(3, int(round(min(pw, ph) * 0.0075)))
+    ins = max(3, ink_w)
+    # Inset the screenshot strictly inside the wobbly ink outline so zero pixels ever seep out.
+    pad_in = ins + ink_w + 3
+    inner_w = max(1, pw - 2 * pad_in)
+    inner_h = max(1, ph - 2 * pad_in)
+    inner_r = max(4, r - pad_in)
     if border_color is None:
         border_color = (_STARLIGHT[0], _STARLIGHT[1], _STARLIGHT[2], 238) if theme == "dark" else (_INK[0], _INK[1], _INK[2], 238)
 
-    mask = Image.new("L", (pw, ph), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, pw - 1, ph - 1], radius=r, fill=255)
     device_layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-    device_layer.paste(screen.resize((pw, ph), Image.Resampling.LANCZOS), (0, 0), mask)
+    # Subtle opaque backing inside the ink border so there is no gap between screen and wobbly stroke.
+    backing = (28, 25, 22, 255) if theme == "dark" else (246, 241, 232, 255)
+    ImageDraw.Draw(device_layer).rounded_rectangle(
+        [ins + 1, ins + 1, pw - 2 - ins, ph - 2 - ins], radius=max(4, r - 1), fill=backing
+    )
 
-    # Ink outline on a 2x layer: two wandering passes of the same rounded rectangle.
+    mask = Image.new("L", (inner_w, inner_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, inner_w - 1, inner_h - 1], radius=inner_r, fill=255)
+    device_layer.paste(screen.resize((inner_w, inner_h), Image.Resampling.LANCZOS), (pad_in, pad_in), mask)
+
+    # Ink outline on a 2x layer: two wandering passes of the exact outer rounded rectangle.
     ink_layer = Image.new("RGBA", (pw * 2, ph * 2), (0, 0, 0, 0))
     idr = ImageDraw.Draw(ink_layer)
-    ins = max(2, bezel // 2)
     draw_sketch_rrect(
         idr, ins * 2, ins * 2, (pw - 2 * ins) * 2, (ph - 2 * ins) * 2,
-        r=(r + bezel) * 2, color=border_color, width=ink_w * 2, seed=seed, wobble=4.0,
+        r=r * 2, color=border_color, width=ink_w * 2, seed=seed, wobble=3.2,
     )
     draw_sketch_rrect(
         idr, (ins + 1) * 2, (ins + 1) * 2, (pw - 2 * ins - 2) * 2, (ph - 2 * ins - 2) * 2,
-        r=(r + bezel) * 2, color=border_color, width=max(2, ink_w - 1) * 2,
-        seed=seed + 17, wobble=2.6,
+        r=r * 2, color=border_color, width=max(2, ink_w - 1) * 2,
+        seed=seed + 17, wobble=2.2,
     )
 
-    # Subtle camera dot / earpiece tick, in layer (2x) units.
-    cam_cy = max(bezel * 2.4, ph * 0.028)
-    cam_r = max(3.0, pw * 0.018)
-    tick_w = max(3, ink_w * 2 - 2)
+    # Subtle camera dot / earpiece tick tucked cleanly into the top border band.
+    cam_cy = max(ins * 2.0 + ink_w, (pad_in * 0.55) * 2.0)
+    cam_r = max(2.5, min(pw * 0.012, pad_in * 0.45))
+    tick_w = max(2, ink_w * 2 - 2)
     if device == "ipad":
         draw_stroke(idr, _circle_pts(pw, cam_cy, cam_r, 14), border_color, tick_w,
-                    seed=seed + 31, wobble=1.0, step=6.0)
+                    seed=seed + 31, wobble=0.8, step=6.0)
     else:
         draw_stroke(idr, _circle_pts(pw + pw * 0.075, cam_cy, cam_r, 14), border_color, tick_w,
-                    seed=seed + 31, wobble=1.0, step=6.0)
+                    seed=seed + 31, wobble=0.8, step=6.0)
         draw_stroke(idr, [(pw - pw * 0.105, cam_cy), (pw - pw * 0.020, cam_cy)], border_color,
-                    tick_w, seed=seed + 37, wobble=1.2, step=8.0)
+                    tick_w, seed=seed + 37, wobble=1.0, step=8.0)
 
     device_layer = Image.alpha_composite(
         device_layer, ink_layer.resize((pw, ph), Image.Resampling.LANCZOS)
@@ -935,17 +947,25 @@ def draw_popout_card(
         by0 = margin
         by1 = by0 + ch
 
-    r = max(10, int(round(min(cw, ch) * 0.09)))
-    mask = Image.new("L", (cw, ch), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, cw - 1, ch - 1], radius=r, fill=255)
+    r = max(10, int(round(min(cw, ch) * 0.08)))
+    ink_w = max(4, int(round(min(cw, ch) * 0.016)))
+    ins = max(3, ink_w)
+    pad_in = ins + ink_w + 2
+    iw, ih = max(1, cw - 2 * pad_in), max(1, ch - 2 * pad_in)
     layer = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-    layer.paste(card.resize((cw, ch), Image.Resampling.LANCZOS), (0, 0), mask)
+    backing = (28, 25, 22, 255) if theme == "dark" else (246, 241, 232, 255)
+    ImageDraw.Draw(layer).rounded_rectangle(
+        [ins + 1, ins + 1, cw - 2 - ins, ch - 2 - ins], radius=max(4, r - 1), fill=backing
+    )
+    mask = Image.new("L", (iw, ih), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, iw - 1, ih - 1], radius=max(4, r - pad_in), fill=255)
+    layer.paste(card.resize((iw, ih), Image.Resampling.LANCZOS), (pad_in, pad_in), mask)
 
     ink = Image.new("RGBA", (cw * 2, ch * 2), (0, 0, 0, 0))
     draw_sketch_rrect(
-        ImageDraw.Draw(ink), 6, 6, cw * 2 - 12, ch * 2 - 12, r=r * 2,
-        color=border_color, width=max(4, int(round(min(cw, ch) * 0.02))) * 2,
-        seed=seed, wobble=4.0,
+        ImageDraw.Draw(ink), ins * 2, ins * 2, (cw - 2 * ins) * 2, (ch - 2 * ins) * 2, r=r * 2,
+        color=border_color, width=ink_w * 2,
+        seed=seed, wobble=3.0,
     )
     layer = Image.alpha_composite(layer, ink.resize((cw, ch), Image.Resampling.LANCZOS))
 
