@@ -472,15 +472,19 @@ private struct SectionBar: View {
         .overlay(alignment: vertical ? .leading : .bottom) { holdCard }
     }
 
-    /// What a hold on a section opened: the section's own making in a small glass card off the bar. A tap on the page
-    /// (the shell's scrim) or on any of its buttons closes it.
+    /// What a hold on a section opened: the section's own making, laid out like the system's own menu — glass, no
+    /// button chrome, plain rows with separators — floating off the bar. A tap on the page (the shell's scrim) or on
+    /// any of its buttons closes it.
     @ViewBuilder private var holdCard: some View {
         if let s = held {
-            VStack(alignment: .leading, spacing: StySize.space1) {
+            VStack(alignment: .leading, spacing: 0) {
                 menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } }
             }
-            .padding(StySize.space2)
+            .padding(.vertical, 6).padding(.horizontal, 10)
             .frame(width: 250, alignment: .leading)
+            .buttonStyle(.plain) // no blue button chrome: a menu row, as the system's menus draw them
+            .font(StyType.body)
+            .foregroundStyle(Sty.ink)
             .background {
                 let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
                 shape.fill(Color.clear).styGlass(in: shape, tinted: true, interactive: false)
@@ -651,28 +655,33 @@ private struct SectionBar: View {
     }
 
     /// What a hold-down on a section offers: the section's own making, so it need not be open first. [after] closes the
-    /// hold card, once the chosen thing has been asked for.
+    /// hold card, once the chosen thing has been asked for. The rows are one helper, so the card looks like one menu.
     @ViewBuilder private func menu(_ s: AppSection, after: @escaping () -> Void = {}) -> some View {
         switch s {
         case .tabularium:
-            Button { onNewMarkdown(); after() } label: { Label("New Markdown note", systemImage: "doc.text") }
-            Button { onNewInk(); after() } label: { Label("New ink note", systemImage: "pencil.tip") }
+            Button { onNewMarkdown(); after() } label: { row("New Markdown note", "doc.text") }
+            Divider()
+            Button { onNewInk(); after() } label: { row("New ink note", "pencil.tip") }
         case .nexus:
-            Button { onNewPath(); after() } label: { Label("New path", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+            Button { onNewPath(); after() } label: { row("New path", "point.topleft.down.to.point.bottomright.curvepath") }
         case .audire:
             if rec.note == nil && !rec.starting {
-                Button { onStartRecording(); after() } label: { Label("Start recording", systemImage: "mic") }
+                Button { onStartRecording(); after() } label: { row("Start recording", "mic") }
             } else if rec.note != nil {
-                Button { rec.pause(!rec.paused); after() } label: {
-                    Label(rec.paused ? "Resume recording" : "Pause recording", systemImage: rec.paused ? "play.fill" : "pause.fill")
-                }
-                Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) }; after() } label: { Label("Stop recording", systemImage: "stop.fill") }
+                Button { rec.pause(!rec.paused); after() } label: { row(rec.paused ? "Resume recording" : "Pause recording", rec.paused ? "play.fill" : "pause.fill") }
+                Divider()
+                Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) }; after() } label: { row("Stop recording", "stop.fill") }
             }
         case .trash:
-            Button(role: .destructive) { onClearTrash(); after() } label: { Label("Clear trash", systemImage: "trash") }.disabled(trashEmpty)
+            Button(role: .destructive) { onClearTrash(); after() } label: { row("Clear trash", "trash") }.disabled(trashEmpty)
         case .settings:
             EmptyView()
         }
+    }
+
+    /// One row of a hold card, drawn as the system draws its menu rows: the whole row answers, tall as a touch.
+    private func row(_ text: String, _ symbol: String) -> some View {
+        Label(text, systemImage: symbol).frame(minHeight: 40, alignment: .leading).contentShape(Rectangle())
     }
 }
 

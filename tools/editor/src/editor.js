@@ -11,6 +11,7 @@ import { syntaxHighlighting, HighlightStyle, indentUnit } from "@codemirror/lang
 import { tags as t } from "@lezer/highlight";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { vim, Vim } from "@replit/codemirror-vim";
+import { followCaret } from "./followcaret.js";
 
 // Colours come from the page's tokens, so they follow light and dark (the stock
 // highlight style is fixed light-mode colours and is hard to read on dark).
@@ -67,27 +68,6 @@ function keyExt(keys, opts) {
   return keymap.of(Object.entries(runs).filter(([name]) => k[name]).map(([name, run]) => ({ key: k[name], preventDefault: true, run })));
 }
 
-// Scrolls the closest scrollable ancestor of the editor so the caret is on screen (see the listener in createEditor).
-// CodeMirror scrolls only its own scroller; where the page around the editor is what scrolls (the editor page's
-// #scroll, the web UI's note view), it is the one that has to move.
-function followCaret(u) {
-  if (!(u.docChanged || u.selectionSet) || !u.view.hasFocus) return;
-  const at = u.view.coordsAtPos(u.state.selection.main.head);
-  if (!at) return;
-  let el = u.view.contentDOM.parentElement;
-  while (el && el !== document.body) {
-    if (/(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1) break;
-    el = el.parentElement;
-  }
-  if (!el || el === document.body) return;
-  const r = el.getBoundingClientRect();
-  const vv = window.visualViewport;
-  const bottom = Math.min(r.bottom, vv ? vv.height + vv.offsetTop : window.innerHeight);
-  const pad = 24;
-  if (at.bottom > bottom - pad) el.scrollTop += at.bottom - (bottom - pad);
-  else if (at.top < r.top + pad) el.scrollTop -= r.top + pad - at.top;
-}
-
 // createEditor(parent, { doc, settings, onChange(text), onSave(), onQuit() }) -> handle
 export function createEditor(parent, opts = {}) {
   let s = { ...DEFAULTS, ...(opts.settings || {}) };
@@ -128,9 +108,7 @@ export function createEditor(parent, opts = {}) {
           if ((u.docChanged || u.selectionSet) && opts.onState) opts.onState(cmd.stateAt(u.state));
         }),
         // The page scrolls, not CodeMirror's own scroller (the editor grows to its content): left alone, Enter at
-        // the bottom of the screen moves the caret out of sight and nothing follows it. The nearest ancestor that
-        // really scrolls is scrolled so the caret line stays on screen — above the on-screen keyboard too, whose
-        // height the visual viewport reports (WebKit pans the page for a moment, but never scrolls our container).
+        // the bottom of the screen moves the caret out of sight and nothing follows it (followcaret.js).
         EditorView.updateListener.of(followCaret),
       ],
     }),
