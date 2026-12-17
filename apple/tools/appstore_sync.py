@@ -357,6 +357,29 @@ def sync_creative_assets(app_id: str, loc_id: str, shots_dir: Path) -> None:
             )
 
 
+def attach_latest_build(app_id: str, ver_id: str) -> None:
+    """Attach the newest VALID build to the draft App Store version so Apple displays the app icon."""
+    status, res = call(
+        "GET",
+        f"/builds?filter[app]={app_id}&filter[processingState]=VALID&sort=-uploadedDate&limit=1",
+    )
+    if status >= 300 or not res or not res.get("data"):
+        print(f"::warning::no VALID build found to attach (status {status})")
+        return
+    build = res["data"][0]
+    bid = build["id"]
+    bver = build.get("attributes", {}).get("version", bid)
+    p_status, p_out = call(
+        "PATCH",
+        f"/appStoreVersions/{ver_id}/relationships/build",
+        {"data": {"type": "builds", "id": bid}},
+    )
+    if p_status < 300:
+        print(f"attached latest VALID build ({bver}) to App Store version draft (populates app icon)")
+    else:
+        print(f"::warning::attaching build {bver} answered {p_status}: {json.dumps(p_out)[:300]}")
+
+
 def main() -> int:
     shots_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     apps = must("GET", f"/apps?filter[bundleId]={BUNDLE}")["data"]
@@ -413,6 +436,7 @@ def main() -> int:
         return 0
 
     ver_id = versions[0]["id"]
+    attach_latest_build(app_id, ver_id)
     vlocs = must("GET", f"/appStoreVersions/{ver_id}/appStoreVersionLocalizations?limit=50")["data"]
     vloc = next((l for l in vlocs if l["attributes"].get("locale") == LOCALE), vlocs[0] if vlocs else None)
     if not vloc:
