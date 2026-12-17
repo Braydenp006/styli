@@ -1,16 +1,17 @@
-# Styli for iPad and iPhone (the app)
+# Styli for iPad, iPhone, and Apple Watch
 
-The starting frame of the SwiftUI app, ported from the Android tablet app. **It has never been compiled**: it was written on Linux with no Xcode. Expect small fixes the first time it is built.
+The SwiftUI app and companion extensions, generated from `project.yml` with `xcodegen`. See `docs/APPLE.md` for full build, simulator, and TestFlight instructions.
 
 ## Open it (on a Mac)
 
-1. From the repo root: `make ios-core` (writes `apple/Frameworks/Stylicore.xcframework`; see docs/APPLE.md for gomobile).
-   Then `make ios-sherpa` (sherpa-onnx and onnxruntime for Audire's speakers). For a simulator, see docs/APPLE.md: llama.cpp has no simulator library.
-2. `brew install xcodegen`, then in `apple/Styli`: `xcodegen` (writes `Styli.xcodeproj` and `Info.plist` from `project.yml`; neither is committed).
-3. `open Styli.xcodeproj`, pick your team under Signing, and run on an iPad, an iPhone or a simulator.
+1. From the repo root: `make ios-core` (writes `apple/Frameworks/Stylicore.xcframework`; see `docs/APPLE.md` for gomobile).
+   Then `make ios-sherpa` (sherpa-onnx and onnxruntime for Audire's speakers). For a simulator, see `docs/APPLE.md`: llama.cpp has no simulator library.
+2. `brew install xcodegen`, then in `apple/Styli`: `xcodegen` (writes `Styli.xcodeproj` and `Info.plist` files from `project.yml`; none are committed).
+3. `open Styli.xcodeproj`, pick your team under Signing (with App Group `group.app.styli.ink` enabled on `Styli`, `StyliWidgets`, and `StyliMessages`), and run on an iPad, iPhone, Apple Watch, or simulator.
 
-## What is real and what is placeholder
+## Targets in `project.yml`
 
-- Real: the theme (tokens, light and dark), the three depths, the rail on iPad and tab bar on iPhone, the notes folder (Documents/Tabularium, or a folder you choose; iCloud refused), the Go core started and stopped with the app, Settings (About, Storage, Sync status), and the Markdown editor page (not yet opened from anywhere).
-- Placeholder: Tabularium, Nexus and Trash (a title and one sentence), pairing, the app icon (an empty entry), SF Symbols in place of the Lucide icons, and the fonts (fallbacks until Marcellus, Inter and JetBrains Mono are bundled).
-- Not used yet: StyliKit (linked, but nothing imports it until its port is finished; TODO comments mark where it takes over).
+- **`Styli`** (`app.styli.ink`): iPad and iPhone app (Tabularium, ink canvas, Markdown editor, Nexus, Audire with attach-to-note recording and Watch ingest, Trash, Settings, on-device AI). Handles `styli://daily`, `styli://nexus`, and `styli://export-pdf` deep links.
+- **`StyliWidgets`** (`app.styli.ink.widgets`): WidgetKit extension with the **Daily Note** widget and **Nexus Map** chart widget, reading JSON snapshots written to `group.app.styli.ink` by `WidgetSync`.
+- **`StyliMessages`** (`app.styli.ink.messages`): iMessage extension showing all notes as searchable preview cards, sending full `.md`/`.pdf` files, and prompting to export `.ink` notes to PDF (`InkPdfRenderer`).
+- **`StyliWatch`** (`app.styli.ink.watchkitapp`): watchOS companion app for recording meetings (16 kHz AAC, background audio) and transferring audio to iPhone via `WatchConnectivity` (`WatchReceiver` → `AudireRecorder`).
