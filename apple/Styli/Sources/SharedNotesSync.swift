@@ -174,7 +174,7 @@ enum SharedNotesSync {
             let target = place(note.relPath, under: thumbs).appendingPathExtension("png")
             guard fm.fileExists(atPath: source.path) else { continue }
             if fm.fileExists(atPath: target.path), newest(target) >= newest(source) { continue }
-            guard let image = cover(of: note, ext: ext, at: source), let data = image.pngData() else { continue }
+            guard let image = cover(of: note, ext: ext, at: source, in: group), let data = image.pngData() else { continue }
             do {
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
@@ -185,21 +185,16 @@ enum SharedNotesSync {
         }
     }
 
-    /// Page 0 of the note at `source` as a picture: a PDF page as it is, a handwritten note through the same exporter a
-    /// send uses, so the extension's cover and the file the conversation gets agree.
-    private static func cover(of note: SharedNoteEntry, ext: String, at source: URL) -> UIImage? {
+    /// Page 0 of the note at `source` as a picture: a PDF page as it is, or an already-exported shared PDF for a
+    /// handwritten note (the Messages extension renders any uncached ink cover on demand with InkPdfRenderer).
+    private static func cover(of note: SharedNoteEntry, ext: String, at source: URL, in group: URL) -> UIImage? {
         if ext == "pdf" {
             return PDFDocument(url: source)?.page(at: 0)?.thumbnail(of: coverSize, for: .mediaBox)
         }
-        let fm = FileManager.default
-        let made = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf")
-        defer { try? fm.removeItem(at: made) }
-        do {
-            try InkPdfRenderer.export(inkURL: source, title: note.title, to: made)
-        } catch {
-            return nil
-        }
-        return PDFDocument(url: made)?.page(at: 0)?.thumbnail(of: coverSize, for: .mediaBox)
+        let pdf = place(note.relPath, under: group.appendingPathComponent("shared-pdfs", isDirectory: true))
+            .appendingPathExtension("pdf")
+        guard FileManager.default.fileExists(atPath: pdf.path) else { return nil }
+        return PDFDocument(url: pdf)?.page(at: 0)?.thumbnail(of: coverSize, for: .mediaBox)
     }
 
     /// `rel` ("Courses/Biology/Today.md") appended to `dir` a part at a time, so a note keeps its folders in the group.

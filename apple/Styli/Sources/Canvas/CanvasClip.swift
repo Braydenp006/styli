@@ -95,7 +95,7 @@ extension InkCanvasView {
     /// Puts the copied clip on the working page with its middle at the page point, or in the middle of the screen,
     /// selected so it can be moved at once. Switches to the lasso. One undo step.
     @discardableResult
-    func pasteClipboard(at at: (Float, Float)? = nil) -> Bool {
+    func pasteClipboard(at: (Float, Float)? = nil) -> Bool {
         guard let clip = InkCanvasView.copiedClip else { return false }
         let g = geometry
         var x = (at?.0 ?? Float(g.toPageX(Double(bounds.width) / 2))) - clip.width / 2
