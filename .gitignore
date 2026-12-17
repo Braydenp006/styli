@@ -8,6 +8,7 @@ android/app/build/
 android/app/.cxx/
 android/llama/build/
 android/llama/.cxx/
+android/wear/build/
 android/.third-party/
 android/app/libs/
 # Apple
