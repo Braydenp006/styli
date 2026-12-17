@@ -32,7 +32,10 @@ private struct Root: View {
                 if let url { core.open(notes: url) } else { core.close() }
             }
             .onChange(of: core.api != nil) { _, open in
-                if open { AudireRecorder.shared.leftovers(core) } // recordings an earlier run left unfinished
+                if open {
+                    AudireRecorder.shared.leftovers(core) // recordings an earlier run left unfinished
+                    WatchReceiver.shared.start(core: core) // the Apple Watch's recordings, and listening for more
+                }
             }
             .onChange(of: phase, initial: true) { _, p in
                 switch p {

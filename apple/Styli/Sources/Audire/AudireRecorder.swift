@@ -39,6 +39,8 @@ final class AudireRecorder: ObservableObject {
 
     private var engine: AVAudioEngine?
     private var dir: URL?
+    /// The note made for this recording at the start (when Record made one), so [attach] can send it to the trash.
+    private var autoCreatedNote: String?
     private let capture = Capture()
     private let live = AudireLiveSpeech()
     private var jobs: Task<Void, Never>? // saving and transcribing, one recording at a time
@@ -85,10 +87,13 @@ final class AudireRecorder: ObservableObject {
         }
         do {
             let id: String
+            let made: String? // the note made here, if Record made one: [attach] trashes it
             if let noteId, !noteId.isEmpty {
                 id = noteId
+                made = nil
             } else {
                 id = try await core.call { try $0.newRecordingNote() }
+                made = id
                 // The audio is attached by the note's id later, so the note can move now. If it can't, it stays in Audire.
                 if let into, into != "Audire" { _ = try? await core.call { try $0.moveNote(id, folder: into) } }
             }
@@ -112,7 +117,7 @@ final class AudireRecorder: ObservableObject {
             input.installTap(onBus: 0, bufferSize: 4096, format: from) { buf, _ in cap.take(buf); heard.take(buf) }
             e.prepare()
             try e.start()
-            engine = e; dir = d; note = id; elapsedMs = 0; level = 0; paused = false; starting = false // liveText stays: it holds the reason when live words can't be
+            engine = e; dir = d; note = id; autoCreatedNote = made; elapsedMs = 0; level = 0; paused = false; starting = false // liveText stays: it holds the reason when live words can't be
         } catch {
             starting = false
             problem = "Recording couldn't start: \(whyText(error, "the microphone couldn't be opened"))"
@@ -138,6 +143,24 @@ final class AudireRecorder: ObservableObject {
         queue(core) { try await core.call { try $0.deleteEverywhere(id) } }
     }
 
+    /// Moves the recording in hand to another note, so Stop saves and transcribes it there: the session in its folder is
+    /// rewritten first, so a crash before Stop finishes it in the right note. The note made for it at the start (when
+    /// Record made one) goes to the trash, everywhere, where it can be brought back.
+    func attach(to noteId: String, _ core: CoreBridge) {
+        guard let d = dir, let previous = note, !noteId.isEmpty, noteId != previous else { return }
+        do {
+            try noteId.write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
+        } catch {
+            problem = "Couldn't attach recording: \(whyText(error, "could not update session"))"
+            return
+        }
+        note = noteId
+        if let shell = autoCreatedNote, shell == previous {
+            autoCreatedNote = nil
+            queue(core) { try await core.call { try $0.deleteEverywhere(shell) } }
+        }
+    }
+
     /// Lets go of the microphone; the folder the recording is in, or nil when not recording.
     private func halt() -> URL? {
         guard let e = engine, let d = dir else { return nil }
@@ -146,7 +169,7 @@ final class AudireRecorder: ObservableObject {
         capture.close()
         live.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        engine = nil; dir = nil; note = nil; level = 0; paused = false; liveText = ""; expanded = false
+        engine = nil; dir = nil; note = nil; autoCreatedNote = nil; level = 0; paused = false; liveText = ""; expanded = false
         return d
     }
 
@@ -213,6 +236,24 @@ final class AudireRecorder: ObservableObject {
             self.say(id, "Reading the recording")
             try await offMain { try AudireAudio.decode(URL(fileURLWithPath: file), toRaw: tmp) }
             try await self.transcribe(tmp, id, audio, core)
+        }
+    }
+
+    /// Takes a recording the watch sent (WatchReceiver) as if it were made here: raw sound in a folder of its own, its note
+    /// made, then the sound put in the note. The file in the watch inbox goes once the folder holds raw sound and note.
+    func ingestWatchFile(_ audioURL: URL, _ core: CoreBridge) {
+        guard !queued.contains(audioURL.path) else { return }
+        queued.insert(audioURL.path)
+        queue(core) {
+            defer { self.queued.remove(audioURL.path) }
+            let fm = FileManager.default
+            let d = try Self.root().appendingPathComponent("\(Int64(Date().timeIntervalSince1970 * 1000))", isDirectory: true)
+            try fm.createDirectory(at: d, withIntermediateDirectories: true)
+            try await offMain { try WatchReceiver.decodeToRaw(audioURL, toRaw: d.appendingPathComponent(Self.raw)) }
+            let id = try await core.call { try $0.newRecordingNote() }
+            try "\(id)\n".write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
+            try? fm.removeItem(at: audioURL) // in the folder now, and finished from it; nothing lost if this fails
+            try await self.finish(d, core)
         }
     }
 

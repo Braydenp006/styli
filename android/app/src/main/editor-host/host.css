@@ -34,7 +34,14 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 .rec-stop:hover { background: var(--honey); }
 .rec-skel { display: inline-block; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raise); color: var(--ink-muted);
   font: 500 13px/1 var(--font-sans); animation: rec-pulse 1.2s ease-in-out infinite; }
+/* Attaching the recording in flight to the note open here, or a line saying it already is (host.js's recording card). */
+.rec-attach { margin-top: 6px; width: 100%; min-height: 34px; padding: 0 10px; border: 1px solid var(--honey); border-radius: var(--radius-md); background: var(--honey-tint); color: var(--honey-text); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.rec-attached { margin-top: 6px; color: var(--honey-text); font: 500 12px/1.2 var(--font-sans); text-align: center; }
 @keyframes rec-pulse { 50% { opacity: 0.45; } }
+
+/* A two-column settings menu (the editor's menu on a phone): the rows side by side, captions and open groups across. */
+.sty-menu.sty-menu--two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: min(420px, calc(100vw - 16px)); gap: 2px 6px; }
+.sty-menu--two-col .sty-menu-heading, .sty-menu--two-col .sty-menu-sep, .sty-menu--two-col .sty-menu-submenu { grid-column: 1 / -1; }
 
 /* A phone (DESIGN.md, iPhone layout): a plain bar of floating glass buttons, the views in the menu, and the format bar
    floating above the keyboard only while typing. No empty space to scroll past the text. */
@@ -54,9 +61,11 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
     display: grid; place-items: center; border-radius: 14px; border: 2px solid var(--honey); color: var(--ink);
     background: linear-gradient(var(--honey-tint), var(--honey-tint)), color-mix(in srgb, var(--bg) 70%, transparent); box-shadow: var(--shadow-card); }
   .folders-btn.is-hidden { display: none; }
+  .kb-dismiss-btn { position: fixed; right: 12px; bottom: 60px; z-index: 10; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border); color: var(--ink); background: color-mix(in srgb, var(--surface) 78%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: var(--shadow-card); transition: opacity 0.15s ease; }
+  .kb-dismiss-btn:not(.is-up) { opacity: 0; pointer-events: none; }
   #editor { padding: 0 16px 72px; }
   #editor .cm-editor, #editor .cm-scroller, #editor .cm-content { min-height: calc(100dvh - 140px); }
   #read { padding: 8px 16px 32px; }
 }
 /* Only phones show the folders arrow (a tablet shows the page beside its own panel). */
-@media (min-width: 601px) { .folders-btn { display: none; } }
+@media (min-width: 601px) { .folders-btn { display: none; } .kb-dismiss-btn { display: none; } }

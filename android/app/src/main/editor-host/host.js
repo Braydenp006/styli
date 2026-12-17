@@ -26,6 +26,8 @@ const modeBtns = [["document", "edit", "Document"], ["markdown", "newnote", "Mar
 const phone = window.matchMedia("(max-width: 600px)");
 const menuIcon = () => "menu";
 const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Editor settings", "aria-haspopup": "menu", "aria-expanded": "false" }, icon(menuIcon(), 24));
+menuBtn.addEventListener("pointerdown", (e) => e.preventDefault());
+menuBtn.addEventListener("mousedown", (e) => e.preventDefault());
 const viewItems = () => {
   const shown = reading ? "preview" : settings().mode === "markdown" ? "markdown" : "document";
   return [{ heading: "View" }, ...modeBtns.map((b) => ({ label: b.textContent, icon: b.dataset.mode === "preview" ? "eye" : b.dataset.mode === "markdown" ? "newnote" : "edit",
@@ -36,7 +38,7 @@ menuBtn.addEventListener("click", () => {
   menuBtn.setAttribute("aria-expanded", "true");
   menuBtn.replaceChildren(icon("close", 24));
   const items = mdMenuItems((patch) => { saveMdSettings(patch); ed.setSettings(patch); paint(); });
-  showMenu(phone.matches ? [...viewItems(), ...items] : items, { anchor: menuBtn, onClose: () => {
+  showMenu(phone.matches ? [...viewItems(), ...items] : items, { anchor: menuBtn, keepFocus: true, columns: 2, onClose: () => {
     menuBtn.setAttribute("aria-expanded", "false");
     menuBtn.replaceChildren(icon(menuIcon(), 24));
   } });
@@ -68,14 +70,18 @@ function drawRec() {
   recCard.hidden = !(rec && recOpen);
   if (!rec || !recOpen) return;
   recCard.style.top = `${document.getElementById("bar").getBoundingClientRect().bottom + 8}px`;
-  recCard.replaceChildren(rec.starting
-    ? h("span", { class: "rec-skel" }, "Starting a recording")
-    : h("div", { class: "rec-row" },
+  recCard.replaceChildren(...(rec.starting
+    ? [h("span", { class: "rec-skel" }, "Starting a recording")]
+    : [h("div", { class: "rec-row" },
         h("button", { class: "sty-icon-btn", type: "button", "aria-label": rec.paused ? "Resume recording" : "Pause recording",
           onclick: () => Styli.recPause() }, pathIcon(rec.paused ? "M8.5 5.5v13l10 -6.5z" : "M9 6v12M15 6v12", 18)),
         h("button", { class: "sty-icon-btn rec-stop", type: "button", "aria-label": "Stop recording",
           onclick: () => Styli.recStop() }, pathIcon("M7.5 7.5h9v9h-9z", 18)),
-        h("span", { class: "rec-live", title: rec.live || "" }, rec.live || "")));
+        h("span", { class: "rec-live", title: rec.live || "" }, rec.live || "")),
+      // The recording in flight is another note's and the app offers the tap: it can be attached to the note open here.
+      rec.canAttach && typeof Styli.recAttach === "function"
+        ? h("button", { class: "rec-attach", type: "button", onclick: () => Styli.recAttach() }, "Attach to this note")
+        : rec.attached ? h("div", { class: "rec-attached" }, "Attached to this note") : null]).filter(Boolean));
 }
 document.getElementById("bar").append(
   h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Close and go back", onclick: () => leave() }, icon("back", 22)),
@@ -94,6 +100,9 @@ if (recBtn) {
   if (s && s.on) { rec = s; drawRec(); }
 }
 if (foldersBtn) document.body.append(foldersBtn);
+// A phone's way to put the keyboard away while it is up, floating above the format bar on the right.
+const kbBtn = h("button", { class: "kb-dismiss-btn", type: "button", "aria-label": "Hide keyboard", onclick: () => { ed?.view?.contentDOM?.blur(); document.activeElement?.blur?.(); } }, pathIcon("M4 6h16a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM7 9h1M11 9h2M16 9h1M8 12h8M9 18l3 3 3-3", 20));
+document.body.append(kbBtn);
 document.getElementById("bar").after(fmt.element);
 
 // The floating format bar: shown while the text has the focus, and kept just above the keyboard, which shrinks the
@@ -104,9 +113,11 @@ function placeFmt() {
   fmt.element.classList.toggle("is-floating", phone.matches);
   fmt.element.classList.toggle("is-up", typing() && !reading);
   foldersBtn?.classList.toggle("is-hidden", typing()); // the format bar sits there while typing
+  kbBtn.classList.toggle("is-up", typing() && !reading);
   const vv = window.visualViewport;
   const under = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
   fmt.element.style.transform = phone.matches ? `translateY(${-under}px)` : "";
+  kbBtn.style.transform = phone.matches ? `translateY(${-under}px)` : "";
 }
 document.addEventListener("focusin", placeFmt);
 document.addEventListener("focusout", () => setTimeout(placeFmt, 0)); // a tap on the bar moves the focus back at once

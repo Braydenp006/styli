@@ -74,6 +74,9 @@ struct AppShell: View {
     @State private var barW: CGFloat = 96 // and its width, for the standing bar in landscape
     /// A bottom card, sheet or control bar from the active section, merged into the bottom pill.
     @State private var docked: BottomDockItem?
+    /// The session id of the note open over the sections (an ink note, or the Markdown editor's file), so a recording
+    /// can be attached to it: asked of the core whenever the open note changes.
+    @State private var openNoteId: String?
     /// Sample data feed for CI screenshots (-styliSample YES), without showing the tour overlay.
     @State private var sampleFeed: TourFeed?
 
@@ -101,11 +104,26 @@ struct AppShell: View {
                     // no mic here: its page carries one beside the settings menu (host.js, pushed by MarkdownEditorView).
                     .overlay(alignment: .topTrailing) {
                         if (model.open != nil || model.editingCover != nil) && (rec.note != nil || rec.starting) && !rec.expanded {
-                            RecordingMic().padding(.top, 76).padding(.trailing, StySize.space3)
+                            RecordingMic(currentNoteId: openNoteId,
+                                         onAttach: {
+                                             if let id = openNoteId {
+                                                 rec.attach(to: id, core)
+                                                 model.notice = "Recording attached to this note"
+                                             }
+                                         })
+                                .padding(.top, 76).padding(.trailing, StySize.space3)
                         }
                     }
                     .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
                     .overlay(alignment: .top) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
+                    // The open note's session id: its path in the notes folder, as the core names it.
+                    .task(id: "\(model.markdown.map { ObjectIdentifier($0).hashValue } ?? 0)-\(model.open.map { ObjectIdentifier($0).hashValue } ?? 0)") {
+                        guard let active = model.markdown ?? model.open, let rel = Self.relPath(active, root: model.root), let api = core.api else {
+                            openNoteId = nil
+                            return
+                        }
+                        openNoteId = try? await offMain { try api.idForPath(rel) }
+                    }
             }
             .onChange(of: folder.url, initial: true) { _, url in model.use(url) }
             // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
@@ -152,6 +170,10 @@ struct AppShell: View {
                     model.panelShown = true
                     sampleFeed?.library.panelShown = true
                 }
+                // CI's screenshots of Settings opened on Local AI (-styliSettingsSection localAI).
+                if UserDefaults.standard.string(forKey: "styliSettingsSection") == "localAI" {
+                    AppSettingsStore.shared.open(.localAI)
+                }
                 // CI's landscape screenshots of the iPad (-styliLandscape YES): the simulator has no command to turn it.
                 if UserDefaults.standard.bool(forKey: "styliLandscape"), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
                     scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
@@ -167,6 +189,28 @@ struct AppShell: View {
             .onChange(of: model.version) {
                 if let root = model.lib?.root {
                     TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
+                }
+            }
+            // The home screen's widgets and iMessage app stay in step with the folder on every change.
+            .onChange(of: model.version, initial: true) { _, _ in
+                WidgetSync.refreshDaily(root: model.root)
+                SharedNotesSync.refresh(root: model.root)
+            }
+            // A widget's tap comes back as styli://daily or styli://nexus; iMessage ink export fallback uses styli://export-pdf?path=...
+            .onOpenURL { url in
+                guard url.scheme?.lowercased() == "styli" else { return }
+                switch url.host?.lowercased() {
+                case "daily":
+                    section = .tabularium
+                    model.openToday(phone: width == .compact)
+                case "nexus":
+                    section = .nexus
+                case "export-pdf":
+                    if let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value {
+                        SharedNotesSync.exportInkToSharedPdf(relPath: path, model: model)
+                    }
+                default:
+                    break
                 }
             }
             .onChange(of: tour.active) { _, on in
@@ -315,10 +359,11 @@ struct AppShell: View {
             ClashView(note: f) { model.settling = nil }
         } else if let f = model.markdown, let url = Self.markdownFile(f), let root = model.root {
             // .id: a file opened from the folder panel replaces this one, so the editor starts again on it.
-            MarkdownEditorView(file: url, root: root, onSaved: { core.rescan() }, onFolders: { withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = true } },
+            MarkdownEditorView(file: url, root: root, noteId: openNoteId, onSaved: { core.rescan() }, onFolders: { withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = true } },
                                onRename: { renamingMarkdown = f.name },
                                onRecPause: { rec.pause(!rec.paused) },
                                onRecStop: { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) } },
+                               onRecAttach: { if let id = openNoteId { rec.attach(to: id, core); model.notice = "Recording attached to this note" } },
                                onClose: { model.markdown = nil; model.nameFromTitle(f, url); model.changed() })
                 .id(url)
                 .alert("Rename note", isPresented: Binding(get: { renamingMarkdown != nil }, set: { if !$0 { renamingMarkdown = nil } })) {
@@ -379,6 +424,15 @@ struct AppShell: View {
         if !dir.boolValue { return d }
         let inside = (try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? []
         return inside.sorted { $0.lastPathComponent < $1.lastPathComponent }.first(where: Vault.isMd)
+    }
+
+    /// A file's path inside the notes folder, as the core names it: a note's session id is that path.
+    private static func relPath(_ f: NoteFile, root: URL?) -> String? {
+        guard let d = LibraryModel.disk(f)?.standardizedFileURL.resolvingSymlinksInPath(),
+              let r = root?.standardizedFileURL.resolvingSymlinksInPath() else { return nil }
+        let file = d.path, base = r.path
+        guard file.hasPrefix(base + "/") else { return nil }
+        return String(file.dropFirst(base.count + 1))
     }
 }
 
@@ -703,6 +757,9 @@ private struct ComingSoon: View {
 /// with no live words; open, it adds the clock, pause and stop, and the last words heard. The clock grows the recording
 /// full screen (RecordingFullView, as a tap on the bar's strip does).
 private struct RecordingMic: View {
+    /// The note open over the sections, if any: the recording can be attached to it (answer: [onAttach]).
+    var currentNoteId: String? = nil
+    var onAttach: () -> Void = {}
     @State private var open = false
     @EnvironmentObject private var core: CoreBridge
     @ObservedObject private var rec = AudireRecorder.shared
@@ -754,6 +811,18 @@ private struct RecordingMic: View {
                                 Text(Audire.lastWords(rec.liveText, 120)).font(StyType.caption).foregroundStyle(Sty.inkMuted)
                                     .lineLimit(1).truncationMode(.head)
                                     .accessibilityLabel("Heard: \(rec.liveText)")
+                            }
+                            // Recording into a note Record made, with another note open: the sound can move to the open
+                            // one (the note it was made in goes to the trash, where it can be brought back).
+                            if let id = currentNoteId, !id.isEmpty, rec.note != nil, rec.note != id {
+                                Button { onAttach() } label: {
+                                    Text("Attach to this note").font(StyType.caption).foregroundStyle(Sty.honeyText)
+                                        .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space1)
+                                        .background(Sty.honeyTint, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            } else if let id = currentNoteId, !id.isEmpty, rec.note == id {
+                                Text("Attached to this note").font(StyType.caption).foregroundStyle(Sty.honeyText)
                             }
                         }
                     }

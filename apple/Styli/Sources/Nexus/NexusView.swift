@@ -137,7 +137,9 @@ struct NexusView: View {
             var same = json == lastMap
             if case .ready = load {} else { same = false }
             if !same {
-                load = .ready(try NexusMap.parse(json))
+                let map = try NexusMap.parse(json)
+                load = .ready(map)
+                await WidgetSync.refreshNexus(map) // the widget's chart is the map as last read
                 lastMap = json
                 loads += 1; openGroups = []
             }

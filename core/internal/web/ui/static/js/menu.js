@@ -59,19 +59,20 @@ function row(item, close) {
 // showMenu(items, { anchor }) opens under a button; showMenu(items, { x, y }) at a point.
 // onClose runs once when the menu goes away (the menu button uses it to turn back from an X).
 // align "start" lines its left edge up with the anchor's, at least as wide (a select box's list).
-export function showMenu(items, { anchor, x, y, onClose, align } = {}) {
+// keepFocus leaves the focus where it is, so the keyboard stays up while the menu is used; columns: 2 lays the rows out in two.
+export function showMenu(items, { anchor, x, y, onClose, align, keepFocus, columns } = {}) {
   closeMenu();
   const previous = document.activeElement;
-  const el = h("div", { class: "sty-menu", role: "menu" });
+  const el = h("div", { class: "sty-menu" + (columns === 2 ? " sty-menu--two-col" : ""), role: "menu" });
   const close = () => {
     if (open?.el !== el) return;
     open = null;
     el.remove();
     document.removeEventListener("pointerdown", away, true);
     document.removeEventListener("keydown", keys, true);
-    window.removeEventListener("resize", close);
+    if (!keepFocus) window.removeEventListener("resize", close);
     onClose?.();
-    if (previous && previous.isConnected) previous.focus({ preventScroll: true });
+    if (!keepFocus && previous && previous.isConnected) previous.focus({ preventScroll: true });
   };
   const away = (e) => { if (!el.contains(e.target) && !anchor?.contains(e.target)) close(); };
   const keys = (e) => {
@@ -83,6 +84,11 @@ export function showMenu(items, { anchor, x, y, onClose, align } = {}) {
     const i = rows.indexOf(document.activeElement);
     rows[(i + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length].focus();
   };
+  // Keep the focus where it is: a tap on a row must not move it, and the window must not move the menu away.
+  if (keepFocus) {
+    el.addEventListener("pointerdown", (e) => e.preventDefault());
+    el.addEventListener("mousedown", (e) => e.preventDefault());
+  }
   for (const item of items) el.append(row(item, close));
   const r = anchor?.getBoundingClientRect();
   if (r && align === "start") el.style.minWidth = r.width + "px";
@@ -97,7 +103,9 @@ export function showMenu(items, { anchor, x, y, onClose, align } = {}) {
   open = { el, close };
   document.addEventListener("pointerdown", away, true);
   document.addEventListener("keydown", keys, true);
-  window.addEventListener("resize", close);
-  el.querySelector("button.sty-menu-item:not(:disabled)")?.focus({ preventScroll: true });
+  if (!keepFocus) {
+    window.addEventListener("resize", close);
+    el.querySelector("button.sty-menu-item:not(:disabled)")?.focus({ preventScroll: true });
+  }
   return close;
 }

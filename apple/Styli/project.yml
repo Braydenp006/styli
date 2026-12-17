@@ -31,6 +31,13 @@ targets:
         product: StyliKit
       - package: StyliLlama
         product: StyliLlama
+      - target: StyliWidgets # the home screen's widgets: today's daily note and the Nexus map
+        embed: true
+      - target: StyliMessages # the iMessage extension: browse preview cards and send full notes (ink exported to PDF)
+        embed: true
+      - target: StyliWatch # the Apple Watch companion app: record meetings and transfer audio to Audire
+        embed: true
+      - sdk: WatchConnectivity.framework
       - framework: ../Frameworks/Stylicore.xcframework # the Go core, from `make ios-core`
         embed: true
         codeSign: true
@@ -46,6 +53,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink
         TARGETED_DEVICE_FAMILY: "1,2" # iPhone and iPad
+        CODE_SIGN_ENTITLEMENTS: Styli.entitlements # the app group the widgets read their snapshots from
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         # The editor-copy script reads the repo's web UI files, which a sandboxed script phase may not.
@@ -57,6 +65,10 @@ targets:
         CFBundleIconName: AppIcon # the asset catalog's icon, which App Store Connect asks for by name
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # styli:// links: a widget's tap on today's note or the Nexus opens that section.
+        CFBundleURLTypes:
+          - CFBundleURLName: app.styli.ink
+            CFBundleURLSchemes: [styli]
         UILaunchScreen: {}
         # The bundled faces (Resources/Fonts, SIL Open Font Licence): Marcellus for titles, Inter for everything else.
         UIAppFonts: [Marcellus-Regular.ttf, Caveat-SemiBold.ttf, Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf]
@@ -121,3 +133,85 @@ targets:
           OUT="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
           mkdir -p "${OUT}"
           cp "${PROJECT_DIR}/../../core/internal/inkdraw/maps/"*.map "${OUT}/"
+  # The home screen's widgets: today's daily note and the Nexus map, drawn from the snapshots the app writes into the app
+  # group (Sources/WidgetSync.swift). A WidgetKit extension, so no code of its own beyond its views and its timeline.
+  StyliWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ../StyliWidgets/Sources
+    dependencies:
+      - package: StyliKit
+        product: StyliKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: ../StyliWidgets/StyliWidgets.entitlements # the same app group as the app
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: ../StyliWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Styli Widgets
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # The iMessage extension: shows all notes as preview cards, sends full .md/.pdf files, and exports .ink notes to PDF.
+  StyliMessages:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ../StyliMessages/Sources
+    dependencies:
+      - package: StyliKit
+        product: StyliKit
+      - sdk: Messages.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink.messages
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: ../StyliMessages/StyliMessages.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: ../StyliMessages/Info.plist
+      properties:
+        CFBundleDisplayName: Styli
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.message-payload-provider
+          NSExtensionPrincipalClass: MessagesViewController
+  # The Apple Watch companion app: records meetings on watchOS and transfers audio to the iPhone's AudireRecorder.
+  StyliWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: ../StyliWatch/Sources
+    dependencies:
+      - sdk: WatchConnectivity.framework
+      - sdk: AVFoundation.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: ../StyliWatch/Info.plist
+      properties:
+        CFBundleDisplayName: Styli
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: app.styli.ink
+        UIBackgroundModes:
+          - audio
+        NSMicrophoneUsageDescription: Styli records meetings and voice notes on your Apple Watch and sends them to your iPhone.

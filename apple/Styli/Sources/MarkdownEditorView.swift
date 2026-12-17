@@ -24,18 +24,23 @@ struct MarkdownEditorView: View {
     let onRename: () -> Void
     let onRecPause: () -> Void
     let onRecStop: () -> Void
+    let onRecAttach: () -> Void
+    let noteId: String? // the note shown here, so a recording in flight can be attached to it (nil: no attach offered)
     @State private var opened: Result<EditorDoc, EditorError>
 
     /// `onSaved` runs after each write (have the core rescan); `onClose` once the text is safely written and the page asks to
     /// close; `onFolders` when the page's folders arrow asks for the folder panel; `onRecPause`/`onRecStop` when the page's
-    /// recording mic (host.js) pauses or stops the recording in flight.
-    init(file: URL, root: URL, onSaved: @escaping () -> Void = {}, onFolders: @escaping () -> Void = {}, onRename: @escaping () -> Void = {}, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
+    /// recording mic (host.js) pauses or stops the recording in flight; `onRecAttach` when that mic's card asks to attach the
+    /// recording to this note (`noteId`).
+    init(file: URL, root: URL, noteId: String? = nil, onSaved: @escaping () -> Void = {}, onFolders: @escaping () -> Void = {}, onRename: @escaping () -> Void = {}, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}, onRecAttach: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
         self.onSaved = onSaved
         self.onClose = onClose
         self.onFolders = onFolders
         self.onRename = onRename
         self.onRecPause = onRecPause
         self.onRecStop = onRecStop
+        self.onRecAttach = onRecAttach
+        self.noteId = noteId
         guard EditorDoc.openable(file, root: root) else {
             _opened = State(initialValue: .failure(EditorError("That file cannot be opened here.")))
             return
@@ -49,8 +54,8 @@ struct MarkdownEditorView: View {
     var body: some View {
         switch opened {
         case .success(let doc):
-            EditorWebView(doc: doc, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename,
-                          onRecPause: onRecPause, onRecStop: onRecStop).background(Sty.bg.ignoresSafeArea())
+            EditorWebView(doc: doc, noteId: noteId, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename,
+                          onRecPause: onRecPause, onRecStop: onRecStop, onRecAttach: onRecAttach).background(Sty.bg.ignoresSafeArea())
         case .failure(let e):
             VStack(spacing: StySize.space4) {
                 Text(e.message).font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
@@ -75,16 +80,18 @@ final class BarlessWebView: WKWebView {
 
 private struct EditorWebView: UIViewRepresentable {
     let doc: EditorDoc
+    let noteId: String?
     let onSaved: () -> Void
     let onClose: () -> Void
     let onFolders: () -> Void
     let onRename: () -> Void
     let onRecPause: () -> Void
     let onRecStop: () -> Void
+    let onRecAttach: () -> Void
     @ObservedObject private var rec = AudireRecorder.shared // the recording's state reaches the page's mic (see updateUIView)
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(doc: doc, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename, onRecPause: onRecPause, onRecStop: onRecStop)
+        Coordinator(doc: doc, noteId: noteId, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename, onRecPause: onRecPause, onRecStop: onRecStop, onRecAttach: onRecAttach)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -112,14 +119,20 @@ private struct EditorWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {
+        context.coordinator.noteId = noteId
+        context.coordinator.onRecAttach = onRecAttach
         // The recording reaches the page as one push, only when it truly changed (the clock's ticks do not push): the
         // mic beside the page's settings menu (host.js) shows pause, stop and the words heard, where the recording bar
         // over the editing bar got in the way. The page pulls the state itself as it opens (Styli.recording()).
-        let key = "\(rec.note != nil)-\(rec.starting)-\(rec.paused)-\(rec.expanded)-\(rec.liveText)"
+        let key = "\(rec.note != nil)-\(rec.starting)-\(rec.paused)-\(rec.expanded)-\(rec.liveText)-\(noteId ?? "")-\(rec.note ?? "")"
         guard key != context.coordinator.pushedRec else { return }
         context.coordinator.pushedRec = key
+        // Whether the recording in flight is this note's, and whether it is another note's (so the card offers to attach it here).
+        let hasNote = !(noteId ?? "").isEmpty
         let state: [String: Any] = ["on": (rec.note != nil || rec.starting) && !rec.expanded,
-                                    "starting": rec.starting, "paused": rec.paused, "live": rec.liveText]
+                                    "starting": rec.starting, "paused": rec.paused, "live": rec.liveText,
+                                    "attached": hasNote && rec.note == noteId,
+                                    "canAttach": hasNote && rec.note != nil && !rec.starting && rec.note != noteId]
         if let data = try? JSONSerialization.data(withJSONObject: state), let js = String(data: data, encoding: .utf8) {
             web.evaluateJavaScript("window.styliRecording && window.styliRecording(\(js))")
         }
@@ -136,6 +149,7 @@ private struct EditorWebView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         let doc: EditorDoc
+        var noteId: String?
         let files = EditorFiles()
         let onSaved: () -> Void
         let onClose: () -> Void
@@ -143,13 +157,14 @@ private struct EditorWebView: UIViewRepresentable {
         let onRename: () -> Void // a tap on the name, after the page saved its text
         let onRecPause: () -> Void
         let onRecStop: () -> Void
+        var onRecAttach: () -> Void
         weak var web: WKWebView?
         private var observers: [NSObjectProtocol] = []
         var pushedRec = "" // the recording state last pushed into the page (updateUIView)
 
-        init(doc: EditorDoc, onSaved: @escaping () -> Void, onClose: @escaping () -> Void, onFolders: @escaping () -> Void, onRename: @escaping () -> Void, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}) {
-            self.doc = doc; self.onSaved = onSaved; self.onClose = onClose; self.onFolders = onFolders; self.onRename = onRename
-            self.onRecPause = onRecPause; self.onRecStop = onRecStop
+        init(doc: EditorDoc, noteId: String? = nil, onSaved: @escaping () -> Void, onClose: @escaping () -> Void, onFolders: @escaping () -> Void, onRename: @escaping () -> Void, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}, onRecAttach: @escaping () -> Void = {}) {
+            self.doc = doc; self.noteId = noteId; self.onSaved = onSaved; self.onClose = onClose; self.onFolders = onFolders; self.onRename = onRename
+            self.onRecPause = onRecPause; self.onRecStop = onRecStop; self.onRecAttach = onRecAttach
             super.init()
             // The page saves by itself when it is hidden, but a suspended web view may not run that in time: ask now, and
             // keep the app awake until the page has answered.
@@ -165,7 +180,7 @@ private struct EditorWebView: UIViewRepresentable {
 
         deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
-        // Styli.close(), Styli.folders(), Styli.recPause() and Styli.recStop()
+        // Styli.close(), Styli.folders(), Styli.recPause(), Styli.recStop() and Styli.recAttach()
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == scheme else { return }
             switch (message.body as? [String: Any])?["op"] as? String {
@@ -174,6 +189,7 @@ private struct EditorWebView: UIViewRepresentable {
             case "rename": onRename()
             case "recPause": onRecPause()
             case "recStop": onRecStop()
+            case "recAttach": onRecAttach()
             default: break
             }
         }
@@ -205,7 +221,10 @@ private struct EditorWebView: UIViewRepresentable {
             case "recording":
                 // What the recording mic in the page (host.js) opens on: the state right now, pulled as the page opens.
                 let r = AudireRecorder.shared
-                return ["on": (r.note != nil || r.starting) && !r.expanded, "starting": r.starting, "paused": r.paused, "live": r.liveText]
+                let hasNote = !(noteId ?? "").isEmpty
+                return ["on": (r.note != nil || r.starting) && !r.expanded, "starting": r.starting, "paused": r.paused, "live": r.liveText,
+                        "attached": hasNote && r.note == noteId,
+                        "canAttach": hasNote && r.note != nil && !r.starting && r.note != noteId]
             case "render":
                 // The note's Markdown as safe HTML, from the Go core: the same renderer the atrium's web UI uses.
                 var err: NSError?
@@ -260,6 +279,7 @@ private let bridgeScript = """
     recording: () => ask("recording", []),
     recPause: () => window.webkit.messageHandlers.styli.postMessage({ op: "recPause" }),
     recStop: () => window.webkit.messageHandlers.styli.postMessage({ op: "recStop" }),
+    recAttach: () => window.webkit.messageHandlers.styli.postMessage({ op: "recAttach" }),
   });
 })();
 """
