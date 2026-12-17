@@ -1,6 +1,6 @@
-# Handoff: phases 0 to 5 done, phase 6 mostly built; hands-on checks remain (see docs/HANDS-ON-TESTS.md)
+# Handoff: phases 0 to 9 mostly built (what is left is Opus-lane or hand checks), phase 10 under way; hands-on checks remain (see docs/HANDS-ON-TESTS.md)
 
-Updated 2026-12-11 (read "Where things stand (2026-12-11)" first, then "Where things stand (2026-12-08)", then "Where things stand (2026-12-02)"; "Where things stand (2026-12-01)" and the rest; older parts of this file were written 2026-11-28 to 2026-11-30). Read `CLAUDE.md`, then the parts of `docs/DESIGN.md` that touch the task (canvas, pages and scrolling; saving: "Where the tablet keeps notes" under Tablet decisions; sync: Sync protocol, Devices and pairing, Deletes and trash). `DESIGN.md` is the source of truth for decisions and formats; this file only says where things stand and what is next.
+Updated 2026-12-16 (read "Where things stand (2026-12-16)" first, then "Where things stand (2026-12-11)", then "Where things stand (2026-12-08)"; "Where things stand (2026-12-01)" and the rest; older parts of this file were written 2026-11-28 to 2026-11-30). Read `CLAUDE.md`, then the parts of `docs/DESIGN.md` that touch the task (canvas, pages and scrolling; saving: "Where the tablet keeps notes" under Tablet decisions; sync: Sync protocol, Devices and pairing, Deletes and trash). `DESIGN.md` is the source of truth for decisions and formats; this file only says where things stand and what is next.
 
 ## Where we are
 
@@ -13,10 +13,24 @@ Updated 2026-12-11 (read "Where things stand (2026-12-11)" first, then "Where th
 | 5 Nexus, Itinerarium, linking, storage states, PDF presets | Done 2026-12-10 (tablet Nexus dragging moved to phase 7) |
 | 6 platforms | Desktop app, Windows names, atrium recovery, handover and move screens built by 2026-12-11. **Left:** Android as the atrium, worker pull, the Windows service, phone notifications, a real move between two machines |
 | 7 more features | Quick notes, Notability and Samsung import, device setup, background sync, atrium lock, Mermaid, charts and maps, Document view tables, images and maths, palm rejection built 2026-12-11. The rest is in `docs/stilltodo.md` |
+| 8 more features | Built 2026-12-16: atrium confirm from a desktop window, Windows names step 5, open at sign-in and lock with the computer (Windows, macOS), templates, daily notes, search that opens the right page, search by meaning, Sum up (`DESIGN.md`, phase 8; the feature survey is `docs/FEATURE-SURVEY.md`). Not tried by hand or with a real reader yet |
+| 9 Nexus, paths and Audire | Built 2026-12-16: 8-colour chart palette, Styli's own PDF viewer on web and desktop, branches in a path, echo deduplication on calls, to-dos from filled-out notes, Mark + "Record into this note" on Android and Apple. **Left:** Nexus note dragging and Audire's "Remove the audio, keep the transcript" (both Opus), and macOS call capture (needs a Mac) |
+| 10 polish and optimisation | Under way 2026-12-16: menubar reworked around the pill, bar fixes, table delete verified, selection menus draggable again. **Left:** the web UI fixes, the `shortcut:` limits, accessibility, the throwaway test code, iPhone web app sign-in (`docs/stilltodo.md`) |
 
 - **Commits:** the user writes them (they have asked for a commit and push at the end of a piece of work) and **never wants Claude attribution lines** (plain short lowercase message). Everything on `main` is committed and pushed. Android unit tests and Go tests pass (`cd android && ./gradlew assembleDebug testDebugUnitTest`, `make test`).
 - **Never move, rename or delete things in the user's vault over adb without asking.** The user also uses the tablet while we work: screenshot before tapping, because the Recent list reorders by last opened.
 - **Throwaway things still in the code:** the Chart samples button (`ChartDemo.kt`, `InkCanvasView.addChartSamples`, under "For testing" in the note menu), sample notes (`SampleLibrary.kt`, made only in a brand new default vault), test clips (`ClipSamples.kt`, `clipSamples` setting). Remove when testing is over.
+
+## Where things stand (2026-12-16)
+
+Everything below is on `main`, pushed. Phase 9's non-Opus work is done and phase 10 has started. The full list of what is planned and not built is `docs/stilltodo.md`.
+
+- **Menubar reworked around the pill** (the series ends in `b4ead48`, phase 9 wrap): the bar keeps every icon when it shrinks (icon only, never collapsing to a single icon), the portrait bar stacks its buttons, the recording popout makes room instead of covering its neighbours, and the landscape side pill no longer blocks the Nexus and the other pages (the folder panel now runs under the pill).
+- **Bar fixes (`f0ab8fb`):** the glass works in both orientations (the tall side pill gets a horizontal gradient; the odd dark-mode band is gone), the bar and its icons shrink as one animation, recording shows instantly (a starting state and a skeleton on the pill while the recorder comes up, "Starting" on the Record button), and the panel behind the bar matches the page behind it.
+- **Tables:** row and column delete verified working on the emulator end to end (tap a cell with the pen, the hint goes away, Delete row/column enable and delete the chosen one; a 3x3 table went to 2x2). The earlier "invisible tables" and "delete buttons stay disabled" reports were not bugs: the note reopens at its saved scroll place, so test taps landed off-screen and cleared the selection. No code change was needed; the debug logs used during the hunt are gone.
+- **Selection menus drag again (`7e0b16c`):** the panel's grab strip was inside the menu's own scroll, which ate the drag and scrolled the strip away with the content; it is now pinned over the panel, out of the scroll (the tool popouts' pattern), so dragging it moves the bar and panel together while the content still scrolls on its own. Verified on the emulator with pen and finger.
+- **A crash on the real tablet** (tapping an ink note while recording kills the app) is noted in `docs/stilltodo.md`: not reproduced on the x86 emulator; the whisper JNI (separate contexts, a lock around live calls) and the Go core's speech and settings paths were audited and look locked. Diagnosing it needs the tablet: retest on the build after 2026-12-16, then a logcat over adb.
+- Android unit tests pass (`:app:testDebugUnitTest`); a real pen and tablet are still needed for the hand checks (`docs/HANDS-ON-TESTS.md`).
 
 ## Where things stand (2026-12-11)
 
