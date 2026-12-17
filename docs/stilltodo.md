@@ -74,8 +74,9 @@ From your tablet notes (`notes.txt`):
 
 - In landscape, the right side of the Tabularium doesn't scroll.
 - The animated highlight button and the folder panel's first slide-out are choppy; the overview transitions could use a little more polish (marked for later).
-- Deleting a table row or column doesn't delete the selected one.
-- Menus such as the table menu should be draggable with the pen.
+- ~~**Deleting a table row or column doesn't delete the selected one.**~~ Verified working 2026-12-16 on the emulator: tap a cell with the pen, the hint goes away and Delete row/column enable and delete the chosen one. The earlier reports of it failing were test artifacts: the note reopens at its saved scroll place, so test taps were landing outside the selection and clearing it.
+- ~~**Menus such as the table menu should be draggable with the pen.**~~ Built 2026-12-16: the selection menu's grab strip was inside the menu's scroll, so the scroll ate the drag and the strip scrolled away with the content; it is now pinned over the panel, out of the scroll (the same pattern the tool popouts use), and dragging it moves the bar and the panel together.
+- **Recording while opening an ink note crashes on the real tablet.** On your ARM tablet, tapping an ink note while recording kills the app (checked on the x86 emulator, which does not crash; the whisper and Go core paths were audited and look locked). To diagnose it we need the tablet: retest with the build after 2026-12-16 first, and if it still crashes, plug the tablet in over USB or run `adb logcat -d > crash.txt` right after it happens and share the file (2026-12-16).
 - Tables should allow more than 20 rows and columns.
 - The pen button is finicky, its settings could move into Penmanship, and pressing it sometimes brings up Android's own UI.
 
