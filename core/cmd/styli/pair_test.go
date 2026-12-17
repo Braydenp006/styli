@@ -6,12 +6,31 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"styli/core/internal/devicekey"
 	"styli/core/internal/pairing"
 )
+
+// lockedBuffer is a bytes.Buffer the command writes while the test reads it.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
 
 // pairWith runs `styli pair` against a real atrium while a device joins with the words, answering answer at the emoji.
 func pairWith(t *testing.T, answer string, plain bool) (code int, out, errOut string, joinErr error, trusted bool) {
@@ -37,17 +56,32 @@ func pairWithOthers(t *testing.T, answer string, plain, others bool) (code int, 
 	defer stop()
 	words := p.Open().Words // `styli pair` shows this pairing rather than replacing it
 	dev, _ := devicekey.Load(t.TempDir())
+	var o, e lockedBuffer
+	args := []string{"--config", dir}
+	if plain {
+		args = nil // found through the atrium's pointer note
+	}
+	codes := make(chan int, 1)
+	go func() { codes <- pairCmd(args, strings.NewReader(answer+"\n"), &o, &e) }()
+	// The command shows the words before the device types them: wait for that so
+	// the join cannot race its way straight to the emoji check.
+	for start := time.Now(); !strings.Contains(o.String(), "Waiting for the device"); {
+		select {
+		case c := <-codes:
+			t.Fatalf("the command ended before the device joined: code %d\n%s", c, o.String())
+		default:
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatalf("the command never showed the words:\n%s", o.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	done := make(chan error, 1)
 	go func() {
 		_, err := pairing.Join(context.Background(), addr, dev, words, "Phone", func([]pairing.Symbol) bool { return true })
 		done <- err
 	}()
-	var o, e bytes.Buffer
-	args := []string{"--config", dir}
-	if plain {
-		args = nil // found through the atrium's pointer note
-	}
-	code = pairCmd(args, strings.NewReader(answer+"\n"), &o, &e)
+	code = <-codes
 	joinErr = <-done
 	return code, o.String(), e.String(), joinErr, devs.Trusted(dev.ID), devs.Admin(dev.ID)
 }
