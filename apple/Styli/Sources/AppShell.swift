@@ -94,7 +94,7 @@ struct AppShell: View {
                 cover.overlay { panel(inNote: true) }.environmentObject(model).environmentObject(core)
                     // Recording while a note is open: its pill floats over the note, and grows full screen from there.
                     .overlay(alignment: .bottom) {
-                        if rec.note != nil && !rec.expanded { RecordingDock(space: recordingSpace).padding(.bottom, 4) }
+                        if (rec.note != nil || rec.starting) && !rec.expanded { RecordingDock(space: recordingSpace).padding(.bottom, 4) }
                     }
                     .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
                     .overlay(alignment: .top) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
@@ -188,7 +188,7 @@ struct AppShell: View {
             // A scroll in the page pushes the bar down to one icon (native iOS 26); while recording or with a card merged
             // in, the bar stays open.
             .environment(\.onScrollMinimize) { want in
-                let locked = docked != nil || (rec.note != nil && !rec.expanded)
+                let locked = docked != nil || rec.starting || (rec.note != nil && !rec.expanded)
                 let next = locked ? false : want
                 if next != barMinimized { withAnimation(styMotion(.spring(duration: 0.34, bounce: 0.16))) { barMinimized = next } }
             }
@@ -224,7 +224,7 @@ struct AppShell: View {
         .background(Sty.bg.ignoresSafeArea())
         .onChange(of: section) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
         .onChange(of: docked?.slot) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
-        .onChange(of: rec.note != nil) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
+        .onChange(of: rec.note != nil || rec.starting) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
     }
 
     /// The bar, its hold-down menus asking the section for what they name. `RecordingDock.glassID` in `recordingSpace`
@@ -380,8 +380,8 @@ private struct Toast: View {
 /// The iPad's section bar, styled as the iPhone's tab bar: a capsule of liquid glass tinted with the surface colour (so its
 /// icons read over any page), floating over it, each section an icon over its name, spread evenly along the bar, the chosen
 /// one in honey behind a lens that slides between the tabs. `vertical` stands it at the left (landscape). Flat along the
-/// bottom, it grows the recording bar out of its own pill, and a scroll in the page pulls it down to the icon of the section
-/// in use. A hold-down on a section offers what it makes.
+/// bottom, it grows the recording bar out of its own pill, and a scroll in the page shrinks it to its icons (every one
+/// of them: never a single icon), so the person can still navigate. A hold-down on a section offers what it makes.
 private struct SectionBar: View {
     @Binding var selection: AppSection
     let vertical: Bool
@@ -406,9 +406,9 @@ private struct SectionBar: View {
         glassShell
     }
 
-    /// One glass surface for the bar in whichever state it is in: the whole pill, or the minimized capsule; the states
-    /// crossfade. No GlassEffectContainer: it let the crossfading surfaces merge and refract each other's icons; one
-    /// surface at a time renders clean.
+    /// One glass surface for the bar in whichever state it is in: the whole pill, or the same pill shrunk to its icons.
+    /// Minimizing is one view changing size, not two swapping, so the icons stay put inside the glass. No
+    /// GlassEffectContainer: it let the surfaces merge and refract each other's icons; one surface renders clean.
     @ViewBuilder private var glassShell: some View {
         Group {
             if vertical { verticalBar } else { horizontalBar }
@@ -417,9 +417,10 @@ private struct SectionBar: View {
     }
 
     /// The bar standing at the left (iPad landscape): a Liquid Glass pill that integrates recording vertically and expands
-    /// horizontally for docked cards and sheets.
+    /// horizontally for docked cards and sheets. Minimized it stays every icon, only narrower: one view either way, so the
+    /// icons shrink with the glass instead of one capsule swapping for another.
     @ViewBuilder private var verticalBar: some View {
-        let recording = rec.note != nil && !rec.expanded
+        let recording = (rec.note != nil || rec.starting) && !rec.expanded
         let expanded = recording || docked != nil
         let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 38, style: .continuous)
         let heavyTint = docked?.tinted == true
@@ -428,22 +429,9 @@ private struct SectionBar: View {
             shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
                 .opacity(heavyTint ? 1 : 0) // a merged card deepens the glass, it does not replace it; the deepening crossfades
         }
-        if minimized && !expanded {
-            Button(action: onExpand) {
-                Image(systemName: selection.icon).font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Sty.honeyText)
-                    .frame(width: 52, height: 52)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .styGlass(in: Capsule(), tinted: true, interactive: false)
-            .accessibilityLabel("\(selection.title), expand menu bar")
-            .transition(.scale(scale: 0.85).combined(with: .opacity))
-            .frame(maxHeight: .infinity)
-        } else {
-            HStack(spacing: 0) {
-                VStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
-                    .frame(width: 76).frame(maxHeight: 560).padding(StySize.space1)
+        HStack(spacing: 0) {
+            VStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
+                .frame(width: minimized ? 44 : 76).frame(maxHeight: 560).padding(StySize.space1)
                     .background {
                         GeometryReader { g in
                             Color.clear
@@ -477,14 +465,12 @@ private struct SectionBar: View {
             .animation(RecordingDock.morph(StyA11y.calm), value: expanded)
             .animation(RecordingDock.morph(StyA11y.calm), value: docked?.slot)
             .animation(RecordingDock.morph(StyA11y.calm), value: heavyTint)
-            .transition(.scale(scale: 0.92).combined(with: .opacity))
             .padding(.vertical, StySize.space6)
             .frame(maxHeight: .infinity)
-        }
     }
 
     @ViewBuilder private var horizontalBar: some View {
-        let recording = rec.note != nil && !rec.expanded
+        let recording = (rec.note != nil || rec.starting) && !rec.expanded
         let expanded = recording || docked != nil
         let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 32, style: .continuous)
         // Liquid Glass always, tinted with the surface colour so its icons read over any page. A merged card deepens the
@@ -495,76 +481,70 @@ private struct SectionBar: View {
             shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
                 .opacity(heavyTint ? 1 : 0) // a merged card deepens the glass, it does not replace it; the deepening crossfades
         }
-        if minimized && !expanded {
-            // Pushed down by a scroll: the icon of the section in use alone in its circle of glass; a tap brings the bar back.
-            Button(action: onExpand) {
-                Image(systemName: selection.icon).font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Sty.honeyText)
-                    .frame(width: 52, height: 52)
-                    .contentShape(Circle())
+        // Pushed down by a scroll, the same bar shrinks: the names go and the pill closes around the icons, which stay
+        // put (one view either way, so nothing swaps and the icons never float out of the glass).
+        VStack(spacing: 0) {
+            // Any bottom card, sheet or player from the active section merges into the pill above the tabs.
+            if let docked {
+                docked.build().transition(.move(edge: .bottom).combined(with: .opacity))
+                Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
             }
-            .buttonStyle(.plain)
-            .styGlass(in: Capsule(), tinted: true, interactive: false)
-            .accessibilityLabel("\(selection.title), expand menu bar")
-            .transition(.scale(scale: 0.85).combined(with: .opacity))
-            .frame(maxWidth: .infinity)
-        } else {
-            VStack(spacing: 0) {
-                // Any bottom card, sheet or player from the active section merges into the pill above the tabs.
-                if let docked {
-                    docked.build().transition(.move(edge: .bottom).combined(with: .opacity))
-                    Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
-                }
-                // While recording the bar grows upward: the recording bar sits on top of the sections, one surface.
-                if recording {
-                    RecordingDockContent().transition(.move(edge: .bottom).combined(with: .opacity))
-                    Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
-                }
-                HStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
-                    .frame(height: 56).padding(StySize.space1)
-                    .background {
-                        GeometryReader { g in
-                            Color.clear
-                                .onAppear { rowWidth = g.size.width }
-                                .onChange(of: g.size.width) { _, w in rowWidth = w }
-                        }
+            // While recording the bar grows upward: the recording bar sits on top of the sections, one surface.
+            if recording {
+                RecordingDockContent().transition(.move(edge: .bottom).combined(with: .opacity))
+                Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+            }
+            HStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
+                .frame(height: minimized ? 44 : 56).padding(StySize.space1)
+                .background {
+                    GeometryReader { g in
+                        Color.clear
+                            .onAppear { rowWidth = g.size.width }
+                            .onChange(of: g.size.width) { _, w in rowWidth = w }
                     }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 10)
-                            .onChanged { v in
-                                guard abs(v.translation.width) > abs(v.translation.height), rowWidth > 0 else { return }
-                                let count = AppSection.allCases.count
-                                let slot = rowWidth / CGFloat(count)
-                                let next = AppSection.allCases[min(max(Int(v.location.x / slot), 0), count - 1)]
-                                guard next != selection else { return }
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                withAnimation(styMotion(.spring(duration: 0.32, bounce: 0.18))) { selection = next }
-                            }
-                    )
-            }
-            .frame(maxWidth: compact ? .infinity : 600)
-            .clipShape(shape)
-            .background { barBg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace, isSource: recording) }
-            .animation(RecordingDock.morph(StyA11y.calm), value: expanded)
-            .animation(RecordingDock.morph(StyA11y.calm), value: docked?.slot)
-            .animation(RecordingDock.morph(StyA11y.calm), value: heavyTint)
-            .transition(.scale(scale: 0.92).combined(with: .opacity))
-            .padding(.horizontal, compact ? StySize.space3 : StySize.space6)
-            .frame(maxWidth: .infinity)
+                }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 10)
+                        .onChanged { v in
+                            guard abs(v.translation.width) > abs(v.translation.height), rowWidth > 0 else { return }
+                            let count = AppSection.allCases.count
+                            let slot = rowWidth / CGFloat(count)
+                            let next = AppSection.allCases[min(max(Int(v.location.x / slot), 0), count - 1)]
+                            guard next != selection else { return }
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            withAnimation(styMotion(.spring(duration: 0.32, bounce: 0.18))) { selection = next }
+                        }
+                )
         }
+        .frame(maxWidth: minimized ? nil : (compact ? .infinity : 600))
+        .clipShape(shape)
+        .background { barBg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace, isSource: recording) }
+        .animation(RecordingDock.morph(StyA11y.calm), value: expanded)
+        .animation(RecordingDock.morph(StyA11y.calm), value: docked?.slot)
+        .animation(RecordingDock.morph(StyA11y.calm), value: heavyTint)
+        .padding(.horizontal, compact ? StySize.space3 : StySize.space6)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func item(_ s: AppSection) -> some View {
         let on = s == selection
         let button = Button {
-            withAnimation(styMotion(.spring(duration: 0.32, bounce: 0.18))) { selection = s }
+            if minimized && on {
+                onExpand() // the pill is down to its icons: tapping the section in use brings the bar back
+            } else {
+                withAnimation(styMotion(.spring(duration: 0.32, bounce: 0.18))) { selection = s }
+            }
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: s.icon).font(.system(size: 20, weight: on ? .semibold : .regular))
                 Text(s.title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(height: minimized ? 0 : 14, alignment: .top)
+                    .opacity(minimized ? 0 : 1)
+                    .accessibilityHidden(minimized) // the button itself says the section
             }
             .foregroundStyle(on ? Sty.honeyText : Sty.ink)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: minimized ? StySize.touch : nil)
+            .frame(maxWidth: minimized && !vertical ? nil : .infinity, maxHeight: minimized && vertical ? nil : .infinity)
             // The honey lens is one capsule sliding between the tabs, not a new one fading in under each tap.
             .background { if on { Capsule().fill(Sty.honeyTint).matchedGeometryEffect(id: "tabLens", in: tabSpace) } }
             .contentShape(Capsule())
@@ -585,9 +565,9 @@ private struct SectionBar: View {
         case .nexus:
             Button { onNewPath() } label: { Label("New path", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
         case .audire:
-            if rec.note == nil {
+            if rec.note == nil && !rec.starting {
                 Button { onStartRecording() } label: { Label("Start recording", systemImage: "mic") }
-            } else {
+            } else if rec.note != nil {
                 Button { rec.pause(!rec.paused) } label: {
                     Label(rec.paused ? "Resume recording" : "Pause recording", systemImage: rec.paused ? "play.fill" : "pause.fill")
                 }

@@ -19,7 +19,7 @@ struct RecordingDock: View {
     var body: some View {
         // A single row is a sleek pill; with the live words under it, a softer rounded card.
         let pillShape = RoundedRectangle(cornerRadius: rec.liveText.isEmpty ? 32 : 24, style: .continuous)
-        if rec.note != nil && !rec.expanded {
+        if (rec.note != nil || rec.starting) && !rec.expanded {
             RecordingDockContent()
                 .background {
                     // Liquid glass, floating off the edges; the same glass as the full view's, so it grows into it.
@@ -41,8 +41,11 @@ struct RecordingDockContent: View {
     private var calm: Bool { StyA11y.calm }
 
     var body: some View {
-        if rec.note != nil && !rec.expanded {
+        if (rec.note != nil || rec.starting) && !rec.expanded {
             VStack(alignment: .leading, spacing: StySize.space1) {
+                if rec.starting {
+                    RecordingSkeleton().transition(.opacity)
+                } else {
                 HStack(spacing: StySize.space2) {
                     Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 12, height: 12)
                     Text(rec.paused ? "Paused" : "Recording").font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
@@ -72,6 +75,7 @@ struct RecordingDockContent: View {
                     }
                     .buttonStyle(.plain).accessibilityLabel("Stop recording")
                 }
+                }
                 if !rec.liveText.isEmpty {
                     Text(Audire.lastWords(rec.liveText, 120)).font(StyType.caption).foregroundStyle(Sty.inkMuted)
                         .lineLimit(1).truncationMode(.head)
@@ -97,8 +101,11 @@ struct RecordingDockVerticalContent: View {
     private var calm: Bool { StyA11y.calm }
 
     var body: some View {
-        if rec.note != nil && !rec.expanded {
+        if (rec.note != nil || rec.starting) && !rec.expanded {
             VStack(spacing: StySize.space2) {
+                if rec.starting {
+                    RecordingSkeleton(vertical: true).transition(.opacity)
+                } else {
                 Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 10, height: 10)
                 Text(Audire.clock(rec.elapsedMs)).font(StyType.caption).foregroundStyle(Sty.inkMuted).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                 GeometryReader { g in
@@ -124,6 +131,7 @@ struct RecordingDockVerticalContent: View {
                         .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
                 }
                 .buttonStyle(.plain).accessibilityLabel("Stop recording")
+                }
             }
             .padding(.vertical, StySize.space3).padding(.horizontal, StySize.space1)
             .frame(width: 64)
@@ -133,5 +141,47 @@ struct RecordingDockVerticalContent: View {
             .accessibilityLabel("Recording")
             .accessibilityAction(named: "Show full screen") { withAnimation(RecordingDock.morph(calm)) { rec.expanded = true } }
         }
+    }
+}
+
+/// While the recorder comes up (RecordingSkeleton in AudireScreen.kt): a quiet pulsing stand-in for the row, so the
+/// bar answers the tap at once instead of after the microphone and the note are ready.
+struct RecordingSkeleton: View {
+    var vertical = false
+    @State private var lit = false
+    private var calm: Bool { StyA11y.calm }
+
+    var body: some View {
+        Group {
+            if vertical {
+                VStack(spacing: StySize.space2) {
+                    Circle().fill(Sty.raise).frame(width: 10, height: 10)
+                    Capsule().fill(Sty.raise).frame(width: 40, height: 12)
+                    Capsule().fill(Sty.raise).frame(width: 6, height: 52)
+                    Circle().fill(Sty.raise).frame(width: 34, height: 34)
+                    Circle().fill(Sty.raise).frame(width: 34, height: 34)
+                }
+            } else {
+                HStack(spacing: StySize.space2) {
+                    Circle().fill(Sty.raise).frame(width: 12, height: 12)
+                    Capsule().fill(Sty.raise).frame(width: 84, height: 12)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Sty.border)
+                            Capsule().fill(Sty.raise).frame(width: g.size.width * 0.3)
+                        }
+                    }
+                    .frame(height: 8).frame(minWidth: 32)
+                    Circle().fill(Sty.raise).frame(width: 34, height: 34)
+                    Circle().fill(Sty.raise).frame(width: 34, height: 34)
+                }
+            }
+        }
+        .opacity(lit ? 0.45 : 0.9)
+        .onAppear {
+            guard !calm else { return }
+            withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { lit = true }
+        }
+        .accessibilityHidden(true) // the pill around it says "Recording"
     }
 }

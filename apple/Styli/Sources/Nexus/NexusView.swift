@@ -537,7 +537,7 @@ private struct NexusChart: View {
             let isRecording = AudireRecorder.shared.note != nil && !AudireRecorder.shared.expanded
             let maxH = wide
                 ? min(geo.size.height * 0.72, 560)
-                : min(geo.size.height * (isRecording ? 0.36 : 0.48), isRecording ? 280 : 380)
+                : min(geo.size.height * (isRecording ? 0.30 : 0.40), isRecording ? 240 : 320)
             return BottomDockItem(id: "nexus-card-\(picked)-\(wide)-\(local != nil)-\(paths.id ?? "")-\(paths.ready)-\(paths.conflict)", slot: "nexus-card", tinted: true) {
                 AnyView(
                     NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
@@ -773,8 +773,8 @@ private struct NexusCard: View {
     /// card upward over the rest of the note; a drag down on it closes it again. The toggle keeps the room of its longer
     /// label, so it never changes size.
     private var small: some View {
-        VStack(alignment: .leading, spacing: StySize.space3) {
-            VStack(alignment: .leading, spacing: StySize.space3) {
+        VStack(alignment: .leading, spacing: docked ? StySize.space2 : StySize.space3) {
+            VStack(alignment: .leading, spacing: docked ? StySize.space2 : StySize.space3) {
                 if expanded { Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity) }
                 HStack(spacing: StySize.space2) {
                     Text(m.titles[i]).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
@@ -797,7 +797,8 @@ private struct NexusCard: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(StySize.space4)
+        // Docked in the pill the card leans close: the pill's own padding is the breathing room (2026-12-16).
+        .padding(docked ? StySize.space3 : StySize.space4)
         .fixedSize(horizontal: false, vertical: !expanded)
         // A drag anywhere on the card, not only its top, opens or closes it (2026-12-15); the list scrolls on its own.
         .contentShape(Rectangle())

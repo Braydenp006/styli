@@ -180,8 +180,8 @@ struct AudireView: View {
                 } label: { StyIcon(ic: .plus, size: 20) }
                 .menuStyle(.button).buttonStyle(StyButtonStyle())
                 .accessibilityLabel("Add")
-                Button("Record") { if noticeSeen { Task { await rec.start(core, into: inFolder) } } else { notice = true } }
-                    .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || core.api == nil)
+                Button(rec.starting ? "Starting" : "Record") { if noticeSeen { Task { await rec.start(core, into: inFolder) } } else { notice = true } }
+                    .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)
                     .tourTarget("audire.record")
             }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in

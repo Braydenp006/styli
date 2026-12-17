@@ -20,6 +20,8 @@ final class AudireRecorder: ObservableObject {
 
     /// The note being recorded into, or nil.
     @Published private(set) var note: String?
+    /// True from the tap on Record until the microphone is open and the note made: the pill shows its skeleton meanwhile.
+    @Published private(set) var starting = false
     @Published private(set) var elapsedMs: Int64 = 0
     @Published private(set) var level: Float = 0
     @Published private(set) var paused = false
@@ -57,8 +59,10 @@ final class AudireRecorder: ObservableObject {
 
     /// Starts recording into an existing note (`noteId`) or a new note in the Audire folder (or `into` inside Audire).
     func start(_ core: CoreBridge, into: String? = nil, noteId: String? = nil) async {
-        guard note == nil else { return }
+        guard note == nil, !starting else { return } // a second tap while it comes up would start two recordings
+        starting = true // the pill shows its skeleton at once: the microphone and the note take a moment
         guard await AVAudioApplication.requestRecordPermission() else {
+            starting = false
             problem = "Styli needs the microphone to record. Allow it in Settings, Styli."
             return
         }
@@ -88,9 +92,10 @@ final class AudireRecorder: ObservableObject {
             input.installTap(onBus: 0, bufferSize: 4096, format: from) { buf, _ in cap.take(buf); heard.take(buf) }
             e.prepare()
             try e.start()
-            engine = e; dir = d; note = id; elapsedMs = 0; level = 0; paused = false; liveText = ""
+            engine = e; dir = d; note = id; elapsedMs = 0; level = 0; paused = false; liveText = ""; starting = false
             await live.start { [weak self] text in Task { @MainActor [weak self] in if self?.note != nil { self?.liveText = text } } }
         } catch {
+            starting = false
             problem = "Recording couldn't start: \(whyText(error, "the microphone couldn't be opened"))"
             capture.close()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
