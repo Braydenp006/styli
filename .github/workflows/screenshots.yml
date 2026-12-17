@@ -74,37 +74,40 @@ jobs:
           apk=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)
           mkdir -p out/android-shots
           tabs="tabularium nexus audire trash settings"
+          # Launch one activity with retry until it actually holds window focus (avoids photographing
+          # the home screen / launcher when swiftshader_indirect is slow to render the first frame).
+          capture() { # $1 output path, $2 component, $3... extra am start args
+            out="$1"; comp="$2"; shift 2
+            for try in 1 2 3; do
+              adb shell input keyevent KEYCODE_WAKEUP
+              adb shell wm dismiss-keyguard
+              adb shell am force-stop app.styli.ink
+              adb shell am start -W -S -n "$comp" "$@" >/dev/null || true
+              up=0
+              for _ in $(seq 15); do
+                if adb shell dumpsys window | grep -q 'mCurrentFocus.*app.styli.ink'; then up=1; break; fi
+                sleep 2
+              done
+              [ $up = 1 ] && break
+              focus=$(adb shell dumpsys window | grep -m1 'mCurrentFocus' || true)
+              echo "::warning::$out: app not focused on try $try ($focus)"
+              adb logcat -b crash -d | tail -20 || true
+            done
+            sleep 6 # let Compose and sample data finish drawing
+            adb exec-out screencap -p > "$out"
+          }
           shoot() { # $1 the picture's name prefix
             i=0
             for t in $tabs; do
-              # Wait until MainActivity has focus (avoid uiautomator dump, which hangs on active Compose canvases
-              # like Nexus and caused the 60-minute timeout), then give the frame a few seconds to settle.
-              for try in 1 2; do
-                adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
-                adb shell am force-stop app.styli.ink
-                adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab $i >/dev/null
-                up=0
-                for _ in $(seq 12); do
-                  if adb shell dumpsys window | grep -q 'mCurrentFocus.*app.styli.ink'; then up=1; break; fi
-                  sleep 2
-                done
-                [ $up = 1 ] && break
-                echo "::warning::$1-$t: the app was not on screen (try $try)"; adb logcat -b crash -d | tail -20
-              done
-              sleep 5 # let the first frame and sample data settle
-              adb exec-out screencap -p > "out/android-shots/$1-$t.png"
+              capture "out/android-shots/$1-$t.png" app.styli.ink/.MainActivity --ez styliShots true --ei styliTab $i
               i=$((i+1))
             done
             # The richer states play_assets.py frames for cards 01, 03, 05 and 06: light mode only.
             if [ "${1##*-}" = light ]; then
-              adb shell am force-stop app.styli.ink; adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ez styliNote true >/dev/null; sleep 5
-              adb exec-out screencap -p > "out/android-shots/$1-canvas.png"
-              adb shell am force-stop app.styli.ink; adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 0 --ez styliPanel true >/dev/null; sleep 5
-              adb exec-out screencap -p > "out/android-shots/$1-panel.png"
-              adb shell am force-stop app.styli.ink; adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 2 --ez styliAudireOpen true >/dev/null; sleep 5
-              adb exec-out screencap -p > "out/android-shots/$1-audire-open.png"
-              adb shell am force-stop app.styli.ink; adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 4 --es styliSettingsSection localAI >/dev/null; sleep 5
-              adb exec-out screencap -p > "out/android-shots/$1-local-ai.png"
+              capture "out/android-shots/$1-canvas.png" app.styli.ink/.MainActivity --ez styliShots true --ez styliNote true
+              capture "out/android-shots/$1-panel.png" app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 0 --ez styliPanel true
+              capture "out/android-shots/$1-audire-open.png" app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 2 --ez styliAudireOpen true
+              capture "out/android-shots/$1-local-ai.png" app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 4 --es styliSettingsSection localAI
             fi
           }
           for d in phone:pixel_7 tablet:pixel_tablet; do
@@ -113,11 +116,17 @@ jobs:
             $ANDROID_HOME/emulator/emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
             adb wait-for-device
             until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 5; done
-            sleep 5
+            for _ in $(seq 30); do
+              [ "$(adb shell getprop init.svc.bootanim | tr -d '\r')" = stopped ] && break
+              sleep 2
+            done
+            sleep 8
             adb shell svc power stayon true # a screen that sleeps photographs black
             adb shell settings put global window_animation_scale 0
             adb shell settings put global transition_animation_scale 0
             adb shell settings put global animator_duration_scale 0
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
             adb install -r -g "$apk"
             adb shell appops set app.styli.ink MANAGE_EXTERNAL_STORAGE allow # the notes folder is in shared storage
             adb shell settings put system accelerometer_rotation 0
@@ -134,11 +143,7 @@ jobs:
               i=0
               for st in picker confirm search; do
                 i=$((i+1))
-                adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
-                adb shell am force-stop app.styli.ink
-                adb shell am start -W -n app.styli.ink/.SendNoteActivity --ez styliShots true --es styliSendState "$st" >/dev/null
-                sleep 5 # sample notes, then the frame
-                adb exec-out screencap -p > "out/android-messaging-shots/messaging-0$i-$st.png"
+                capture "out/android-messaging-shots/messaging-0$i-$st.png" app.styli.ink/.SendNoteActivity --ez styliShots true --es styliSendState "$st"
               done
               ls out/android-messaging-shots
             fi
@@ -168,13 +173,38 @@ jobs:
             sleep 5
           done
           if [ $booted = 0 ]; then echo "::warning::the Wear OS emulator did not boot"; adb emu kill || true; exit 0; fi
-          sleep 5
+          # Wear OS sets sys.boot_completed before bootanim stops and before the watch face/SysUI is ready.
+          for _ in $(seq 45); do
+            [ "$(adb shell getprop init.svc.bootanim | tr -d '\r')" = stopped ] && break
+            sleep 2
+          done
+          sleep 12
           adb shell svc power stayon true || true
+          adb shell settings put global device_provisioned 1 || true
+          adb shell settings put secure user_setup_complete 1 || true
+          adb shell settings put global window_animation_scale 0 || true
+          adb shell settings put global transition_animation_scale 0 || true
+          adb shell settings put global animator_duration_scale 0 || true
+          adb shell input keyevent KEYCODE_WAKEUP || true
+          adb shell wm dismiss-keyguard || true
           adb install -r -g "$apk" || exit 0
           shoot() { # $1 the state the watch shows, $2 the picture's name
-            adb shell am force-stop app.styli.ink
-            adb shell am start -W -n app.styli.ink/app.styli.ink.wear.WearRecordActivity --ez styliShots true --es styliWearState "$1" >/dev/null || true
-            sleep 4
+            for try in 1 2 3; do
+              adb shell input keyevent KEYCODE_WAKEUP || true
+              adb shell wm dismiss-keyguard || true
+              adb shell am force-stop app.styli.ink || true
+              adb shell am start -W -S -n app.styli.ink/app.styli.ink.wear.WearRecordActivity --ez styliShots true --es styliWearState "$1" >/dev/null || true
+              up=0
+              for _ in $(seq 15); do
+                if adb shell dumpsys window | grep -q 'mCurrentFocus.*app.styli.ink'; then up=1; break; fi
+                sleep 2
+              done
+              [ $up = 1 ] && break
+              focus=$(adb shell dumpsys window | grep -m1 'mCurrentFocus' || true)
+              echo "::warning::$2: WearRecordActivity not focused on try $try ($focus)"
+              adb logcat -b crash -d | tail -20 || true
+            done
+            sleep 6
             adb exec-out screencap -p > "out/android-shots/$2" || true
           }
           shoot ready wear-ready.png
