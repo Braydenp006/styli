@@ -31,6 +31,9 @@ struct AudireView: View {
     @State private var moving: AudireListed?
     @State private var deleting: AudireListed?
     @State private var dropOver: String? // the folder a dragged recording is over
+    @State private var selecting = false // Select: taps pick recordings instead of opening them
+    @State private var picked: Set<String> = [] // the notes picked while selecting
+    @State private var deletingPicked = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space4) {
@@ -50,7 +53,7 @@ struct AudireView: View {
         }
         .onChange(of: rec.problem) { _, p in if let p { model.notice = p; rec.problem = nil } }
         .alert("Let people know you're recording", isPresented: $notice) {
-            Button("Record") { Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await rec.start(core, into: inFolder) } }
+            Button("Record") { rec.showStarting(); Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await rec.start(core, into: inFolder) } }
             Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; model.notice = "Copied: \(Audire.chatLine)" }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -76,7 +79,63 @@ struct AudireView: View {
         } message: { _ in
             Text("The note, its audio and its transcript go to the trash on this device and, when they sync, on the atrium and your other devices. You can bring them back from the trash.")
         }
+        .alert(picked.count == 1 ? "Delete 1 recording everywhere?" : "Delete \(picked.count) recordings everywhere?", isPresented: $deletingPicked) {
+            Button("Delete everywhere", role: .destructive) { deletePicked() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The notes, their audio and their transcripts go to the trash on this device and, when they sync, on the atrium and your other devices. You can bring them back from the trash.")
+        }
+        .onChange(of: inFolder) { _, _ in picked = [] } // only what shows can be picked
         .opensNote($opening, root: folder.url, core: core)
+    }
+
+    /// The recordings showing now (the open folder's), which Select can pick from.
+    private var shownNow: [AudireListed] {
+        (list ?? []).filter { Audire.folderOf($0, folders) == (inFolder ?? "") }
+    }
+
+    /// A recording still being made can't be picked: it is not saved yet.
+    private func pickable(_ r: AudireListed) -> Bool { r.note != rec.note }
+
+    private func endSelecting() {
+        withAnimation(styMotion(.snappy(duration: 0.2))) { selecting = false; picked = [] }
+    }
+
+    /// Deletes every picked recording everywhere, one after another, through the same call as a single delete.
+    private func deletePicked() {
+        let ids = shownNow.filter { picked.contains($0.note) && pickable($0) }.map(\.note)
+        endSelecting()
+        guard !ids.isEmpty else { return }
+        Task {
+            var done = 0
+            var why: String?
+            for id in ids {
+                do { try await core.call { try $0.deleteEverywhere(id) }; done += 1 } catch { why = whyText(error, "they couldn't be deleted") }
+            }
+            if done > 0 { core.coreDidChange() }
+            await read()
+            if let why {
+                model.notice = "\(ids.count - done) of \(ids.count) recordings couldn't be deleted: \(why)"
+            } else {
+                model.notice = done == 1 ? "1 recording went to the trash." : "\(done) recordings went to the trash."
+            }
+        }
+    }
+
+    /// Under the header while selecting: how many are picked, Select all, and Delete everywhere.
+    private var selectionBar: some View {
+        let can = shownNow.filter(pickable).map(\.note)
+        let all = !can.isEmpty && can.allSatisfy(picked.contains)
+        return HStack(spacing: StySize.space2) {
+            Text(picked.isEmpty ? "Tap recordings to select them" : picked.count == 1 ? "1 selected" : "\(picked.count) selected")
+                .font(StyType.ui).foregroundStyle(Sty.inkMuted).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            Button(all ? "Select none" : "Select all") { picked = all ? [] : Set(can) }
+                .buttonStyle(StyButtonStyle()).disabled(can.isEmpty)
+            Button(role: .destructive) { deletingPicked = true } label: { Text("Delete everywhere").foregroundStyle(Sty.danger) }
+                .buttonStyle(StyButtonStyle()).disabled(picked.isEmpty)
+        }
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     /// The Tabularium's Move dialog, its tree starting at the Audire folder.
@@ -174,16 +233,25 @@ struct AudireView: View {
                 Text("Audire").font(StyType.title).foregroundStyle(Sty.ink)
                 Spacer()
                 // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
-                Menu {
-                    Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
-                    Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
-                } label: { StyIcon(ic: .plus, size: 20) }
-                .menuStyle(.button).buttonStyle(StyButtonStyle())
-                .accessibilityLabel("Add")
-                Button(rec.starting ? "Starting" : "Record") { if noticeSeen { Task { await rec.start(core, into: inFolder) } } else { notice = true } }
-                    .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)
-                    .tourTarget("audire.record")
+                if selecting {
+                    Button("Done") { endSelecting() }.buttonStyle(StyButtonStyle(primary: true))
+                } else {
+                    if tour == nil && !(list ?? []).isEmpty {
+                        Button("Select") { withAnimation(styMotion(.snappy(duration: 0.2))) { selecting = true; picked = [] } }
+                            .buttonStyle(StyButtonStyle()).disabled(core.api == nil)
+                    }
+                    Menu {
+                        Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
+                        Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
+                    } label: { StyIcon(ic: .plus, size: 20) }
+                    .menuStyle(.button).buttonStyle(StyButtonStyle())
+                    .accessibilityLabel("Add")
+                    Button(rec.starting ? "Starting" : "Record") { if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true } }
+                        .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)
+                        .tourTarget("audire.record")
+                }
             }
+            if selecting { selectionBar }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in
                 tapOnly = !on
                 Task { do { try await core.call { try $0.setAudireTapOnly(!on) } } catch { model.notice = whyText(error, "That didn't change") } }
@@ -215,7 +283,11 @@ struct AudireView: View {
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 ForEach(shown) { r in
-                    Button { showing = r.note } label: { row(r) }.buttonStyle(.plain)
+                    Button {
+                        if !selecting { showing = r.note }
+                        else if pickable(r) { if picked.contains(r.note) { picked.remove(r.note) } else { picked.insert(r.note) } }
+                    } label: { row(r) }.buttonStyle(.plain)
+                        .accessibilityAddTraits(selecting && picked.contains(r.note) ? .isSelected : [])
                         // Lifted, the card keeps its own rounded shape (not the list row's rectangle), and what is dragged
                         // is a small card with the title: Apple's look for a dragged item, as the Tabularium's cards.
                         .contentShape(.contextMenuPreview, StyShape.md)
@@ -336,7 +408,15 @@ struct AudireView: View {
 
     private func row(_ r: AudireListed) -> some View {
         HStack(spacing: StySize.space3) {
-            Image(systemName: "mic").foregroundStyle(Sty.inkMuted)
+            if selecting {
+                Image(systemName: picked.contains(r.note) ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(picked.contains(r.note) ? Sty.honeyText : Sty.inkMuted)
+                    .opacity(pickable(r) ? 1 : 0.4)
+                    .accessibilityHidden(true) // the row says it is selected
+            } else {
+                Image(systemName: "mic").foregroundStyle(Sty.inkMuted)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.title).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)
                 let when = r.made > 0 ? Date(timeIntervalSince1970: Double(r.made) / 1000).formatted(date: .abbreviated, time: .shortened) : ""

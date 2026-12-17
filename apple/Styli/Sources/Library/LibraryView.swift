@@ -481,10 +481,11 @@ struct LibraryView: View {
                         if AudireRecorder.shared.note == nil, let api = core.api, let lib = model.lib {
                             Button("Record into this note") {
                                 let rel = (lib.path(folder) + [file.name + ext]).joined(separator: "/")
+                                AudireRecorder.shared.showStarting() // answers at once while the note's id is looked up
                                 Task {
                                     let id = (try? await offMain { try api.idForPath(rel) }) ?? ""
                                     if !id.isEmpty { await AudireRecorder.shared.start(core, noteId: id) }
-                                    else { model.notice = "That note isn't ready to record into yet." }
+                                    else { AudireRecorder.shared.cancelStarting(); model.notice = "That note isn't ready to record into yet." }
                                 }
                             }
                         }

@@ -543,9 +543,11 @@ private struct NexusChart: View {
                     NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
                               onStartPath: { id in showPaths(true); paths.open(id) },
                               onAddToPath: paths.id != nil && paths.ready && !paths.conflict ? { paths.addNote(m.ids[picked], m.titles[picked], file) } : nil,
-                              compact: !wide, docked: true) { picked = -1 }
+                              compact: !wide, docked: true, maxHeight: wide ? nil : maxH) { picked = -1 }
                         .frame(width: wide ? 320 : nil)
-                        .frame(maxHeight: maxH)
+                        // A max frame grows to its max, so on the phone the cap lives in the card and applies only
+                        // once it is opened: closed, the pill hugs the name and buttons.
+                        .frame(maxHeight: wide ? maxH : nil)
                 )
             }
         }
@@ -740,6 +742,7 @@ private struct NexusCard: View {
     let onAddToPath: (() -> Void)?
     var compact = false // a phone: a small card along the bottom that opens upward on "Show related"
     var docked = false // true when merged into the bottom pill bar (which provides the surface and border)
+    var maxHeight: CGFloat? = nil // the phone card's height once opened on "Show related"; closed it is as tall as it needs
     let onClose: () -> Void
     @State private var starting = false
     @State private var expanded = false
@@ -800,6 +803,7 @@ private struct NexusCard: View {
         // Docked in the pill the card leans close: the pill's own padding is the breathing room (2026-12-16).
         .padding(docked ? StySize.space3 : StySize.space4)
         .fixedSize(horizontal: false, vertical: !expanded)
+        .frame(maxHeight: expanded ? maxHeight : nil, alignment: .top)
         // A drag anywhere on the card, not only its top, opens or closes it (2026-12-15); the list scrolls on its own.
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 12).onEnded { g in

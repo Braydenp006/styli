@@ -57,9 +57,20 @@ final class AudireRecorder: ObservableObject {
 
     // MARK: Recording
 
+    /// Shows the skeleton at once, before a caller's own checks (the recording notice) that take a core call: the tap on
+    /// Record answers straight away. [start] follows, or [cancelStarting] if the person did not go on.
+    func showStarting() { if note == nil { starting = true } }
+
+    /// Takes the skeleton away again when Record was not followed by [start] (the notice was cancelled).
+    func cancelStarting() { if note == nil && !launching { starting = false } }
+
+    private var launching = false // start() is under way: a second tap while it comes up would start two recordings
+
     /// Starts recording into an existing note (`noteId`) or a new note in the Audire folder (or `into` inside Audire).
     func start(_ core: CoreBridge, into: String? = nil, noteId: String? = nil) async {
-        guard note == nil, !starting else { return } // a second tap while it comes up would start two recordings
+        guard note == nil, !launching else { return }
+        launching = true
+        defer { launching = false }
         starting = true // the pill shows its skeleton at once: the microphone and the note take a moment
         guard await AVAudioApplication.requestRecordPermission() else {
             starting = false
@@ -78,9 +89,12 @@ final class AudireRecorder: ObservableObject {
             let d = try Self.root().appendingPathComponent(String(Int64(Date().timeIntervalSince1970 * 1000)), isDirectory: true)
             try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
             try id.write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
-            let s = AVAudioSession.sharedInstance()
-            try s.setCategory(.record, mode: .default, options: [.allowBluetooth])
-            try s.setActive(true)
+            // Turning the session on can take a good part of a second: off the main thread, so the skeleton keeps moving.
+            try await Task.detached(priority: .userInitiated) {
+                let s = AVAudioSession.sharedInstance()
+                try s.setCategory(.record, mode: .default, options: [.allowBluetooth])
+                try s.setActive(true)
+            }.value
             let e = AVAudioEngine()
             let input = e.inputNode
             let from = input.outputFormat(forBus: 0)

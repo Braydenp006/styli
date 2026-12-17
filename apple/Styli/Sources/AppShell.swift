@@ -122,6 +122,7 @@ struct AppShell: View {
             // Recording from the section bar without having been told (AudireView's own notice): said once, then it records.
             .alert("Let people know you're recording", isPresented: $audireNotice) {
                 Button("Record") {
+                    rec.showStarting()
                     Task {
                         _ = try? await core.call { try $0.audireNoticeSeen() }
                         await rec.start(core, into: nil)
@@ -250,9 +251,10 @@ struct AppShell: View {
                           },
                           onNewPath: { section = .nexus; newPathRequest = true },
                           onStartRecording: {
+                              rec.showStarting() // the hold-down's Start recording answers at once, while the core is asked
                               Task {
                                   let seen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
-                                  if seen { await rec.start(core, into: nil) } else { audireNotice = true }
+                                  if seen { await rec.start(core, into: nil) } else { rec.cancelStarting(); audireNotice = true }
                               }
                           },
                           onClearTrash: { section = .trash; emptyTrashRequest = true })
@@ -528,32 +530,41 @@ private struct SectionBar: View {
 
     @ViewBuilder private func item(_ s: AppSection) -> some View {
         let on = s == selection
-        let button = Button {
+        let tap: () -> Void = {
             if minimized && on {
                 onExpand() // the pill is down to its icons: tapping the section in use brings the bar back
             } else {
                 withAnimation(styMotion(.spring(duration: 0.32, bounce: 0.18))) { selection = s }
             }
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: s.icon).font(.system(size: 20, weight: on ? .semibold : .regular))
-                Text(s.title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(height: minimized ? 0 : 14, alignment: .top)
-                    .opacity(minimized ? 0 : 1)
-                    .accessibilityHidden(minimized) // the button itself says the section
+        }
+        let label = VStack(spacing: 2) {
+            Image(systemName: s.icon).font(.system(size: 20, weight: on ? .semibold : .regular))
+            Text(s.title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(height: minimized ? 0 : 14, alignment: .top)
+                .opacity(minimized ? 0 : 1)
+                .accessibilityHidden(minimized) // the button itself says the section
+        }
+        .foregroundStyle(on ? Sty.honeyText : Sty.ink)
+        .frame(minWidth: minimized ? StySize.touch : nil)
+        .frame(maxWidth: minimized && !vertical ? nil : .infinity, maxHeight: minimized && vertical ? nil : .infinity)
+        // The honey lens is one capsule sliding between the tabs, not a new one fading in under each tap.
+        .background { if on { Capsule().fill(Sty.honeyTint).matchedGeometryEffect(id: "tabLens", in: tabSpace) } }
+        .contentShape(Capsule())
+        Group {
+            if s == .settings {
+                Button(action: tap) { label } // Settings makes nothing: nothing to offer
+            } else {
+                // A Menu with a primary action, not .contextMenu: a tap still switches section, a hold opens the menu
+                // from the tab, and the tab stays in the glass (a context menu lifted a copy of it out of the bar).
+                Menu(content: { menu(s) }, label: { label }, primaryAction: tap)
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
             }
-            .foregroundStyle(on ? Sty.honeyText : Sty.ink)
-            .frame(minWidth: minimized ? StySize.touch : nil)
-            .frame(maxWidth: minimized && !vertical ? nil : .infinity, maxHeight: minimized && vertical ? nil : .infinity)
-            // The honey lens is one capsule sliding between the tabs, not a new one fading in under each tap.
-            .background { if on { Capsule().fill(Sty.honeyTint).matchedGeometryEffect(id: "tabLens", in: tabSpace) } }
-            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(s.title)
         .accessibilityAddTraits(on ? .isSelected : [])
         .tourTarget("bar.\(s.rawValue)") // the tour asks for a tap here
-        if s == .settings { button } else { button.contextMenu { menu(s) } } // Settings makes nothing: nothing to offer
     }
 
     /// What a hold-down on a section offers: the section's own making, so it need not be open first.
