@@ -13,7 +13,8 @@ enum class PenAction(val label: String, val tool: InkCanvasView.Tool? = null) {
     LASER("Laser pointer", InkCanvasView.Tool.LASER),
     PREVIOUS("Previous tool"),
     UNDO("Undo"),
-    REDO("Redo");
+    REDO("Redo"),
+    PASTE("Paste");
 
     companion object {
         /** The actions that make sense while the button is held: a tool to be, or nothing. */

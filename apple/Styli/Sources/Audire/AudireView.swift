@@ -301,7 +301,7 @@ struct AudireView: View {
                         .contentShape(.dragPreview, StyShape.md)
                         .draggable(r.note) {
                             HStack(spacing: StySize.space2) {
-                                Image(systemName: "mic").foregroundStyle(Sty.inkMuted)
+                                StyIcon(ic: .audire, color: Sty.inkMuted, size: 20)
                                 Text(r.title).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)
                             }
                             .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
@@ -449,7 +449,7 @@ struct AudireView: View {
                 SelectHex(picked: picked.contains(r.note)) // the Tabularium's mark, not a round checkbox (DESIGN-SYSTEM.md)
                     .opacity(pickable(r) ? 1 : 0.4)
             } else {
-                Image(systemName: "mic").foregroundStyle(Sty.inkMuted)
+                StyIcon(ic: .audire, color: Sty.inkMuted, size: 20)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.title).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)

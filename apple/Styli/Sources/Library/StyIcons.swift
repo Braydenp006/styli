@@ -100,7 +100,7 @@ extension IconBtn where Content == SvgIcon {
 
 /// Line icons on a 24 grid, 1.5 stroke, rounded caps and joins (StyIcons.kt's Ic).
 enum Ic {
-    case library, nexus, route, stylus, trash, settings, plus, pin, chevron, grip, lines
+    case library, nexus, route, stylus, trash, settings, plus, pin, chevron, grip, lines, audire
 
     /// The logo's bone stylus as a 24-grid outline (StyIcons.kt's STYLUS): a new notebook.
     static let stylusPath = "M3.00 21.00L4.31 17.50L11.94 9.86C12.65 9.16 12.58 8.23 12.71 7.68C12.38 6.79 12.77 5.79 13.61 5.35C14.46 4.91 15.50 5.16 16.05 5.94C16.19 6.65 18.06 7.10 18.76 7.25C19.54 7.79 19.80 8.83 19.36 9.68C18.92 10.53 17.92 10.91 17.02 10.59C15.77 11.42 14.84 11.35 14.14 12.06L6.50 19.69Z"
@@ -138,6 +138,16 @@ struct StyIcon: View {
                 path.move(to: p(6, 7)); path.addLine(to: p(7, 20)); path.addLine(to: p(17, 20)); path.addLine(to: p(18, 7))
             case .lines: line(p(4, 7), p(20, 7)); line(p(4, 12), p(16.5, 12)); line(p(4, 17), p(12, 17)) // the logo's written lines: a Markdown note
             case .grip: line(p(5, 8), p(19, 8)); line(p(5, 12), p(19, 12)); line(p(5, 16), p(19, 16))
+            case .audire: // the Audire preview's hand-drawn sound waves (draw_waveform_bridge)
+                func bar(_ x0: CGFloat, _ y0: CGFloat, _ cx: CGFloat, _ x1: CGFloat, _ y1: CGFloat) {
+                    path.move(to: p(x0, y0)); path.addQuadCurve(to: p(x1, y1), control: p(cx, 12))
+                }
+                bar(3.9, 9.5, 3.6, 4, 14.5); bar(6.5, 6.5, 6.9, 6.4, 17.5); bar(9.5, 8.2, 9.2, 9.6, 15.8)
+                bar(12, 4, 12.4, 11.9, 20); bar(14.9, 6.8, 14.5, 15, 17.2)
+                bar(17.5, 8.5, 17.9, 17.4, 15.5); bar(20.3, 9.8, 20, 20.4, 14.2)
+                path.move(to: p(2, 12.2))
+                path.addCurve(to: p(12, 12), control1: p(5.5, 10.6), control2: p(8.5, 13.6))
+                path.addCurve(to: p(22, 11.8), control1: p(15.5, 10.4), control2: p(18.5, 13.4))
             case .settings:
                 for (y, x) in [(CGFloat(6), CGFloat(9)), (12, 15), (18, 8)] { line(p(4, y), p(20, y)); circle(p(x, y), 2.5) }
             }

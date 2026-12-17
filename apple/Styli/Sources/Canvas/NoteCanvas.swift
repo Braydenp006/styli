@@ -221,6 +221,24 @@ struct NoteCanvas: UIViewRepresentable {
         v.onChosenChanged = { [weak c] in c?.refresh() }
         v.onDrawn = { [weak c] in c?.refresh() }
         v.onPencilTap = { [weak c] in c?.onPencilTap?() ?? false }
+        v.scribbleErase = AppSettingsStore.shared.settings.scribbleErase
+        // A double-tap on the page does the action chosen in Settings: nothing, the tool before this one, undo, redo,
+        // paste, or a tool (a second double-tap goes back to the tool that was in hand).
+        v.onDoubleTap = { [weak v] px, py in
+            guard let v = v else { return }
+            let s = AppSettingsStore.shared.settings
+            let action = PenAction.allCases.indices.contains(s.doubleTap) ? PenAction.allCases[s.doubleTap] : .none
+            let before = v.tool
+            switch action {
+            case .none: return
+            case .previous: v.tool = v.previousTool
+            case .undo: v.undo()
+            case .redo: v.redo()
+            case .paste: _ = v.pasteClipboard(at: (px, py))
+            default: if let t = action.tool { v.tool = v.tool == InkCanvasView.Tool(t) ? v.previousTool : InkCanvasView.Tool(t) }
+            }
+            if v.tool != before { v.onToolChanged?(v.tool) }
+        }
         v.onChartEdit = { [weak c] chart, isNew in c?.chartEdit = ChartEditing(chart: chart, isNew: isNew); c?.chartLive = nil }
         v.onTableEdit = { [weak c] t in c?.tableEdit = TableEditing(table: t) }
         v.onModelChanged = { [weak c] in c?.modelChanged() }
@@ -232,6 +250,7 @@ struct NoteCanvas: UIViewRepresentable {
     func updateUIView(_ v: InkCanvasView, context: Context) {
         if v.tool != controller.tool { v.tool = controller.tool }
         v.darkPage = context.environment.colorScheme == .dark // called again when the system switches light or dark
+        v.scribbleErase = AppSettingsStore.shared.settings.scribbleErase
     }
 
     static func dismantleUIView(_ v: InkCanvasView, coordinator: ()) {

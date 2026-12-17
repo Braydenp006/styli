@@ -247,6 +247,13 @@ extension InkCanvasView {
         case .up:
             holdCheck?.cancel()
             collect(t, event)
+            // A scribble rubs out what it crosses instead of being added (Settings's Gestures).
+            if scribbleErase && liveTool == .pen, let hits = scribbleHits() {
+                _ = model.delete(hits)
+                endLive()
+                changed(true)
+                return
+            }
             // The stroke belongs to the page it started on, even if the pen has gone to another since.
             let item = (strokePage ?? model).add(liveTool, liveColor, liveWidth, drawn)
             placed[item.id] = place(item)
@@ -265,6 +272,52 @@ extension InkCanvasView {
         drawn.removeAll()
         predicted.removeAll()
         liveLayer.setNeedsDisplay()
+    }
+
+    /// The strokes a tight back-and-forth scribble crosses, when [drawn] is one; nil if it is ordinary writing or it
+    /// touches nothing (scribble to erase, in Settings's Gestures).
+    private func scribbleHits() -> Set<String>? {
+        let pts = drawn
+        guard pts.count >= 8 else { return nil }
+        var l = Double.greatestFiniteMagnitude, t = l
+        var r = -Double.greatestFiniteMagnitude, b = r
+        var length = 0.0
+        for (i, p) in pts.enumerated() {
+            let x = Double(p.x), y = Double(p.y)
+            l = min(l, x); t = min(t, y); r = max(r, x); b = max(b, y)
+            if i > 0 {
+                let dx = x - Double(pts[i - 1].x), dy = y - Double(pts[i - 1].y)
+                length += (dx * dx + dy * dy).squareRoot()
+            }
+        }
+        // It has to mean it: big enough to cover something, and back and forth far more than a straight line would go.
+        let diag = ((r - l) * (r - l) + (b - t) * (b - t)).squareRoot()
+        guard r - l > 120, b - t > 120, length >= 2.5 * diag else { return nil }
+        // The turns, read over several points at a time so a shaky hand is not one; a sharp turn is a reversal.
+        let step = max(1, pts.count / 40)
+        var reversals = 0
+        var last: (Double, Double)?
+        var i = step
+        while i < pts.count {
+            let dx = Double(pts[i].x) - Double(pts[i - step].x), dy = Double(pts[i].y) - Double(pts[i - step].y)
+            let len = (dx * dx + dy * dy).squareRoot()
+            if len > 0.5 {
+                if let (px, py) = last {
+                    let turn = (px * dx + py * dy) / (len * (px * px + py * py).squareRoot())
+                    if turn < cos(115 * Double.pi / 180) { reversals += 1 }
+                }
+                last = (dx, dy)
+            }
+            i += step
+        }
+        guard reversals >= 4 else { return nil }
+        // What it covers: the strokes with something inside its box go.
+        var hit = Set<String>()
+        for item in model.items {
+            guard let box = boxOf(item.id) else { continue }
+            if box.r > l && box.l < r && box.b > t && box.t < b { hit.insert(item.id) }
+        }
+        return hit.isEmpty ? nil : hit
     }
 
     func snapping(_ phase: Phase, _ t: UITouch, _ event: UIEvent?) {

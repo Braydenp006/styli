@@ -92,6 +92,48 @@ class AppstoreArtTest(unittest.TestCase):
             100,
         )
 
+    def test_dynamic_island_and_tablet_bezel(self) -> None:
+        box = (60, 120, 840, 1400)
+        phone, prect = appstore_art.draw_handdrawn_device_frame(
+            self.canvas(), shot(), box, device="iphone", theme="dark"
+        )
+        tablet, trect = appstore_art.draw_handdrawn_device_frame(
+            self.canvas(), shot(), box, device="ipad", theme="dark"
+        )
+
+        # A deep dark pill sits centred near the top of the phone screen.
+        px = phone.convert("RGB").load()
+        pill = [
+            (x, y)
+            for y in range(prect[1] + 2, prect[1] + 48)
+            for x in range(prect[0] + 40, prect[2] - 40)
+            if sum(px[x, y]) < 120
+        ]
+        self.assertGreater(len(pill), 300)
+        pill_cx = (min(x for x, _ in pill) + max(x for x, _ in pill)) / 2
+        self.assertAlmostEqual(pill_cx, (prect[0] + prect[2]) / 2, delta=6)
+        self.assertLess(min(y for _, y in pill) - prect[1], 48)
+
+        # The tablet bezel is a warm dark band, and it is visibly thicker than the phone's.
+        self.assertGreater(
+            count(tablet, (trect[0] + 8, trect[1] + 200, trect[0] + 20, trect[1] + 900),
+                  lambda p: abs(p[0] - 34) < 10 and abs(p[1] - 30) < 10 and abs(p[2] - 26) < 10),
+            100,
+        )
+
+        def screen_span(img: Image.Image, rect: tuple[int, int, int, int]) -> int:
+            y = (rect[1] + rect[3]) // 2
+            sp = img.convert("RGB").load()
+            xs = [
+                x for x in range(rect[0], rect[2])
+                if abs(sp[x, y][0] - 150) < 12
+                and abs(sp[x, y][1] - 140) < 12
+                and abs(sp[x, y][2] - 120) < 12
+            ]
+            return max(xs) - min(xs)
+
+        self.assertGreater(screen_span(phone, prect) - screen_span(tablet, trect), 16)
+
     def test_handdrawn_device_frame_tilt_and_crop(self) -> None:
         box = (60, 120, 840, 1400)
         _, flat = appstore_art.draw_handdrawn_device_frame(

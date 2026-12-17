@@ -269,22 +269,52 @@ extension InkCanvasView {
         a.run()
     }
 
-    /// Once the pull is long enough to count, says what letting go will do.
+    /// Once the pull is long enough to count, the selection mark's hexagon appears and fills with honey while it is
+    /// held; at full it shows a plus, the page letting go will add.
     func drawPullHint(_ ctx: CGContext) {
         guard let (dir, px) = PageTurn.direction(pullX, pullY), gridCell != nil, layout != nil, PageTurn.decide(px / pxPerUnit) == .add else { return }
-        let text = NSAttributedString(string: pullArmed() ? "Release to add a page" : "Keep holding to add a page",
-                                      attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .medium), .foregroundColor: UIColor.white])
-        let size = text.size()
-        let w = size.width + 56, h: CGFloat = 40
-        let cx: CGFloat = dir == .left ? w / 2 + 16 : dir == .right ? bounds.width - w / 2 - 16 : bounds.midX
-        let cy: CGFloat = dir == .up ? safeAreaInsets.top + 100 + h / 2 : dir == .down ? bounds.height - safeAreaInsets.bottom - h / 2 - 12 : bounds.midY
-        let box = CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h)
-        ctx.setFillColor(UIColor(red: 0x32 / 255.0, green: 0x2B / 255.0, blue: 0x3A / 255.0, alpha: 0xE6 / 255.0).cgColor)
-        ctx.addPath(UIBezierPath(roundedRect: box, cornerRadius: h / 2).cgPath)
+        let progress = pullReachedAt == 0 ? 0 : min(max((CACurrentMediaTime() - pullReachedAt) / InkCanvasView.PULL_HOLD, 0), 1)
+        let r: CGFloat = 28
+        let cx: CGFloat = dir == .left ? r + 16 : dir == .right ? bounds.width - r - 16 : bounds.midX
+        let cy: CGFloat = dir == .up ? safeAreaInsets.top + 100 + r : dir == .down ? bounds.height - safeAreaInsets.bottom - r - 12 : bounds.midY
+        let hex = CGMutablePath()
+        for i in 0..<6 {
+            let a = (-90.0 + 60.0 * Double(i)) * .pi / 180
+            let p = CGPoint(x: cx + r * CGFloat(cos(a)), y: cy + r * CGFloat(sin(a)))
+            if i == 0 { hex.move(to: p) } else { hex.addLine(to: p) }
+        }
+        hex.closeSubpath()
+        let honey = UIColor(red: 0xE6 / 255.0, green: 0xA2 / 255.0, blue: 0x1E / 255.0, alpha: 1)
+        let onHoney = UIColor(red: 0x1F / 255.0, green: 0x16 / 255.0, blue: 0, alpha: 1)
+        ctx.setFillColor(UIColor.systemBackground.withAlphaComponent(0.85).cgColor)
+        ctx.addPath(hex)
         ctx.fillPath()
-        UIGraphicsPushContext(ctx)
-        text.draw(at: CGPoint(x: cx - size.width / 2, y: cy - size.height / 2))
-        UIGraphicsPopContext()
+        let p = CGFloat(progress)
+        if p > 0 {
+            ctx.saveGState()
+            ctx.addPath(hex)
+            ctx.clip()
+            ctx.setFillColor(honey.cgColor)
+            ctx.fill(CGRect(x: cx - r, y: cy + r - 2 * r * p, width: 2 * r, height: 2 * r * p))
+            ctx.restoreGState()
+        }
+        ctx.addPath(hex)
+        ctx.setStrokeColor(honey.cgColor)
+        ctx.setLineWidth(2.5)
+        ctx.setLineJoin(.round)
+        ctx.strokePath()
+        if p >= 1 {
+            ctx.setStrokeColor(onHoney.cgColor)
+            ctx.setLineWidth(2.8)
+            ctx.setLineCap(.round)
+            let arm = r * 0.36
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: cx - arm, y: cy)); ctx.addLine(to: CGPoint(x: cx + arm, y: cy))
+            ctx.move(to: CGPoint(x: cx, y: cy - arm)); ctx.addLine(to: CGPoint(x: cx, y: cy + arm))
+            ctx.strokePath()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [weak self] in self?.setNeedsDisplay() } // the honey climbs to full
+        }
     }
 
     /// A finger tap at the screen point: if it lands on a picture or chart (the topmost), it is selected with the lasso.

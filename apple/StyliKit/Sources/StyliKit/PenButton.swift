@@ -2,12 +2,14 @@
 
 public enum PenAction: CaseIterable {
     case none, pen, highlighter, eraserPart, eraserStroke, lasso, laser, previous, undo, redo
+    case paste
 
     public var label: String {
         switch self {
         case .none: return "Nothing"; case .pen: return "Pen"; case .highlighter: return "Highlighter"
         case .eraserPart: return "Eraser (part)"; case .eraserStroke: return "Eraser (whole)"; case .lasso: return "Lasso"
         case .laser: return "Laser pointer"; case .previous: return "Previous tool"; case .undo: return "Undo"; case .redo: return "Redo"
+        case .paste: return "Paste"
         }
     }
 

@@ -131,9 +131,19 @@ private fun PenmanshipSettings(s: AppSettings) {
     Chips("Shapes", AppSettings.LEVELS, s.pShapes) { s.pShapes = it }
     Chips("Snap to level and upright", AppSettings.LEVELS, s.pLevel) { s.pLevel = it }
     Chips("Hold time", listOf("0.3 s", "0.5 s", "0.8 s", "1.2 s"), s.pHold) { s.pHold = it }
+    GesturesSettings(s)
     SelectionSettings(s)
     PenButtonSettings(s)
     PensSettings(s)
+}
+
+@Composable
+private fun GesturesSettings(s: AppSettings) {
+    val sty = LocalSty.current
+    Text("Gestures", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
+    Chips("Scribble to erase", listOf("On", "Off"), if (s.scribbleErase) 0 else 1) { s.scribbleErase = it == 0 }
+    Chips("Double-tap the page", PenAction.entries.map { it.label }, s.doubleTap) { s.doubleTap = it }
+    Note("Double-tapping a tool switches to it, and double-tapping again switches back to the tool you were using.")
 }
 
 @Composable

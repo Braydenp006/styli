@@ -995,7 +995,10 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
                     strokes.forEach { (id, it) ->
                         // The stroke belongs to the page it started on, even if the pen has gone to another since.
-                        val item = (strokePage.remove(id) ?: model).add(liveTool, liveColor, liveWidth, pointsOf(it))
+                        val page = strokePage.remove(id) ?: model
+                        val pts = pointsOf(it)
+                        if (scribbleErase && liveTool == app.styli.ink.proto.Tool.TOOL_PEN && eraseByScribble(page, pts)) return@forEach
+                        val item = page.add(liveTool, liveColor, liveWidth, pts)
                         placed[item.id] = place(it, item)
                     }
                     handoffPending = false
@@ -2415,6 +2418,109 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         )
     }
 
+    /** Whether scribbling back and forth over ink erases the strokes underneath. */
+    var scribbleErase = true
+
+    /** Called when the user double-taps the page with one finger (page x, page y). */
+    var onDoubleTap: ((Float, Float) -> Unit)? = null
+    private var lastTapAt = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
+
+    /** Detects a tight back-and-forth scribble and erases overlapping strokes on [page] instead of keeping it. */
+    private fun eraseByScribble(page: PageModel, pts: List<Pt>): Boolean {
+        if (pts.size < 10) return false
+        var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+        var totalLen = 0.0
+        var prevDx = 0.0; var prevDy = 0.0; var hasDir = false
+        var reversals = 0
+        var accX = pts[0].x.toDouble(); var accY = pts[0].y.toDouble()
+        for (p in pts) {
+            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
+            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
+            val dx = p.x - accX; val dy = p.y - accY
+            val seg = kotlin.math.hypot(dx, dy)
+            if (seg >= 30.0) {
+                totalLen += seg
+                val ux = dx / seg; val uy = dy / seg
+                if (hasDir && (ux * prevDx + uy * prevDy) < -0.42) reversals++ // > ~115 deg reversal
+                prevDx = ux; prevDy = uy; hasDir = true
+                accX = p.x.toDouble(); accY = p.y.toDouble()
+            }
+        }
+        val diag = kotlin.math.hypot((maxX - minX).toDouble(), (maxY - minY).toDouble())
+        if (diag < 120.0 || reversals < 4 || totalLen < diag * 2.5) return false
+        val hit = page.items.filter { item ->
+            val h = item.width / 2f
+            val l = item.pts.minOf { it.x } - h; val r = item.pts.maxOf { it.x } + h
+            val t = item.pts.minOf { it.y } - h; val b = item.pts.maxOf { it.y } + h
+            l <= maxX && r >= minX && t <= maxY && b >= minY
+        }.map { it.id }.toSet()
+        if (hit.isEmpty()) return false
+        if (page.delete(hit)) {
+            if (page === model) selection.removeAll(hit)
+            changed(true)
+            return true
+        }
+        return false
+    }
+
+    /** Copies the current selection to the app-wide clipboard; false if nothing is selected. */
+    fun copySelection(): Boolean {
+        val c = Clip.of("", model, selection, ::boxOf) ?: return false
+        c.pictures.forEach { p -> notebook.pictureFiles.get(p.sha)?.let { shelf.pictures.put(it) } }
+        copiedClip = c
+        return true
+    }
+
+    /** Cuts the current selection to the app-wide clipboard. */
+    fun cutSelection(): Boolean {
+        if (!copySelection()) return false
+        deleteSelection()
+        return true
+    }
+
+    /** Duplicates the current selection slightly offset on the current page and selects the copy. */
+    fun duplicateSelection(): Boolean {
+        val c = Clip.of("", model, selection, ::boxOf) ?: return false
+        val boxes = selection.mapNotNull(::boxOf)
+        if (boxes.isEmpty()) return false
+        val x0 = boxes.minOf { it.l }.toFloat() + 280f
+        val y0 = boxes.minOf { it.t }.toFloat() + 280f
+        val g = geometry
+        val x = if (g.infinite) x0 else x0.coerceIn(0f, maxOf(0f, g.pageW - c.width))
+        val y = if (g.infinite) y0 else y0.coerceIn(0f, maxOf(0f, g.pageH - c.height))
+        val ids = model.paste(c, x, y)
+        if (ids.isEmpty()) return false
+        selection.clear()
+        selection.addAll(ids)
+        changed(true)
+        return true
+    }
+
+    /** Pastes the app-wide clipboard clip at ([px], [py]) or the viewport center, selected for moving. */
+    fun pasteClipboard(px: Float? = null, py: Float? = null): Boolean {
+        val clip = copiedClip ?: return false
+        tool = Tool.LASSO
+        val g = geometry
+        val cx = px ?: g.toPageX(width / 2.0).toFloat()
+        val cy = py ?: g.toPageY(height / 2.0).toFloat()
+        var x = cx - clip.width / 2
+        var y = cy - clip.height / 2
+        if (!g.infinite) {
+            x = x.coerceIn(0f, maxOf(0f, g.pageW - clip.width))
+            y = y.coerceIn(0f, maxOf(0f, g.pageH - clip.height))
+        }
+        clip.pictures.forEach { p -> if (notebook.pictureFiles.get(p.sha) == null) shelf.pictures.get(p.sha)?.let { notebook.pictureFiles.put(it) } }
+        val ids = model.paste(clip, x, y)
+        if (ids.isEmpty()) return false
+        selection.clear()
+        selection.addAll(ids)
+        changed(true)
+        return true
+    }
+
     fun deleteSelection() {
         if (model.delete(selection)) {
             selection.clear()
@@ -3455,10 +3561,22 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 else tapEmptyCell(empty, lastX, lastY)
             }
         }
-        // A clean finger tap on a picture (not seen from afar, not a palm, not just after the pen) selects it.
+        // A clean finger tap on a picture (not seen from afar, not a palm, not just after the pen) selects it;
+        // two quick taps fire the programmable double-tap gesture.
         if (action == MotionEvent.ACTION_UP && !pinched && !palmLifted && moveTotal < TAP_PX * 1.5 && carryPage == null &&
             event.eventTime - penSeenAt > PEN_QUIET_MS && !palm.tooBig(event.getTouchMajor(0)) &&
-            (layout == null || vp.infinite || vp.percent(maxOf(1, work.page.width)) >= ZOOMED_OUT_PERCENT)) tapPicture(lastX, lastY)
+            (layout == null || vp.infinite || vp.percent(maxOf(1, work.page.width)) >= ZOOMED_OUT_PERCENT)) {
+            val now = event.eventTime
+            val dist = kotlin.math.hypot((lastX - lastTapX).toDouble(), (lastY - lastTapY).toDouble())
+            if (onDoubleTap != null && now - lastTapAt <= 320L && dist <= 28.0 * resources.displayMetrics.density) {
+                lastTapAt = 0L
+                val g = geometry
+                onDoubleTap?.invoke(g.toPageX(lastX.toDouble()).toFloat(), g.toPageY(lastY.toDouble()).toFloat())
+            } else {
+                lastTapAt = now; lastTapX = lastX; lastTapY = lastY
+                tapPicture(lastX, lastY)
+            }
+        }
         if (action == MotionEvent.ACTION_CANCEL) {
             if (cancelledAsPalm(event) && !pinched) undoPalm() // the whole gesture was a palm: put the view back
             pullX = 0.0; pullY = 0.0; pullDrawX = 0.0; pullDrawY = 0.0; pullReachedAt = 0L; velocity?.recycle(); velocity = null; pageLayer.invalidate()
@@ -4015,23 +4133,53 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private val hintBg = Paint().apply { color = 0xE6322B3A.toInt(); isAntiAlias = true }
     private val hintText = Paint().apply { color = Color.WHITE; textSize = 40f; isAntiAlias = true; textAlign = Paint.Align.CENTER }
 
-    /** Once the pull is long enough to count, say what letting go will do. */
+    private val pullHexFill = Paint().apply { isAntiAlias = true }
+    private val pullHexLine = Paint().apply {
+        style = Paint.Style.STROKE; isAntiAlias = true; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+
+    /**
+     * Once the pull is long enough to count, the selection mark's hexagon appears and fills with honey while it is held;
+     * at full it shows a plus, the page letting go will add.
+     */
     private fun drawPullHint(canvas: Canvas) {
         val (dir, px) = PageTurn.direction(pullX, pullY) ?: return
         if (layout == null || gridCell == null || PageTurn.decide(px / pxPerUnit) != Turn.ADD) return
-        val text = if (pullArmed()) "Release to add a page" else "Keep holding to add a page"
-        val w = hintText.measureText(text) + 56f
-        val h = 80f
-        val cx = when (dir) { Dir.LEFT -> w / 2 + 16f; Dir.RIGHT -> width - w / 2 - 16f; else -> width / 2f }
+        val progress = if (pullReachedAt == 0L) 0f else ((android.os.SystemClock.uptimeMillis() - pullReachedAt).toFloat() / PULL_HOLD_MS).coerceIn(0f, 1f)
+        val d = resources.displayMetrics.density
+        val r = 34f * d
         // Clear of the system bars (the view runs under them); the top also has the throwaway button row.
         @Suppress("DEPRECATION") val bottom = rootWindowInsets?.systemWindowInsetBottom ?: 0
         @Suppress("DEPRECATION") val top = rootWindowInsets?.systemWindowInsetTop ?: 0
-        val cy = when (dir) { Dir.UP -> top + 200f + h / 2; Dir.DOWN -> height - bottom - h / 2 - 24f; else -> height / 2f }
-        canvas.drawRoundRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, 40f, 40f, hintBg)
-        canvas.drawText(text, cx, cy + 14f, hintText)
+        val cx = when (dir) { Dir.LEFT -> r + 16f; Dir.RIGHT -> width - r - 16f; else -> width / 2f }
+        val cy = when (dir) { Dir.UP -> top + 200f + r; Dir.DOWN -> height - bottom - r - 24f; else -> height / 2f }
+        val hex = hexagonPath(cx, cy, r)
+        val honey = 0xFFE6A21E.toInt()
+        val onHoney = 0xFF1F1600.toInt()
+        pullHexFill.style = Paint.Style.FILL
+        pullHexFill.color = if (darkPage) 0xD91E1B24.toInt() else 0xD9FFFFFF.toInt()
+        canvas.drawPath(hex, pullHexFill)
+        if (progress > 0f) {
+            canvas.save()
+            canvas.clipPath(hex)
+            pullHexFill.color = honey
+            canvas.drawRect(cx - r, cy + r - 2f * r * progress, cx + r, cy + r, pullHexFill)
+            canvas.restore()
+        }
+        pullHexLine.color = honey
+        pullHexLine.strokeWidth = 2.5f * d
+        canvas.drawPath(hex, pullHexLine)
+        if (progress >= 1f) {
+            pullHexLine.color = onHoney
+            pullHexLine.strokeWidth = 2.8f * d
+            val arm = r * 0.36f
+            canvas.drawLine(cx - arm, cy, cx + arm, cy, pullHexLine)
+            canvas.drawLine(cx, cy - arm, cx, cy + arm, pullHexLine)
+        } else pageLayer.postInvalidateOnAnimation() // so the honey climbs to full while the pull is held
     }
 
     private companion object {
+        var copiedClip: Clip? = null
         const val PLUS_MIN_PX = 14f // an empty cell narrower than this is not drawn
         const val PLUS_DASH_PX = 70f // dashed outlines only on cells wider than this
         const val FLY_PAGE_PX = 640f // while flying, pages narrower than this use their picture (the picture is 600 wide, so the swap is not seen)

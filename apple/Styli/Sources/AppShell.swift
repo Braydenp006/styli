@@ -72,6 +72,7 @@ struct AppShell: View {
     @State private var heldSection: AppSection? = nil // a section's hold card, open above the bar
     @State private var barH: CGFloat = 64 // the bar's measured height, so a page's fixed buttons clear it however tall it grows (recording, a docked card)
     @State private var barW: CGFloat = 96 // and its width, for the standing bar in landscape
+    @State private var barMeasured = false // the first measure lands as it is; only later growth glides
     /// A bottom card, sheet or control bar from the active section, merged into the bottom pill.
     @State private var docked: BottomDockItem?
     /// The session id of the note open over the sections (an ink note, or the Markdown editor's file), so a recording
@@ -259,13 +260,13 @@ struct AppShell: View {
             .safeAreaInset(edge: .leading, spacing: 0) {
                 // The standing bar's real width, measured: it grows with the recording strip and docked cards. The
                 // Nexus keeps none of it: its chart runs edge to edge behind the glass.
-                if side && section != .nexus { Color.clear.frame(width: barW + StySize.space3).allowsHitTesting(false).animation(RecordingDock.morph(StyA11y.calm), value: barW) }
+                if side && section != .nexus { Color.clear.frame(width: barW + StySize.space3).allowsHitTesting(false) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // The bar's real height, measured: the Tabularium's fixed bottom buttons sit above the larger recording
                 // pill (and a docked card) instead of under it. The gap it floats above the home indicator is added on.
                 // The Nexus keeps none of it: its chart runs edge to edge behind the glass.
-                if !side && section != .nexus { Color.clear.frame(height: barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false).animation(RecordingDock.morph(StyA11y.calm), value: barH) }
+                if !side && section != .nexus { Color.clear.frame(height: barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) }
             }
             // The bar floats low over the page in portrait and along the left in landscape, integrating recording and docked cards.
             // A tap anywhere on the page closes a section's grown menu (the menu itself is inside the pill).
@@ -279,11 +280,11 @@ struct AppShell: View {
             .overlay(alignment: .leading) {
                 if side {
                     sectionBar(vertical: true)
-                        .background {
-                            GeometryReader { b in Color.clear
-                                .onAppear { barW = b.size.width }
-                                .onChange(of: b.size.width) { _, w in barW = w }
-                            }
+                        // Its real width as it grows: the first measure lands at once, later ones glide, so the page's
+                        // content moves with the glass instead of jumping ahead of it.
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                            guard barMeasured else { barW = w; barMeasured = true; return }
+                            withAnimation(w < barW ? RecordingDock.fold(StyA11y.calm) : RecordingDock.morph(StyA11y.calm)) { barW = w }
                         }
                         .padding(.leading, StySize.space3)
                 }
@@ -291,11 +292,9 @@ struct AppShell: View {
             .overlay(alignment: .bottom) {
                 if !side {
                     sectionBar(vertical: false)
-                        .background {
-                            GeometryReader { b in Color.clear
-                                .onAppear { barH = b.size.height }
-                                .onChange(of: b.size.height) { _, h in barH = h }
-                            }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            guard barMeasured else { barH = h; barMeasured = true; return }
+                            withAnimation(h < barH ? RecordingDock.fold(StyA11y.calm) : RecordingDock.morph(StyA11y.calm)) { barH = h }
                         }
                         .padding(.bottom, max(g.safeAreaInsets.bottom - 14, 10))
                 }
@@ -498,9 +497,55 @@ private struct SectionBar: View {
     @State private var rowWidth: CGFloat = 0
     @State private var colHeight: CGFloat = 0
     @State private var swallowed = false // the release of the hold that opened a section's menu is not a tap
+    @State private var shownHeld: AppSection? // what the pill shows: latched, so it fades out before the glass resizes
+    @State private var shownDocked: BottomDockItem?
+    @State private var shownRecording = false
+    @State private var upperOpacity: Double = 1 // the bottom bar's upper content, faded out before it is dropped
+    @State private var sideOpacity: Double = 1 // the standing bar's side content, the same
+    @State private var collapse: Task<Void, Never>? // the pending fold, cancelled if something opens again
 
     var body: some View {
         glassShell
+            .onAppear { syncShown() }
+            .onChange(of: held) { syncShown() }
+            .onChange(of: docked?.slot) { syncShown() }
+            .onChange(of: docked?.id) {
+                // Live inner updates (e.g. Audire player ticking) refresh the latched card in place without re-animating.
+                if let d = docked, d.slot == shownDocked?.slot { shownDocked = d }
+            }
+            .onChange(of: recordingLive) { syncShown() }
+    }
+
+    /// While the recorder is up (and not grown into RecordingFullView) the bar holds it.
+    private var recordingLive: Bool { (rec.note != nil || rec.starting) && !rec.expanded }
+
+    /// What the pill holds (a hold's menu, a docked card, the recording strip) grows in as it opens and folds away in two
+    /// steps: it fades out where it stands, and only once it is invisible does the glass resize around it, so nothing ever
+    /// slides behind the tabs. The fold waits in a task, so reopening cancels it and nothing flickers.
+    private func syncShown() {
+        collapse?.cancel()
+        if held != nil || docked != nil || recordingLive {
+            withAnimation(RecordingDock.morph(StyA11y.calm)) {
+                shownHeld = held
+                shownDocked = docked
+                shownRecording = recordingLive
+                upperOpacity = 1
+                sideOpacity = 1
+            }
+        } else {
+            withAnimation(styMotion(.easeOut(duration: 0.1))) { upperOpacity = 0; sideOpacity = 0 }
+            collapse = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(110))
+                guard !Task.isCancelled else { return }
+                withAnimation(RecordingDock.fold(StyA11y.calm)) {
+                    shownHeld = nil
+                    shownDocked = nil
+                    shownRecording = false
+                    upperOpacity = 1
+                    sideOpacity = 1
+                }
+            }
+        }
     }
 
     /// One glass surface for the bar in whichever state it is in: the whole pill, or the same pill shrunk to its icons.
@@ -512,7 +557,6 @@ private struct SectionBar: View {
             if vertical { verticalBar } else { horizontalBar }
         }
         .animation(RecordingDock.morph(StyA11y.calm), value: minimized)
-        .animation(RecordingDock.morph(StyA11y.calm), value: held)
     }
 
     /// The bar standing at the left (iPad landscape): a Liquid Glass pill that integrates recording and docked cards.
@@ -520,10 +564,9 @@ private struct SectionBar: View {
     /// (the strip sits over the tabs, as the bottom bar grows up in portrait); a held section's menu grows upward
     /// too, a column over the icons; a docked card or sheet still opens beside it, widening the glass.
     @ViewBuilder private var verticalBar: some View {
-        let recording = (rec.note != nil || rec.starting) && !rec.expanded
-        let expanded = recording || docked != nil || held != nil
+        let expanded = shownRecording || shownDocked != nil || shownHeld != nil
         let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 38, style: .continuous)
-        let heavyTint = docked?.tinted == true
+        let heavyTint = shownDocked?.tinted == true
         let barBg = ZStack {
             shape.fill(Color.clear).styGlass(in: shape, tinted: true, interactive: false)
             shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
@@ -531,14 +574,19 @@ private struct SectionBar: View {
         }
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                if let s = held {
-                    menuColumn(s)
-                    Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+                // What the bar holds over the tabs, latched: a closing menu or strip fades where it stands, and only then
+                // does the glass shrink around the tabs.
+                VStack(alignment: .leading, spacing: 0) {
+                    if let s = shownHeld {
+                        menuColumn(s)
+                        Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+                    }
+                    if shownRecording {
+                        RecordingDockVerticalContent().transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space2)
+                    }
                 }
-                if recording {
-                    RecordingDockVerticalContent().transition(.move(edge: .bottom).combined(with: .opacity))
-                    Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space2)
-                }
+                .opacity(sideOpacity)
                 VStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
                     .frame(width: 44).frame(maxHeight: 560).padding(StySize.space1)
                     .background {
@@ -561,27 +609,30 @@ private struct SectionBar: View {
                             }
                     )
             }
-            if let docked {
-                Rectangle().fill(Sty.edge).frame(width: 1).padding(.vertical, StySize.space3)
-                docked.build().frame(maxWidth: 340).transition(.move(edge: .leading).combined(with: .opacity))
+            if let card = shownDocked {
+                HStack(spacing: 0) {
+                    Rectangle().fill(Sty.edge).frame(width: 1).padding(.vertical, StySize.space3)
+                    card.build().frame(maxWidth: 340)
+                }
+                .opacity(sideOpacity)
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
         }
             .clipShape(shape)
-            .background { barBg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace, isSource: recording) }
-            .animation(RecordingDock.morph(StyA11y.calm), value: expanded)
-            .animation(RecordingDock.morph(StyA11y.calm), value: docked?.slot)
+            .background { barBg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace, isSource: recordingLive) }
+            .animation(expanded ? RecordingDock.morph(StyA11y.calm) : RecordingDock.fold(StyA11y.calm), value: expanded)
+            .animation(RecordingDock.morph(StyA11y.calm), value: shownDocked?.slot)
             .animation(RecordingDock.morph(StyA11y.calm), value: heavyTint)
             .padding(.vertical, StySize.space6)
             .frame(maxHeight: .infinity)
     }
 
     @ViewBuilder private var horizontalBar: some View {
-        let recording = (rec.note != nil || rec.starting) && !rec.expanded
-        let expanded = recording || docked != nil || held != nil
+        let expanded = shownRecording || shownDocked != nil || shownHeld != nil
         let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 32, style: .continuous)
         // Liquid Glass always, tinted with the surface colour so its icons read over any page. A merged card deepens the
         // tint, it does not replace the glass with an opaque surface.
-        let heavyTint = docked?.tinted == true
+        let heavyTint = shownDocked?.tinted == true
         let barBg = ZStack {
             shape.fill(Color.clear).styGlass(in: shape, tinted: true, interactive: false)
             shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
@@ -590,26 +641,31 @@ private struct SectionBar: View {
         // Pushed down by a scroll, the same bar shrinks: the names go and the pill closes around the icons, which stay
         // put (one view either way, so nothing swaps and the icons never float out of the glass).
         VStack(spacing: 0) {
-            // A held section grows the pill upward: its making in a row over the tabs, one glass, nothing floating off.
-            if let s = held {
-                HStack(spacing: StySize.space2) { menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } } }
-                    .padding(.horizontal, StySize.space2)
-                    .padding(.vertical, StySize.space2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .buttonStyle(.plain)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+            // What grows above the tabs, latched: a closing menu, card or strip fades where it stands, and only then does
+            // the glass close around the tabs, so nothing ever slides behind them.
+            VStack(spacing: 0) {
+                // A held section grows the pill upward: its making in a row over the tabs, one glass, nothing floating off.
+                if let s = shownHeld {
+                    HStack(spacing: StySize.space2) { menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } } }
+                        .padding(.horizontal, StySize.space2)
+                        .padding(.vertical, StySize.space2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .buttonStyle(.plain)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                    Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+                }
+                // Any bottom card, sheet or player from the active section merges into the pill above the tabs.
+                if let card = shownDocked {
+                    card.build().transition(.asymmetric(insertion: .opacity, removal: .identity))
+                    Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+                }
+                // While recording the bar grows upward: the recording bar sits on top of the sections, one surface.
+                if shownRecording {
+                    RecordingDockContent().transition(.asymmetric(insertion: .opacity, removal: .identity))
+                    Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
+                }
             }
-            // Any bottom card, sheet or player from the active section merges into the pill above the tabs.
-            if let docked {
-                docked.build().transition(.move(edge: .bottom).combined(with: .opacity))
-                Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
-            }
-            // While recording the bar grows upward: the recording bar sits on top of the sections, one surface.
-            if recording {
-                RecordingDockContent().transition(.move(edge: .bottom).combined(with: .opacity))
-                Rectangle().fill(Sty.edge).frame(height: 1).padding(.horizontal, StySize.space3)
-            }
+            .opacity(upperOpacity)
             HStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
                 .frame(height: minimized ? 44 : 56).padding(StySize.space1)
                 .background {
@@ -634,9 +690,9 @@ private struct SectionBar: View {
         }
         .frame(maxWidth: minimized ? nil : (compact ? .infinity : 600))
         .clipShape(shape)
-        .background { barBg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace, isSource: recording) }
-        .animation(RecordingDock.morph(StyA11y.calm), value: expanded)
-        .animation(RecordingDock.morph(StyA11y.calm), value: docked?.slot)
+        .background { barBg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace, isSource: recordingLive) }
+        .animation(expanded ? RecordingDock.morph(StyA11y.calm) : RecordingDock.fold(StyA11y.calm), value: expanded)
+        .animation(RecordingDock.morph(StyA11y.calm), value: shownDocked?.slot)
         .animation(RecordingDock.morph(StyA11y.calm), value: heavyTint)
         .padding(.horizontal, compact ? StySize.space3 : StySize.space6)
         .frame(maxWidth: .infinity)
@@ -654,7 +710,11 @@ private struct SectionBar: View {
             }
         }
         let label = VStack(spacing: 2) {
-            Image(systemName: s.icon).font(.system(size: 20, weight: on ? .semibold : .regular))
+            if s == .audire {
+                StyIcon(ic: .audire, color: on ? Sty.honeyText : Sty.ink, size: 22)
+            } else {
+                Image(systemName: s.icon).font(.system(size: 20, weight: on ? .semibold : .regular))
+            }
             // The standing bar is always only icons; along the bottom the name goes when the pill is open.
             let bare = minimized || vertical
             Text(s.title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
@@ -702,7 +762,7 @@ private struct SectionBar: View {
             Button { onNewPath(); after() } label: { row("New path", "point.topleft.down.to.point.bottomright.curvepath") }
         case .audire:
             if rec.note == nil && !rec.starting {
-                Button { onStartRecording(); after() } label: { row("Start recording", "mic") }
+                Button { onStartRecording(); after() } label: { row("Start recording", ic: .audire) }
             } else if rec.note != nil {
                 Button { rec.pause(!rec.paused); after() } label: { row(rec.paused ? "Resume" : "Pause", rec.paused ? "play.fill" : "pause.fill") }
                 Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) }; after() } label: { row("Stop recording", "stop.fill") }
@@ -715,13 +775,18 @@ private struct SectionBar: View {
     }
 
     /// One action button in a grown hold-menu: a tactile rounded pill button inside the glass bar.
-    private func row(_ text: String, _ symbol: String, destructive: Bool = false) -> some View {
+    private func row(_ text: String, _ symbol: String? = nil, ic: Ic? = nil, destructive: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous)
-        return Label(text, systemImage: symbol)
+        let fg = destructive ? Sty.danger : Sty.ink
+        return HStack(spacing: StySize.space2) {
+            if let ic { StyIcon(ic: ic, color: fg, size: 18) }
+            else if let symbol { Image(systemName: symbol) }
+            Text(text)
+        }
             .font(StyType.ui)
             .lineLimit(1)
             .minimumScaleFactor(0.82)
-            .foregroundStyle(destructive ? Sty.danger : Sty.ink)
+            .foregroundStyle(fg)
             .frame(maxWidth: .infinity, minHeight: 40)
             .padding(.horizontal, StySize.space3)
             .background(destructive ? Sty.danger.opacity(0.12) : Sty.raise.opacity(0.85), in: shape)
@@ -737,7 +802,7 @@ private struct SectionBar: View {
         .padding(StySize.space2)
         .frame(width: 220, alignment: .leading)
         .buttonStyle(.plain)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(.asymmetric(insertion: .opacity, removal: .identity)) // the pill fades it out before it goes
     }
 }
 
@@ -766,17 +831,22 @@ private struct RecordingMic: View {
     var currentNoteId: String? = nil
     var onAttach: () -> Void = {}
     @State private var open = false
+    @State private var cardOffset: CGSize = .zero
+    @State private var dragDelta: CGSize = .zero
+    @State private var liveHeight: CGFloat = 54
+    @State private var resizeStart: CGFloat? = nil
+    @State private var resized = false
     @EnvironmentObject private var core: CoreBridge
     @ObservedObject private var rec = AudireRecorder.shared
 
     var body: some View {
         if (rec.note != nil || rec.starting) && !rec.expanded {
+            let iconColor = rec.note != nil ? (rec.paused ? Sty.inkMuted : Color.red) : Sty.inkMuted
             VStack(alignment: .trailing, spacing: StySize.space2) {
                 Button {
                     withAnimation(styMotion(.snappy(duration: 0.2))) { open.toggle() }
                 } label: {
-                    Image(systemName: "mic.fill").font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(rec.note != nil ? (rec.paused ? Sty.inkMuted : Color.red) : Sty.inkMuted)
+                    StyIcon(ic: .audire, color: iconColor, size: 20)
                         .frame(width: 40, height: 40)
                         .contentShape(Circle())
                 }
@@ -785,55 +855,86 @@ private struct RecordingMic: View {
                 .accessibilityLabel(rec.starting ? "Starting recording" : (open ? "Hide the recording controls" : "Recording: show the controls"))
 
                 if open {
-                    VStack(alignment: .leading, spacing: StySize.space1) {
+                    let canAttach = (currentNoteId.map { !$0.isEmpty } ?? false) && rec.note != nil && rec.note != currentNoteId
+                    let attached = (currentNoteId.map { !$0.isEmpty } ?? false) && rec.note == currentNoteId
+                    VStack(alignment: .leading, spacing: StySize.space2) {
                         if rec.starting {
                             RecordingSkeleton().transition(.opacity)
                         } else {
-                            // One row only: dot and clock, pause, stop. The card floats over the drawing, so it stays small.
-                            HStack(spacing: StySize.space1) {
-                                Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 10, height: 10)
-                                Text(Audire.clock(rec.elapsedMs)).font(StyType.ui).foregroundStyle(Sty.ink).monospacedDigit().lineLimit(1)
-                                    .fixedSize()
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.expanded = true } }
-                                    .accessibilityLabel("Recording, show full screen")
+                            // All controls in one horizontal row: pause, stop, attach (or clock/attached).
+                            HStack(spacing: StySize.space2) {
                                 Button { rec.pause(!rec.paused) } label: {
                                     Image(systemName: rec.paused ? "play.fill" : "pause.fill").font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(Sty.ink)
-                                        .frame(width: 34, height: 34).background(Sty.raise.opacity(0.75), in: Circle())
-                                        .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
+                                        .frame(width: 36, height: 36).background(Sty.raise.opacity(0.85), in: RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous))
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain).accessibilityLabel(rec.paused ? "Resume recording" : "Pause recording")
                                 Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) } } label: {
                                     Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(Sty.onHoney)
-                                        .frame(width: 34, height: 34).background(Sty.honey, in: Circle())
-                                        .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
+                                        .frame(width: 36, height: 36).background(Sty.honey, in: RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous))
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain).accessibilityLabel("Stop recording")
-                            }
-                            if !rec.liveText.isEmpty {
-                                Text(Audire.lastWords(rec.liveText, 120)).font(StyType.caption).foregroundStyle(Sty.inkMuted)
-                                    .lineLimit(1).truncationMode(.head)
-                                    .accessibilityLabel("Heard: \(rec.liveText)")
-                            }
-                            // Recording into a note Record made, with another note open: the sound can move to the open
-                            // one (the note it was made in goes to the trash, where it can be brought back).
-                            if let id = currentNoteId, !id.isEmpty, rec.note != nil, rec.note != id {
-                                Button { onAttach() } label: {
-                                    Text("Attach to this note").font(StyType.caption).foregroundStyle(Sty.honeyText)
-                                        .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space1)
-                                        .background(Sty.honeyTint, in: Capsule())
+                                if canAttach {
+                                    Button { onAttach() } label: {
+                                        Text("Attach to this note").font(StyType.caption).foregroundStyle(Sty.honeyText)
+                                            .lineLimit(1).minimumScaleFactor(0.8)
+                                            .padding(.horizontal, StySize.space3).frame(height: 36)
+                                            .background(Sty.honeyTint, in: RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous))
+                                            .overlay { RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous).strokeBorder(Sty.honey, lineWidth: 1) }
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    HStack(spacing: 5) {
+                                        Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 8, height: 8)
+                                        Text(attached ? "Attached · \(Audire.clock(rec.elapsedMs))" : Audire.clock(rec.elapsedMs))
+                                            .font(StyType.caption).foregroundStyle(attached ? Sty.honeyText : Sty.ink).monospacedDigit().lineLimit(1)
+                                    }
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.expanded = true } }
+                                    .accessibilityLabel("Recording, show full screen")
                                 }
-                                .buttonStyle(.plain)
-                            } else if let id = currentNoteId, !id.isEmpty, rec.note == id {
-                                Text("Attached to this note").font(StyType.caption).foregroundStyle(Sty.honeyText)
                             }
+                            if !rec.liveText.isEmpty || resized {
+                                ScrollView {
+                                    Text(rec.liveText.isEmpty ? "Listening…" : rec.liveText)
+                                        .font(StyType.caption).foregroundStyle(Sty.inkMuted)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .accessibilityLabel("Heard: \(rec.liveText)")
+                                }
+                                .frame(height: liveHeight)
+                            }
+                            // Bottom resize pill: pull down to show more live transcription at once.
+                            Capsule().fill(Sty.borderStrong).frame(width: 36, height: 4)
+                                .frame(maxWidth: .infinity).frame(height: 16).contentShape(Rectangle())
+                                .gesture(
+                                    DragGesture(minimumDistance: 2)
+                                        .onChanged { v in
+                                            let base = resizeStart ?? liveHeight
+                                            if resizeStart == nil { resizeStart = liveHeight }
+                                            resized = true
+                                            liveHeight = min(max(base + v.translation.height, 48), 320)
+                                        }
+                                        .onEnded { _ in resizeStart = nil }
+                                )
+                                .accessibilityLabel("Resize transcription")
                         }
                     }
                     .padding(StySize.space2)
-                    .frame(width: 190, alignment: .leading)
+                    .frame(minWidth: 220, maxWidth: 300, alignment: .leading)
                     .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
+                    .offset(x: cardOffset.width + dragDelta.width, y: cardOffset.height + dragDelta.height)
+                    .gesture(
+                        DragGesture(minimumDistance: 6)
+                            .onChanged { v in dragDelta = v.translation }
+                            .onEnded { v in
+                                cardOffset.width += v.translation.width
+                                cardOffset.height += v.translation.height
+                                dragDelta = .zero
+                            }
+                    )
                     .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
                 }
             }

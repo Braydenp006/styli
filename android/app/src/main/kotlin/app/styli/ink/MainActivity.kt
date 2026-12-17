@@ -1216,8 +1216,24 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         // The pen's side button: a click does one thing, holding it makes the pen another tool until it is let go.
         val penClickAction = PenAction.entries[settings.penClick]
         val penHoldAction = PenAction.entries[settings.penHold]
+        val doubleTapAction = PenAction.entries[settings.doubleTap]
+        fun runAction(action: PenAction, px: Float? = null, py: Float? = null, toggleTool: Boolean = false) {
+            when (action) {
+                PenAction.NONE -> {}
+                PenAction.PREVIOUS -> canvas?.previousTool?.let { choose(it) }
+                PenAction.UNDO -> canvas?.undo()
+                PenAction.REDO -> canvas?.redo()
+                PenAction.PASTE -> canvas?.pasteClipboard(px, py)
+                else -> action.tool?.let { target ->
+                    if (toggleTool && tool == target) canvas?.previousTool?.let { choose(it) } ?: choose(target)
+                    else choose(target)
+                }
+            }
+        }
         val buttonState = remember { longArrayOf(0L, -1L) } // when it went down; the tool to give back (ordinal), or -1
         androidx.compose.runtime.SideEffect {
+            canvas?.scribbleErase = settings.scribbleErase
+            canvas?.onDoubleTap = { px, py -> runAction(doubleTapAction, px, py, toggleTool = true) }
             PenButton.listener = { down ->
                 val now = android.os.SystemClock.uptimeMillis()
                 if (down) {
@@ -1225,13 +1241,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     penHoldAction.tool?.let { buttonState[1] = tool.ordinal.toLong(); choose(it) }
                 } else {
                     if (buttonState[1] >= 0) { choose(InkCanvasView.Tool.entries[buttonState[1].toInt()]); buttonState[1] = -1 }
-                    if (now - buttonState[0] < 450) when (penClickAction) {
-                        PenAction.NONE -> {}
-                        PenAction.PREVIOUS -> canvas?.previousTool?.let { choose(it) }
-                        PenAction.UNDO -> canvas?.undo()
-                        PenAction.REDO -> canvas?.redo()
-                        else -> penClickAction.tool?.let { choose(it) }
-                    }
+                    if (now - buttonState[0] < 450) runAction(penClickAction)
                 }
             }
         }
@@ -1406,6 +1416,9 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                                     DragHandle { barDrag += it }
                                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     OptionChip("Delete", Icons24.DELETE, false) { canvas?.deleteSelection() }
+                                    if (!info.onlyHighlights) OptionChip("Duplicate", Icons24.CLIPBOARD, false) { canvas?.duplicateSelection() }
+                                    if (!info.onlyHighlights) OptionChip("Copy", Icons24.CLIPBOARD, false) { canvas?.copySelection() }
+                                    if (!info.onlyHighlights) OptionChip("Cut", Icons24.DELETE, false) { canvas?.cutSelection() }
                                     if (!info.onlyHighlights) OptionChip("Save clip", Icons24.CLIPBOARD, false) { canvas?.saveSelection()?.let { clips = canvas!!.shelf.clips; naming = it; nameText = it.name } }
                                     if (info.highlight) OptionChip("Colour", Icons24.HIGHLIGHTER, false) { picking = 10 }
                                     if (!info.onlyHighlights) PanelChip("layers", "Layers", Icons24.LAYERS)

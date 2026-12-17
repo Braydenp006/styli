@@ -300,18 +300,23 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
 
     fun begin() {
         AudireLive.starting = true // the pill shows the recording's place at once, before the note is even made
-        scope.launch {
-            val into = inFolder
-            val id = withContext(Dispatchers.IO) {
-                runCatching {
-                    sync.newRecordingNote().also { id -> // the audio is attached by id later, so the note can move now
-                        if (into != null) runCatching { sync.moveNote(id, into) }
-                    }
+        val into = inFolder
+        val appCtx = context.applicationContext
+        // A thread of its own, not the screen's scope: switching tabs cancels the scope, which would leave the skeleton up
+        // for good and never ask the service to record.
+        Thread({
+            try {
+                val id = sync.newRecordingNote().also { id -> // the audio is attached by id later, so the note can move now
+                    if (into != null) runCatching { sync.moveNote(id, into) }
+                }
+                AudireService.start(appCtx, id)
+            } catch (e: Throwable) {
+                AudireLive.onMain {
+                    AudireLive.starting = false
+                    Toast.makeText(appCtx, "Could not make a note to record into. ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
-            id.onSuccess { AudireService.start(context, it) }
-                .onFailure { AudireLive.starting = false; Toast.makeText(context, "Could not make a note to record into. ${it.message}", Toast.LENGTH_LONG).show() }
-        }
+        }, "audire-start-note").apply { isDaemon = true }.start()
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
         if (got[Manifest.permission.RECORD_AUDIO] == true) begin()

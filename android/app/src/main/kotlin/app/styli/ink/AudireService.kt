@@ -71,6 +71,7 @@ class AudireService : Service() {
     private var live: Thread? = null // live transcription while recording
     private val tail = AudioTail(LIVE_WINDOW_BYTES)
     private val stopCapture = AtomicBoolean(false)
+    private val startingCapture = AtomicBoolean(false) // a start is on its way, off the main thread: no second one, and Stop lets go of it
     private val pausedFlag = AtomicBoolean(false)
     private val unheard = java.util.concurrent.atomic.AtomicLong(0) // bytes recorded since the live text last kept a piece for good
     private var currentDir: File? = null // the folder being recorded into
@@ -96,11 +97,13 @@ class AudireService : Service() {
             }
             INGEST_WATCH -> intent.getStringExtra(WATCH_FILE)?.let { path -> queue { ingestWatch(File(path)) } }
         }
-        if (capture == null && pending == 0) stopSelf()
+        // A start on its way counts as busy: the capture isn't made yet, and the service has to stay for it.
+        if (capture == null && pending == 0 && !startingCapture.get()) stopSelf()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        startingCapture.set(false) // a start still on its way lets go of the microphone rather than opening it after this
         stopCapture.set(true)
         capture?.join(2000)
         live?.interrupt()
@@ -118,31 +121,57 @@ class AudireService : Service() {
             AudireLive.starting = false
             return
         }
-        val dir = File(root(this), System.currentTimeMillis().toString()).apply { mkdirs() }
-        File(dir, SESSION).writeText(note)
+        if (!startingCapture.compareAndSet(false, true)) return // a start is already on its way
+        // The notification at once, on the main thread: opening the microphone can take a while, and the person is waiting on
+        // a recording bar that must not hold up the screen. All the rest of the start happens on audire-start.
         foreground(recording = true)
+        Thread({ startCapture(note, autoCreated) }, "audire-start").apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Makes the recording's folder, opens the microphone and starts reading it. Runs on audire-start: mkdirs, the write and
+     * the AudioRecord constructor are slow on some devices.
+     */
+    private fun startCapture(note: String, autoCreated: Boolean) {
+        val dir = File(root(this), System.currentTimeMillis().toString()).apply { mkdirs() }
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {
+            File(dir, SESSION).writeText(note)
             AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE))
         } catch (e: Exception) { null }
         if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
             rec?.release()
             dir.deleteRecursively()
-            AudireLive.problem = "The microphone couldn't be opened. Another app may be using it."
-            AudireLive.starting = false
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            startingCapture.set(false)
+            AudireLive.onMain {
+                AudireLive.problem = "The microphone couldn't be opened. Another app may be using it."
+                AudireLive.starting = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
             return
         }
-        stopCapture.set(false)
-        pausedFlag.set(false)
-        unheard.set(0)
-        AudireLive.starting = false
-        AudireLive.note = note; AudireLive.elapsedMs = 0; AudireLive.paused = false; AudireLive.level = 0f; AudireLive.liveText = ""
-        autoCreatedNote = if (autoCreated) note else null
-        currentDir = dir
-        tail.clear()
-        capture = Thread({ captureLoop(rec, dir) }, "audire-capture").also { it.start() }
-        live = Thread(::liveLoop, "audire-live").also { it.priority = Thread.MIN_PRIORITY; it.start() }
+        // On the main thread, where the service's own state is touched. A Stop or Discard that came while starting has
+        // cleared startingCapture: the microphone is let go without a recording.
+        AudireLive.onMain {
+            if (!startingCapture.get()) {
+                runCatching { rec.release() }
+                dir.deleteRecursively()
+                AudireLive.starting = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                return@onMain
+            }
+            startingCapture.set(false)
+            stopCapture.set(false)
+            pausedFlag.set(false)
+            unheard.set(0)
+            AudireLive.starting = false
+            AudireLive.note = note; AudireLive.elapsedMs = 0; AudireLive.paused = false; AudireLive.level = 0f; AudireLive.liveText = ""
+            autoCreatedNote = if (autoCreated) note else null
+            currentDir = dir
+            tail.clear()
+            capture = Thread({ captureLoop(rec, dir) }, "audire-capture").also { it.start() }
+            live = Thread(::liveLoop, "audire-live").also { it.priority = Thread.MIN_PRIORITY; it.start() }
+        }
     }
 
     private fun captureLoop(rec: AudioRecord, dir: File) {
@@ -211,7 +240,8 @@ class AudireService : Service() {
     }
 
     private fun stopRecording() {
-        val (note, dir) = halt() ?: run { AudireLive.starting = false; return } // stopped before it began: the skeleton goes too
+        // Stopped before it began: the start on its way lets go of the microphone, and the skeleton goes too.
+        val (note, dir) = halt() ?: run { startingCapture.set(false); AudireLive.starting = false; return }
         if (note != null && dir != null) queue { finish(dir) } else stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
@@ -220,7 +250,7 @@ class AudireService : Service() {
      * note made for it at the start goes to the trash everywhere (as Delete everywhere), where it can be brought back.
      */
     private fun discardRecording() {
-        val (note, dir) = halt() ?: return
+        val (note, dir) = halt() ?: run { startingCapture.set(false); AudireLive.starting = false; return } // thrown away before it began
         dir?.deleteRecursively() // only this recording's own folder; [leftovers] would otherwise save it
         if (note != null) queue { SyncCore.current?.deleteRecordingNote(note) } else stopForeground(STOP_FOREGROUND_REMOVE)
     }

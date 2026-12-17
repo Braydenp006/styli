@@ -118,8 +118,8 @@ private struct LevelMic: View {
 
     var body: some View {
         ZStack {
-            Image(systemName: "mic.fill").resizable().scaledToFit().foregroundStyle(Sty.border)
-            Image(systemName: "mic.fill").resizable().scaledToFit().foregroundStyle(Sty.honey)
+            StyIcon(ic: .audire, color: Sty.border, size: 150)
+            StyIcon(ic: .audire, color: Sty.honey, size: 150)
                 .mask {
                     GeometryReader { g in
                         Rectangle().frame(height: g.size.height * level).frame(maxHeight: .infinity, alignment: .bottom)

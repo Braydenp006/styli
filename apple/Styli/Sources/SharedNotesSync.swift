@@ -1,15 +1,20 @@
 // Untested: written on Linux, not compiled until it is built on a Mac.
 import Foundation
+import PDFKit
 import StyliKit
+import UIKit
 
 /// Mirrors the library into the app group, where Messages can read it: a copy of each note in `shared-files`, an index of
-/// them in `shared-notes.json`, and a PDF of a handwritten note in `shared-pdfs`. The copy goes one way, library to app
-/// group: nothing here writes into the vault, and a note that cannot be copied is still listed.
+/// them in `shared-notes.json`, a PDF of a handwritten note in `shared-pdfs`, and a cover preview of each PDF and
+/// handwritten note in `shared-thumbs`. The copy goes one way, library to app group: nothing here writes into the vault,
+/// and a note that cannot be copied is still listed.
 enum SharedNotesSync {
     /// The largest note worth copying: an app group is meant for small files, and a big PDF stays in the library only.
     private static let maxMirrorBytes: Int64 = 25 * 1024 * 1024
     /// How many notes the index keeps, newest first: enough for the Messages list, small enough to write often.
     private static let maxNotes = 100
+    /// The size a cover is drawn at: 3:4, the shape the extension shows a note in.
+    private static let coverSize = CGSize(width: 240, height: 320)
 
     /// Copies the newest notes under `root` into the app group and writes the index the extension reads. Runs off the
     /// main thread, so a library of many notes does not hold up the screen; nothing happens without a library or a group.
@@ -18,6 +23,7 @@ enum SharedNotesSync {
         Task.detached(priority: .utility) {
             let notes = notes(under: root)
             mirror(notes, from: root, into: group)
+            mirrorThumbs(notes, from: root, into: group)
             let index = SharedNotesIndex(updatedAt: Date(), notes: notes)
             try? AppGroupStore.save(index, filename: AppGroupStore.notesIndexFile, in: group)
         }
@@ -154,6 +160,46 @@ enum SharedNotesSync {
                 continue
             }
         }
+    }
+
+    /// Draws page 0 of each PDF and each handwritten note into `shared-thumbs` as a small PNG, so the extension can show
+    /// the note itself instead of a blank card. A cover is drawn again only when the note is newer than the picture.
+    private static func mirrorThumbs(_ notes: [SharedNoteEntry], from root: URL, into group: URL) {
+        let fm = FileManager.default
+        let thumbs = group.appendingPathComponent("shared-thumbs", isDirectory: true)
+        for note in notes {
+            let ext = (note.relPath as NSString).pathExtension.lowercased()
+            guard ext == "pdf" || ext == "ink" || ext == "page" else { continue }
+            let source = place(note.relPath, under: root)
+            let target = place(note.relPath, under: thumbs).appendingPathExtension("png")
+            guard fm.fileExists(atPath: source.path) else { continue }
+            if fm.fileExists(atPath: target.path), newest(target) >= newest(source) { continue }
+            guard let image = cover(of: note, ext: ext, at: source), let data = image.pngData() else { continue }
+            do {
+                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+                try data.write(to: target, options: .atomic)
+            } catch {
+                continue
+            }
+        }
+    }
+
+    /// Page 0 of the note at `source` as a picture: a PDF page as it is, a handwritten note through the same exporter a
+    /// send uses, so the extension's cover and the file the conversation gets agree.
+    private static func cover(of note: SharedNoteEntry, ext: String, at source: URL) -> UIImage? {
+        if ext == "pdf" {
+            return PDFDocument(url: source)?.page(at: 0)?.thumbnail(of: coverSize, for: .mediaBox)
+        }
+        let fm = FileManager.default
+        let made = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf")
+        defer { try? fm.removeItem(at: made) }
+        do {
+            try InkPdfRenderer.export(inkURL: source, title: note.title, to: made)
+        } catch {
+            return nil
+        }
+        return PDFDocument(url: made)?.page(at: 0)?.thumbnail(of: coverSize, for: .mediaBox)
     }
 
     /// `rel` ("Courses/Biology/Today.md") appended to `dir` a part at a time, so a note keeps its folders in the group.

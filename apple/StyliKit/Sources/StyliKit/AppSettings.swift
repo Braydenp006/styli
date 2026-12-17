@@ -27,6 +27,8 @@ public final class AppSettings {
     public var clipSamples = false // the test clips were added once
     public var penClick = PenAction.previous.ordinal // what a click of the pen's side button does (index into [PenAction])
     public var penHold = PenAction.none.ordinal // the tool the pen becomes while the button is held
+    public var doubleTap = PenAction.undo.ordinal // what a double-tap on the page does (index into [PenAction])
+    public var scribbleErase = true // a scribble with the pen rubs out what it crosses
     public var rail = 0 // where the tool rail sits: index into [RailSide]
     public var newTemplate = Paper.NEW_NOTE.rawValue // what a new note starts on (set from the page settings): paper style, size, orientation
     public var newPaper = PageSizes.Paper.allCases.firstIndex(of: .a4)!
@@ -55,7 +57,7 @@ public final class AppSettings {
     public func snapshot() -> JsonMap {
         let s = AppSettings.signed
         return ["pLines": pLines, "pShapes": pShapes, "pLevel": pLevel, "pHold": pHold, "solid": solid, "gridScroll": gridScroll, "scroll": scroll,
-            "pens": pens, "defPenColor": s(defPenColor), "defPenWidth": defPenWidth, "defHighlighterColor": s(defHighlighterColor), "defHighlighterWidth": defHighlighterWidth, "snapPdf": snapToPdfText, "newTemplate": newTemplate, "newPaper": newPaper, "newLandscape": newLandscape, "newColor": newColor, "startFit": startFit, "dailyNotes": dailyNotes, "dailyKind": dailyKind, "rail": rail, "penClick": penClick, "penHold": penHold, "sidebarV": 2, "inkSlots": inkSlots.map { String(s($0)) as Any? }, "clipSamples": clipSamples, "sidebar": sidebar.map { $0 as Any? }, "penSaved": penSaved.map { String(s($0)) as Any? }, "highSaved": highSaved.map { String(s($0)) as Any? },
+            "pens": pens, "defPenColor": s(defPenColor), "defPenWidth": defPenWidth, "defHighlighterColor": s(defHighlighterColor), "defHighlighterWidth": defHighlighterWidth, "snapPdf": snapToPdfText, "newTemplate": newTemplate, "newPaper": newPaper, "newLandscape": newLandscape, "newColor": newColor, "startFit": startFit, "dailyNotes": dailyNotes, "dailyKind": dailyKind, "rail": rail, "penClick": penClick, "penHold": penHold, "doubleTap": doubleTap, "scribbleErase": scribbleErase, "sidebarV": 2, "inkSlots": inkSlots.map { String(s($0)) as Any? }, "clipSamples": clipSamples, "sidebar": sidebar.map { $0 as Any? }, "penSaved": penSaved.map { String(s($0)) as Any? }, "highSaved": highSaved.map { String(s($0)) as Any? },
             "penColor": s(penColor), "penWidth": penWidth, "highlighterColor": s(highlighterColor), "highlighterWidth": highlighterWidth, "nexusPalette": nexusPalette, "nexusFade": nexusFade, "pathSuggestions": pathSuggestions]
     }
 
@@ -72,6 +74,8 @@ public final class AppSettings {
         if let x = level("pens", 3) { pens = x }; if let x = level("rail") { rail = x }
         if let x = level("penClick", PenAction.allCases.count) { penClick = x }
         if let h = level("penHold", PenAction.allCases.count) { penHold = PenAction.HOLD.contains(PenAction.allCases[h]) ? h : 0 }
+        if let x = level("doubleTap", PenAction.allCases.count) { doubleTap = x }
+        if let x = m["scribbleErase"] as? Bool { scribbleErase = x }
         if let x = AppSettings.colours(m["inkSlots"]), x.count == 3 { for i in 0...2 { inkSlots[i] = x[i] } }
         if let x = m["clipSamples"] as? Bool { clipSamples = x }
         if let x = m["sidebar"] as? [Any?] { sidebar = x.compactMap { $0 as? String }.filter { SidebarItems.def($0) != nil } }

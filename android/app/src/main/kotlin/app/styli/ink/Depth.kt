@@ -91,10 +91,10 @@ fun Modifier.styDepth(depth: Depth, shape: Shape): Modifier = composed {
 fun Modifier.styGlass(shape: Shape, tinted: Boolean = false, vertical: Boolean = false): Modifier = composed {
     val sty = LocalSty.current
     val spec = StyDepth.spec(Depth.Card, sty.dark)
-    val lit = Color.White.copy(alpha = if (sty.dark) 0.12f else 0.6f)
-    val rim = Color.White.copy(alpha = if (sty.dark) 0.28f else 0.95f)
-    val face = if (tinted) (if (sty.dark) 0.90f else 0.88f) else (if (sty.dark) 0.8f else 0.74f)
-    val wash = if (vertical) Brush.horizontalGradient(0f to lit, 0.4f to Color.Transparent) else Brush.verticalGradient(0f to lit, 0.55f to Color.Transparent)
+    val lit = Color.White.copy(alpha = if (sty.dark) 0.04f else 0.55f)
+    val rim = Color.White.copy(alpha = if (sty.dark) 0.14f else 0.90f)
+    val face = if (tinted) (if (sty.dark) 0.78f else 0.82f) else (if (sty.dark) 0.58f else 0.64f)
+    val wash = if (vertical) Brush.horizontalGradient(0f to lit, 0.35f to Color.Transparent) else Brush.verticalGradient(0f to lit, 0.35f to Color.Transparent)
     val rimBrush = if (vertical) Brush.horizontalGradient(0f to rim, 0.45f to sty.border.copy(alpha = 0.7f)) else Brush.verticalGradient(0f to rim, 0.6f to sty.border.copy(alpha = 0.7f))
     drawBehind { clipPath(outlinePath(shape), ClipOp.Difference) { spec.layers.forEach { shadow(it, shape) } } }
         .clip(shape)

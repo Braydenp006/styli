@@ -179,6 +179,11 @@ private struct PenmanshipSettings: View {
             SubHeading(text: "Selection")
             Chips(label: "Outline round what the lasso picks", options: ["Dashed", "Solid"], chosen: s.solid ? 1 : 0) { i in store.change { $0.solid = i == 1 } }
 
+            SubHeading(text: "Gestures")
+            Chips(label: "Scribble to erase", options: ["On", "Off"], chosen: s.scribbleErase ? 0 : 1) { i in store.change { $0.scribbleErase = i == 0 } }
+            Chips(label: "Double-tap the page", options: PenAction.allCases.map(\.label), chosen: s.doubleTap) { i in store.change { $0.doubleTap = i } }
+            Note(text: "Double-tapping a tool switches to it, and double-tapping again switches back to the tool you were using.")
+
             SubHeading(text: "Pen button")
             Note(text: "The button on the side of the pen. A click is a quick press while the pen hovers or touches; hold it to turn the pen into another tool for as long as you hold it.")
             Chips(label: "When I click it", options: PenAction.allCases.map(\.label), chosen: s.penClick) { i in store.change { $0.penClick = i } }

@@ -22,21 +22,28 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 #read { margin: 0 auto; padding: 16px 20px 40vh; box-sizing: border-box; }
 .prose a { color: var(--honey-text); }
 
-/* A recording in flight (host.js's mic beside the settings menu): red while it hears, and the card that opens
-   from it — pause, stop and the last words heard — floating under the bar's right side. */
+/* A recording in flight (host.js's mic beside the settings menu): red while it hears, and the card that opens from
+   it — pause, stop and the attach tap in a row, the words heard wrapped underneath with a pull-down handle that makes
+   them taller — floating under the bar's right side until it is dragged somewhere else. */
 .rec-btn.is-on { color: var(--danger); }
-.rec-card { position: fixed; right: 12px; z-index: 30; min-width: 170px; max-width: min(320px, calc(100vw - 24px)); padding: 8px;
+.rec-card { position: fixed; right: 12px; z-index: 30; display: flex; flex-direction: column; gap: 6px;
+  min-width: 170px; max-width: min(320px, calc(100vw - 24px)); padding: 8px; touch-action: none;
   border: 1px solid var(--border); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--surface) 82%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: var(--shadow-card); }
 .rec-row { display: flex; align-items: center; gap: 8px; }
-.rec-live { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-muted); font: 400 13px/1.3 var(--font-sans); }
+/* The words as they come: wrapped, under the row, scrolled to the newest line unless the person scrolled back. */
+.rec-live { height: 48px; min-height: 48px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+  white-space: normal; word-break: break-word; overflow-wrap: anywhere; color: var(--ink-muted); font: 400 13px/1.35 var(--font-sans); }
 .rec-stop { background: var(--honey); border-color: var(--honey); color: var(--on-honey); }
 .rec-stop:hover { background: var(--honey); }
 .rec-skel { display: inline-block; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raise); color: var(--ink-muted);
   font: 500 13px/1 var(--font-sans); animation: rec-pulse 1.2s ease-in-out infinite; }
-/* Attaching the recording in flight to the note open here, or a line saying it already is (host.js's recording card). */
-.rec-attach { margin-top: 6px; width: 100%; min-height: 34px; padding: 0 10px; border: 1px solid var(--honey); border-radius: var(--radius-md); background: var(--honey-tint); color: var(--honey-text); font: 500 13px/1 var(--font-sans); cursor: pointer; }
-.rec-attached { margin-top: 6px; color: var(--honey-text); font: 500 12px/1.2 var(--font-sans); text-align: center; }
+/* Attaching the recording in flight to the note open here, or the badge saying it already is (host.js's recording card). */
+.rec-attach { flex: 1; min-width: 0; min-height: 34px; padding: 0 10px; white-space: nowrap; border: 1px solid var(--honey); border-radius: var(--radius-md); background: var(--honey-tint); color: var(--honey-text); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.rec-attached { flex: 1; min-width: 0; white-space: nowrap; color: var(--honey-text); font: 500 12px/1.2 var(--font-sans); text-align: center; }
+/* The pull-down handle across the card's bottom edge, its pill bar in the middle: it makes the transcription taller. */
+.rec-resize { flex: none; height: 16px; margin: 0 -8px -8px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
+.rec-resize::before { content: ""; width: 32px; height: 4px; border-radius: 2px; background: var(--border-strong); opacity: 0.8; }
 @keyframes rec-pulse { 50% { opacity: 0.45; } }
 
 /* A two-column settings menu (the editor's menu on a phone): the rows side by side, captions and open groups across. */

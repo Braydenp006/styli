@@ -55,6 +55,11 @@ struct SelectionBar: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
                         OptionChip(label: "Delete", icon: MoreIcons.delete, chosen: false) { controller.with { $0.deleteSelection() } }
+                        if !info.onlyHighlights {
+                            OptionChip(label: "Duplicate", icon: "M4 4h11v11H4zM9 9h11v11H9z", chosen: false) { controller.with { _ = $0.duplicateSelection() } }
+                            OptionChip(label: "Copy", icon: "M8 8h13v13H8zM3 16V3h13", chosen: false) { controller.with { _ = $0.copySelection() } }
+                            OptionChip(label: "Cut", icon: "M6 2l12 12M18 2L6 14M4 18a2 2 0 104 0 2 2 0 10-4 0M16 18a2 2 0 104 0 2 2 0 10-4 0", chosen: false) { controller.with { _ = $0.cutSelection() } }
+                        }
                         if info.highlight { OptionChip(label: "Colour", icon: Icons24.HIGHLIGHTER, chosen: false) { rail.picking = 10 } }
                         if !info.onlyHighlights { chip("layers", "Layers", MoreIcons.layers) }
                         if info.text { chip("text", "Text", Icons24.TEXT) }

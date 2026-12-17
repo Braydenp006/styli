@@ -693,7 +693,8 @@ def draw_handdrawn_device_frame(
     ``box`` is the (x0, y0, x1, y1) area the device is fitted into, top aligned and
     centred horizontally. ``crop_bottom`` trims that fraction off the shot's bottom
     (tab bars, home indicators) and lets the frame run down to the canvas bottom.
-    The outline is a double-pass sketchy ink line with a camera dot / earpiece tick
+    The outline is a double-pass sketchy ink line with hand-drawn side buttons, a
+    Dynamic Island pill on phones, a thick warm bezel with a camera dot on tablets,
     and a soft warm drop shadow; ``tilt`` rotates the whole device layer. Returns the
     canvas and the rect the device covers on it.
     """
@@ -732,7 +733,11 @@ def draw_handdrawn_device_frame(
     ink_w = max(3, int(round(min(pw, ph) * 0.0075)))
     ins = max(3, ink_w)
     # Inset the screenshot strictly inside the wobbly ink outline so zero pixels ever seep out.
-    pad_in = ins + ink_w + 3
+    # The tablet keeps a visibly thicker bezel band so it reads as a tablet, not a phone.
+    if device == "ipad":
+        pad_in = ins + ink_w + max(12, int(round(min(pw, ph) * 0.024)))
+    else:
+        pad_in = ins + ink_w + 3
     inner_w = max(1, pw - 2 * pad_in)
     inner_h = max(1, ph - 2 * pad_in)
     inner_r = max(4, r - pad_in)
@@ -741,14 +746,37 @@ def draw_handdrawn_device_frame(
 
     device_layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
     # Subtle opaque backing inside the ink border so there is no gap between screen and wobbly stroke.
+    # Tablets fill that band with a warm dark bezel; phones keep the lighter backing.
     backing = (28, 25, 22, 255) if theme == "dark" else (246, 241, 232, 255)
-    ImageDraw.Draw(device_layer).rounded_rectangle(
+    if device == "ipad":
+        backing = (34, 30, 26, 255) if theme == "dark" else (44, 39, 34, 255)
+    dd = ImageDraw.Draw(device_layer)
+    dd.rounded_rectangle(
         [ins + 1, ins + 1, pw - 2 - ins, ph - 2 - ins], radius=max(4, r - 1), fill=backing
     )
 
     mask = Image.new("L", (inner_w, inner_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, inner_w - 1, inner_h - 1], radius=inner_r, fill=255)
     device_layer.paste(screen.resize((inner_w, inner_h), Image.Resampling.LANCZOS), (pad_in, pad_in), mask)
+
+    # Prominent hand-drawn Dynamic Island pill centred near the top of the phone screen.
+    di_w = di_h = di_x0 = di_y = 0
+    if device != "ipad":
+        di_w = max(44, int(round(inner_w * 0.29)))
+        di_h = max(14, int(round(inner_w * 0.048)))
+        di_x0 = int(round(pw / 2 - di_w / 2))
+        di_y = pad_in + max(6, int(round(inner_w * 0.02)))
+        dd.rounded_rectangle(
+            [di_x0, di_y, di_x0 + di_w, di_y + di_h],
+            radius=di_h // 2, fill=(18, 16, 14, 248),
+        )
+        lens_r = max(2.0, di_h * 0.28)
+        lens_cx = di_x0 + di_w - di_h * 0.62
+        lens_cy = di_y + di_h / 2.0
+        dd.ellipse(
+            [lens_cx - lens_r, lens_cy - lens_r, lens_cx + lens_r, lens_cy + lens_r],
+            fill=(58, 54, 50, 255), outline=(104, 98, 90, 255), width=max(1, int(round(lens_r * 0.4))),
+        )
 
     # Ink outline on a 2x layer: two wandering passes of the exact outer rounded rectangle.
     ink_layer = Image.new("RGBA", (pw * 2, ph * 2), (0, 0, 0, 0))
@@ -763,18 +791,35 @@ def draw_handdrawn_device_frame(
         seed=seed + 17, wobble=2.2,
     )
 
-    # Subtle camera dot / earpiece tick tucked cleanly into the top border band.
-    cam_cy = max(ins * 2.0 + ink_w, (pad_in * 0.55) * 2.0)
-    cam_r = max(2.5, min(pw * 0.012, pad_in * 0.45))
     tick_w = max(2, ink_w * 2 - 2)
     if device == "ipad":
+        # Thin sketchy screen hairline plus a camera dot centred in the thicker top bezel.
+        draw_sketch_rrect(
+            idr, pad_in * 2, pad_in * 2, inner_w * 2, inner_h * 2,
+            r=inner_r * 2, color=border_color, width=max(2, ink_w),
+            seed=seed + 23, wobble=1.6,
+        )
+        cam_cy = ins + pad_in  # middle of the bezel band, in 2x device pixels
+        cam_r = max(3.0, min(pw * 0.014, pad_in * 0.3))
         draw_stroke(idr, _circle_pts(pw, cam_cy, cam_r, 14), border_color, tick_w,
                     seed=seed + 31, wobble=0.8, step=6.0)
-    else:
-        draw_stroke(idr, _circle_pts(pw + pw * 0.075, cam_cy, cam_r, 14), border_color, tick_w,
-                    seed=seed + 31, wobble=0.8, step=6.0)
-        draw_stroke(idr, [(pw - pw * 0.105, cam_cy), (pw - pw * 0.020, cam_cy)], border_color,
-                    tick_w, seed=seed + 37, wobble=1.0, step=8.0)
+    elif di_w > 0:
+        # Hand-drawn ink outline hugging the Dynamic Island pill.
+        draw_sketch_rrect(
+            idr, di_x0 * 2, di_y * 2, di_w * 2, di_h * 2,
+            r=(di_h // 2) * 2, color=border_color, width=tick_w,
+            seed=seed + 31, wobble=1.4,
+        )
+
+    # Subtle hand-drawn side buttons tucked cleanly along the outer ink outline.
+    edge_l, edge_r = ins * 2, (pw - ins) * 2
+    for i, (edge_x, a, b) in enumerate((
+        (edge_r, 0.21, 0.29),   # power button on the right edge
+        (edge_l, 0.26, 0.33),   # volume up on the left edge
+        (edge_l, 0.35, 0.42),   # volume down on the left edge
+    )):
+        draw_stroke(idr, [(edge_x, ph * 2 * a), (edge_x, ph * 2 * b)], border_color,
+                    max(2, ink_w * 2 + 2), seed=seed + 53 + i, wobble=1.0, step=9.0)
 
     device_layer = Image.alpha_composite(
         device_layer, ink_layer.resize((pw, ph), Image.Resampling.LANCZOS)

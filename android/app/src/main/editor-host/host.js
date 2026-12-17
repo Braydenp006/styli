@@ -50,15 +50,27 @@ const foldersBtn = typeof Styli.folders === "function"
 // A recording in flight (Audire) shows as a mic beside the settings menu, not a bar over the editing bar: the app
 // pushes every change (window.styliRecording) and the taps go back through Styli.recPause()/recStop(). Where the app
 // offers no recording bridge (the tablet keeps its own bar), the mic never shows. Collapsed it is only the icon —
-// red while it hears, muted while paused — and open it adds pause, stop and the last words heard.
+// red while it hears, muted while paused — and open it adds pause, stop and the attach tap in one row, the words
+// heard wrapped underneath, a handle that makes those words taller and a drag that moves the card anywhere.
 let rec = null; // { starting, paused, live } while a recording runs
 let recOpen = false;
+let recShape = ""; // what the open card holds (starting, attach, attached): the card is rebuilt when it changes
+let recPos = null; // { left, top } once dragged, kept across drawRec() and cleared when the recording ends
+let recLiveH = 0; // the transcription height dragged out, 0 until the person resizes it
+let recFollow = true; // the transcription follows the newest words until the person scrolls it back
+const recClamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+const recPausePath = () => (rec?.paused ? "M8.5 5.5v13l10 -6.5z" : "M9 6v12M15 6v12");
+const recPauseLabel = () => (rec?.paused ? "Resume recording" : "Pause recording");
 const recBtn = typeof Styli.recording === "function"
   ? h("button", { class: "sty-icon-btn rec-btn", type: "button", "aria-label": "Recording", "aria-haspopup": "dialog",
       onclick: () => { recOpen = !recOpen; drawRec(); } }, icon("audire", 20))
   : null;
 const recCard = h("div", { class: "rec-card", role: "group", "aria-label": "Recording", hidden: true });
-window.styliRecording = (s) => { rec = s && s.on ? s : null; if (!rec) recOpen = false; drawRec(); };
+window.styliRecording = (s) => {
+  rec = s && s.on ? s : null;
+  if (!rec) { recOpen = false; recShape = ""; recPos = null; recLiveH = 0; recFollow = true; }
+  drawRec();
+};
 if (recBtn) { recBtn.hidden = true; }
 function drawRec() {
   if (!recBtn) return;
@@ -69,19 +81,111 @@ function drawRec() {
     : recOpen ? "Hide the recording controls" : "Recording: show the controls");
   recCard.hidden = !(rec && recOpen);
   if (!rec || !recOpen) return;
-  recCard.style.top = `${document.getElementById("bar").getBoundingClientRect().bottom + 8}px`;
-  recCard.replaceChildren(...(rec.starting
-    ? [h("span", { class: "rec-skel" }, "Starting a recording")]
-    : [h("div", { class: "rec-row" },
-        h("button", { class: "sty-icon-btn", type: "button", "aria-label": rec.paused ? "Resume recording" : "Pause recording",
-          onclick: () => Styli.recPause() }, pathIcon(rec.paused ? "M8.5 5.5v13l10 -6.5z" : "M9 6v12M15 6v12", 18)),
-        h("button", { class: "sty-icon-btn rec-stop", type: "button", "aria-label": "Stop recording",
-          onclick: () => Styli.recStop() }, pathIcon("M7.5 7.5h9v9h-9z", 18)),
-        h("span", { class: "rec-live", title: rec.live || "" }, rec.live || "")),
-      // The recording in flight is another note's and the app offers the tap: it can be attached to the note open here.
-      rec.canAttach && typeof Styli.recAttach === "function"
-        ? h("button", { class: "rec-attach", type: "button", onclick: () => Styli.recAttach() }, "Attach to this note")
-        : rec.attached ? h("div", { class: "rec-attached" }, "Attached to this note") : null]).filter(Boolean));
+  placeRec();
+  if (rec.starting) { recShape = ""; recCard.replaceChildren(h("span", { class: "rec-skel" }, "Starting a recording")); return; }
+  const attach = !!rec.canAttach && typeof Styli.recAttach === "function";
+  const shape = `${attach}|${!!rec.attached}`;
+  if (shape === recShape && recCard.querySelector(".rec-row")) { updateRec(); return; }
+  recShape = shape;
+  buildRec(attach);
+}
+
+// Where the card sits: under the bar's right side until it is dragged, then exactly where it was let go.
+function placeRec() {
+  recCard.style.right = recPos ? "auto" : "";
+  recCard.style.left = recPos ? `${recPos.left}px` : "";
+  recCard.style.top = `${recPos ? recPos.top : document.getElementById("bar").getBoundingClientRect().bottom + 8}px`;
+}
+
+// Pause, stop and the attach tap in one row, the words heard underneath, and the handle that makes them taller.
+function buildRec(attach) {
+  const live = h("div", { class: "rec-live" }, rec.live || "");
+  live.hidden = !rec.live && !recLiveH;
+  if (recLiveH) live.style.height = `${recLiveH}px`;
+  live.addEventListener("scroll", () => { recFollow = live.scrollTop + live.clientHeight >= live.scrollHeight - 24; });
+  const resize = h("div", { class: "rec-resize", role: "separator", "aria-label": "Resize transcription" });
+  resize.addEventListener("pointerdown", (e) => startResize(e, live));
+  const row = h("div", { class: "rec-row" }, ...[
+    h("button", { class: "sty-icon-btn rec-pause", type: "button", "aria-label": recPauseLabel(), "data-paused": String(!!rec.paused),
+      onclick: () => Styli.recPause() }, pathIcon(recPausePath(), 18)),
+    h("button", { class: "sty-icon-btn rec-stop", type: "button", "aria-label": "Stop recording",
+      onclick: () => Styli.recStop() }, pathIcon("M7.5 7.5h9v9h-9z", 18)),
+    // The recording in flight is another note's and the app offers the tap: it can be attached to the note open here.
+    attach ? h("button", { class: "rec-attach", type: "button", onclick: () => Styli.recAttach() }, "Attach to this note")
+      : rec.attached ? h("div", { class: "rec-attached" }, "Attached") : null,
+  ].filter(Boolean));
+  recCard.replaceChildren(row, live, resize);
+  if (rec.live) live.scrollTop = live.scrollHeight; // the words heard so far start at the newest line
+}
+
+// A tick only rewrites the words themselves, so a drag or a resize in progress is not thrown away with the card.
+function updateRec() {
+  const live = recCard.querySelector(".rec-live");
+  const text = rec.live || "";
+  if (live && live.textContent !== text) {
+    live.textContent = text;
+    live.hidden = !text && !recLiveH;
+    if (!live.hidden && recFollow) live.scrollTop = live.scrollHeight;
+  }
+  const pauseBtn = recCard.querySelector(".rec-pause");
+  if (pauseBtn && pauseBtn.dataset.paused !== String(!!rec.paused)) {
+    pauseBtn.dataset.paused = String(!!rec.paused);
+    pauseBtn.setAttribute("aria-label", recPauseLabel());
+    pauseBtn.replaceChildren(pathIcon(recPausePath(), 18));
+  }
+}
+
+// Dragging the handle under the words makes them taller — 48px up to what still fits under the card's top edge —
+// and the size stays while the card is open.
+function startResize(e, live) {
+  if (e.button) return;
+  e.preventDefault();
+  const handle = e.currentTarget;
+  handle.setPointerCapture?.(e.pointerId);
+  const startY = e.clientY;
+  const startH = live.hidden ? 48 : live.getBoundingClientRect().height;
+  const cardTop = recCard.getBoundingClientRect().top;
+  const move = (ev) => {
+    const room = Math.max(48, Math.min(360, window.innerHeight - cardTop - 96));
+    recLiveH = Math.round(recClamp(startH + ev.clientY - startY, 48, room));
+    live.hidden = false;
+    live.style.height = `${recLiveH}px`;
+  };
+  const end = () => {
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", end);
+    handle.removeEventListener("pointercancel", end);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+}
+
+// The whole card, minus its buttons and the handle, is a drag surface: it goes anywhere that keeps it on screen.
+function startDrag(e) {
+  if (e.button || e.target.closest("button, .rec-resize")) return;
+  const live = e.target.closest(".rec-live");
+  if (live && live.scrollHeight > live.clientHeight) return;
+  const r = recCard.getBoundingClientRect();
+  const gripX = e.clientX - r.left;
+  const gripY = e.clientY - r.top;
+  e.preventDefault();
+  recCard.setPointerCapture?.(e.pointerId);
+  const move = (ev) => {
+    recPos = {
+      left: recClamp(ev.clientX - gripX, 8, window.innerWidth - r.width - 8),
+      top: recClamp(ev.clientY - gripY, 8, window.innerHeight - r.height - 8),
+    };
+    placeRec();
+  };
+  const end = () => {
+    recCard.removeEventListener("pointermove", move);
+    recCard.removeEventListener("pointerup", end);
+    recCard.removeEventListener("pointercancel", end);
+  };
+  recCard.addEventListener("pointermove", move);
+  recCard.addEventListener("pointerup", end);
+  recCard.addEventListener("pointercancel", end);
 }
 document.getElementById("bar").append(
   h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Close and go back", onclick: () => leave() }, icon("back", 22)),
@@ -96,6 +200,7 @@ if (recBtn) {
   // detached node does nothing), and the state asked for: a recording already running as the page opened.
   menuBtn.before(recBtn);
   document.body.append(recCard);
+  recCard.addEventListener("pointerdown", startDrag);
   const s = Styli.recording();
   if (s && s.on) { rec = s; drawRec(); }
 }
