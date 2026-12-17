@@ -347,25 +347,87 @@ def draw_curved_arrow(
 def draw_constellation_bg(
     canvas: Image.Image, W: int, H: int, honey: RGBA, seed: int = 500,
 ) -> Image.Image:
-    """Subtle star-chart dots and thin honey lines in the upper margin of dark Nexus slides."""
+    """Asymmetrical Nexus star-chart clusters matching NexusPalette's Chart dark stops (non-yellow)."""
+    from PIL import ImageFilter
+
+    glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(glow_layer)
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    hr, hg, hb, _ = honey
-    line_c = (hr, hg, hb, 58)
-    dot_c = (hr, hg, hb, 115)
-    # Left & right constellations in the header margins (never obscuring text)
-    clusters = [
-        [(0.06, 0.06), (0.12, 0.09), (0.08, 0.15), (0.16, 0.13), (0.04, 0.20)],
-        [(0.94, 0.07), (0.87, 0.10), (0.92, 0.16), (0.84, 0.15), (0.95, 0.22)],
+
+    # Real Nexus "Chart" dark palette stops (non-yellow: teal, sage, dusty rose, terracotta, starlight)
+    teal = (140, 192, 187)       # #8CC0BB
+    sage = (169, 194, 148)       # #A9C294
+    rose = (214, 143, 134)       # #D68F86
+    terra = (217, 154, 114)      # #D99A72
+    star = (243, 236, 223)       # #F3ECDF
+
+    # Asymmetrical clusters:
+    # 1) Upper-left: richer branching constellation (teal + sage) extending lower down the left margin
+    left_nodes = [
+        (0.055, 0.052, 7.5, teal),   # 0: hub
+        (0.118, 0.078, 4.5, teal),   # 1
+        (0.032, 0.112, 3.8, sage),   # 2
+        (0.095, 0.138, 6.2, sage),   # 3: secondary hub
+        (0.162, 0.122, 3.2, teal),   # 4
+        (0.050, 0.186, 4.2, sage),   # 5
+        (0.128, 0.205, 3.5, sage),   # 6
+        (0.072, 0.242, 2.8, teal),   # 7
     ]
-    for ci, pts in enumerate(clusters):
-        abs_pts = [(px * W, py * H) for px, py in pts]
-        for a, b in zip(abs_pts, abs_pts[1:]):
-            draw_stroke(d, [a, b], line_c, 3, seed=seed + ci * 17, wobble=1.2, step=14.0)
-        for i, (px, py) in enumerate(abs_pts):
-            r = 6 if i % 2 == 0 else 4
-            d.ellipse([px - r, py - r, px + r, py + r], fill=dot_c)
-    return Image.alpha_composite(canvas, layer)
+    left_edges = [(0, 1), (0, 2), (0, 3), (1, 4), (2, 5), (3, 5), (3, 6), (5, 7)]
+
+    # 2) Upper-right: compact, higher asymmetrical constellation (dusty rose + terracotta)
+    right_nodes = [
+        (0.915, 0.046, 6.5, rose),   # 0: hub
+        (0.848, 0.068, 3.8, rose),   # 1
+        (0.958, 0.098, 4.4, terra),  # 2
+        (0.885, 0.116, 5.4, terra),  # 3
+        (0.935, 0.162, 3.2, rose),   # 4
+    ]
+    right_edges = [(0, 1), (0, 2), (0, 3), (2, 3), (3, 4)]
+
+    # Scattered distant starlight dust (asymmetrical, unlinked)
+    dust = [
+        (0.185, 0.044, 2.0, star),
+        (0.022, 0.215, 2.2, teal),
+        (0.195, 0.182, 1.8, sage),
+        (0.805, 0.038, 2.0, star),
+        (0.968, 0.145, 2.2, terra),
+        (0.832, 0.168, 2.0, rose),
+        (0.902, 0.228, 2.4, teal),
+    ]
+
+    scale = max(1.0, W / 1320.0)
+    edge_w = max(2, int(2 * scale))
+
+    for nodes, edges in ((left_nodes, left_edges), (right_nodes, right_edges)):
+        for a, b in edges:
+            ax, ay, _, ac = nodes[a]
+            bx, by, _, bc = nodes[b]
+            mr = (ac[0] + bc[0]) // 2
+            mg = (ac[1] + bc[1]) // 2
+            mb = (ac[2] + bc[2]) // 2
+            d.line([(ax * W, ay * H), (bx * W, by * H)], fill=(mr, mg, mb, 68), width=edge_w)
+        for nx, ny, nr, nc in nodes:
+            px, py = nx * W, ny * H
+            r = nr * scale
+            # Soft star halo for larger Nexus nodes
+            if nr >= 5.0:
+                gr = r * 3.0
+                gdraw.ellipse([px - gr, py - gr, px + gr, py + gr], fill=(nc[0], nc[1], nc[2], 78))
+            d.ellipse([px - r, py - r, px + r, py + r], fill=(nc[0], nc[1], nc[2], 205))
+            # Tiny bright core pinprick
+            cr = max(1.5, r * 0.42)
+            d.ellipse([px - cr, py - cr, px + cr, py + cr], fill=(star[0], star[1], star[2], 190))
+
+    for nx, ny, nr, nc in dust:
+        px, py = nx * W, ny * H
+        r = nr * scale
+        d.ellipse([px - r, py - r, px + r, py + r], fill=(nc[0], nc[1], nc[2], 125))
+
+    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=int(14 * scale)))
+    out = Image.alpha_composite(canvas, glow_layer)
+    return Image.alpha_composite(out, layer)
 
 
 # --- Honey editorial posters (rendered at 2x and downsampled for crisp pen lines) ---

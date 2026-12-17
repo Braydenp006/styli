@@ -75,22 +75,21 @@ jobs:
           shoot() { # $1 the picture's name prefix
             i=0
             for t in $tabs; do
-              # A fixed wait caught the splash, the home screen or a dark screen: wait until the app is in front and past
-              # its splash (its section bar says Tabularium), and start it again if it is not there within a minute.
-              for try in 1 2 3; do
+              # Wait until MainActivity has focus (avoid uiautomator dump, which hangs on active Compose canvases
+              # like Nexus and caused the 60-minute timeout), then give the frame a few seconds to settle.
+              for try in 1 2; do
                 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
                 adb shell am force-stop app.styli.ink
                 adb shell am start -W -n app.styli.ink/.MainActivity --ez styliShots true --ei styliTab $i >/dev/null
                 up=0
-                for _ in $(seq 20); do
-                  if adb shell dumpsys window | grep -q 'mCurrentFocus.*app.styli.ink' &&
-                     adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -q 'text="Tabularium"'; then up=1; break; fi
-                  sleep 3
+                for _ in $(seq 12); do
+                  if adb shell dumpsys window | grep -q 'mCurrentFocus.*app.styli.ink'; then up=1; break; fi
+                  sleep 2
                 done
                 [ $up = 1 ] && break
                 echo "::warning::$1-$t: the app was not on screen (try $try)"; adb logcat -b crash -d | tail -20
               done
-              sleep 3 # let the first frame's animations settle
+              sleep 5 # let the first frame and sample data settle
               adb exec-out screencap -p > "out/android-shots/$1-$t.png"
               i=$((i+1))
             done
@@ -101,8 +100,11 @@ jobs:
             $ANDROID_HOME/emulator/emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
             adb wait-for-device
             until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 5; done
-            sleep 10
+            sleep 5
             adb shell svc power stayon true # a screen that sleeps photographs black
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
             adb install -r -g "$apk"
             adb shell appops set app.styli.ink MANAGE_EXTERNAL_STORAGE allow # the notes folder is in shared storage
             adb shell settings put system accelerometer_rotation 0

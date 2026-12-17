@@ -37,25 +37,46 @@ jobs:
           if [ "$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")" != 0 ]; then
             echo "the other workflow is still running for ${SHA::7}: it publishes both when it finishes"; exit 0
           fi
-          for id in $(jq -r '.[].id' <<<"$runs"); do gh run download "$id" -R "$GITHUB_REPOSITORY" -p 'screenshots*' -D "got/$id" || true; done
-          [ -n "$(find got -name '*.png' 2>/dev/null | head -1)" ] || { echo "no pictures for this commit"; exit 0; }
+          for id in $(jq -r '.[].id' <<<"$runs"); do
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -p 'screenshots*' -D "got/$id" || true
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n 'appstore-screenshots' -D "got/$id/appstore" || true
+          done
+          [ -n "$(find got -name '*.png' -o -name '*.mp4' 2>/dev/null | head -1)" ] || { echo "no pictures for this commit"; exit 0; }
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git clone --depth 1 --branch screenshots "$url" site 2>/dev/null; then :; else
             git init -q site && git -C site checkout -q --orphan screenshots && git -C site remote add origin "$url"
           fi
-          # Each artifact becomes a folder: screenshots-android -> android, screenshots (Apple) -> apple.
+          # Each artifact becomes a folder: screenshots-android -> android, screenshots (Apple) -> apple,
+          # appstore-screenshots -> appstore (including header/ and search-results/ PNG + MP4).
           for id in $(jq -r '.[].id' <<<"$runs"); do
             source=$(jq -r ".[] | select(.id == $id) | .name" <<<"$runs"); link=$(jq -r ".[] | select(.id == $id) | .html_url" <<<"$runs")
             for a in got/$id/*/; do
               name=$(basename "$a"); name=${name#screenshots-}; [ "$name" = screenshots ] && name=apple
-              rm -rf "site/$name" && mkdir -p "site/$name" && cp "$a"*.png "site/$name/"
-              {
-                echo "# $name"; echo
-                echo "From [$source]($link), commit \`${SHA::7}\`, $(date -u '+%Y-%m-%d %H:%M UTC')."; echo
-                for f in $(cd "site/$name" && ls *.png); do echo "### ${f%.png}"; echo; echo "<img src=\"$f\" width=\"420\">"; echo; done
-              } > "site/$name/README.md"
+              rm -rf "site/$name" && mkdir -p "site/$name"
+              if [ "$name" = appstore ]; then
+                cp -R "$a". "site/$name/"
+                {
+                  echo "# App Store assets"; echo
+                  echo "From [$source]($link), commit \`${SHA::7}\`, $(date -u '+%Y-%m-%d %H:%M UTC')."; echo
+                  for f in $(cd "site/$name" && find . -type f \( -name '*.png' -o -name '*.mp4' \) | sed 's|^\./||' | sort); do
+                    echo "### $f"; echo
+                    case "$f" in
+                      *.png) echo "<img src=\"$f\" width=\"420\">" ;;
+                      *.mp4) echo "[Download $f]($f)" ;;
+                    esac
+                    echo
+                  done
+                } > "site/$name/README.md"
+              else
+                cp "$a"*.png "site/$name/"
+                {
+                  echo "# $name"; echo
+                  echo "From [$source]($link), commit \`${SHA::7}\`, $(date -u '+%Y-%m-%d %H:%M UTC')."; echo
+                  for f in $(cd "site/$name" && ls *.png); do echo "### ${f%.png}"; echo; echo "<img src=\"$f\" width=\"420\">"; echo; done
+                } > "site/$name/README.md"
+              fi
             done
           done
           {
