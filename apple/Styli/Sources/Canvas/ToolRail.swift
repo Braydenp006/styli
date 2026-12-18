@@ -284,7 +284,8 @@ struct ToolRail: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, v ? 8 : 2) // a top or bottom toolbar stays thin
+        .padding(.vertical, v ? 8 : 1) // a top or bottom toolbar stays thin: its buttons are shorter than elsewhere too
+        .environment(\.iconBtnHeight, v ? StySize.touch : 34)
         return ViewThatFits(in: v ? .vertical : .horizontal) {
             stack
             ScrollView(v ? .vertical : .horizontal, showsIndicators: false) { stack }
@@ -304,7 +305,7 @@ struct ToolRail: View {
     @ViewBuilder private func entry(_ key: String) -> some View {
         let tool = controller.tool
         if key == "sep" {
-            Rectangle().fill(Sty.border).frame(width: side.vertical ? 28 : 1, height: side.vertical ? 1 : 28).padding(6)
+            Rectangle().fill(Sty.border).frame(width: side.vertical ? 28 : 1, height: side.vertical ? 1 : 20).padding(6)
         } else if key == "gap" {
             Color.clear.frame(width: side.vertical ? 1 : 28, height: side.vertical ? 28 : 1)
         } else if let d = SidebarItems.def(key) {

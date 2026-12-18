@@ -137,7 +137,7 @@ private struct InkScreen: View {
         let canvas = NoteCanvas(notebook: notebook, controller: rail.controller)
             .anchorPreference(key: RailAnchors.self, value: .bounds) { ["canvas": $0] }
             .overlay { SelectionBar(rail: rail, controller: rail.controller) }
-        let bar = ToolRail(rail: rail, controller: rail.controller, side: side)
+        let bar = ToolRail(rail: rail, controller: rail.controller, side: side).tourTarget("ink.rail")
         // The page with its page bar underneath and the zoom pill over its bottom (a phone has no page bar).
         // Over the page's bottom, as on the tablet: the zoom pill, then the page bar and the converted-text sheet (not on a phone).
         let page = GeometryReader { g in
@@ -148,26 +148,28 @@ private struct InkScreen: View {
                     HStack(alignment: .bottom, spacing: 0) {
                         if width == .compact && !full { FolderArrowButton().padding(StySize.space3) }
                         ZoomPill(controller: rail.controller, onFull: full ? nil : { rail.open = nil; addOpen = false; full = true })
+                            .tourTarget("ink.zoom")
                             .frame(maxWidth: .infinity)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if cover == nil && !full && tucked { // tucked away: only the arrow that brings it back
+                        // The whole squircle is the button (not only the arrow drawn in it), and it sits clear of the home bar.
                         Button { tucked = false } label: {
-                            SvgIcon(d: "M6 15l6-6 6 6").frame(width: 20, height: 20).foregroundStyle(Sty.ink)
+                            SvgIcon(d: "M6 15l6-6 6 6").frame(width: 20, height: 20).styThemedButton()
                         }
                         .buttonStyle(.plain)
-                        .styThemedButton()
                         .accessibilityLabel("Show the page bar and converted text")
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.trailing, StySize.space3)
-                        .padding(.bottom, StySize.space3 + g.safeAreaInsets.bottom)
+                        .padding(.bottom, StySize.space4 + max(g.safeAreaInsets.bottom, KeyboardWatch.homeInset))
                     } else if cover == nil && !full { // the cover editor has one page and nothing to convert; full screen is the page and its tools
-                        PageBar(controller: rail.controller)
+                        PageBar(controller: rail.controller).tourTarget("ink.pages")
                         ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: cards != nil,
                                        onOpenNote: { if let r = related { Task.detached { r.load() } } },
                                        onGo: { h in rail.controller.with { $0.showPage(h.page) } },
                                        note: { noteView }, screenHeight: g.size.height, bottomInset: g.safeAreaInsets.bottom,
                                        onTuck: { tucked = true })
+                            .tourTarget("ink.converted")
                     }
                 }
                 // One piece: the sheet, the page bar and the zoom bar and arrow on top move together, never one after the other.
@@ -218,6 +220,8 @@ private struct InkScreen: View {
         .overlay(alignment: .top) {
             ChooseBar(controller: rail.controller) { export($0) }.padding(.top, full ? StySize.space3 : 60)
         }
+        .overlay { EditorTourOverlay(kind: .ink) } // "See the ink editor": its tour, over the real screen
+        .task { if cover == nil { try? await Task.sleep(for: .milliseconds(450)); EditorTour.shared.startIfExpected(.ink) } } // once the page has settled
         .sheet(item: $exported) { e in ShareSheet(items: [e.url]) }
         .modifier(DataWindows(controller: rail.controller))
         .alert(exportError ?? "", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") { exportError = nil } }

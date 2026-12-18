@@ -260,16 +260,30 @@ struct AudireView: View {
         }
     }
 
-    private var sortMenu: some View {
-        Menu {
-            Picker("Sort by", selection: $sortBy) {
-                ForEach(Self.sorts.indices, id: \.self) { i in Text(Self.sorts[i]).tag(i) }
+    /// Under the folders, over the list: the list's name on the left and its order on the right, as a quiet pill menu.
+    private var sortRow: some View {
+        HStack(spacing: StySize.space2) {
+            Text(inFolder.map { Audire.folderName($0) } ?? "All recordings").font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
+            Spacer(minLength: StySize.space2)
+            Menu {
+                Picker("Sort by", selection: $sortBy) {
+                    ForEach(Self.sorts.indices, id: \.self) { i in Text(Self.sorts[i]).tag(i) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(Self.sorts[min(max(sortBy, 0), Self.sorts.count - 1)]).font(StyType.ui).foregroundStyle(Sty.ink).lineLimit(1)
+                    Image(systemName: "arrowtriangle.down.fill").font(.system(size: 8)).foregroundStyle(Sty.inkMuted)
+                }
+                .padding(.horizontal, StySize.space3)
+                .frame(minHeight: 34)
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                .contentShape(StyShape.md)
             }
-        } label: {
-            Image(systemName: "arrow.up.arrow.down").font(.system(size: 16, weight: .medium)).foregroundStyle(Sty.ink)
-                .frame(width: StySize.touch, height: StySize.touch).styThemedButton()
+            .menuStyle(.button).buttonStyle(.plain)
+            .accessibilityLabel("Sort by, \(Self.sorts[min(max(sortBy, 0), Self.sorts.count - 1)])")
         }
-        .accessibilityLabel("Sort by")
+        .padding(.top, StySize.space2)
+        .tourTarget("audire.sort")
     }
 
     @ViewBuilder private var headerButtons: some View {
@@ -298,7 +312,7 @@ struct AudireView: View {
         HStack(spacing: StySize.space2) {
             Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
             Spacer(minLength: StySize.space2)
-            if !selecting { HelpButton(section: .audire, look: .bordered); sortMenu }
+            if !selecting { HelpButton(section: .audire, look: .bordered) }
         }
     }
 
@@ -308,7 +322,7 @@ struct AudireView: View {
                 HStack(spacing: StySize.space2) {
                     Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
                     Spacer(minLength: StySize.space2)
-                    if !selecting { HelpButton(section: .audire, look: .bordered); sortMenu }
+                    if !selecting { HelpButton(section: .audire, look: .bordered) }
                     headerButtons
                 }
                 VStack(alignment: .leading, spacing: StySize.space2) {
@@ -341,6 +355,7 @@ struct AudireView: View {
                 // Sits outside the List so dragged recordings can drop onto any visible folder row.
                 audireFolderTree(l)
             }
+            if !l.isEmpty { sortRow }
             // A List for the swipes: right to left deletes, left to right moves. Long press has both too.
             List {
                 if inFolder != nil && shown.isEmpty {
@@ -351,7 +366,7 @@ struct AudireView: View {
                     Button {
                         if !selecting { showing = r.note }
                         else if pickable(r) { if picked.contains(r.note) { picked.remove(r.note) } else { picked.insert(r.note) } }
-                    } label: { row(r) }.buttonStyle(.plain)
+                    } label: { row(r).tourTarget(r.id == shown.first?.id ? "audire.row" : "audire.row.\(r.id)") }.buttonStyle(.plain)
                         .accessibilityAddTraits(selecting && picked.contains(r.note) ? .isSelected : [])
                         // Lifted, the card keeps its own rounded shape (not the list row's rectangle), and what is dragged
                         // is a small card with the title: Apple's look for a dragged item, as the Tabularium's cards.

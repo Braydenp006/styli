@@ -164,7 +164,7 @@ struct UpdateCardOverlay: View {
     private func heading(t: CGFloat) -> some View {
         Text("Your current version of\nthe app is out of date")
             .font(StyType.title)
-            .foregroundStyle(Sty.ink)
+            .foregroundStyle(Sty.onHoney)
             .multilineTextAlignment(.center)
             .lineLimit(2)
             .minimumScaleFactor(0.72)
@@ -227,7 +227,7 @@ private struct UpdateColosseumInk: View {
                     let t = (progress - CGFloat(i) * travel) / span
                     if t <= 0 { continue }
                     let drawn = t >= 1 ? path : path.trimmedPath(from: 0, to: t)
-                    context.stroke(drawn, with: .color(Sty.ink), style: pen)
+                    context.stroke(drawn, with: .color(Sty.onHoney), style: pen) // charcoal on the honey page, in light and dark alike
                 }
             }
             .task(id: geo.size.width) { paths = UpdateColosseumArt.paths(width: geo.size.width) }

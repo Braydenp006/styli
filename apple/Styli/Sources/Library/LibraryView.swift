@@ -52,6 +52,7 @@ struct LibraryView: View {
     @State private var dropOver: ObjectIdentifier? // the folder it is over
     @State private var swipeBackX: CGFloat = 0 // interactive right-swipe offset when sliding out of a folder
     @State private var swipeBackActive = false
+    @State private var scrollMemory: [ObjectIdentifier: CGFloat] = [:] // how far each folder was scrolled, so coming back keeps the place
 
     private var ui: LibUi { model.ui }
 
@@ -89,6 +90,7 @@ struct LibraryView: View {
             .padding(.horizontal, side)
         }
         .scrollDismissesKeyboard(.immediately)
+        .modifier(FolderScrollMemory(key: ObjectIdentifier(here), saved: $scrollMemory))
         .styTrackScrollMinimize()
         .safeAreaInset(edge: .top, spacing: 0) {
             header(lib, inFolder, compact)
@@ -101,7 +103,8 @@ struct LibraryView: View {
         .offset(x: swipeBackX)
         .background {
             if swipeBackX > 0, let f = inFolder {
-                behind(lib, f.parent.flatMap { $0 === lib.root ? nil : $0 }, compact: compact, side: side)
+                behind(lib, f.parent.flatMap { $0 === lib.root ? nil : $0 }, compact: compact, side: side,
+                       scrolled: scrollMemory[ObjectIdentifier(f.parent ?? lib.root)] ?? 0)
                     .offset(x: -min(90, max(0, 90 - swipeBackX / 4)))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -314,14 +317,16 @@ struct LibraryView: View {
 
     /// The way back up: each folder above this one is a link.
     /// The folder a swipe back goes to, drawn still under the one sliding away: its trail and its contents as they are.
-    private func behind(_ lib: Library, _ folder: Folder?, compact: Bool, side: CGFloat) -> some View {
+    private func behind(_ lib: Library, _ folder: Folder?, compact: Bool, side: CGFloat, scrolled: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: StySize.space2) {
                 if folder != nil { StyIcon(ic: .chevron).rotationEffect(.degrees(180)).styThemedButton() }
                 trail(lib, folder).frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.top, StySize.space2).padding(.bottom, StySize.space3)
-            content(lib, folder, now: nowMs()).padding(.top, StySize.space4)
+            .zIndex(1).background(Sty.bg)
+            // Where the folder behind was left scrolled to, so the swipe uncovers it as it will be.
+            content(lib, folder, now: nowMs()).padding(.top, StySize.space4).offset(y: -scrolled)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, side)
@@ -1026,3 +1031,41 @@ struct PdfChoice {
 
 /// Why a search by meaning found nothing to show, for the person.
 struct MeaningRefusal: Error { let text: String }
+
+/// Keeps each folder's place in the Tabularium's one scroll view: leaving a folder remembers how far down it was, and
+/// coming back to it (a swipe or the back button) puts it there again instead of at the top; a folder opened for the
+/// first time starts at the top. iOS 18 and later; on iOS 17 the list starts at the top as before.
+private struct FolderScrollMemory: ViewModifier {
+    let key: ObjectIdentifier
+    @Binding var saved: [ObjectIdentifier: CGFloat]
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.modifier(FolderScrollMemory18(key: key, saved: $saved))
+        } else {
+            content
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct FolderScrollMemory18: ViewModifier {
+    let key: ObjectIdentifier
+    @Binding var saved: [ObjectIdentifier: CGFloat]
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var y: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, v in y = max(0, v) }
+            .onChange(of: key) { old, new in
+                saved[old] = y
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) {
+                    if let back = saved[new], back > 0 { position.scrollTo(y: back) } else { position.scrollTo(edge: .top) }
+                }
+            }
+    }
+}

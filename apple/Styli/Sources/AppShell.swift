@@ -51,6 +51,7 @@ struct AppShell: View {
     @Environment(\.scenePhase) private var phase
     @EnvironmentObject private var folder: NotesFolder
     @EnvironmentObject private var core: CoreBridge
+    @ObservedObject private var keyboard = KeyboardWatch.shared
     @StateObject private var model = LibraryModel()
     // CI's screenshots start the app with -styliShots YES -styliSection <section> [-styliPanel YES]: no first-start
     // question, and the screen to photograph (see .github/workflows/apple.yml).
@@ -270,7 +271,7 @@ struct AppShell: View {
                             if side { Color.clear.frame(width: barW + StySize.space3).allowsHitTesting(false) }
                         }
                         .safeAreaInset(edge: .bottom, spacing: 0) {
-                            if !side { Color.clear.frame(height: barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) }
+                            if !side { Color.clear.frame(height: keyboard.height > 0 ? 0 : barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) } // the pill is under the keyboard while it is up
                         }
                 }
             }
@@ -314,14 +315,23 @@ struct AppShell: View {
                         .padding(.leading, StySize.space3)
                 }
             }
-            .overlay(alignment: .bottom) {
+            .overlay {
                 if !side {
-                    sectionBar(vertical: false)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                            guard barMeasured else { barH = h; barMeasured = true; return }
-                            withAnimation(h < barH ? RecordingDock.fold(StyA11y.calm) : RecordingDock.morph(StyA11y.calm)) { barH = h }
-                        }
-                        .padding(.bottom, max(g.safeAreaInsets.bottom - 14, 10))
+                    // The pill stays where it is when the keyboard comes up (it ignores the keyboard's room); only a card
+                    // docked in it, which may hold the field being typed in, rises to sit just above the keyboard.
+                    let home = keyboard.height > 0 ? KeyboardWatch.homeInset : g.safeAreaInsets.bottom
+                    let lift = docked != nil ? max(0, keyboard.height - home) : 0
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        sectionBar(vertical: false)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                                guard barMeasured else { barH = h; barMeasured = true; return }
+                                withAnimation(h < barH ? RecordingDock.fold(StyA11y.calm) : RecordingDock.morph(StyA11y.calm)) { barH = h }
+                            }
+                            .padding(.bottom, max(home - 14, 10) + lift)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)

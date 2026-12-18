@@ -58,7 +58,7 @@ struct NoteHeader<Menu: View>: View {
 
             if !phone { IconBtn("Lock: the AI won't change this note (not built yet)", Icons24.LOCK, enabled: false) {} }
 
-            IconBtn("Add an image or a photo", NoteHeaderIcons.plus, action: onAdd)
+            IconBtn("Add an image or a photo", NoteHeaderIcons.plus, action: onAdd).tourTarget("ink.add")
 
             if !phone { IconBtn("Full screen", NoteHeaderIcons.full, action: onFull) }
 
@@ -72,6 +72,7 @@ struct NoteHeader<Menu: View>: View {
             .buttonStyle(StyButtonStyle(primary: true))
             .opacity(convertWhyNot == nil ? 1 : 0.4)
             .accessibilityLabel(convertWhyNot == nil ? "Convert now" : "Convert now, not available: \(convertWhyNot!)")
+            .tourTarget("ink.convert")
 
             menu()
         }
