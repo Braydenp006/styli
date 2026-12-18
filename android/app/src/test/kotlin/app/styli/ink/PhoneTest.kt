@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Phone or tablet is decided by the screen's width alone (Phone.kt), and a phone's covers fit its screen. */
+/** Phone or tablet is decided by the screen's width, and a short height (a phone on its side) (Phone.kt), and a phone's covers fit its screen. */
 class PhoneTest {
     @Test fun underSixHundredDpIsAPhone() {
         for (w in listOf(320, 360, 411, 480, 599)) assertTrue("$w dp", Phone.isCompact(w))
@@ -40,5 +40,13 @@ class PhoneTest {
         assertEquals(listOf(84f, 112f, 160f), Size3.entries.map { folderWidth(it).value })
         assertEquals(Size3.SMALL, LibUi().noteSize)
         assertEquals(Size3.SMALL, LibUi().folderSize)
+    }
+
+    @Test fun foldablesAndPhonesOnTheirSide() {
+        assertTrue(Phone.isCompact(423, 820)) // a passport-style outer screen
+        assertFalse(Phone.isCompact(841, 701)) // its inner screen, unfolded
+        assertFalse(Phone.isCompact(673, 841)) // a book-style inner screen, upright
+        assertTrue(Phone.isCompact(820, 423)) // a phone on its side
+        assertTrue(Phone.isCompact(360, 330)) // a flip's cover screen
     }
 }

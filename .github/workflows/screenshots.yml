@@ -154,6 +154,30 @@ jobs:
             adb emu kill
             while adb devices | grep -q emulator; do sleep 2; done
           done
+          # A passport-style foldable (the Pixel Fold): unfolded, then folded to its wide outer screen. Light only, and
+          # never fatal, so a runner without the fold profile still keeps the phone and tablet pictures.
+          if echo no | avdmanager create avd -n fold -k "system-images;android-35;google_apis;x86_64" -d pixel_fold --force; then
+            $ANDROID_HOME/emulator/emulator -avd fold -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+            adb wait-for-device
+            until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 5; done
+            sleep 8
+            adb shell svc power stayon true
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb install -r -g "$apk"
+            adb shell appops set app.styli.ink MANAGE_EXTERNAL_STORAGE allow
+            adb emu unfold || true
+            sleep 4
+            shoot "fold-inner-light" || true
+            adb emu fold || true
+            sleep 4
+            shoot "fold-outer-light" || true
+            adb emu kill
+            while adb devices | grep -q emulator; do sleep 2; done
+          fi
           ls out/android-shots
       # The watch, in a round Wear OS emulator: ready, recording, synced. Non-fatal, because the wear system
       # image is missing from some runners and none of the phone or tablet pictures should depend on it.

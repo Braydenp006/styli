@@ -76,7 +76,7 @@ struct NoteHeader<Menu: View>: View {
             menu()
         }
         .padding(.horizontal, phone ? 4 : 12)
-        .frame(height: 60)
+        .frame(height: 48)
         .frame(maxWidth: .infinity)
         .background(Sty.surface)
         .overlay(alignment: .bottom) {

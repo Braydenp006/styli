@@ -48,11 +48,12 @@ enum StyliSpace {
 
 /// Type tokens as the system faces stand in for Marcellus and Inter.
 enum StyliType {
-    static let date = Font.system(size: 13, weight: .semibold, design: .serif) // heading 22, smaller for a widget
-    static let body = Font.system(size: 13)                                    // small 13
-    static let lead = Font.system(size: 14, weight: .medium)                   // ui 14
-    static let caption = Font.system(size: 11, weight: .semibold)              // caption 12, tightened for the pill
-    static let badge = Font.system(size: 10, weight: .medium)                  // caption 12, tightened for the map badge
+    static let date = Font.system(size: 17, weight: .semibold)                              // heading, set in the system face for a widget
+    static let body = Font.system(size: 13)                                                 // small 13
+    static let lead = Font.system(size: 14, weight: .medium)                                // ui 14
+    static let caption = Font.system(size: 11, weight: .semibold)                           // caption 12, tightened
+    static let badge = Font.system(size: 10, weight: .medium)                               // caption 12, tightened for the map line
+    static let count = Font.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit() // the open count
 }
 
 // MARK: - Entry and provider
@@ -226,40 +227,56 @@ private struct DailyNoteView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: StyliSpace.x2) {
             header
+            Rectangle().fill(palette.border).frame(height: 0.5)
             if rows.isEmpty { emptyBody } else { rowList }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .containerBackground(palette.bg, for: .widget)
+        .containerBackground(palette.surface, for: .widget)
         .widgetURL(URL(string: "styli://daily")!)
     }
 
+    /// A quiet label, the date, and on the right the open count: plain type and one honey mark, no pills.
     private var header: some View {
-        VStack(alignment: .leading, spacing: StyliSpace.x1) {
-            Text(dateTitle)
-                .font(StyliType.date)
-                .foregroundStyle(palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(status)
-                .font(StyliType.caption)
-                .foregroundStyle(hasOpenTasks ? palette.ink : palette.inkMuted)
-                .lineLimit(1)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(hasOpenTasks ? palette.honey.opacity(0.22) : palette.surface))
-                .overlay { Capsule().strokeBorder(palette.border, lineWidth: 0.5) }
+        HStack(alignment: .firstTextBaseline, spacing: StyliSpace.x2) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(palette.honey).frame(width: 3, height: 10)
+                    Text("Daily note")
+                        .font(StyliType.caption)
+                        .foregroundStyle(palette.inkMuted)
+                }
+                Text(dateTitle)
+                    .font(StyliType.date)
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            Spacer(minLength: 0)
+            if hasOpenTasks, let n = daily?.openTasks.count {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("\(n)").font(StyliType.count).foregroundStyle(palette.ink)
+                    Text("open").font(StyliType.badge).foregroundStyle(palette.inkMuted)
+                }
+            } else {
+                Text(status)
+                    .font(StyliType.badge)
+                    .foregroundStyle(palette.inkMuted)
+                    .lineLimit(1)
+            }
         }
     }
 
     private var rowList: some View {
-        VStack(alignment: .leading, spacing: isMedium ? 5 : 4) {
+        VStack(alignment: .leading, spacing: isMedium ? 6 : 5) {
             ForEach(rows) { row in
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     if row.bullet {
-                        Circle()
-                            .strokeBorder(palette.inkMuted.opacity(0.7), lineWidth: 1.2)
-                            .frame(width: 9, height: 9)
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .strokeBorder(palette.inkMuted.opacity(0.8), lineWidth: 1)
+                            .frame(width: 10, height: 10)
+                    } else {
+                        Rectangle().fill(palette.border).frame(width: 10, height: 1)
                     }
                     Text(row.text)
                         .font(StyliType.body)
@@ -272,7 +289,7 @@ private struct DailyNoteView: View {
 
     private var emptyBody: some View {
         VStack(alignment: .leading, spacing: StyliSpace.x1) {
-            Text("No note for today yet.")
+            Text("Nothing planned yet")
                 .font(StyliType.lead)
                 .foregroundStyle(palette.ink)
             Text("Tasks you add to today's note show here.")
@@ -317,21 +334,24 @@ private struct NexusChartView: View {
                 .padding(2)
             if nexus?.nodes.isEmpty ?? true { emptyMap }
         }
-        .overlay(alignment: .bottomTrailing) { badge }
+        .overlay(alignment: .bottom) { badge }
         .containerBackground(palette.bg, for: .widget)
         .widgetURL(URL(string: "styli://nexus")!)
     }
 
+    /// One plain line along the bottom, over a soft fade so it reads on the map: no pill.
     private var badge: some View {
-        Text(badgeText)
-            .font(StyliType.badge)
-            .foregroundStyle(palette.inkMuted)
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(palette.surface))
-            .overlay { Capsule().strokeBorder(palette.border, lineWidth: 0.5) }
-            .padding(3)
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 1.5).fill(palette.honey).frame(width: 3, height: 9)
+            Text(badgeText)
+                .font(StyliType.badge)
+                .foregroundStyle(palette.inkMuted)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [palette.bg.opacity(0), palette.bg.opacity(0.9)], startPoint: .top, endPoint: .bottom))
     }
 
     private var badgeText: String {

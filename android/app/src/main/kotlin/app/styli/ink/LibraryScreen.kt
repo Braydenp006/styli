@@ -667,6 +667,21 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             // On a phone the search box has a line of its own, under the title (below).
                             if (!phone) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp).tourTarget("tab.search"), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
                             Box(Modifier.padding(start = StySize.space3)) { HelpButton(0, "Tabularium", soft = true) }
+                            // The plus sits up here with the other buttons, as on the iPhone (it was a floating button by the
+                            // write buttons on a tablet).
+                            Box(Modifier.padding(start = StySize.space2)) {
+                                Box(
+                                    Modifier.size(StySize.touch).tourTarget("tab.add").stySoft(StyShapes.Md).clickable { plusOpen = !plusOpen; menuOpen = false },
+                                    contentAlignment = Alignment.Center,
+                                ) { Box(Modifier.rotate(if (plusOpen) 45f else 0f)) { StyIcon(Ic.PLUS, sty.ink, 24.dp) } }
+                                DropdownMenu(plusOpen, { plusOpen = false }) {
+                                    if (settings.dailyNotes) DropdownMenuItem({ Text("Today's note") }, { plusOpen = false; openToday() })
+                                    DropdownMenuItem({ Text("New folder") }, { plusOpen = false; action = Action.NewFolder(here) })
+                                    DropdownMenuItem({ Text("New Markdown file") }, { plusOpen = false; newMarkdown = here })
+                                    DropdownMenuItem({ Text("New from template…") }, { plusOpen = false; picking = true })
+                                    DropdownMenuItem({ Text("Import files") }, { plusOpen = false; onImport(here) })
+                                }
+                            }
                             Box(Modifier.padding(start = StySize.space2)) {
                                 Box(
                                     Modifier.size(StySize.touch).stySoft(StyShapes.Md)
@@ -836,23 +851,6 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                 }
                 if (tab == 0 && !(phone && ui.panelOpen)) { // a phone's folder panel lies over them
-                    // On a phone the plus stands over the two write buttons side by side (a tidy .: rather than a
-                    // three-tall column), with the note buttons lowest, under the thumb.
-                    val fabPlus: @Composable () -> Unit = {
-                        Box {
-                            Box(
-                                Modifier.size(60.dp).tourTarget("tab.add").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab).clickable { plusOpen = true },
-                                contentAlignment = Alignment.Center,
-                            ) { StyIcon(Ic.PLUS, sty.ink, 28.dp) }
-                            DropdownMenu(plusOpen, { plusOpen = false }) {
-                                if (settings.dailyNotes) DropdownMenuItem({ Text("Today's note") }, { plusOpen = false; openToday() })
-                                DropdownMenuItem({ Text("New folder") }, { plusOpen = false; action = Action.NewFolder(here) })
-                                DropdownMenuItem({ Text("New Markdown file") }, { plusOpen = false; newMarkdown = here })
-                                DropdownMenuItem({ Text("New from template…") }, { plusOpen = false; picking = true })
-                                DropdownMenuItem({ Text("Import files") }, { plusOpen = false; onImport(here) })
-                            }
-                        }
-                    }
                     // Both buttons write straight away, no chooser: the stylus makes a handwritten note, the lines a Markdown
                     // one. Holding either opens today's note when daily notes are on.
                     val tapView = androidx.compose.ui.platform.LocalView.current
@@ -911,10 +909,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     // In portrait the buttons stand above the section pill (and above a recording bar in it); in tablet
                     // landscape the pill is along the left, so the usual corner.
                     if (phone) Column(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = StySize.space4, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
-                        fabPlus()
                         Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabWrite() }
                     }
-                    else Row(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = StySize.space6, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabPlus(); fabWrite() }
+                    else Row(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = StySize.space6, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabWrite() }
                 }
             }
             // The panel stays composed (only unplaced while shut), so opening it the first time does not build the whole tree mid-slide.

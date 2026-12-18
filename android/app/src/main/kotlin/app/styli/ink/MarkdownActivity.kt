@@ -86,6 +86,11 @@ class MarkdownActivity : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemNav()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = Storage.saved(this) ?: Vault.rootDir()
@@ -127,6 +132,7 @@ class MarkdownActivity : ComponentActivity() {
         // The padding goes on a frame around the page (a WebView ignores its own), so it stays inside the system bars and above the keyboard.
         val frame = FrameLayout(this).apply { addView(page) }
         setContentView(frame)
+        hideSystemNav()
         ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
             val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             v.setPadding(i.left, i.top, i.right, i.bottom)

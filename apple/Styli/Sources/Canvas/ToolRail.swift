@@ -283,7 +283,8 @@ struct ToolRail: View {
                 HStack(spacing: 0) { ForEach(keys, id: \.offset) { entry($0.element) } }
             }
         }
-        .padding(8)
+        .padding(.horizontal, 8)
+        .padding(.vertical, v ? 8 : 2) // a top or bottom toolbar stays thin
         return ViewThatFits(in: v ? .vertical : .horizontal) {
             stack
             ScrollView(v ? .vertical : .horizontal, showsIndicators: false) { stack }

@@ -5,8 +5,8 @@ enum class SheetHeight { CLOSED, HALF, TALL }
 
 /** The sheet's heights and where a drag lands, as plain functions so they can be tested without a device. */
 object SheetState {
-    const val CLOSED_DP = 56f
-    const val HALF_DP = 216f
+    const val CLOSED_DP = 48f
+    const val HALF_DP = 200f
     const val TALL_SHARE = 0.8f // of the screen's height
     const val FLING_DP = 600f // dp per second: a quicker flick goes on to the next height in its direction
 

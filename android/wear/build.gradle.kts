@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         // GitHub sets STYLI_VERSION_CODE to the Play workflow's run number, as for the phone app.
         versionCode = System.getenv("STYLI_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.1"
+        versionName = "0.2"
     }
     buildTypes {
         release {

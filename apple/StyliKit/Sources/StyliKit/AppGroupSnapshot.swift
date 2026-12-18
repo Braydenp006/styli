@@ -260,6 +260,7 @@ public struct SharedNotesIndex: Codable, Equatable, Sendable {
 public enum AppGroupStore {
     public static let widgetFile = "widget-snapshot.json"
     public static let notesIndexFile = "shared-notes.json"
+    public static let clipsIndexFile = "shared-clips.json"
 
     /// [value] written to [filename] in [dir], replaced in one step.
     public static func save<T: Encodable>(_ value: T, filename: String, in dir: URL? = AppGroup.containerURL) throws {
@@ -274,4 +275,32 @@ public enum AppGroupStore {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent(filename)) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
+}
+
+/// One Audire recording the app copied into the app group as an .m4a (in "shared-audio"), for the iMessage app to send
+/// together with its note.
+public struct SharedClipEntry: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    /// The note's path from the library root, as SharedNoteEntry.relPath has it (its copy may be in "shared-files").
+    public let notePath: String
+    /// The .m4a's name in "shared-audio".
+    public let file: String
+    public let lengthMs: Int64
+    public let madeMs: Int64
+
+    public init(id: String, title: String, notePath: String, file: String, lengthMs: Int64, madeMs: Int64) {
+        self.id = id
+        self.title = title
+        self.notePath = notePath
+        self.file = file
+        self.lengthMs = lengthMs
+        self.madeMs = madeMs
+    }
+}
+
+/// The recordings the iMessage app offers, newest first.
+public struct SharedClipsIndex: Codable, Equatable, Sendable {
+    public let clips: [SharedClipEntry]
+    public init(clips: [SharedClipEntry]) { self.clips = clips }
 }

@@ -219,15 +219,23 @@ function placeFmt() {
   fmt.element.classList.toggle("is-up", typing() && !reading);
   foldersBtn?.classList.toggle("is-hidden", typing()); // the format bar sits there while typing
   kbBtn.classList.toggle("is-up", typing() && !reading);
+  // How much of the page the keyboard covers. The page can be resized for the keyboard too (the app's view shrinking),
+  // and then the visual viewport already ends at the keyboard: never lift by more than the space actually under it.
   const vv = window.visualViewport;
-  const under = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+  const under = vv ? Math.max(0, Math.min(window.innerHeight - vv.height - vv.offsetTop, window.innerHeight * 0.6)) : 0;
   fmt.element.style.transform = phone.matches ? `translateY(${-under}px)` : "";
-  kbBtn.style.transform = phone.matches ? `translateY(${-under}px)` : "";
+  // The down button sits right on top of the bar, joined to it.
+  const lift = fmt.element.offsetHeight + 8 - 1;
+  kbBtn.style.transform = phone.matches ? `translateY(${-(under + lift - 8)}px)` : "";
 }
+// The keyboard and the page's own size settle in separate events, in either order: place the bar again once both have.
+let placing = 0;
+function placeSoon() { placeFmt(); cancelAnimationFrame(placing); placing = requestAnimationFrame(() => requestAnimationFrame(placeFmt)); }
 document.addEventListener("focusin", placeFmt);
 document.addEventListener("focusout", () => setTimeout(placeFmt, 0)); // a tap on the bar moves the focus back at once
-window.visualViewport?.addEventListener("resize", placeFmt);
-window.visualViewport?.addEventListener("scroll", placeFmt);
+window.visualViewport?.addEventListener("resize", placeSoon);
+window.visualViewport?.addEventListener("scroll", placeSoon);
+window.addEventListener("resize", placeSoon);
 phone.addEventListener("change", placeFmt);
 
 // A new, empty note starts with its title line: what is typed there names the note (the app renames it on the way out).

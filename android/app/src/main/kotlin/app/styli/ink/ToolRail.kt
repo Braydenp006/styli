@@ -199,7 +199,7 @@ fun ToolRail(side: RailSide, entries: List<RailEntry>, modifier: Modifier = Modi
     val align = when (side) { RailSide.LEFT -> Alignment.CenterEnd; RailSide.RIGHT -> Alignment.CenterStart; RailSide.TOP -> Alignment.BottomCenter; RailSide.BOTTOM -> Alignment.TopCenter }
     Box(modifier.background(sty.surface), contentAlignment = Alignment.Center) {
         if (vertical) Column(Modifier.padding(8.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) { body() }
-        else Row(Modifier.padding(8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { body() }
+        else Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { body() }
         Box(Modifier.align(align).then(hairline).background(sty.border))
     }
 }
@@ -213,7 +213,7 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
     // moves into the menu, and the lock that is not built yet is left out.
     val phone = isPhone()
     Column(modifier.background(sty.surface)) {
-        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = if (phone) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 8.dp)) {
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = if (phone) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 8.dp)) {
             IconBtn("Back to the Tabularium", Icons24.BACK, onClick = onBack)
             Column(Modifier.weight(1f)) {
                 Text(title, color = sty.ink, fontFamily = DisplayFont, fontSize = 17.sp, maxLines = 1)
@@ -268,7 +268,7 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
     val cols = cells.maxOf { it.col } - minC + 1; val rows = cells.maxOf { it.row } - minR + 1
     val slot = 28.dp
     val k = minOf(1f, 36.dp / (slot * rows), (if (isPhone()) 120.dp else 240.dp) / (slot * cols)) // a phone has room for half the map beside the buttons
-    Row(modifier.fillMaxWidth().height(52.dp).background(sty.bg), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+    Row(modifier.fillMaxWidth().height(44.dp).background(sty.bg), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         IconBtn("Previous page", Icons24.BACK, enabled = current > 0, onClick = onPrev)
         Canvas(
             Modifier.padding(horizontal = 12.dp).size(slot * cols * k, slot * rows * k).semantics { contentDescription = "Pages on the grid, ${cells.size} pages" }
@@ -301,7 +301,7 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
  * and to-dos ([cards]), the related notes the atrium's AI found ([related]), its versions, then the AI switches ([ai]).
  */
 @Composable
-fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, cards: CardStore? = null, cardsKey: Any? = null, onNotice: (String) -> Unit = {}, onShown: (Float) -> Unit = {}, onGo: (HighlightRow) -> Unit) {
+fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, cards: CardStore? = null, cardsKey: Any? = null, onNotice: (String) -> Unit = {}, onShown: (Float) -> Unit = {}, onTuck: (() -> Unit)? = null, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
     var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the note (sticky notes and to-dos, related notes, versions, AI switches)
     val rel = related?.takeIf { it !is RelatedUi.None }
@@ -340,19 +340,19 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
                 }),
             ) {
                 // The grab handle: a short bar that says the sheet can be pulled.
-                Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp).size(width = 36.dp, height = 4.dp).clip(CircleShape).background(sty.borderStrong))
+                Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).size(width = 36.dp, height = 4.dp).clip(CircleShape).background(sty.borderStrong))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (noting) "Note" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
+                    Text(if (noting) "Note" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).clickable(enabled = !open) { onHeight(SheetHeight.HALF) })
                     if (highlights.isNotEmpty()) TextButton({ if (listing) list = 0 else show(1) }) {
                         SteadyText(if (listing) "Converted text" else "Highlights (${highlights.size})", listOf("Converted text", "Highlights (${highlights.size})"), sty.ink, 14.sp)
                     }
                     if (hasNote) TextButton({ if (noting) list = 0 else { ai?.load(); versions?.load(); show(2, tall = true) } }) {
                         SteadyText(if (noting) "Converted text" else "Note", listOf("Converted text", "Note"), sty.ink, 14.sp)
                     }
-                    val up = !open
-                    IconBtn(if (up) "Open converted text" else "Fold converted text", onClick = { onHeight(SheetState.next(height)) }) {
-                        Box(Modifier.rotate(if (up) 0f else 180f)) { SvgIcon(Icons24.UP, sty.ink) }
+                    // Always points down: open, it folds the sheet to its bar; folded, it tucks the bar away, leaving one arrow.
+                    IconBtn(if (open) "Fold converted text" else "Hide this bar", onClick = { if (open) onHeight(SheetHeight.CLOSED) else onTuck?.invoke() }) {
+                        Box(Modifier.rotate(180f)) { SvgIcon(Icons24.UP, sty.ink) }
                     }
                 }
             }

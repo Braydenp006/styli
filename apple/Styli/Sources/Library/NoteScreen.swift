@@ -91,6 +91,7 @@ private struct InkScreen: View {
     @State private var popSize = CGSize.zero
     @State private var exported: Exported?
     @State private var exportError: String?
+    @AppStorage("styli.ink.bottomTucked") private var tucked = false // the page bar and converted text tucked to one arrow, in every ink note
     @State private var sheet: SheetHeight = UserDefaults.standard.bool(forKey: "styliSheet") ? .half : .closed // the converted-text sheet under the page (CI's screenshots open it)
     @EnvironmentObject private var model: LibraryModel
     @EnvironmentObject private var core: CoreBridge
@@ -150,16 +151,28 @@ private struct InkScreen: View {
                             .frame(maxWidth: .infinity)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if cover == nil && !full { // the cover editor has one page and nothing to convert; full screen is the page and its tools
+                    if cover == nil && !full && tucked { // tucked away: only the arrow that brings it back
+                        Button { tucked = false } label: {
+                            SvgIcon(d: "M6 15l6-6 6 6").frame(width: 20, height: 20).foregroundStyle(Sty.ink)
+                        }
+                        .buttonStyle(.plain)
+                        .styThemedButton()
+                        .accessibilityLabel("Show the page bar and converted text")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, StySize.space3)
+                        .padding(.bottom, StySize.space3 + g.safeAreaInsets.bottom)
+                    } else if cover == nil && !full { // the cover editor has one page and nothing to convert; full screen is the page and its tools
                         PageBar(controller: rail.controller)
                         ConvertedSheet(height: $sheet, highlights: highlights, text: converted, ended: false, hasNote: cards != nil,
                                        onOpenNote: { if let r = related { Task.detached { r.load() } } },
                                        onGo: { h in rail.controller.with { $0.showPage(h.page) } },
-                                       note: { noteView }, screenHeight: g.size.height, bottomInset: g.safeAreaInsets.bottom)
+                                       note: { noteView }, screenHeight: g.size.height, bottomInset: g.safeAreaInsets.bottom,
+                                       onTuck: { tucked = true })
                     }
                 }
                 // One piece: the sheet, the page bar and the zoom bar and arrow on top move together, never one after the other.
                 .animation(styMotion(.spring(duration: 0.3)), value: sheet)
+                .animation(styMotion(.spring(duration: 0.3)), value: tucked)
             }
         }
         // The page and its sheet reach the bottom edge (the sheet keeps its text clear of the home bar), unless the toolbar
@@ -433,7 +446,7 @@ private struct InkScreen: View {
             noteMenu
         }
         .padding(.horizontal, 12)
-        .frame(height: 60)
+        .frame(height: 48)
         .frame(maxWidth: .infinity)
         .background(Sty.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(Sty.border).frame(height: 1) }

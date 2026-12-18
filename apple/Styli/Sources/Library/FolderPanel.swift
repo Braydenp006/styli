@@ -14,6 +14,7 @@ struct FolderPanel: View {
     let onFile: (NoteFile) -> Void
     @State private var dragX: CGFloat = 0
     @State private var dragging = false
+    @State private var panelW: CGFloat = 420 // the panel's width, so a swipe carries it all the way off
 
     private var ui: LibUi { model.ui }
 
@@ -46,6 +47,7 @@ struct FolderPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
+        .background(GeometryReader { g in Color.clear.onAppear { panelW = g.size.width }.onChange(of: g.size.width) { _, w in panelW = w } })
         .offset(x: dragX)
         .simultaneousGesture(
             DragGesture(minimumDistance: 16)
@@ -63,8 +65,13 @@ struct FolderPanel: View {
                     }
                     dragging = false
                     if g.translation.width < -90 || g.predictedEndTranslation.width < -220 {
-                        close()
-                        dragX = 0
+                        // Carried on off the edge from where the finger let go, then taken away with no second slide:
+                        // closing with the transition from part way, then setting the offset back, was the bounce.
+                        withAnimation(styMotion(.spring(response: 0.28, dampingFraction: 1))) { dragX = -(panelW + 40) } completion: {
+                            var t = Transaction(); t.disablesAnimations = true
+                            withTransaction(t) { model.panelShown = false }
+                            dragX = 0
+                        }
                     } else {
                         withAnimation(styMotion(.spring(response: 0.32, dampingFraction: 0.86))) { dragX = 0 }
                     }

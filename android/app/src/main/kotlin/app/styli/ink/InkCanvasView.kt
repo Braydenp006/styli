@@ -125,17 +125,18 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
      * factor each moment, so it feels even, while the page glides to its place and lands with a small overshoot). A
      * page shorter than the screen is centred up and down; a taller one has its top at the margin.
      */
-    private fun flyTo(p: PageModel) {
+    /** Flies to [p]; [edgeToEdge] fills the screen's width with the page, its top against the toolbar, with no margin round it (Fit to screen). */
+    private fun flyTo(p: PageModel, edgeToEdge: Boolean = false) {
         val l = layout ?: return
         stopGlide()
         flyTarget = p
-        val s1 = vp.fitScale(maxOf(1, p.page.width))
         val (ox, oy) = l.origin(p)
         val pw = p.page.width.toDouble(); val ph = p.page.height.toDouble()
+        val s1 = if (edgeToEdge) width / maxOf(1.0, pw) else vp.fitScale(maxOf(1, p.page.width))
         fun place(size: Double, view: Int, origin: Double): Double =
             if (size * s1 + 2 * PageGeometry.MARGIN <= view) (view - size * s1) / 2 - origin * s1 else PageGeometry.MARGIN - origin * s1
-        val tx1 = place(pw, width, ox)
-        val ty1 = place(ph, height, oy)
+        val tx1 = if (edgeToEdge) -ox * s1 else place(pw, width, ox)
+        val ty1 = if (edgeToEdge) -oy * s1 else place(ph, height, oy)
         // The page's own middle travels from where it is on the screen to the middle of where it will be.
         val cx = ox + pw / 2; val cy = oy + ph / 2
         val s0 = vp.scale
@@ -198,7 +199,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         if (vp.infinite) { vp.zoomBy(vp.fitScale() / vp.scale, width / 2.0, height / 2.0); pageLayer.invalidate(); return }
         val p = centrePage() ?: return
         if (p !== work) becomeWork(p)
-        flyTo(p)
+        flyTo(p, edgeToEdge = true)
     }
 
     /**

@@ -86,6 +86,7 @@ struct MessagesPickerView: View {
     let onOpen: (URL) -> Void
 
     @State private var index: SharedNotesIndex?
+    @State private var clips: [SharedClipEntry] = [] // Audire recordings the app copied over as .m4a, sent with their notes
     @State private var query = ""
     /// Where the shelf is: empty is the top of the library, the same place Tabularium opens on.
     @State private var currentFolder = ""
@@ -154,7 +155,7 @@ struct MessagesPickerView: View {
             Sty.bg.ignoresSafeArea()
             VStack(spacing: StySize.space2) {
                 header
-                if notes.isEmpty { empty } else { grid }
+                if notes.isEmpty && clips.isEmpty { empty } else { grid }
             }
             .padding(.horizontal, StySize.space3)
             .padding(.top, StySize.space2)
@@ -228,8 +229,56 @@ struct MessagesPickerView: View {
         .overlay(Capsule().strokeBorder(Sty.edge, lineWidth: 1))
     }
 
+    /// The recordings on the top shelf, or those whose name matches a search.
+    private var shownClips: [SharedClipEntry] {
+        guard searching else { return currentFolder.isEmpty ? clips : [] }
+        return clips.filter { $0.title.localizedCaseInsensitiveContains(term) }
+    }
+
+    private var recordings: some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            Text("Recordings").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: StySize.space2) {
+                    ForEach(shownClips) { c in
+                        Button { sendClip(c) } label: {
+                            HStack(spacing: StySize.space2) {
+                                Image(systemName: "waveform").font(StyType.small).foregroundStyle(Sty.honeyText)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(c.title).font(StyType.small).foregroundStyle(Sty.ink).lineLimit(1)
+                                    Text(Audire.clock(c.lengthMs)).font(StyType.caption).foregroundStyle(Sty.inkMuted).monospacedDigit()
+                                }
+                            }
+                            .padding(.horizontal, StySize.space3)
+                            .padding(.vertical, StySize.space2)
+                            .frame(maxWidth: 200, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Sty.surface))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Sty.edge, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Sends the recording and its note")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Sends the recording's audio, then its note when the app has copied the note over too.
+    private func sendClip(_ c: SharedClipEntry) {
+        guard let group = AppGroup.containerURL else { return }
+        let audio = group.appendingPathComponent("shared-audio", isDirectory: true).appendingPathComponent(c.file)
+        guard FileManager.default.fileExists(atPath: audio.path) else { return }
+        onSend(audio, "\(c.title).m4a")
+        let note = c.notePath.split(separator: "/")
+            .reduce(group.appendingPathComponent("shared-files", isDirectory: true)) { $0.appendingPathComponent(String($1)) }
+        if !c.notePath.isEmpty, FileManager.default.fileExists(atPath: note.path) {
+            onSend(note, (c.notePath as NSString).lastPathComponent)
+        }
+    }
+
     private var grid: some View {
         ScrollView {
+            if !shownClips.isEmpty { recordings.padding(.bottom, StySize.space2) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: cardWidth), spacing: StySize.space2, alignment: .top)],
                       alignment: .leading, spacing: StySize.space3) {
                 ForEach(childFolders) { folder in
@@ -395,6 +444,7 @@ struct MessagesPickerView: View {
 
     private func load() {
         index = AppGroupStore.load(SharedNotesIndex.self, filename: AppGroupStore.notesIndexFile)
+        clips = AppGroupStore.load(SharedClipsIndex.self, filename: AppGroupStore.clipsIndexFile)?.clips ?? []
     }
 
     /// Reads only the lightweight things the app already mirrored into the app group: a cover PNG per PDF and handwritten

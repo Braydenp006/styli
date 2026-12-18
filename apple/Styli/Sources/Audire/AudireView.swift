@@ -91,7 +91,7 @@ struct AudireView: View {
 
     /// The recordings showing now (the open folder's), which Select can pick from.
     private var shownNow: [AudireListed] {
-        (list ?? []).filter { Audire.folderOf($0, folders) == (inFolder ?? "") }
+        sorted((list ?? []).filter { Audire.folderOf($0, folders) == (inFolder ?? "") })
     }
 
     /// A recording still being made can't be picked: it is not saved yet.
@@ -246,29 +246,74 @@ struct AudireView: View {
         } catch { self.error = whyText(error, "The recordings couldn't be read") }
     }
 
+    /// The order the recordings show in, kept between visits: 0 newest, 1 oldest, 2 name, 3 longest, 4 shortest.
+    @AppStorage("styli.audire.sort") private var sortBy = 0
+    private static let sorts = ["Newest first", "Oldest first", "Name", "Longest first", "Shortest first"]
+
+    private func sorted(_ l: [AudireListed]) -> [AudireListed] {
+        switch sortBy {
+        case 1: return l.sorted { $0.made < $1.made }
+        case 2: return l.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case 3: return l.sorted { $0.lengthMs > $1.lengthMs }
+        case 4: return l.sorted { $0.lengthMs < $1.lengthMs }
+        default: return l.sorted { $0.made > $1.made }
+        }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort by", selection: $sortBy) {
+                ForEach(Self.sorts.indices, id: \.self) { i in Text(Self.sorts[i]).tag(i) }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down").font(.system(size: 16, weight: .medium)).foregroundStyle(Sty.ink)
+                .frame(width: StySize.touch, height: StySize.touch).styThemedButton()
+        }
+        .accessibilityLabel("Sort by")
+    }
+
+    @ViewBuilder private var headerButtons: some View {
+        // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
+        if selecting {
+            Button("Done") { endSelecting() }.buttonStyle(StyButtonStyle(primary: true))
+        } else {
+            if tour == nil && !(list ?? []).isEmpty {
+                Button("Select") { withAnimation(styMotion(.snappy(duration: 0.2))) { selecting = true; picked = [] } }
+                    .buttonStyle(StyButtonStyle()).disabled(core.api == nil)
+            }
+            Menu {
+                Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
+                Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
+            } label: { StyIcon(ic: .plus, size: 20) }
+            .menuStyle(.button).buttonStyle(StyButtonStyle())
+            .accessibilityLabel("Add")
+            Button(rec.starting ? "Starting" : "Record") { if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true } }
+                .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)
+                .tourTarget("audire.record")
+        }
+    }
+
+    /// The title never squeezes: on a narrow screen the buttons drop to their own row under it.
+    private var titleRow: some View {
+        HStack(spacing: StySize.space2) {
+            Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
+            Spacer(minLength: StySize.space2)
+            if !selecting { HelpButton(section: .audire, look: .bordered); sortMenu }
+        }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
-            HStack(spacing: StySize.space2) {
-                Text("Audire").font(StyType.title).foregroundStyle(Sty.ink)
-                Spacer()
-                if !selecting { HelpButton(section: .audire) }
-                // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
-                if selecting {
-                    Button("Done") { endSelecting() }.buttonStyle(StyButtonStyle(primary: true))
-                } else {
-                    if tour == nil && !(list ?? []).isEmpty {
-                        Button("Select") { withAnimation(styMotion(.snappy(duration: 0.2))) { selecting = true; picked = [] } }
-                            .buttonStyle(StyButtonStyle()).disabled(core.api == nil)
-                    }
-                    Menu {
-                        Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
-                        Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
-                    } label: { StyIcon(ic: .plus, size: 20) }
-                    .menuStyle(.button).buttonStyle(StyButtonStyle())
-                    .accessibilityLabel("Add")
-                    Button(rec.starting ? "Starting" : "Record") { if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true } }
-                        .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)
-                        .tourTarget("audire.record")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: StySize.space2) {
+                    Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
+                    Spacer(minLength: StySize.space2)
+                    if !selecting { HelpButton(section: .audire, look: .bordered); sortMenu }
+                    headerButtons
+                }
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    titleRow
+                    HStack(spacing: StySize.space2) { Spacer(minLength: 0); headerButtons }
                 }
             }
             if selecting { selectionBar }
@@ -288,7 +333,7 @@ struct AudireView: View {
     @ViewBuilder private var listView: some View {
         if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
         if let l = list {
-            let shown = l.filter { Audire.folderOf($0, folders) == (inFolder ?? "") }
+            let shown = sorted(l.filter { Audire.folderOf($0, folders) == (inFolder ?? "") })
             if l.isEmpty && folders.isEmpty {
                 Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.").font(StyType.body).foregroundStyle(Sty.inkMuted)
             } else {

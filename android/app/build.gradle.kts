@@ -50,7 +50,7 @@ android {
         targetSdk = 36
         // GitHub sets STYLI_VERSION_CODE to the Play workflow's run number, so each upload to Play is newer than the last.
         versionCode = System.getenv("STYLI_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.1"
+        versionName = "0.2"
         // The Go core is built for 64-bit ARM only (see the Makefile), so the speech recognizer is too.
         // -PstyliCore=/path/to/stylicore.aar swaps in another core build (an x86_64 one for the emulator) and packages x86_64 too.
         ndk { abiFilters += "arm64-v8a"; if (findProperty("styliCore") != null) abiFilters += "x86_64" }
