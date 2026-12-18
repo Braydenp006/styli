@@ -89,37 +89,28 @@ struct WatchRecordView: View {
         }
     }
 
-    /// Warm charcoal with a soft honey glow at the top. Never stark black.
+    /// The app's own dark ground, flat, as the Tabularium and Audire screens are.
     private var backdrop: some View {
-        ZStack {
-            Styli.background
-            RadialGradient(
-                colors: [Styli.honey.opacity(0.13), Styli.honey.opacity(0)],
-                center: UnitPoint(x: 0.5, y: 0.0),
-                startRadius: 0,
-                endRadius: 155
-            )
-        }
-        .ignoresSafeArea()
+        Styli.background.ignoresSafeArea()
     }
 
+    /// The section's name, as the app's headers write it, with the live dot beside it.
     private var eyebrow: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             RecordingDot(live: recorder.recording && !recorder.paused)
                 .id(recorder.recording && !recorder.paused)
-            Text(recorder.paused ? "PAUSED" : "AUDIRE")
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(2.0)
-                .foregroundStyle(recorder.paused ? Styli.honey : Styli.muted)
+            Text(recorder.paused ? "Paused" : recorder.recording ? "Recording" : "Audire")
+                .font(.system(size: 13, weight: .semibold, design: .serif))
+                .foregroundStyle(recorder.paused ? Styli.honey : Styli.ink)
         }
         .accessibilityHidden(true)
     }
 
     private func clock(compact: Bool) -> some View {
         Text(Self.clock(recorder.elapsedMs))
-            .font(.system(size: compact ? 20 : 24, weight: .semibold, design: .monospaced))
+            .font(.system(size: compact ? 22 : 26, weight: .medium))
             .monospacedDigit()
-            .foregroundStyle(Styli.ink)
+            .foregroundStyle(recorder.recording ? Styli.ink : Styli.muted)
             .accessibilityLabel(recorder.recording ? "Recording, \(Self.spoken(recorder.elapsedMs))" : "Ready to record")
     }
 
@@ -134,7 +125,7 @@ struct WatchRecordView: View {
         } label: {
             ZStack {
                 outerShape
-                    .stroke(Styli.honey.opacity(0.22), lineWidth: 4.5)
+                    .stroke(Styli.hairline, lineWidth: 2)
                 levelTrack(radius: radius)
                 face(size: size, radius: radius)
             }
@@ -152,10 +143,7 @@ struct WatchRecordView: View {
         return ZStack {
             shape
                 .trim(from: 0, to: fill)
-                .stroke(Styli.honey.opacity(0.24), style: StrokeStyle(lineWidth: 8.5, lineCap: .round))
-            shape
-                .trim(from: 0, to: fill)
-                .stroke(Styli.honey, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+                .stroke(Styli.honey, style: StrokeStyle(lineWidth: 3, lineCap: .round))
         }
         .animation(.linear(duration: 0.15), value: recorder.level)
     }
@@ -179,16 +167,7 @@ struct WatchRecordView: View {
         } else {
             ZStack {
                 innerShape
-                    .fill(
-                        LinearGradient(
-                            colors: [Styli.honey, Styli.honey.opacity(0.88)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .padding(inset)
-                innerShape
-                    .strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
+                    .fill(Styli.honey)
                     .padding(inset)
                 AudireWaveIcon(size: size * 0.40, color: Styli.onHoney)
             }
@@ -211,7 +190,7 @@ struct WatchRecordView: View {
     }
 
     private func tactile(_ symbol: String, tint: Color, label: String, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous) // the app's squircle buttons
         return Button(action: action) {
             ZStack {
                 shape.fill(Styli.surface)
@@ -220,7 +199,7 @@ struct WatchRecordView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(tint)
             }
-            .frame(width: 48, height: 36)
+            .frame(width: 52, height: 40)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -287,12 +266,12 @@ private struct RecordingDot: View {
     }
 }
 
-/// Seven rounded bars over a hand-drawn baseline, on a 24-unit grid: the ink-drawn sound wave Styli uses
-/// wherever a recording is shown. Wear OS draws the same mark from the same numbers.
+/// Seven straight rounded bars on a 24-unit grid: the sound mark Styli uses wherever a recording is shown (StyIcons
+/// .audire). Wear OS draws the same mark from the same numbers.
 private struct AudireWaveShape: Shape {
     /// x and half-height of each bar, on the 24-unit grid.
     private static let bars: [(x: CGFloat, half: CGFloat)] = [
-        (3, 2.2), (6, 4.6), (9, 7.0), (12, 3.2), (15, 6.6), (18, 4.2), (21, 2.6)
+        (3, 2), (6, 4.5), (9, 3), (12, 7.5), (15, 4), (18, 5.5), (21, 2.5)
     ]
 
     func path(in rect: CGRect) -> Path {
@@ -303,14 +282,9 @@ private struct AudireWaveShape: Shape {
 
         var path = Path()
         for bar in Self.bars {
-            path.move(to: point(bar.x, 9.5 - bar.half))
-            path.addLine(to: point(bar.x, 9.5 + bar.half))
+            path.move(to: point(bar.x, 12 - bar.half))
+            path.addLine(to: point(bar.x, 12 + bar.half))
         }
-        // Three shallow arcs under the bars, hand-drawn rather than ruled.
-        path.move(to: point(2, 19.6))
-        path.addCurve(to: point(8, 19.6), control1: point(4, 17.2), control2: point(6, 22.0))
-        path.addCurve(to: point(14, 19.6), control1: point(10, 17.2), control2: point(12, 22.0))
-        path.addCurve(to: point(20, 19.6), control1: point(16, 17.2), control2: point(18, 22.0))
         return path
     }
 }

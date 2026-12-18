@@ -448,18 +448,19 @@ extension InkCanvasView {
 
     /// Moves the view to show [p] fitted to the width of the screen, in one smooth "fly" (the zoom changes by the same
     /// factor each moment, so it feels even, while the page glides to its place and lands with a small overshoot).
-    func flyTo(_ p: PageModel) {
+    /// Flies to [p]; [edgeToEdge] fills the screen's width with the page, its top against the toolbar, with no margin round it (Fit to screen).
+    func flyTo(_ p: PageModel, edgeToEdge: Bool = false) {
         guard let l = layout else { return }
         stopGlide()
         flyTarget = p
         let w = Double(bounds.width), h = Double(bounds.height)
-        let s1 = vp.fitScale(max(1, Int(p.page.width)))
         let (ox, oy) = l.origin(p)
         let pw = Double(p.page.width), ph = Double(p.page.height)
+        let s1 = edgeToEdge ? w / max(1, pw) : vp.fitScale(max(1, Int(p.page.width)))
         func place(_ size: Double, _ view: Double, _ origin: Double) -> Double {
             size * s1 + 2 * PageGeometry.MARGIN <= view ? (view - size * s1) / 2 - origin * s1 : PageGeometry.MARGIN - origin * s1
         }
-        let tx1 = place(pw, w, ox), ty1 = place(ph, h, oy)
+        let tx1 = edgeToEdge ? -ox * s1 : place(pw, w, ox), ty1 = edgeToEdge ? -oy * s1 : place(ph, h, oy)
         // The page's own middle travels from where it is on the screen to the middle of where it will be.
         let cx = ox + pw / 2, cy = oy + ph / 2
         let s0 = vp.scale
@@ -505,6 +506,6 @@ extension InkCanvasView {
         if vp.infinite { vp.zoomBy(vp.fitScale() / vp.scale, Double(bounds.width) / 2, Double(bounds.height) / 2); invalidate(); return }
         guard let p = centrePage() else { return }
         if p !== work { becomeWork(p) }
-        flyTo(p)
+        flyTo(p, edgeToEdge: true)
     }
 }

@@ -29,7 +29,7 @@ struct PageBar: View {
             IconBtn("All pages", "M4 3h5a1 1 0 011 1v7a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1zM15 3h5a1 1 0 011 1v7a1 1 0 01-1 1h-5a1 1 0 01-1-1V4a1 1 0 011-1zM4 15h5a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1v-4a1 1 0 011-1zM15 15h5a1 1 0 011 1v4a1 1 0 01-1 1h-5a1 1 0 01-1-1v-4a1 1 0 011-1z") { controller.overview() }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 52)
+        .frame(height: 44)
         .background(Sty.bg)
     }
 

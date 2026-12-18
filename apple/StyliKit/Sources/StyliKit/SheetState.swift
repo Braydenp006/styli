@@ -5,8 +5,8 @@ public enum SheetHeight: CaseIterable { case closed, half, tall }
 
 /// The sheet's heights and where a drag lands, as plain functions so they can be tested without a device.
 public enum SheetState {
-    public static let CLOSED_DP: Float = 56
-    public static let HALF_DP: Float = 216
+    public static let CLOSED_DP: Float = 48
+    public static let HALF_DP: Float = 200
     public static let TALL_SHARE: Float = 0.8 // of the screen's height
     public static let FLING_DP: Float = 600 // dp per second: a quicker flick goes on to the next height in its direction
 

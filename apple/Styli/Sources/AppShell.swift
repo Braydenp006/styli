@@ -210,6 +210,7 @@ struct AppShell: View {
             .onChange(of: model.version, initial: true) { _, _ in
                 WidgetSync.refreshDaily(root: model.root)
                 SharedNotesSync.refresh(root: model.root, lib: model.lib)
+                Task { await SharedAudioSync.refresh(core) } // recordings for the iMessage app, beside their notes
             }
             // A widget's tap comes back as styli://daily or styli://nexus; iMessage ink export fallback uses styli://export-pdf?path=...
             .onOpenURL { url in

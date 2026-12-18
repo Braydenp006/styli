@@ -23,6 +23,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -852,6 +854,9 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     var sheet by remember { mutableStateOf(SheetHeight.CLOSED) } // the converted text under the page
     val sheetOpen = sheet != SheetHeight.CLOSED
     var full by remember { mutableStateOf(false) } // full screen: only the page, and a button to come back
+    val inkCtx = LocalContext.current
+    val prefs = remember { inkCtx.getSharedPreferences("styli-ink", android.content.Context.MODE_PRIVATE) }
+    var tucked by remember { mutableStateOf(prefs.getBoolean("inkBottomTucked", false)) } // the page bar and converted text tucked to one arrow, in every ink note
     val sheetShown = remember { androidx.compose.runtime.mutableFloatStateOf(SheetState.CLOSED_DP) } // the converted-text sheet's height as drawn (the zoom pill rides on it)
     var ink by remember { mutableStateOf(settings.penColor) }
     var hlInk by remember { mutableStateOf(settings.highlighterColor) }
@@ -1489,12 +1494,21 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     RailSide.BOTTOM -> Column(Modifier.fillMaxSize()) { canvasBox(Modifier.weight(1f).fillMaxWidth()); rail(Modifier.fillMaxWidth()) }
                 }
             }
-            if (!full && cover == null) {
+            if (!full && cover == null && tucked) { // tucked away in every ink note: only the arrow that brings it back
+                val tuckSty = LocalSty.current
+                Box(Modifier.fillMaxWidth().padding(12.dp).navigationBarsPadding(), contentAlignment = Alignment.CenterEnd) {
+                    Box(Modifier.size(44.dp).clip(StyShapes.Md).background(tuckSty.raise).border(1.dp, tuckSty.borderStrong, StyShapes.Md)
+                        .clickable { tucked = false; prefs.edit().putBoolean("inkBottomTucked", false).apply() }
+                        .semantics { contentDescription = "Show the page bar and converted text" }, contentAlignment = Alignment.Center) {
+                        SvgIcon(Icons24.UP, tuckSty.ink)
+                    }
+                }
+            } else if (!full && cover == null) {
                 PageBarHost(pagesState, hereState, infinite, canvas)
                 ConvertedSheet(sheet, { sheet = it }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) },
                     onDismissRelated = { related.dismiss(it) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } }, ai = aiFlags,
                     versions = versions, cards = noteCards, cardsKey = file, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
-                    onShown = { sheetShown.floatValue = it }) { canvas?.showPage(it.page) }
+                    onShown = { sheetShown.floatValue = it }, onTuck = { tucked = true; prefs.edit().putBoolean("inkBottomTucked", true).apply() }) { canvas?.showPage(it.page) }
             }
         }
         // Adding things (a picture, a photo), from the plus button in the header.

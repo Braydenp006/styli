@@ -15,6 +15,7 @@ struct ConvertedSheet<Note: View>: View {
     @ViewBuilder let note: () -> Note
     let screenHeight: CGFloat
     var bottomInset: CGFloat = 0 // the home bar's room: the sheet's surface runs under it, its text stays above
+    var onTuck: (() -> Void)? = nil // folded, its down arrow tucks the whole bottom section away, leaving one arrow to bring it back
 
     @State private var list = 0 // 0 converted text, 1 highlights, 2 note
     @State private var dragDp: CGFloat?
@@ -63,13 +64,18 @@ struct ConvertedSheet<Note: View>: View {
                 .fill(Sty.borderStrong)
                 .frame(width: 36, height: 4)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 6)
+                .padding(.top, 4)
             HStack(spacing: 8) {
-                Text(noting ? "Note" : listing ? "Highlights" : "Converted text")
-                    .font(StyType.ui)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Sty.ink)
-                Spacer(minLength: 8)
+                Button { if !open { height = .half } } label: {
+                    Text(noting ? "Note" : listing ? "Highlights" : "Converted text")
+                        .font(StyType.ui)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Sty.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(open ? "" : "Opens the converted text")
                 if !highlights.isEmpty {
                     let hl = "Highlights (\(highlights.count))"
                     Button { if listing { list = 0 } else { show(1) } } label: {
@@ -83,12 +89,13 @@ struct ConvertedSheet<Note: View>: View {
                     }
                     .buttonStyle(StyButtonStyle())
                 }
-                IconBtn(label: open ? "Fold converted text" : "Open converted text", action: { height = SheetState.next(height) }) {
-                    SvgIcon(d: "M6 15l6-6 6 6")
-                        .rotationEffect(.degrees(open ? 180 : 0))
+                // Always points down: open, it folds the sheet to its bar; folded, it tucks the bar away (see NoteScreen).
+                IconBtn(label: open ? "Fold converted text" : "Hide this bar", action: {
+                    if open { height = .closed } else { onTuck?() }
+                }) {
+                    SvgIcon(d: "M6 9l6 6 6-6")
                 }
             }
-            .padding(.top, 2)
         }
         .contentShape(Rectangle())
         .gesture(drag)
