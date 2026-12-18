@@ -14,16 +14,23 @@ private enum NexusLoad {
 }
 
 private let CARD_DOCK: Double = 170 // half the card and its margin: a picked note sits in the middle of what is left
-private let HUB_LINKS = 5
-private let HUB_ZOOM = 1.5
 private let PATH_PANEL: Double = 340 // the Paths panel's width on a wide screen, beside the map
 private let REVEAL_GAP = 0.45 // the tour's reveal: seconds between one constellation starting and the next, round the chart
 private let REVEAL_END = 3.4 // and how long the last one takes, its name included
 private let ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" // a magnifier with a minus
 
-/// The Nexus: the atrium's map of how notes link, drawn on the engraved star chart. Drag to pan, pinch to zoom, tap a note for
-/// its card; the atrium arranges the map, this only draws it. Paths (DESIGN.md, Nexus paths) are drawn on it: picking one
-/// dims the notes off it and draws the route through its stops. The core keeps the last map, so while the atrium can't be
+/// The page's own head room (its name, its pills, its search): the map's buttons keep clear of it.
+private struct ChromeHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// The Nexus: the atrium's map of how notes link, drawn as clusters — each topic a wash of its own colour around its
+/// notes, its name written into it, the notes named where they do not run over each other. Drag to pan, pinch to zoom,
+/// tap a note for its card; the atrium arranges the map, this only draws it. The page's own head holds the map's tools:
+/// the topics as pills (one picked steps the rest of the map back), a search that does the same by name, and the way to
+/// the list. Paths (DESIGN.md, Nexus paths) are drawn on it: picking one dims the notes off it and draws the route
+/// through its stops. The core keeps the last map, so while the atrium can't be
 /// reached the kept one shows, with a line saying how old it is; with no kept map the chart shows empty, with a line saying why. Everything is drawn in points, so the web's sizes carry over unchanged.
 struct NexusView: View {
     @EnvironmentObject private var core: CoreBridge
@@ -44,6 +51,17 @@ struct NexusView: View {
     @State private var openGroups: Set<Int> = []
     @State private var showing: Int? // a note picked in the list, for the map to show with its card
     @State private var onlyTopic: Int? // a topic picked in the list, shown on the map with the rest stepped back
+    @State private var query = "" // the map's search: the notes that do not match are stepped back
+    @State private var chrome: CGFloat = 0 // the page's own head room, so the map's buttons clear it
+
+    /// The notes the search asks for, nil when it is empty. Matching is on the note's own name and its folder.
+    private func matched(_ m: NexusMap) -> [Bool]? {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return nil }
+        return (0..<m.size).map {
+            m.titles[$0].localizedCaseInsensitiveContains(term) || m.folders[$0].localizedCaseInsensitiveContains(term)
+        }
+    }
 
     private func showPaths(_ open: Bool) { pathsOpen = open; if !open && paths.id != nil { paths.open(nil) } }
 
@@ -56,19 +74,19 @@ struct NexusView: View {
                 // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
                 if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.") } else {
                     ZStack(alignment: .topLeading) {
-                        NexusChart(m: m, local: local, shown: !asList && visible, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, onOpen: { opening = $0 },
+                        NexusChart(m: m, local: local, shown: !asList && visible, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, matched: matched(m), chrome: chrome, onOpen: { opening = $0 },
                                    reveal: tour?.reveal == true, tourRoute: tour?.showPath == true ? tour?.route : nil)
                             .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
                         if asList {
+                            // The list sits under the page's own head room, clear of its name and its chips.
                             NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups, local: local, onOnlyTopic: { onlyTopic = $0; asList = false }).background(Sty.bg)
+                                .padding(.top, chrome + StySize.space2)
                         }
-                        VStack(alignment: .leading, spacing: StySize.space2) {
-                            HStack(spacing: StySize.space2) {
-                                Button { asList.toggle() } label: { ReservedLabel(asList ? "Map" : "List", ["Map", "List"]) }
-                                    .font(StyType.ui).foregroundStyle(Sty.ink)
-                                    .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
-                                    .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
-                                // Paths are drawn on the map, so the switch is there only with the map.
+                        // The page's own chrome: its name, the map's topics as a row of cluster pills, and the search.
+                        VStack(alignment: .leading, spacing: StySize.space3) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("Nexus").font(StyType.title).foregroundStyle(Sty.ink)
+                                Spacer(minLength: 0)
                                 if !asList {
                                     Button("Paths") { showPaths(!pathsOpen) }
                                         .font(StyType.ui).foregroundStyle(pathsOpen ? Sty.honeyText : Sty.ink)
@@ -77,18 +95,19 @@ struct NexusView: View {
                                         .accessibilityAddTraits(pathsOpen ? .isSelected : [])
                                         .tourTarget("nexus.paths")
                                 }
-                                // A topic picked in the list: the way back to the whole map sits beside the map's buttons.
-                                if !asList && onlyTopic != nil {
-                                    Button("Show all topics") { onlyTopic = nil }
-                                        .font(StyType.ui).foregroundStyle(Sty.ink)
-                                        .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
-                                        .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
-                                }
-                                Spacer(minLength: 0)
                                 HelpButton(section: .nexus, look: .capsule)
                             }
+                            if !asList {
+                                topicPills(m)
+                                HStack(spacing: StySize.space2) {
+                                    searchField
+                                    filterChip
+                                }
+                            } else {
+                                filterChip
+                            }
                             // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
-                            if let line = m.savedLine, !savedGone, !asList {
+                            if let line = m.savedLine, !savedGone {
                                 Text(line).font(StyType.small).foregroundStyle(Sty.inkMuted)
                                     .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
                                     .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusMd))
@@ -98,12 +117,16 @@ struct NexusView: View {
                             }
                         }
                         .padding(StySize.space4)
+                        .background(alignment: .top) {
+                            GeometryReader { g in Color.clear.preference(key: ChromeHeightKey.self, value: g.size.height) }
+                        }
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
+        .onPreferenceChange(ChromeHeightKey.self) { chrome = $0 }
         .task(id: "\(core.api != nil)-\(tour != nil)") {
             paths.core = core; paths.root = folder.url
             await read()
@@ -165,6 +188,63 @@ struct NexusView: View {
         .padding(.horizontal, StySize.space6).padding(.vertical, StySize.space5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+
+    /// The map's topics as a row of pills: the clusters the map draws, the biggest first. One picked steps the rest of the
+    /// map back — the list's "Show only this topic on the map", on the page itself now.
+    private func topicPills(_ m: NexusMap) -> some View {
+        let topics = m.groups().filter { $0.topic >= 0 }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: StySize.space2) {
+                ForEach(topics, id: \.topic) { g in
+                    let on = onlyTopic == g.topic
+                    Button {
+                        withAnimation(styMotion(.easeInOut(duration: 0.2))) { onlyTopic = on ? nil : g.topic }
+                    } label: {
+                        Text(m.topicName[g.topic].isEmpty ? "Topic \(g.topic + 1)" : m.topicName[g.topic])
+                            .font(StyType.ui).lineLimit(1)
+                            .foregroundStyle(on ? Sty.honeyText : Sty.ink)
+                            .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+                            .background(on ? Sty.honeyTint : Sty.surface, in: Capsule())
+                            .overlay { Capsule().strokeBorder(on ? Sty.honeyText.opacity(0.55) : Sty.edge, lineWidth: 1) }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(m.topicName[g.topic]), \(g.notes.count) \(g.notes.count == 1 ? "note" : "notes")")
+                    .accessibilityAddTraits(on ? [.isSelected] : [])
+                }
+            }
+            .padding(.vertical, 1)
+        }
+    }
+
+    /// The search: what is typed steps the rest of the map back, as picking a topic does, and names what it finds.
+    private var searchField: some View {
+        HStack(spacing: StySize.space2) {
+            Image(systemName: "magnifyingglass").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+            TextField("Search notes", text: $query)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .font(StyType.small).foregroundStyle(Sty.ink)
+        }
+        .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+        .background(Sty.surface, in: Capsule())
+        .overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
+        .accessibilityLabel("Search the map")
+    }
+
+    /// The way between the map and its list, a chip beside the search: the list is where a big map is sifted.
+    private var filterChip: some View {
+        Button { withAnimation(styMotion(.easeInOut(duration: 0.2))) { asList.toggle(); if asList { query = "" } } } label: {
+            HStack(spacing: StySize.space1) {
+                Image(systemName: "line.3.horizontal.decrease").font(StyType.caption)
+                Text(asList ? "Map" : "Filter").font(StyType.ui)
+            }
+            .foregroundStyle(asList ? Sty.honeyText : Sty.ink)
+            .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+            .background(asList ? Sty.honeyTint : Sty.surface, in: Capsule())
+            .overlay { Capsule().strokeBorder(asList ? Sty.honeyText.opacity(0.55) : Sty.edge, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(asList ? "Back to the map" : "Filter the map in a list")
+    }
 }
 
 /// The colour of `v` (0xAARRGGBB, as StyliKit keeps colours).
@@ -180,10 +260,10 @@ private func channels(_ c: Color, dark: Bool) -> (Double, Double, Double) {
     return (Double(r) * 255, Double(g) * 255, Double(b) * 255)
 }
 
-/// What a map needs drawn every frame, worked out once: each topic's ring and the links grouped by strength.
+/// What a map needs drawn every frame, worked out once: each topic's cluster bubble and the links grouped by strength.
 private struct NexusPrep {
-    /// Each topic of two or more notes: its centre and reach, for its dotted ring.
-    let rings: [(topic: Int, x: Double, y: Double, reach: Double)]
+    /// Each topic of two or more notes: the bubble its notes sit in, centre and half-extents, air included.
+    let clusters: [(topic: Int, x: Double, y: Double, rx: Double, ry: Double)]
     /// Links of one rounded strength go in one path: a handful of strokes a frame, not one per link.
     let links: [(alpha: Double, path: Path)]
     let dotScale: CGFloat
@@ -218,10 +298,12 @@ private struct NexusPrep {
             let top = m.topic[i] >= 0 ? Double(most[m.topic[i]]) : 1
             return 0.5 * (1 - Double(m.links[i].count) / top) + 0.15 * Double((i * 7919) % 101) / 101
         }
-        rings = members.enumerated().compactMap { t, list in
+        clusters = members.enumerated().compactMap { t, list in
             if list.count < 2 { return nil }
-            let cx = list.map { m.x[$0] }.reduce(0, +) / Double(list.count), cy = list.map { m.y[$0] }.reduce(0, +) / Double(list.count)
-            return (t, cx, cy, list.map { hypot(m.x[$0] - cx, m.y[$0] - cy) }.max() ?? 0)
+            let xs = list.map { m.x[$0] }, ys = list.map { m.y[$0] }
+            let air = 28.0 // the app's 28 map units of air from a note to what holds it
+            let (x0, x1, y0, y1) = (xs.min() ?? 0, xs.max() ?? 0, ys.min() ?? 0, ys.max() ?? 0)
+            return (t, (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + air, (y1 - y0) / 2 + air)
         }
         // A dense map: smaller dots and fainter links, so the links weave together instead of turning into a blot (nexus.js).
         let many = (Double(m.size - 150) / 850).coerceIn(0, 1)
@@ -289,6 +371,8 @@ private struct NexusChart: View {
     let pathsOpen: Bool
     let showPaths: (Bool) -> Void
     let onlyTopic: Int? // one topic to show on its own, the rest stepped back
+    var matched: [Bool]? = nil // the search's notes, the rest stepped back; nil when the search is empty
+    var chrome: CGFloat = 0 // the page's own head room, so the map's own buttons clear it
     let onOpen: (LocalNote) -> Void
     var reveal = false // the tour: the map builds itself, one topic after another
     var tourRoute: PathRules.Route? // the tour: its sample path, in place of a picked one
@@ -315,7 +399,6 @@ private struct NexusChart: View {
     @State private var sheet = 1 // the Paths sheet: 0 folded, 1 half, 2 tall
     @State private var home: NexusCam? // the view the map opens at, for the way back out after zooming in
     @State private var offMap: String? // why a stop has no spot on the map
-    private static let specks = NexusSky.speckField(7, 260, 1500.0)
 
     private var dark: Bool {
         let (r, g, b) = channels(Sty.bg, dark: scheme == .dark)
@@ -445,18 +528,6 @@ private struct NexusChart: View {
                     .accessibilityLabel("Nexus map")
                     .accessibilityValue(picked >= 0 ? "\(m.titles[picked]) picked, \(m.links[picked].count) links" : "")
 
-                // The picked note's topic, named at the top.
-                let name = picked >= 0 && m.topic[picked] >= 0 ? m.topicName[m.topic[picked]] : ""
-                if !name.isEmpty {
-                    Text(name).font(StyType.ui).foregroundStyle(Sty.ink)
-                        .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space1)
-                        .background(Sty.surface.opacity(0.82), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Sty.edge, lineWidth: 1))
-                        .padding(.top, StySize.space5)
-                        .padding(.trailing, width == .regular ? CARD_DOCK * 2 : 0)
-                        .transition(.opacity.animation(.easeInOut(duration: Double(NexusCamera.LABEL_MS) / 1000)))
-                }
-
                 // A stop shows in the paths panel, with its cover floating beside its note on the map.
                 if stop >= 0, let v = view, let file = local?[m.ids[picked]] {
                     let px = geo.size.width / 2 + v.x + m.x[picked] * v.scale, py = geo.size.height / 2 + v.y + m.y[picked] * v.scale
@@ -492,7 +563,7 @@ private struct NexusChart: View {
                 if let v = view, let home, v.scale > home.scale * 1.05 {
                     IconBtn("Back to the whole map", ZOOM_OUT) { fly(home) }
                         .background(Sty.surface, in: Circle()).overlay { Circle().strokeBorder(Sty.edge, lineWidth: 1) }
-                        .padding(.top, StySize.space4)
+                        .padding(.top, chrome + StySize.space4)
                         .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : StySize.space4)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .transition(.opacity)
@@ -606,9 +677,8 @@ private struct NexusChart: View {
         let ox = w / 2 + v.x, oy = h / 2 + v.y, s = v.scale
         let mx = ox + Double(tilt.tilt.0), my = oy + Double(tilt.tilt.1) // the chart stays put; the notes on it lean
 
-        // The tour's reveal, after the old star charts: the constellations come out one by one round the chart. In each,
-        // the brightest stars flare in first, then the rest; then its lines are traced star to star, and its name shows in
-        // Roman capitals for a moment.
+        // The tour's reveal: the clusters come out one by one, round the map as they lie. In each, the best linked notes
+        // flare in first, then the rest; then its links are traced note to note, and its bubble fades up with its name.
         let rv = revealAt
         func turn(_ t: Int) -> Double { 0.6 + (t >= 0 ? prep.revealRank[t] : Double(prep.revealRank.count)) * REVEAL_GAP }
         func born(_ i: Int) -> Double { turn(m.topic[i]) + prep.revealDelay[i] }
@@ -623,22 +693,40 @@ private struct NexusChart: View {
             return (c.x + (m.x[i] - c.x) * k, c.y + (m.y[i] - c.y) * k)
         }
 
-        // Past a dozen topics the rings pile up into clutter: then only the ring of the picked note's topic.
-        let only = picked >= 0 ? m.topic[picked] : -1
-        let rings = prep.rings.filter { (prep.rings.count <= 12 || $0.topic == only) && (rv == nil || rv! >= turn($0.topic) + 1.2) }
-            .map { NexusSkyDraw.Ring(x: ox + $0.x * s, y: oy + $0.y * s, r: ($0.reach + 28) * s, color: topicColour[$0.topic]) }
-        NexusSkyDraw.drawChart(g, w: w, h: h, paper: paper, line: ink, dark: dark, cx: ox, cy: oy, scale: s, specks: Self.specks, rings: rings)
+        // The page's paper, the whole of it: the map is not on a plate any more, it is the clusters' own ground.
+        g.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(paper))
 
         var c = g
-        c.clip(to: NexusSkyDraw.plate(6, 6, w - 12, h - 12)) // the map stays inside the chart's rounded frame
         let toScreen = CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: mx, ty: my)
         let hair = 1 / displayScale // a hairline: thousands a frame cost little
-        // A picked path: the rest of the map steps back.
+        // What is stepped back: a picked path's notes, a picked topic's, or the search's.
         var onPath: [Bool]?
         if let route { var a = Array(repeating: false, count: m.size); for i in route.at where i >= 0 { a[i] = true }; onPath = a }
         if route == nil, let t = onlyTopic { onPath = m.topic.map { $0 == t } }
+        if route == nil, onPath == nil, let matched { onPath = matched }
         let offPath = AppSettings.FADES[settings.settings.nexusFade.coerceIn(0, AppSettings.FADES.count - 1)] // notes and links off the picked path
         let fade = onPath != nil ? offPath : 1
+
+        // Each topic's cluster: a wash of its own colour filling around its notes, its name written into it. During the
+        // tour's reveal a cluster comes out with its turn, as a constellation does.
+        let wash = dark ? 0.16 : 0.20
+        for cl in prep.clusters {
+            let a = rv == nil ? 1 : ((rv! - turn(cl.topic) - 0.9) / 0.35).coerceIn(0, 1)
+            guard a > 0 else { continue }
+            let colour = topicColour[cl.topic]
+            // a cluster holding one of the notes still on the map keeps its wash; the others step back with their notes
+            let lit = onPath != nil && (0..<m.size).contains { m.topic[$0] == cl.topic && onPath![$0] }
+            let dim = lit ? 1.0 : fade
+            let e = Path(ellipseIn: CGRect(x: mx + (cl.x - cl.rx) * s, y: my + (cl.y - cl.ry) * s,
+                                           width: 2 * cl.rx * s, height: 2 * cl.ry * s))
+            c.fill(e, with: .color(colour.opacity(wash * a * dim)))
+            let rx = cl.rx * s, ry = cl.ry * s
+            guard rx * ry > 900, !m.topicName[cl.topic].isEmpty else { continue } // too small a bubble to name
+            let name = m.topicName[cl.topic]
+            let at = CGPoint(x: mx + (cl.x - cl.rx) * s + 10, y: my + (cl.y - cl.ry) * s + 16)
+            c.draw(Text(name).font(.custom("Inter", size: 13, relativeTo: .caption).weight(.semibold)).foregroundColor(colour.opacity(a * min(1, dim + 0.3))),
+                   at: at, anchor: .leading)
+        }
         if rv != nil {
             var by: [Int: Path] = [:]
             for e in m.ea.indices { // traced from the star that came out first towards the other
@@ -697,36 +785,34 @@ private struct NexusChart: View {
             c.stroke(shape(mx + m.x[picked] * s, my + m.y[picked] * s, r, m.notebook[picked]), with: .color(honey), lineWidth: 2)
         }
 
-        // The reveal: each constellation's name centred right above its own dots, as on a star chart.
-        if let rv {
-            for r in prep.rings {
-                let a = ((rv - turn(r.topic) - 0.9) / 0.3).coerceIn(0, 1) * ((turn(r.topic) + 2.9 - rv) / 0.5).coerceIn(0, 1)
-                if a <= 0 { continue }
-                var minX = Double.greatestFiniteMagnitude, maxX = -Double.greatestFiniteMagnitude
-                var minY = Double.greatestFiniteMagnitude
-                for i in 0..<m.size where m.topic[i] == r.topic {
-                    if m.x[i] < minX { minX = m.x[i] }
-                    if m.x[i] > maxX { maxX = m.x[i] }
-                    if m.y[i] < minY { minY = m.y[i] }
-                }
-                guard minX < maxX else { continue }
-                let cx = mx + (minX + maxX) * 0.5 * s
-                let topY = my + minY * s - 8
-                let name = m.topicName[r.topic].uppercased().map(String.init).joined(separator: "\u{200A}") // spaced out, as carved
-                c.draw(Text(name).font(.custom("Marcellus", size: 15)).foregroundColor(topicColour[r.topic].opacity(a)),
-                       at: CGPoint(x: cx, y: topY), anchor: .bottom)
+        // Every note is named where its name does not run over another: the best connected first, and a name that does
+        // not fit among those already drawn is left out rather than printed over them. The picked note, a path's stops
+        // and the search's finds are named whatever they sit on.
+        var placed: [CGRect] = []
+        var budget = 72 // names past this are scribble: the best connected have said the map already
+        var tries = 0 // and resolving a name is work, so no more than this many are even considered a frame
+        let order = (0..<m.size).sorted { m.links[$0].count != m.links[$1].count ? m.links[$0].count > m.links[$1].count : $0 < $1 }
+        for i in order {
+            let stop = route != nil && onPath?[i] == true
+            let always = i == picked || stop || (route == nil && onPath?[i] == true)
+            if vis(i) < 1 { continue } // the tour: a note is named once it has come out
+            if !always {
+                if budget <= 0 || tries > 96 { continue }
+                tries += 1
             }
-        }
-
-        // Titles only for the picked note (its folder beside it, muted), a picked path's stops, and hubs once zoomed in.
-        for i in 0..<m.size {
-            let stop = onPath?[i] == true
-            if i != picked && !stop && !(route == nil && v.scale > HUB_ZOOM && m.links[i].count >= HUB_LINKS) { continue }
-            let x = mx + m.x[i] * s, y = my + m.y[i] * s
+            let p = spot(i)
+            let x = mx + p.x * s, y = my + p.y * s
             if x < -40 || y < -20 || x > w + 20 || y > h + 20 { continue }
             let title = m.titles[i].count > 22 ? String(m.titles[i].prefix(21)) + "…" : m.titles[i]
             let tx = x + Double(NexusMap.dot(m.links[i].count)) * Double(dotScale) + 4
             let text = c.resolve(Text(title).font(.custom("Inter", size: 12, relativeTo: .caption)).foregroundColor(ink))
+            if !always {
+                let box = text.measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
+                let frame = CGRect(x: tx, y: y - box.height / 2, width: box.width, height: box.height).insetBy(dx: -2, dy: -1)
+                if placed.contains(where: { $0.intersects(frame) }) { continue }
+                placed.append(frame)
+                budget -= 1
+            }
             c.draw(text, at: CGPoint(x: tx, y: y), anchor: .leading)
             if i == picked && !m.folders[i].isEmpty && m.folders[i] != "." {
                 let tw = text.measure(in: CGSize(width: CGFloat.infinity, height: .infinity)).width

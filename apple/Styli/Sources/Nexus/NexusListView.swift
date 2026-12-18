@@ -38,7 +38,7 @@ struct NexusListView: View {
             .padding(.vertical, StySize.space1)
             .stySurface(in: StyShape.lg)
             .padding(StySize.space3)
-            .padding(.top, StySize.touch + StySize.space4) // clear of the Map button, which sits a margin down from the top
+            // the page's own head room is padded on from outside, whatever height it is today
         }
     }
 
