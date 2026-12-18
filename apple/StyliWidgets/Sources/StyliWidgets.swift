@@ -319,10 +319,10 @@ private struct NexusChartView: View {
 
     var body: some View {
         ZStack {
-            // The Nexus's own chart (apple/Shared/NexusChart.swift): the app's engraved plate, its rings, its links and its
-            // dots, from the snapshot the app shares. Only the name and the count pill are the widget's own.
-            NexusChart(snapshot: nexus ?? NexusSnapshot(noteCount: 0, linkCount: 0, nodes: [], edges: []),
-                       labels: labelLimit)
+            // The Nexus's own chart (apple/Shared/NexusSkyChart.swift): the app's engraved plate, its rings, its links and
+            // its dots, from the snapshot the app shares. Only the name and the count pill are the widget's own.
+            NexusSkyChart(snapshot: nexus ?? NexusSnapshot(noteCount: 0, linkCount: 0, nodes: [], edges: []),
+                          labels: labelLimit)
                 .padding(2)
             if nexus?.nodes.isEmpty ?? true { emptyMap }
         }

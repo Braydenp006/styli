@@ -6,7 +6,7 @@ import StyliKit
 import SwiftUI
 import UIKit
 
-struct NexusChart: View {
+struct NexusSkyChart: View {
     let snapshot: NexusSnapshot
     /// How many hubs get their names. The app names them once the map is zoomed in; a widget has no zoom, so it names the
     /// best connected instead.
