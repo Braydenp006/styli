@@ -158,36 +158,6 @@ struct StyIcon: View {
     }
 }
 
-/// A filled folder in `color`: a back with a tab, and a lighter front.
-struct FolderIcon: View {
-    let color: Color
-
-    var body: some View {
-        // A bound portfolio (2026-12-15, option F): the cover in the folder's colour, a darker spine, and at tile size the
-        // pages showing at the top and a tie. Drawn on a 100 by 76 grid.
-        Canvas { ctx, sz in
-            let sx = sz.width / 100, sy = sz.height / 76
-            func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> Path {
-                Path(roundedRect: CGRect(x: x * sx, y: y * sy, width: w * sx, height: h * sy), cornerSize: CGSize(width: r * sx, height: r * sx))
-            }
-            // The spine is the colour a little over a quarter of the way to black: the colour, then black over it.
-            func dark(_ p: Path) { ctx.fill(p, with: .color(color)); ctx.fill(p, with: .color(.black.opacity(0.28))) }
-            if sz.width < 40 { // row size: the cover and its spine
-                ctx.fill(box(4, 6, 92, 68, 8), with: .color(color))
-                dark(box(4, 6, 20, 68, 8))
-                return
-            }
-            let pages = box(10, 2, 84, 66, 5)
-            ctx.fill(pages, with: .color(Sty.raise)); ctx.stroke(pages, with: .color(Sty.borderStrong), lineWidth: 1.5 * sx)
-            ctx.fill(box(4, 8, 88, 66, 6), with: .color(color))
-            dark(box(4, 8, 14, 66, 6))
-            dark(Path(roundedRect: CGRect(x: 80 * sx, y: 38.5 * sy, width: 12 * sx, height: 5 * sy), cornerSize: CGSize(width: 2.5 * sx, height: 2.5 * sy))) // the tie
-            ctx.fill(Path(ellipseIn: CGRect(x: 76 * sx, y: 41 * sy - 4 * sx, width: 8 * sx, height: 8 * sx)), with: .color(Sty.surface))
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// The two-line menu icon; when `open` the lines swing across each other into an X.
 struct MenuIcon: View {
     let open: Bool
@@ -207,12 +177,5 @@ struct MenuIcon: View {
         .frame(width: size, height: size)
         .animation(styMotion(.spring(duration: 0.3)), value: open)
         .accessibilityHidden(true)
-    }
-}
-
-extension Color {
-    /// A colour from StyliKit's ARGB (Kotlin's Int colours), alpha included.
-    init(argb c: UInt32) {
-        self.init(.sRGB, red: Double((c >> 16) & 0xFF) / 255, green: Double((c >> 8) & 0xFF) / 255, blue: Double(c & 0xFF) / 255, opacity: Double((c >> 24) & 0xFF) / 255)
     }
 }

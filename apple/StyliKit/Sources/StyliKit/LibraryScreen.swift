@@ -25,7 +25,14 @@ public func folderChoices(_ lib: Library, _ exclude: Folder? = nil) -> [(Folder,
 /// The first lines of [file] for its cover (marks like # and ** left in, as the desktop's covers have them). Empty if it cannot be read.
 public func markdownCoverText(_ file: NoteFile) -> String {
     guard let d = file.disk else { return "" }
-    guard let f = d.isDir ? d.listFiles()?.first(where: Vault.isMd) : d, f.isFileOnDisk, let h = FileHandle(forReadingAtPath: f.path) else { return "" }
+    guard let f = d.isDir ? d.listFiles()?.first(where: Vault.isMd) : d else { return "" }
+    return markdownCoverText(at: f)
+}
+
+/// The first lines of the Markdown at [url], for its cover: the same words the shelf shows, for anything holding the
+/// note's file rather than the note itself (the Messages picker reads the copy in the app group).
+public func markdownCoverText(at url: URL) -> String {
+    guard url.isFileOnDisk, let h = FileHandle(forReadingAtPath: url.path) else { return "" }
     defer { try? h.close() }
     guard let b = try? h.read(upToCount: 2048) else { return "" } // one read, as Kotlin's InputStream.read(b)
     var text = String(decoding: b, as: UTF8.self)

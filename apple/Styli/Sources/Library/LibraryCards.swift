@@ -17,14 +17,8 @@ func folderWidth(_ s: Size3) -> CGFloat { switch s { case .small: return phoneSm
 /// The gap between cards and tiles: tight at small, so more fit.
 func gridGap(_ s: Size3) -> CGFloat { s == .small ? StySize.space2 : StySize.space3 }
 
-/// A card's inner margin: less on a narrow card, so its cover keeps most of the width.
-func cardInset(_ width: CGFloat) -> CGFloat { width < 100 ? StySize.space2 : StySize.space3 }
-
 /// What a card says under its name: when it was opened, or its kind for a file with no pages.
 func cardSub(_ file: NoteFile, _ now: Int) -> String { file.hasPages ? agoText(now, file.opened) : kindLabel(file.kind) }
-
-/// The time now in Kotlin's milliseconds.
-func nowMs() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
 
 /// A file as a card: cover, name, and a line under it. `picked` is nil outside select mode.
 struct CardFace: View {
@@ -37,11 +31,9 @@ struct CardFace: View {
     var refresh = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let c = color { Capsule().fill(Color(argb: c)).frame(height: 4) }
+        ShelfCard(title: file.name, sub: sub, width: width, color: color, picked: picked) {
             ZStack {
                 CoverView(file: file, width: width - cardInset(width) * 2, height: width * 1.1 - StySize.space2, refresh: refresh)
-                    .padding(.top, StySize.space2)
                 if file.pinned { PinBadge().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(StySize.space1) } // clear of the selection mark, top right
                 if let label = file.missing ? "Missing" : file.contested ? "Conflict" : nil {
                     let settle = onConflict != nil && file.contested && !file.missing
@@ -55,16 +47,8 @@ struct CardFace: View {
                         .accessibilityHint(settle ? "Settle the conflict" : "")
                 }
             }
-            Text(file.name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
-            Text(sub).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(3)
         }
-        .padding(cardInset(width))
-        .frame(width: width, alignment: .leading)
-        .background(Sty.surface, in: StyShape.lg)
-        .overlay { StyShape.lg.strokeBorder(picked == true ? Sty.honeyText : Sty.edge, lineWidth: picked == true ? 2 : 1) }
-        .styDepth(.raised, in: StyShape.lg)
         .overlay(alignment: .topTrailing) { if let p = picked { SelectHex(picked: p).padding(StySize.space2) } }
-        .contentShape(StyShape.lg)
     }
 }
 
@@ -84,53 +68,8 @@ struct FolderFace: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .bottomLeading) {
-                FolderIcon(color: color.map { Color(argb: $0) } ?? Sty.borderStrong).frame(width: width * 0.73, height: width * 0.59)
-                if pinned { PinBadge().offset(x: -4, y: 4) }
-            }
-            Text(name).font(StyType.body).foregroundStyle(Sty.ink).lineLimit(1).padding(.top, StySize.space2)
-            Text(total == 1 ? "1 file" : "\(total) files").font(StyType.small).foregroundStyle(Sty.inkMuted)
-        }
-        .padding(.horizontal, cardInset(width)).padding(.bottom, cardInset(width)).padding(.top, cardInset(width))
-        .frame(width: width)
-        .background(picked == true ? Sty.honeyTint : picked == false ? Sty.surface : Color.clear, in: StyShape.lg)
-        .overlay { if let p = picked { StyShape.lg.strokeBorder(p ? Sty.honeyText : Sty.edge, lineWidth: p ? 2 : 1) } }
-        .overlay(alignment: .topTrailing) { if let p = picked { SelectHex(picked: p).padding(StySize.space2) } }
-        .contentShape(StyShape.lg)
-    }
-}
-
-/// The pin mark: a small wax seal, pressed on the lower-left corner of a card (the selection mark has the top right) and
-/// after the name in a list. Honey-text wax, a honey ring, and a carved S when there is room for it (2026-12-15).
-struct PinBadge: View {
-    var size: CGFloat = 30
-
-    var body: some View {
-        ZStack {
-            SealEdge().fill(Sty.honeyText)
-            Circle().strokeBorder(Sty.honey, lineWidth: max(1, size / 26)).padding(size * 0.2)
-            if size >= 22 { Text("S").font(.custom("Marcellus", size: size * 0.4)).foregroundStyle(Sty.bg).offset(y: size * 0.02) }
-        }
-        .frame(width: size, height: size)
-        .accessibilityElement()
-        .accessibilityLabel("Pinned")
-    }
-}
-
-/// A wax seal's edge: a disc with a soft, wavy rim.
-struct SealEdge: SwiftUI.Shape {
-    func path(in rect: CGRect) -> Path {
-        let c = CGPoint(x: rect.midX, y: rect.midY), r = min(rect.width, rect.height) / 2
-        return Path { p in
-            for k in 0...96 {
-                let a = Double(k) / 96 * 2 * .pi
-                let rr = r * (0.92 + 0.08 * cos(a * 13))
-                let pt = CGPoint(x: c.x + rr * sin(a), y: c.y - rr * cos(a))
-                if k == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-            }
-            p.closeSubpath()
-        }
+        ShelfFolderTile(name: name, color: color, total: total, pinned: pinned, width: width, picked: picked)
+            .overlay(alignment: .topTrailing) { if let p = picked { SelectHex(picked: p).padding(StySize.space2) } }
     }
 }
 
@@ -199,49 +138,14 @@ struct CoverView: View {
     private var ink: some View {
         let p = Covers.shown(file)?.page
         let aspect: CGFloat = p == nil ? 0.75 : p!.infinite ? 1 : CGFloat(p!.width) / CGFloat(max(1, p!.height))
-        let h = min(height, width / aspect), w = h * aspect
+        let w = min(height, width / aspect) * aspect
         let paper: Color = p.map { $0.color != 0 ? Color(argb: $0.color) : .white } ?? .white
-        return ZStack {
-            Rectangle().fill(paper)
-            if let pic = picture {
-                Image(uiImage: pic).resizable().interpolation(.medium)
-            } else {
-                PaperLines(template: p?.template, placeholder: p == nil)
-            }
-        }
-        .frame(width: w, height: h)
-        .overlay { Rectangle().strokeBorder(Sty.border, lineWidth: 1) }
-        .frame(width: width, height: height)
-        .task(id: "\(Covers.version(file))-\(Covers.bucket(Int(w)))-\(refresh)") { picture = PagePicture.cover(file, px: w) }
-    }
-}
-
-/// What a cover shows while it has no picture: the paper's ruling (the paper is white in both themes, so its lines are too).
-private struct PaperLines: View {
-    let template: Template?
-    let placeholder: Bool
-
-    var body: some View {
-        Canvas { ctx, size in
-            let w = size.width, h = size.height, step = h / 14
-            let ruling = Color(argb: 0xFFC9_D3E6)
-            var path = Path()
-            if placeholder { // a PDF with no pages yet: grey bars like a page of text
-                var y = step * 2, i = 0
-                while y < h - step { path.move(to: CGPoint(x: step, y: y)); path.addLine(to: CGPoint(x: w - step * (i % 3 == 2 ? 4 : 1), y: y)); y += step; i += 1 }
-                ctx.stroke(path, with: .color(Color(argb: 0xFFB8_B8B8)), lineWidth: 1.5)
-                return
-            }
-            guard let t = template, t != .blank else { return }
-            if [.lined, .linedNarrow, .linedWide].contains(t) {
-                var y = step * 2
-                while y < h { path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: w, y: y)); y += step }
-            } else { // every other style looks like a grid at this size
-                var y = step; while y < h { path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: w, y: y)); y += step }
-                var x = step; while x < w { path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: h)); x += step }
-            }
-            ctx.stroke(path, with: .color(ruling), lineWidth: 0.5)
-        }
+        let content: ShelfPage.Content
+        if let picture { content = .picture(picture) }
+        else if let p { content = .ruling(p.template, aspect: aspect) }
+        else { content = .ruling(nil, aspect: aspect) }
+        return ShelfPage(content: content, width: width, height: height, paper: paper)
+            .task(id: "\(Covers.version(file))-\(Covers.bucket(Int(w)))-\(refresh)") { picture = PagePicture.cover(file, px: w) }
     }
 }
 
@@ -254,18 +158,7 @@ private struct MarkdownCover: View {
     @State private var text = ""
 
     var body: some View {
-        let h = min(height, width / 0.75)
-        Text(text)
-            .font(.system(size: h * 0.065))
-            .lineSpacing(h * 0.02)
-            .foregroundStyle(Color(argb: 0xFF3A_3630))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(h * 0.07)
-            .frame(width: h * 0.75, height: h)
-            .clipped()
-            .background(Color.white)
-            .overlay { Rectangle().strokeBorder(Sty.border, lineWidth: 1) }
-            .frame(width: width, height: height)
+        ShelfPage(content: .text(text), width: width, height: height)
             .task(id: "\(file.modified)-\(refresh)") {
                 let f = file
                 text = await Task.detached { markdownCoverText(f) }.value

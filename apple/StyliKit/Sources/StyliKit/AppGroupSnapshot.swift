@@ -176,14 +176,43 @@ public struct SharedNoteEntry: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// A folder in the index the iMessage app shelves: its path from the library root, its colour, and how many notes it
+/// holds (its own and those in the folders below it), so the picker can draw the portfolio the Tabularium draws.
+public struct SharedFolderEntry: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    /// The folder's own colour (ARGB), or nil for one left in the theme's neutral ink.
+    public let color: UInt32?
+    public let count: Int
+    public let pinned: Bool
+
+    public init(id: String, name: String, color: UInt32?, count: Int, pinned: Bool) {
+        self.id = id
+        self.name = name
+        self.color = color
+        self.count = count
+        self.pinned = pinned
+    }
+}
+
 /// The note index the iMessage app searches.
 public struct SharedNotesIndex: Codable, Equatable, Sendable {
     public let updatedAt: Date
     public let notes: [SharedNoteEntry]
+    public let folders: [SharedFolderEntry]
 
-    public init(updatedAt: Date, notes: [SharedNoteEntry]) {
+    public init(updatedAt: Date, notes: [SharedNoteEntry], folders: [SharedFolderEntry] = []) {
         self.updatedAt = updatedAt
         self.notes = notes
+        self.folders = folders
+    }
+
+    /// An index written before folders were shelved reads with none of them, rather than failing to load.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        notes = try c.decode([SharedNoteEntry].self, forKey: .notes)
+        folders = try c.decodeIfPresent([SharedFolderEntry].self, forKey: .folders) ?? []
     }
 }
 

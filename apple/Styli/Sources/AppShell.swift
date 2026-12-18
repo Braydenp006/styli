@@ -221,7 +221,7 @@ struct AppShell: View {
             // The home screen's widgets and iMessage app stay in step with the folder on every change.
             .onChange(of: model.version, initial: true) { _, _ in
                 WidgetSync.refreshDaily(root: model.root)
-                SharedNotesSync.refresh(root: model.root)
+                SharedNotesSync.refresh(root: model.root, lib: model.lib)
             }
             // A widget's tap comes back as styli://daily or styli://nexus; iMessage ink export fallback uses styli://export-pdf?path=...
             .onOpenURL { url in

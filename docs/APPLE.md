@@ -9,6 +9,7 @@ apple/
   Frameworks/Stylicore.xcframework   the Go core (make ios-core, on a Mac; not committed)
   Frameworks/sherpa-onnx.xcframework, onnxruntime.xcframework   Audire's voice model runner (make ios-sherpa; not committed)
   StyliKit/                          Swift package: the tablet's logic, ported from Kotlin, with its tests (plus AppGroupSnapshot models)
+  Shared/                            design tokens and the Tabularium's shelf cards, compiled into both the app and StyliMessages
   Styli/                             the app (SwiftUI), iPad and iPhone; project.yml makes the Xcode project
   StyliWidgets/                      WidgetKit extension: Daily Note widget (styli://daily) and Nexus Map chart widget (styli://nexus)
   StyliMessages/                     iMessage extension: preview cards for all notes, full-file send (.md/.pdf), and ink-to-PDF export
@@ -17,7 +18,7 @@ apple/
 
 - **The Go core** is the same `core/mobile` package the Android tablet uses, bound with gomobile for iOS. Sync, pairing, deletes and clearing stay in Go: nothing of that is written again in Swift.
 - **StyliKit** holds everything from the Kotlin app that is not a screen: the ink log, the page model, geometry (erasing, lasso, shapes, connectors, lines, ruler), tables, formulas, charts, notebooks and the notes folder, path rules and note cards. It is plain Swift with no UIKit, so it builds and runs its tests on Linux as well as on a Mac (`cd apple/StyliKit && swift test`).
-- **The app** draws the screens with SwiftUI and the canvas with its own Apple Pencil view, on top of StyliKit and the core.
+- **The app** draws the screens with SwiftUI and the canvas with its own Apple Pencil view, on top of StyliKit and the core. `Shared/` holds the design tokens (`Tokens.swift`, `Depth.swift`) and the shelf's cards (`ShelfCards.swift`: the bound folder, a note's card and the page it shows), which `project.yml` compiles into the app and the iMessage extension alike, so the Messages picker draws the Tabularium's own folders and covers instead of a copy of them.
 
 ## Building on a Mac
 

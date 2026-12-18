@@ -26,6 +26,7 @@ targets:
     sources:
       - path: Sources
       - path: Resources
+      - path: ../Shared # the design tokens and the shelf's cards, drawn once for the app and the Messages extension
     dependencies:
       - package: StyliKit
         product: StyliKit
@@ -168,6 +169,7 @@ targets:
     sources:
       - path: ../StyliMessages/Sources
       - path: ../StyliMessages/Resources
+      - path: ../Shared # the same tokens and shelf cards the Tabularium draws, so a note looks the same here
     dependencies:
       - package: StyliKit
         product: StyliKit

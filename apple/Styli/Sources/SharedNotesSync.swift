@@ -18,14 +18,27 @@ enum SharedNotesSync {
 
     /// Copies the newest notes under `root` into the app group and writes the index the extension reads. Runs off the
     /// main thread, so a library of many notes does not hold up the screen; nothing happens without a library or a group.
-    static func refresh(root: URL?) {
+    static func refresh(root: URL?, lib: Library?) {
         guard let root, let group = AppGroup.containerURL else { return }
+        let shelved = lib.map { folders(of: $0) } ?? []
         Task.detached(priority: .utility) {
             let notes = notes(under: root)
             mirror(notes, from: root, into: group)
             mirrorThumbs(notes, from: root, into: group)
-            let index = SharedNotesIndex(updatedAt: Date(), notes: notes)
+            let index = SharedNotesIndex(updatedAt: Date(), notes: notes, folders: shelved)
             try? AppGroupStore.save(index, filename: AppGroupStore.notesIndexFile, in: group)
+        }
+    }
+
+    /// The library's folders as the picker shelves them: each one's path from the root, its own colour, and every note it
+    /// holds under it, counted the way its tile counts them.
+    private static func folders(of lib: Library) -> [SharedFolderEntry] {
+        lib.root.allFolders().compactMap { folder in
+            guard folder !== lib.root else { return nil }
+            let path = lib.path(folder).joined(separator: "/")
+            guard !path.isEmpty else { return nil }
+            return SharedFolderEntry(id: path, name: folder.name, color: folder.color,
+                                     count: folder.allFiles().count, pinned: folder.pinned)
         }
     }
 
