@@ -46,6 +46,9 @@ final class InkCanvasView: UIView {
 
     /// A double-tap on the page, in page coordinates, for the action Settings's Gestures chose.
     var onDoubleTap: ((Float, Float) -> Void)?
+    var lastTapAt: TimeInterval = 0
+    var lastTapX: CGFloat = 0
+    var lastTapY: CGFloat = 0
 
     /// A scribble with the pen rubs out the strokes it crosses instead of being added (Settings's Gestures).
     var scribbleErase = true
@@ -349,13 +352,6 @@ final class InkCanvasView: UIView {
         hover.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)] // not a mouse or trackpad pointer
         hover.cancelsTouchesInView = false
         addGestureRecognizer(hover)
-        // A double-tap on the page does the action Settings chose (CanvasClip, NoteCanvas). A finger's: the pencil's own
-        // double-tap is [onPencilTap], and the pen draws where it lands.
-        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(pageDoubleTapped(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        doubleTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        doubleTap.cancelsTouchesInView = false
-        addGestureRecognizer(doubleTap)
         rebuildLayout(true)
     }
 
@@ -364,13 +360,6 @@ final class InkCanvasView: UIView {
 
     /// pageLayer.invalidate() on Android.
     func invalidate() { pageLayer.setNeedsDisplay() }
-
-    /// A double-tap on the page: the action Settings chose, at the point tapped (page units).
-    @objc func pageDoubleTapped(_ tap: UITapGestureRecognizer) {
-        guard let onDoubleTap else { return }
-        let at = tap.location(in: self)
-        onDoubleTap(Float(geometry.toPageX(Double(at.x))), Float(geometry.toPageY(Double(at.y))))
-    }
 
     func clearCaches() {
         placed.removeAll(); layouts.removeAll(); shapeLayouts.removeAll(); cellLayouts.removeAll(); dottedPaths.removeAll()

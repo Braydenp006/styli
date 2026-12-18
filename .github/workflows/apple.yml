@@ -268,16 +268,6 @@ jobs:
                 [ "$shot" = note-dark ] && xcrun simctl ui "$id" appearance light
               done
             fi
-            # Record the auto-playing onboarding tour as an App Store Preview video (15-30s).
-            kind="ipad"; [ "$id" = "$phone" ] && kind="iphone"
-            xcrun simctl terminate "$id" "$bundle" || true
-            xcrun simctl io "$id" recordVideo --codec=h264 --force "raw-preview-$kind.mp4" &
-            rec_pid=$!
-            sleep 1
-            xcrun simctl launch "$id" "$bundle" -styliShots YES -styliPreview YES
-            sleep 28
-            kill -INT "$rec_pid" 2>/dev/null || true
-            wait "$rec_pid" 2>/dev/null || true
             xcrun simctl terminate "$id" "$bundle" || true
             xcrun simctl shutdown "$id" || true
           done
@@ -338,7 +328,6 @@ jobs:
             fi
           ) || true
           mkdir -p screenshots && cp shot-*.png screenshots/
-          mkdir -p raw-previews && cp raw-preview-*.mp4 raw-previews/ 2>/dev/null || true
           exit $ok
 
       # Every picture above, to download from the run's page (Artifacts, screenshots).
@@ -349,9 +338,9 @@ jobs:
           path: apple/Styli/screenshots/
           if-no-files-found: ignore
 
-      # Frame the simulator shots into App Store Connect 6.9" iPhone and 13" iPad slides, and encode the tour previews
+      # Frame the simulator shots into App Store Connect 6.9" iPhone, 13" iPad and iPhone Duo slides,
       # plus the animated Product Page Header (21:9) and Search Results Card (3:2).
-      - name: Build framed App Store screenshots and tour previews
+      - name: Build framed App Store screenshots and creative headers
         if: always()
         run: |
           python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
@@ -360,18 +349,6 @@ jobs:
             python3 apple/tools/appstore_shots.py apple/Styli/screenshots apple/Styli/appstore-screenshots --imessage-dir apple/StyliMessages/screenshots || true
           fi
           python3 apple/tools/appstore_header.py apple/Styli/appstore-screenshots || true
-          if [ -d apple/Styli/raw-previews ]; then
-            for kind in iphone ipad; do
-              raw="apple/Styli/raw-previews/raw-preview-$kind.mp4"
-              [ -f "$raw" ] || continue
-              res="886:1920"; [ "$kind" = "ipad" ] && res="1200:1600"
-              out="apple/Styli/appstore-screenshots/previews/$kind/preview.mp4"
-              mkdir -p "$(dirname "$out")"
-              ffmpeg -y -ss 1 -i "$raw" -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
-                -t 27 -vf "scale=${res}:force_original_aspect_ratio=decrease,pad=${res}:(ow-iw)/2:(oh-ih)/2,fps=30" \
-                -c:v libx264 -profile:v high -pix_fmt yuv420p -c:a aac -b:a 128k -shortest -movflags +faststart "$out" || true
-            done
-          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

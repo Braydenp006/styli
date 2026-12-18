@@ -130,12 +130,22 @@ extension InkCanvasView {
             }
             velocity.removeAll()
             if !glides && !pulled && !pinched && !palmLifted && slid > Double(Self.SLIDE_MIN_PX) { settle() } // otherwise it settles when the glide ends
-            let tapped = !pinched && !palmLifted && moveTotal < Double(Self.TAP_PX) * 1.5
+            let tapped = !pinched && !palmLifted && moveTotal < Double(Self.TAP_PX) * 2.5
             let farAway = layout != nil && !vp.infinite && vp.percent(max(1, Int(work.page.width))) < Self.ZOOMED_OUT_PERCENT
             // Seen from afar: a tap on a page zooms into it (or ticks it while pages are chosen); one on an empty cell shows its plus, and one on that plus adds a page.
             if tapped && farAway { tapFromAfar(lastX, lastY) }
-            // A clean finger tap on a picture (not seen from afar, not a palm, not just after the pen) selects it.
-            if tapped && !farAway && now - penSeenAt > Self.PEN_QUIET_MS && !palm.tooBig(size) { tapPicture(lastX, lastY) }
+            // Two deliberate finger taps fire the programmable double-tap gesture right away (never blocked by PEN_QUIET_MS,
+            // since undoing right after lifting Apple Pencil is the most common case).
+            if tapped && !farAway && !palm.tooBig(size) {
+                let dist = hypot(lastX - lastTapX, lastY - lastTapY)
+                if onDoubleTap != nil && now - lastTapAt <= 0.38 && dist <= 48 {
+                    lastTapAt = 0
+                    onDoubleTap?(Float(geometry.toPageX(Double(lastX))), Float(geometry.toPageY(Double(lastY))))
+                } else {
+                    lastTapAt = now; lastTapX = lastX; lastTapY = lastY
+                    if now - penSeenAt > Self.PEN_QUIET_MS { tapPicture(lastX, lastY) }
+                }
+            }
             gestureActive = false
         case .cancel:
             carrying.cancelHold()

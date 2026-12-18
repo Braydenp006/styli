@@ -1119,6 +1119,28 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             onSelectTab = { tab = it },
             onSettingsSync = { settings.section = SettingsSection.SYNC; tab = 4 },
         )
+        androidx.compose.runtime.LaunchedEffect(Unit) { UpdateChecker.checkIfNeeded(context) }
+        if (!TourState.active) UpdateCardOverlay()
+        // Subtle `?` help button on every screen: replays the tour for this tab, or hides help buttons in the future.
+        if (!TourState.active && !TourState.hideHelp && !Shots.on && !ui.panelOpen) {
+            var helpOpen by remember { mutableStateOf(false) }
+            val sectionName = tabs.getOrNull(tab)?.second ?: "this screen"
+            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = StySize.space2, end = StySize.space3)) {
+                Box(
+                    Modifier.size(28.dp).clip(CircleShape).background(sty.surface.copy(alpha = 0.85f))
+                        .border(1.dp, sty.border, CircleShape)
+                        .clickable { helpOpen = true }
+                        .semantics { contentDescription = "Help for $sectionName" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("?", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+                }
+                DropdownMenu(helpOpen, { helpOpen = false }) {
+                    DropdownMenuItem({ Text("Replay tour for $sectionName") }, { helpOpen = false; TourState.startTab(tab) })
+                    DropdownMenuItem({ Text("Hide help buttons") }, { helpOpen = false; TourState.setHideHelp(context, true) })
+                }
+            }
+        }
         // Top message card (8 seconds, screen-reader announced, swipe up to dismiss, with optional Undo action).
         val msg = ui.notice
         val onUndo = ui.undo

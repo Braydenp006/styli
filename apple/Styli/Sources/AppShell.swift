@@ -95,6 +95,29 @@ struct AppShell: View {
                     onStartPairing: { AppSettingsStore.shared.open(.sync); section = .settings }
                 )
             }
+            .overlay {
+                if !tour.active { UpdateCardOverlay() }
+            }
+            .onAppear { UpdateChecker.shared.checkIfNeeded() }
+            // Subtle `?` help button on every screen: replays the tour for this section, or hides help buttons in the future.
+            .overlay(alignment: .topTrailing) {
+                if !tour.active && !tour.hideHelp && !UserDefaults.standard.bool(forKey: "styliShots") && !model.panelShown {
+                    Menu {
+                        Button("Replay tour for \(section.title)") { tour.start(section: section) }
+                        Button("Hide help buttons", role: .destructive) { tour.setHideHelp(true) }
+                    } label: {
+                        Text("?")
+                            .font(StyType.caption.weight(.bold))
+                            .foregroundStyle(Sty.inkMuted)
+                            .frame(width: 28, height: 28)
+                            .styGlass(in: Circle(), tinted: true, interactive: true)
+                            .overlay { Circle().strokeBorder(Sty.border, lineWidth: 1) }
+                    }
+                    .accessibilityLabel("Help for \(section.title)")
+                    .padding(.top, StySize.space2)
+                    .padding(.trailing, StySize.space3)
+                }
+            }
             // While a tour step (or CI screenshot sample) shows the sample, the sections are given it in place of the notes folder.
             .environmentObject(activeFeed?.library ?? model)
             .environment(\.tourFeed, activeFeed)

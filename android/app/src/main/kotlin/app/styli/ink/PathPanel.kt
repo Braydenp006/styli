@@ -95,6 +95,7 @@ class PathController(private val context: Context, private val scope: CoroutineS
     var local by mutableStateOf<Map<String, NoteFile>>(emptyMap()); private set
 
     private var version = ""
+    private var saveGen = 0 // guards against stale reopen() clobbering newer rapid edits/adds
     private val saving = Mutex()
     private var loading: Job? = null
     private val prefs = context.getSharedPreferences(PathHere.PREFS, Context.MODE_PRIVATE)
@@ -143,17 +144,20 @@ class PathController(private val context: Context, private val scope: CoroutineS
         if (conflict || !ready) return
         val t = title; val d = description; val list = entries.toList()
         if (newOverview != null) overview = newOverview.takeIf { it.text.isNotBlank() }
+        val gen = ++saveGen
         scope.launch {
             saving.withLock {
+                if (id != pid) return@withLock
+                if (gen != saveGen && newOverview == null) return@withLock
                 try {
                     val base = version
                     val next = withContext(Dispatchers.IO) { core().savePath(pid, t, d, list, base, newOverview) }
                     if (id != pid) return@withLock
                     version = next
                     listed++
-                    if (reopen) {
+                    if (reopen && gen == saveGen) {
                         val doc = withContext(Dispatchers.IO) { core().openPath(pid) }
-                        if (id == pid) take(doc)
+                        if (id == pid && gen == saveGen) take(doc)
                     }
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     toast(e, "This path could not be saved.")
@@ -437,6 +441,13 @@ private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: 
     val lock = ctl.conflict
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { // scrolls on its own, so the stops can be long
+        var finding by remember(ctl.id) { mutableStateOf(false) }
+        if (!lock) FlowRow(Modifier.padding(top = StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            if (ctl.adding) Button({ ctl.adding = false }) { Text("Done adding") } else Button({ ctl.adding = true }) { Text("Tap notes to add them") }
+            OutlinedButton({ finding = true }) { Text("Find a note") }
+        }
+        if (ctl.adding) Text("Tap notes on the map to add them, in order.", Modifier.padding(top = StySize.space1), color = sty.honeyText, style = MaterialTheme.typography.bodySmall)
+        if (finding) PathFindDialog(ctl) { finding = false }
         var description by remember(ctl.id, ctl.description) { mutableStateOf(ctl.description) }
         OutlinedTextField(
             description, { if (it.length <= 400) description = it },
@@ -451,14 +462,7 @@ private fun PathView(ctl: PathController, route: PathRules.Route?, onFocusStop: 
 
         PathOverviewSection(ctl)
 
-        Text(if (ctl.entries.isEmpty()) "Stops" else PathRules.stopCount(ctl.entries.size), Modifier.padding(top = StySize.space4), color = sty.ink, style = MaterialTheme.typography.titleMedium)
-        var finding by remember(ctl.id) { mutableStateOf(false) }
-        if (!lock) FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-            if (ctl.adding) Button({ ctl.adding = false }) { Text("Done") } else OutlinedButton({ ctl.adding = true }) { Text("Tap notes to add them") }
-            TextButton({ finding = true }) { Text("Find a note") }
-        }
-        if (ctl.adding) Text("Tap notes on the map to add them, in order.", Modifier.padding(top = StySize.space1), color = sty.honeyText, style = MaterialTheme.typography.bodySmall)
-        if (finding) PathFindDialog(ctl) { finding = false }
+        Text(if (ctl.entries.isEmpty()) "Stops" else PathRules.stopCount(ctl.entries.size), Modifier.padding(top = StySize.space3), color = sty.ink, style = MaterialTheme.typography.titleMedium)
         if (ctl.entries.isEmpty()) Text("No stops yet. Tap notes on the map, or find one by name.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
         // A stop dragged by its grip: which, how far, and its height (px), so the stops it passes step aside.
         var dragIndex by remember(ctl.id) { mutableIntStateOf(-1) }

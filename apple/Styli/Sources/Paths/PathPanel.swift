@@ -34,13 +34,21 @@ struct SheetGrab {
 }
 
 extension View {
-    /// A drag here moves the Paths sheet; with no grab (a wide screen) the drag is off. Measured on the screen, since the
-    /// sheet, and this with it, moves under the finger.
-    func sheetGrab(_ g: SheetGrab?) -> some View {
-        gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+    /// A drag here moves the Paths sheet; with no grab (a wide screen) the drag is off. Uses highPriorityGesture
+    /// on the grab handle and header so vertical drags always track the finger smoothly without fighting ScrollViews.
+    func sheetGrab(_ g: SheetGrab?, priority: Bool = false) -> some View {
+        let drag = DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .onChanged { g?.move($0.translation.height) }
-            .onEnded { g?.drop($0.predictedEndTranslation.height) },
-            including: g == nil ? .subviews : .all)
+            .onEnded { g?.drop($0.predictedEndTranslation.height) }
+        return Group {
+            if g == nil {
+                self
+            } else if priority {
+                self.highPriorityGesture(drag)
+            } else {
+                self.simultaneousGesture(drag)
+            }
+        }
     }
 }
 
@@ -88,7 +96,7 @@ private struct PathList: View {
                     IconBtn("Close", CLOSE_X, action: onClose)
                 }
             }
-            .sheetGrab(grab)
+            .sheetGrab(grab, priority: true)
             .onChange(of: searchFocus) { _, on in if on { onTall() } }
             if searching && !q.isEmpty && shown.isEmpty && paths?.isEmpty == false {
                 Text("No paths match.").font(StyType.body).foregroundStyle(Sty.inkMuted)
@@ -251,30 +259,28 @@ private struct PathDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
-            // One row: back (to the path's overview from a stop, else to every path), the path's name (tap to rename) with
-            // which stop is showing beside it, Close.
+            // One row: back (to the path's overview from a stop, else to every path), the path's name (tap to rename), Close.
             HStack(spacing: StySize.space2) {
                 if stop != nil {
-                    Button("Path overview", action: onLeaveStop).buttonStyle(StyTextButtonStyle())
+                    Button("Overview", action: onLeaveStop).buttonStyle(StyTextButtonStyle())
                 } else {
                     Button("All paths") { onLeaveStop(); ctl.open(nil) }.buttonStyle(StyTextButtonStyle())
                 }
-                HStack(alignment: .firstTextBaseline, spacing: StySize.space2) {
-                    TextField("Title", text: $title)
-                        .font(StyType.heading).foregroundStyle(Sty.ink).multilineTextAlignment(.center).lineLimit(1)
-                        .focused($field, equals: .title).disabled(ctl.conflict || !ctl.ready).submitLabel(.done)
-                        .onSubmit { field = nil }
-                        .accessibilityLabel("Path name")
-                        .fixedSize(horizontal: stop != nil, vertical: false)
-                    if let stop, ctl.entries.indices.contains(stop.stop) {
-                        Text("Stop \(PathRules.roman(stop.stop + 1)) of \(ctl.entries.count)")
-                            .font(StyType.small).foregroundStyle(Sty.honeyText).lineLimit(1).fixedSize()
-                    }
-                }
-                .frame(maxWidth: .infinity)
+                TextField("Title", text: $title)
+                    .font(StyType.heading).foregroundStyle(Sty.ink).multilineTextAlignment(.center).lineLimit(1)
+                    .focused($field, equals: .title).disabled(ctl.conflict || !ctl.ready).submitLabel(.done)
+                    .onSubmit { field = nil }
+                    .accessibilityLabel("Path name")
+                    .frame(maxWidth: .infinity)
                 IconBtn("Close", CLOSE_X) { onLeaveStop(); ctl.open(nil); onClose() }
             }
-            .sheetGrab(grab)
+            .sheetGrab(grab, priority: true)
+            // Always-visible compact traversal bar when viewing a stop, so even in the smallest folded sheet state
+            // the user can see which stop they are on and tap clear, clickable prev/next arrows to traverse the path.
+            if let stop, ctl.ready, ctl.entries.indices.contains(stop.stop) {
+                PathTraversalBar(ctl: ctl, stop: stop.stop, onStop: onFocusStop)
+                    .sheetGrab(grab, priority: true)
+            }
             if !ctl.failed.isEmpty {
                 Text(ctl.failed).font(StyType.body).foregroundStyle(Sty.inkMuted)
                 Button("Try again") { ctl.reload() }.buttonStyle(StyButtonStyle())
@@ -300,6 +306,20 @@ private struct PathDetail: View {
     private var content: some View {
         let lock = ctl.conflict
         return VStack(alignment: .leading, spacing: StySize.space2) {
+            // Primary action at the very top: yellow button to tap notes on the map and add them.
+            if !lock {
+                FlowRow {
+                    if ctl.adding {
+                        Button("Done adding") { ctl.adding = false }.buttonStyle(StyButtonStyle(primary: true))
+                    } else {
+                        Button("Tap notes to add them") { ctl.adding = true }.buttonStyle(StyButtonStyle(primary: true))
+                    }
+                    Button("Find a note") { finding = true }.buttonStyle(StyButtonStyle())
+                }
+                if ctl.adding {
+                    Text("Tap notes on the map to add them, in order.").font(StyType.small).foregroundStyle(Sty.honeyText)
+                }
+            }
             TextField("What this path is for", text: $description, axis: .vertical)
                 .lineLimit(2...)
                 .font(StyType.body).foregroundStyle(Sty.ink)
@@ -314,18 +334,7 @@ private struct PathDetail: View {
             PathOverviewSection(ctl: ctl)
 
             Text(ctl.entries.isEmpty ? "Stops" : PathRules.stopCount(ctl.entries.count)).font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-                .padding(.top, StySize.space4)
-            if !lock {
-                FlowRow {
-                    if ctl.adding {
-                        Button("Done") { ctl.adding = false }.buttonStyle(StyButtonStyle(primary: true))
-                    } else {
-                        Button("Tap notes to add them") { ctl.adding = true }.buttonStyle(StyButtonStyle())
-                    }
-                    Button("Find a note") { finding = true }.buttonStyle(StyTextButtonStyle())
-                }
-            }
-            if ctl.adding { Text("Tap notes on the map to add them, in order.").font(StyType.small).foregroundStyle(Sty.honeyText) }
+                .padding(.top, StySize.space3)
             if ctl.entries.isEmpty { Text("No stops yet. Tap notes on the map, or find one by name.").font(StyType.body).foregroundStyle(Sty.inkMuted) }
             let target = dragIndex.map { dragTarget($0, Float(dragDY), Float(dragH), ctl.entries.count) }
             ForEach(Array(ctl.entries.enumerated()), id: \.offset) { i, e in
@@ -699,13 +708,50 @@ struct PathStopView: View {
         .accessibilityLabel(what)
     }
 
-    /// An arrow beside the stop's name, to the stop before or after it.
+    /// An arrow beside the stop's name, to the stop before or after it: styled as a tactile clickable button.
     private func arrow(left: Bool, enabled: Bool, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {
-            StyIcon(ic: .chevron, color: enabled ? Sty.ink : Sty.border, size: 20).rotationEffect(.degrees(left ? 180 : 0))
-                .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
+            StyIcon(ic: .chevron, color: enabled ? Sty.honeyText : Sty.border, size: 18).rotationEffect(.degrees(left ? 180 : 0))
+                .frame(width: 40, height: 36)
+                .stySoft(in: StyShape.md, fill: enabled ? Sty.honeyTint : Sty.raise, edge: enabled ? Sty.honeyText : Sty.border)
+                .opacity(enabled ? 1 : 0.45)
+                .contentShape(StyShape.md)
         }
         .buttonStyle(.plain).disabled(!enabled)
+        .accessibilityLabel(left ? "Previous stop" : "Next stop")
+    }
+}
+
+/// Compact always-visible stop traversal strip shown under the header (even in the smallest folded sheet state).
+private struct PathTraversalBar: View {
+    @ObservedObject var ctl: PathController
+    let stop: Int
+    let onStop: (Int) -> Void
+
+    var body: some View {
+        let prevs = PathRules.parentsOf(ctl.entries, stop)
+        let nexts = PathRules.childrenOf(ctl.entries, stop)
+        HStack(spacing: StySize.space2) {
+            navButton(left: true, enabled: prevs.first != nil) { if let p = prevs.first { onStop(p) } }
+            Text("Stop \(PathRules.roman(stop + 1)) of \(ctl.entries.count)")
+                .font(StyType.ui).foregroundStyle(Sty.honeyText)
+                .frame(maxWidth: .infinity)
+                .lineLimit(1)
+            navButton(left: false, enabled: nexts.first != nil) { if let n = nexts.first { onStop(n) } }
+        }
+    }
+
+    private func navButton(left: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            StyIcon(ic: .chevron, color: enabled ? Sty.honeyText : Sty.border, size: 16)
+                .rotationEffect(.degrees(left ? 180 : 0))
+                .frame(width: 40, height: 34)
+                .stySoft(in: StyShape.md, fill: enabled ? Sty.honeyTint : Sty.raise, edge: enabled ? Sty.honeyText : Sty.border)
+                .opacity(enabled ? 1 : 0.42)
+                .contentShape(StyShape.md)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
         .accessibilityLabel(left ? "Previous stop" : "Next stop")
     }
 }

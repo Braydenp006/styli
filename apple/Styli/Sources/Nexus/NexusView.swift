@@ -335,7 +335,13 @@ private struct NexusChart: View {
     }
 
     /// The Paths sheet's height at size `s` (0 folded, 1 half, 2 tall).
-    private func sheetHeight(_ s: Int) -> CGFloat { s == 0 ? 104 : stage.height * (s == 1 ? 0.42 : 0.86) }
+    private func sheetHeight(_ s: Int, hasStop: Bool = false) -> CGFloat {
+        switch s {
+        case 0: return hasStop ? 132 : 96
+        case 1: return min(max(stage.height * 0.42, 240), 380)
+        default: return min(max(stage.height * 0.78, 420), 640)
+        }
+    }
 
     /// A wide screen has the Paths panel beside the map; a narrower one has a sheet along the bottom.
     private var wide: Bool { width == .regular && stage.width >= 900 }
@@ -458,7 +464,7 @@ private struct NexusChart: View {
                         .transition(.opacity)
                 }
                 if showPathsSheet && !dockPaths {
-                    pathsSheetContent(r: r, stop: stop, height: sheetHeight, wide: wide)
+                    pathsSheetContent(r: r, stop: stop, height: { sheetHeight($0, hasStop: stop >= 0) }, wide: wide)
                         .frame(width: wide ? PATH_PANEL : nil)
                         .clipShape(StyShape.lg)
                         .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
@@ -533,7 +539,7 @@ private struct NexusChart: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Make the paths panel taller or shorter")
-                    .sheetGrab(grab)
+                    .sheetGrab(grab, priority: true)
                 }
                 PathsPanel(ctl: paths, route: r, suggest: settings.settings.pathSuggestions, onFocusStop: focusStop, onOpen: onOpen,
                            stop: stop < 0 ? nil : PathStopInfo(stop: stop, noteId: m.ids[picked], folder: m.folders[picked], file: local?[m.ids[picked]], looked: local != nil),
@@ -570,10 +576,11 @@ private struct NexusChart: View {
             let isRecording = AudireRecorder.shared.note != nil && !AudireRecorder.shared.expanded
             let cap = wide
                 ? max(160, geo.size.height - 96)
-                : max(110, geo.size.height - (isRecording ? 180 : 120))
-            return BottomDockItem(id: "nexus-paths-\(wide)-\(sheet)-\(stop)-\(picked)-\(paths.id ?? "")", slot: "nexus-paths", tinted: true) {
+                : max(136, geo.size.height - (isRecording ? 200 : 140))
+            // Keep `sheet` out of the dock id so snapping between 0/1/2 never tears down PathsSheet mid-drag.
+            return BottomDockItem(id: "nexus-paths-\(wide)-\(stop >= 0)-\(paths.id ?? "")", slot: "nexus-paths", tinted: true) {
                 AnyView(
-                    pathsSheetContent(r: r, stop: stop, height: { min(sheetHeight($0), cap) }, wide: wide)
+                    pathsSheetContent(r: r, stop: stop, height: { min(sheetHeight($0, hasStop: stop >= 0), cap) }, wide: wide)
                         .frame(width: wide ? 320 : nil)
                         .frame(maxHeight: wide ? min(geo.size.height * 0.76, 620) : nil)
                 )
@@ -1036,8 +1043,7 @@ private struct PathsSheet<Content: View>: View {
             })
             content(grab)
                 .contentShape(Rectangle())
-                .sheetGrab(grab)
-                .frame(height: min(max(height(sheet) - drag, 104), height(2)))
+                .frame(height: min(max(height(sheet) - drag, height(0)), height(2)))
         } else {
             content(nil)
         }

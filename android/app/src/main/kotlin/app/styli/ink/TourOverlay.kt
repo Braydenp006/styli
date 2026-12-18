@@ -90,28 +90,56 @@ import kotlin.math.sin
 object TourState {
     private const val PREFS = "styli_tour"
     private const val KEY_DONE = "done"
+    private const val KEY_HIDE_HELP = "hide_help"
 
     var active by mutableStateOf(false)
     var step by mutableIntStateOf(0)
     var sub by mutableIntStateOf(0) // which of the step's points is shown
+    var sectionFilter by mutableStateOf<Int?>(null) // non-null when replaying the tour for just one tab
+    var hideHelp by mutableStateOf(false)
+        private set
+    private var helpLoaded = false
     private var feed by mutableStateOf<TourFeed?>(null)
     /** Where each part marked with tourTarget is, in the window's root. */
     val frames = mutableStateMapOf<String, Rect>()
 
+    fun loadHelpPref(context: Context) {
+        if (helpLoaded) return
+        helpLoaded = true
+        hideHelp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_HIDE_HELP, false)
+    }
+
+    fun setHideHelp(context: Context, hide: Boolean) {
+        hideHelp = hide
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_HIDE_HELP, hide).apply()
+    }
+
     fun start(fromIntro: Boolean = false) {
         if (feed == null) feed = runCatching { TourFeed.make(app.styli.core.mobile.Mobile.tourSample()) }.getOrNull()
+        sectionFilter = null
         step = if (fromIntro) 0 else 1; sub = 0
+        active = true
+    }
+
+    /** Replays only the tour steps belonging to [tab] (invoked from the screen's `?` help button). */
+    fun startTab(tab: Int) {
+        val first = TOUR.indexOfFirst { it.tab == tab && it.id != "welcome" }
+        if (first < 0) return
+        if (feed == null) feed = runCatching { TourFeed.make(app.styli.core.mobile.Mobile.tourSample()) }.getOrNull()
+        sectionFilter = tab
+        step = first; sub = 0
         active = true
     }
 
     /** The first start, on an empty notes folder: offer the tour once. */
     fun maybeOffer(context: Context, isEmpty: Boolean) {
+        loadHelpPref(context)
         if (!Shots.on && !active && isEmpty && !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)) start(fromIntro = true)
     }
 
     fun dismiss(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DONE, true).apply()
-        active = false; feed = null
+        active = false; sectionFilter = null; feed = null
     }
 
     /** What the screens are given in place of the notes folder at this step, or null for the real one. */
@@ -231,7 +259,9 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
     val reduced = remember(context) { isReducedMotion(context) }
     val index = TourState.step.coerceIn(0, TOUR.lastIndex)
     val step = TOUR[index]
-    val point = step.points[TourState.sub.coerceIn(0, step.points.lastIndex)]
+    val scoped = TourState.sectionFilter != null
+    val visiblePts = if (scoped) step.points.filter { it.tap == null }.ifEmpty { step.points } else step.points
+    val point = visiblePts[TourState.sub.coerceIn(0, visiblePts.lastIndex)]
     var origin by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(Rect.Zero) }
     var card by remember { mutableStateOf(Rect.Zero) }
@@ -251,15 +281,29 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
     if (found != null) lastTarget = found
     val target = found ?: lastTarget?.takeIf { point.target != null && step.id !in CHART_STEPS }
     val goOn: () -> Unit = { // the next point, or the next step
+        val filter = TourState.sectionFilter
         when {
-            TourState.sub < step.points.lastIndex -> TourState.sub += 1
+            TourState.sub < visiblePts.lastIndex -> TourState.sub += 1
+            filter != null -> {
+                val nextIdx = TOUR.indices.firstOrNull { it > index && TOUR[it].tab == filter }
+                if (nextIdx != null) { TourState.sub = 0; TourState.step = nextIdx } else TourState.dismiss(context)
+            }
             index == TOUR.lastIndex -> { TourState.dismiss(context); onSettingsSync() }
             else -> { TourState.sub = 0; TourState.step = index + 1 }
         }
     }
     val goBack: () -> Unit = { // the previous point, or the last non-tap point of the previous step
+        val filter = TourState.sectionFilter
         when {
             TourState.sub > 0 -> TourState.sub -= 1
+            filter != null -> {
+                val prev = TOUR.indices.lastOrNull { it > 0 && it < index && TOUR[it].tab == filter }
+                if (prev != null) {
+                    val pts = TOUR[prev].points.filter { it.tap == null }.ifEmpty { TOUR[prev].points }
+                    TourState.sub = pts.lastIndex.coerceAtLeast(0)
+                    TourState.step = prev
+                }
+            }
             index > 0 -> {
                 val prev = index - 1
                 val pts = TOUR[prev].points

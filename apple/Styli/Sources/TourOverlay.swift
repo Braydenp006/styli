@@ -13,10 +13,13 @@ import UIKit
 final class TourState: ObservableObject {
     static let shared = TourState()
     private static let doneKey = "styli.tour.done"
+    static let hideHelpKey = "styli.tour.hideHelp"
 
     @Published var active = false
     @Published var step = 0
     @Published var sub = 0 // which of the step's points is shown
+    @Published var sectionFilter: AppSection? = nil // non-nil when replaying the tour for just one section
+    @Published var hideHelp: Bool = UserDefaults.standard.bool(forKey: hideHelpKey)
     private(set) var feed: TourFeed?
     /// Where each part marked with .tourTarget is, in the window. Kept even while no tour runs, as a screen measures its
     /// parts when it first shows; the tour draws again only while it runs.
@@ -24,9 +27,24 @@ final class TourState: ObservableObject {
 
     var isDone: Bool { UserDefaults.standard.bool(forKey: Self.doneKey) }
 
+    func setHideHelp(_ hide: Bool) {
+        hideHelp = hide
+        UserDefaults.standard.set(hide, forKey: Self.hideHelpKey)
+    }
+
     func start(fromIntro: Bool = false) {
         if feed == nil { feed = TourFeed.make() }
+        sectionFilter = nil
         step = fromIntro ? 0 : 1; sub = 0
+        active = true
+    }
+
+    /// Replays only the tour steps belonging to `section` (invoked from the screen's `?` help button).
+    func start(section: AppSection) {
+        guard let first = TOUR.indices.first(where: { $0 > 0 && TOUR[$0].section == section }) else { return }
+        if feed == nil { feed = TourFeed.make() }
+        sectionFilter = section
+        step = first; sub = 0
         active = true
     }
 
@@ -38,7 +56,7 @@ final class TourState: ObservableObject {
 
     func dismiss() {
         UserDefaults.standard.set(true, forKey: Self.doneKey)
-        active = false; feed = nil
+        active = false; sectionFilter = nil; feed = nil
     }
 
     /// What the screens are given in place of the notes folder at this step, or nil for the real one.
@@ -177,7 +195,8 @@ struct TourOverlay: View {
     var body: some View {
         if tour.active, TOUR.indices.contains(tour.step) {
             let step = TOUR[tour.step]
-            let point = step.points[min(tour.sub, step.points.count - 1)]
+            let pts = visiblePoints(step)
+            let point = pts[min(tour.sub, pts.count - 1)]
             GeometryReader { g in
                 let origin = g.frame(in: .global).origin
                 let safe = TabBarSpots.safeInsets()
@@ -299,31 +318,50 @@ struct TourOverlay: View {
         CGPoint(x: hole.midX, y: cardOnTop ? hole.minY - 6 : hole.maxY + 6)
     }
 
+    private func visiblePoints(_ step: TourStep) -> [TourPoint] {
+        guard tour.sectionFilter != nil else { return step.points }
+        let kept = step.points.filter { $0.tap == nil }
+        return kept.isEmpty ? step.points : kept
+    }
+
+    private func isLastStep() -> Bool {
+        guard let filter = tour.sectionFilter else { return tour.step == TOUR.count - 1 }
+        return !TOUR.indices.contains { $0 > tour.step && TOUR[$0].section == filter }
+    }
+
+    private func isFirstStep() -> Bool {
+        guard let filter = tour.sectionFilter else { return tour.step == 0 }
+        return !TOUR.indices.contains { $0 > 0 && $0 < tour.step && TOUR[$0].section == filter }
+    }
+
     private func caption(_ step: TourStep, _ point: TourPoint) -> some View {
-        let last = tour.step == TOUR.count - 1
+        let pts = visiblePoints(step)
+        let lastPoint = tour.sub >= pts.count - 1
+        let last = isLastStep()
+        let scoped = tour.sectionFilter != nil
         let count = TOUR.count - 1 // the welcome is not counted
         return VStack(alignment: .leading, spacing: StySize.space2) {
-            if tour.step > 0 {
+            if !scoped && tour.step > 0 {
                 Text("\(PathRules.roman(tour.step)) of \(PathRules.roman(count))").font(StyType.caption).foregroundStyle(Sty.inkMuted)
             }
             Text(step.title).font(StyType.heading).foregroundStyle(Sty.ink).accessibilityAddTraits(.isHeader)
             Text(point.text).font(StyType.body).foregroundStyle(Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                if tour.step > 0 {
+                if !scoped && tour.step > 0 {
                     ForEach(1...count, id: \.self) { i in
                         Capsule().fill(i == tour.step ? Sty.honey : (i < tour.step ? Sty.borderStrong : Sty.border))
                             .frame(width: i == tour.step ? 18 : 6, height: 6)
                     }
                 }
                 Spacer(minLength: StySize.space2)
-                Button(tour.step == 0 ? "Not now" : (last ? "Do it later" : "Skip")) { finish() }
+                Button(tour.step == 0 ? "Not now" : (last && !scoped ? "Do it later" : "Skip")) { finish() }
                     .font(StyType.ui).foregroundStyle(Sty.inkMuted).frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
-                if tour.step > 0 {
+                if !isFirstStep() || tour.sub > 0 {
                     Button("Back") { back() }
                         .font(StyType.ui).foregroundStyle(Sty.ink).frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
                 }
                 if point.tap == nil {
-                    Button(tour.step == 0 ? "Take the tour" : (last ? "Pair a device" : "Next")) { next(step) }
+                    Button(tour.step == 0 ? "Take the tour" : (last && lastPoint ? (scoped ? "Done" : "Pair a device") : "Next")) { next(step) }
                         .buttonStyle(StyButtonStyle(primary: true))
                 }
             }
@@ -338,13 +376,28 @@ struct TourOverlay: View {
     }
 
     private func next(_ step: TourStep) {
-        if tour.sub < step.points.count - 1 { tour.sub += 1; return }
+        let pts = visiblePoints(step)
+        if tour.sub < pts.count - 1 { tour.sub += 1; return }
+        if let filter = tour.sectionFilter {
+            if let nextIdx = TOUR.indices.first(where: { $0 > tour.step && TOUR[$0].section == filter }) {
+                withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step = nextIdx }
+            } else {
+                tour.dismiss()
+            }
+            return
+        }
         if tour.step == TOUR.count - 1 { finish(); onStartPairing(); return }
         withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step += 1 }
     }
 
     private func back() {
         if tour.sub > 0 { tour.sub -= 1; return }
+        if let filter = tour.sectionFilter {
+            guard let prev = TOUR.indices.last(where: { $0 > 0 && $0 < tour.step && TOUR[$0].section == filter }) else { return }
+            let pts = visiblePoints(TOUR[prev])
+            withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = max(0, pts.count - 1); tour.step = prev }
+            return
+        }
         guard tour.step > 0 else { return }
         let prev = tour.step - 1
         let pts = TOUR[prev].points
@@ -354,9 +407,10 @@ struct TourOverlay: View {
     }
 
     private func finish() {
-        let pairing = tour.step == TOUR.count - 1
+        let scoped = tour.sectionFilter != nil
+        let pairing = !scoped && tour.step == TOUR.count - 1
         tour.dismiss()
-        if !pairing { onSelectSection(.tabularium) }
+        if !scoped && !pairing { onSelectSection(.tabularium) }
     }
 }
 

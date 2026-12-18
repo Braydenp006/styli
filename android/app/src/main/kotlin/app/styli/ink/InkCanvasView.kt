@@ -3561,20 +3561,20 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 else tapEmptyCell(empty, lastX, lastY)
             }
         }
-        // A clean finger tap on a picture (not seen from afar, not a palm, not just after the pen) selects it;
-        // two quick taps fire the programmable double-tap gesture.
-        if (action == MotionEvent.ACTION_UP && !pinched && !palmLifted && moveTotal < TAP_PX * 1.5 && carryPage == null &&
-            event.eventTime - penSeenAt > PEN_QUIET_MS && !palm.tooBig(event.getTouchMajor(0)) &&
+        // Two deliberate finger taps fire the programmable double-tap gesture right away (never blocked by PEN_QUIET_MS,
+        // since undoing right after lifting the stylus is the most common case); a single tap on a picture still waits.
+        if (action == MotionEvent.ACTION_UP && !pinched && !palmLifted && moveTotal < TAP_PX * 2.5 && carryPage == null &&
+            !palm.tooBig(event.getTouchMajor(0)) &&
             (layout == null || vp.infinite || vp.percent(maxOf(1, work.page.width)) >= ZOOMED_OUT_PERCENT)) {
             val now = event.eventTime
             val dist = kotlin.math.hypot((lastX - lastTapX).toDouble(), (lastY - lastTapY).toDouble())
-            if (onDoubleTap != null && now - lastTapAt <= 320L && dist <= 28.0 * resources.displayMetrics.density) {
+            if (onDoubleTap != null && now - lastTapAt <= 380L && dist <= 48.0 * resources.displayMetrics.density) {
                 lastTapAt = 0L
                 val g = geometry
                 onDoubleTap?.invoke(g.toPageX(lastX.toDouble()).toFloat(), g.toPageY(lastY.toDouble()).toFloat())
             } else {
                 lastTapAt = now; lastTapX = lastX; lastTapY = lastY
-                tapPicture(lastX, lastY)
+                if (event.eventTime - penSeenAt > PEN_QUIET_MS) tapPicture(lastX, lastY)
             }
         }
         if (action == MotionEvent.ACTION_CANCEL) {

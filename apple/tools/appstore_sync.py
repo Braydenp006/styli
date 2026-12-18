@@ -249,39 +249,15 @@ def upload_preview(set_id: str, path: Path) -> None:
     )
 
 
-def sync_previews(loc_id: str, previews_dir: Path) -> None:
+def clear_previews(loc_id: str) -> None:
+    """Remove any old App Store preview videos from this draft version."""
     existing = must("GET", f"/appStoreVersionLocalizations/{loc_id}/appPreviewSets?limit=50")["data"]
-    by_type = {s["attributes"]["previewType"]: s["id"] for s in existing}
-
-    for folder, preview_type in PREVIEW_TYPES:
-        files = sorted((previews_dir / folder).glob("*.mp4")) if (previews_dir / folder).is_dir() else []
-        if not files:
-            continue
-        set_id = by_type.get(preview_type)
-        if not set_id:
-            set_id = must(
-                "POST",
-                "/appPreviewSets",
-                {
-                    "data": {
-                        "type": "appPreviewSets",
-                        "attributes": {"previewType": preview_type},
-                        "relationships": {
-                            "appStoreVersionLocalization": {
-                                "data": {"type": "appStoreVersionLocalizations", "id": loc_id}
-                            }
-                        },
-                    }
-                },
-            )["data"]["id"]
-
+    for pset in existing:
+        set_id = pset["id"]
         old = must("GET", f"/appPreviewSets/{set_id}/appPreviews?limit=20")["data"]
         for item in old:
             call("DELETE", f"/appPreviews/{item['id']}")
-
-        for f in files[:3]:
-            upload_preview(set_id, f)
-            print(f"uploaded preview {preview_type}: {f.name}")
+            print(f"removed old app preview: {item['id']}")
 
 
 def sync_creative_assets(app_id: str, loc_id: str, shots_dir: Path) -> None:
@@ -499,9 +475,7 @@ def main() -> int:
                 sync_screenshots(loc_id, shots_dir, [("iphone-duo", "APP_IPHONE_DUO")])
             except SystemExit as exc:
                 print(f"::warning::APP_IPHONE_DUO upload skipped ({exc})")
-        previews_dir = shots_dir / "previews"
-        if previews_dir.is_dir():
-            sync_previews(loc_id, previews_dir)
+        clear_previews(loc_id)
         sync_creative_assets(app_id, loc_id, shots_dir)
 
     print("App Store Connect draft updated (not submitted for review)")

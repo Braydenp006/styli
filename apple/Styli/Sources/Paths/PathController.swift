@@ -35,6 +35,7 @@ final class PathController: ObservableObject {
     weak var core: CoreBridge?
     var root: URL?
     private var version = ""
+    private var saveGen = 0 // guards against stale reopen() clobbering newer rapid edits/adds
     private var saving: Task<Void, Never>?
     private var loading: Task<Void, Never>?
     private let prefs = UserDefaults(suiteName: PathHere.PREFS) ?? .standard
@@ -82,9 +83,14 @@ final class PathController: ObservableObject {
         guard let pid = id, !conflict, ready else { return }
         let t = title, d = description, list = entries
         if let newOverview { overview = newOverview.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : newOverview }
+        saveGen += 1
+        let gen = saveGen
         let before = saving
         saving = Task { @MainActor in
             await before?.value
+            if id != pid { return }
+            // A newer save is already queued with the latest entries: skip this superseded write to avoid flicker/lag.
+            if gen != saveGen && newOverview == nil { return }
             do {
                 let api = try api()
                 let base = version
@@ -92,9 +98,9 @@ final class PathController: ObservableObject {
                 if id != pid { return }
                 version = next
                 listed += 1
-                if reopen {
+                if reopen && gen == saveGen {
                     let doc = try await offMain { try api.openPath(pid) }
-                    if id == pid { take(doc) }
+                    if id == pid && gen == saveGen { take(doc) }
                 }
             } catch {
                 notice = whyText(error, "This path could not be saved.")
@@ -144,10 +150,14 @@ final class PathController: ObservableObject {
     func addNote(_ noteId: String, _ title: String, _ file: LocalNote?) {
         if entries.contains(where: { $0.id == noteId }) { notice = "Already on this path"; return }
         let p = path
+        if let file {
+            add(SyncCore.PathEntry(title: title, path: pathLink(p, file.rel), id: noteId, comment: ""))
+            return
+        }
         Task { @MainActor in
             do {
                 let api = try api()
-                let rel = try await offMain { try Self.noteRel(api, noteId, title, file) }
+                let rel = try await offMain { try Self.noteRel(api, noteId, title, nil) }
                 if path == p { add(SyncCore.PathEntry(title: title, path: pathLink(p, rel), id: noteId, comment: "")) }
             } catch {
                 notice = whyText(error, "Couldn't add that note.")
