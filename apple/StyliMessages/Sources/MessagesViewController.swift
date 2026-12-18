@@ -16,8 +16,17 @@ private final class PickerReloader: ObservableObject {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
+        view.backgroundColor = paper
         mountPickerIfNeeded()
+    }
+
+    /// The sheet arrives unsized and is resized as the drawer opens, so the picker is given its frame here, once there is
+    /// one: a SwiftUI view hosted into a frame of nothing draws nothing, which reads on screen as the blank page Messages
+    /// shows for an app that did not come up.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        view.backgroundColor = paper
+        picker?.view.frame = view.bounds
     }
 
     override func willBecomeActive(with conversation: MSConversation) {
@@ -25,6 +34,9 @@ private final class PickerReloader: ObservableObject {
         mountPickerIfNeeded()
         reloader.token += 1
     }
+
+    /// The sheet's own ground, the paper the picker draws on, so the drawer never shows through grey.
+    private var paper: UIColor { StyThemes.palette(dark: traitCollection.userInterfaceStyle == .dark).bg }
 
     /// Puts the note's file in the conversation. The compact sheet shows it on the message before it is sent.
     func sendFile(_ url: URL, filename: String) {
@@ -49,15 +61,10 @@ private final class PickerReloader: ObservableObject {
         )
         let host = UIHostingController(rootView: root)
         host.view.backgroundColor = .clear
-        host.view.translatesAutoresizingMaskIntoConstraints = false
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addChild(host)
         view.addSubview(host.view)
-        NSLayoutConstraint.activate([
-            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            host.view.topAnchor.constraint(equalTo: view.topAnchor),
-            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-        ])
         host.didMove(toParent: self)
         picker = host
     }
