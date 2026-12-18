@@ -9,8 +9,12 @@ import UIKit
 struct NexusSkyChart: View {
     let snapshot: NexusSnapshot
     /// How many hubs get their names. The app names them once the map is zoomed in; a widget has no zoom, so it names the
-    /// best connected instead.
+    /// best connected instead — or none of them.
     var labels: Int = 4
+    /// Whether the plate carries its engraved rim: the degree scale, the hour band and the double rule. The app keeps it;
+    /// a widget is too small for the numerals to be anything but a band between the map and its edge, so the widget asks
+    /// for a hairline instead.
+    var rim: Bool = true
 
     /// The scheme the chart is drawn in, from the view's own environment: a widget's Canvas is not a UIKit view whose
     /// trait collection could be asked instead.
@@ -86,7 +90,7 @@ struct NexusSkyChart: View {
         let plateScale = CGFloat(0.26 * Double(Swift.min(w, h)) / 240)
         NexusSkyDraw.drawChart(context, w: w, h: h, paper: paper, line: ink, dark: dark,
                                cx: w / 2, cy: h / 2, scale: plateScale,
-                               specks: Self.specks, rings: rings)
+                               specks: Self.specks, rings: rings, rimmed: rim)
 
         var c = context
         c.clip(to: NexusSkyDraw.plate(6, 6, w - 12, h - 12)) // the map stays inside the chart's rounded frame
@@ -107,10 +111,11 @@ struct NexusSkyChart: View {
         for (k, path) in byAlpha { c.stroke(path, with: .color(ink.opacity(Double(k) / 20)), lineWidth: hair) }
 
         // The notes: a dot sized by how connected it is (NexusMap.dot), a rounded square for a notebook, in its topic's
-        // colour; a note with no topic is drawn in ink. The app shrinks a dot by the square root of its zoom; the widget
-        // has no zoom, so it keeps the app's dots as they sit at rest, a hub about a twentieth of the plate across.
-        let dotScale: CGFloat = 0.70
+        // colour; a note with no topic is drawn in ink. The app draws its dots in the map's own units, so a hub is about
+        // a twentieth of the plate across; at a widget's size that is a blob, so the dots scale with the plate instead
+        // and a hub stays what it is on the app's screen: a mark, not a moon.
         var dots: [Int: Path] = [:]
+        let dotScale: CGFloat = plateScale * 1.9
         for (i, node) in nodes.enumerated() {
             let r = CGFloat(NexusMap.dot(node.degree)) * dotScale
             guard r > 0 else { continue }

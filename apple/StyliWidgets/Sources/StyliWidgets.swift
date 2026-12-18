@@ -285,7 +285,7 @@ private struct DailyNoteView: View {
 
 // MARK: - Nexus map
 
-/// The Nexus: the best connected notes, their links, and the hubs named.
+/// The Nexus: the notes and their links on the plate, unworded — the map is the picture, the count pill the only text.
 struct NexusChartWidget: Widget {
     private static let kind = "NexusChartWidget"
 
@@ -303,41 +303,23 @@ private struct NexusChartView: View {
     let entry: StyliWidgetEntry
 
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.widgetFamily) private var family
 
     private var palette: StyliPalette { StyliPalette(scheme) }
     private var nexus: NexusSnapshot? { entry.snapshot?.nexus }
 
-    /// How many hubs get a name: fewer where the map is small, more where it is large.
-    private var labelLimit: Int {
-        switch family {
-        case .systemSmall: return 2
-        case .systemLarge: return 6
-        default: return 4
-        }
-    }
-
     var body: some View {
         ZStack {
             // The Nexus's own chart (apple/Shared/NexusSkyChart.swift): the app's engraved plate, its rings, its links and
-            // its dots, from the snapshot the app shares. Only the name and the count pill are the widget's own.
+            // its dots, from the snapshot the app shares. The widget asks for the plate without its rim and without any
+            // names: at this size the border would be half the map and the words would sit on top of the notes.
             NexusSkyChart(snapshot: nexus ?? NexusSnapshot(noteCount: 0, linkCount: 0, nodes: [], edges: []),
-                          labels: labelLimit)
+                          labels: 0, rim: false)
                 .padding(2)
             if nexus?.nodes.isEmpty ?? true { emptyMap }
         }
-        .overlay(alignment: .topLeading) { title }
         .overlay(alignment: .bottomTrailing) { badge }
         .containerBackground(palette.bg, for: .widget)
         .widgetURL(URL(string: "styli://nexus")!)
-    }
-
-    private var title: some View {
-        Text("Nexus")
-            .font(StyliType.date)
-            .foregroundStyle(palette.ink.opacity(0.75))
-            .padding(.leading, 6)
-            .padding(.top, 4)
     }
 
     private var badge: some View {

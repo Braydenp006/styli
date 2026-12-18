@@ -37,7 +37,8 @@ enum NexusSkyDraw {
     }
 
     static func drawChart(_ c: GraphicsContext, w: CGFloat, h: CGFloat, paper: Color, line: Color, dark: Bool,
-                          cx: CGFloat, cy: CGFloat, scale: CGFloat, specks: [NexusSky.Speck], rings: [Ring]) {
+                          cx: CGFloat, cy: CGFloat, scale: CGFloat, specks: [NexusSky.Speck], rings: [Ring],
+                          rimmed: Bool = true) {
         guard w > 0, h > 0 else { return }
         c.fill(plate(0, 0, w, h), with: .color(paper))
 
@@ -58,7 +59,7 @@ enum NexusSkyDraw {
             spokes.addLine(to: CGPoint(x: cx + CGFloat(cos(a)) * outer, y: cy + CGFloat(sin(a)) * outer))
         }
         g.stroke(spokes, with: .color(grid), lineWidth: 1)
-        rim(g, cx, cy, outer, scale, line, dark)
+        if rimmed { rim(g, cx, cy, outer, scale, line, dark) }
         ecliptic(g, cx, cy, outer, line, dark)
 
         // Specks share one path per (rounded) brightness: a handful of fills, not one per speck.
@@ -76,8 +77,14 @@ enum NexusSkyDraw {
             g.stroke(circle(ring.x, ring.y, ring.r), with: .color((ring.color ?? line).opacity(dark ? 0.45 : 0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
         }
 
-        c.stroke(plate(3, 3, w - 6, h - 6), with: .color(line.opacity(0.5)), lineWidth: 1.5)
-        c.stroke(plate(6, 6, w - 12, h - 12), with: .color(line.opacity(0.5)), lineWidth: 0.75)
+        // The plate's frame: the engraved double rule, or — where the plate is too small for the rim's scales to be read
+        // — one hairline, so the map keeps its edge without a band of print round it.
+        if rimmed {
+            c.stroke(plate(3, 3, w - 6, h - 6), with: .color(line.opacity(0.5)), lineWidth: 1.5)
+            c.stroke(plate(6, 6, w - 12, h - 12), with: .color(line.opacity(0.5)), lineWidth: 0.75)
+        } else {
+            c.stroke(plate(3, 3, w - 6, h - 6), with: .color(line.opacity(dark ? 0.4 : 0.5)), lineWidth: 1)
+        }
     }
 
     // Fine meridians every 15 degrees between the first circle and the rim, the degree scale and the rim's circles.
