@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
@@ -577,6 +578,33 @@ private fun MeshChart(modifier: Modifier) {
                     drawText(layout, topLeft = Offset(x, at.y - layout.size.height * 0.72f))
                 }
             }
+        }
+    }
+}
+
+/**
+ * A screen's `?` help button, in its title bar beside the screen's other buttons and drawn like them: [soft] for the square
+ * soft buttons (the Tabularium's menu, Settings), otherwise Material's outlined button (Nexus, Audire, Trash). It replays the
+ * tour for [tab], or hides help buttons from now on. Hidden while a tour runs, after "Hide help buttons", and in screenshots.
+ */
+@Composable
+fun HelpButton(tab: Int, name: String, soft: Boolean = false) {
+    if (TourState.active || TourState.hideHelp || Shots.on) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sty = LocalSty.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        val describe = Modifier.semantics { contentDescription = "Help for $name" }
+        if (soft) Box(
+            Modifier.size(StySize.touch).stySoft(StyShapes.Md).clickable { open = true }.then(describe),
+            contentAlignment = Alignment.Center,
+        ) { Text("?", color = sty.ink, style = MaterialTheme.typography.titleMedium) }
+        else androidx.compose.material3.OutlinedButton({ open = true }, describe) {
+            Text("?", color = sty.ink, style = MaterialTheme.typography.labelLarge)
+        }
+        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            androidx.compose.material3.DropdownMenuItem({ Text("Replay tour for $name") }, { open = false; TourState.startTab(tab) })
+            androidx.compose.material3.DropdownMenuItem({ Text("Hide help buttons") }, { open = false; TourState.setHideHelp(context, true) })
         }
     }
 }

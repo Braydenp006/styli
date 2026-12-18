@@ -226,6 +226,7 @@ struct LibraryView: View {
                 }
                 trail(lib, inFolder).frame(maxWidth: .infinity, alignment: .leading)
                 if !compact { search.frame(width: 260) }
+                HelpButton(section: .tabularium, look: .glass)
                 // The plus tips 45 degrees into an X while its pop-out is open, as the menu's lines swing into one.
                 Button { withAnimation(styMotion(.spring(duration: 0.25))) { addOpen.toggle(); menuOpen = false } } label: {
                     StyIcon(ic: .plus).rotationEffect(.degrees(addOpen ? 45 : 0)).animation(styMotion(.spring(duration: 0.3)), value: addOpen).styGlassButton()
@@ -629,20 +630,22 @@ struct LibraryView: View {
         }
         return HStack(spacing: StySize.space3) {
             if phone {
-                Button { openInk() } label: { fab { StyIcon(ic: .stylus, size: 28) } }
+                Button { tapHaptic(); openInk() } label: { fab { StyIcon(ic: .stylus, size: 28) } }
                     .buttonStyle(.plain).accessibilityLabel("New handwritten note")
                 Button {
                     if held { held = false; return }
+                    tapHaptic()
                     openMd()
                 } label: { honey { StyIcon(ic: .lines, color: Sty.onHoney, size: 26) } }
                 .buttonStyle(.plain).accessibilityLabel("New Markdown note")
                 .tourTarget("tab.quick")
                 .simultaneousGesture(holdForToday)
             } else {
-                Button { openMd() } label: { fab { StyIcon(ic: .lines, size: 26) } }
+                Button { tapHaptic(); openMd() } label: { fab { StyIcon(ic: .lines, size: 26) } }
                     .buttonStyle(.plain).accessibilityLabel("New Markdown note")
                 Button {
                     if held { held = false; return }
+                    tapHaptic()
                     openInk()
                 } label: { honey { StyIcon(ic: .stylus, color: Sty.onHoney, size: 28) } }
                 .buttonStyle(.plain).accessibilityLabel("New handwritten note")
@@ -653,6 +656,9 @@ struct LibraryView: View {
         .padding(.trailing, phone ? StySize.space4 : StySize.space6)
         .padding(.bottom, StySize.space4)
     }
+
+    /// A light tap felt on a new note button.
+    private func tapHaptic() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
 
     /// Holding the quick note button opens today's note, when daily notes are on.
     private var holdForToday: some Gesture {

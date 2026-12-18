@@ -676,3 +676,46 @@ private struct AiTablet: View {
     }
 }
 
+
+/// A page's `?` help button, in its header beside the page's other buttons and drawn the same way they are: `look`
+/// names theirs. It replays the tour for `section`, or hides help buttons from now on. Hidden while a tour runs, after
+/// "Hide help buttons", and in CI screenshots.
+struct HelpButton: View {
+    enum Look { case glass, bordered, capsule }
+
+    let section: AppSection
+    var look: Look = .bordered
+    @ObservedObject private var tour = TourState.shared
+
+    var body: some View {
+        if !tour.active && !tour.hideHelp && !UserDefaults.standard.bool(forKey: "styliShots") {
+            Menu {
+                Button("Replay tour for \(section.title)") { tour.start(section: section) }
+                Button("Hide help buttons", role: .destructive) { tour.setHideHelp(true) }
+            } label: { label }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Help for \(section.title)")
+        }
+    }
+
+    @ViewBuilder private var label: some View {
+        let mark = Image(systemName: "questionmark").font(StyType.ui.weight(.semibold))
+        switch look {
+        case .glass:
+            mark.foregroundStyle(Sty.ink).styGlassButton()
+        case .bordered:
+            // The bordered button's look (StyButtonStyle), square like the icon buttons beside it.
+            mark.foregroundStyle(Sty.ink)
+                .frame(width: StySize.touch, height: StySize.touch)
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                .contentShape(StyShape.md)
+        case .capsule:
+            // The Nexus's Map, List and Paths buttons.
+            mark.foregroundStyle(Sty.ink)
+                .frame(width: StySize.touch, height: StySize.touch)
+                .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
+                .contentShape(Capsule())
+        }
+    }
+}

@@ -333,6 +333,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     TitleBar({
         Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
     }) {
+        HelpButton(2, "Audire")
         OutlinedButton({ showSettings = !showSettings }) { SteadyText(if (showSettings) "Done" else "Settings", listOf("Done", "Settings")) }
         // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
         Box {

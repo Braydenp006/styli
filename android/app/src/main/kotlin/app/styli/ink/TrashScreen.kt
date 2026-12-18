@@ -85,6 +85,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
         TextButton(onSettings) { Text("Trash settings") }
         OutlinedButton({ selecting = true }, enabled = items.isNotEmpty()) { Text("Select") }
         OutlinedButton({ ask = items }, enabled = items.isNotEmpty()) { Text("Empty trash") }
+        HelpButton(3, "Trash")
     }
     Text(
         if (items.isEmpty()) "Nothing in the trash." else "Deleted files stay here until you bring them back or delete them for good. Hold one for more.",

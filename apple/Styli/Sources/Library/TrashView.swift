@@ -64,6 +64,7 @@ struct TrashView: View {
                     Text("Trash").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     Button("Select") { selecting = true }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
                     Button("Empty trash") { ask = items }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
+                    HelpButton(section: .trash)
                 }
                 Button(action: onSettings) { Text("Trash settings").underline().font(StyType.ui).foregroundStyle(Sty.honeyText) }
                     .buttonStyle(.plain).frame(minHeight: StySize.touch)

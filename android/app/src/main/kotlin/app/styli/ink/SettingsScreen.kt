@@ -70,7 +70,10 @@ fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageCont
 @Composable
 private fun SettingsHeading() {
     val sty = LocalSty.current
-    Text("Settings", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Settings", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
+        HelpButton(4, "Settings", soft = true)
+    }
     Text("Changes apply at once and are kept for next time.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
 }
 

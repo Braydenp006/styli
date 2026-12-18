@@ -251,6 +251,7 @@ struct AudireView: View {
             HStack(spacing: StySize.space2) {
                 Text("Audire").font(StyType.title).foregroundStyle(Sty.ink)
                 Spacer()
+                if !selecting { HelpButton(section: .audire) }
                 // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
                 if selecting {
                     Button("Done") { endSelecting() }.buttonStyle(StyButtonStyle(primary: true))

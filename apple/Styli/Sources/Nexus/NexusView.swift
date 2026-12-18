@@ -84,6 +84,8 @@ struct NexusView: View {
                                         .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch)
                                         .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
                                 }
+                                Spacer(minLength: 0)
+                                HelpButton(section: .nexus, look: .capsule)
                             }
                             // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
                             if let line = m.savedLine, !savedGone, !asList {

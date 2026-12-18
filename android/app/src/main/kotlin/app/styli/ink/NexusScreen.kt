@@ -281,6 +281,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                             colors = if (pathsOpen) ButtonDefaults.outlinedButtonColors(containerColor = sty.honeyTint) else ButtonDefaults.outlinedButtonColors()) {
                             Text("Paths", color = if (pathsOpen) sty.honeyText else sty.ink, style = MaterialTheme.typography.labelLarge)
                         }
+                        HelpButton(1, "Nexus")
                     }
                     // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
                     l.map.savedLine?.takeIf { !savedGone && !asList }?.let {

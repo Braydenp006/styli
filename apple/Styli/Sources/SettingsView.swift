@@ -20,6 +20,10 @@ final class AppSettingsStore: ObservableObject {
     /// A section another screen asks Settings to show (Trash's "Trash settings"); a phone opens its page, then clears it.
     @Published var opening: SettingsSection?
 
+    /// The phone's open settings page. Kept here, not in the view: picking a theme draws every screen again (AppShell's
+    /// id), and a view's own state would close the page.
+    @Published var phonePath: [SettingsSection] = []
+
     /// Shows `g` in Settings: chosen on a wide screen, its page opened on a phone.
     func open(_ g: SettingsSection) {
         change { $0.section = g }
@@ -42,7 +46,6 @@ final class AppSettingsStore: ObservableObject {
 struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var width
     @ObservedObject private var store = AppSettingsStore.shared
-    @State private var path: [SettingsSection] = []
 
     var body: some View {
         if width == .regular { wide } else { phone }
@@ -50,7 +53,11 @@ struct SettingsView: View {
 
     private var wide: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
+            HStack {
+                Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
+                Spacer(minLength: 0)
+                HelpButton(section: .settings)
+            }
             Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
             HStack(alignment: .top, spacing: StySize.space5) {
                 // The groups scroll on a short window (iPad in landscape): without this the groups below the fold
@@ -71,10 +78,14 @@ struct SettingsView: View {
 
     /// A phone (DESIGN.md, iPhone layout): the sections as a list, each opened on its own page with a back arrow.
     private var phone: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $store.phonePath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
+                    HStack {
+                        Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
+                        Spacer(minLength: 0)
+                        HelpButton(section: .settings)
+                    }
                     Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
                     VStack(spacing: 0) {
                         ForEach(Array(SettingsSection.shown.enumerated()), id: \.element) { i, g in
@@ -111,7 +122,7 @@ struct SettingsView: View {
         .tint(Sty.honeyText)
         .onChange(of: store.opening, initial: true) { _, g in
             guard let g else { return }
-            path = [g]
+            store.phonePath = [g]
             store.opening = nil
         }
     }

@@ -666,7 +666,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             }
                             // On a phone the search box has a line of its own, under the title (below).
                             if (!phone) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp).tourTarget("tab.search"), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
-                            Box(Modifier.padding(start = StySize.space3)) {
+                            Box(Modifier.padding(start = StySize.space3)) { HelpButton(0, "Tabularium", soft = true) }
+                            Box(Modifier.padding(start = StySize.space2)) {
                                 Box(
                                     Modifier.size(StySize.touch).stySoft(StyShapes.Md)
                                         .clickable { menuOpen = !menuOpen },
@@ -854,11 +855,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                     // Both buttons write straight away, no chooser: the stylus makes a handwritten note, the lines a Markdown
                     // one. Holding either opens today's note when daily notes are on.
+                    val tapView = androidx.compose.ui.platform.LocalView.current
+                    val tapHaptic = { tapView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) } // a light tap felt on a new note button
                     val quickInk: () -> Unit = {
+                        tapHaptic()
                         if (here === lib.root) ui.attempt(context, "make the quick note") { open(lib.quickNote(defaultLook(settings))) }
                         else ui.attempt(context, "make the note") { open(lib.newFile(here, quickNoteName(System.currentTimeMillis()), defaultLook(settings))) }
                     }
                     val quickMd: () -> Unit = {
+                        tapHaptic()
                         if (here === lib.root) ui.attempt(context, "make the quick note") { open(lib.quickMarkdown()) }
                         else ui.attempt(context, "make the note") { open(lib.addFile(here, quickNoteName(System.currentTimeMillis()), FileKind.MARKDOWN)) }
                     }
@@ -949,6 +954,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         // Floating glass section pill: along the bottom in portrait/phone, vertical along the left on tablet landscape.
         // Integrates recording (pure glass) and docked cards/sheets (tinted glass), shrinks to a compact icon-only pill on scroll.
         val tabs = remember { listOf(Ic.LIBRARY to "Tabularium", Ic.NEXUS to "Nexus", Ic.MIC to "Audire", Ic.TRASH to "Trash", Ic.SETTINGS to "Settings") }
+        val barView = androidx.compose.ui.platform.LocalView.current
         val recording = (AudireLive.note != null || AudireLive.starting) && !AudireLive.expanded
         val docked = pillDock.item
         val expanded = recording || docked != null
@@ -1051,7 +1057,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                         .combinedClickable(
                                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                             indication = null,
-                                            onClick = { tab = i; if (i == 0) ui.openFolder = null },
+                                            onClick = {
+                                                if (tab != i) barView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) // a light tick on switching section
+                                                tab = i; if (i == 0) ui.openFolder = null
+                                            },
                                             onLongClick = if (i == 4) null else ({ holdTab = i }),
                                         ),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1134,26 +1143,6 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         )
         androidx.compose.runtime.LaunchedEffect(Unit) { UpdateChecker.checkIfNeeded(context) }
         if (!TourState.active) UpdateCardOverlay()
-        // Subtle `?` help button on every screen: replays the tour for this tab, or hides help buttons in the future.
-        if (!TourState.active && !TourState.hideHelp && !Shots.on && !ui.panelOpen) {
-            var helpOpen by remember { mutableStateOf(false) }
-            val sectionName = tabs.getOrNull(tab)?.second ?: "this screen"
-            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = StySize.space2, end = StySize.space3)) {
-                Box(
-                    Modifier.size(28.dp).clip(CircleShape).background(sty.surface.copy(alpha = 0.85f))
-                        .border(1.dp, sty.border, CircleShape)
-                        .clickable { helpOpen = true }
-                        .semantics { contentDescription = "Help for $sectionName" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("?", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-                }
-                DropdownMenu(helpOpen, { helpOpen = false }) {
-                    DropdownMenuItem({ Text("Replay tour for $sectionName") }, { helpOpen = false; TourState.startTab(tab) })
-                    DropdownMenuItem({ Text("Hide help buttons") }, { helpOpen = false; TourState.setHideHelp(context, true) })
-                }
-            }
-        }
         // Top message card (8 seconds, screen-reader announced, swipe up to dismiss, with optional Undo action).
         val msg = ui.notice
         val onUndo = ui.undo
