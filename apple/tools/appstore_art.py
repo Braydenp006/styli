@@ -171,14 +171,14 @@ def draw_beyond_mesh(
     # Center atrium
     draw_atrium(draw, cx, cy - 8 * s, s * 0.72, color, width, seed=seed)
 
-    # Phone (top-left)
+    # Phone (top-left), with the Dynamic Island the camera sits in — no home button, no bare speaker slot.
     px, py = cx - 108 * s, cy - 135 * s
     draw_stroke(draw, _rrect_pts(px - 34 * s, py - 58 * s, 68 * s, 116 * s, 12 * s),
                 color, width, seed=seed + 20, wobble=1.4 * s, step=9 * s)
-    draw_stroke(draw, [(px - 10 * s, py - 46 * s), (px + 10 * s, py - 46 * s)],
-                color, max(2, int(width * 0.85)), seed=seed + 22, wobble=0.8 * s, step=6 * s)
-    draw_stroke(draw, _circle_pts(px, py + 42 * s, 4.5 * s, 12),
-                color, max(2, int(width * 0.85)), seed=seed + 24, wobble=0.5 * s, step=4 * s)
+    draw_stroke(draw, _rrect_pts(px - 11 * s, py - 46 * s, 22 * s, 7.5 * s, 3.75 * s),
+                color, max(2, int(width * 0.9)), seed=seed + 22, wobble=0.6 * s, step=4 * s)
+    draw_stroke(draw, _circle_pts(px + 7 * s, py - 42.25 * s, 1.6 * s, 10),
+                color, max(2, int(width * 0.8)), seed=seed + 24, wobble=0.3 * s, step=3 * s)
 
     # Tablet (top-right)
     tx, ty = cx + 108 * s, cy - 135 * s
@@ -670,10 +670,311 @@ def _blit(dst: Image.Image, src: Image.Image, xy: tuple[int, int]) -> None:
     dst.paste(part, (max(0, x), max(0, y)), part.getchannel("A"))
 
 
+def _shape_pts(w: float, h: float, radii: tuple[float, float, float, float], steps: int = 12) -> list[Point]:
+    """The outline of a rounded rectangle with a radius per corner: top-left, top-right, bottom-right, bottom-left.
+
+    Apple's iPhone Duo is not symmetric — its hinge side is all but square and the other end is fully rounded — so the
+    device is drawn from its own four radii rather than from one."""
+    tl, tr, br, bl = (max(0.0, r) for r in radii)
+    pts: list[Point] = []
+
+    def arc(cx: float, cy: float, r: float, a0: float, a1: float) -> None:
+        if r <= 0.5:
+            pts.append((cx, cy))
+            return
+        for k in range(steps + 1):
+            a = a0 + (a1 - a0) * k / steps
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+
+    pts.append((tl, 0.0))
+    pts.append((w - tr, 0.0))
+    arc(w - tr, tr, tr, -math.pi / 2, 0.0)
+    pts.append((w, h - br))
+    arc(w - br, h - br, br, 0.0, math.pi / 2)
+    pts.append((bl, h))
+    arc(bl, h - bl, bl, math.pi / 2, math.pi)
+    pts.append((0.0, tl))
+    arc(tl, tl, tl, math.pi, 1.5 * math.pi)
+    return pts
+
+
+def _fill(img: Image.Image, w: int, h: int, top: float = 0.0) -> Image.Image:
+    """``img`` scaled to cover ``w`` by ``h`` and cropped, so nothing in it is stretched: kept from ``top`` down its height
+    (0.0 keeps the capture's header and toolbar, 0.5 its middle)."""
+    scale = max(w / max(1, img.width), h / max(1, img.height))
+    big = img.resize((max(w, int(round(img.width * scale))), max(h, int(round(img.height * scale)))),
+                     Image.Resampling.LANCZOS)
+    x = (big.width - w) // 2
+    y = int(round((big.height - h) * min(max(top, 0.0), 1.0)))
+    return big.crop((x, y, x + w, y + h))
+
+
+# The iPhone Duo's shape, from Apple's own dimensions (September 2026): closed it is 117.8 by 84.1 mm and 11.3 mm deep,
+# with the titanium hinge adding 1.8 mm of its width; its corners are pointy on the hinge side and round on the other,
+# and its cover screen's camera is a round punch in the top right corner. Unfolded it is twice that width less the hinge,
+# 166.4 mm, the same height, and its inner display has no camera hole at all (it is under the display).
+DUO_CLOSED = 84.1 / 117.8     # width to height, folded
+DUO_OPEN = (2 * 84.1 - 1.8) / 117.8
+DUO_SPINE = 1.8 / 84.1        # the hinge's own width, of the closed width
+DUO_END_R = 13.5 / 117.8      # the rounded end's corner radius, of the height
+DUO_SPINE_R = 2.4 / 84.1      # the flat side's corner radius, of the closed width
+
+
 def _text_height(draw: ImageDraw.ImageDraw, font: ImageFont.ImageFont) -> int:
     """Cap-to-descender height of a font, so line spacing never needs ``font.size``."""
     _left, top, _right, bottom = draw.textbbox((0, 0), "Ag", font=font)
     return max(1, bottom - top)
+
+
+# Every device's own shape, from Apple's published sizes. A frame is drawn as a rounded rectangle whose four corners can
+# differ, because none of them are symmetric the same way: the iPhone and iPad are (corners from their real radii), and the
+# Duo is not at all.
+IPHONE_R = 13.5 / 163.0      # the 6.9" phone's corner radius, of its height
+IPAD_R = 18.0 / 281.6        # the 13" tablet's corner radius, of its height
+DUO_CLOSED = 84.1 / 117.8    # the foldable, folded
+DUO_OPEN = (2 * 84.1 - 1.8) / 117.8
+DUO_SPINE = 1.8 / 84.1       # the hinge's own width, of the closed width
+DUO_END_R = 13.5 / 117.8     # the rounded end's corner radius, of the height
+DUO_SPINE_R = 2.4 / 84.1     # the flat side's corner radius, of the closed width
+
+
+def _lens(dd: ImageDraw.ImageDraw, cx: float, cy: float, r: float) -> None:
+    """A camera lens: its housing, its glass, and the one specular dot that makes it read at any size."""
+    dd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(15, 13, 12, 252))
+    glass = r * 0.74
+    dd.ellipse([cx - glass, cy - glass, cx + glass, cy + glass], fill=(46, 58, 74, 255))
+    dd.ellipse([cx - glass * 0.52, cy - glass * 0.52, cx + glass * 0.52, cy + glass * 0.52], fill=(24, 30, 40, 255))
+    spec = max(1.0, r * 0.30)
+    dd.ellipse([cx - glass * 0.42 - spec, cy - glass * 0.46 - spec,
+                cx - glass * 0.42 + spec, cy - glass * 0.46 + spec], fill=(214, 226, 238, 190))
+
+
+def _device_frame(
+    canvas: Image.Image,
+    shot: Image.Image,
+    box: tuple[int, int, int, int],
+    *,
+    device: str,
+    theme: str,
+    tilt: float = 0.0,
+    crop_bottom: float = 0.0,
+    seed: int = 100,
+    border_color: RGBA | None = None,
+) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    """One device, in its own shape: the phone, the tablet, or the foldable folded and unfolded."""
+    from PIL import ImageFilter
+
+    W, H = canvas.size
+    canvas = canvas.convert("RGBA")
+    screen = shot.convert("RGBA")
+    x0, y0, x1, y1 = box
+
+    is_ipad = device.startswith("ipad")
+    is_duo_inner = device == "iphone-duo-inner"
+    is_duo_outer = device == "iphone-duo-outer"
+    is_duo = is_duo_inner or is_duo_outer
+
+    # A foldable always has its own shape; the phone and the tablet take the capture's (its screens are the store's).
+    aspect = DUO_CLOSED if is_duo_outer else DUO_OPEN if is_duo_inner else screen.width / max(1, screen.height)
+    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
+    cropped = crop_bottom > 0.0 and not is_duo
+    if cropped:
+        # Scale the full screenshot slightly taller so the bottom bleeds naturally past H
+        # instead of slicing off the shot and drawing an amputated bottom border.
+        target_h = int(round((H - y0) / max(0.5, 1.0 - min(0.25, crop_bottom))))
+        pw = max(1, int(round(target_h * aspect)))
+        if pw > bw:
+            pw = bw
+            ph = max(1, int(round(pw / aspect)))
+        else:
+            ph = target_h
+        # Keep gentle tilt on bottom-cropped frames so neither bottom corner dangles above H.
+        if abs(tilt) > 1.5 and (y0 + ph) > H:
+            tilt = math.copysign(1.5, tilt)
+    else:
+        ph = bh
+        pw = max(1, int(round(ph * aspect)))
+        if pw > bw:
+            pw = bw
+            ph = max(1, int(round(pw / aspect)))
+    px0 = x0 + (bw - pw) // 2
+    py0 = y0
+    px1, py1 = px0 + pw, py0 + ph
+
+    # The ink: light on the phone and the folded Duo, heavier on the two big panels (the tablet and the unfolded Duo),
+    # where a wider, looser line keeps the drawn look at that size instead of turning into a clean printed border.
+    broad = is_ipad or is_duo_inner
+    ink_w = max(2, int(round(min(pw, ph) * (0.0049 if broad else 0.004))))
+    ins = max(3, ink_w)
+    ink_wobble = 4.0 if broad else 3.0
+    ink_step = 15.0 if broad else 20.0
+
+    # Each device's corners and bezel, in its own proportions: the phone's rounder frame with near edge-to-edge glass, the
+    # tablet's tighter corners and visibly thicker warm bezel, the foldable's flat hinge side and rounded end.
+    if is_duo_outer:
+        spine = max(4, int(round(pw * DUO_SPINE)))
+        radii = (pw * DUO_SPINE_R, pw * DUO_END_R, pw * DUO_END_R, pw * DUO_SPINE_R)
+        pad_in = ins + ink_w + max(5, int(round(min(pw, ph) * 0.006)))
+        left_in = pad_in + spine
+    elif is_duo_inner:
+        spine = 0
+        r = ph * DUO_END_R
+        radii = (r, r, r, r)
+        pad_in = ins + ink_w + max(5, int(round(min(pw, ph) * 0.006)))
+        left_in = pad_in
+    elif is_ipad:
+        spine = 0
+        r = ph * IPAD_R
+        radii = (r, r, r, r)
+        pad_in = ins + ink_w + max(10, int(round(pw * 0.023)))
+        left_in = pad_in
+    else:
+        spine = 0
+        r = ph * IPHONE_R
+        radii = (r, r, r, r)
+        pad_in = ins + ink_w + max(4, int(round(pw * 0.013)))
+        left_in = pad_in
+    inner_w = max(1, pw - left_in - pad_in)
+    inner_h = max(1, ph - 2 * pad_in)
+    inner_radii = tuple(max(0.0, rad - pad_in) for rad in radii)
+
+    if border_color is None:
+        border_color = (_STARLIGHT[0], _STARLIGHT[1], _STARLIGHT[2], 238) if theme == "dark" else (_INK[0], _INK[1], _INK[2], 238)
+    # Tablets and the foldable fill the band with a warm dark bezel; a phone keeps the lighter backing.
+    backing = (34, 30, 26, 255) if theme == "dark" else (44, 39, 34, 255)
+    if not (is_ipad or is_duo):
+        backing = (28, 25, 22, 255) if theme == "dark" else (246, 241, 232, 255)
+
+    device_layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    ImageDraw.Draw(device_layer).polygon(_shape_pts(pw, ph, radii), fill=backing)
+
+    mask = Image.new("L", (inner_w, inner_h), 0)
+    ImageDraw.Draw(mask).polygon(_shape_pts(inner_w, inner_h, inner_radii), fill=255)
+    device_layer.paste(_fill(screen, inner_w, inner_h), (left_in, pad_in), mask)
+    dd = ImageDraw.Draw(device_layer)
+
+    island: tuple[float, float, float, float] | None = None
+    punch: tuple[float, float, float] | None = None
+    if is_duo_outer:
+        # The cover screen's camera: a round punch in the top right corner, away from the hinge.
+        punch_r = max(3.5, inner_w * 0.022)
+        punch = (left_in + inner_w * 0.880, pad_in + inner_h * 0.085, punch_r)
+        # The hinge, in its own width: lit titanium beyond the cover's edge.
+        spine_layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(spine_layer)
+        sd.rectangle([ins, ins, ins + spine, ph - ins],
+                     fill=(208, 200, 186, 132) if theme == "light" else (128, 120, 108, 132))
+        sd.line([(ins + spine, ins + max(radii[0], 4)), (ins + spine, ph - ins - max(radii[3], 4))],
+                fill=(255, 255, 255, 90), width=max(1, ink_w // 2))
+        device_layer = Image.alpha_composite(device_layer, spine_layer)
+        dd = ImageDraw.Draw(device_layer)
+        # The pages inside the far edges, so the cover reads as a book rather than a slab.
+        page_hair = max(1, int(round(ink_w * 0.9)))
+        for i in range(3):
+            edge = ink_w * 0.4 + page_hair * (i + 1)
+            dd.line([(pw - ins - edge, pad_in), (pw - ins - edge, ph - pad_in)], fill=(238, 229, 211, 140), width=page_hair)
+            dd.line([(left_in, ph - ins - edge), (pw - pad_in, ph - ins - edge)], fill=(238, 229, 211, 120), width=page_hair)
+            dd.line([(left_in + spine, ins + edge), (pw - pad_in, ins + edge)], fill=(238, 229, 211, 100), width=page_hair)
+    elif is_duo_inner:
+        # The fold: a soft crease down the middle, lit along its left side, and no camera hole at all (it is under the
+        # display on the unfolded Duo).
+        fold = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(fold)
+        cx_mid = left_in + inner_w / 2.0
+        crease_w = max(3, int(round(pw * 0.0045)))
+        for dx in range(-crease_w, crease_w + 1):
+            a = int(46 * (1.0 - abs(dx) / (crease_w + 1)))
+            fd.line([(cx_mid + dx, pad_in), (cx_mid + dx, ph - pad_in)], fill=(18, 16, 14, a), width=1)
+        fd.line([(cx_mid - crease_w - 1, pad_in), (cx_mid - crease_w - 1, ph - pad_in)],
+                fill=(255, 252, 246, 40), width=max(1, int(round(pw * 0.0012))))
+        device_layer = Image.alpha_composite(device_layer, fold)
+        dd = ImageDraw.Draw(device_layer)
+    elif is_ipad:
+        # The tablet's front camera, in the middle of the top bezel's band.
+        cam_cy = pad_in / 2.0 + ins
+        cam_r = max(3.0, min(pw * 0.010, pad_in * 0.34))
+        punch = (left_in + inner_w / 2.0, cam_cy, cam_r)
+    else:
+        # The phone's Dynamic Island: a pill across the top of the glass, with its lens.
+        island_w = max(44.0, inner_w * 0.29)
+        island_h = max(14.0, inner_w * 0.048)
+        island = (left_in + (inner_w - island_w) / 2.0, pad_in + max(6.0, inner_w * 0.02), island_w, island_h)
+
+    if island is not None:
+        ix, iy, iw, ih = island
+        dd.rounded_rectangle([ix, iy, ix + iw, iy + ih], radius=ih / 2.0, fill=(18, 16, 14, 248))
+        lens_r = max(2.0, ih * 0.28)
+        lens_cx = ix + iw - ih * 0.62
+        lens_cy = iy + ih / 2.0
+        dd.ellipse([lens_cx - lens_r, lens_cy - lens_r, lens_cx + lens_r, lens_cy + lens_r],
+                   fill=(58, 54, 50, 255), outline=(104, 98, 90, 255), width=max(1, int(round(lens_r * 0.4))))
+    if punch is not None:
+        _lens(dd, punch[0], punch[1], punch[2])
+
+    # The ink: two wandering passes of the device's own shape, its screen's hairline, and the sketchy island or camera ring.
+    ink_layer = Image.new("RGBA", (pw * 2, ph * 2), (0, 0, 0, 0))
+    idr = ImageDraw.Draw(ink_layer)
+    second = ins + (4 if broad else 1)  # a second wandering line, held a little further in on the big panels
+    draw_stroke(idr, [(x * 2, y * 2) for x, y in _shape_pts(pw, ph, radii)],
+                border_color, ink_w * 2, seed=seed, wobble=ink_wobble, step=ink_step)
+    draw_stroke(idr, [((second + x) * 2, (second + y) * 2) for x, y in
+                      _shape_pts(pw - 2 * second, ph - 2 * second,
+                                 tuple(max(0.0, r - second) for r in radii))],
+                border_color, max(2, int(round(ink_w * (1.35 if broad else 1.7)))), seed=seed + 17,
+                wobble=ink_wobble * 0.62, step=ink_step)
+    draw_stroke(idr, [((left_in + x) * 2, (pad_in + y) * 2) for x, y in _shape_pts(inner_w, inner_h, inner_radii)],
+                border_color, max(2, int(round(ink_w * (1.15 if broad else 1.0)))), seed=seed + 23,
+                wobble=1.8 if broad else 1.5, step=18.0)
+    if is_duo_outer:
+        spine_x = (ins + spine) * 2
+        draw_stroke(idr, [(spine_x, (ins + radii[0] + 2) * 2), (spine_x, (ph - ins - radii[3] - 2) * 2)],
+                    border_color, max(2, int(round(ink_w * 1.8))), seed=seed + 29, wobble=1.2, step=14.0)
+    if is_duo_inner:
+        for hy in (ins * 2, (ph - ins) * 2):
+            draw_stroke(idr, [(pw - max(10.0, pw * 0.010), hy), (pw + max(10.0, pw * 0.010), hy)],
+                        border_color, max(4, ink_w * 2 + 5), seed=seed + 41, wobble=0.7, step=8.0)
+    if island is not None:
+        ix, iy, iw, ih = island
+        draw_stroke(idr, _rrect_pts(ix * 2, iy * 2, iw * 2, ih * 2, (ih / 2.0) * 2),
+                    border_color, max(2, ink_w * 2 + 1), seed=seed + 31, wobble=1.4, step=14.0)
+    if punch is not None:
+        px_c, py_c, pr = punch
+        ring = (206, 198, 184, 210) if is_ipad else border_color
+        draw_stroke(idr, _circle_pts(px_c * 2, py_c * 2, pr * 2, 16), ring,
+                    max(2, ink_w * 2), seed=seed + 31, wobble=0.6, step=5.0)
+
+    # Subtle hand-drawn side buttons along the outer ink outline. A foldable carries its buttons on its right half only.
+    edge_l, edge_r = ins * 2, (pw - ins) * 2
+    buttons = ((edge_r, 0.21, 0.29),) if is_duo else (
+        (edge_r, 0.21, 0.29),   # power button on the right edge
+        (edge_l, 0.26, 0.33),   # volume up on the left edge
+        (edge_l, 0.35, 0.42),   # volume down on the left edge
+    )
+    for i, (edge_x, a, b) in enumerate(buttons):
+        draw_stroke(idr, [(edge_x, ph * 2 * a), (edge_x, ph * 2 * b)], border_color,
+                    max(2, ink_w * 2 + 2), seed=seed + 53 + i, wobble=1.0, step=9.0)
+
+    device_layer = Image.alpha_composite(device_layer, ink_layer.resize((pw, ph), Image.Resampling.LANCZOS))
+
+    # Soft warm drop shadow sitting under the device.
+    pad = max(6, int(round(min(pw, ph) * 0.04)))
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle(
+        [int(px0 + pad * 0.3), int(py0 + pad * 0.6), int(px1 + pad * 0.5), int(py1 + pad * 0.6)],
+        radius=max(radii), fill=(74, 52, 24, 96 if theme == "dark" else 72),
+    )
+    canvas = Image.alpha_composite(canvas, shadow.filter(ImageFilter.GaussianBlur(radius=pad * 0.9)))
+
+    if abs(tilt) > 0.01:
+        device_layer = device_layer.rotate(tilt, resample=Image.Resampling.BICUBIC, expand=True)
+    dest = (
+        int(round((px0 + px1 - device_layer.width) / 2.0)),
+        int(round((py0 + py1 - device_layer.height) / 2.0)),
+    )
+    placed = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    _blit(placed, device_layer, dest)
+    rect = placed.getbbox() or (px0, py0, px1, py1)
+    return Image.alpha_composite(canvas, placed), rect
 
 
 def draw_handdrawn_device_frame(
@@ -688,243 +989,17 @@ def draw_handdrawn_device_frame(
     seed: int = 100,
     border_color: RGBA | None = None,
 ) -> tuple[Image.Image, tuple[int, int, int, int]]:
-    """Fit ``shot`` into a wobbly hand-drawn device outline and composite it.
+    """Fit ``shot`` into a hand-drawn device of the real device's shape and composite it.
 
-    ``box`` is the (x0, y0, x1, y1) area the device is fitted into, top aligned and
-    centred horizontally. ``crop_bottom`` trims that fraction off the shot's bottom
-    (tab bars, home indicators) and lets the frame run down to the canvas bottom.
-    The outline is a double-pass sketchy ink line with hand-drawn side buttons, a
-    Dynamic Island pill on phones, a thick warm bezel with a camera dot on tablets,
-    and a soft warm drop shadow; ``tilt`` rotates the whole device layer. Returns the
-    canvas and the rect the device covers on it.
+    ``box`` is the (x0, y0, x1, y1) area the device is fitted into, top aligned and centred horizontally.
+    ``crop_bottom`` trims that fraction off the shot's bottom (tab bars, home indicators) and lets the frame run down to
+    the canvas bottom; a foldable keeps its own shape whatever the capture is. The outline is a double-pass sketchy ink
+    line, the corners are each device's own, and the camera is where that device's camera is: the phone's Dynamic Island,
+    the tablet's dot in its top bezel, the Duo's punch in the cover's top corner and none at all on its inner display.
+    ``tilt`` rotates the whole device layer. Returns the canvas and the rect the device covers on it.
     """
-    from PIL import ImageFilter
-
-    W, H = canvas.size
-    canvas = canvas.convert("RGBA")
-    screen = shot.convert("RGBA")
-    x0, y0, x1, y1 = box
-
-    cropped = crop_bottom > 0.0
-    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
-    if cropped:
-        # Scale the full screenshot slightly taller so the bottom bleeds naturally past H
-        # instead of slicing off the shot and drawing an amputated bottom border.
-        target_h = int(round((H - y0) / max(0.5, 1.0 - min(0.25, crop_bottom))))
-        pw = max(1, int(round(target_h * screen.width / screen.height)))
-        if pw > bw:
-            pw = bw
-            ph = max(1, int(round(pw * screen.height / screen.width)))
-        else:
-            ph = target_h
-        # Keep gentle tilt on bottom-cropped frames so neither bottom corner dangles above H.
-        if abs(tilt) > 1.5 and (y0 + ph) > H:
-            tilt = math.copysign(1.5, tilt)
-    else:
-        fit = min(bw / screen.width, bh / screen.height)
-        pw = max(1, int(round(screen.width * fit)))
-        ph = max(1, int(round(screen.height * fit)))
-    px0 = x0 + (bw - pw) // 2
-    py0 = y0
-    px1, py1 = px0 + pw, py0 + ph
-
-    is_ipad = device.startswith("ipad")
-    is_duo_inner = device == "iphone-duo-inner"
-    is_duo_outer = device == "iphone-duo-outer"
-
-    if is_ipad:
-        corner = 0.042
-    elif is_duo_inner:
-        corner = 0.046
-    elif is_duo_outer:
-        corner = 0.060
-    else:
-        corner = 0.065
-    r = max(8, int(round(min(pw, ph) * corner)))
-    ink_w = max(3, int(round(min(pw, ph) * 0.0075)))
-    ins = max(3, ink_w)
-    # Inset the screenshot strictly inside the wobbly ink outline so zero pixels ever seep out.
-    # Tablets keep a visibly thicker bezel; iPhone Duo unfolded has a sleek medium bezel; phones are edge-to-edge.
-    if is_ipad:
-        pad_in = ins + ink_w + max(12, int(round(min(pw, ph) * 0.024)))
-    elif is_duo_inner:
-        pad_in = ins + ink_w + max(8, int(round(min(pw, ph) * 0.015)))
-    elif is_duo_outer:
-        pad_in = ins + ink_w + max(5, int(round(min(pw, ph) * 0.008)))
-    else:
-        pad_in = ins + ink_w + 3
-    spine_extra = max(8, int(round(pw * 0.024))) if is_duo_outer else 0
-    left_in = pad_in + spine_extra
-    inner_w = max(1, pw - left_in - pad_in)
-    inner_h = max(1, ph - 2 * pad_in)
-    inner_r = max(4, r - pad_in)
-    if border_color is None:
-        border_color = (_STARLIGHT[0], _STARLIGHT[1], _STARLIGHT[2], 238) if theme == "dark" else (_INK[0], _INK[1], _INK[2], 238)
-
-    device_layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-    # Subtle opaque backing inside the ink border so there is no gap between screen and wobbly stroke.
-    # Tablets and iPhone Duo fill that band with a warm dark bezel; regular phones keep the lighter backing.
-    backing = (28, 25, 22, 255) if theme == "dark" else (246, 241, 232, 255)
-    if is_ipad or is_duo_inner or is_duo_outer:
-        backing = (34, 30, 26, 255) if theme == "dark" else (44, 39, 34, 255)
-    dd = ImageDraw.Draw(device_layer)
-    dd.rounded_rectangle(
-        [ins + 1, ins + 1, pw - 2 - ins, ph - 2 - ins], radius=max(4, r - 1), fill=backing
-    )
-
-    mask = Image.new("L", (inner_w, inner_h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, inner_w - 1, inner_h - 1], radius=inner_r, fill=255)
-    device_layer.paste(screen.resize((inner_w, inner_h), Image.Resampling.LANCZOS), (left_in, pad_in), mask)
-
-    # Prominent hand-drawn Dynamic Island on regular iPhones; hole-punch camera on iPhone Duo (folded & unfolded).
-    di_w = di_h = di_x0 = di_y = 0
-    punch_cx = punch_cy = punch_r = 0.0
-    if is_duo_inner:
-        # Unfolded iPhone Duo: discrete hole-punch camera in the upper-right half + faint center fold crease.
-        punch_r = max(5.0, inner_w * 0.013)
-        punch_cx = left_in + inner_w * 0.74
-        punch_cy = pad_in + max(14.0, inner_w * 0.032)
-        dd.ellipse(
-            [punch_cx - punch_r, punch_cy - punch_r, punch_cx + punch_r, punch_cy + punch_r],
-            fill=(18, 16, 14, 250),
-        )
-        lens_r = max(2.0, punch_r * 0.45)
-        dd.ellipse(
-            [punch_cx - lens_r, punch_cy - lens_r, punch_cx + lens_r, punch_cy + lens_r],
-            fill=(62, 58, 54, 255),
-        )
-        # Subtle vertical hinge shading down the center of the unfolded screen.
-        crease = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-        cd = ImageDraw.Draw(crease)
-        cx_mid = pw // 2
-        crease_w = max(2, int(round(pw * 0.008)))
-        for dx in range(-crease_w, crease_w + 1):
-            a = int(28 * (1.0 - abs(dx) / (crease_w + 1)))
-            cd.line([(cx_mid + dx, pad_in), (cx_mid + dx, ph - pad_in)], fill=(20, 18, 16, a), width=1)
-        device_layer = Image.alpha_composite(device_layer, crease)
-        dd = ImageDraw.Draw(device_layer)
-    elif is_duo_outer:
-        # Folded iPhone Duo cover screen: centered top hole-punch camera.
-        punch_r = max(5.0, inner_w * 0.018)
-        punch_cx = left_in + inner_w * 0.50
-        punch_cy = pad_in + max(12.0, inner_w * 0.038)
-        dd.ellipse(
-            [punch_cx - punch_r, punch_cy - punch_r, punch_cx + punch_r, punch_cy + punch_r],
-            fill=(18, 16, 14, 250),
-        )
-        lens_r = max(2.0, punch_r * 0.45)
-        dd.ellipse(
-            [punch_cx - lens_r, punch_cy - lens_r, punch_cx + lens_r, punch_cy + lens_r],
-            fill=(62, 58, 54, 255),
-        )
-    elif not is_ipad:
-        di_w = max(44, int(round(inner_w * 0.29)))
-        di_h = max(14, int(round(inner_w * 0.048)))
-        di_x0 = int(round(pw / 2 - di_w / 2))
-        di_y = pad_in + max(6, int(round(inner_w * 0.02)))
-        dd.rounded_rectangle(
-            [di_x0, di_y, di_x0 + di_w, di_y + di_h],
-            radius=di_h // 2, fill=(18, 16, 14, 248),
-        )
-        lens_r = max(2.0, di_h * 0.28)
-        lens_cx = di_x0 + di_w - di_h * 0.62
-        lens_cy = di_y + di_h / 2.0
-        dd.ellipse(
-            [lens_cx - lens_r, lens_cy - lens_r, lens_cx + lens_r, lens_cy + lens_r],
-            fill=(58, 54, 50, 255), outline=(104, 98, 90, 255), width=max(1, int(round(lens_r * 0.4))),
-        )
-
-    # Ink outline on a 2x layer: two wandering passes of the exact outer rounded rectangle.
-    ink_layer = Image.new("RGBA", (pw * 2, ph * 2), (0, 0, 0, 0))
-    idr = ImageDraw.Draw(ink_layer)
-    draw_sketch_rrect(
-        idr, ins * 2, ins * 2, (pw - 2 * ins) * 2, (ph - 2 * ins) * 2,
-        r=r * 2, color=border_color, width=ink_w * 2, seed=seed, wobble=3.2,
-    )
-    draw_sketch_rrect(
-        idr, (ins + 1) * 2, (ins + 1) * 2, (pw - 2 * ins - 2) * 2, (ph - 2 * ins - 2) * 2,
-        r=r * 2, color=border_color, width=max(2, ink_w - 1) * 2,
-        seed=seed + 17, wobble=2.2,
-    )
-
-    tick_w = max(2, ink_w * 2 - 2)
-    if is_ipad:
-        # Thin sketchy screen hairline plus a camera dot centred in the thicker top bezel.
-        draw_sketch_rrect(
-            idr, pad_in * 2, pad_in * 2, inner_w * 2, inner_h * 2,
-            r=inner_r * 2, color=border_color, width=max(2, ink_w),
-            seed=seed + 23, wobble=1.6,
-        )
-        cam_cy = ins + pad_in  # middle of the bezel band, in 2x device pixels
-        cam_r = max(3.0, min(pw * 0.014, pad_in * 0.3))
-        draw_stroke(idr, _circle_pts(pw, cam_cy, cam_r, 14), border_color, tick_w,
-                    seed=seed + 31, wobble=0.8, step=6.0)
-    elif is_duo_inner:
-        # Inner screen outline, hole-punch ring, and top/bottom hinge cap marks at center.
-        draw_sketch_rrect(
-            idr, left_in * 2, pad_in * 2, inner_w * 2, inner_h * 2,
-            r=inner_r * 2, color=border_color, width=max(2, ink_w),
-            seed=seed + 23, wobble=1.5,
-        )
-        draw_stroke(idr, _circle_pts(punch_cx * 2, punch_cy * 2, punch_r * 2, 16), border_color,
-                    max(2, tick_w - 2), seed=seed + 31, wobble=0.7, step=5.0)
-        hinge_half = max(12.0, pw * 0.032)
-        for hy in (ins * 2, (ph - ins) * 2):
-            draw_stroke(idr, [(pw - hinge_half, hy), (pw + hinge_half, hy)], border_color,
-                        max(4, ink_w * 2 + 4), seed=seed + 41, wobble=0.8, step=8.0)
-    elif is_duo_outer:
-        # Cover screen outline, left hinge spine line, and centered hole-punch ring.
-        draw_sketch_rrect(
-            idr, left_in * 2, pad_in * 2, inner_w * 2, inner_h * 2,
-            r=inner_r * 2, color=border_color, width=max(2, ink_w),
-            seed=seed + 23, wobble=1.5,
-        )
-        spine_x = (ins + spine_extra) * 2
-        draw_stroke(idr, [(spine_x, (ins + r) * 2), (spine_x, (ph - ins - r) * 2)], border_color,
-                    max(2, ink_w + 1), seed=seed + 29, wobble=1.4, step=14.0)
-        draw_stroke(idr, _circle_pts(punch_cx * 2, punch_cy * 2, punch_r * 2, 16), border_color,
-                    max(2, tick_w - 2), seed=seed + 31, wobble=0.7, step=5.0)
-    elif di_w > 0:
-        # Hand-drawn ink outline hugging the Dynamic Island pill.
-        draw_sketch_rrect(
-            idr, di_x0 * 2, di_y * 2, di_w * 2, di_h * 2,
-            r=(di_h // 2) * 2, color=border_color, width=tick_w,
-            seed=seed + 31, wobble=1.4,
-        )
-
-    # Subtle hand-drawn side buttons tucked cleanly along the outer ink outline.
-    edge_l, edge_r = ins * 2, (pw - ins) * 2
-    for i, (edge_x, a, b) in enumerate((
-        (edge_r, 0.21, 0.29),   # power button on the right edge
-        (edge_l, 0.26, 0.33),   # volume up on the left edge
-        (edge_l, 0.35, 0.42),   # volume down on the left edge
-    )):
-        draw_stroke(idr, [(edge_x, ph * 2 * a), (edge_x, ph * 2 * b)], border_color,
-                    max(2, ink_w * 2 + 2), seed=seed + 53 + i, wobble=1.0, step=9.0)
-
-    device_layer = Image.alpha_composite(
-        device_layer, ink_layer.resize((pw, ph), Image.Resampling.LANCZOS)
-    )
-
-    # Soft warm drop shadow sitting under the device.
-    pad = max(6, int(round(min(pw, ph) * 0.04)))
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle(
-        [int(px0 + pad * 0.3), int(py0 + pad * 0.6), int(px1 + pad * 0.5), int(py1 + pad * 0.6)],
-        radius=r, fill=(74, 52, 24, 96 if theme == "dark" else 72),
-    )
-    canvas = Image.alpha_composite(canvas, shadow.filter(ImageFilter.GaussianBlur(radius=pad * 0.9)))
-
-    if abs(tilt) > 0.01:
-        device_layer = device_layer.rotate(tilt, resample=Image.Resampling.BICUBIC, expand=True)
-    dest = (
-        int(round((px0 + px1 - device_layer.width) / 2.0)),
-        int(round((py0 + py1 - device_layer.height) / 2.0)),
-    )
-    placed = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    _blit(placed, device_layer, dest)
-    rect = placed.getbbox() or (px0, py0, px1, py1)
-    return Image.alpha_composite(canvas, placed), rect
+    return _device_frame(canvas, shot, box, device=device, theme=theme, tilt=tilt, crop_bottom=crop_bottom,
+                         seed=seed, border_color=border_color)
 
 
 def draw_constellation_bleed(

@@ -346,14 +346,32 @@ def make_slide(
         primary_tilt = -2.0
         primary_crop = 0.0
     elif layout == "fold-pair" and popout_src is not None:
-        # Unfolded iPhone Duo on the left, folded cover-screen iPhone Duo overlapping on the lower-right.
+        # Unfolded iPhone Duo on the left — a passport spread, so twice a leaf wide and one leaf tall — with the folded
+        # cover screen, one leaf, overlapping on the lower right at the same height.
+        spread_w = int(W * 0.96)
+        spread_h = int(round(spread_w / 1.41))
         box = (
-            int(W * 0.04),
-            frame_top,
-            int(W * 0.80),
-            H - int(H * 0.08),
+            int(W * 0.02),
+            frame_top + int(H * 0.02),
+            int(W * 0.02) + spread_w,
+            frame_top + int(H * 0.02) + spread_h,
         )
+        leaf_h = int(round(spread_h * 0.92))
         primary_tilt = -1.6
+        primary_crop = 0.0
+    elif device == "iphone-duo-inner":
+        # The unfolded Duo is a landscape spread on a portrait card, so it runs past both edges low in the frame instead
+        # of parking a small device in the upper middle with the rest of the card empty.
+        spread_w = int(W * 0.98)
+        spread_h = int(round(spread_w / 1.41))
+        top = int(H * 0.905) - spread_h
+        box = (
+            int(W * 0.01),
+            top,
+            int(W * 0.01) + spread_w,
+            top + spread_h,
+        )
+        primary_tilt = geom["tilt"] * 0.5
         primary_crop = 0.0
     else:
         box = (
@@ -411,11 +429,12 @@ def make_slide(
 
     if layout == "fold-pair" and popout_src is not None:
         outer_shot = Image.open(popout_src).convert("RGBA")
+        outer_y0 = frame_top + int(H * 0.02) + int(spread_h * 0.40)
         outer_box = (
-            int(W * 0.50),
-            frame_top + int((H - frame_top) * 0.28),
-            int(W * 0.96),
-            H - int(H * 0.025),
+            W - int(W * 0.03) - int(round(leaf_h * 0.712)),
+            outer_y0,
+            W - int(W * 0.03),
+            outer_y0 + leaf_h,
         )
         canvas, _ = appstore_art.draw_handdrawn_device_frame(
             canvas, outer_shot, outer_box, device="iphone-duo-outer", theme=theme,
