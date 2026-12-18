@@ -164,17 +164,28 @@ struct LibraryView: View {
         if ui.selecting {
             let any = !ui.selected.isEmpty
             let allPinned = ui.selected.allSatisfy { ($0 as? NoteFile)?.pinned ?? ($0 as! Folder).pinned }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: StySize.space2) {
-                    Button("Done") { set { ui.stopSelect() } }.buttonStyle(StyButtonStyle(primary: true))
-                    Text("\(ui.selected.count) selected").font(StyType.heading).foregroundStyle(Sty.ink).padding(.horizontal, StySize.space2)
-                    Button(allPinned && any ? "Unpin" : "Pin") {
-                        set { for x in ui.selected { if let f = x as? NoteFile { lib.setPinned(f, !allPinned) } else if let f = x as? Folder { lib.setPinned(f, !allPinned) } } }
-                    }.buttonStyle(StyButtonStyle()).disabled(!any)
-                    Button("Move") { action = .moveSelected }.buttonStyle(StyButtonStyle()).disabled(!any)
-                    Button("Delete") { action = .deleteSelected }.buttonStyle(DangerButtonStyle()).disabled(!any)
+            HStack(spacing: StySize.space2) {
+                Button("Done") { set { ui.stopSelect() } }.buttonStyle(StyButtonStyle(primary: true))
+                Text("\(ui.selected.count)\nselected")
+                    .font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    set { for x in ui.selected { if let f = x as? NoteFile { lib.setPinned(f, !allPinned) } else if let f = x as? Folder { lib.setPinned(f, !allPinned) } } }
+                } label: { SteadyText(allPinned && any ? "Unpin" : "Pin", all: ["Unpin", "Pin"]) }
+                .buttonStyle(StyButtonStyle()).disabled(!any)
+                Button("Move") { action = .moveSelected }.buttonStyle(StyButtonStyle()).disabled(!any)
+                Button(role: .destructive) { action = .deleteSelected } label: {
+                    StyIcon(ic: .trash, color: Sty.danger, size: 18)
+                        .frame(width: StySize.touch, height: StySize.touch)
+                        .background(Sty.danger.opacity(0.14), in: StyShape.md)
+                        .overlay { StyShape.md.strokeBorder(Sty.danger.opacity(0.35), lineWidth: 1) }
+                        .contentShape(StyShape.md)
                 }
-            }.scrollClipDisabled()
+                .buttonStyle(.plain)
+                .disabled(!any)
+                .opacity(any ? 1 : 0.4)
+                .accessibilityLabel("Delete everywhere")
+            }
         } else {
             HStack(spacing: StySize.space2) {
                 if let f = inFolder {
@@ -566,37 +577,49 @@ struct LibraryView: View {
 
     // MARK: The buttons at the bottom right: a new note and the quick note
 
-    /// The honey button is the quick note, in ink on both the phone and the tablet; the glass button beside it is a new
-    /// Markdown note. Neither asks how to open the note: a tap makes it and shows it (DESIGN.md, iPhone layout).
-    /// Quick notes are only made from the top of the Tabularium: inside a folder the same button puts a note in that folder.
+    /// On a phone the yellow honey button is Markdown (lines) on the right and ink (stylus) is the plain glass button on
+    /// the left; on a tablet the yellow honey button is ink (stylus) and Markdown (lines) is plain. Both open instantly.
     private func buttons(_ lib: Library, _ here: Folder) -> some View {
         let phone = width == .compact
         let top = here === lib.root
+        let openMd: () -> Void = {
+            if !top { newMarkdown(here); return }
+            var made: NoteFile?
+            model.attempt("make the quick note") { made = try lib.quickMarkdown() }
+            if let f = made { model.show(f) }
+        }
+        let openInk: () -> Void = {
+            var made: NoteFile?
+            let look = defaultLook(model.settings)
+            if top { model.attempt("make the quick note") { made = try lib.quickNote(look) } }
+            else {
+                let now = Int(Date().timeIntervalSince1970 * 1000)
+                model.attempt("make the note") { made = try lib.newFile(here, quickNoteName(now), look) }
+            }
+            if let f = made { model.show(f) }
+        }
         return HStack(spacing: StySize.space3) {
-            Button {
-                if !top { newMarkdown(here); return }
-                var made: NoteFile?
-                model.attempt("make the quick note") { made = try lib.quickMarkdown() }
-                if let f = made { model.show(f) }
-            } label: { fab { StyIcon(ic: .lines, size: 26) } }
-            .buttonStyle(.plain).accessibilityLabel("New Markdown note")
-            // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
-            // Inside a folder: a handwritten note in that folder, named by the time like a quick note (ink has no title line
-            // to name it), but not a quick note, so the AI does not file it.
-            Button {
-                if held { held = false; return }
-                var made: NoteFile?
-                let look = defaultLook(model.settings)
-                if top { model.attempt("make the quick note") { made = try lib.quickNote(look) } }
-                else {
-                    let now = Int(Date().timeIntervalSince1970 * 1000)
-                    model.attempt("make the note") { made = try lib.newFile(here, quickNoteName(now), look) }
-                }
-                if let f = made { model.show(f) }
-            } label: { honey { StyIcon(ic: .stylus, color: Sty.onHoney, size: 28) } }
-            .buttonStyle(.plain).accessibilityLabel("New handwritten note")
-            .tourTarget("tab.quick")
-            .simultaneousGesture(holdForToday)
+            if phone {
+                Button { openInk() } label: { fab { StyIcon(ic: .stylus, size: 28) } }
+                    .buttonStyle(.plain).accessibilityLabel("New handwritten note")
+                Button {
+                    if held { held = false; return }
+                    openMd()
+                } label: { honey { StyIcon(ic: .lines, color: Sty.onHoney, size: 26) } }
+                .buttonStyle(.plain).accessibilityLabel("New Markdown note")
+                .tourTarget("tab.quick")
+                .simultaneousGesture(holdForToday)
+            } else {
+                Button { openMd() } label: { fab { StyIcon(ic: .lines, size: 26) } }
+                    .buttonStyle(.plain).accessibilityLabel("New Markdown note")
+                Button {
+                    if held { held = false; return }
+                    openInk()
+                } label: { honey { StyIcon(ic: .stylus, color: Sty.onHoney, size: 28) } }
+                .buttonStyle(.plain).accessibilityLabel("New handwritten note")
+                .tourTarget("tab.quick")
+                .simultaneousGesture(holdForToday)
+            }
         }
         .padding(.trailing, phone ? StySize.space4 : StySize.space6)
         .padding(.bottom, StySize.space4)

@@ -44,6 +44,13 @@ struct FolderPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { g in
+                // Swiping right-to-left closes the folder panel.
+                guard g.translation.width < -56, abs(g.translation.height) < abs(g.translation.width) / 2 else { return }
+                close()
+            }
+        )
         .onAppear {
             // Whatever folder is open shows unfolded, with the ones above it.
             var f = ui.openFolder
@@ -173,11 +180,14 @@ struct PanelArrow: View {
         GeometryReader { g in
             if let r = model.arrowFrames[size] {
                 let me = g.frame(in: .global)
-                FolderArrowButton(size: size, back: true, turned: open).position(x: r.midX - me.minX, y: r.midY - me.minY)
+                FolderArrowButton(size: size, back: true, turned: open)
+                    .position(x: r.midX - me.minX, y: r.midY - me.minY)
+                    .transaction { $0.animation = nil } // never bounce vertically when arrowFrames settles on first tap
             } else {
                 FolderArrowButton(size: size, back: true, turned: open)
                     .padding(.leading, inNote ? StySize.space3 : StySize.space4).padding(.bottom, StySize.space4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .transaction { $0.animation = nil }
             }
         }
         .ignoresSafeArea()

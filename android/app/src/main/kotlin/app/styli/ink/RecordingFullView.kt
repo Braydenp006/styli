@@ -173,14 +173,14 @@ fun RecordingFullView(bar: Rect) {
     )
 }
 
-/** A microphone that fills with honey from the bottom as the sound gets louder. */
+/** Sound waves that fill with honey from left to right as the sound gets louder. */
 @Composable
 private fun LevelMic(level: Float, modifier: Modifier = Modifier) {
     val sty = LocalSty.current
     val shown by androidx.compose.animation.core.animateFloatAsState(level, spring(stiffness = Spring.StiffnessMedium), label = "mic level")
     Box(modifier.size(150.dp).clearAndSetSemantics {}) {
         StyIcon(Ic.MIC, sty.border, 150.dp)
-        Box(Modifier.size(150.dp).drawWithContent { clipRect(top = size.height * (1f - shown)) { this@drawWithContent.drawContent() } }) {
+        Box(Modifier.size(150.dp).drawWithContent { clipRect(right = size.width * shown) { this@drawWithContent.drawContent() } }) {
             StyIcon(Ic.MIC, sty.honey, 150.dp)
         }
     }

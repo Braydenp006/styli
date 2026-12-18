@@ -4151,8 +4151,8 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         // Clear of the system bars (the view runs under them); the top also has the throwaway button row.
         @Suppress("DEPRECATION") val bottom = rootWindowInsets?.systemWindowInsetBottom ?: 0
         @Suppress("DEPRECATION") val top = rootWindowInsets?.systemWindowInsetTop ?: 0
-        val cx = when (dir) { Dir.LEFT -> r + 16f; Dir.RIGHT -> width - r - 16f; else -> width / 2f }
-        val cy = when (dir) { Dir.UP -> top + 200f + r; Dir.DOWN -> height - bottom - r - 24f; else -> height / 2f }
+        val cx = when (dir) { Dir.LEFT -> r + 24f * d; Dir.RIGHT -> width - r - 24f * d; else -> width / 2f }
+        val cy = when (dir) { Dir.UP -> top + 88f * d + r; Dir.DOWN -> height - bottom - 96f * d - r; else -> height / 2f }
         val hex = hexagonPath(cx, cy, r)
         val honey = 0xFFE6A21E.toInt()
         val onHoney = 0xFF1F1600.toInt()

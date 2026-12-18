@@ -127,18 +127,30 @@ struct AudireView: View {
         }
     }
 
-    /// Under the header while selecting: how many are picked, Select all, and Delete everywhere.
+    /// Under the header while selecting: how many are picked (stacked on the left so buttons never shift),
+    /// Select all/none (reserved width), and a red trash icon for Delete everywhere.
     private var selectionBar: some View {
         let can = shownNow.filter(pickable).map(\.note)
         let all = !can.isEmpty && can.allSatisfy(picked.contains)
         return HStack(spacing: StySize.space2) {
-            Text(picked.isEmpty ? "Tap recordings to select them" : picked.count == 1 ? "1 selected" : "\(picked.count) selected")
-                .font(StyType.ui).foregroundStyle(Sty.inkMuted).lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-            Button(all ? "Select none" : "Select all") { picked = all ? [] : Set(can) }
-                .buttonStyle(StyButtonStyle()).disabled(can.isEmpty)
-            Button(role: .destructive) { deletingPicked = true } label: { Text("Delete everywhere").foregroundStyle(Sty.danger) }
-                .buttonStyle(StyButtonStyle()).disabled(picked.isEmpty)
+            Text(picked.isEmpty ? "Tap recordings\nto select" : picked.count == 1 ? "1 recording\nselected" : "\(picked.count) recordings\nselected")
+                .font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { picked = all ? [] : Set(can) } label: {
+                SteadyText(all ? "Select none" : "Select all", all: ["Select none", "Select all"])
+            }
+            .buttonStyle(StyButtonStyle()).disabled(can.isEmpty)
+            Button(role: .destructive) { deletingPicked = true } label: {
+                StyIcon(ic: .trash, color: Sty.danger, size: 18)
+                    .frame(width: StySize.touch, height: StySize.touch)
+                    .background(Sty.danger.opacity(0.14), in: StyShape.md)
+                    .overlay { StyShape.md.strokeBorder(Sty.danger.opacity(0.35), lineWidth: 1) }
+                    .contentShape(StyShape.md)
+            }
+            .buttonStyle(.plain)
+            .disabled(picked.isEmpty)
+            .opacity(picked.isEmpty ? 0.4 : 1)
+            .accessibilityLabel("Delete everywhere")
         }
         .transition(.move(edge: .top).combined(with: .opacity))
     }

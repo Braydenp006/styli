@@ -275,8 +275,8 @@ extension InkCanvasView {
         guard let (dir, px) = PageTurn.direction(pullX, pullY), gridCell != nil, layout != nil, PageTurn.decide(px / pxPerUnit) == .add else { return }
         let progress = pullReachedAt == 0 ? 0 : min(max((CACurrentMediaTime() - pullReachedAt) / InkCanvasView.PULL_HOLD, 0), 1)
         let r: CGFloat = 28
-        let cx: CGFloat = dir == .left ? r + 16 : dir == .right ? bounds.width - r - 16 : bounds.midX
-        let cy: CGFloat = dir == .up ? safeAreaInsets.top + 100 + r : dir == .down ? bounds.height - safeAreaInsets.bottom - r - 12 : bounds.midY
+        let cx: CGFloat = dir == .left ? r + 24 : dir == .right ? bounds.width - r - 24 : bounds.midX
+        let cy: CGFloat = dir == .up ? safeAreaInsets.top + 88 + r : dir == .down ? bounds.height - safeAreaInsets.bottom - 96 - r : bounds.midY
         let hex = CGMutablePath()
         for i in 0..<6 {
             let a = (-90.0 + 60.0 * Double(i)) * .pi / 180

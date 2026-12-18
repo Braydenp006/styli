@@ -60,7 +60,7 @@ extension InkCanvasView {
         for p in pages {
             activate(p)
             let g = geometry
-            let limit = (flying && p !== flyTarget ? Self.FLY_PAGE_PX : Self.SMALL_PAGE_PX) * Self.PX
+            let limit = min(bounds.width * 0.65, (flying && p !== flyTarget ? Self.FLY_PAGE_PX : Self.SMALL_PAGE_PX) * Self.PX)
             if !drop.sampling && !g.infinite && dragMap == nil && CGFloat(Double(g.pageW) * g.scale) < limit {
                 let sheet = CGRect(x: sx(0), y: sy(0), width: sx(Double(g.pageW)) - sx(0), height: sy(Double(g.pageH)) - sy(0))
                 let old = pageShots[ObjectIdentifier(p)].flatMap { $0.page === p ? $0 : nil }

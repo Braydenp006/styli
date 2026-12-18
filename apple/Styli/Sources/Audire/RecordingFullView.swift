@@ -112,7 +112,7 @@ struct RecordingFullView: View {
     }
 }
 
-/// A microphone that fills with honey from the bottom as the sound gets louder.
+/// Sound waves that fill with honey from left to right as the sound gets louder.
 private struct LevelMic: View {
     let level: CGFloat
 
@@ -122,7 +122,7 @@ private struct LevelMic: View {
             StyIcon(ic: .audire, color: Sty.honey, size: 150)
                 .mask {
                     GeometryReader { g in
-                        Rectangle().frame(height: g.size.height * level).frame(maxHeight: .infinity, alignment: .bottom)
+                        Rectangle().frame(width: g.size.width * level).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
         }

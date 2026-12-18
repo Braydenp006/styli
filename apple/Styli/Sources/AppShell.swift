@@ -236,7 +236,15 @@ struct AppShell: View {
             // The Nexus stays under the other sections, so a switch does not rebuild its map.
             ZStack {
                 page(.nexus).opacity(section == .nexus ? 1 : 0).allowsHitTesting(section == .nexus).accessibilityHidden(section != .nexus)
-                if section != .nexus { page(section) }
+                if section != .nexus {
+                    page(section)
+                        .safeAreaInset(edge: .leading, spacing: 0) {
+                            if side { Color.clear.frame(width: barW + StySize.space3).allowsHitTesting(false) }
+                        }
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if !side { Color.clear.frame(height: barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) }
+                        }
+                }
             }
             .environment(\.bottomBarDocked, true)
             // A scroll in the page pushes the bar down to one icon (native iOS 26); while recording or with a card merged
@@ -257,17 +265,6 @@ struct AppShell: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .leading, spacing: 0) {
-                // The standing bar's real width, measured: it grows with the recording strip and docked cards. The
-                // Nexus keeps none of it: its chart runs edge to edge behind the glass.
-                if side && section != .nexus { Color.clear.frame(width: barW + StySize.space3).allowsHitTesting(false) }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                // The bar's real height, measured: the Tabularium's fixed bottom buttons sit above the larger recording
-                // pill (and a docked card) instead of under it. The gap it floats above the home indicator is added on.
-                // The Nexus keeps none of it: its chart runs edge to edge behind the glass.
-                if !side && section != .nexus { Color.clear.frame(height: barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) }
-            }
             // The bar floats low over the page in portrait and along the left in landscape, integrating recording and docked cards.
             // A tap anywhere on the page closes a section's grown menu (the menu itself is inside the pill).
             .overlay {
@@ -646,9 +643,8 @@ private struct SectionBar: View {
             VStack(spacing: 0) {
                 // A held section grows the pill upward: its making in a row over the tabs, one glass, nothing floating off.
                 if let s = shownHeld {
-                    HStack(spacing: StySize.space2) { menu(s) { withAnimation(styMotion(.snappy(duration: 0.2))) { held = nil } } }
-                        .padding(.horizontal, StySize.space2)
-                        .padding(.vertical, StySize.space2)
+                    HStack(spacing: StySize.space2) { menu(s) { withAnimation(RecordingDock.morph(StyA11y.calm)) { held = nil } } }
+                        .padding(StySize.space2)
                         .fixedSize(horizontal: false, vertical: true)
                         .buttonStyle(.plain)
                         .transition(.asymmetric(insertion: .opacity, removal: .identity))
@@ -762,7 +758,12 @@ private struct SectionBar: View {
             Button { onNewPath(); after() } label: { row("New path", "point.topleft.down.to.point.bottomright.curvepath") }
         case .audire:
             if rec.note == nil && !rec.starting {
-                Button { onStartRecording(); after() } label: { row("Start recording", ic: .audire) }
+                Button {
+                    withAnimation(RecordingDock.morph(StyA11y.calm)) {
+                        onStartRecording()
+                        held = nil
+                    }
+                } label: { row("Start recording", ic: .audire) }
             } else if rec.note != nil {
                 Button { rec.pause(!rec.paused); after() } label: { row(rec.paused ? "Resume" : "Pause", rec.paused ? "play.fill" : "pause.fill") }
                 Button { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) }; after() } label: { row("Stop recording", "stop.fill") }
@@ -774,9 +775,9 @@ private struct SectionBar: View {
         }
     }
 
-    /// One action button in a grown hold-menu: a tactile rounded pill button inside the glass bar.
+    /// One action button in a grown hold-menu: concentric with the outer 28 pt pill (28 - 8 = 20 pt corner radius).
     private func row(_ text: String, _ symbol: String? = nil, ic: Ic? = nil, destructive: Bool = false) -> some View {
-        let shape = RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let fg = destructive ? Sty.danger : Sty.ink
         return HStack(spacing: StySize.space2) {
             if let ic { StyIcon(ic: ic, color: fg, size: 18) }
@@ -861,7 +862,7 @@ private struct RecordingMic: View {
                         if rec.starting {
                             RecordingSkeleton().transition(.opacity)
                         } else {
-                            // All controls in one horizontal row: pause, stop, attach (or clock/attached).
+                            // All controls in one centered horizontal row: pause, stop, attach (or clock/attached).
                             HStack(spacing: StySize.space2) {
                                 Button { rec.pause(!rec.paused) } label: {
                                     Image(systemName: rec.paused ? "play.fill" : "pause.fill").font(.system(size: 14, weight: .semibold))
@@ -897,6 +898,7 @@ private struct RecordingMic: View {
                                     .accessibilityLabel("Recording, show full screen")
                                 }
                             }
+                            .frame(maxWidth: .infinity, alignment: .center)
                             if !rec.liveText.isEmpty || resized {
                                 ScrollView {
                                     Text(rec.liveText.isEmpty ? "Listening…" : rec.liveText)
@@ -923,7 +925,7 @@ private struct RecordingMic: View {
                         }
                     }
                     .padding(StySize.space2)
-                    .frame(minWidth: 220, maxWidth: 300, alignment: .leading)
+                    .frame(width: 244, alignment: .center)
                     .stySurface(in: StyShape.lg, depth: .card, border: Sty.borderStrong)
                     .offset(x: cardOffset.width + dragDelta.width, y: cardOffset.height + dragDelta.height)
                     .gesture(

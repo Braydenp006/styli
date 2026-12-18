@@ -1,25 +1,29 @@
 import Messages
-import PDFKit
 import StyliKit
 import SwiftUI
 import UIKit
+
+/// Drives reloads inside the single hosted SwiftUI picker without tearing down the controller on every activation.
+private final class PickerReloader: ObservableObject {
+    @Published var token = 0
+}
 
 /// The extension's root: it hosts the picker inside Messages and does the two things only the extension can do —
 /// insert an attachment into the conversation, or hand a deep link back to the Styli app.
 @objc(MessagesViewController) final class MessagesViewController: MSMessagesAppViewController {
     private var picker: UIHostingController<MessagesPickerView>?
-    /// Bumped whenever the sheet comes back to the front, so the picker loads the index again.
-    private var reloads = 0
+    private let reloader = PickerReloader()
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        showPicker()
+        mountPickerIfNeeded()
     }
 
     override func willBecomeActive(with conversation: MSConversation) {
         super.willBecomeActive(with: conversation)
-        showPicker()
+        mountPickerIfNeeded()
+        reloader.token += 1
     }
 
     /// Puts the note's file in the conversation. The compact sheet shows it on the message before it is sent.
@@ -36,23 +40,24 @@ import UIKit
         extensionContext?.open(url)
     }
 
-    private func showPicker() {
-        picker?.willMove(toParent: nil)
-        picker?.view.removeFromSuperview()
-        picker?.removeFromParent()
-
-        reloads += 1
+    private func mountPickerIfNeeded() {
+        guard picker == nil else { return }
         let root = MessagesPickerView(
-            reload: reloads,
+            reloader: reloader,
             onSend: { [weak self] url, filename in self?.sendFile(url, filename: filename) },
             onOpen: { [weak self] url in self?.openInApp(url) }
         )
         let host = UIHostingController(rootView: root)
         host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
         addChild(host)
-        host.view.frame = view.bounds
-        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: view.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
         host.didMove(toParent: self)
         picker = host
     }
@@ -62,8 +67,8 @@ import UIKit
 /// own page. A Markdown file or a PDF goes in as it is; a handwritten note is exported to PDF first, so the whole note
 /// lands in the conversation rather than a picture of one screen.
 struct MessagesPickerView: View {
-    /// Which load this is: the sheet reloading the index when it comes back to the front.
-    let reload: Int
+    /// Bumped whenever the sheet comes back to the front, so the picker loads the index again.
+    @ObservedObject fileprivate var reloader: PickerReloader
     let onSend: (URL, String) -> Void
     let onOpen: (URL) -> Void
 
@@ -147,7 +152,7 @@ struct MessagesPickerView: View {
                 .padding(.bottom, 10)
         }
         .animation(.easeInOut(duration: 0.18), value: folderPanelOpen)
-        .task(id: reload) {
+        .task(id: reloader.token) {
             load()
             loadCovers()
         }
@@ -392,52 +397,26 @@ struct MessagesPickerView: View {
         notes = index?.notes ?? []
     }
 
-    /// Reads each cover off the main thread: the picture the app mirrored, or page 0 of the shared file when it is not
-    /// there yet. Notes already read are skipped, so the sheet reads each cover once.
+    /// Reads only lightweight pre-mirrored PNG covers from `shared-thumbs` (capped to stay well under iMessage's strict
+    /// memory ceiling; never runs InkPdfRenderer/PDFDocument in a batch loop on load).
     private func loadCovers() {
-        let wanted = shown.filter { isScanned($0) && covers[$0.relPath] == nil }
+        let wanted = shown.filter { isScanned($0) && covers[$0.relPath] == nil }.prefix(16)
         guard !wanted.isEmpty else { return }
-        let jobs: [(String, String, URL?)] = wanted.map { ($0.relPath, $0.title, sharedFile($0)) }
+        let paths = wanted.map(\.relPath)
         Task.detached(priority: .utility) {
+            guard let thumbs = AppGroup.containerURL?.appendingPathComponent("shared-thumbs", isDirectory: true) else { return }
             var loaded: [String: UIImage] = [:]
-            for (relPath, title, file) in jobs {
-                guard let file else { continue }
-                if let image = MessagesPickerView.coverImage(relPath: relPath, title: title, file: file) {
+            for relPath in paths {
+                let cached = relPath.split(separator: "/")
+                    .reduce(thumbs) { $0.appendingPathComponent(String($1)) }
+                    .appendingPathExtension("png")
+                if let image = UIImage(contentsOfFile: cached.path) {
                     loaded[relPath] = image
                 }
             }
             let found = loaded
             guard !found.isEmpty else { return }
             await MainActor.run { covers.merge(found) { _, new in new } }
-        }
-    }
-
-    private static let coverSize = CGSize(width: 240, height: 320)
-
-    /// The note's page 0: the PNG the app mirrored into `shared-thumbs`, else rendered here from `shared-files`.
-    private static func coverImage(relPath: String, title: String, file: URL) -> UIImage? {
-        if let thumbs = AppGroup.containerURL?.appendingPathComponent("shared-thumbs", isDirectory: true) {
-            let cached = relPath.split(separator: "/")
-                .reduce(thumbs) { $0.appendingPathComponent(String($1)) }
-                .appendingPathExtension("png")
-            if let image = UIImage(contentsOfFile: cached.path) { return image }
-        }
-        switch (relPath as NSString).pathExtension.lowercased() {
-        case "pdf":
-            return PDFDocument(url: file)?.page(at: 0)?.thumbnail(of: coverSize, for: .mediaBox)
-        case "ink", "page":
-            let made = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension("pdf")
-            defer { try? FileManager.default.removeItem(at: made) }
-            do {
-                try InkPdfRenderer.export(inkURL: file, title: title, to: made)
-            } catch {
-                return nil
-            }
-            return PDFDocument(url: made)?.page(at: 0)?.thumbnail(of: coverSize, for: .mediaBox)
-        default:
-            return nil
         }
     }
 
