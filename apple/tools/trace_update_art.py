@@ -2,9 +2,9 @@
 """Traces the update card's mockup into the Swift data the card draws.
 
 The mockup is a hand-drawn Colosseum on honey. This reads its ink, thins every line to one pixel (Zhang-Suen), walks the
-skeleton into strokes, simplifies each with Douglas-Peucker, and writes `apple/Styli/Sources/Update/UpdateColosseumArt.swift`
-with the strokes ordered the way a person draws the page: the ruin's highest line first, the ground and the scribble at the
-foot last.
+skeleton into strokes, joins the fragments that thinning leaves behind back into one line, simplifies each with
+Douglas-Peucker, and writes `apple/Styli/Sources/Update/UpdateColosseumArt.swift` with the strokes ordered the way a person
+draws the page: the ruin's highest line first, the ground and the scribble at the foot last.
 
     python3 apple/tools/trace_update_art.py --mockup /path/to/update-card.jpg
 
@@ -25,6 +25,9 @@ THRESHOLD = 130                   # ink darker than this (the honey background r
 SHORTEST = 8.0                    # px: anything shorter is a spur, not a line
 EPSILON = 0.8                     # px: Douglas-Peucker's tolerance
 UNITS = 1000                      # coordinates are written as integers out of this
+STITCH_GAP = 22.0                 # px: ends this close belong to one line
+STITCH_BEND = 0.6                 # cos: and the line may not turn more than about 53 degrees joining them
+STITCH_REACH = 0.5                # cos: nor may the jump across the gap double back on the stroke it leaves
 
 
 def pad(a):
@@ -125,6 +128,61 @@ def simplify(points, eps):
     return [points[0], points[-1]]
 
 
+def unit(a, b):
+    d = math.dist(a, b)
+    return ((b[0] - a[0]) / d, (b[1] - a[1]) / d) if d else (0.0, 0.0)
+
+
+def join(a, b):
+    """`a` and `b` as one stroke, the gap it bridges, if one of a's ends runs on into one of b's; else None.
+
+    Thinning breaks a continuous line wherever two lines touch, and the mockup's pen lifts often. Left alone, the drawing
+    reads as dashes; joined, the walls come out as the long lines the mockup has.
+    """
+    best, best_gap = None, STITCH_GAP
+    for end_of_a, start_of_b in ((a, b), (a, b[::-1]), (a[::-1], b), (a[::-1], b[::-1])):
+        tail, head = unit(end_of_a[-2], end_of_a[-1]), unit(start_of_b[0], start_of_b[1])
+        if tail == (0.0, 0.0) or head == (0.0, 0.0):
+            continue
+        if tail[0] * head[0] + tail[1] * head[1] < STITCH_BEND:
+            continue
+        end, start = end_of_a[-1], start_of_b[0]
+        gap = math.dist(end, start)
+        if gap >= best_gap:
+            continue
+        jump = unit(end, start)
+        if gap and jump[0] * tail[0] + jump[1] * tail[1] < STITCH_REACH:
+            continue
+        best, best_gap = end_of_a + start_of_b, gap
+    return (best, best_gap) if best else None
+
+
+def stitch(strokes):
+    """Joins the fragments, shortest gap first, until no two ends meet any more."""
+    lines = [list(s) for s in strokes]
+    while True:
+        taken = [False] * len(lines)
+        out = []
+        for i, a in enumerate(lines):
+            if taken[i]:
+                continue
+            taken[i] = True
+            partner = None
+            for j in range(i + 1, len(lines)):
+                if not taken[j]:
+                    met = join(a, lines[j])
+                    if met and (partner is None or met[1] < partner[2]):
+                        partner = (j, met[0], met[1])
+            if partner is None:
+                out.append(a)
+            else:
+                taken[partner[0]] = True
+                out.append(partner[1])
+        if len(out) == len(lines):
+            return out
+        lines = out
+
+
 def strokes_of(mockup):
     x0, y0, x1, y1 = CROP
     crop = np.asarray(Image.open(mockup).convert('L').crop(CROP)).astype(np.float32)
@@ -143,6 +201,7 @@ def strokes_of(mockup):
         pts = simplify(pts, EPSILON)
         if len(pts) >= 2:
             strokes.append(pts)
+    strokes = stitch(strokes)
     # Down the page in bands, and inside a band the long lines before the short ones: the walls of the ruin come first and
     # the arches, windows and texture fill them in, which is how the card's pen should read as it draws.
     def order(s):
@@ -214,8 +273,8 @@ def swift(strokes, w, h):
 // the drawing and y down it; the drawing itself is %d by %d (width by height, in the mockup's pixels).
 //
 // Generated: `python3 apple/tools/trace_update_art.py --mockup <the mockup>` reads that image, thins its ink to one-pixel
-// lines, walks them into strokes and writes this file. Change the drawing by changing the mockup and running that, not by
-// hand here.
+// lines, walks them into strokes and joins the fragments, and writes this file. Change the drawing by changing the mockup
+// and running that, not by hand here.
 """ % (UNITS, w, h)
     return head + '\n'.join(out)
 

@@ -147,7 +147,7 @@ struct UpdateCardOverlay: View {
     }
 
     private func heading(t: CGFloat) -> some View {
-        Text("Your current version of the app is out of date")
+        Text("Your current version of\nthe app is out of date")
             .font(StyType.title)
             .foregroundStyle(Sty.ink)
             .multilineTextAlignment(.center)
@@ -198,14 +198,14 @@ private func eased(_ t: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
 private struct UpdateColosseumInk: View {
     var progress: CGFloat
 
-    /// The drawing's paths for the width they were built at: 641 of them, laid out once rather than every frame.
+    /// The drawing's paths for the width they were built at, laid out once rather than every frame.
     @State private var paths: [Path] = []
 
     var body: some View {
         GeometryReader { geo in
             Canvas { context, size in
                 guard !paths.isEmpty else { return }
-                let pen = StrokeStyle(lineWidth: max(0.8, size.width * 0.0034), lineCap: .round, lineJoin: .round)
+                let pen = StrokeStyle(lineWidth: max(0.9, size.width * 0.0046), lineCap: .round, lineJoin: .round)
                 let span: CGFloat = 0.035 // the share of the progress one stroke takes: short, so the pen runs
                 let travel = (1 - span) / CGFloat(max(paths.count - 1, 1))
                 for (i, path) in paths.enumerated() {
@@ -226,11 +226,11 @@ private struct SketchSign: View {
     var progress: CGFloat
 
     /// Height over width of the drawn sign.
-    static let aspect: CGFloat = 0.332
+    static let aspect: CGFloat = 0.319
 
     var body: some View {
         Canvas { context, size in
-            let ink = StrokeStyle(lineWidth: max(1.1, size.width * 0.006), lineCap: .round, lineJoin: .round)
+            let ink = StrokeStyle(lineWidth: max(1.3, size.width * 0.0135), lineCap: .round, lineJoin: .round)
             let edges = Self.edges(in: size)
             let span: CGFloat = 0.30
             let travel = (1 - span) / CGFloat(max(edges.count - 1, 1))
