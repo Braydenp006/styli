@@ -465,6 +465,17 @@ private struct NexusChart: View {
         focus(at)
     }
 
+    /// The whole map (or, with [path] and a path open, its stops) in the middle of what is left uncovered: the menu pill
+    /// floats over the bottom of the chart, so the middle is that much higher than the chart's own middle.
+    private func framed(_ size: CGSize, path: Bool) -> NexusCam {
+        let cover = bottomBarDocked ? 96.0 : 0.0
+        let w = Double(size.width), h = max(1, Double(size.height) - cover)
+        let placed = path && pathsOpen ? Array(Set((route?.at ?? []).filter { $0 >= 0 })) : []
+        let v = (placed.count >= 2 ? fitPoints(placed.map { m.x[$0] }, placed.map { m.y[$0] }, w, h, 48, offsetX: -shift) : nil)
+            ?? NexusMap.fit(m, w, h, 24)
+        return NexusCam(v.scale, v.x, v.y - cover / 2)
+    }
+
     /// A path opened afresh: the map shows the whole of it.
     private func fitPath() {
         let placed = Array(Set((route?.at ?? []).filter { $0 >= 0 }))
@@ -575,19 +586,20 @@ private struct NexusChart: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wideCard ? .topTrailing : .bottom)
                 }
 
-                // The map's own tools down the right: zoom in and out, back to the whole map, and what the chart shows.
+                // The map's own tools at the top right: back to the whole map, then zoom in and out, set in from the
+                // corner so they sit inside the chart's rim rather than over it.
                 mapTools
-                    .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : StySize.space4)
-                    .padding(.top, StySize.space4)
+                    .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : StySize.space5)
+                    .padding(.top, StySize.space6)
                     .frame(maxWidth: .infinity, alignment: .topTrailing)
             }
             .preference(key: BottomDockKey.self, value: dockItem(geo: geo, r: r, stop: stop, wide: wide, dockCard: dockCard, dockPaths: dockPaths))
             .onAppear {
                 stage = geo.size
-                home = NexusMap.fit(m, geo.size.width, geo.size.height, 24)
+                home = framed(geo.size, path: false)
                 if view == nil { view = home }
             }
-            .onChange(of: geo.size) { _, s in stage = s; home = NexusMap.fit(m, s.width, s.height, 24) }
+            .onChange(of: geo.size) { _, s in stage = s; home = framed(s, path: false) }
         }
         .clipped()
         .onAppear { prep = NexusPrep(m) }
@@ -614,8 +626,8 @@ private struct NexusChart: View {
         .notice($offMap)
     }
 
-    @AppStorage("styli.nexus.rings") private var showRings = true // the dotted ring round each topic
-    @AppStorage("styli.nexus.names") private var allNames = false // every well linked note named, at any zoom
+    private let showRings = true // the dotted ring round each topic
+    private let allNames = false // well linked notes are named once zoomed in, not at every zoom
 
     private func zoomBy(_ k: Double) {
         guard let v = view else { return }
@@ -625,7 +637,10 @@ private struct NexusChart: View {
     }
 
     private var mapTools: some View {
-        VStack(spacing: StySize.space2) {
+        // Back to the whole map beside the zoom buttons, at the top of them.
+        HStack(alignment: .top, spacing: StySize.space2) {
+            Button { fly(framed(stage, path: true)) } label: { Image(systemName: "scope").styThemedButton() }
+                .accessibilityLabel(route.map { $0.at.contains { $0 >= 0 } } == true && pathsOpen ? "Show the whole path" : "Back to the whole map")
             VStack(spacing: 0) {
                 Button { zoomBy(1.5) } label: { Image(systemName: "plus").frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle()) }
                     .accessibilityLabel("Zoom in")
@@ -634,14 +649,6 @@ private struct NexusChart: View {
                     .accessibilityLabel("Zoom out")
             }
             .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
-            Button { if let home { fly(home) } } label: { Image(systemName: "scope").styThemedButton() }
-                .accessibilityLabel("Back to the whole map")
-            Menu {
-                Toggle("Topic rings", isOn: $showRings)
-                Toggle("Name well linked notes", isOn: $allNames)
-            } label: { Image(systemName: "square.3.layers.3d").styThemedButton() }
-            .menuStyle(.button)
-            .accessibilityLabel("What the map shows")
         }
         .buttonStyle(.plain)
         .font(.system(size: 16, weight: .medium))

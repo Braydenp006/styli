@@ -52,6 +52,7 @@ struct LibraryView: View {
     @State private var dropOver: ObjectIdentifier? // the folder it is over
     @State private var swipeBackX: CGFloat = 0 // interactive right-swipe offset when sliding out of a folder
     @State private var swipeBackActive = false
+    @State private var panelSwipe = false // this swipe already opened the folders panel
     @State private var scrollMemory: [ObjectIdentifier: CGFloat] = [:] // how far each folder was scrolled, so coming back keeps the place
 
     private var ui: LibUi { model.ui }
@@ -113,6 +114,14 @@ struct LibraryView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 16)
                 .onChanged { g in
+                    // At the top of the Tabularium a swipe to the right opens the folders panel (in a folder it goes back).
+                    if inFolder == nil, !ui.selecting, !model.panelShown, !panelSwipe,
+                       g.translation.width > 60, abs(g.translation.width) > abs(g.translation.height) * 1.5 {
+                        panelSwipe = true
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = true }
+                        return
+                    }
                     guard inFolder != nil, !ui.selecting else { return }
                     if !swipeBackActive {
                         guard g.translation.width > 12, abs(g.translation.width) > abs(g.translation.height) * 1.3 else { return }
@@ -121,6 +130,7 @@ struct LibraryView: View {
                     swipeBackX = max(0, g.translation.width)
                 }
                 .onEnded { g in
+                    panelSwipe = false
                     guard swipeBackActive, let f = inFolder else {
                         if swipeBackX != 0 { withAnimation(styMotion(.spring(response: 0.3, dampingFraction: 0.85))) { swipeBackX = 0 } }
                         swipeBackActive = false

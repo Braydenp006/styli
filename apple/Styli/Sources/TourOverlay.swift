@@ -151,7 +151,7 @@ private let TOUR: [TourStep] = [
         P("tab.search", "Every notebook, Markdown note and PDF lives here. Search them by name."),
         P("tab.kinds", "Show only handwritten notes, Markdown or PDFs."),
         P("tab.recent", "The notes you opened last stay at hand."),
-        P("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
+        P("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like. Swipe right to see them all, or to go back out of one."),
         P("tab.add", "Make a new folder or note here."),
         P("tab.quick", "Tap Quick note to jot something down fast, or hold it for a handwritten note or today's daily note."),
         Tap(.nexus, "Now tap Nexus to see how your notes link together."),
