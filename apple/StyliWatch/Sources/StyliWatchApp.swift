@@ -26,35 +26,49 @@ private enum Styli {
     static let recording = Color(red: 0.839, green: 0.271, blue: 0.271) // #D64545
 }
 
-/// The watch's one screen: an eyebrow so it is clear you are talking to Styli, the clock, the honey record
-/// button, and how the recording is getting to the iPhone.
+/// The watch's one screen: spacious layout with a squircle record button matching the Apple Watch silhouette.
 @MainActor
 struct WatchRecordView: View {
     @StateObject private var recorder = WatchRecorder()
     @ObservedObject private var transfer = WatchTransfer.shared
 
     var body: some View {
-        ZStack {
-            backdrop
+        GeometryReader { geo in
+            let compact = geo.size.height < 210
+            let btnSize: CGFloat = recorder.recording ? (compact ? 66 : 74) : (compact ? 80 : 90)
+            let btnRadius: CGFloat = btnSize * 0.29
 
-            VStack(spacing: 4) {
-                eyebrow
+            ZStack {
+                backdrop
 
-                clock
+                VStack(spacing: 0) {
+                    VStack(spacing: 3) {
+                        eyebrow
+                        clock(compact: compact)
+                    }
+                    .padding(.top, compact ? 4 : 8)
 
-                recordButton
+                    Spacer(minLength: 6)
 
-                if recorder.recording {
-                    controls
-                        .transition(.opacity)
+                    recordButton(size: btnSize, radius: btnRadius)
+
+                    Spacer(minLength: 6)
+
+                    if recorder.recording {
+                        controls
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                            .padding(.bottom, compact ? 4 : 8)
+                    } else {
+                        caption
+                            .transition(.opacity)
+                            .padding(.bottom, compact ? 4 : 8)
+                    }
                 }
-
-                caption
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 4)
         }
-        .animation(.easeInOut(duration: 0.2), value: recorder.recording)
+        .animation(.easeInOut(duration: 0.22), value: recorder.recording)
         .alert(
             "Recording",
             isPresented: Binding(
@@ -75,42 +89,43 @@ struct WatchRecordView: View {
         }
     }
 
-    /// Warm charcoal with a honey glow at the top. Never stark black.
+    /// Warm charcoal with a soft honey glow at the top. Never stark black.
     private var backdrop: some View {
         ZStack {
             Styli.background
             RadialGradient(
-                colors: [Styli.honey.opacity(0.10), Styli.honey.opacity(0)],
+                colors: [Styli.honey.opacity(0.13), Styli.honey.opacity(0)],
                 center: UnitPoint(x: 0.5, y: 0.0),
                 startRadius: 0,
-                endRadius: 150
+                endRadius: 155
             )
         }
         .ignoresSafeArea()
     }
 
     private var eyebrow: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 5) {
             RecordingDot(live: recorder.recording && !recorder.paused)
                 .id(recorder.recording && !recorder.paused)
-            Text("AUDIRE")
-                .font(.system(size: 9, weight: .semibold))
-                .tracking(2.2)
-                .foregroundStyle(Styli.muted)
+            Text(recorder.paused ? "PAUSED" : "AUDIRE")
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(2.0)
+                .foregroundStyle(recorder.paused ? Styli.honey : Styli.muted)
         }
         .accessibilityHidden(true)
     }
 
-    private var clock: some View {
+    private func clock(compact: Bool) -> some View {
         Text(Self.clock(recorder.elapsedMs))
-            .font(.system(size: 21, weight: .medium, design: .monospaced))
+            .font(.system(size: compact ? 20 : 24, weight: .semibold, design: .monospaced))
             .monospacedDigit()
             .foregroundStyle(Styli.ink)
             .accessibilityLabel(recorder.recording ? "Recording, \(Self.spoken(recorder.elapsedMs))" : "Ready to record")
     }
 
-    private var recordButton: some View {
-        Button {
+    private func recordButton(size: CGFloat, radius: CGFloat) -> some View {
+        let outerShape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return Button {
             if recorder.recording {
                 recorder.stop()
             } else {
@@ -118,64 +133,70 @@ struct WatchRecordView: View {
             }
         } label: {
             ZStack {
-                Circle()
-                    .stroke(style: StrokeStyle(lineWidth: 5))
-                    .foregroundStyle(Styli.honey.opacity(0.20))
-                levelArc
-                face
+                outerShape
+                    .stroke(Styli.honey.opacity(0.22), lineWidth: 4.5)
+                levelTrack(radius: radius)
+                face(size: size, radius: radius)
             }
-            .frame(width: 88, height: 88)
-            .contentShape(Circle())
+            .frame(width: size, height: size)
+            .contentShape(outerShape)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(recorder.recording ? "Stop recording" : "Start recording")
     }
 
-    /// The honey arc follows the microphone, so a quiet room and a loud one look different.
-    private var levelArc: some View {
+    /// The honey meter follows the microphone around the squircle rim.
+    private func levelTrack(radius: CGFloat) -> some View {
         let fill = CGFloat(recorder.paused ? 0 : min(max(recorder.level, 0), 1))
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return ZStack {
-            Circle()
+            shape
                 .trim(from: 0, to: fill)
-                .stroke(style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                .foregroundStyle(Styli.honey.opacity(0.22))
-                .rotationEffect(.degrees(-90))
-            Circle()
+                .stroke(Styli.honey.opacity(0.24), style: StrokeStyle(lineWidth: 8.5, lineCap: .round))
+            shape
                 .trim(from: 0, to: fill)
-                .stroke(style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .foregroundStyle(Styli.honey)
-                .rotationEffect(.degrees(-90))
+                .stroke(Styli.honey, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
         }
         .animation(.linear(duration: 0.15), value: recorder.level)
     }
 
     @ViewBuilder
-    private var face: some View {
+    private func face(size: CGFloat, radius: CGFloat) -> some View {
+        let inset: CGFloat = 7
+        let innerShape = RoundedRectangle(cornerRadius: max(10, radius - inset * 0.72), style: .continuous)
         if recorder.recording {
             ZStack {
-                Circle()
+                innerShape
                     .fill(Styli.surface)
-                    .padding(7)
-                Circle()
-                    .stroke(style: StrokeStyle(lineWidth: 1))
-                    .foregroundStyle(Styli.hairline)
-                    .padding(7)
-                RoundedRectangle(cornerRadius: 3)
+                    .padding(inset)
+                innerShape
+                    .strokeBorder(Styli.hairline, lineWidth: 1)
+                    .padding(inset)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Styli.honey)
-                    .frame(width: 20, height: 20)
+                    .frame(width: size * 0.28, height: size * 0.28)
             }
         } else {
             ZStack {
-                Circle()
-                    .fill(Styli.honey)
-                    .padding(7)
-                AudireWaveIcon(size: 34, color: Styli.onHoney)
+                innerShape
+                    .fill(
+                        LinearGradient(
+                            colors: [Styli.honey, Styli.honey.opacity(0.88)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .padding(inset)
+                innerShape
+                    .strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
+                    .padding(inset)
+                AudireWaveIcon(size: size * 0.40, color: Styli.onHoney)
             }
         }
     }
 
     private var controls: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 14) {
             tactile(
                 recorder.paused ? "play.fill" : "pause.fill",
                 tint: Styli.ink,
@@ -183,58 +204,51 @@ struct WatchRecordView: View {
             ) {
                 recorder.pause(!recorder.paused)
             }
-            tactile("trash", tint: Styli.muted, label: "Discard this recording") {
+            tactile("trash", tint: Styli.recording, label: "Discard this recording") {
                 recorder.discard()
             }
         }
     }
 
     private func tactile(_ symbol: String, tint: Color, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        return Button(action: action) {
             ZStack {
-                Circle()
-                    .fill(Styli.surface)
-                Circle()
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1))
-                    .foregroundStyle(Styli.hairline)
+                shape.fill(Styli.surface)
+                shape.strokeBorder(Styli.hairline, lineWidth: 1)
                 Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(tint)
             }
-            .frame(width: 36, height: 36)
-            .contentShape(Circle())
+            .frame(width: 48, height: 36)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
 
     private var caption: some View {
-        VStack(spacing: 2) {
-            if recorder.paused {
-                Text("Paused")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Styli.honey)
-            }
+        VStack(spacing: 3) {
             if let status = transfer.lastStatus {
                 Text(status)
-                    .font(.system(size: 11))
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(Styli.muted)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
             }
             if transfer.pendingCount > 0 {
-                Text(transfer.pendingCount == 1 ? "1 recording waiting for iPhone" : "\(transfer.pendingCount) recordings waiting for iPhone")
+                Text(transfer.pendingCount == 1 ? "1 waiting for iPhone" : "\(transfer.pendingCount) waiting for iPhone")
                     .font(.system(size: 11))
-                    .foregroundStyle(Styli.muted)
+                    .foregroundStyle(Styli.honey)
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                    .lineLimit(1)
             }
-            if transfer.lastStatus == nil && transfer.pendingCount == 0 && !recorder.recording {
-                Text("Meetings record here and land on your iPhone.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Styli.muted.opacity(0.8))
+            if transfer.lastStatus == nil && transfer.pendingCount == 0 {
+                Text("Tap to record to iPhone")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Styli.muted.opacity(0.85))
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                    .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity)

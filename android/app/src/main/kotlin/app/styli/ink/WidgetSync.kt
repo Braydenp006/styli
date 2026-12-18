@@ -133,34 +133,64 @@ object WidgetSync {
         NexusChartWidgetProvider.updateAll(context)
     }
 
-    /** The Nexus chart as a bitmap: parchment or dark ground, faint links, honey hubs, hub labels. */
+    /** The Nexus chart as a bitmap: encapsulates the entire Nexus circle with celestial ring and topic-coloured stars. */
     fun renderNexusBitmap(context: Context, widthPx: Int, heightPx: Int): Bitmap {
         val width = max(widthPx, 1)
         val height = max(heightPx, 1)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val dark = isNight(context)
-        canvas.drawColor(if (dark) Color.rgb(22, 20, 17) else Color.rgb(250, 244, 233))
+        canvas.drawColor(if (dark) Color.rgb(19, 17, 14) else Color.rgb(250, 244, 233))
+
+        val unit = min(width, height).toFloat()
+        val pad = max(8f, unit * 0.04f)
+        val cx = width / 2f
+        val cy = height / 2f
+        val circleR = max(12f, unit / 2f - pad)
+
+        // Encapsulating Nexus circle: sky disc, subtle inner orbit, and outer celestial rim.
+        val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = if (dark) Color.rgb(26, 23, 19) else Color.rgb(255, 253, 248)
+        }
+        canvas.drawCircle(cx, cy, circleR, skyPaint)
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(1.5f, unit * 0.004f)
+            color = if (dark) 0x38F3ECDF else 0x2B1E1B17
+        }
+        canvas.drawCircle(cx, cy, circleR, rimPaint)
+        rimPaint.color = if (dark) 0x18F3ECDF else 0x141E1B17
+        canvas.drawCircle(cx, cy, circleR * 0.56f, rimPaint)
+
         val json = readJson(nexusSnapshot(context)) ?: return bitmap
         val stored = json.optJSONArray("nodes") ?: return bitmap
         val edges = json.optJSONArray("edges") ?: JSONArray()
-        val points = ArrayList<Point>()
+        val rawNodes = ArrayList<Point>()
         for (i in 0 until stored.length()) {
             val node = stored.optJSONObject(i) ?: continue
-            val px = 14f + node.optDouble("x", 0.5).toFloat() * (width - 28)
-            val py = 10f + node.optDouble("y", 0.5).toFloat() * (height - 20)
-            points.add(Point(px, py, max(node.optInt("degree", 1), 1), node.optString("title", "")))
+            rawNodes.add(Point(node.optDouble("x", 0.5).toFloat(), node.optDouble("y", 0.5).toFloat(), max(node.optInt("degree", 1), 1), node.optString("title", "")))
         }
-        if (points.isEmpty()) return bitmap
-        val unit = min(width, height).toFloat()
-        val base = max(3f, unit * 0.012f)
+        if (rawNodes.isEmpty()) return bitmap
+
+        // Fit the full node cloud uniformly inside the circle so the entire Nexus is visible.
+        val midX = (rawNodes.minOf { it.x } + rawNodes.maxOf { it.x }) / 2f
+        val midY = (rawNodes.minOf { it.y } + rawNodes.maxOf { it.y }) / 2f
+        val maxDist = max(0.05f, rawNodes.maxOf { sqrt((it.x - midX) * (it.x - midX) + (it.y - midY) * (it.y - midY)) })
+        val usableR = circleR * 0.80f
+        val points = rawNodes.map { n ->
+            Point(cx + (n.x - midX) / maxDist * usableR, cy + (n.y - midY) / maxDist * usableR, n.degree, n.title)
+        }
+
+        val base = max(2.5f, unit * 0.011f)
         val radii = FloatArray(points.size) { i ->
-            min(base * (1f + sqrt(points[i].degree.toFloat()) * 0.45f), unit * 0.06f)
+            min(base * (1f + sqrt(points[i].degree.toFloat()) * 0.42f), unit * 0.05f)
         }
-        val linkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        linkPaint.style = Paint.Style.STROKE
-        linkPaint.strokeWidth = max(1f, unit * 0.003f)
-        linkPaint.color = if (dark) 0x40E9DFC9 else 0x3D6B6153
+        val linkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(1f, unit * 0.003f)
+            color = if (dark) 0x42F3ECDF else 0x351E1B17
+        }
         for (i in 0 until edges.length()) {
             val edge = edges.optJSONArray(i) ?: continue
             val a = edge.optInt(0, -1)
@@ -168,16 +198,30 @@ object WidgetSync {
             if (a < 0 || b < 0 || a >= points.size || b >= points.size) continue
             canvas.drawLine(points[a].x, points[a].y, points[b].x, points[b].y, linkPaint)
         }
-        val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        nodePaint.style = Paint.Style.FILL
-        nodePaint.color = if (dark) Color.rgb(216, 166, 84) else Color.rgb(190, 138, 44)
-        for (i in points.indices) canvas.drawCircle(points[i].x, points[i].y, radii[i], nodePaint)
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        labelPaint.color = if (dark) Color.rgb(233, 224, 208) else Color.rgb(58, 52, 42)
-        labelPaint.textSize = max(11f, unit * 0.036f)
-        labelPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        val palette = intArrayOf(
+            Color.rgb(140, 192, 187), // Teal
+            Color.rgb(169, 194, 148), // Sage
+            Color.rgb(214, 143, 134), // Rose
+            Color.rgb(217, 154, 114), // Terra
+            Color.rgb(242, 162, 15),  // Honey
+        )
+        val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        for (i in points.indices) {
+            val col = palette[i % palette.size]
+            if (points[i].degree >= 3) {
+                nodePaint.color = (col and 0x00FFFFFF) or (if (dark) 0x38000000 else 0x28000000)
+                canvas.drawCircle(points[i].x, points[i].y, radii[i] * 2.0f, nodePaint)
+            }
+            nodePaint.color = col
+            canvas.drawCircle(points[i].x, points[i].y, radii[i], nodePaint)
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.rgb(243, 236, 223) else Color.rgb(30, 27, 23)
+            textSize = max(11f, unit * 0.034f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
         val hubs = points.indices.sortedByDescending { points[it].degree }.take(MAX_LABELS)
-        val room = width * 0.45f
+        val room = circleR * 0.85f
         for (i in hubs) {
             val point = points[i]
             if (point.title.isBlank()) continue
@@ -188,8 +232,8 @@ object WidgetSync {
             }
             val textWidth = labelPaint.measureText(text)
             var tx = point.x + radii[i] + 4f
-            if (tx + textWidth > width - 4f) tx = point.x - radii[i] - 4f - textWidth
-            tx = max(tx, 2f)
+            if (tx + textWidth > cx + circleR - 6f) tx = point.x - radii[i] - 4f - textWidth
+            tx = max(tx, cx - circleR + 6f)
             canvas.drawText(text, tx, point.y + labelPaint.textSize * 0.35f, labelPaint)
         }
         return bitmap

@@ -46,6 +46,142 @@ internal val StyDark = StyColors(
     Color(0xFFE8695F), Color(0xFF2D2720), dark = true,
 )
 
+/** One selectable colour scheme with hand-crafted light and dark palettes. */
+class StyScheme(val id: String, val name: String, val light: StyColors, val dark: StyColors)
+
+/** All built-in colour schemes (Look and feel in Settings). */
+object StyThemes {
+    val ALL: List<StyScheme> = listOf(
+        StyScheme(
+            "honey", "Honey",
+            light = StyLight,
+            dark = StyDark,
+        ),
+        StyScheme(
+            "monochrome", "Parchment & Ink",
+            light = StyColors(
+                Color(0xFFF7F5F0), Color(0xFFFFFFFF), Color(0xFFECE9E2), Color(0xFFDDD8CE), Color(0xFF7D776D),
+                Color(0xFF1A1816), Color(0xFF5D5850), Color(0xFF2B2620), Color(0xFFF7F5F0), Color(0xFF2B2620), Color(0x221A1816),
+                Color(0xFFA63A31), Color(0xFFF3F0E9),
+            ),
+            dark = StyColors(
+                Color(0xFF141311), Color(0xFF1E1C19), Color(0xFF1A1816), Color(0xFF33302B), Color(0xFF777168),
+                Color(0xFFF4F1EB), Color(0xFFAFA99E), Color(0xFFEAE3D5), Color(0xFF141311), Color(0xFFEAE3D5), Color(0x28EAE3D5),
+                Color(0xFFE8695F), Color(0xFF282521), dark = true,
+            ),
+        ),
+        StyScheme(
+            "sage", "Sage Garden",
+            light = StyColors(
+                Color(0xFFF2F6F1), Color(0xFFFCFEFB), Color(0xFFE5EDE3), Color(0xFFD3DFD0), Color(0xFF6B8068),
+                Color(0xFF19221B), Color(0xFF4F6052), Color(0xFF4E7A5B), Color(0xFFFFFFFF), Color(0xFF335C3F), Color(0x294E7A5B),
+                Color(0xFFA63A31), Color(0xFFEDF3EC),
+            ),
+            dark = StyColors(
+                Color(0xFF111613), Color(0xFF1A211C), Color(0xFF161C18), Color(0xFF2C3830), Color(0xFF627568),
+                Color(0xFFEBF2EC), Color(0xFFA4B5A7), Color(0xFF7FB68E), Color(0xFF0E1811), Color(0xFF8EC59D), Color(0x307FB68E),
+                Color(0xFFE8695F), Color(0xFF222C25), dark = true,
+            ),
+        ),
+        StyScheme(
+            "aegean", "Aegean",
+            light = StyColors(
+                Color(0xFFF2F5FA), Color(0xFFFCFDFF), Color(0xFFE4ECF5), Color(0xFFD1DCEB), Color(0xFF657992),
+                Color(0xFF161E29), Color(0xFF4D5D73), Color(0xFF2E6699), Color(0xFFFFFFFF), Color(0xFF1E4E7A), Color(0x262E6699),
+                Color(0xFFA63A31), Color(0xFFECF1F8),
+            ),
+            dark = StyColors(
+                Color(0xFF0F141B), Color(0xFF18202A), Color(0xFF141B24), Color(0xFF293545), Color(0xFF5F728A),
+                Color(0xFFEAF0F7), Color(0xFFA1B1C4), Color(0xFF64A3DB), Color(0xFF0B1622), Color(0xFF7BB5E8), Color(0x3064A3DB),
+                Color(0xFFE8695F), Color(0xFF202A37), dark = true,
+            ),
+        ),
+        StyScheme(
+            "terracotta", "Terracotta",
+            light = StyColors(
+                Color(0xFFFAF3EE), Color(0xFFFFFCF9), Color(0xFFF2E4DA), Color(0xFFE5D2C5), Color(0xFF8C6E5D),
+                Color(0xFF241814), Color(0xFF695046), Color(0xFFC45A3B), Color(0xFFFFFFFF), Color(0xFF963D22), Color(0x28C45A3B),
+                Color(0xFFA63A31), Color(0xFFF7ECE4),
+            ),
+            dark = StyColors(
+                Color(0xFF181210), Color(0xFF231A17), Color(0xFF1E1613), Color(0xFF3A2B26), Color(0xFF7D6359),
+                Color(0xFFF6ECE7), Color(0xFFBFA99E), Color(0xFFE37C5D), Color(0xFF210F09), Color(0xFFEC8F73), Color(0x30E37C5D),
+                Color(0xFFE8695F), Color(0xFF2D211D), dark = true,
+            ),
+        ),
+        StyScheme(
+            "lavender", "Lavender Dusk",
+            light = StyColors(
+                Color(0xFFF6F3FA), Color(0xFFFDFCFF), Color(0xFFEBE4F4), Color(0xFFDCD2EA), Color(0xFF7A6A94),
+                Color(0xFF1E1829), Color(0xFF5A4E6E), Color(0xFF7554A8), Color(0xFFFFFFFF), Color(0xFF58388A), Color(0x267554A8),
+                Color(0xFFA63A31), Color(0xFFF1ECF8),
+            ),
+            dark = StyColors(
+                Color(0xFF15121A), Color(0xFF1F1B27), Color(0xFF1A1621), Color(0xFF332B40), Color(0xFF6F6185),
+                Color(0xFFF2EEF8), Color(0xFFB0A3C4), Color(0xFFA78BFA), Color(0xFF170F29), Color(0xFFB9A2FC), Color(0x30A78BFA),
+                Color(0xFFE8695F), Color(0xFF282233), dark = true,
+            ),
+        ),
+        StyScheme(
+            "sakura", "Sakura",
+            light = StyColors(
+                Color(0xFFFAF3F5), Color(0xFFFFFCFD), Color(0xFFF3E4E8), Color(0xFFE6D1D7), Color(0xFF8C6B75),
+                Color(0xFF24171B), Color(0xFF694E56), Color(0xFFC45374), Color(0xFFFFFFFF), Color(0xFF963653), Color(0x26C45374),
+                Color(0xFFA63A31), Color(0xFFF7EBF0),
+            ),
+            dark = StyColors(
+                Color(0xFF181114), Color(0xFF23191D), Color(0xFF1E1518), Color(0xFF3B2930), Color(0xFF7E606B),
+                Color(0xFFF7ECEF), Color(0xFFC0A5AE), Color(0xFFE57A98), Color(0xFF240D15), Color(0xFFED90AA), Color(0x30E57A98),
+                Color(0xFFE8695F), Color(0xFF2D2025), dark = true,
+            ),
+        ),
+        StyScheme(
+            "pine", "Midnight Pine",
+            light = StyColors(
+                Color(0xFFF1F6F5), Color(0xFFFCFFFE), Color(0xFFE2ECEA), Color(0xFFCEDFDA), Color(0xFF607D78),
+                Color(0xFF14211F), Color(0xFF49615D), Color(0xFF2B6E68), Color(0xFFFFFFFF), Color(0xFF1B524D), Color(0x262B6E68),
+                Color(0xFFA63A31), Color(0xFFEAF2F0),
+            ),
+            dark = StyColors(
+                Color(0xFF0E1514), Color(0xFF16201F), Color(0xFF121B1A), Color(0xFF263836), Color(0xFF5A7572),
+                Color(0xFFEAF3F2), Color(0xFF9EB5B2), Color(0xFF52B2A8), Color(0xFF0A1B19), Color(0xFF6AC4BA), Color(0x3052B2A8),
+                Color(0xFFE8695F), Color(0xFF1E2B2A), dark = true,
+            ),
+        ),
+    )
+
+    private const val PREFS = "styli_theme"
+    var lightId by androidx.compose.runtime.mutableStateOf("honey")
+        private set
+    var darkId by androidx.compose.runtime.mutableStateOf("honey")
+        private set
+    private var loaded = false
+
+    fun load(context: android.content.Context) {
+        if (loaded) return
+        loaded = true
+        val p = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        lightId = p.getString("light", "honey") ?: "honey"
+        darkId = p.getString("dark", "honey") ?: "honey"
+    }
+
+    fun setLight(context: android.content.Context, id: String) {
+        lightId = id
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString("light", id).apply()
+    }
+
+    fun setDark(context: android.content.Context, id: String) {
+        darkId = id
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString("dark", id).apply()
+    }
+
+    fun colors(dark: Boolean): StyColors {
+        val id = if (dark) darkId else lightId
+        val scheme = ALL.firstOrNull { it.id == id } ?: ALL.first()
+        return if (dark) scheme.dark else scheme.light
+    }
+}
+
 val LocalSty = staticCompositionLocalOf { StyLight }
 
 /** Spacing and radius tokens (space-1..7, radius-md, radius-lg). */
@@ -124,9 +260,11 @@ object StyA11y {
 @Composable
 fun StyliTheme(content: @Composable () -> Unit) {
     val isDark = isSystemInDarkTheme()
-    StyA11y.load(androidx.compose.ui.platform.LocalContext.current)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    StyA11y.load(ctx)
+    StyThemes.load(ctx)
     val system = highContrast()
-    val c = (if (isDark) StyDark else StyLight).withContrast(when (StyA11y.outlines) { "on" -> true; "off" -> false; else -> system })
+    val c = StyThemes.colors(isDark).withContrast(when (StyA11y.outlines) { "on" -> true; "off" -> false; else -> system })
     val scheme = (if (isDark) darkColorScheme() else lightColorScheme()).copy(
         primary = c.honey, onPrimary = c.onHoney, primaryContainer = c.honeyTint, onPrimaryContainer = c.ink,
         secondary = c.honey, onSecondary = c.onHoney, secondaryContainer = c.honeyTint, onSecondaryContainer = c.ink,

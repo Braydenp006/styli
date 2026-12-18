@@ -534,7 +534,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     val sideBar = !phone && cfg.screenWidthDp > cfg.screenHeightDp
     // The glass section pill's footprint in tablet landscape: 8 dp in from the edge, 76 dp of tabs, 8 dp of gap.
     // Everything anchored to the left keeps this much clear of it (the pill itself is a floating overlay).
-    val railW = if (sideBar) 76.dp + StySize.space2 * 2 else 0.dp
+    val railW = if (sideBar) 56.dp + StySize.space2 * 2 else 0.dp
     // A recording in the pill makes it taller (portrait); in tablet landscape it stands upright inside the pill, so the
     // pill does not widen. What is beside it moves to make room, in step with the pill's own growth. The full view covers
     // everything, so this stays put while it is open.
@@ -592,7 +592,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // to rest clear of the pill and the floating buttons.
                 Box(
                     Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(
-                        start = if (phone) StySize.space4 else StySize.space6,
+                        start = if (sideBar) railW + StySize.space2 else if (phone) StySize.space4 else StySize.space6,
                         top = StySize.space5,
                         end = if (phone) StySize.space4 else StySize.space6,
                         bottom = 0.dp,
@@ -605,7 +605,16 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     if (tab == 3) Column(Modifier.fillMaxSize()) {
                         TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                     }
-                    Column(Modifier.fillMaxSize().shownOnlyIf(tab == 0)) {
+                    val folderSwipeX = remember { androidx.compose.animation.core.Animatable(0f) }
+                    val folderSwipeScope = androidx.compose.runtime.rememberCoroutineScope()
+                    val screenWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { screenDp.dp.toPx() }
+                    Column(
+                        Modifier.fillMaxSize().shownOnlyIf(tab == 0)
+                            .graphicsLayer {
+                                translationX = folderSwipeX.value
+                                alpha = if (inFolder != null) (1f - folderSwipeX.value / (screenWidthPx * 1.5f)).coerceIn(0.45f, 1f) else 1f
+                            },
+                    ) {
                         if (ui.selecting) TitleBar({
                             Button({ ui.stopSelect() }) { Text("Done") }
                             Text("${ui.selected.size} selected", Modifier.weight(1f).padding(start = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
@@ -678,19 +687,40 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize, phone, screenDp), folderWidth(ui.folderSize, phone, screenDp))),
                             state = gridState,
                             modifier = Modifier.weight(1f).fillMaxWidth().then(Modifier.pointerInput(inFolder, ui.selecting) {
-                                // In a folder, a swipe from left to right goes up one level, as Back does. Holding a card still drags it (that
-                                // waits for a long press), and an up or down swipe still scrolls: this only takes a move that starts sideways.
+                                // In a folder, a swipe from left to right slides the folder interactively with your finger:
+                                // hold or release midway to cancel, or drag past the threshold to glide out to the parent.
                                 if (inFolder == null || ui.selecting) return@pointerInput
-                                var dx = 0f
+                                val threshold = SWIPE_UP.toPx() * 1.35f
                                 detectHorizontalDragGestures(
-                                    onDragStart = { dx = 0f },
-                                    onDragEnd = { if (dx > SWIPE_UP.toPx()) ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
-                                ) { change, d -> dx += d; change.consume() }
+                                    onDragStart = { folderSwipeScope.launch { folderSwipeX.stop() } },
+                                    onDragCancel = {
+                                        folderSwipeScope.launch {
+                                            folderSwipeX.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f))
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val go = folderSwipeX.value > threshold
+                                        folderSwipeScope.launch {
+                                            if (go) {
+                                                folderSwipeX.animateTo(screenWidthPx, androidx.compose.animation.core.tween(170))
+                                                ui.openFolder = inFolder.parent?.takeIf { it !== lib.root }
+                                                folderSwipeX.snapTo(0f)
+                                            } else {
+                                                folderSwipeX.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f))
+                                            }
+                                        }
+                                    },
+                                ) { change, d ->
+                                    val next = (folderSwipeX.value + d).coerceAtLeast(0f)
+                                    if (next > 0f || folderSwipeX.value > 0f) {
+                                        change.consume()
+                                        folderSwipeScope.launch { folderSwipeX.snapTo(next) }
+                                    }
+                                }
                             }),
                             // The page runs behind the pill, so the list pads its own ends: the first row in from the edge,
                             // the last row past the floating buttons and the pill (a column of three buttons on a phone).
                             contentPadding = PaddingValues(
-                                start = if (sideBar) railW else 0.dp,
                                 top = StySize.space4,
                                 bottom = if (sideBar) 96.dp else (if (phone) 240.dp else 96.dp) + PILL_H + recRoom,
                             ),
@@ -878,7 +908,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             }
             // The arrow stays in the bottom left corner of the screen, over the panel when it is open (not pushed by it).
             if (tab == 0) {
-                Row(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = if (sideBar) railW else if (phone) StySize.space4 else StySize.space6, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                Row(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = if (sideBar) railW + StySize.space2 else if (phone) StySize.space4 else StySize.space6, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                     // The arrow opens and closes the folder panel (same look as the plus; it points back while the panel is open).
                     Box(
                         Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
@@ -913,7 +943,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         val heavyTint = docked?.tinted == true
         var holdTab by remember { mutableStateOf<Int?>(null) }
         val sectionMenu: @Composable (Int) -> Unit = { idx ->
-            DropdownMenu(holdTab == idx, { holdTab = null }) {
+            DropdownMenu(
+                expanded = holdTab == idx,
+                onDismissRequest = { holdTab = null },
+                offset = if (sideBar) androidx.compose.ui.unit.DpOffset(railW, 0.dp) else androidx.compose.ui.unit.DpOffset.Zero,
+            ) {
                 when (idx) {
                     0 -> {
                         DropdownMenuItem({ Text("New Markdown note") }, { holdTab = null; tab = 0; newMarkdown = here })
@@ -941,14 +975,16 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 var spotSize by remember(sideBar) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
                 var tabsAt by remember(sideBar) { mutableStateOf(Offset.Zero) }
                 val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                // The glass sizes itself to its content (animateContentSize below), so the content itself must move in
-                // step with the same spring: the icons and the capsule shrink together, never one waiting for the other.
-                val glassSpring = androidx.compose.animation.core.spring<Dp>(dampingRatio = 0.82f, stiffness = 380f)
+                // One spring drives both the pill's width/height and the labels' collapse, so the icons and glass shrink
+                // together smoothly (never snapping the icons inward before the capsule resizes).
+                val glassSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.84f, stiffness = 360f)
+                val miniT by androidx.compose.animation.core.animateFloatAsState(if (mini) 1f else 0f, glassSpring, label = "pill mini")
                 val rowW = 56.dp
-                val itemH by androidx.compose.animation.core.animateDpAsState(if (sideBar || mini) 48.dp else 56.dp, glassSpring, label = "pill item height")
-                val labelAlpha by androidx.compose.animation.core.animateFloatAsState(if (sideBar || mini) 0f else 1f, androidx.compose.animation.core.tween(120), label = "pill label")
+                val itemH = if (sideBar) 48.dp else (56f - 8f * miniT).dp
+                val labelH = if (sideBar) 0.dp else (14f * (1f - miniT)).dp
+                val labelAlpha = if (sideBar) 0f else (1f - miniT * 1.4f).coerceIn(0f, 1f)
                 val tabItems: @Composable () -> Unit = {
-                    val tabRowMod = (if (sideBar) Modifier.width(rowW).then(if (recording) Modifier else Modifier.heightIn(max = 520.dp)) else if (mini) Modifier.height(itemH) else Modifier.fillMaxWidth().height(itemH))
+                    val tabRowMod = (if (sideBar) Modifier.width(rowW).then(if (recording) Modifier else Modifier.heightIn(max = 520.dp)) else Modifier.height(itemH))
                         .padding(StySize.space1)
                         .onGloballyPositioned { tabsAt = it.positionInRoot() }
                         .pointerInput(sideBar, tabs.size) {
@@ -1010,7 +1046,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     verticalArrangement = Arrangement.Center,
                                 ) {
                                     StyIcon(ic, if (tab == i) sty.honeyText else sty.ink, 20.dp)
-                                    if (!sideBar && labelAlpha > 0.01f) Text(label, Modifier.alpha(labelAlpha), color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                    if (!sideBar && labelH > 0.5.dp) Box(Modifier.height(labelH), contentAlignment = Alignment.TopCenter) {
+                                        Text(label, Modifier.alpha(labelAlpha), color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                    }
                                 }
                                 if (i != 4) sectionMenu(i)
                             }
@@ -1027,8 +1065,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space2).height(1.dp).background(sty.edge))
                                 }
                             }
-                        } else Row(if (mini) Modifier.fillMaxHeight() else Modifier.fillMaxSize()) {
-                            tabs.indices.forEach { i -> renderItem(i, if (mini) Modifier.width(52.dp).height(itemH) else Modifier.weight(1f).fillMaxHeight()) }
+                        } else {
+                            // Interpolate each tab slot width smoothly between full width and compact icon width so the
+                            // pill and icons shrink in lockstep.
+                            val fullW = if (phone) (screenDp - 32f) else minOf(screenDp - 64f, 600f)
+                            val slotW = ((fullW - 8f) / tabs.size).coerceAtLeast(52f)
+                            val curSlotW = (slotW + (52f - slotW) * miniT).dp
+                            Row(Modifier.fillMaxHeight()) {
+                                tabs.indices.forEach { i -> renderItem(i, Modifier.width(curSlotW).fillMaxHeight()) }
+                            }
                         }
                     }
                 }

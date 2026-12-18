@@ -7,6 +7,7 @@ import SwiftUI
 private var phoneSmall: CGFloat? {
     guard UIDevice.current.userInterfaceIdiom == .phone else { return nil }
     let w = min(UIScreen.main.bounds.width, UIScreen.main.bounds.height) // the narrow side: a phone's library is upright
+    guard w < 500 else { return nil } // iPhone Duo unfolded (669pt+) uses regular tablet card sizing
     return ((w - 2 * StySize.space3 - 3 * gridGap(.small)) / 4).rounded(.down)
 }
 

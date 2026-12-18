@@ -158,6 +158,7 @@ final class InkCanvasView: UIView {
     // it follows the pen if it moves on, and becomes the stroke when the pen lifts.
     var drawn: [Pt] = []
     var predicted: [Pt] = []
+    var liveDirtyRect: CGRect = .null // screen-space dirty tile for the live stroke so 120Hz moves only repaint the active area
     var drawStartMs: TimeInterval = 0
     let hold = ShapeGeometry.HoldTracker()
     var snapped: [Pt]?

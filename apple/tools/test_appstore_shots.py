@@ -42,6 +42,15 @@ EXPECTED = {
         "06-ipad-private-ai.png",
         "07-ipad-everything.png",
     ],
+    "iphone-duo": [
+        "01-iphone-duo-canvas.png",
+        "02-iphone-duo-nexus.png",
+        "03-iphone-duo-audire.png",
+        "04-iphone-duo-beyond.png",
+        "05-iphone-duo-tabularium.png",
+        "06-iphone-duo-private-ai.png",
+        "07-iphone-duo-everything.png",
+    ],
 }
 
 HONEY_CARDS = ("04", "06", "07")
@@ -81,13 +90,13 @@ class SequenceTest(unittest.TestCase):
         img.load()
         return img
 
-    def test_batch_builds_fourteen_cards(self) -> None:
+    def test_batch_builds_twenty_one_cards(self) -> None:
         self.assertEqual(self.batch.returncode, 0, self.batch.stderr)
-        self.assertIn("14 slide(s) built", self.batch.stdout)
-        for device in ("iphone", "ipad"):
+        self.assertIn("21 slide(s) built", self.batch.stdout)
+        for device in ("iphone", "ipad", "iphone-duo"):
             with self.subTest(device=device):
                 self.assertTrue((self.out / device).is_dir())
-        self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["ipad", "iphone"])
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["ipad", "iphone", "iphone-duo"])
 
     def test_exact_filenames(self) -> None:
         for device, expected in EXPECTED.items():
@@ -96,11 +105,12 @@ class SequenceTest(unittest.TestCase):
 
     def test_cards_are_rgb_at_device_size(self) -> None:
         for device, expected in EXPECTED.items():
-            for name in expected:
+            for card, name in zip(appstore_shots.SEQUENCE[device], expected):
                 with self.subTest(device=device, card=name):
                     img = self.open_card(device, name)
                     self.assertEqual(img.mode, "RGB")
-                    self.assertEqual(img.size, appstore_shots.SIZES[device])
+                    expected_size = appstore_shots.SIZES[card.frame_device or device]
+                    self.assertEqual(img.size, expected_size)
 
     def test_honey_cards_have_honey_backgrounds(self) -> None:
         for device, expected in EXPECTED.items():

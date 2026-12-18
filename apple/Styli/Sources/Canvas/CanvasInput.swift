@@ -14,8 +14,34 @@ extension InkCanvasView {
     /// The pen's pressure from 0 to 1 (1 when the device cannot tell).
     func pressure(_ t: UITouch) -> Float { t.maximumPossibleForce > 0 ? Float(t.force / t.maximumPossibleForce) : 1 }
 
-    func pageX(_ t: UITouch) -> Float { Float(geometry.toPageX(Double(t.location(in: self).x))) }
-    func pageY(_ t: UITouch) -> Float { Float(geometry.toPageY(Double(t.location(in: self).y))) }
+    func pageX(_ t: UITouch) -> Float { Float(geometry.toPageX(Double(t.preciseLocation(in: self).x))) }
+    func pageY(_ t: UITouch) -> Float { Float(geometry.toPageY(Double(t.preciseLocation(in: self).y))) }
+
+    /// Repaints only the screen region around the active stroke (plus its previous bounds) so 120Hz writing stays silky.
+    func redrawLiveStroke(clearing: Bool = false) {
+        if clearing {
+            if !liveDirtyRect.isNull { liveLayer.setNeedsDisplay(liveDirtyRect) }
+            else { liveLayer.setNeedsDisplay() }
+            liveDirtyRect = .null
+            return
+        }
+        let pts = drawn + predicted
+        guard !pts.isEmpty else { redrawLiveStroke(clearing: true); return }
+        let g = geometry
+        var minX = CGFloat.greatestFiniteMagnitude, minY = CGFloat.greatestFiniteMagnitude
+        var maxX = -CGFloat.greatestFiniteMagnitude, maxY = -CGFloat.greatestFiniteMagnitude
+        for p in pts {
+            let x = CGFloat(g.toScreenX(Double(p.x)))
+            let y = CGFloat(g.toScreenY(Double(p.y)))
+            if x < minX { minX = x }; if x > maxX { maxX = x }
+            if y < minY { minY = y }; if y > maxY { maxY = y }
+        }
+        let pad = max(CGFloat(Double(liveWidth) * g.scale), 4) + 12
+        let cur = CGRect(x: minX - pad, y: minY - pad, width: (maxX - minX) + pad * 2, height: (maxY - minY) + pad * 2).intersection(liveLayer.bounds)
+        let dirty = liveDirtyRect.isNull ? cur : liveDirtyRect.union(cur)
+        liveDirtyRect = cur
+        if !dirty.isNull && !dirty.isEmpty { liveLayer.setNeedsDisplay(dirty) }
+    }
 
     /// A point kept on a fixed page (on an infinite canvas it is left alone).
     func onPage(_ x: Float, _ y: Float) -> (Float, Float) {
@@ -186,7 +212,7 @@ extension InkCanvasView {
         hold.start(px, py)
         collect(t, event)
         restartHoldCheck()
-        liveLayer.setNeedsDisplay()
+        redrawLiveStroke()
     }
 
     /// The rest of a pen gesture, to whichever tool started it.
@@ -231,7 +257,7 @@ extension InkCanvasView {
             self.stroking = false
             self.strokePage = nil
             self.snapped = clean
-            self.liveLayer.setNeedsDisplay()
+            self.redrawLiveStroke(clearing: true)
             self.invalidate()
         }
         holdCheck = w
@@ -243,7 +269,7 @@ extension InkCanvasView {
         case .move:
             if collect(t, event) { restartHoldCheck() } // moved on: the hold starts again
             predicted = (event?.predictedTouches(for: t) ?? []).map { Pt(pageX($0), pageY($0), Int(($0.timestamp - drawStartMs) * 1000), pressure($0)) }
-            liveLayer.setNeedsDisplay()
+            redrawLiveStroke()
         case .up:
             holdCheck?.cancel()
             collect(t, event)
@@ -271,7 +297,7 @@ extension InkCanvasView {
         strokePage = nil
         drawn.removeAll()
         predicted.removeAll()
-        liveLayer.setNeedsDisplay()
+        redrawLiveStroke(clearing: true)
     }
 
     /// The strokes a tight back-and-forth scribble crosses, when [drawn] is one; nil if it is ordinary writing or it

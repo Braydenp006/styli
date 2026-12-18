@@ -5,18 +5,175 @@ import UIKit
 // The tokens of design/tokens.json, as StyliTheme.kt has them for Android. Mirror the tokens, never invent: a value
 // here that is not in tokens.json is a bug. Colours follow the system light or dark setting by themselves.
 
+/// Build a UIColor from #RRGGBB (or #RRGGBBAA when `alpha` is true).
+private func rgb(_ v: UInt32, alpha: Bool = false) -> UIColor {
+    let (r, g, b, a) = alpha ? ((v >> 24) & 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF) : ((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF, 0xFF)
+    return UIColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: CGFloat(a) / 255)
+}
+
 /// One colour token: its light and dark values, written as in tokens.json (#RRGGBB or #RRGGBBAA).
 private func token(_ light: UInt32, _ dark: UInt32, alpha: Bool = false) -> Color {
-    func ui(_ v: UInt32) -> UIColor {
-        // tokens.json writes the alpha last (#RRGGBBAA); an opaque token has no alpha byte.
-        let (r, g, b, a) = alpha ? ((v >> 24) & 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF) : ((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF, 0xFF)
-        return UIColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: CGFloat(a) / 255)
-    }
-    let l = ui(light), d = ui(dark)
+    let l = rgb(light, alpha: alpha), d = rgb(dark, alpha: alpha)
     return Color(UIColor { $0.userInterfaceStyle == .dark ? d : l })
 }
 
-/// Colours (the `color` tokens that screens use).
+/// One complete light or dark palette (mirrors StyliTheme.kt's StyColors).
+struct StyPalette {
+    let bg, surface, raise, sidebar, border, borderStrong: UIColor
+    let ink, inkMuted, honey, onHoney, honeyText, honeyTint: UIColor
+    let danger: UIColor
+}
+
+/// One selectable colour scheme with hand-crafted light and dark palettes.
+struct StyScheme: Identifiable {
+    let id: String
+    let name: String
+    let light: StyPalette
+    let dark: StyPalette
+}
+
+/// All built-in colour schemes (Look and feel in Settings), kept on this device for Light and Dark mode independently.
+enum StyThemes {
+    static let lightKey = "styliThemeLight"
+    static let darkKey = "styliThemeDark"
+
+    static let all: [StyScheme] = [
+        StyScheme(
+            id: "honey", name: "Honey",
+            light: StyPalette(
+                bg: rgb(0xF6F1E7), surface: rgb(0xFFFDF8), raise: rgb(0xFAF6EE), sidebar: rgb(0xEDE5D5),
+                border: rgb(0xE2D9C6), borderStrong: rgb(0x857760), ink: rgb(0x1E1B17), inkMuted: rgb(0x5C5346),
+                honey: rgb(0xF2A20F), onHoney: rgb(0x1E1B17), honeyText: rgb(0x975500), honeyTint: rgb(0xF2A20F33, alpha: true),
+                danger: rgb(0xA63A31)
+            ),
+            dark: StyPalette(
+                bg: rgb(0x1A1713), surface: rgb(0x24201B), raise: rgb(0x2D2720), sidebar: rgb(0x201C17),
+                border: rgb(0x3A332A), borderStrong: rgb(0x7A6E5C), ink: rgb(0xF3ECDF), inkMuted: rgb(0xB8AD99),
+                honey: rgb(0xF2A20F), onHoney: rgb(0x1E1B17), honeyText: rgb(0xF2A20F), honeyTint: rgb(0xF2A20F33, alpha: true),
+                danger: rgb(0xE8695F)
+            )
+        ),
+        StyScheme(
+            id: "monochrome", name: "Parchment & Ink",
+            light: StyPalette(
+                bg: rgb(0xF7F5F0), surface: rgb(0xFFFFFF), raise: rgb(0xF3F0E9), sidebar: rgb(0xECE9E2),
+                border: rgb(0xDDD8CE), borderStrong: rgb(0x7D776D), ink: rgb(0x1A1816), inkMuted: rgb(0x5D5850),
+                honey: rgb(0x2B2620), onHoney: rgb(0xF7F5F0), honeyText: rgb(0x2B2620), honeyTint: rgb(0x1A181622, alpha: true),
+                danger: rgb(0xA63A31)
+            ),
+            dark: StyPalette(
+                bg: rgb(0x141311), surface: rgb(0x1E1C19), raise: rgb(0x282521), sidebar: rgb(0x1A1816),
+                border: rgb(0x33302B), borderStrong: rgb(0x777168), ink: rgb(0xF4F1EB), inkMuted: rgb(0xAFA99E),
+                honey: rgb(0xEAE3D5), onHoney: rgb(0x141311), honeyText: rgb(0xEAE3D5), honeyTint: rgb(0xEAE3D528, alpha: true),
+                danger: rgb(0xE8695F)
+            )
+        ),
+        StyScheme(
+            id: "sage", name: "Sage Garden",
+            light: StyPalette(
+                bg: rgb(0xF2F6F1), surface: rgb(0xFCFEFB), raise: rgb(0xEDF3EC), sidebar: rgb(0xE5EDE3),
+                border: rgb(0xD3DFD0), borderStrong: rgb(0x6B8068), ink: rgb(0x19221B), inkMuted: rgb(0x4F6052),
+                honey: rgb(0x4E7A5B), onHoney: rgb(0xFFFFFF), honeyText: rgb(0x335C3F), honeyTint: rgb(0x4E7A5B29, alpha: true),
+                danger: rgb(0xA63A31)
+            ),
+            dark: StyPalette(
+                bg: rgb(0x111613), surface: rgb(0x1A211C), raise: rgb(0x222C25), sidebar: rgb(0x161C18),
+                border: rgb(0x2C3830), borderStrong: rgb(0x627568), ink: rgb(0xEBF2EC), inkMuted: rgb(0xA4B5A7),
+                honey: rgb(0x7FB68E), onHoney: rgb(0x0E1811), honeyText: rgb(0x8EC59D), honeyTint: rgb(0x7FB68E30, alpha: true),
+                danger: rgb(0xE8695F)
+            )
+        ),
+        StyScheme(
+            id: "aegean", name: "Aegean",
+            light: StyPalette(
+                bg: rgb(0xF2F5FA), surface: rgb(0xFCFDFF), raise: rgb(0xECF1F8), sidebar: rgb(0xE4ECF5),
+                border: rgb(0xD1DCEB), borderStrong: rgb(0x657992), ink: rgb(0x161E29), inkMuted: rgb(0x4D5D73),
+                honey: rgb(0x2E6699), onHoney: rgb(0xFFFFFF), honeyText: rgb(0x1E4E7A), honeyTint: rgb(0x2E669926, alpha: true),
+                danger: rgb(0xA63A31)
+            ),
+            dark: StyPalette(
+                bg: rgb(0x0F141B), surface: rgb(0x18202A), raise: rgb(0x202A37), sidebar: rgb(0x141B24),
+                border: rgb(0x293545), borderStrong: rgb(0x5F728A), ink: rgb(0xEAF0F7), inkMuted: rgb(0xA1B1C4),
+                honey: rgb(0x64A3DB), onHoney: rgb(0x0B1622), honeyText: rgb(0x7BB5E8), honeyTint: rgb(0x64A3DB30, alpha: true),
+                danger: rgb(0xE8695F)
+            )
+        ),
+        StyScheme(
+            id: "terracotta", name: "Terracotta",
+            light: StyPalette(
+                bg: rgb(0xFAF3EE), surface: rgb(0xFFFCF9), raise: rgb(0xF7ECE4), sidebar: rgb(0xF2E4DA),
+                border: rgb(0xE5D2C5), borderStrong: rgb(0x8C6E5D), ink: rgb(0x241814), inkMuted: rgb(0x695046),
+                honey: rgb(0xC45A3B), onHoney: rgb(0xFFFFFF), honeyText: rgb(0x963D22), honeyTint: rgb(0xC45A3B28, alpha: true),
+                danger: rgb(0xA63A31)
+            ),
+            dark: StyPalette(
+                bg: rgb(0x181210), surface: rgb(0x231A17), raise: rgb(0x2D211D), sidebar: rgb(0x1E1613),
+                border: rgb(0x3A2B26), borderStrong: rgb(0x7D6359), ink: rgb(0xF6ECE7), inkMuted: rgb(0xBFA99E),
+                honey: rgb(0xE37C5D), onHoney: rgb(0x210F09), honeyText: rgb(0xEC8F73), honeyTint: rgb(0xE37C5D30, alpha: true),
+                danger: rgb(0xE8695F)
+            )
+        ),
+        StyScheme(
+            id: "lavender", name: "Lavender Dusk",
+            light: StyPalette(
+                bg: rgb(0xF6F3FA), surface: rgb(0xFDFCFF), raise: rgb(0xF1ECF8), sidebar: rgb(0xEBE4F4),
+                border: rgb(0xDCD2EA), borderStrong: rgb(0x7A6A94), ink: rgb(0x1E1829), inkMuted: rgb(0x5A4E6E),
+                honey: rgb(0x7554A8), onHoney: rgb(0xFFFFFF), honeyText: rgb(0x58388A), honeyTint: rgb(0x7554A826, alpha: true),
+                danger: rgb(0xA63A31)
+            ),
+            dark: StyPalette(
+                bg: rgb(0x15121A), surface: rgb(0x1F1B27), raise: rgb(0x282233), sidebar: rgb(0x1A1621),
+                border: rgb(0x332B40), borderStrong: rgb(0x6F6185), ink: rgb(0xF2EEF8), inkMuted: rgb(0xB0A3C4),
+                honey: rgb(0xA78BFA), onHoney: rgb(0x170F29), honeyText: rgb(0xB9A2FC), honeyTint: rgb(0xA78BFA30, alpha: true),
+                danger: rgb(0xE8695F)
+            )
+        ),
+        StyScheme(
+            id: "sakura", name: "Sakura",
+            light: StyPalette(
+                bg: rgb(0xFAF3F5), surface: rgb(0xFFFCFD), raise: rgb(0xF7EBF0), sidebar: rgb(0xF3E4E8),
+                border: rgb(0xE6D1D7), borderStrong: rgb(0x8C6B75), ink: rgb(0x24171B), inkMuted: rgb(0x694E56),
+                honey: rgb(0xC45374), onHoney: rgb(0xFFFFFF), honeyText: rgb(0x963653), honeyTint: rgb(0xC4537426, alpha: true),
+                danger: rgb(0xA63A31)
+            ),
+            dark: StyPalette(
+                bg: rgb(0x181114), surface: rgb(0x23191D), raise: rgb(0x2D2025), sidebar: rgb(0x1E1518),
+                border: rgb(0x3B2930), borderStrong: rgb(0x7E606B), ink: rgb(0xF7ECEF), inkMuted: rgb(0xC0A5AE),
+                honey: rgb(0xE57A98), onHoney: rgb(0x240D15), honeyText: rgb(0xED90AA), honeyTint: rgb(0xE57A9830, alpha: true),
+                danger: rgb(0xE8695F)
+            )
+        ),
+        StyScheme(
+            id: "pine", name: "Midnight Pine",
+            light: StyPalette(
+                bg: rgb(0xF1F6F5), surface: rgb(0xFCFFFE), raise: rgb(0xEAF2F0), sidebar: rgb(0xE2ECEA),
+                border: rgb(0xCEDFDA), borderStrong: rgb(0x607D78), ink: rgb(0x14211F), inkMuted: rgb(0x49615D),
+                honey: rgb(0x2B6E68), onHoney: rgb(0xFFFFFF), honeyText: rgb(0x1B524D), honeyTint: rgb(0x2B6E6826, alpha: true),
+                danger: rgb(0xA63A31)
+            ),
+            dark: StyPalette(
+                bg: rgb(0x0E1514), surface: rgb(0x16201F), raise: rgb(0x1E2B2A), sidebar: rgb(0x121B1A),
+                border: rgb(0x263836), borderStrong: rgb(0x5A7572), ink: rgb(0xEAF3F2), inkMuted: rgb(0x9EB5B2),
+                honey: rgb(0x52B2A8), onHoney: rgb(0x0A1B19), honeyText: rgb(0x6AC4BA), honeyTint: rgb(0x52B2A830, alpha: true),
+                danger: rgb(0xE8695F)
+            )
+        ),
+    ]
+
+    static func palette(dark: Bool) -> StyPalette {
+        let id = UserDefaults.standard.string(forKey: dark ? darkKey : lightKey) ?? "honey"
+        let scheme = all.first { $0.id == id } ?? all[0]
+        return dark ? scheme.dark : scheme.light
+    }
+
+    static func color(_ keyPath: KeyPath<StyPalette, UIColor>) -> Color {
+        Color(UIColor { traits in
+            palette(dark: traits.userInterfaceStyle == .dark)[keyPath: keyPath]
+        })
+    }
+}
+
+/// Colours (the `color` tokens that screens use). Resolved dynamically from the chosen Light and Dark colour schemes.
 enum Sty {
     /// `c` only while Increase Contrast is on, clear otherwise: hairline outlines are gone (decided 2026-12-15, the second
     /// time that day), depth comes from the soft shadows, and the outline comes back for those who need the contrast.
@@ -25,19 +182,19 @@ enum Sty {
         return Color(UIColor { StyA11y.outlines($0) ? u.resolvedColor(with: $0) : .clear })
     }
     static let edge = contrastOnly(border)               // a card's or field's outline, with Increase Contrast only
-    static let bg = token(0xF6F1E7, 0x1A1713)            // bg
-    static let surface = token(0xFFFDF8, 0x24201B)       // surface
-    static let raise = token(0xFAF6EE, 0x2D2720)         // raise (button and control faces)
-    static let sidebar = token(0xEDE5D5, 0x201C17)       // sidebar
-    static let border = token(0xE2D9C6, 0x3A332A)        // border
-    static let borderStrong = token(0x857760, 0x7A6E5C)  // border-strong
-    static let ink = token(0x1E1B17, 0xF3ECDF)           // ink
-    static let inkMuted = token(0x5C5346, 0xB8AD99)      // ink-muted
-    static let honey = token(0xF2A20F, 0xF2A20F)         // honey (fill only)
-    static let onHoney = token(0x1E1B17, 0x1E1B17)       // on-honey
-    static let honeyText = token(0x975500, 0xF2A20F)     // honey-text
-    static let honeyTint = token(0xF2A20F33, 0xF2A20F33, alpha: true) // honey-tint
-    static let danger = token(0xA63A31, 0xE8695F)        // danger
+    static let bg = StyThemes.color(\.bg)
+    static let surface = StyThemes.color(\.surface)
+    static let raise = StyThemes.color(\.raise)
+    static let sidebar = StyThemes.color(\.sidebar)
+    static let border = StyThemes.color(\.border)
+    static let borderStrong = StyThemes.color(\.borderStrong)
+    static let ink = StyThemes.color(\.ink)
+    static let inkMuted = StyThemes.color(\.inkMuted)
+    static let honey = StyThemes.color(\.honey)
+    static let onHoney = StyThemes.color(\.onHoney)
+    static let honeyText = StyThemes.color(\.honeyText)
+    static let honeyTint = StyThemes.color(\.honeyTint)
+    static let danger = StyThemes.color(\.danger)
     static let success = token(0x2E6B45, 0x8FD3A8)       // success
 }
 

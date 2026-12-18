@@ -62,6 +62,8 @@ struct AppShell: View {
     @ObservedObject private var rec = AudireRecorder.shared
     @ObservedObject private var tour = TourState.shared
     @AppStorage(StyA11y.outlinesKey) private var outlines = "" // colours are read when drawn: a change draws the screens again
+    @AppStorage(StyThemes.lightKey) private var lightTheme = "honey"
+    @AppStorage(StyThemes.darkKey) private var darkTheme = "honey"
     // Asked for from the section bar's hold-down menus: the Trash clears its trash, the Nexus makes a path, Audire warns.
     @State private var emptyTrashRequest = false
     @State private var newPathRequest = false
@@ -83,7 +85,7 @@ struct AppShell: View {
 
     var body: some View {
         let activeFeed = tour.shown ?? sampleFeed
-        shell.id(outlines)
+        shell.id("\(outlines)-\(lightTheme)-\(darkTheme)")
             .overlay { panel(inNote: false) }
             .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
             .overlay {

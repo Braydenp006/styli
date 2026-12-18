@@ -2,11 +2,13 @@
 import UIKit
 import StyliKit
 
-/// A finished stroke made ready to draw, in page units: its path in runs of about the same width (the pen's pressure), and its box.
-/// Android draws strokes with androidx.ink's pressure pen and highlighter brushes; this is a plain stand-in for them.
+/// A finished stroke made ready to draw, in page units: its smooth variable-width ribbon outline (for pen strokes),
+/// its smooth midpoint-quadratic centerline (for highlighters and zoomed-out hairlines), and its bounding box.
 struct Placed {
     let item: Item
-    let runs: [(CGPath, CGFloat)] // each run of segments of one width (a highlighter is one run)
+    let ribbon: CGPath?  // filled smooth variable-width outline (nil for constant-width highlighters)
+    let center: CGPath   // smooth midpoint-quadratic centerline
+    let width: CGFloat
     let l: Float, t: Float, r: Float, b: Float
 }
 
@@ -183,61 +185,212 @@ extension InkCanvasView {
 
     // ---- Strokes ----
 
-    /// How wide the pen is at pressure [p] (0 to 1). shortcut: a plain linear rule, not androidx.ink's pressure pen curve.
-    static func pressureWidth(_ width: Float, _ p: Float) -> CGFloat { CGFloat(width) * CGFloat(0.5 + 0.5 * min(max(p, 0), 1)) }
+    /// How wide the pen is at pressure [p] (0 to 1), using a gentle organic curve.
+    static func pressureWidth(_ width: Float, _ p: Float) -> CGFloat {
+        let clamped = min(max(p, 0), 1)
+        return CGFloat(width) * CGFloat(0.45 + 0.55 * pow(Double(clamped), 0.85))
+    }
+
+    /// Filters micro-jitter points and lightly smooths interior positions & pressures so curves flow without kinks.
+    static func smoothPoints(_ pts: [Pt], minSpacing: Float) -> [Pt] {
+        guard pts.count > 2 else { return pts }
+        let minSq = minSpacing * minSpacing
+        var kept: [Pt] = [pts[0]]
+        kept.reserveCapacity(pts.count)
+        for i in 1..<(pts.count - 1) {
+            let p = pts[i], last = kept[kept.count - 1]
+            let dx = p.x - last.x, dy = p.y - last.y
+            if dx * dx + dy * dy >= minSq { kept.append(p) }
+        }
+        kept.append(pts[pts.count - 1])
+        guard kept.count > 2 else { return kept }
+        var out = kept
+        for i in 1..<(kept.count - 1) {
+            let a = kept[i - 1], b = kept[i], c = kept[i + 1]
+            out[i] = Pt(
+                a.x * 0.15 + b.x * 0.70 + c.x * 0.15,
+                a.y * 0.15 + b.y * 0.70 + c.y * 0.15,
+                b.t,
+                a.p * 0.25 + b.p * 0.50 + c.p * 0.25
+            )
+        }
+        return out
+    }
+
+    /// Builds a C1-smooth midpoint quadratic Bézier centerline path (for highlighters, dotted strokes, and hairlines).
+    static func smoothCenterPath(_ pts: [Pt]) -> CGPath {
+        let path = CGMutablePath()
+        guard let first = pts.first else { return path }
+        let p0 = CGPoint(x: CGFloat(first.x), y: CGFloat(first.y))
+        path.move(to: p0)
+        if pts.count == 1 {
+            path.addLine(to: p0)
+            return path
+        }
+        if pts.count == 2 {
+            path.addLine(to: CGPoint(x: CGFloat(pts[1].x), y: CGFloat(pts[1].y)))
+            return path
+        }
+        let p1 = CGPoint(x: CGFloat(pts[1].x), y: CGFloat(pts[1].y))
+        path.addLine(to: CGPoint(x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5))
+        for i in 1..<(pts.count - 1) {
+            let cur = CGPoint(x: CGFloat(pts[i].x), y: CGFloat(pts[i].y))
+            let nxt = CGPoint(x: CGFloat(pts[i + 1].x), y: CGFloat(pts[i + 1].y))
+            path.addQuadCurve(to: CGPoint(x: (cur.x + nxt.x) * 0.5, y: (cur.y + nxt.y) * 0.5), control: cur)
+        }
+        let last = pts[pts.count - 1]
+        path.addLine(to: CGPoint(x: CGFloat(last.x), y: CGFloat(last.y)))
+        return path
+    }
+
+    /// Builds a single closed, smoothly variable-width filled Bézier ribbon path (eliminates polygonal kinks and width steps).
+    static func smoothRibbonPath(_ rawPts: [Pt], baseWidth: Float, minRadius: CGFloat = 0) -> CGPath {
+        let path = CGMutablePath()
+        guard !rawPts.isEmpty else { return path }
+        let pts = smoothPoints(rawPts, minSpacing: max(baseWidth * 0.04, 0.5))
+
+        // Sample along midpoint quadratic Bézier spans with adaptive subdivision so tight curves stay silky.
+        struct Sample { let x, y, r: CGFloat }
+        var samples: [Sample] = []
+        samples.reserveCapacity(pts.count * 3)
+        func radius(_ p: Float) -> CGFloat { max(minRadius, pressureWidth(baseWidth, p) * 0.5) }
+        func appendSample(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
+            if let last = samples.last {
+                let dx = x - last.x, dy = y - last.y
+                if dx * dx + dy * dy < 1e-4 { return }
+            }
+            samples.append(Sample(x: x, y: y, r: r))
+        }
+
+        if pts.count == 1 {
+            let r = radius(pts[0].p)
+            let x = CGFloat(pts[0].x), y = CGFloat(pts[0].y)
+            path.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+            return path
+        }
+
+        let stepTarget = max(CGFloat(baseWidth) * 0.35, 3.0)
+        appendSample(CGFloat(pts[0].x), CGFloat(pts[0].y), radius(pts[0].p))
+
+        if pts.count == 2 {
+            appendSample(CGFloat(pts[1].x), CGFloat(pts[1].y), radius(pts[1].p))
+        } else {
+            var ax = CGFloat(pts[0].x), ay = CGFloat(pts[0].y), ap = pts[0].p
+            for i in 1..<(pts.count - 1) {
+                let cx = CGFloat(pts[i].x), cy = CGFloat(pts[i].y), cp = pts[i].p
+                let nx = CGFloat(pts[i + 1].x), ny = CGFloat(pts[i + 1].y), np = pts[i + 1].p
+                let bx = (cx + nx) * 0.5, by = (cy + ny) * 0.5, bp = (cp + np) * 0.5
+                let len = hypot(cx - ax, cy - ay) + hypot(bx - cx, by - cy)
+                let steps = max(2, min(8, Int(ceil(len / stepTarget))))
+                for s in 1...steps {
+                    let t = CGFloat(s) / CGFloat(steps)
+                    let u = 1 - t
+                    let qx = u * u * ax + 2 * u * t * cx + t * t * bx
+                    let qy = u * u * ay + 2 * u * t * cy + t * t * by
+                    let qp = Float(u) * ap + Float(t) * bp
+                    appendSample(qx, qy, radius(qp))
+                }
+                ax = bx; ay = by; ap = bp
+            }
+            let last = pts[pts.count - 1]
+            appendSample(CGFloat(last.x), CGFloat(last.y), radius(last.p))
+        }
+
+        if samples.count < 2 {
+            let s = samples[0]
+            path.addEllipse(in: CGRect(x: s.x - s.r, y: s.y - s.r, width: s.r * 2, height: s.r * 2))
+            return path
+        }
+
+        let n = samples.count
+        var left = [CGPoint](repeating: .zero, count: n)
+        var right = [CGPoint](repeating: .zero, count: n)
+        var startAngleL: CGFloat = 0
+        var endAngleL: CGFloat = 0
+
+        for i in 0..<n {
+            var tx: CGFloat = 0, ty: CGFloat = 0
+            if i == 0 {
+                tx = samples[1].x - samples[0].x
+                ty = samples[1].y - samples[0].y
+            } else if i == n - 1 {
+                tx = samples[n - 1].x - samples[n - 2].x
+                ty = samples[n - 1].y - samples[n - 2].y
+            } else {
+                let d1x = samples[i].x - samples[i - 1].x, d1y = samples[i].y - samples[i - 1].y
+                let l1 = max(hypot(d1x, d1y), 1e-6)
+                let d2x = samples[i + 1].x - samples[i].x, d2y = samples[i + 1].y - samples[i].y
+                let l2 = max(hypot(d2x, d2y), 1e-6)
+                tx = d1x / l1 + d2x / l2
+                ty = d1y / l1 + d2y / l2
+                if hypot(tx, ty) < 1e-4 { tx = d1x / l1; ty = d1y / l1 }
+            }
+            let tl = max(hypot(tx, ty), 1e-6)
+            tx /= tl; ty /= tl
+            let nx = -ty, ny = tx
+            let s = samples[i]
+            left[i] = CGPoint(x: s.x + nx * s.r, y: s.y + ny * s.r)
+            right[i] = CGPoint(x: s.x - nx * s.r, y: s.y - ny * s.r)
+            if i == 0 { startAngleL = atan2(ny, nx) }
+            if i == n - 1 { endAngleL = atan2(ny, nx) }
+        }
+
+        path.move(to: left[0])
+        for i in 1..<n { path.addLine(to: left[i]) }
+        // Semicircular end cap around samples[n - 1], sweeping forward from left to right.
+        let endS = samples[n - 1]
+        for j in 1...6 {
+            let a = endAngleL - .pi * CGFloat(j) / 6
+            path.addLine(to: CGPoint(x: endS.x + cos(a) * endS.r, y: endS.y + sin(a) * endS.r))
+        }
+        for i in stride(from: n - 2, through: 0, by: -1) { path.addLine(to: right[i]) }
+        // Semicircular start cap around samples[0], sweeping backward from right to left.
+        let startS = samples[0]
+        for j in 1...5 {
+            let a = (startAngleL - .pi) - .pi * CGFloat(j) / 6
+            path.addLine(to: CGPoint(x: startS.x + cos(a) * startS.r, y: startS.y + sin(a) * startS.r))
+        }
+        path.closeSubpath()
+        return path
+    }
 
     /// A finished stroke's paths and box (place + buildStroke on Android).
     func place(_ item: Item) -> Placed {
         var l = Float.greatestFiniteMagnitude, t = Float.greatestFiniteMagnitude, r = -Float.greatestFiniteMagnitude, b = -Float.greatestFiniteMagnitude
         for p in item.pts { l = min(l, p.x); r = max(r, p.x); t = min(t, p.y); b = max(b, p.y) }
         let pad = Float(item.width) // the pen is wider than the path it follows
-        var runs: [(CGPath, CGFloat)] = []
-        let pts = item.pts
-        if item.tool == .highlighter || pts.count < 2 {
-            let path = CGMutablePath()
-            if let f = pts.first { path.move(to: CGPoint(x: CGFloat(f.x), y: CGFloat(f.y))) }
-            for p in pts.dropFirst() { path.addLine(to: CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))) }
-            if pts.count == 1, let f = pts.first { path.addLine(to: CGPoint(x: CGFloat(f.x), y: CGFloat(f.y))) } // a dot
-            let w = item.tool == .highlighter ? CGFloat(item.width) : Self.pressureWidth(Float(item.width), pts.first?.p ?? 1)
-            runs.append((path, w))
-        } else {
-            // Segments whose widths round to the same step (a sixteenth of the full width) share one path.
-            let step = max(CGFloat(item.width) / 16, 0.01)
-            var path = CGMutablePath()
-            var runW: CGFloat = -1
-            for k in 1..<pts.count {
-                let a = pts[k - 1], c = pts[k]
-                let w = (Self.pressureWidth(Float(item.width), (a.p + c.p) / 2) / step).rounded() * step
-                if w != runW {
-                    if runW > 0 { runs.append((path, runW)) }
-                    path = CGMutablePath()
-                    path.move(to: CGPoint(x: CGFloat(a.x), y: CGFloat(a.y)))
-                    runW = w
-                }
-                path.addLine(to: CGPoint(x: CGFloat(c.x), y: CGFloat(c.y)))
-            }
-            if runW > 0 { runs.append((path, runW)) }
-        }
-        return Placed(item: item, runs: runs, l: l - pad, t: t - pad, r: r + pad, b: b + pad)
+        let smoothed = Self.smoothPoints(item.pts, minSpacing: max(Float(item.width) * 0.04, 0.5))
+        let center = Self.smoothCenterPath(smoothed)
+        let ribbon: CGPath? = item.tool == .highlighter ? nil : Self.smoothRibbonPath(item.pts, baseWidth: Float(item.width))
+        return Placed(item: item, ribbon: ribbon, center: center, width: CGFloat(item.width), l: l - pad, t: t - pad, r: r + pad, b: b + pad)
     }
 
-    /// Draws a placed stroke in page units: round caps and joins, the colour toned for the page.
+    /// Draws a placed stroke in page units: smooth filled ribbon for pen strokes, smooth quadratic curve for highlighters.
     func drawStroke(_ ctx: CGContext, _ p: Placed) {
         let color = tone(p.item.color)
-        let alpha = CGFloat(color >> 24) / 255
-        let translucent = alpha < 1 && p.runs.count > 1 // overlapping runs would darken where they meet: draw them as one layer
-        ctx.saveGState()
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        if translucent { ctx.setAlpha(alpha); ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
-        ctx.setStrokeColor(cgColor(translucent ? (color | 0xFF00_0000) : color))
         let hairline = CGFloat(1 / geometry.scale)
-        for (path, w) in p.runs {
-            ctx.setLineWidth(max(w, hairline))
-            ctx.addPath(path)
+        ctx.saveGState()
+        if let ribbon = p.ribbon {
+            let cg = cgColor(color)
+            ctx.setFillColor(cg)
+            ctx.addPath(ribbon)
+            ctx.fillPath()
+            if p.width * CGFloat(geometry.scale) < 1.5 {
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.setStrokeColor(cg)
+                ctx.setLineWidth(hairline)
+                ctx.addPath(p.center)
+                ctx.strokePath()
+            }
+        } else {
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.setStrokeColor(cgColor(color))
+            ctx.setLineWidth(max(p.width, hairline))
+            ctx.addPath(p.center)
             ctx.strokePath()
         }
-        if translucent { ctx.endTransparencyLayer() }
         ctx.restoreGState()
     }
 
@@ -246,8 +399,7 @@ extension InkCanvasView {
         let moved = selection.contains(item.id) ? dragMap : nil
         let cached: (Item, CGPath, CGRect)
         if let c = dottedPaths[item.id], c.0 === item { cached = c } else {
-            let p = CGMutablePath()
-            for (k, pt) in item.pts.enumerated() { if k == 0 { p.move(to: CGPoint(x: CGFloat(pt.x), y: CGFloat(pt.y))) } else { p.addLine(to: CGPoint(x: CGFloat(pt.x), y: CGFloat(pt.y))) } }
+            let p = Self.smoothCenterPath(Self.smoothPoints(item.pts, minSpacing: max(Float(item.width) * 0.05, 0.5)))
             let pad = Dotted.dot(Float(item.width))
             let xs = item.pts.map { $0.x }, ys = item.pts.map { $0.y }
             let box = CGRect(x: CGFloat((xs.min() ?? 0) - pad), y: CGFloat((ys.min() ?? 0) - pad),
@@ -704,31 +856,29 @@ extension InkCanvasView {
 
     // ---- The live stroke (its own layer) ----
 
-    /// The stroke the pen is drawing, with the predicted points ahead of it, in screen points.
+    /// The stroke the pen is drawing, with the predicted points ahead of it, rendered with the exact same smooth
+    /// Bézier ribbon/centerline as finished strokes so there is zero pop when the pen lifts.
     func drawLiveStroke(_ ctx: CGContext) {
         guard stroking, !drawn.isEmpty else { return }
-        let g = geometry
         let pts = drawn + predicted
         let color = tone(liveColor)
         let hl = liveTool == .highlighter
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        ctx.setStrokeColor(cgColor(color))
-        func pt(_ p: Pt) -> CGPoint { CGPoint(x: CGFloat(g.toScreenX(Double(p.x))), y: CGFloat(g.toScreenY(Double(p.y)))) }
-        if hl || pts.count < 2 || color >> 24 != 0xFF {
-            ctx.setLineWidth(max(1, CGFloat(Double(liveWidth) * g.scale) * (hl ? 1 : Self.pressureWidth(1, pts.last?.p ?? 1))))
-            ctx.move(to: pt(pts[0]))
-            for p in pts.dropFirst() { ctx.addLine(to: pt(p)) }
-            if pts.count == 1 { ctx.addLine(to: pt(pts[0])) }
+        let hairline = CGFloat(1 / geometry.scale)
+        ctx.saveGState()
+        ctx.concatenate(toScreen())
+        if hl {
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.setStrokeColor(cgColor(color))
+            ctx.setLineWidth(max(CGFloat(liveWidth), hairline))
+            ctx.addPath(Self.smoothCenterPath(Self.smoothPoints(pts, minSpacing: max(Float(liveWidth) * 0.04, 0.5))))
             ctx.strokePath()
-            return
+        } else {
+            ctx.setFillColor(cgColor(color))
+            ctx.addPath(Self.smoothRibbonPath(pts, baseWidth: Float(liveWidth), minRadius: hairline * 0.5))
+            ctx.fillPath()
         }
-        for k in 1..<pts.count {
-            ctx.setLineWidth(max(1, Self.pressureWidth(Float(liveWidth), (pts[k - 1].p + pts[k].p) / 2) * CGFloat(g.scale)))
-            ctx.move(to: pt(pts[k - 1]))
-            ctx.addLine(to: pt(pts[k]))
-            ctx.strokePath()
-        }
+        ctx.restoreGState()
     }
 }
 

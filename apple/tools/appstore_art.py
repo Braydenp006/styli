@@ -728,17 +728,34 @@ def draw_handdrawn_device_frame(
     py0 = y0
     px1, py1 = px0 + pw, py0 + ph
 
-    corner = 0.065 if device == "iphone" else 0.042
+    is_ipad = device.startswith("ipad")
+    is_duo_inner = device == "iphone-duo-inner"
+    is_duo_outer = device == "iphone-duo-outer"
+
+    if is_ipad:
+        corner = 0.042
+    elif is_duo_inner:
+        corner = 0.046
+    elif is_duo_outer:
+        corner = 0.060
+    else:
+        corner = 0.065
     r = max(8, int(round(min(pw, ph) * corner)))
     ink_w = max(3, int(round(min(pw, ph) * 0.0075)))
     ins = max(3, ink_w)
     # Inset the screenshot strictly inside the wobbly ink outline so zero pixels ever seep out.
-    # The tablet keeps a visibly thicker bezel band so it reads as a tablet, not a phone.
-    if device == "ipad":
+    # Tablets keep a visibly thicker bezel; iPhone Duo unfolded has a sleek medium bezel; phones are edge-to-edge.
+    if is_ipad:
         pad_in = ins + ink_w + max(12, int(round(min(pw, ph) * 0.024)))
+    elif is_duo_inner:
+        pad_in = ins + ink_w + max(8, int(round(min(pw, ph) * 0.015)))
+    elif is_duo_outer:
+        pad_in = ins + ink_w + max(5, int(round(min(pw, ph) * 0.008)))
     else:
         pad_in = ins + ink_w + 3
-    inner_w = max(1, pw - 2 * pad_in)
+    spine_extra = max(8, int(round(pw * 0.024))) if is_duo_outer else 0
+    left_in = pad_in + spine_extra
+    inner_w = max(1, pw - left_in - pad_in)
     inner_h = max(1, ph - 2 * pad_in)
     inner_r = max(4, r - pad_in)
     if border_color is None:
@@ -746,9 +763,9 @@ def draw_handdrawn_device_frame(
 
     device_layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
     # Subtle opaque backing inside the ink border so there is no gap between screen and wobbly stroke.
-    # Tablets fill that band with a warm dark bezel; phones keep the lighter backing.
+    # Tablets and iPhone Duo fill that band with a warm dark bezel; regular phones keep the lighter backing.
     backing = (28, 25, 22, 255) if theme == "dark" else (246, 241, 232, 255)
-    if device == "ipad":
+    if is_ipad or is_duo_inner or is_duo_outer:
         backing = (34, 30, 26, 255) if theme == "dark" else (44, 39, 34, 255)
     dd = ImageDraw.Draw(device_layer)
     dd.rounded_rectangle(
@@ -757,11 +774,50 @@ def draw_handdrawn_device_frame(
 
     mask = Image.new("L", (inner_w, inner_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, inner_w - 1, inner_h - 1], radius=inner_r, fill=255)
-    device_layer.paste(screen.resize((inner_w, inner_h), Image.Resampling.LANCZOS), (pad_in, pad_in), mask)
+    device_layer.paste(screen.resize((inner_w, inner_h), Image.Resampling.LANCZOS), (left_in, pad_in), mask)
 
-    # Prominent hand-drawn Dynamic Island pill centred near the top of the phone screen.
+    # Prominent hand-drawn Dynamic Island on regular iPhones; hole-punch camera on iPhone Duo (folded & unfolded).
     di_w = di_h = di_x0 = di_y = 0
-    if device != "ipad":
+    punch_cx = punch_cy = punch_r = 0.0
+    if is_duo_inner:
+        # Unfolded iPhone Duo: discrete hole-punch camera in the upper-right half + faint center fold crease.
+        punch_r = max(5.0, inner_w * 0.013)
+        punch_cx = left_in + inner_w * 0.74
+        punch_cy = pad_in + max(14.0, inner_w * 0.032)
+        dd.ellipse(
+            [punch_cx - punch_r, punch_cy - punch_r, punch_cx + punch_r, punch_cy + punch_r],
+            fill=(18, 16, 14, 250),
+        )
+        lens_r = max(2.0, punch_r * 0.45)
+        dd.ellipse(
+            [punch_cx - lens_r, punch_cy - lens_r, punch_cx + lens_r, punch_cy + lens_r],
+            fill=(62, 58, 54, 255),
+        )
+        # Subtle vertical hinge shading down the center of the unfolded screen.
+        crease = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(crease)
+        cx_mid = pw // 2
+        crease_w = max(2, int(round(pw * 0.008)))
+        for dx in range(-crease_w, crease_w + 1):
+            a = int(28 * (1.0 - abs(dx) / (crease_w + 1)))
+            cd.line([(cx_mid + dx, pad_in), (cx_mid + dx, ph - pad_in)], fill=(20, 18, 16, a), width=1)
+        device_layer = Image.alpha_composite(device_layer, crease)
+        dd = ImageDraw.Draw(device_layer)
+    elif is_duo_outer:
+        # Folded iPhone Duo cover screen: centered top hole-punch camera.
+        punch_r = max(5.0, inner_w * 0.018)
+        punch_cx = left_in + inner_w * 0.50
+        punch_cy = pad_in + max(12.0, inner_w * 0.038)
+        dd.ellipse(
+            [punch_cx - punch_r, punch_cy - punch_r, punch_cx + punch_r, punch_cy + punch_r],
+            fill=(18, 16, 14, 250),
+        )
+        lens_r = max(2.0, punch_r * 0.45)
+        dd.ellipse(
+            [punch_cx - lens_r, punch_cy - lens_r, punch_cx + lens_r, punch_cy + lens_r],
+            fill=(62, 58, 54, 255),
+        )
+    elif not is_ipad:
         di_w = max(44, int(round(inner_w * 0.29)))
         di_h = max(14, int(round(inner_w * 0.048)))
         di_x0 = int(round(pw / 2 - di_w / 2))
@@ -792,7 +848,7 @@ def draw_handdrawn_device_frame(
     )
 
     tick_w = max(2, ink_w * 2 - 2)
-    if device == "ipad":
+    if is_ipad:
         # Thin sketchy screen hairline plus a camera dot centred in the thicker top bezel.
         draw_sketch_rrect(
             idr, pad_in * 2, pad_in * 2, inner_w * 2, inner_h * 2,
@@ -803,6 +859,31 @@ def draw_handdrawn_device_frame(
         cam_r = max(3.0, min(pw * 0.014, pad_in * 0.3))
         draw_stroke(idr, _circle_pts(pw, cam_cy, cam_r, 14), border_color, tick_w,
                     seed=seed + 31, wobble=0.8, step=6.0)
+    elif is_duo_inner:
+        # Inner screen outline, hole-punch ring, and top/bottom hinge cap marks at center.
+        draw_sketch_rrect(
+            idr, left_in * 2, pad_in * 2, inner_w * 2, inner_h * 2,
+            r=inner_r * 2, color=border_color, width=max(2, ink_w),
+            seed=seed + 23, wobble=1.5,
+        )
+        draw_stroke(idr, _circle_pts(punch_cx * 2, punch_cy * 2, punch_r * 2, 16), border_color,
+                    max(2, tick_w - 2), seed=seed + 31, wobble=0.7, step=5.0)
+        hinge_half = max(12.0, pw * 0.032)
+        for hy in (ins * 2, (ph - ins) * 2):
+            draw_stroke(idr, [(pw - hinge_half, hy), (pw + hinge_half, hy)], border_color,
+                        max(4, ink_w * 2 + 4), seed=seed + 41, wobble=0.8, step=8.0)
+    elif is_duo_outer:
+        # Cover screen outline, left hinge spine line, and centered hole-punch ring.
+        draw_sketch_rrect(
+            idr, left_in * 2, pad_in * 2, inner_w * 2, inner_h * 2,
+            r=inner_r * 2, color=border_color, width=max(2, ink_w),
+            seed=seed + 23, wobble=1.5,
+        )
+        spine_x = (ins + spine_extra) * 2
+        draw_stroke(idr, [(spine_x, (ins + r) * 2), (spine_x, (ph - ins - r) * 2)], border_color,
+                    max(2, ink_w + 1), seed=seed + 29, wobble=1.4, step=14.0)
+        draw_stroke(idr, _circle_pts(punch_cx * 2, punch_cy * 2, punch_r * 2, 16), border_color,
+                    max(2, tick_w - 2), seed=seed + 31, wobble=0.7, step=5.0)
     elif di_w > 0:
         # Hand-drawn ink outline hugging the Dynamic Island pill.
         draw_sketch_rrect(
@@ -927,30 +1008,31 @@ def draw_waveform_bridge(
     side: str = "right",
     seed: int = 610,
 ) -> Image.Image:
-    """Hand-drawn ink audio waveform straddling one vertical edge of the device frame."""
+    """Hand-drawn ink audio waveform radiating cleanly outside one vertical edge of the device frame (never covering screen text)."""
     canvas = canvas.convert("RGBA")
     W, H = canvas.size
     fx0, fy0, fx1, fy1 = frame_rect
-    edge = fx1 if side == "right" else fx0
-    span = max(140.0, (fx1 - fx0) * 0.34)
-    mid_y = fy0 + (fy1 - fy0) * 0.58
-    amp = max(24.0, (fy1 - fy0) * 0.075)
+    avail = (W - fx1 - 12) if side == "right" else (fx0 - 12)
+    span = max(84.0, min(avail, (fx1 - fx0) * 0.22))
+    mid_y = fy0 + (fy1 - fy0) * 0.56
+    amp = max(22.0, (fy1 - fy0) * 0.068)
 
     art = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0))
     ad = ImageDraw.Draw(art)
-    bar_w = max(3, int(round(span * 0.018))) * 2
-    heights = (0.30, 0.62, 0.42, 0.88, 0.54, 0.74, 0.34, 0.58, 0.26, 0.46)
+    bar_w = max(3, int(round(span * 0.032))) * 2
+    heights = (0.36, 0.74, 0.48, 0.92, 0.58, 0.78, 0.40, 0.62)
+    start_x = (fx1 + 10.0) if side == "right" else (fx0 - 10.0 - span)
     for i, hf in enumerate(heights):
-        x = edge - span * 0.5 + span * (i + 0.5) / len(heights)
-        bar_h = amp * max(0.18, hf + 0.14 * math.sin((seed + i) * 1.9))
+        x = start_x + span * (i + 0.5) / len(heights)
+        bar_h = amp * max(0.18, hf + 0.12 * math.sin((seed + i) * 1.9))
         draw_stroke(
             ad, [(x * 2, (mid_y - bar_h) * 2), (x * 2, (mid_y + bar_h) * 2)],
-            color, bar_w, seed=seed + i * 5, wobble=1.8, step=10.0,
+            color, bar_w, seed=seed + i * 5, wobble=1.6, step=10.0,
         )
-    baseline = _wave_pts(edge - span * 0.72, mid_y, amp * 0.22, 1.8, span * 1.44, 28)
+    baseline = _wave_pts(start_x - 6.0, mid_y, amp * 0.18, 1.6, span + 18.0, 24)
     draw_stroke(
         ad, _xf(baseline, 0.0, 0.0, 2.0), color,
-        max(3, int(round(span * 0.012))) * 2, seed=seed + 61, wobble=1.2, step=12.0,
+        max(3, int(round(span * 0.022))) * 2, seed=seed + 61, wobble=1.2, step=12.0,
     )
     return Image.alpha_composite(canvas, art.resize((W, H), Image.Resampling.LANCZOS))
 

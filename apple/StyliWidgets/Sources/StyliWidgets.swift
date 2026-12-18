@@ -325,50 +325,85 @@ private struct NexusChartView: View {
         .widgetURL(URL(string: "styli://nexus")!)
     }
 
-    /// Edges as thin quiet strokes, nodes as dots that grow with their degree, hubs named beside them.
+    /// Encapsulates the entire Nexus circle cleanly inside a square celestial ring, using Nexus topic colours.
     private func drawMap(_ nexus: NexusSnapshot?, labels: Int, palette: StyliPalette,
                          in context: inout GraphicsContext, size: CGSize) {
+        let dark = scheme == .dark
+        let skyBg = dark ? Color(red: 0.075, green: 0.067, blue: 0.055) : palette.surface
+        let ringColor = dark ? Color(red: 0.953, green: 0.925, blue: 0.875) : palette.ink
+        let pad: CGFloat = family == .systemSmall ? 8 : 10
+        let diameter = max(24, min(size.width, size.height) - pad * 2)
+        let r = diameter / 2
+        let cx = size.width / 2
+        let cy = size.height / 2
+        let skyRect = CGRect(x: cx - r, y: cy - r, width: diameter, height: diameter)
+
+        // Encapsulating Nexus circle: deep sky fill, subtle inner orbit, and celestial rim.
+        context.fill(Path(ellipseIn: skyRect), with: .color(skyBg))
+        context.stroke(Path(ellipseIn: skyRect), with: .color(ringColor.opacity(dark ? 0.22 : 0.16)), lineWidth: 1)
+        let innerR = r * 0.56
+        let innerRect = CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2)
+        context.stroke(Path(ellipseIn: innerRect), with: .color(ringColor.opacity(dark ? 0.09 : 0.08)),
+                       style: StrokeStyle(lineWidth: 0.7, dash: [3, 4]))
+
         guard let nexus, !nexus.nodes.isEmpty else { return }
-        let area = CGRect(origin: .zero, size: size).insetBy(dx: 7, dy: 15)
+
+        // Fit the full node cloud uniformly inside the circle (never clipped or stretched).
+        let xs = nexus.nodes.map(\.x), ys = nexus.nodes.map(\.y)
+        let midX = ((xs.min() ?? 0.5) + (xs.max() ?? 0.5)) / 2
+        let midY = ((ys.min() ?? 0.5) + (ys.max() ?? 0.5)) / 2
+        let maxDist = max(0.05, nexus.nodes.map { hypot($0.x - midX, $0.y - midY) }.max() ?? 0.45)
+        let usableR = r * 0.80
+
         func point(_ node: NexusNodeSnapshot) -> CGPoint {
-            CGPoint(x: area.minX + CGFloat(node.x) * area.width,
-                    y: area.minY + CGFloat(node.y) * area.height)
+            let nx = (node.x - midX) / maxDist
+            let ny = (node.y - midY) / maxDist
+            return CGPoint(x: cx + CGFloat(nx) * usableR, y: cy + CGFloat(ny) * usableR)
         }
+
+        let topicColors: [Color] = [
+            Color(red: 0.549, green: 0.753, blue: 0.733), // Teal #8CC0BB
+            Color(red: 0.663, green: 0.761, blue: 0.580), // Sage #A9C294
+            Color(red: 0.839, green: 0.561, blue: 0.525), // Rose #D68F86
+            Color(red: 0.851, green: 0.604, blue: 0.447), // Terra #D99A72
+            palette.honey,
+            Color(red: 0.690, green: 0.612, blue: 0.847), // Lavender
+        ]
 
         for edge in nexus.edges where edge.count >= 2 {
             guard nexus.nodes.indices.contains(edge[0]), nexus.nodes.indices.contains(edge[1]) else { continue }
             var path = Path()
             path.move(to: point(nexus.nodes[edge[0]]))
             path.addLine(to: point(nexus.nodes[edge[1]]))
-            context.stroke(path, with: .color(palette.ink.opacity(0.16)), lineWidth: 0.7)
+            context.stroke(path, with: .color(ringColor.opacity(dark ? 0.24 : 0.18)), lineWidth: 0.8)
         }
 
         let topDegree = CGFloat(max(1, nexus.nodes.map(\.degree).max() ?? 1))
         for node in nexus.nodes {
             let weight = (CGFloat(max(node.degree, 0)) / topDegree).squareRoot()
             let center = point(node)
-            let radius = 2 + 4.5 * weight
-            if weight > 0.55 {
-                let halo = CGRect(x: center.x - radius * 1.9, y: center.y - radius * 1.9,
-                                  width: radius * 3.8, height: radius * 3.8)
-                context.fill(Path(ellipseIn: halo), with: .color(palette.honey.opacity(0.13)))
+            let radius = 1.8 + 4.0 * weight
+            let baseColor = node.topicIndex >= 0
+                ? topicColors[node.topicIndex % topicColors.count]
+                : (dark ? Color(red: 0.953, green: 0.925, blue: 0.875) : palette.inkMuted)
+            if weight > 0.5 {
+                let halo = CGRect(x: center.x - radius * 2.1, y: center.y - radius * 2.1,
+                                  width: radius * 4.2, height: radius * 4.2)
+                context.fill(Path(ellipseIn: halo), with: .color(baseColor.opacity(dark ? 0.22 : 0.16)))
             }
             let dot = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-            let fill = node.topicIndex >= 0
-                ? palette.honey.opacity(0.4 + 0.6 * weight)
-                : palette.inkMuted.opacity(0.4 + 0.6 * weight)
-            context.fill(Path(ellipseIn: dot), with: .color(fill))
+            context.fill(Path(ellipseIn: dot), with: .color(baseColor.opacity(0.65 + 0.35 * weight)))
         }
 
         let hubs = nexus.nodes.sorted { $0.degree > $1.degree }.prefix(labels)
         for node in hubs {
             let center = point(node)
-            let flip = center.x > area.midX
+            let flip = center.x > cx
             let label = context.resolve(Text(node.title)
                 .font(StyliType.hub)
-                .foregroundStyle(palette.ink))
-            let x = flip ? center.x - 7 : center.x + 7
-            let y = min(max(center.y, area.minY + 5), area.maxY - 5)
+                .foregroundStyle(ringColor.opacity(0.92)))
+            let x = flip ? center.x - 6 : center.x + 6
+            let y = min(max(center.y, skyRect.minY + 10), skyRect.maxY - 10)
             context.draw(label, at: CGPoint(x: x, y: y), anchor: flip ? .trailing : .leading)
         }
     }

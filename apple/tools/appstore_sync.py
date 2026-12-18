@@ -493,6 +493,12 @@ def main() -> int:
             if any((shots_dir / folder).glob("*.png")):
                 display_types.append((folder, dtype))
         sync_screenshots(loc_id, shots_dir, display_types)
+        duo_dir = shots_dir / "iphone-duo"
+        if duo_dir.is_dir() and any(duo_dir.glob("*.png")):
+            try:
+                sync_screenshots(loc_id, shots_dir, [("iphone-duo", "APP_IPHONE_DUO")])
+            except SystemExit as exc:
+                print(f"::warning::APP_IPHONE_DUO upload skipped ({exc})")
         previews_dir = shots_dir / "previews"
         if previews_dir.is_dir():
             sync_previews(loc_id, previews_dir)

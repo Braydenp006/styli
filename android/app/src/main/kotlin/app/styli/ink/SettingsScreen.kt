@@ -44,7 +44,7 @@ class StorageControls(val path: String, val isDefault: Boolean, val onChoose: ()
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
 enum class SettingsSection(val label: String) {
-    PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), TABULARIUM("Tabularium"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
+    LOOK_AND_FEEL("Look and feel"), PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), TABULARIUM("Tabularium"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
     IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), ATRIUM("Atrium"), LOCAL_AI("On-device AI"), NOTIFICATIONS("Notifications"), NEXUS("Nexus"), ACCESSIBILITY("Accessibility"), ABOUT("About"), LATER("Coming later"),
 }
 
@@ -106,6 +106,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
     val sty = LocalSty.current
     Text(s.section.label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
     when (s.section) {
+        SettingsSection.LOOK_AND_FEEL -> SettingsCard { LookAndFeelSettings() }
         SettingsSection.PENMANSHIP -> SettingsCard { PenmanshipSettings(s) }
         SettingsSection.PAGES -> SettingsCard { PageSettings(s) }
         SettingsSection.TABULARIUM -> SettingsCard { TabulariumSettings(s) }
@@ -122,6 +123,47 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.ABOUT -> AboutSettings()
         SettingsSection.LATER -> SettingsCard { for (line in COMING_LATER) Note(line) }
     }
+}
+
+@Composable
+private fun LookAndFeelSettings() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    StyThemes.load(context)
+    val sty = LocalSty.current
+    Note("Pick a colour scheme for light mode and another for dark mode. Styli follows your device's light or dark setting.")
+    Text("Light mode", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space2))
+    ThemePickerRow(darkPreview = false, selectedId = StyThemes.lightId) { StyThemes.setLight(context, it) }
+    Text("Dark mode", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
+    ThemePickerRow(darkPreview = true, selectedId = StyThemes.darkId) { StyThemes.setDark(context, it) }
+}
+
+@Composable
+private fun ThemePickerRow(darkPreview: Boolean, selectedId: String, onPick: (String) -> Unit) {
+    val sty = LocalSty.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        for (scheme in StyThemes.ALL) {
+            val preview = if (darkPreview) scheme.dark else scheme.light
+            val chosen = scheme.id == selectedId
+            Row(
+                Modifier
+                    .clip(StyShapes.Md)
+                    .background(preview.bg)
+                    .border(if (chosen) 2.dp else 1.dp, if (chosen) preview.honey else preview.borderStrong.copy(alpha = 0.45f), StyShapes.Md)
+                    .clickable { onPick(scheme.id) }
+                    .padding(horizontal = StySize.space3, vertical = StySize.space2)
+                    .semantics { contentDescription = "${scheme.name}${if (chosen) ", selected" else ""}" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(StySize.space2),
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).background(preview.honey)
+                        .border(1.dp, preview.ink.copy(alpha = 0.25f), androidx.compose.foundation.shape.CircleShape),
+                )
+                Text(scheme.name, color = preview.ink, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+    sty.hashCode()
 }
 
 @Composable

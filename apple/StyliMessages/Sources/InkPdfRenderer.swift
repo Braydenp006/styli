@@ -89,8 +89,24 @@ enum InkPdfRenderer {
             cg.setStrokeColor(color(item.color, alpha: item.tool == .highlighter ? highlighterAlpha : nil).cgColor)
             cg.setLineWidth(max(CGFloat(item.width), 1))
             cg.beginPath()
-            cg.move(to: CGPoint(x: CGFloat(start.x), y: CGFloat(start.y)))
-            for pt in item.pts.dropFirst() { cg.addLine(to: CGPoint(x: CGFloat(pt.x), y: CGFloat(pt.y))) }
+            let pts = item.pts
+            let p0 = CGPoint(x: CGFloat(start.x), y: CGFloat(start.y))
+            cg.move(to: p0)
+            if pts.count == 1 {
+                cg.addLine(to: p0)
+            } else if pts.count == 2 {
+                cg.addLine(to: CGPoint(x: CGFloat(pts[1].x), y: CGFloat(pts[1].y)))
+            } else {
+                let p1 = CGPoint(x: CGFloat(pts[1].x), y: CGFloat(pts[1].y))
+                cg.addLine(to: CGPoint(x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5))
+                for i in 1..<(pts.count - 1) {
+                    let cur = CGPoint(x: CGFloat(pts[i].x), y: CGFloat(pts[i].y))
+                    let nxt = CGPoint(x: CGFloat(pts[i + 1].x), y: CGFloat(pts[i + 1].y))
+                    cg.addQuadCurve(to: CGPoint(x: (cur.x + nxt.x) * 0.5, y: (cur.y + nxt.y) * 0.5), control: cur)
+                }
+                let last = pts[pts.count - 1]
+                cg.addLine(to: CGPoint(x: CGFloat(last.x), y: CGFloat(last.y)))
+            }
             cg.strokePath()
         }
         for text in page.texts { drawText(text) }

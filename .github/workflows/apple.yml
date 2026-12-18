@@ -307,6 +307,36 @@ jobs:
               fi
             fi
           ) || true
+          # Optional iPhone Duo simulator capture: runs when the macOS runner ships an iPhone Duo runtime.
+          (
+            duo=$(xcrun simctl list devices available --json | python3 -c '
+            import json, sys
+            devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds]
+            pick = [d for d in devs if "Duo" in d["name"]]
+            print(pick[-1]["udid"] if pick else "")')
+            if [ -n "$duo" ]; then
+              xcrun simctl boot "$duo" || true
+              xcrun simctl bootstatus "$duo" -b
+              xcrun simctl status_bar "$duo" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+              xcrun simctl install "$duo" "$app"
+              for shot in note nexus panel audire-open local-ai; do
+                xcrun simctl terminate "$duo" "$bundle" >/dev/null 2>&1 || true
+                case "$shot" in
+                  note) extra="-styliNote YES"; s=tabularium; mode=light ;;
+                  nexus) extra=""; s=nexus; mode=dark ;;
+                  panel) extra="-styliPanel YES"; s=tabularium; mode=light ;;
+                  audire-open) extra="-styliAudireOpen YES"; s=audire; mode=light ;;
+                  local-ai) extra="-styliSettingsSection localAI"; s=settings; mode=light ;;
+                esac
+                xcrun simctl ui "$duo" appearance "$mode" || true
+                xcrun simctl launch "$duo" "$bundle" -styliShots YES -styliSample YES -styliSection "$s" $extra
+                sleep 6
+                xcrun simctl io "$duo" screenshot "shot-duo-inner-$shot.png"
+              done
+              xcrun simctl terminate "$duo" "$bundle" >/dev/null 2>&1 || true
+              xcrun simctl shutdown "$duo" || true
+            fi
+          ) || true
           mkdir -p screenshots && cp shot-*.png screenshots/
           mkdir -p raw-previews && cp raw-preview-*.mp4 raw-previews/ 2>/dev/null || true
           exit $ok

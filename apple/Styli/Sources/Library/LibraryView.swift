@@ -49,6 +49,8 @@ struct LibraryView: View {
     @State private var importInto: Folder? // the folder they go to (kept apart, as the picker clears pickingFiles before it answers)
     @State private var dragging: (token: String, item: AnyObject)? // a note or folder being dragged onto a folder
     @State private var dropOver: ObjectIdentifier? // the folder it is over
+    @State private var swipeBackX: CGFloat = 0 // interactive right-swipe offset when sliding out of a folder
+    @State private var swipeBackActive = false
 
     private var ui: LibUi { model.ui }
 
@@ -92,11 +94,38 @@ struct LibraryView: View {
                 .padding(.horizontal, side).padding(.top, StySize.space2).padding(.bottom, StySize.space3)
                 .background { LinearGradient(colors: [Sty.bg, Sty.bg, Sty.bg.opacity(0)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top) }
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { g in
-            // In a folder, a swipe from left to right goes up one level. Only a move that is mostly sideways counts.
-            guard let f = inFolder, !ui.selecting, g.translation.width > 96, abs(g.translation.height) < g.translation.width / 2 else { return }
-            set { ui.openFolder = f.parent.flatMap { $0 === lib.root ? nil : $0 } }
-        })
+        .offset(x: swipeBackX)
+        .opacity(inFolder != nil ? Double(max(0.45, 1 - swipeBackX / 520)) : 1)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 16)
+                .onChanged { g in
+                    guard inFolder != nil, !ui.selecting else { return }
+                    if !swipeBackActive {
+                        guard g.translation.width > 12, abs(g.translation.width) > abs(g.translation.height) * 1.3 else { return }
+                        swipeBackActive = true
+                    }
+                    swipeBackX = max(0, g.translation.width)
+                }
+                .onEnded { g in
+                    guard swipeBackActive, let f = inFolder else {
+                        if swipeBackX != 0 { withAnimation(styMotion(.spring(response: 0.3, dampingFraction: 0.85))) { swipeBackX = 0 } }
+                        swipeBackActive = false
+                        return
+                    }
+                    swipeBackActive = false
+                    let go = g.translation.width > 110 || g.predictedEndTranslation.width > 240
+                    if go {
+                        let outX = max(UIScreen.main.bounds.width, 420)
+                        withAnimation(styMotion(.easeOut(duration: 0.18))) { swipeBackX = outX }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + (StyA11y.calm ? 0 : 0.16)) {
+                            set { ui.openFolder = f.parent.flatMap { $0 === lib.root ? nil : $0 } }
+                            swipeBackX = 0
+                        }
+                    } else {
+                        withAnimation(styMotion(.spring(response: 0.32, dampingFraction: 0.86))) { swipeBackX = 0 }
+                    }
+                }
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .overlay(alignment: .bottomTrailing) { if !ui.selecting { buttons(lib, here) } }

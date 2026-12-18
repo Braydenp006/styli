@@ -39,6 +39,9 @@ SIZES = {
     "iphone": (1320, 2868),         # 6.9" iPhone (App Store Connect)
     "ipad": (2064, 2752),           # 13" iPad portrait
     "ipad-landscape": (2752, 2064), # 13" iPad landscape
+    "iphone-duo": (2007, 2853),     # 7.6" iPhone Duo unfolded inner display (APP_IPHONE_DUO)
+    "iphone-duo-inner": (2007, 2853),
+    "iphone-duo-outer": (1398, 2034), # 5.4" iPhone Duo folded cover display (APP_IPHONE_DUO)
 }
 
 # Watch screenshots are uploaded raw as captured: no frame, background or text is added.
@@ -60,13 +63,14 @@ WATCH_SHOTS = (
 # Compositions: how the hand-drawn frame sits on the card.
 # ``margin`` is the horizontal slack around the frame (fraction of W), ``shift``
 # slides it off centre, ``crop_bottom`` trims tab bars and lets it run to the edge.
-LAYOUTS = ("canvas", "constellation", "popout", "waveform")
+LAYOUTS = ("canvas", "constellation", "popout", "waveform", "fold-pair")
 
 GEOMETRY = {
     "canvas":        {"tilt": -2.2, "crop_bottom": 0.06, "shift": 0.00},
     "constellation": {"tilt": 0.0,  "crop_bottom": 0.00, "shift": 0.03},
-    "waveform":      {"tilt": 1.8,  "crop_bottom": 0.00, "shift": 0.00},
+    "waveform":      {"tilt": 1.4,  "crop_bottom": 0.00, "shift": -0.048},
     "popout":        {"tilt": 0.0,  "crop_bottom": 0.05, "shift": 0.00},
+    "fold-pair":     {"tilt": -1.5, "crop_bottom": 0.04, "shift": -0.06},
 }
 
 POSTER_LAYOUTS = ("beyond", "everything")
@@ -84,6 +88,7 @@ class Card:
     subtitle: str
     sources: tuple[str, ...] = field(default_factory=tuple)
     popout_sources: tuple[str, ...] = field(default_factory=tuple)
+    frame_device: str | None = None  # optional override (e.g. iphone-duo-inner / iphone-duo-outer)
 
     @property
     def has_ui(self) -> bool:
@@ -149,6 +154,42 @@ SEQUENCE: dict[str, tuple[Card, ...]] = {
         Card("everything", "everything", "light", "STYLI",
              "Every way you think,\nkept at home",
              "Every way you think, kept at home."),
+    ),
+    "iphone-duo": (
+        Card("canvas", "canvas", "light", "INK & MARKDOWN",
+             "Unfold to write,\nfold to carry",
+             "A roomy canvas unfolded; quick Markdown on the cover screen.",
+             ("shot-duo-inner-note.png", "shot-ipad-note.png", "shot-note.png"),
+             frame_device="iphone-duo-inner"),
+        Card("nexus", "constellation", "dark", "NEXUS",
+             "See how your\nideas connect",
+             "Explore linked notes and study Paths across the full inner screen.",
+             ("shot-duo-inner-nexus.png", "shot-ipad-nexus-portrait.png", "shot-nexus.png"),
+             frame_device="iphone-duo-inner"),
+        Card("audire", "waveform", "light", "AUDIRE",
+             "Record & transcribe\nfrom the cover screen",
+             "Private on-device transcription right in one hand.",
+             ("shot-duo-outer-audire-open.png", "shot-audire-open.png", "shot-audire.png"),
+             frame_device="iphone-duo-outer"),
+        Card("beyond", "beyond", "light", "BEYOND ONE DEVICE",
+             "Handwrite here,\nread it everywhere",
+             "Tablet, phone, laptop and your own atrium, kept in step.",
+             frame_device="iphone-duo-inner"),
+        Card("tabularium", "fold-pair", "light", "TABULARIUM",
+             "Every folder open wide,\nor one tap when folded",
+             "Seamless reflow between the inner display and cover screen.",
+             ("shot-duo-inner-panel.png", "shot-ipad-panel-portrait.png", "shot-ipad-tabularium-portrait.png"),
+             ("shot-duo-outer-tabularium.png", "shot-tabularium.png"),
+             frame_device="iphone-duo-inner"),
+        Card("private-ai", "private-ai", "light", "PRIVATE BY DESIGN",
+             "Your AI and your\natrium, both at home",
+             "On-device AI, your own atrium.",
+             ("shot-duo-outer-local-ai.png", "shot-local-ai.png", "shot-settings.png"),
+             frame_device="iphone-duo-outer"),
+        Card("everything", "everything", "light", "STYLI",
+             "Every way you think,\nkept at home",
+             "Every way you think, kept at home.",
+             frame_device="iphone-duo-inner"),
     ),
 }
 
@@ -233,18 +274,19 @@ def make_slide(
     draw = ImageDraw.Draw(canvas)
 
     is_ipad = device.startswith("ipad")
-    pad_x = int(W * (0.08 if not is_ipad else 0.07))
-    top_y = int(H * (0.055 if not is_ipad else 0.048))
+    is_wide = is_ipad or device in ("iphone-duo", "iphone-duo-inner")
+    pad_x = int(W * (0.07 if is_wide else 0.08))
+    top_y = int(H * (0.048 if is_wide else 0.055))
 
-    eye_font = load_font("Inter-SemiBold.ttf", 34 if not is_ipad else 38)
-    title_font = load_font("Marcellus-Regular.ttf", 104 if not is_ipad else 112)
-    sub_font = load_font("Inter-Regular.ttf", 44 if not is_ipad else 46)
+    eye_font = load_font("Inter-SemiBold.ttf", 38 if is_wide else 34)
+    title_font = load_font("Marcellus-Regular.ttf", 112 if is_wide else 104)
+    sub_font = load_font("Inter-Regular.ttf", 46 if is_wide else 44)
 
     # Eyebrow pill in honey-tint with honey-text token
     eye_y = top_y
     eye_w = draw.textlength(eyebrow, font=eye_font)
-    pill_px = 28 if not is_ipad else 34
-    pill_py = 10 if not is_ipad else 12
+    pill_px = 34 if is_wide else 28
+    pill_py = 12 if is_wide else 10
     pill_x0 = (W - eye_w) / 2 - pill_px
     pill_x1 = (W + eye_w) / 2 + pill_px
     pill_y0 = eye_y - pill_py
@@ -291,19 +333,42 @@ def make_slide(
     # layout art (bleed, bridge, popout card) can sit behind or in front of it.
     shot = Image.open(src).convert("RGBA")
     frame_top = y + int(H * 0.03)
-    margin_x = int(W * (0.075 if not is_ipad else 0.06))
+    margin_x = int(W * (0.06 if is_wide else 0.075))
     shift = int(W * geom["shift"])
-    box = (
-        margin_x + shift,
-        frame_top,
-        W - margin_x + shift,
-        H if geom["crop_bottom"] > 0 else H - int(H * 0.03),
-    )
+    if layout == "popout" and is_ipad and popout_src is not None:
+        # Two staggered iPads: primary iPad upper-left, second iPad (with folders open) overlapping lower-right.
+        box = (
+            int(W * 0.04),
+            frame_top,
+            int(W * 0.78),
+            H - int(H * 0.09),
+        )
+        primary_tilt = -2.0
+        primary_crop = 0.0
+    elif layout == "fold-pair" and popout_src is not None:
+        # Unfolded iPhone Duo on the left, folded cover-screen iPhone Duo overlapping on the lower-right.
+        box = (
+            int(W * 0.04),
+            frame_top,
+            int(W * 0.80),
+            H - int(H * 0.08),
+        )
+        primary_tilt = -1.6
+        primary_crop = 0.0
+    else:
+        box = (
+            margin_x + shift,
+            frame_top,
+            W - margin_x + shift,
+            H if geom["crop_bottom"] > 0 else H - int(H * 0.03),
+        )
+        primary_tilt = geom["tilt"]
+        primary_crop = geom["crop_bottom"]
 
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     layer, rect = appstore_art.draw_handdrawn_device_frame(
-        layer, shot, box, device=device, theme=theme, tilt=geom["tilt"],
-        crop_bottom=geom["crop_bottom"], seed=100,
+        layer, shot, box, device=device, theme=theme, tilt=primary_tilt,
+        crop_bottom=primary_crop, seed=100,
     )
 
     if layout == "constellation":
@@ -318,14 +383,43 @@ def make_slide(
         draw = ImageDraw.Draw(canvas)
 
     if layout == "popout" and popout_src is not None:
-        raw_card = Image.open(popout_src).convert("RGBA")
-        cw, ch = raw_card.size
-        # Crop to the folder drawer strip so the pop-out card zooms in on Folders rather than a tiny full screen.
-        crop_w = int(cw * (0.44 if is_ipad else 0.72))
-        card = raw_card.crop((0, int(ch * 0.06), max(1, crop_w), int(ch * 0.78)))
-        canvas = appstore_art.draw_popout_card(
-            canvas, card, rect, theme=theme,
-            border_color=hex_rgba(tok["ink"], 238), seed=640,
+        if is_ipad:
+            # Render the second screen as a genuine hand-drawn iPad (not a phone-shaped crop).
+            second_shot = Image.open(popout_src).convert("RGBA")
+            second_box = (
+                int(W * 0.34),
+                frame_top + int((H - frame_top) * 0.24),
+                int(W * 0.96),
+                H - int(H * 0.025),
+            )
+            canvas, _ = appstore_art.draw_handdrawn_device_frame(
+                canvas, second_shot, second_box, device="ipad", theme=theme,
+                tilt=2.2, crop_bottom=0.0, seed=640,
+            )
+            draw = ImageDraw.Draw(canvas)
+        else:
+            raw_card = Image.open(popout_src).convert("RGBA")
+            cw, ch = raw_card.size
+            # Crop to the folder drawer strip so the pop-out card zooms in on Folders rather than a tiny full screen.
+            crop_w = int(cw * 0.72)
+            card = raw_card.crop((0, int(ch * 0.06), max(1, crop_w), int(ch * 0.78)))
+            canvas = appstore_art.draw_popout_card(
+                canvas, card, rect, theme=theme,
+                border_color=hex_rgba(tok["ink"], 238), seed=640,
+            )
+            draw = ImageDraw.Draw(canvas)
+
+    if layout == "fold-pair" and popout_src is not None:
+        outer_shot = Image.open(popout_src).convert("RGBA")
+        outer_box = (
+            int(W * 0.50),
+            frame_top + int((H - frame_top) * 0.28),
+            int(W * 0.96),
+            H - int(H * 0.025),
+        )
+        canvas, _ = appstore_art.draw_handdrawn_device_frame(
+            canvas, outer_shot, outer_box, device="iphone-duo-outer", theme=theme,
+            tilt=2.4, crop_bottom=0.0, seed=660,
         )
         draw = ImageDraw.Draw(canvas)
 
@@ -397,18 +491,19 @@ def build_device(device: str, shots_dir: Path, out_dir: Path) -> list[Path]:
     written: list[Path] = []
     for index, card in enumerate(SEQUENCE[device], start=1):
         out = out_dir / device / card_filename(device, index, card)
+        target_device = card.frame_device or device
         if card.layout in POSTER_LAYOUTS:
-            make_poster(out, device, card.layout)
+            make_poster(out, target_device, card.layout)
         else:
             src = pick_source(shots_dir, card.sources)
             if src is None:
                 continue
             if card.layout == "private-ai":
-                make_private_ai(src, out, device, card)
+                make_private_ai(src, out, target_device, card)
             else:
                 popout = pick_source(shots_dir, card.popout_sources) if card.popout_sources else None
                 make_slide(
-                    src, out, device, card.theme, card.eyebrow, card.title, card.subtitle,
+                    src, out, target_device, card.theme, card.eyebrow, card.title, card.subtitle,
                     layout=card.layout, popout_src=popout,
                 )
         written.append(out)
@@ -453,7 +548,7 @@ def main() -> int:
         return 2
 
     made = 0
-    for device in ("iphone", "ipad"):
+    for device in ("iphone", "ipad", "iphone-duo"):
         if not has_sources(device, args.shots_dir):
             print(f"skip {device}: no captures in {args.shots_dir}")
             continue

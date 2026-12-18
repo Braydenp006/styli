@@ -136,6 +136,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: StySize.space3) {
                 if heading { Text(section.label).font(StyType.heading).foregroundStyle(Sty.ink) }
                 switch section {
+                case .lookAndFeel: LookAndFeelSettings().styCard()
                 case .penmanship: PenmanshipSettings().styCard()
                 case .pages: PageSettings().styCard()
                 case .tabularium: TabulariumSettings().styCard()
@@ -161,6 +162,67 @@ struct SettingsView: View {
             .padding(.bottom, StySize.space6)
         }
         .styTrackScrollMinimize()
+    }
+}
+
+private struct LookAndFeelSettings: View {
+    @AppStorage(StyThemes.lightKey) private var lightTheme = "honey"
+    @AppStorage(StyThemes.darkKey) private var darkTheme = "honey"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space4) {
+            Note(text: "Choose a colour scheme for light mode and dark mode separately. Styli follows your device's light or dark setting.")
+            ThemePickerSection(title: "Light mode", dark: false, selectedId: $lightTheme)
+            ThemePickerSection(title: "Dark mode", dark: true, selectedId: $darkTheme)
+        }
+    }
+}
+
+private struct ThemePickerSection: View {
+    let title: String
+    let dark: Bool
+    @Binding var selectedId: String
+
+    private let columns = [GridItem(.adaptive(minimum: 150), spacing: StySize.space2)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            SubHeading(text: title)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: StySize.space2) {
+                ForEach(StyThemes.all) { scheme in
+                    let p = dark ? scheme.dark : scheme.light
+                    let on = selectedId == scheme.id
+                    Button { selectedId = scheme.id } label: {
+                        HStack(spacing: StySize.space2) {
+                            HStack(spacing: 3) {
+                                Circle()
+                                    .fill(Color(uiColor: p.bg))
+                                    .frame(width: 14, height: 14)
+                                    .overlay { Circle().strokeBorder(Color(uiColor: p.borderStrong), lineWidth: 1) }
+                                Circle()
+                                    .fill(Color(uiColor: p.surface))
+                                    .frame(width: 14, height: 14)
+                                    .overlay { Circle().strokeBorder(Color(uiColor: p.borderStrong), lineWidth: 1) }
+                                Circle()
+                                    .fill(Color(uiColor: p.honey))
+                                    .frame(width: 14, height: 14)
+                            }
+                            Text(scheme.name)
+                                .font(StyType.ui)
+                                .foregroundStyle(on ? Sty.honeyText : Sty.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, StySize.space3)
+                        .frame(minHeight: StySize.touch)
+                        .stySoft(in: StyShape.md, fill: on ? Sty.honeyTint : Sty.raise, edge: on ? Sty.honeyText : Sty.borderStrong, sunk: on)
+                        .contentShape(StyShape.md)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
     }
 }
 

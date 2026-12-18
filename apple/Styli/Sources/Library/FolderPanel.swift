@@ -12,6 +12,8 @@ struct FolderPanel: View {
     let inNote: Bool
     let onFolder: (Folder?) -> Void // nil is the Tabularium itself
     let onFile: (NoteFile) -> Void
+    @State private var dragX: CGFloat = 0
+    @State private var dragging = false
 
     private var ui: LibUi { model.ui }
 
@@ -44,12 +46,29 @@ struct FolderPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
+        .offset(x: dragX)
         .simultaneousGesture(
-            DragGesture(minimumDistance: 24).onEnded { g in
-                // Swiping right-to-left closes the folder panel.
-                guard g.translation.width < -56, abs(g.translation.height) < abs(g.translation.width) / 2 else { return }
-                close()
-            }
+            DragGesture(minimumDistance: 16)
+                .onChanged { g in
+                    if !dragging {
+                        guard g.translation.width < -12, abs(g.translation.width) > abs(g.translation.height) * 1.3 else { return }
+                        dragging = true
+                    }
+                    dragX = min(0, g.translation.width)
+                }
+                .onEnded { g in
+                    guard dragging else {
+                        if dragX != 0 { withAnimation(styMotion(.spring(response: 0.3, dampingFraction: 0.85))) { dragX = 0 } }
+                        return
+                    }
+                    dragging = false
+                    if g.translation.width < -90 || g.predictedEndTranslation.width < -220 {
+                        close()
+                        dragX = 0
+                    } else {
+                        withAnimation(styMotion(.spring(response: 0.32, dampingFraction: 0.86))) { dragX = 0 }
+                    }
+                }
         )
         .onAppear {
             // Whatever folder is open shows unfolded, with the ones above it.
