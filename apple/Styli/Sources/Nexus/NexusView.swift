@@ -791,7 +791,10 @@ private struct NexusChart: View {
         var placed: [CGRect] = []
         var budget = 72 // names past this are scribble: the best connected have said the map already
         var tries = 0 // and resolving a name is work, so no more than this many are even considered a frame
-        let order = (0..<m.size).sorted { m.links[$0].count != m.links[$1].count ? m.links[$0].count > m.links[$1].count : $0 < $1 }
+        let order = (0..<m.size).sorted { a, b in
+            let (la, lb) = (m.links[a].count, m.links[b].count)
+            return la != lb ? la > lb : a < b
+        }
         for i in order {
             let stop = route != nil && onPath?[i] == true
             let always = i == picked || stop || (route == nil && onPath?[i] == true)
@@ -808,7 +811,8 @@ private struct NexusChart: View {
             let text = c.resolve(Text(title).font(.custom("Inter", size: 12, relativeTo: .caption)).foregroundColor(ink))
             if !always {
                 let box = text.measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
-                let frame = CGRect(x: tx, y: y - box.height / 2, width: box.width, height: box.height).insetBy(dx: -2, dy: -1)
+                let frame = CGRect(x: tx, y: y - Double(box.height) / 2, width: Double(box.width), height: Double(box.height))
+                    .insetBy(dx: -2, dy: -1)
                 if placed.contains(where: { $0.intersects(frame) }) { continue }
                 placed.append(frame)
                 budget -= 1
