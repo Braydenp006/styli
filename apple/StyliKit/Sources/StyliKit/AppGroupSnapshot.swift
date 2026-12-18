@@ -84,13 +84,29 @@ public struct NexusNodeSnapshot: Codable, Equatable, Sendable {
     public let y: Double
     public let degree: Int
     public let topicIndex: Int
+    /// True for a notebook: the Nexus draws those as rounded squares rather than dots.
+    public let notebook: Bool
 
-    public init(title: String, x: Double, y: Double, degree: Int, topicIndex: Int) {
+    public init(title: String, x: Double, y: Double, degree: Int, topicIndex: Int, notebook: Bool = false) {
         self.title = title
         self.x = x
         self.y = y
         self.degree = degree
         self.topicIndex = topicIndex
+        self.notebook = notebook
+    }
+
+    private enum CodingKeys: String, CodingKey { case title, x, y, degree, topicIndex, notebook }
+
+    /// A snapshot written before notebooks were drawn square reads them as dots.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decode(String.self, forKey: .title)
+        x = try c.decode(Double.self, forKey: .x)
+        y = try c.decode(Double.self, forKey: .y)
+        degree = try c.decode(Int.self, forKey: .degree)
+        topicIndex = try c.decode(Int.self, forKey: .topicIndex)
+        notebook = try c.decodeIfPresent(Bool.self, forKey: .notebook) ?? false
     }
 }
 
@@ -100,12 +116,32 @@ public struct NexusSnapshot: Codable, Equatable, Sendable {
     public let linkCount: Int
     public let nodes: [NexusNodeSnapshot]
     public let edges: [[Int]]
+    /// Each link's strength (0 to 1, as the atrium scores it), one per edge: it is how dark the map draws the link.
+    public let edgeStrengths: [Double]
+    /// Each topic's tone (0 to 1): where along the palette's five stops its colour is taken from.
+    public let topicTones: [Double]
 
-    public init(noteCount: Int, linkCount: Int, nodes: [NexusNodeSnapshot], edges: [[Int]]) {
+    public init(noteCount: Int, linkCount: Int, nodes: [NexusNodeSnapshot], edges: [[Int]],
+                edgeStrengths: [Double] = [], topicTones: [Double] = []) {
         self.noteCount = noteCount
         self.linkCount = linkCount
         self.nodes = nodes
         self.edges = edges
+        self.edgeStrengths = edgeStrengths
+        self.topicTones = topicTones
+    }
+
+    private enum CodingKeys: String, CodingKey { case noteCount, linkCount, nodes, edges, edgeStrengths, topicTones }
+
+    /// A snapshot written before links carried their strength reads every link the same, and every topic at the middle.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        noteCount = try c.decode(Int.self, forKey: .noteCount)
+        linkCount = try c.decode(Int.self, forKey: .linkCount)
+        nodes = try c.decode([NexusNodeSnapshot].self, forKey: .nodes)
+        edges = try c.decode([[Int]].self, forKey: .edges)
+        edgeStrengths = try c.decodeIfPresent([Double].self, forKey: .edgeStrengths) ?? []
+        topicTones = try c.decodeIfPresent([Double].self, forKey: .topicTones) ?? []
     }
 
     /// [map] cut to its [maxNodes] best connected notes, their x and y into 0.08 to 0.92, and the links
@@ -127,17 +163,21 @@ public struct NexusSnapshot: Codable, Equatable, Sendable {
         }
         let nodes = kept.enumerated().map { k, i in
             NexusNodeSnapshot(title: value(map.titles, i, ""), x: norm(xs[k], x0, x1), y: norm(ys[k], y0, y1),
-                              degree: degree(i), topicIndex: value(map.topic, i, -1))
+                              degree: degree(i), topicIndex: value(map.topic, i, -1),
+                              notebook: value(map.notebook, i, false))
         }
         var at = [Int: Int]()
         for (k, i) in kept.enumerated() { at[i] = k }
         var edges: [[Int]] = []
+        var strengths: [Double] = []
         for e in map.ea.indices {
             let a = at[map.ea[e]], b = at[value(map.eb, e, -1)]
             guard let a = a, let b = b else { continue }
             edges.append([a, b])
+            strengths.append(value(map.score, e, 0.5))
         }
-        return NexusSnapshot(noteCount: map.size, linkCount: map.ea.count, nodes: nodes, edges: edges)
+        return NexusSnapshot(noteCount: map.size, linkCount: map.ea.count, nodes: nodes, edges: edges,
+                             edgeStrengths: strengths, topicTones: map.tone)
     }
 }
 

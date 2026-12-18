@@ -53,7 +53,6 @@ enum StyliType {
     static let lead = Font.system(size: 14, weight: .medium)                   // ui 14
     static let caption = Font.system(size: 11, weight: .semibold)              // caption 12, tightened for the pill
     static let badge = Font.system(size: 10, weight: .medium)                  // caption 12, tightened for the map badge
-    static let hub = Font.system(size: 9, weight: .semibold)                   // hub labels on the map
 }
 
 // MARK: - Entry and provider
@@ -112,9 +111,9 @@ extension WidgetSnapshot {
                 nodes: [
                     NexusNodeSnapshot(title: "Nexus map", x: 0.46, y: 0.46, degree: 9, topicIndex: 0),
                     NexusNodeSnapshot(title: "Daily note", x: 0.22, y: 0.30, degree: 6, topicIndex: 0),
-                    NexusNodeSnapshot(title: "Design tokens", x: 0.70, y: 0.24, degree: 5, topicIndex: 1),
+                    NexusNodeSnapshot(title: "Design tokens", x: 0.70, y: 0.24, degree: 5, topicIndex: 1, notebook: true),
                     NexusNodeSnapshot(title: "Atrium sync", x: 0.80, y: 0.58, degree: 5, topicIndex: 1),
-                    NexusNodeSnapshot(title: "Ink rendering", x: 0.30, y: 0.70, degree: 4, topicIndex: 2),
+                    NexusNodeSnapshot(title: "Ink rendering", x: 0.30, y: 0.70, degree: 4, topicIndex: 2, notebook: true),
                     NexusNodeSnapshot(title: "Widgets", x: 0.58, y: 0.74, degree: 3, topicIndex: 2),
                     NexusNodeSnapshot(title: "Search", x: 0.14, y: 0.52, degree: 3, topicIndex: -1),
                     NexusNodeSnapshot(title: "Templates", x: 0.62, y: 0.12, degree: 2, topicIndex: 1),
@@ -132,7 +131,16 @@ extension WidgetSnapshot {
                         [4, 9], [4, 13],
                         [5, 10], [5, 12],
                         [6, 9],
-                        [7, 12]]
+                        [7, 12]],
+                edgeStrengths: [0.95, 0.90, 0.86, 0.80, 0.74, 0.70, 0.55, 0.42, 0.36,
+                                0.72, 0.50, 0.44, 0.30,
+                                0.62, 0.48, 0.40,
+                                0.58, 0.34, 0.30,
+                                0.52, 0.32,
+                                0.46, 0.38,
+                                0.30,
+                                0.34],
+                topicTones: [0.15, 0.55, 0.90]
             )
         )
     }
@@ -303,20 +311,19 @@ private struct NexusChartView: View {
     /// How many hubs get a name: fewer where the map is small, more where it is large.
     private var labelLimit: Int {
         switch family {
-        case .systemSmall: return 3
+        case .systemSmall: return 2
         case .systemLarge: return 6
         default: return 4
         }
     }
 
     var body: some View {
-        let palette = self.palette
-        let nexus = self.nexus
-        let labels = labelLimit
         ZStack {
-            Canvas { context, size in
-                drawMap(nexus, labels: labels, palette: palette, in: &context, size: size)
-            }
+            // The Nexus's own chart (apple/Shared/NexusChart.swift): the app's engraved plate, its rings, its links and its
+            // dots, from the snapshot the app shares. Only the name and the count pill are the widget's own.
+            NexusChart(snapshot: nexus ?? NexusSnapshot(noteCount: 0, linkCount: 0, nodes: [], edges: []),
+                       labels: labelLimit)
+                .padding(2)
             if nexus?.nodes.isEmpty ?? true { emptyMap }
         }
         .overlay(alignment: .topLeading) { title }
@@ -325,95 +332,12 @@ private struct NexusChartView: View {
         .widgetURL(URL(string: "styli://nexus")!)
     }
 
-    /// Encapsulates the entire Nexus circle cleanly inside a square celestial ring, using Nexus topic colours.
-    private func drawMap(_ nexus: NexusSnapshot?, labels: Int, palette: StyliPalette,
-                         in context: inout GraphicsContext, size: CGSize) {
-        let dark = scheme == .dark
-        let skyBg = dark ? Color(red: 0.075, green: 0.067, blue: 0.055) : palette.surface
-        let ringColor = dark ? Color(red: 0.953, green: 0.925, blue: 0.875) : palette.ink
-        let pad: CGFloat = family == .systemSmall ? 8 : 10
-        let diameter = max(24, min(size.width, size.height) - pad * 2)
-        let r = diameter / 2
-        let cx = size.width / 2
-        let cy = size.height / 2
-        let skyRect = CGRect(x: cx - r, y: cy - r, width: diameter, height: diameter)
-
-        // Encapsulating Nexus circle: deep sky fill, subtle inner orbit, and celestial rim.
-        context.fill(Path(ellipseIn: skyRect), with: .color(skyBg))
-        context.stroke(Path(ellipseIn: skyRect), with: .color(ringColor.opacity(dark ? 0.22 : 0.16)), lineWidth: 1)
-        let innerR = r * 0.56
-        let innerRect = CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2)
-        context.stroke(Path(ellipseIn: innerRect), with: .color(ringColor.opacity(dark ? 0.09 : 0.08)),
-                       style: StrokeStyle(lineWidth: 0.7, dash: [3, 4]))
-
-        guard let nexus, !nexus.nodes.isEmpty else { return }
-
-        // Fit the full node cloud uniformly inside the circle (never clipped or stretched).
-        let xs = nexus.nodes.map(\.x), ys = nexus.nodes.map(\.y)
-        let midX = ((xs.min() ?? 0.5) + (xs.max() ?? 0.5)) / 2
-        let midY = ((ys.min() ?? 0.5) + (ys.max() ?? 0.5)) / 2
-        let maxDist = max(0.05, nexus.nodes.map { hypot($0.x - midX, $0.y - midY) }.max() ?? 0.45)
-        let usableR = r * 0.80
-
-        func point(_ node: NexusNodeSnapshot) -> CGPoint {
-            let nx = (node.x - midX) / maxDist
-            let ny = (node.y - midY) / maxDist
-            return CGPoint(x: cx + CGFloat(nx) * usableR, y: cy + CGFloat(ny) * usableR)
-        }
-
-        let topicColors: [Color] = [
-            Color(red: 0.549, green: 0.753, blue: 0.733), // Teal #8CC0BB
-            Color(red: 0.663, green: 0.761, blue: 0.580), // Sage #A9C294
-            Color(red: 0.839, green: 0.561, blue: 0.525), // Rose #D68F86
-            Color(red: 0.851, green: 0.604, blue: 0.447), // Terra #D99A72
-            palette.honey,
-            Color(red: 0.690, green: 0.612, blue: 0.847), // Lavender
-        ]
-
-        for edge in nexus.edges where edge.count >= 2 {
-            guard nexus.nodes.indices.contains(edge[0]), nexus.nodes.indices.contains(edge[1]) else { continue }
-            var path = Path()
-            path.move(to: point(nexus.nodes[edge[0]]))
-            path.addLine(to: point(nexus.nodes[edge[1]]))
-            context.stroke(path, with: .color(ringColor.opacity(dark ? 0.24 : 0.18)), lineWidth: 0.8)
-        }
-
-        let topDegree = CGFloat(max(1, nexus.nodes.map(\.degree).max() ?? 1))
-        for node in nexus.nodes {
-            let weight = (CGFloat(max(node.degree, 0)) / topDegree).squareRoot()
-            let center = point(node)
-            let radius = 1.8 + 4.0 * weight
-            let baseColor = node.topicIndex >= 0
-                ? topicColors[node.topicIndex % topicColors.count]
-                : (dark ? Color(red: 0.953, green: 0.925, blue: 0.875) : palette.inkMuted)
-            if weight > 0.5 {
-                let halo = CGRect(x: center.x - radius * 2.1, y: center.y - radius * 2.1,
-                                  width: radius * 4.2, height: radius * 4.2)
-                context.fill(Path(ellipseIn: halo), with: .color(baseColor.opacity(dark ? 0.22 : 0.16)))
-            }
-            let dot = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-            context.fill(Path(ellipseIn: dot), with: .color(baseColor.opacity(0.65 + 0.35 * weight)))
-        }
-
-        let hubs = nexus.nodes.sorted { $0.degree > $1.degree }.prefix(labels)
-        for node in hubs {
-            let center = point(node)
-            let flip = center.x > cx
-            let label = context.resolve(Text(node.title)
-                .font(StyliType.hub)
-                .foregroundStyle(ringColor.opacity(0.92)))
-            let x = flip ? center.x - 6 : center.x + 6
-            let y = min(max(center.y, skyRect.minY + 10), skyRect.maxY - 10)
-            context.draw(label, at: CGPoint(x: x, y: y), anchor: flip ? .trailing : .leading)
-        }
-    }
-
     private var title: some View {
         Text("Nexus")
             .font(StyliType.date)
             .foregroundStyle(palette.ink.opacity(0.75))
-            .padding(.leading, 4)
-            .padding(.top, 3)
+            .padding(.leading, 6)
+            .padding(.top, 4)
     }
 
     private var badge: some View {

@@ -142,6 +142,8 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ../StyliWidgets/Sources
+      - path: ../Shared # the design tokens and the Nexus chart, drawn as the app draws them
+      - path: ../Styli/Resources/Fonts # Marcellus and Inter: the Nexus chart names its hubs in the app's own faces
     dependencies:
       - package: StyliKit
         product: StyliKit
@@ -159,6 +161,8 @@ targets:
         CFBundleDisplayName: Styli Widgets
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # Marcellus engraves the chart's rim, Inter names its hubs, so the widget keeps the app's own faces.
+        UIAppFonts: [Marcellus-Regular.ttf, Inter-Regular.ttf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
   # The iMessage extension: shows all notes as preview cards, sends full .md/.pdf files, and exports .ink notes to PDF.

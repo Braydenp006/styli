@@ -87,6 +87,33 @@ final class AppGroupSnapshotTest: XCTestCase {
         XCTAssertTrue(snap.edges.isEmpty)
     }
 
+    func testNexusCarriesStrengthsTonesAndNotebooks() {
+        // B is linked to both others, so it comes first; A and nb keep their order behind it.
+        let m = NexusMap(["A", "B", "nb"], ["A", "B", "Book"], Array(repeating: "", count: 3),
+                         [false, false, true], [0, 10, 5], [0, 10, 0], [0, 0, 0],
+                         [0, 1], [1, 2], [0.9, 0.3], ["", ""],
+                         ["Topic"], [0.25])
+        let snap = NexusSnapshot.fromMap(m)
+        XCTAssertEqual(snap.nodes.map { $0.title }, ["B", "A", "nb"])
+        XCTAssertEqual(snap.nodes.map { $0.notebook }, [false, false, true])
+        XCTAssertEqual(snap.edgeStrengths.count, snap.edges.count)
+        XCTAssertEqual(Set(snap.edgeStrengths), [0.9, 0.3])
+        XCTAssertEqual(snap.topicTones, [0.25])
+    }
+
+    func testOldNexusSnapshotReadsWithoutTheNewFields() throws {
+        // A file the app wrote before links carried their strength: it still reads, all links the same and notes as dots.
+        let json = """
+        {"noteCount":2,"linkCount":1,"nodes":[{"title":"A","x":0.1,"y":0.2,"degree":1,"topicIndex":0},
+        {"title":"B","x":0.9,"y":0.8,"degree":1,"topicIndex":0}],"edges":[[0,1]]}
+        """
+        let snap = try JSONDecoder().decode(NexusSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(snap.edges, [[0, 1]])
+        XCTAssertEqual(snap.edgeStrengths, [])
+        XCTAssertEqual(snap.topicTones, [])
+        XCTAssertFalse(snap.nodes[0].notebook)
+    }
+
     func testStoreRoundTrip() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("styli-appgroup-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
