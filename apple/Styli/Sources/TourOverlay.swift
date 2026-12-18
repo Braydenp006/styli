@@ -153,7 +153,7 @@ private let TOUR: [TourStep] = [
         P("tab.recent", "The notes you opened last stay at hand."),
         P("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
         P("tab.add", "Make a new folder or note here."),
-        P("tab.quick", "Tap Quick note to jot something down fast, or hold it to open today's daily note."),
+        P("tab.quick", "Tap Quick note to jot something down fast, or hold it for a handwritten note or today's daily note."),
         Tap(.nexus, "Now tap Nexus to see how your notes link together."),
     ]),
     TourStep(id: "nexus", section: .nexus, sample: true, title: "Your Nexus", points: [
@@ -175,7 +175,7 @@ private let TOUR: [TourStep] = [
     TourStep(id: "mesh", section: .settings, sample: false, title: "Beyond one device", points: [P(nil, MESH_TEXT)]),
     TourStep(id: "ai", section: .settings, sample: false, title: "What your AI does", points: [P(nil, AI_TEXT)]),
     TourStep(id: "pair", section: .settings, sample: false, title: "Link your first device", points: [
-        P(nil, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
+        P(nil, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, Help."),
     ]),
 ]
 
@@ -346,6 +346,7 @@ struct TourOverlay: View {
             }
             Text(step.title).font(StyType.heading).foregroundStyle(Sty.ink).accessibilityAddTraits(.isHeader)
             Text(point.text).font(StyType.body).foregroundStyle(Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
+            if step.id == "welcome" { ComingFromPicker().padding(.top, StySize.space2) }
             HStack(spacing: 6) {
                 if !scoped && tour.step > 0 {
                     ForEach(1...count, id: \.self) { i in
@@ -386,7 +387,7 @@ struct TourOverlay: View {
             }
             return
         }
-        if tour.step == TOUR.count - 1 { finish(); onStartPairing(); return }
+        if tour.step == TOUR.count - 1 { finish(); onStartPairing(); GettingStarted.shared.showing = !GettingStarted.shared.open.isEmpty; return }
         withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step += 1 }
     }
 
@@ -411,6 +412,8 @@ struct TourOverlay: View {
         let pairing = !scoped && tour.step == TOUR.count - 1
         tour.dismiss()
         if !scoped && !pairing { onSelectSection(.tabularium) }
+        // A full tour (not one section's) ends on the list of what to try first.
+        if !scoped && !GettingStarted.shared.open.isEmpty { GettingStarted.shared.showing = true }
     }
 }
 
@@ -686,10 +689,16 @@ struct HelpButton: View {
     let section: AppSection
     var look: Look = .bordered
     @ObservedObject private var tour = TourState.shared
+    @ObservedObject private var start = GettingStarted.shared
 
     var body: some View {
         if !tour.active && !tour.hideHelp && !UserDefaults.standard.bool(forKey: "styliShots") {
             Menu {
+                if !start.open.isEmpty {
+                    Section("Getting started") {
+                        ForEach(start.open) { b in Button { start.go(b) } label: { Label(b.title, systemImage: b.icon) } }
+                    }
+                }
                 Button("Replay tour for \(section.title)") { tour.start(section: section) }
                 Button("Hide help buttons", role: .destructive) { tour.setHideHelp(true) }
             } label: { label }

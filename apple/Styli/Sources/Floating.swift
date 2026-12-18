@@ -28,6 +28,13 @@ extension View {
         frame(width: StySize.touch, height: StySize.touch).contentShape(Circle()).styGlass(in: Circle())
     }
 
+    /// The app's themed squircle icon button (the bordered button's look): the touch size, raised paper with a firm edge.
+    func styThemedButton() -> some View {
+        frame(width: StySize.touch, height: StySize.touch)
+            .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+            .contentShape(StyShape.md)
+    }
+
     /// Shows `content` as a floating dialog (usually a DialogCard) while `item` is set, centred over a dimmed screen.
     func styDialog<Item: Identifiable, C: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> C) -> some View {
         modifier(DialogHost(item: item, content: content))

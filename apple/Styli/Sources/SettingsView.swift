@@ -46,9 +46,42 @@ final class AppSettingsStore: ObservableObject {
 struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var width
     @ObservedObject private var store = AppSettingsStore.shared
+    @State private var query = ""
 
     var body: some View {
         if width == .regular { wide } else { phone }
+    }
+
+    /// The sections a search finds: by name, or by the settings on their page.
+    private var found: [SettingsSection] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return SettingsSection.shown }
+        let words = q.split(separator: " ").map(String.init)
+        return SettingsSection.shown.filter { g in
+            let hay = (g.label + " " + g.keywords).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: StySize.space2) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Sty.inkMuted)
+            TextField("Search settings", text: $query)
+                .font(StyType.body).foregroundStyle(Sty.ink)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { if width == .regular, let g = found.first { store.change { $0.section = g } } else if let g = found.first { store.phonePath = [g] } }
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Sty.inkMuted) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, StySize.space3).frame(minHeight: StySize.touch)
+        .stySoft(in: StyShape.md, sunk: true)
+    }
+
+    private var nothingFound: some View {
+        Text("No settings match \"\(query)\".").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(StySize.space3)
     }
 
     private var wide: some View {
@@ -62,9 +95,15 @@ struct SettingsView: View {
             HStack(alignment: .top, spacing: StySize.space5) {
                 // The groups scroll on a short window (iPad in landscape): without this the groups below the fold
                 // cannot be reached.
-                ScrollView {
-                    VStack(spacing: StySize.space1) { ForEach(SettingsSection.shown, id: \.self) { sectionButton($0) } }
+                VStack(spacing: StySize.space2) {
+                    searchField
+                    ScrollView {
+                        VStack(spacing: StySize.space1) {
+                            ForEach(found, id: \.self) { sectionButton($0) }
+                            if found.isEmpty { nothingFound }
+                        }
                         .padding(.vertical, StySize.space1)
+                    }
                 }
                 .frame(width: 220)
                 content
@@ -87,8 +126,10 @@ struct SettingsView: View {
                         HelpButton(section: .settings)
                     }
                     Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
+                    searchField.padding(.top, StySize.space4)
                     VStack(spacing: 0) {
-                        ForEach(Array(SettingsSection.shown.enumerated()), id: \.element) { i, g in
+                        if found.isEmpty { nothingFound.frame(maxWidth: .infinity, alignment: .leading) }
+                        ForEach(Array(found.enumerated()), id: \.element) { i, g in
                             if i > 0 { Rectangle().fill(Sty.border).frame(height: 1).padding(.leading, StySize.space4) }
                             NavigationLink(value: g) {
                                 HStack {
@@ -161,6 +202,7 @@ struct SettingsView: View {
                 case .notifications: NotificationSettings().styCard()
                 case .nexus: NexusSettings().styCard()
                 case .accessibility: AccessibilitySettings().styCard()
+                case .help: HelpSettings()
                 case .about: AboutCard()
                 case .later: // what is built in part but hidden, and what is planned (the tablet's list is COMING_LATER in SettingsScreen.kt)
                     VStack(alignment: .leading, spacing: StySize.space2) {
@@ -601,6 +643,50 @@ struct Note: View {
     var body: some View { Text(text).font(StyType.body).foregroundStyle(special ? Sty.honeyText : Sty.inkMuted).fixedSize(horizontal: false, vertical: true) }
 }
 
+/// Help: the help buttons back on (or off), the tour again, the first things to try, and, for the developer, the update
+/// page as it would look.
+private struct HelpSettings: View {
+    @ObservedObject private var tour = TourState.shared
+    @ObservedObject private var start = GettingStarted.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            VStack(alignment: .leading, spacing: StySize.space3) {
+                Toggle(isOn: Binding(get: { !tour.hideHelp }, set: { tour.setHideHelp(!$0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show help buttons").font(StyType.ui).foregroundStyle(Sty.ink)
+                        Text("The question mark on each screen, with its part of the tour and what to try first.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    }
+                }
+                .tint(Sty.honey)
+                Button("Replay tour") { TourState.shared.start(fromIntro: true) }.buttonStyle(StyButtonStyle())
+            }
+            .styCard()
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                Text("Getting started").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+                GettingStartedList()
+                if start.open.count < StartBranch.allCases.count {
+                    Button("Show these under the help buttons again") { start.reset() }.font(StyType.ui).foregroundStyle(Sty.honeyText)
+                        .frame(minHeight: StySize.touch)
+                }
+            }
+            .styCard()
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                Text("The app you came from").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+                Note(text: "Picking one sets the toolbar, scrolling and daily note to feel like it. Each can still be changed on its own.")
+                ComingFromPicker()
+            }
+            .styCard()
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                Text("For developers").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+                Note(text: "Shows the page that says a new version is out, as it looks when one is. Nothing is checked or kept.")
+                Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
+            }
+            .styCard()
+        }
+    }
+}
+
 /// One of the documents under About, kept in the core (Mobile.legal) so every app shows the same words.
 private struct LegalDoc: Identifiable {
     let id: String // "privacy", "accessibility" or "licences"
@@ -616,8 +702,6 @@ private struct AboutCard: View {
         VStack(alignment: .leading, spacing: StySize.space3) {
             Text("Styli \(appVersion)").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
             Text("Core \(CoreBridge.version)").font(StyType.small).foregroundStyle(Sty.inkMuted).textSelection(.enabled)
-            Button("Replay tour") { TourState.shared.start(fromIntro: false) }
-                .buttonStyle(StyButtonStyle())
             VStack(spacing: 0) {
                 ForEach(LegalDoc.all) { d in
                     Rectangle().fill(Sty.border).frame(height: 1)

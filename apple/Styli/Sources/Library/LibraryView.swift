@@ -43,6 +43,7 @@ struct LibraryView: View {
     @State private var menuOpen = UserDefaults.standard.bool(forKey: "styliMenu")
     // The plus button's pop-out (new folder, new Markdown file), the same glass card. CI opens it with -styliAdd YES.
     @State private var addOpen = UserDefaults.standard.bool(forKey: "styliAdd")
+    @State private var holdMenu = false // the phone's quick note button was held: its menu shows
     @State private var held = false // the quick note button was held: today's note opened, so the tap that ends it does nothing
     @State private var pickingFiles = false // Import files: the document picker is up
     @State private var pdfChoice: PdfChoice? // the PDFs picked, waiting for the person to choose a preset
@@ -94,8 +95,18 @@ struct LibraryView: View {
                 .padding(.horizontal, side).padding(.top, StySize.space2).padding(.bottom, StySize.space3)
                 .background { LinearGradient(colors: [Sty.bg, Sty.bg, Sty.bg.opacity(0)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top) }
         }
+        // The folder's own paper moves with it, so what it uncovers is the folder it goes back to, not an empty page.
+        .background(Sty.bg.ignoresSafeArea())
+        .shadow(color: Color.black.opacity(swipeBackX > 0 ? 0.12 : 0), radius: 14, x: -4)
         .offset(x: swipeBackX)
-        .opacity(inFolder != nil ? Double(max(0.45, 1 - swipeBackX / 520)) : 1)
+        .background {
+            if swipeBackX > 0, let f = inFolder {
+                behind(lib, f.parent.flatMap { $0 === lib.root ? nil : $0 }, compact: compact, side: side)
+                    .offset(x: -min(90, max(0, 90 - swipeBackX / 4)))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 16)
                 .onChanged { g in
@@ -219,22 +230,22 @@ struct LibraryView: View {
             HStack(spacing: StySize.space2) {
                 if let f = inFolder {
                     Button { set { ui.openFolder = f.parent.flatMap { $0 === lib.root ? nil : $0 } } } label: {
-                        StyIcon(ic: .chevron).rotationEffect(.degrees(180)).styGlassButton()
+                        StyIcon(ic: .chevron).rotationEffect(.degrees(180)).styThemedButton()
                     }
                     .buttonStyle(.plain).accessibilityLabel("Back")
                     .dropTarget(self, f.parent ?? lib.root) // drag a note onto Back to move it up a level
                 }
                 trail(lib, inFolder).frame(maxWidth: .infinity, alignment: .leading)
                 if !compact { search.frame(width: 260) }
-                HelpButton(section: .tabularium, look: .glass)
+                HelpButton(section: .tabularium, look: .bordered)
                 // The plus tips 45 degrees into an X while its pop-out is open, as the menu's lines swing into one.
                 Button { withAnimation(styMotion(.spring(duration: 0.25))) { addOpen.toggle(); menuOpen = false } } label: {
-                    StyIcon(ic: .plus).rotationEffect(.degrees(addOpen ? 45 : 0)).animation(styMotion(.spring(duration: 0.3)), value: addOpen).styGlassButton()
+                    StyIcon(ic: .plus).rotationEffect(.degrees(addOpen ? 45 : 0)).animation(styMotion(.spring(duration: 0.3)), value: addOpen).styThemedButton()
                 }
                 .buttonStyle(.plain).accessibilityLabel(addOpen ? "Close the add menu" : "Add")
                 .anchorPreference(key: AddAnchor.self, value: .bounds) { $0 }
                 .tourTarget("tab.add")
-                Button { withAnimation(styMotion(.spring(duration: 0.25))) { menuOpen.toggle(); addOpen = false } } label: { MenuIcon(open: menuOpen).styGlassButton() }
+                Button { withAnimation(styMotion(.spring(duration: 0.25))) { menuOpen.toggle(); addOpen = false } } label: { MenuIcon(open: menuOpen).styThemedButton() }
                     .buttonStyle(.plain).accessibilityLabel(menuOpen ? "Close the menu" : "Menu")
                     .anchorPreference(key: MenuAnchor.self, value: .bounds) { $0 }
             }
@@ -302,6 +313,23 @@ struct LibraryView: View {
     }
 
     /// The way back up: each folder above this one is a link.
+    /// The folder a swipe back goes to, drawn still under the one sliding away: its trail and its contents as they are.
+    private func behind(_ lib: Library, _ folder: Folder?, compact: Bool, side: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: StySize.space2) {
+                if folder != nil { StyIcon(ic: .chevron).rotationEffect(.degrees(180)).styThemedButton() }
+                trail(lib, folder).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.top, StySize.space2).padding(.bottom, StySize.space3)
+            content(lib, folder, now: nowMs()).padding(.top, StySize.space4)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, side)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
+        .background(Sty.bg.ignoresSafeArea())
+    }
+
     @ViewBuilder private func trail(_ lib: Library, _ inFolder: Folder?) -> some View {
         if let f = inFolder {
             let up = sequence(first: f) { $0.parent }.prefix { $0 !== lib.root }.reversed().map { $0 }
@@ -630,16 +658,33 @@ struct LibraryView: View {
         }
         return HStack(spacing: StySize.space3) {
             if phone {
-                Button { tapHaptic(); openInk() } label: { fab { StyIcon(ic: .stylus, size: 28) } }
-                    .buttonStyle(.plain).accessibilityLabel("New handwritten note")
+                // One button on a phone: a tap is a Markdown quick note, a hold offers a handwritten note or today's note.
                 Button {
                     if held { held = false; return }
                     tapHaptic()
                     openMd()
                 } label: { honey { StyIcon(ic: .lines, color: Sty.onHoney, size: 26) } }
                 .buttonStyle(.plain).accessibilityLabel("New Markdown note")
+                .accessibilityAction(named: "New handwritten note") { openInk() }
                 .tourTarget("tab.quick")
-                .simultaneousGesture(holdForToday)
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                    held = true
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    holdMenu = true
+                })
+                .popover(isPresented: $holdMenu, attachmentAnchor: .point(.top), arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        holdRow("New ink note", "pencil.tip") { holdMenu = false; held = false; openInk() }
+                        if AppSettingsStore.shared.settings.dailyNotes {
+                            Rectangle().fill(Sty.border).frame(height: 1)
+                            holdRow("Today's daily note", "calendar") { holdMenu = false; held = false; model.openToday(phone: true) }
+                        }
+                    }
+                    .frame(width: 230)
+                    .background(Sty.surface)
+                    .presentationCompactAdaptation(.popover)
+                    .onDisappear { held = false }
+                }
             } else {
                 Button { tapHaptic(); openMd() } label: { fab { StyIcon(ic: .lines, size: 26) } }
                     .buttonStyle(.plain).accessibilityLabel("New Markdown note")
@@ -655,6 +700,18 @@ struct LibraryView: View {
         }
         .padding(.trailing, phone ? StySize.space4 : StySize.space6)
         .padding(.bottom, StySize.space4)
+    }
+
+    private func holdRow(_ title: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: StySize.space3) {
+                Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(Sty.ink).frame(width: 22)
+                Text(title).font(StyType.body).foregroundStyle(Sty.ink)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch + 4).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// A light tap felt on a new note button.

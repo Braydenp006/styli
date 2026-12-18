@@ -56,7 +56,22 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
+    /// Settings, Help: shows the update page as it would look, without asking the App Store or remembering a dismissal.
+    private var previewing = false
+    func preview() {
+        previewing = true
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        withAnimation(styMotion(.easeOut(duration: 0.22))) {
+            available = Available(version: current, storeURL: URL(string: "https://apps.apple.com/app/styli/id0000000000")!)
+        }
+    }
+
     func dismiss() {
+        if previewing {
+            previewing = false
+            withAnimation(styMotion(.easeOut(duration: 0.22))) { available = nil }
+            return
+        }
         if let v = available?.version {
             UserDefaults.standard.set(v, forKey: Self.dismissedKey)
         }

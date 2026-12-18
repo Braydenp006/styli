@@ -57,23 +57,10 @@ fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
                 stylus.transform(Matrix().apply { scale(k, k) })
                 drawPath(stylus, color, style = st)
             }
-            Ic.MIC -> { // hand-drawn sound waves, as the web UI's Audire icon
-                val wave = Path().apply {
-                    moveTo(3.9f * k, 9.5f * k); quadraticTo(3.6f * k, 12f * k, 4f * k, 14.5f * k)
-                    moveTo(6.5f * k, 6.5f * k); quadraticTo(6.9f * k, 12f * k, 6.4f * k, 17.5f * k)
-                    moveTo(9.5f * k, 8.2f * k); quadraticTo(9.2f * k, 12f * k, 9.6f * k, 15.8f * k)
-                    moveTo(12f * k, 4f * k); quadraticTo(12.4f * k, 12f * k, 11.9f * k, 20f * k)
-                    moveTo(14.9f * k, 6.8f * k); quadraticTo(14.5f * k, 12f * k, 15f * k, 17.2f * k)
-                    moveTo(17.5f * k, 8.5f * k); quadraticTo(17.9f * k, 12f * k, 17.4f * k, 15.5f * k)
-                    moveTo(20.3f * k, 9.8f * k); quadraticTo(20f * k, 12f * k, 20.4f * k, 14.2f * k)
+            Ic.MIC -> { // straight sound bars, tallest in the middle, as the iPhone's Audire icon
+                listOf(3f to 2f, 6f to 4.5f, 9f to 3f, 12f to 7.5f, 15f to 4f, 18f to 5.5f, 21f to 2.5f).forEach { (x, h) ->
+                    line(p(x, 12f - h), p(x, 12f + h))
                 }
-                drawPath(wave, color, style = st)
-                val baseline = Path().apply {
-                    moveTo(2f * k, 12.2f * k)
-                    cubicTo(5.5f * k, 10.6f * k, 8.5f * k, 13.6f * k, 12f * k, 12f * k)
-                    cubicTo(15.5f * k, 10.4f * k, 18.5f * k, 13.4f * k, 22f * k, 11.8f * k)
-                }
-                drawPath(baseline, color, style = st)
             }
             Ic.TRASH -> {
                 line(p(4f, 7f), p(20f, 7f)); line(p(9f, 7f), p(9f, 4f)); line(p(9f, 4f), p(15f, 4f)); line(p(15f, 4f), p(15f, 7f))

@@ -138,16 +138,10 @@ struct StyIcon: View {
                 path.move(to: p(6, 7)); path.addLine(to: p(7, 20)); path.addLine(to: p(17, 20)); path.addLine(to: p(18, 7))
             case .lines: line(p(4, 7), p(20, 7)); line(p(4, 12), p(16.5, 12)); line(p(4, 17), p(12, 17)) // the logo's written lines: a Markdown note
             case .grip: line(p(5, 8), p(19, 8)); line(p(5, 12), p(19, 12)); line(p(5, 16), p(19, 16))
-            case .audire: // the Audire preview's hand-drawn sound waves (draw_waveform_bridge)
-                func bar(_ x0: CGFloat, _ y0: CGFloat, _ cx: CGFloat, _ x1: CGFloat, _ y1: CGFloat) {
-                    path.move(to: p(x0, y0)); path.addQuadCurve(to: p(x1, y1), control: p(cx, 12))
+            case .audire: // straight sound bars, tallest in the middle
+                for (x, h) in [(3.0, 2.0), (6.0, 4.5), (9.0, 3.0), (12.0, 7.5), (15.0, 4.0), (18.0, 5.5), (21.0, 2.5)] as [(CGFloat, CGFloat)] {
+                    path.move(to: p(x, 12 - h)); path.addLine(to: p(x, 12 + h))
                 }
-                bar(3.9, 9.5, 3.6, 4, 14.5); bar(6.5, 6.5, 6.9, 6.4, 17.5); bar(9.5, 8.2, 9.2, 9.6, 15.8)
-                bar(12, 4, 12.4, 11.9, 20); bar(14.9, 6.8, 14.5, 15, 17.2)
-                bar(17.5, 8.5, 17.9, 17.4, 15.5); bar(20.3, 9.8, 20, 20.4, 14.2)
-                path.move(to: p(2, 12.2))
-                path.addCurve(to: p(12, 12), control1: p(5.5, 10.6), control2: p(8.5, 13.6))
-                path.addCurve(to: p(22, 11.8), control1: p(15.5, 10.4), control2: p(18.5, 13.4))
             case .settings:
                 for (y, x) in [(CGFloat(6), CGFloat(9)), (12, 15), (18, 8)] { line(p(4, y), p(20, y)); circle(p(x, y), 2.5) }
             }

@@ -61,6 +61,7 @@ struct AppShell: View {
     @Namespace private var recordingSpace // the recording bar grows into its full-screen view (RecordingDock, RecordingFullView)
     @ObservedObject private var rec = AudireRecorder.shared
     @ObservedObject private var tour = TourState.shared
+    @ObservedObject private var start = GettingStarted.shared
     @AppStorage(StyA11y.outlinesKey) private var outlines = "" // colours are read when drawn: a change draws the screens again
     @AppStorage(StyThemes.lightKey) private var lightTheme = "honey"
     @AppStorage(StyThemes.darkKey) private var darkTheme = "honey"
@@ -95,6 +96,12 @@ struct AppShell: View {
                     onSelectSection: { section = $0 },
                     onStartPairing: { AppSettingsStore.shared.open(.sync); section = .settings }
                 )
+            }
+            .styDialog(isPresented: $start.showing) { GettingStartedCard() }
+            .onChange(of: start.request) { _, b in
+                guard let b else { return }
+                start.request = nil
+                startBranch(b)
             }
             .overlay {
                 if !tour.active { UpdateCardOverlay() }
@@ -233,6 +240,19 @@ struct AppShell: View {
                 default: break
                 }
             }
+    }
+
+    /// Carries out a getting-started branch (the help buttons, Settings' Help, the card after the tour).
+    private func startBranch(_ b: StartBranch) {
+        let here: Folder? = model.lib.map { lib in model.ui.openFolder.flatMap { lib.contains($0) ? $0 : nil } ?? lib.root }
+        switch b {
+        case .markdown: if let here { section = .tabularium; model.request = .newMarkdown(here) }
+        case .ink: if let here { section = .tabularium; model.request = .newFile(here) }
+        case .folder: if let here { section = .tabularium; model.request = .newFolder(here) }
+        case .daily: section = .tabularium; model.openToday(phone: width == .compact)
+        case .importNotes: section = .tabularium; model.pickingNotes = true
+        case .record: section = .audire; model.notice = "Tap Record to record your first meeting. Styli writes the transcript and fills out a note from it."
+        }
     }
 
     @ViewBuilder private var shell: some View {
@@ -569,11 +589,13 @@ private struct SectionBar: View {
     /// too, a column over the icons; a docked card or sheet still opens beside it, widening the glass.
     @ViewBuilder private var verticalBar: some View {
         let expanded = shownRecording || shownDocked != nil || shownHeld != nil
-        let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 38, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 26, style: .continuous)
         let heavyTint = shownDocked?.tinted == true
         let barBg = ZStack {
-            shape.fill(Color.clear).styGlass(in: shape, tinted: true, interactive: false)
-            shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
+            // The app's own paper, not floating glass: cream with the card edge and a soft lift, so it matches the pages.
+            shape.fill(Sty.surface).overlay { shape.strokeBorder(Sty.border, lineWidth: 1) }
+                .shadow(color: Color.black.opacity(0.10), radius: 12, y: 4)
+            shape.fill(Sty.raise.opacity(0.6)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
                 .opacity(heavyTint ? 1 : 0) // a merged card deepens the glass, it does not replace it; the deepening crossfades
         }
         HStack(spacing: 0) {
@@ -633,13 +655,15 @@ private struct SectionBar: View {
 
     @ViewBuilder private var horizontalBar: some View {
         let expanded = shownRecording || shownDocked != nil || shownHeld != nil
-        let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 32, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: expanded ? 28 : 24, style: .continuous)
         // Liquid Glass always, tinted with the surface colour so its icons read over any page. A merged card deepens the
         // tint, it does not replace the glass with an opaque surface.
         let heavyTint = shownDocked?.tinted == true
         let barBg = ZStack {
-            shape.fill(Color.clear).styGlass(in: shape, tinted: true, interactive: false)
-            shape.fill(Sty.surface.opacity(0.24)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
+            // The app's own paper, not floating glass: cream with the card edge and a soft lift, so it matches the pages.
+            shape.fill(Sty.surface).overlay { shape.strokeBorder(Sty.border, lineWidth: 1) }
+                .shadow(color: Color.black.opacity(0.10), radius: 12, y: 4)
+            shape.fill(Sty.raise.opacity(0.6)).overlay { shape.strokeBorder(Sty.edge, lineWidth: 1) }
                 .opacity(heavyTint ? 1 : 0) // a merged card deepens the glass, it does not replace it; the deepening crossfades
         }
         // Pushed down by a scroll, the same bar shrinks: the names go and the pill closes around the icons, which stay
@@ -730,7 +754,7 @@ private struct SectionBar: View {
         .frame(minWidth: minimized ? (compact ? StySize.touch : 64) : nil)
         .frame(maxWidth: (minimized && compact && !vertical) ? nil : .infinity, maxHeight: minimized && vertical ? nil : .infinity)
         // The honey lens is one capsule sliding between the tabs, not a new one fading in under each tap.
-        .background { if on { Capsule().fill(Sty.honeyTint).matchedGeometryEffect(id: "tabLens", in: tabSpace) } }
+        .background { if on { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Sty.honeyTint).overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Sty.honey.opacity(0.35), lineWidth: 1) }.matchedGeometryEffect(id: "tabLens", in: tabSpace) } }
         .contentShape(Capsule())
         Group {
             if s == .settings {

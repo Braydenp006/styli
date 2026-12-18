@@ -97,6 +97,14 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
         if (AppBackupPrefs.isEnabled(this)) StyliBackupAgent.changed(this) // settings changed since are sent at Android's next backup
         setContent { StyliTheme { Root() } }
+        hideSystemNav()
+    }
+
+    // The bar along the bottom (the gesture handle, the three buttons, or a Samsung tablet's taskbar) stays hidden while
+    // Styli is open; a swipe up from the edge shows it for a moment. Asked again on focus: a dialog or the keyboard can bring it back.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemNav()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -1954,4 +1962,12 @@ private fun CoverEditor(note: NoteFile, settings: AppSettings, shelf: ClipShelf,
 internal fun Modifier.shownOnlyIf(shown: Boolean): Modifier = layout { m, c ->
     val p = m.measure(c)
     layout(p.width, p.height) { if (shown) p.place(0, 0) }
+}
+
+/** Hides the navigation bar (and a tablet's taskbar) for a full-screen app; a swipe from the edge shows it briefly. */
+fun android.app.Activity.hideSystemNav() {
+    androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+        systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+    }
 }
