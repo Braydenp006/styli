@@ -101,7 +101,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
             val from = "From " + (t.from.lastOrNull() ?: "Tabularium")
             Box {
                 CardFace(
-                    null, t.file, noteWidth(ui.noteSize, isPhone(), androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp), from + "\n" + agoText(now, t.at).replaceFirst("Edited", "Deleted") + (if (t.stillOnAtrium) "\nStill on the atrium" else ""),
+                    null, t.file, noteWidth(ui.noteSize, isPhone(), androidx.compose.ui.platform.LocalConfiguration.current.let { minOf(it.screenWidthDp, it.screenHeightDp) }), from + "\n" + agoText(now, t.at).replaceFirst("Edited", "Deleted") + (if (t.stillOnAtrium) "\nStill on the atrium" else ""),
                     Modifier.combinedClickable(onClick = { if (selecting && !picked.remove(t)) picked.add(t) }, onLongClick = { if (!selecting) menu = true }),
                     picked = if (selecting) t in picked else null,
                 )

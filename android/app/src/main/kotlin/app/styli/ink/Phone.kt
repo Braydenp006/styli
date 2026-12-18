@@ -20,13 +20,20 @@ object Phone {
     /** Under this many dp wide is a phone: Material's compact window width class. */
     const val COMPACT_DP = 600
 
-    /** Is a screen [widthDp] wide a phone? 0 is Android's "not known yet", which keeps the tablet layout. */
-    fun isCompact(widthDp: Int): Boolean = widthDp in 1 until COMPACT_DP
+    /** Under this many dp tall is a phone too: Material's compact window height class (a phone on its side). */
+    const val SHORT_DP = 480
+
+    /**
+     * Is a screen [widthDp] wide and [heightDp] tall a phone? 0 is Android's "not known yet", which keeps the tablet layout.
+     * A foldable's outer screen (the wide passport kind too) is narrow, so it is a phone; its inner screen, near square and
+     * 600 dp or more each way, is a tablet; a phone turned on its side, wide but short, stays a phone.
+     */
+    fun isCompact(widthDp: Int, heightDp: Int = 0): Boolean = widthDp in 1 until COMPACT_DP || heightDp in 1 until SHORT_DP
 }
 
 /** True on a phone-sized screen: a bottom tool bar, one column, buttons that wrap. */
 @Composable
-fun isPhone(): Boolean = Phone.isCompact(LocalConfiguration.current.screenWidthDp)
+fun isPhone(): Boolean = LocalConfiguration.current.let { Phone.isCompact(it.screenWidthDp, it.screenHeightDp) }
 
 /**
  * A screen's title line and its buttons: one row on a wide screen, as before; on a phone the buttons wrap on lines of their
