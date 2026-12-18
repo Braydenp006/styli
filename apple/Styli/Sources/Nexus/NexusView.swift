@@ -158,7 +158,7 @@ struct NexusView: View {
     var body: some View {
         Group {
             switch load {
-            case .loading: message("Nexus", "Asking the atrium for the map…")
+            case .loading: NexusSkeleton()
             case .off(let why): message("Nexus", why)
             case .ready(let m):
                 // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
@@ -1170,3 +1170,39 @@ private struct PathsSheet<Content: View>: View {
     }
 }
 
+
+/// While the map is asked for: the page's head and a faint chart that pulse quietly where the real ones will land, so the
+/// screen answers at once instead of showing a line of text.
+private struct NexusSkeleton: View {
+    @State private var lit = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            Text("Nexus").font(StyType.title).foregroundStyle(Sty.ink)
+            Capsule().fill(Sty.raise).frame(width: 180, height: 12)
+            HStack(spacing: StySize.space2) {
+                ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Sty.raise).frame(width: 84, height: 34) }
+            }
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Sty.raise).frame(height: 40)
+            GeometryReader { g in
+                let d = min(g.size.width, g.size.height) * 0.86
+                ZStack {
+                    Circle().strokeBorder(Sty.raise, lineWidth: 2).frame(width: d, height: d)
+                    Circle().strokeBorder(Sty.raise, lineWidth: 1).frame(width: d * 0.62, height: d * 0.62)
+                    Circle().strokeBorder(Sty.raise, lineWidth: 1).frame(width: d * 0.3, height: d * 0.3)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(.horizontal, StySize.space5)
+        .padding(.top, StySize.space4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .opacity(lit ? 0.5 : 0.95)
+        .onAppear {
+            guard !StyA11y.calm else { return }
+            withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { lit = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Reading the map")
+    }
+}
