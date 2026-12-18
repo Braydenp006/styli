@@ -49,16 +49,27 @@ internal val StyDark = StyColors(
 /** One selectable colour scheme with hand-crafted light and dark palettes. */
 class StyScheme(val id: String, val name: String, val light: StyColors, val dark: StyColors)
 
-/** All built-in colour schemes (Look and feel in Settings). */
+/** Custom user-picked colours for one mode (light or dark); supporting shades are derived automatically. */
+data class CustomThemeSpec(
+    val bg: Int,
+    val surface: Int,
+    val accent: Int,
+    val ink: Int,
+    val inkMuted: Int,
+)
+
+/** All built-in Roman-named colour schemes plus a user-customisable "Make your own" theme (Look and feel in Settings). */
 object StyThemes {
+    const val CUSTOM_ID = "custom"
+
     val ALL: List<StyScheme> = listOf(
         StyScheme(
-            "honey", "Honey",
+            "honey", "Mel",
             light = StyLight,
             dark = StyDark,
         ),
         StyScheme(
-            "monochrome", "Parchment & Ink",
+            "monochrome", "Atramentum",
             light = StyColors(
                 Color(0xFFF7F5F0), Color(0xFFFFFFFF), Color(0xFFECE9E2), Color(0xFFDDD8CE), Color(0xFF7D776D),
                 Color(0xFF1A1816), Color(0xFF5D5850), Color(0xFF2B2620), Color(0xFFF7F5F0), Color(0xFF2B2620), Color(0x221A1816),
@@ -71,7 +82,7 @@ object StyThemes {
             ),
         ),
         StyScheme(
-            "sage", "Sage Garden",
+            "sage", "Oliva",
             light = StyColors(
                 Color(0xFFF2F6F1), Color(0xFFFCFEFB), Color(0xFFE5EDE3), Color(0xFFD3DFD0), Color(0xFF6B8068),
                 Color(0xFF19221B), Color(0xFF4F6052), Color(0xFF4E7A5B), Color(0xFFFFFFFF), Color(0xFF335C3F), Color(0x294E7A5B),
@@ -84,7 +95,7 @@ object StyThemes {
             ),
         ),
         StyScheme(
-            "aegean", "Aegean",
+            "aegean", "Mare Nostrum",
             light = StyColors(
                 Color(0xFFF2F5FA), Color(0xFFFCFDFF), Color(0xFFE4ECF5), Color(0xFFD1DCEB), Color(0xFF657992),
                 Color(0xFF161E29), Color(0xFF4D5D73), Color(0xFF2E6699), Color(0xFFFFFFFF), Color(0xFF1E4E7A), Color(0x262E6699),
@@ -110,7 +121,7 @@ object StyThemes {
             ),
         ),
         StyScheme(
-            "lavender", "Lavender Dusk",
+            "lavender", "Purpura",
             light = StyColors(
                 Color(0xFFF6F3FA), Color(0xFFFDFCFF), Color(0xFFEBE4F4), Color(0xFFDCD2EA), Color(0xFF7A6A94),
                 Color(0xFF1E1829), Color(0xFF5A4E6E), Color(0xFF7554A8), Color(0xFFFFFFFF), Color(0xFF58388A), Color(0x267554A8),
@@ -123,7 +134,7 @@ object StyThemes {
             ),
         ),
         StyScheme(
-            "sakura", "Sakura",
+            "sakura", "Rosa",
             light = StyColors(
                 Color(0xFFFAF3F5), Color(0xFFFFFCFD), Color(0xFFF3E4E8), Color(0xFFE6D1D7), Color(0xFF8C6B75),
                 Color(0xFF24171B), Color(0xFF694E56), Color(0xFFC45374), Color(0xFFFFFFFF), Color(0xFF963653), Color(0x26C45374),
@@ -136,7 +147,7 @@ object StyThemes {
             ),
         ),
         StyScheme(
-            "pine", "Midnight Pine",
+            "pine", "Silva",
             light = StyColors(
                 Color(0xFFF1F6F5), Color(0xFFFCFFFE), Color(0xFFE2ECEA), Color(0xFFCEDFDA), Color(0xFF607D78),
                 Color(0xFF14211F), Color(0xFF49615D), Color(0xFF2B6E68), Color(0xFFFFFFFF), Color(0xFF1B524D), Color(0x262B6E68),
@@ -150,10 +161,17 @@ object StyThemes {
         ),
     )
 
+    val DEFAULT_CUSTOM_LIGHT = CustomThemeSpec(0xFFF6F1E7.toInt(), 0xFFFFFDF8.toInt(), 0xFFF2A20F.toInt(), 0xFF1E1B17.toInt(), 0xFF5C5346.toInt())
+    val DEFAULT_CUSTOM_DARK = CustomThemeSpec(0xFF1A1713.toInt(), 0xFF24201B.toInt(), 0xFFF2A20F.toInt(), 0xFFF3ECDF.toInt(), 0xFFB8AD99.toInt())
+
     private const val PREFS = "styli_theme"
     var lightId by androidx.compose.runtime.mutableStateOf("honey")
         private set
     var darkId by androidx.compose.runtime.mutableStateOf("honey")
+        private set
+    var customLight by androidx.compose.runtime.mutableStateOf(DEFAULT_CUSTOM_LIGHT)
+        private set
+    var customDark by androidx.compose.runtime.mutableStateOf(DEFAULT_CUSTOM_DARK)
         private set
     private var loaded = false
 
@@ -163,7 +181,17 @@ object StyThemes {
         val p = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
         lightId = p.getString("light", "honey") ?: "honey"
         darkId = p.getString("dark", "honey") ?: "honey"
+        customLight = readCustom(p, "cl", DEFAULT_CUSTOM_LIGHT)
+        customDark = readCustom(p, "cd", DEFAULT_CUSTOM_DARK)
     }
+
+    private fun readCustom(p: android.content.SharedPreferences, prefix: String, def: CustomThemeSpec) = CustomThemeSpec(
+        bg = p.getInt("${prefix}_bg", def.bg),
+        surface = p.getInt("${prefix}_surface", def.surface),
+        accent = p.getInt("${prefix}_accent", def.accent),
+        ink = p.getInt("${prefix}_ink", def.ink),
+        inkMuted = p.getInt("${prefix}_muted", def.inkMuted),
+    )
 
     fun setLight(context: android.content.Context, id: String) {
         lightId = id
@@ -175,8 +203,54 @@ object StyThemes {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString("dark", id).apply()
     }
 
+    fun setCustom(context: android.content.Context, dark: Boolean, spec: CustomThemeSpec) {
+        if (dark) {
+            customDark = spec
+            darkId = CUSTOM_ID
+        } else {
+            customLight = spec
+            lightId = CUSTOM_ID
+        }
+        val prefix = if (dark) "cd" else "cl"
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
+            .putString(if (dark) "dark" else "light", CUSTOM_ID)
+            .putInt("${prefix}_bg", spec.bg)
+            .putInt("${prefix}_surface", spec.surface)
+            .putInt("${prefix}_accent", spec.accent)
+            .putInt("${prefix}_ink", spec.ink)
+            .putInt("${prefix}_muted", spec.inkMuted)
+            .apply()
+    }
+
+    private fun mix(a: Color, b: Color, t: Float): Color = Color(
+        red = a.red + (b.red - a.red) * t,
+        green = a.green + (b.green - a.green) * t,
+        blue = a.blue + (b.blue - a.blue) * t,
+        alpha = 1f,
+    )
+
+    private fun luma(c: Color): Float = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+
+    fun buildCustomColors(spec: CustomThemeSpec, dark: Boolean): StyColors {
+        val bg = Color(spec.bg or (0xFF shl 24))
+        val surface = Color(spec.surface or (0xFF shl 24))
+        val accent = Color(spec.accent or (0xFF shl 24))
+        val ink = Color(spec.ink or (0xFF shl 24))
+        val inkMuted = Color(spec.inkMuted or (0xFF shl 24))
+        val sidebar = mix(bg, ink, if (dark) 0.06f else 0.05f)
+        val border = mix(bg, ink, if (dark) 0.16f else 0.14f)
+        val borderStrong = mix(bg, ink, 0.45f)
+        val raise = mix(surface, if (dark) Color.White else bg, if (dark) 0.06f else 0.35f)
+        val onAccent = if (luma(accent) > 0.54f) Color(0xFF1A1713) else Color.White
+        val accentText = if (dark) mix(accent, Color.White, 0.15f) else mix(accent, Color.Black, 0.24f)
+        val accentTint = accent.copy(alpha = if (dark) 0.22f else 0.18f)
+        val danger = if (dark) Color(0xFFE8695F) else Color(0xFFA63A31)
+        return StyColors(bg, surface, sidebar, border, borderStrong, ink, inkMuted, accent, onAccent, accentText, accentTint, danger, raise, dark = dark)
+    }
+
     fun colors(dark: Boolean): StyColors {
         val id = if (dark) darkId else lightId
+        if (id == CUSTOM_ID) return buildCustomColors(if (dark) customDark else customLight, dark)
         val scheme = ALL.firstOrNull { it.id == id } ?: ALL.first()
         return if (dark) scheme.dark else scheme.light
     }

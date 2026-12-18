@@ -47,6 +47,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -564,9 +566,19 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         }
     }
     androidx.compose.runtime.LaunchedEffect(tab, pillDock.item?.slot, AudireLive.note != null, AudireLive.starting) { barMinimized = false }
-    androidx.compose.runtime.CompositionLocalProvider(LocalPillDock provides pillDock, LocalPillVertical provides sideBar) {
+    val glassBackdrop = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalPillDock provides pillDock,
+        LocalPillVertical provides sideBar,
+        LocalGlassBackdrop provides glassBackdrop,
+    ) {
     Box(Modifier.fillMaxSize().background(sty.bg)) {
-        Box(Modifier.fillMaxSize().nestedScroll(scrollMinimize)) {
+        Box(
+            Modifier.fillMaxSize().nestedScroll(scrollMinimize).drawWithContent {
+                glassBackdrop.record { this@drawWithContent.drawContent() }
+                drawLayer(glassBackdrop)
+            },
+        ) {
             // The folder panel slides in by moving its layer, and the page slides over with it at its old width; the page takes its new
             // width once, when the panel has opened (or as it starts to close). Animating the width re-measured every card on every frame.
             val slide = androidx.compose.animation.core.animateFloatAsState(
@@ -1067,10 +1079,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             }
                         } else {
                             // Interpolate each tab slot width smoothly between full width and compact icon width so the
-                            // pill and icons shrink in lockstep.
-                            val fullW = if (phone) (screenDp - 32f) else minOf(screenDp - 64f, 600f)
-                            val slotW = ((fullW - 8f) / tabs.size).coerceAtLeast(52f)
-                            val curSlotW = (slotW + (52f - slotW) * miniT).dp
+                            // pill and icons shrink in lockstep. On tablets keep the shrink subtle (440 -> 358 dp) like iPhone.
+                            val fullW = if (phone) (screenDp - 32f) else minOf(screenDp - 64f, 440f)
+                            val minSlot = if (phone) 52f else 70f
+                            val slotW = ((fullW - 8f) / tabs.size).coerceAtLeast(minSlot)
+                            val curSlotW = (slotW + (minSlot - slotW) * miniT).dp
                             Row(Modifier.fillMaxHeight()) {
                                 tabs.indices.forEach { i -> renderItem(i, Modifier.width(curSlotW).fillMaxHeight()) }
                             }
@@ -1078,7 +1091,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                 }
                 val glassMod = Modifier
-                    .then(if (sideBar) Modifier else Modifier.widthIn(max = if (phone) Dp.Unspecified else 600.dp))
+                    .then(if (sideBar) Modifier else Modifier.widthIn(max = if (phone) Dp.Unspecified else 440.dp))
                     .onGloballyPositioned { if (recording) recordingBar = it.boundsInRoot() }
                     .styGlass(pillShape, tinted = heavyTint, vertical = sideBar)
                     .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f))

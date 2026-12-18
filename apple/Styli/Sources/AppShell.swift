@@ -64,6 +64,7 @@ struct AppShell: View {
     @AppStorage(StyA11y.outlinesKey) private var outlines = "" // colours are read when drawn: a change draws the screens again
     @AppStorage(StyThemes.lightKey) private var lightTheme = "honey"
     @AppStorage(StyThemes.darkKey) private var darkTheme = "honey"
+    @AppStorage(StyThemes.customRevKey) private var customThemeRev = 0
     // Asked for from the section bar's hold-down menus: the Trash clears its trash, the Nexus makes a path, Audire warns.
     @State private var emptyTrashRequest = false
     @State private var newPathRequest = false
@@ -85,7 +86,7 @@ struct AppShell: View {
 
     var body: some View {
         let activeFeed = tour.shown ?? sampleFeed
-        shell.id("\(outlines)-\(lightTheme)-\(darkTheme)")
+        shell.id("\(outlines)-\(lightTheme)-\(darkTheme)-\(customThemeRev)")
             .overlay { panel(inNote: false) }
             .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
             .overlay {
@@ -688,7 +689,7 @@ private struct SectionBar: View {
             }
             .opacity(upperOpacity)
             HStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
-                .frame(height: minimized ? 44 : 56).padding(StySize.space1)
+                .frame(height: minimized ? (compact ? 44 : 48) : 56).padding(StySize.space1)
                 .background {
                     GeometryReader { g in
                         Color.clear
@@ -709,7 +710,7 @@ private struct SectionBar: View {
                         }
                 )
         }
-        .frame(maxWidth: minimized ? nil : (compact ? .infinity : 600))
+        .frame(maxWidth: minimized ? (compact ? nil : 360) : (compact ? .infinity : 440))
         .clipShape(shape)
         .background { barBg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace, isSource: recordingLive) }
         .animation(expanded ? RecordingDock.morph(StyA11y.calm) : RecordingDock.fold(StyA11y.calm), value: expanded)
@@ -744,8 +745,8 @@ private struct SectionBar: View {
                 .accessibilityHidden(bare) // the button itself says the section
         }
         .foregroundStyle(on ? Sty.honeyText : Sty.ink)
-        .frame(minWidth: minimized ? StySize.touch : nil)
-        .frame(maxWidth: minimized && !vertical ? nil : .infinity, maxHeight: minimized && vertical ? nil : .infinity)
+        .frame(minWidth: minimized ? (compact ? StySize.touch : 64) : nil)
+        .frame(maxWidth: (minimized && compact && !vertical) ? nil : .infinity, maxHeight: minimized && vertical ? nil : .infinity)
         // The honey lens is one capsule sliding between the tabs, not a new one fading in under each tap.
         .background { if on { Capsule().fill(Sty.honeyTint).matchedGeometryEffect(id: "tabLens", in: tabSpace) } }
         .contentShape(Capsule())

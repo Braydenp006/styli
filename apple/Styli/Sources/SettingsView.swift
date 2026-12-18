@@ -182,47 +182,86 @@ private struct ThemePickerSection: View {
     let title: String
     let dark: Bool
     @Binding var selectedId: String
+    @AppStorage(StyThemes.customRevKey) private var customRev = 0
 
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: StySize.space2)]
 
     var body: some View {
+        let customP = StyThemes.customPalette(dark: dark)
+        let customOn = selectedId == StyThemes.customId
         VStack(alignment: .leading, spacing: StySize.space2) {
             SubHeading(text: title)
             LazyVGrid(columns: columns, alignment: .leading, spacing: StySize.space2) {
                 ForEach(StyThemes.all) { scheme in
                     let p = dark ? scheme.dark : scheme.light
                     let on = selectedId == scheme.id
-                    Button { selectedId = scheme.id } label: {
-                        HStack(spacing: StySize.space2) {
-                            HStack(spacing: 3) {
-                                Circle()
-                                    .fill(Color(uiColor: p.bg))
-                                    .frame(width: 14, height: 14)
-                                    .overlay { Circle().strokeBorder(Color(uiColor: p.borderStrong), lineWidth: 1) }
-                                Circle()
-                                    .fill(Color(uiColor: p.surface))
-                                    .frame(width: 14, height: 14)
-                                    .overlay { Circle().strokeBorder(Color(uiColor: p.borderStrong), lineWidth: 1) }
-                                Circle()
-                                    .fill(Color(uiColor: p.honey))
-                                    .frame(width: 14, height: 14)
-                            }
-                            Text(scheme.name)
-                                .font(StyType.ui)
-                                .foregroundStyle(on ? Sty.honeyText : Sty.ink)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, StySize.space3)
-                        .frame(minHeight: StySize.touch)
-                        .stySoft(in: StyShape.md, fill: on ? Sty.honeyTint : Sty.raise, edge: on ? Sty.honeyText : Sty.borderStrong, sunk: on)
-                        .contentShape(StyShape.md)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                    themeChip(name: scheme.name, p: p, on: on) { selectedId = scheme.id }
                 }
+                themeChip(name: "Make your own", p: customP, on: customOn) { selectedId = StyThemes.customId }
+            }
+            if customOn {
+                VStack(alignment: .leading, spacing: StySize.space2) {
+                    customColorRow("Background", slot: "bg", fallback: dark ? 0x1A1713 : 0xF6F1E7)
+                    customColorRow("Card & surface", slot: "surface", fallback: dark ? 0x24201B : 0xFFFDF8)
+                    customColorRow("Accent", slot: "accent", fallback: 0xF2A20F)
+                    customColorRow("Text", slot: "ink", fallback: dark ? 0xF3ECDF : 0x1E1B17)
+                    customColorRow("Muted text", slot: "muted", fallback: dark ? 0xB8AD99 : 0x5C5346)
+                    Button("Reset custom colours") { StyThemes.resetCustom(dark: dark) }
+                        .font(StyType.small)
+                        .foregroundStyle(Sty.honeyText)
+                        .padding(.top, StySize.space1)
+                }
+                .padding(StySize.space3)
+                .background(Sty.bg.opacity(0.6), in: StyShape.md)
+                .overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+                .padding(.top, StySize.space1)
+                .id(customRev)
             }
         }
+    }
+
+    private func themeChip(name: String, p: StyPalette, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: StySize.space2) {
+                HStack(spacing: 3) {
+                    Circle()
+                        .fill(Color(uiColor: p.bg))
+                        .frame(width: 14, height: 14)
+                        .overlay { Circle().strokeBorder(Color(uiColor: p.borderStrong), lineWidth: 1) }
+                    Circle()
+                        .fill(Color(uiColor: p.surface))
+                        .frame(width: 14, height: 14)
+                        .overlay { Circle().strokeBorder(Color(uiColor: p.borderStrong), lineWidth: 1) }
+                    Circle()
+                        .fill(Color(uiColor: p.honey))
+                        .frame(width: 14, height: 14)
+                }
+                Text(name)
+                    .font(StyType.ui)
+                    .foregroundStyle(on ? Sty.honeyText : Sty.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, StySize.space3)
+            .frame(minHeight: StySize.touch)
+            .stySoft(in: StyShape.md, fill: on ? Sty.honeyTint : Sty.raise, edge: on ? Sty.honeyText : Sty.borderStrong, sunk: on)
+            .contentShape(StyShape.md)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func customColorRow(_ label: String, slot: String, fallback: UInt32) -> some View {
+        let binding = Binding<Color>(
+            get: {
+                let v = StyThemes.customRGB(slot, dark: dark, fallback: fallback)
+                return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+            },
+            set: { StyThemes.setCustomColor(slot, dark: dark, color: $0) }
+        )
+        return ColorPicker(label, selection: binding, supportsOpacity: false)
+            .font(StyType.body)
+            .foregroundStyle(Sty.ink)
     }
 }
 

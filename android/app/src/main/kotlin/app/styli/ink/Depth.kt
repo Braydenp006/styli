@@ -1,10 +1,12 @@
 package app.styli.ink
 
 import android.graphics.BlurMaskFilter
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -14,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
@@ -21,14 +24,24 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+/** Shared GraphicsLayer recording the content behind floating glass bars so `styGlass` can render a live frosted blur on Android 12+. */
+val LocalGlassBackdrop = compositionLocalOf<GraphicsLayer?> { null }
 
 /**
  * The three levels of depth from the design system (decided 2026-12-10): `Raised` for resting cards (with their border),
@@ -91,13 +104,37 @@ fun Modifier.styDepth(depth: Depth, shape: Shape): Modifier = composed {
 fun Modifier.styGlass(shape: Shape, tinted: Boolean = false, vertical: Boolean = false): Modifier = composed {
     val sty = LocalSty.current
     val spec = StyDepth.spec(Depth.Card, sty.dark)
-    val lit = Color.White.copy(alpha = if (sty.dark) 0.05f else 0.55f)
-    val rim = Color.White.copy(alpha = if (sty.dark) 0.16f else 0.90f)
-    val face = if (tinted) (if (sty.dark) 0.88f else 0.90f) else (if (sty.dark) 0.74f else 0.78f)
-    val wash = if (vertical) Brush.horizontalGradient(0f to lit, 0.35f to Color.Transparent) else Brush.verticalGradient(0f to lit, 0.35f to Color.Transparent)
-    val rimBrush = if (vertical) Brush.horizontalGradient(0f to rim, 0.45f to sty.border.copy(alpha = 0.7f)) else Brush.verticalGradient(0f to rim, 0.6f to sty.border.copy(alpha = 0.7f))
-    drawBehind { clipPath(outlinePath(shape), ClipOp.Difference) { spec.layers.forEach { shadow(it, shape) } } }
+    val backdrop = LocalGlassBackdrop.current
+    val useBlur = backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    var posInRoot by remember { mutableStateOf(Offset.Zero) }
+    val blurLayer = if (useBlur) rememberGraphicsLayer() else null
+    val lit = Color.White.copy(alpha = if (sty.dark) 0.08f else 0.62f)
+    val rim = Color.White.copy(alpha = if (sty.dark) 0.22f else 0.94f)
+    // With live backdrop blur active we can stay translucent while still feeling deeply frosted; without it, add more frost opacity.
+    val face = if (tinted) {
+        if (sty.dark) 0.88f else 0.90f
+    } else if (useBlur) {
+        if (sty.dark) 0.66f else 0.70f
+    } else {
+        if (sty.dark) 0.84f else 0.86f
+    }
+    val wash = if (vertical) Brush.horizontalGradient(0f to lit, 0.42f to Color.Transparent) else Brush.verticalGradient(0f to lit, 0.42f to Color.Transparent)
+    val rimBrush = if (vertical) Brush.horizontalGradient(0f to rim, 0.5f to sty.border.copy(alpha = 0.75f)) else Brush.verticalGradient(0f to rim, 0.65f to sty.border.copy(alpha = 0.75f))
+    onGloballyPositioned { posInRoot = it.positionInRoot() }
+        .drawBehind { clipPath(outlinePath(shape), ClipOp.Difference) { spec.layers.forEach { shadow(it, shape) } } }
         .clip(shape)
+        .drawBehind {
+            if (useBlur && backdrop != null && blurLayer != null) {
+                val r = 24f * density
+                blurLayer.renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                blurLayer.record {
+                    translate(-posInRoot.x, -posInRoot.y) {
+                        drawLayer(backdrop)
+                    }
+                }
+                drawLayer(blurLayer)
+            }
+        }
         .background(sty.surface.copy(alpha = face))
         .background(wash)
         .border(1.dp, rimBrush, shape)

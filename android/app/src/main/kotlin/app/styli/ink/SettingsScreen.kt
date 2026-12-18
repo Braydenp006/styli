@@ -130,40 +130,142 @@ private fun LookAndFeelSettings() {
     val context = androidx.compose.ui.platform.LocalContext.current
     StyThemes.load(context)
     val sty = LocalSty.current
-    Note("Pick a colour scheme for light mode and another for dark mode. Styli follows your device's light or dark setting.")
+    Note("Pick a colour scheme for light mode and another for dark mode, or make your own. Styli follows your device's light or dark setting.")
     Text("Light mode", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space2))
     ThemePickerRow(darkPreview = false, selectedId = StyThemes.lightId) { StyThemes.setLight(context, it) }
+    if (StyThemes.lightId == StyThemes.CUSTOM_ID) CustomThemeEditor(dark = false)
     Text("Dark mode", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
     ThemePickerRow(darkPreview = true, selectedId = StyThemes.darkId) { StyThemes.setDark(context, it) }
+    if (StyThemes.darkId == StyThemes.CUSTOM_ID) CustomThemeEditor(dark = true)
 }
 
 @Composable
 private fun ThemePickerRow(darkPreview: Boolean, selectedId: String, onPick: (String) -> Unit) {
-    val sty = LocalSty.current
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        for (scheme in StyThemes.ALL) {
-            val preview = if (darkPreview) scheme.dark else scheme.light
-            val chosen = scheme.id == selectedId
-            Row(
-                Modifier
-                    .clip(StyShapes.Md)
-                    .background(preview.bg)
-                    .border(if (chosen) 2.dp else 1.dp, if (chosen) preview.honey else preview.borderStrong.copy(alpha = 0.45f), StyShapes.Md)
-                    .clickable { onPick(scheme.id) }
-                    .padding(horizontal = StySize.space3, vertical = StySize.space2)
-                    .semantics { contentDescription = "${scheme.name}${if (chosen) ", selected" else ""}" },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(StySize.space2),
-            ) {
-                androidx.compose.foundation.layout.Box(
-                    Modifier.size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).background(preview.honey)
-                        .border(1.dp, preview.ink.copy(alpha = 0.25f), androidx.compose.foundation.shape.CircleShape),
-                )
-                Text(scheme.name, color = preview.ink, style = MaterialTheme.typography.labelLarge)
-            }
+    val customPreview = StyThemes.buildCustomColors(if (darkPreview) StyThemes.customDark else StyThemes.customLight, darkPreview)
+    @Composable
+    fun chip(id: String, name: String, preview: StyColors) {
+        val chosen = id == selectedId
+        Row(
+            Modifier
+                .clip(StyShapes.Md)
+                .background(preview.bg)
+                .border(if (chosen) 2.dp else 1.dp, if (chosen) preview.honey else preview.borderStrong.copy(alpha = 0.45f), StyShapes.Md)
+                .clickable { onPick(id) }
+                .padding(horizontal = StySize.space3, vertical = StySize.space2)
+                .semantics { contentDescription = "$name${if (chosen) ", selected" else ""}" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(StySize.space2),
+        ) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).background(preview.honey)
+                    .border(1.dp, preview.ink.copy(alpha = 0.25f), androidx.compose.foundation.shape.CircleShape),
+            )
+            Text(name, color = preview.ink, style = MaterialTheme.typography.labelLarge)
         }
     }
-    sty.hashCode()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        for (scheme in StyThemes.ALL) chip(scheme.id, scheme.name, if (darkPreview) scheme.dark else scheme.light)
+        chip(StyThemes.CUSTOM_ID, "Make your own", customPreview)
+    }
+}
+
+@Composable
+private fun CustomThemeEditor(dark: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sty = LocalSty.current
+    val spec = if (dark) StyThemes.customDark else StyThemes.customLight
+    var editingSlot by remember { mutableStateOf<Pair<String, Int>?>(null) }
+
+    val slots = listOf(
+        "Background" to spec.bg,
+        "Card & surface" to spec.surface,
+        "Accent" to spec.accent,
+        "Text" to spec.ink,
+        "Muted text" to spec.inkMuted,
+    )
+    Column(
+        Modifier.fillMaxWidth().padding(top = StySize.space2).clip(StyShapes.Md).background(sty.bg.copy(alpha = 0.65f))
+            .border(1.dp, sty.border, StyShapes.Md).padding(StySize.space3),
+        verticalArrangement = Arrangement.spacedBy(StySize.space2),
+    ) {
+        for ((label, argb) in slots) {
+            Row(
+                Modifier.fillMaxWidth().clip(StyShapes.Md).clickable { editingSlot = label to argb }.padding(vertical = StySize.space1),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(label, color = sty.ink, style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                    Text("#%06X".format(argb and 0xFFFFFF), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.size(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(androidx.compose.ui.graphics.Color(argb or (0xFF shl 24)))
+                            .border(1.5.dp, sty.borderStrong, androidx.compose.foundation.shape.CircleShape),
+                    )
+                }
+            }
+        }
+        androidx.compose.material3.TextButton({
+            StyThemes.setCustom(context, dark, if (dark) StyThemes.DEFAULT_CUSTOM_DARK else StyThemes.DEFAULT_CUSTOM_LIGHT)
+        }) { Text("Reset custom colours", color = sty.honeyText) }
+    }
+
+    editingSlot?.let { (label, initial) ->
+        HsvColorPickerDialog(
+            title = label,
+            initialArgb = initial,
+            onDismiss = { editingSlot = null },
+            onPick = { picked ->
+                val next = when (label) {
+                    "Background" -> spec.copy(bg = picked)
+                    "Card & surface" -> spec.copy(surface = picked)
+                    "Accent" -> spec.copy(accent = picked)
+                    "Text" -> spec.copy(ink = picked)
+                    else -> spec.copy(inkMuted = picked)
+                }
+                StyThemes.setCustom(context, dark, next)
+                editingSlot = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun HsvColorPickerDialog(title: String, initialArgb: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    val hsv = remember(initialArgb) { FloatArray(3).also { android.graphics.Color.colorToHSV(initialArgb or (0xFF shl 24), it) } }
+    var hue by remember(initialArgb) { mutableStateOf(hsv[0]) }
+    var sat by remember(initialArgb) { mutableStateOf(hsv[1]) }
+    var value by remember(initialArgb) { mutableStateOf(hsv[2]) }
+    val curArgb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
+    val sty = LocalSty.current
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontFamily = DisplayFont) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.size(44.dp).clip(StyShapes.Md).background(androidx.compose.ui.graphics.Color(curArgb))
+                            .border(1.dp, sty.borderStrong, StyShapes.Md),
+                    )
+                    Text("#%06X".format(curArgb and 0xFFFFFF), color = sty.ink, style = MaterialTheme.typography.titleMedium)
+                }
+                Text("Hue", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+                androidx.compose.material3.Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..360f)
+                Text("Saturation", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+                androidx.compose.material3.Slider(value = sat, onValueChange = { sat = it }, valueRange = 0f..1f)
+                Text("Brightness", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+                androidx.compose.material3.Slider(value = value, onValueChange = { value = it }, valueRange = 0f..1f)
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.Button({ onPick(curArgb) }) { Text("Use colour") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

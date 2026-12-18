@@ -32,14 +32,16 @@ struct StyScheme: Identifiable {
     let dark: StyPalette
 }
 
-/// All built-in colour schemes (Look and feel in Settings), kept on this device for Light and Dark mode independently.
+/// All built-in Roman-named colour schemes plus a user-customisable "Make your own" theme (Look and feel in Settings).
 enum StyThemes {
     static let lightKey = "styliThemeLight"
     static let darkKey = "styliThemeDark"
+    static let customRevKey = "styliThemeCustomRev"
+    static let customId = "custom"
 
     static let all: [StyScheme] = [
         StyScheme(
-            id: "honey", name: "Honey",
+            id: "honey", name: "Mel",
             light: StyPalette(
                 bg: rgb(0xF6F1E7), surface: rgb(0xFFFDF8), raise: rgb(0xFAF6EE), sidebar: rgb(0xEDE5D5),
                 border: rgb(0xE2D9C6), borderStrong: rgb(0x857760), ink: rgb(0x1E1B17), inkMuted: rgb(0x5C5346),
@@ -54,7 +56,7 @@ enum StyThemes {
             )
         ),
         StyScheme(
-            id: "monochrome", name: "Parchment & Ink",
+            id: "monochrome", name: "Atramentum",
             light: StyPalette(
                 bg: rgb(0xF7F5F0), surface: rgb(0xFFFFFF), raise: rgb(0xF3F0E9), sidebar: rgb(0xECE9E2),
                 border: rgb(0xDDD8CE), borderStrong: rgb(0x7D776D), ink: rgb(0x1A1816), inkMuted: rgb(0x5D5850),
@@ -69,7 +71,7 @@ enum StyThemes {
             )
         ),
         StyScheme(
-            id: "sage", name: "Sage Garden",
+            id: "sage", name: "Oliva",
             light: StyPalette(
                 bg: rgb(0xF2F6F1), surface: rgb(0xFCFEFB), raise: rgb(0xEDF3EC), sidebar: rgb(0xE5EDE3),
                 border: rgb(0xD3DFD0), borderStrong: rgb(0x6B8068), ink: rgb(0x19221B), inkMuted: rgb(0x4F6052),
@@ -84,7 +86,7 @@ enum StyThemes {
             )
         ),
         StyScheme(
-            id: "aegean", name: "Aegean",
+            id: "aegean", name: "Mare Nostrum",
             light: StyPalette(
                 bg: rgb(0xF2F5FA), surface: rgb(0xFCFDFF), raise: rgb(0xECF1F8), sidebar: rgb(0xE4ECF5),
                 border: rgb(0xD1DCEB), borderStrong: rgb(0x657992), ink: rgb(0x161E29), inkMuted: rgb(0x4D5D73),
@@ -114,7 +116,7 @@ enum StyThemes {
             )
         ),
         StyScheme(
-            id: "lavender", name: "Lavender Dusk",
+            id: "lavender", name: "Purpura",
             light: StyPalette(
                 bg: rgb(0xF6F3FA), surface: rgb(0xFDFCFF), raise: rgb(0xF1ECF8), sidebar: rgb(0xEBE4F4),
                 border: rgb(0xDCD2EA), borderStrong: rgb(0x7A6A94), ink: rgb(0x1E1829), inkMuted: rgb(0x5A4E6E),
@@ -129,7 +131,7 @@ enum StyThemes {
             )
         ),
         StyScheme(
-            id: "sakura", name: "Sakura",
+            id: "sakura", name: "Rosa",
             light: StyPalette(
                 bg: rgb(0xFAF3F5), surface: rgb(0xFFFCFD), raise: rgb(0xF7EBF0), sidebar: rgb(0xF3E4E8),
                 border: rgb(0xE6D1D7), borderStrong: rgb(0x8C6B75), ink: rgb(0x24171B), inkMuted: rgb(0x694E56),
@@ -144,7 +146,7 @@ enum StyThemes {
             )
         ),
         StyScheme(
-            id: "pine", name: "Midnight Pine",
+            id: "pine", name: "Silva",
             light: StyPalette(
                 bg: rgb(0xF1F6F5), surface: rgb(0xFCFFFE), raise: rgb(0xEAF2F0), sidebar: rgb(0xE2ECEA),
                 border: rgb(0xCEDFDA), borderStrong: rgb(0x607D78), ink: rgb(0x14211F), inkMuted: rgb(0x49615D),
@@ -160,8 +162,72 @@ enum StyThemes {
         ),
     ]
 
+    static func customKey(_ slot: String, dark: Bool) -> String {
+        "styliThemeCustom_\(dark ? "d" : "l")_\(slot)"
+    }
+
+    static func customRGB(_ slot: String, dark: Bool, fallback: UInt32) -> UInt32 {
+        let key = customKey(slot, dark: dark)
+        guard UserDefaults.standard.object(forKey: key) != nil else { return fallback }
+        return UInt32(bitPattern: Int32(truncatingIfNeeded: UserDefaults.standard.integer(forKey: key))) & 0xFFFFFF
+    }
+
+    static func setCustomColor(_ slot: String, dark: Bool, color: Color) {
+        let ui = UIColor(color)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let val = (Int(round(min(max(r, 0), 1) * 255)) << 16)
+            | (Int(round(min(max(g, 0), 1) * 255)) << 8)
+            | Int(round(min(max(b, 0), 1) * 255))
+        UserDefaults.standard.set(val, forKey: customKey(slot, dark: dark))
+        UserDefaults.standard.set(customId, forKey: dark ? darkKey : lightKey)
+        let rev = UserDefaults.standard.integer(forKey: customRevKey) + 1
+        UserDefaults.standard.set(rev, forKey: customRevKey)
+    }
+
+    static func resetCustom(dark: Bool) {
+        for slot in ["bg", "surface", "accent", "ink", "muted"] {
+            UserDefaults.standard.removeObject(forKey: customKey(slot, dark: dark))
+        }
+        let rev = UserDefaults.standard.integer(forKey: customRevKey) + 1
+        UserDefaults.standard.set(rev, forKey: customRevKey)
+    }
+
+    private static func mix(_ a: UIColor, _ b: UIColor, _ t: CGFloat) -> UIColor {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        a.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        b.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(red: r1 + (r2 - r1) * t, green: g1 + (g2 - g1) * t, blue: b1 + (b2 - b1) * t, alpha: 1)
+    }
+
+    private static func luma(_ c: UIColor) -> CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b
+    }
+
+    static func customPalette(dark: Bool) -> StyPalette {
+        let bg = rgb(customRGB("bg", dark: dark, fallback: dark ? 0x1A1713 : 0xF6F1E7))
+        let surface = rgb(customRGB("surface", dark: dark, fallback: dark ? 0x24201B : 0xFFFDF8))
+        let accent = rgb(customRGB("accent", dark: dark, fallback: 0xF2A20F))
+        let ink = rgb(customRGB("ink", dark: dark, fallback: dark ? 0xF3ECDF : 0x1E1B17))
+        let muted = rgb(customRGB("muted", dark: dark, fallback: dark ? 0xB8AD99 : 0x5C5346))
+        let sidebar = mix(bg, ink, dark ? 0.06 : 0.05)
+        let border = mix(bg, ink, dark ? 0.16 : 0.14)
+        let borderStrong = mix(bg, ink, 0.45)
+        let raise = mix(surface, dark ? .white : bg, dark ? 0.06 : 0.35)
+        let onAccent = luma(accent) > 0.54 ? rgb(0x1A1713) : .white
+        let accentText = dark ? mix(accent, .white, 0.15) : mix(accent, .black, 0.24)
+        let accentTint = accent.withAlphaComponent(dark ? 0.22 : 0.18)
+        let danger = rgb(dark ? 0xE8695F : 0xA63A31)
+        return StyPalette(bg: bg, surface: surface, raise: raise, sidebar: sidebar, border: border, borderStrong: borderStrong,
+                          ink: ink, inkMuted: muted, honey: accent, onHoney: onAccent, honeyText: accentText, honeyTint: accentTint, danger: danger)
+    }
+
     static func palette(dark: Bool) -> StyPalette {
         let id = UserDefaults.standard.string(forKey: dark ? darkKey : lightKey) ?? "honey"
+        if id == customId { return customPalette(dark: dark) }
         let scheme = all.first { $0.id == id } ?? all[0]
         return dark ? scheme.dark : scheme.light
     }
