@@ -67,10 +67,6 @@ struct NexusView: View {
                         .font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1)
                 }
                 Spacer(minLength: StySize.space2)
-                Button { asList = false; searching = true } label: {
-                    Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(Sty.ink).styThemedButton()
-                }
-                .buttonStyle(.plain).accessibilityLabel("Search the map")
                 clusterMenu(m, topics) {
                     Image(systemName: "line.3.horizontal.decrease").font(.system(size: 16, weight: .medium))
                         .foregroundStyle(onlyTopic != nil ? Sty.honeyText : Sty.ink).styThemedButton()
@@ -85,24 +81,25 @@ struct NexusView: View {
                     TextField("Search notes or folders", text: $query)
                         .focused($searching)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .font(StyType.body).foregroundStyle(Sty.ink)
+                        .font(StyType.small).foregroundStyle(Sty.ink)
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Sty.inkMuted) }
                             .buttonStyle(.plain).accessibilityLabel("Clear search")
                     }
-                    Rectangle().fill(Sty.border).frame(width: 1, height: 22)
+                    Rectangle().fill(Sty.border).frame(width: 1, height: 16)
                     clusterMenu(m, topics) {
                         HStack(spacing: 4) {
-                            Text(onlyTopic.map { name(m, $0) } ?? "All clusters").font(StyType.ui).lineLimit(1)
+                            Text(onlyTopic.map { name(m, $0) } ?? "All clusters").font(StyType.small).lineLimit(1)
                             Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
                         }
                         .foregroundStyle(onlyTopic != nil ? Sty.honeyText : Sty.ink)
-                        .frame(maxWidth: 150).frame(minHeight: StySize.touch)
+                        .frame(maxWidth: 150).frame(minHeight: 30)
                     }
                 }
                 .padding(.leading, StySize.space3).padding(.trailing, StySize.space2)
-                .frame(minHeight: StySize.touch)
+                .frame(minHeight: 30)
                 .stySoft(in: StyShape.md, sunk: true)
+                .tourTarget("nexus.search")
             }
         }
         .padding(.horizontal, StySize.space4).padding(.top, StySize.space3).padding(.bottom, StySize.space3)
@@ -133,20 +130,22 @@ struct NexusView: View {
         let picked = asList ? 0 : pathsOpen ? 1 : 2
         return HStack(spacing: 4) {
             segment("List", on: picked == 0) { asList = true; showPaths(false) }
+                .tourTarget("nexus.list")
             segment("Paths", on: picked == 1) { asList = false; showPaths(true) }
                 .tourTarget("nexus.paths")
             segment("Clusters (\(clusters))", on: picked == 2) { asList = false; showPaths(false) }
+                .tourTarget("nexus.clusters")
         }
-        .padding(4)
+        .padding(3)
         .stySoft(in: StyShape.md, sunk: true)
     }
 
     private func segment(_ title: String, on: Bool, _ act: @escaping () -> Void) -> some View {
         Button { withAnimation(styMotion(.snappy(duration: 0.2))) { act() } } label: {
-            Text(title).font(StyType.ui.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(title).font(StyType.small.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(on ? Sty.onHoney : Sty.ink)
-                .frame(maxWidth: .infinity, minHeight: StySize.touch - 8)
-                .background { if on { RoundedRectangle(cornerRadius: StySize.radiusSm + 2, style: .continuous).fill(Sty.honey) } }
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background { if on { RoundedRectangle(cornerRadius: StySize.radiusSm, style: .continuous).fill(Sty.honey) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -375,6 +374,7 @@ private struct NexusChart: View {
     let pathsOpen: Bool
     let showPaths: (Bool) -> Void
     let onlyTopic: Int? // one topic to show on its own, the rest stepped back
+    @ObservedObject private var keyboard = KeyboardWatch.shared
     var matched: [Bool]? = nil // the search's notes, the rest stepped back; nil when the search is empty
     let onOpen: (LocalNote) -> Void
     var reveal = false // the tour: the map builds itself, one topic after another
@@ -463,6 +463,17 @@ private struct NexusChart: View {
         pickedStop = k
         if width != .regular && sheet == 0 { sheet = 1 } // the stop shows in the sheet
         focus(at)
+    }
+
+    /// The whole map (or, with [path] and a path open, its stops) in the middle of what is left uncovered: the menu pill
+    /// floats over the bottom of the chart, so the middle is that much higher than the chart's own middle.
+    private func framed(_ size: CGSize, path: Bool) -> NexusCam {
+        let cover = bottomBarDocked ? 96.0 : 0.0
+        let w = Double(size.width), h = max(1, Double(size.height) - cover)
+        let placed = path && pathsOpen ? Array(Set((route?.at ?? []).filter { $0 >= 0 })) : []
+        let v = (placed.count >= 2 ? fitPoints(placed.map { m.x[$0] }, placed.map { m.y[$0] }, w, h, 48, offsetX: -shift) : nil)
+            ?? NexusMap.fit(m, w, h, 24)
+        return NexusCam(v.scale, v.x, v.y - cover / 2)
     }
 
     /// A path opened afresh: the map shows the whole of it.
@@ -575,19 +586,20 @@ private struct NexusChart: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wideCard ? .topTrailing : .bottom)
                 }
 
-                // The map's own tools down the right: zoom in and out, back to the whole map, and what the chart shows.
+                // The map's own tools at the top right: back to the whole map, then zoom in and out, set in from the
+                // corner so they sit inside the chart's rim rather than over it.
                 mapTools
-                    .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : StySize.space4)
-                    .padding(.top, StySize.space4)
+                    .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : StySize.space5)
+                    .padding(.top, StySize.space6)
                     .frame(maxWidth: .infinity, alignment: .topTrailing)
             }
             .preference(key: BottomDockKey.self, value: dockItem(geo: geo, r: r, stop: stop, wide: wide, dockCard: dockCard, dockPaths: dockPaths))
             .onAppear {
                 stage = geo.size
-                home = NexusMap.fit(m, geo.size.width, geo.size.height, 24)
+                home = framed(geo.size, path: false)
                 if view == nil { view = home }
             }
-            .onChange(of: geo.size) { _, s in stage = s; home = NexusMap.fit(m, s.width, s.height, 24) }
+            .onChange(of: geo.size) { _, s in stage = s; home = framed(s, path: false) }
         }
         .clipped()
         .onAppear { prep = NexusPrep(m) }
@@ -614,8 +626,8 @@ private struct NexusChart: View {
         .notice($offMap)
     }
 
-    @AppStorage("styli.nexus.rings") private var showRings = true // the dotted ring round each topic
-    @AppStorage("styli.nexus.names") private var allNames = false // every well linked note named, at any zoom
+    private let showRings = true // the dotted ring round each topic
+    private let allNames = false // well linked notes are named once zoomed in, not at every zoom
 
     private func zoomBy(_ k: Double) {
         guard let v = view else { return }
@@ -625,7 +637,10 @@ private struct NexusChart: View {
     }
 
     private var mapTools: some View {
-        VStack(spacing: StySize.space2) {
+        // Back to the whole map beside the zoom buttons, at the top of them.
+        HStack(alignment: .top, spacing: StySize.space2) {
+            Button { fly(framed(stage, path: true)) } label: { Image(systemName: "scope").styThemedButton() }
+                .accessibilityLabel(route.map { $0.at.contains { $0 >= 0 } } == true && pathsOpen ? "Show the whole path" : "Back to the whole map")
             VStack(spacing: 0) {
                 Button { zoomBy(1.5) } label: { Image(systemName: "plus").frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle()) }
                     .accessibilityLabel("Zoom in")
@@ -634,14 +649,6 @@ private struct NexusChart: View {
                     .accessibilityLabel("Zoom out")
             }
             .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
-            Button { if let home { fly(home) } } label: { Image(systemName: "scope").styThemedButton() }
-                .accessibilityLabel("Back to the whole map")
-            Menu {
-                Toggle("Topic rings", isOn: $showRings)
-                Toggle("Name well linked notes", isOn: $allNames)
-            } label: { Image(systemName: "square.3.layers.3d").styThemedButton() }
-            .menuStyle(.button)
-            .accessibilityLabel("What the map shows")
         }
         .buttonStyle(.plain)
         .font(.system(size: 16, weight: .medium))
@@ -677,7 +684,7 @@ private struct NexusChart: View {
             let isRecording = AudireRecorder.shared.note != nil && !AudireRecorder.shared.expanded
             let maxH = wide
                 ? min(geo.size.height * 0.72, 560)
-                : min(geo.size.height * (isRecording ? 0.30 : 0.40), isRecording ? 240 : 320)
+                : min(geo.size.height * (isRecording ? 0.30 : 0.40), isRecording ? 240 : 320, keyboard.height > 0 ? max(120, UIScreen.main.bounds.height - keyboard.height - 120) : .infinity)
             return BottomDockItem(id: "nexus-card-\(picked)-\(wide)-\(local != nil)-\(paths.id ?? "")-\(paths.ready)-\(paths.conflict)", slot: "nexus-card", tinted: true) {
                 AnyView(
                     NexusCard(m: m, i: picked, file: file, looked: local != nil, focus: focus, onOpen: onOpen,
@@ -693,9 +700,11 @@ private struct NexusChart: View {
         }
         if dockPaths {
             let isRecording = AudireRecorder.shared.note != nil && !AudireRecorder.shared.expanded
+            // With the keyboard up the sheet rises above it, so it may only be as tall as the screen left over (never out of frame).
+            let room = UIScreen.main.bounds.height - keyboard.height - 120
             let cap = wide
                 ? max(160, geo.size.height - 96)
-                : max(136, geo.size.height - (isRecording ? 200 : 140))
+                : min(max(136, geo.size.height - (isRecording ? 200 : 140)), keyboard.height > 0 ? max(136, room) : .infinity)
             // Keep `sheet` out of the dock id so snapping between 0/1/2 never tears down PathsSheet mid-drag.
             return BottomDockItem(id: "nexus-paths-\(wide)-\(stop >= 0)-\(paths.id ?? "")", slot: "nexus-paths", tinted: true) {
                 AnyView(
@@ -836,9 +845,24 @@ private struct NexusChart: View {
             }
         }
 
+        // Each cluster's name above its dots while the map is zoomed out (only the shown one when a cluster is picked), so
+        // a cluster reads by its topic and its notes are named only once zoomed in.
+        if rv == nil && route == nil && v.scale <= HUB_ZOOM {
+            for r in prep.rings where onlyTopic == nil || r.topic == onlyTopic {
+                guard r.topic >= 0, r.topic < m.topicName.count, !m.topicName[r.topic].isEmpty else { continue }
+                let cx = mx + r.x * s, topY = my + (r.y - r.reach) * s - 6 // over the cluster's ring, worked out once in prep
+                if cx < -80 || cx > w + 80 || topY < -20 || topY > h + 40 { continue }
+                c.draw(Text(m.topicName[r.topic]).font(.custom("Marcellus", size: 14, relativeTo: .footnote)).foregroundColor(topicColour[r.topic]),
+                       at: CGPoint(x: cx, y: topY), anchor: .bottom)
+            }
+        }
+
         // Titles only for the picked note (its folder beside it, muted), a picked path's stops, and hubs once zoomed in.
+        // A picked cluster or a search names its notes only once zoomed in (a short search's few results at any zoom).
+        let fewMatches = (matched?.lazy.filter { $0 }.count ?? Int.max) <= 8
         for i in 0..<m.size {
-            let stop = onPath?[i] == true
+            let lit = onPath?[i] == true
+            let stop = lit && (route != nil || v.scale > HUB_ZOOM || (onlyTopic == nil && fewMatches))
             if i != picked && !stop && !(route == nil && (allNames || v.scale > HUB_ZOOM) && m.links[i].count >= HUB_LINKS) { continue }
             let x = mx + m.x[i] * s, y = my + m.y[i] * s
             if x < -40 || y < -20 || x > w + 20 || y > h + 20 { continue }

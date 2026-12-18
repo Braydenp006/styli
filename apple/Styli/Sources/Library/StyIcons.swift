@@ -69,6 +69,15 @@ enum MoreIcons {
     static let headDot = "M4 12h10M14 12a3 3 0 106 0 3 3 0 10-6 0"
 }
 
+/// How tall an IconBtn is: 44 pt, except where a thin bar (the ink editor's top or bottom toolbar) asks for less.
+private struct IconBtnHeightKey: EnvironmentKey { static let defaultValue: CGFloat = StySize.touch }
+extension EnvironmentValues {
+    var iconBtnHeight: CGFloat {
+        get { self[IconBtnHeightKey.self] }
+        set { self[IconBtnHeightKey.self] = newValue }
+    }
+}
+
 /// IconBtn: a 44 pt button; the chosen one has the honey tint behind it (the icon stays ink).
 struct IconBtn<Content: View>: View {
     let label: String
@@ -76,11 +85,12 @@ struct IconBtn<Content: View>: View {
     var enabled = true
     let action: () -> Void
     @ViewBuilder let content: () -> Content
+    @Environment(\.iconBtnHeight) private var height
 
     var body: some View {
         Button(action: action) {
             content()
-                .frame(width: StySize.touch, height: StySize.touch)
+                .frame(width: StySize.touch, height: height)
                 .background(chosen ? Sty.honeyTint : Color.clear, in: StyShape.md)
                 .contentShape(StyShape.md)
         }

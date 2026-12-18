@@ -41,7 +41,12 @@ final class GettingStarted: ObservableObject {
 
     func go(_ b: StartBranch) {
         showing = false
-        complete(b)
+        // The editors count as seen once their own tour has run (EditorTour.end); the rest once they are opened.
+        switch b {
+        case .ink: EditorTour.shared.expect(.ink)
+        case .markdown: EditorTour.shared.expect(.markdown)
+        default: complete(b)
+        }
         request = b
     }
 

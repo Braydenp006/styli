@@ -56,6 +56,8 @@ struct MarkdownEditorView: View {
         case .success(let doc):
             EditorWebView(doc: doc, noteId: noteId, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename,
                           onRecPause: onRecPause, onRecStop: onRecStop, onRecAttach: onRecAttach).background(Sty.bg.ignoresSafeArea())
+                .overlay { EditorTourOverlay(kind: .markdown) } // "See the Markdown editor": its tour, over the real page
+                .task { try? await Task.sleep(for: .milliseconds(600)); EditorTour.shared.startIfExpected(.markdown) }
         case .failure(let e):
             VStack(spacing: StySize.space4) {
                 Text(e.message).font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.center)

@@ -127,32 +127,11 @@ struct AudireView: View {
         }
     }
 
-    /// Under the header while selecting: how many are picked (stacked on the left so buttons never shift),
-    /// Select all/none (reserved width), and a red trash icon for Delete everywhere.
-    private var selectionBar: some View {
-        let can = shownNow.filter(pickable).map(\.note)
-        let all = !can.isEmpty && can.allSatisfy(picked.contains)
-        return HStack(spacing: StySize.space2) {
-            Text(picked.isEmpty ? "Tap recordings\nto select" : picked.count == 1 ? "1 recording\nselected" : "\(picked.count) recordings\nselected")
-                .font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { picked = all ? [] : Set(can) } label: {
-                SteadyText(all ? "Select none" : "Select all", all: ["Select none", "Select all"])
-            }
-            .buttonStyle(StyButtonStyle()).disabled(can.isEmpty)
-            Button(role: .destructive) { deletingPicked = true } label: {
-                StyIcon(ic: .trash, color: Sty.danger, size: 18)
-                    .frame(width: StySize.touch, height: StySize.touch)
-                    .background(Sty.danger.opacity(0.14), in: StyShape.md)
-                    .overlay { StyShape.md.strokeBorder(Sty.danger.opacity(0.35), lineWidth: 1) }
-                    .contentShape(StyShape.md)
-            }
-            .buttonStyle(.plain)
-            .disabled(picked.isEmpty)
-            .opacity(picked.isEmpty ? 0.4 : 1)
-            .accessibilityLabel("Delete everywhere")
-        }
-        .transition(.move(edge: .top).combined(with: .opacity))
+    /// While selecting: how many are picked (the buttons for it are in the header's row).
+    private var selectionNote: some View {
+        Text(picked.isEmpty ? "Tap recordings to select them" : picked.count == 1 ? "1 recording selected" : "\(picked.count) recordings selected")
+            .font(StyType.small).foregroundStyle(Sty.inkMuted)
+            .transition(.opacity)
     }
 
     /// The Tabularium's Move dialog, its tree starting at the Audire folder.
@@ -260,63 +239,87 @@ struct AudireView: View {
         }
     }
 
-    private var sortMenu: some View {
-        Menu {
-            Picker("Sort by", selection: $sortBy) {
-                ForEach(Self.sorts.indices, id: \.self) { i in Text(Self.sorts[i]).tag(i) }
+    /// Under the folders, over the list: the list's name on the left and its order on the right, as a quiet pill menu.
+    private var sortRow: some View {
+        HStack(spacing: StySize.space2) {
+            Text(inFolder.map { Audire.folderName($0) } ?? "All recordings").font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
+            Spacer(minLength: StySize.space2)
+            Menu {
+                Picker("Sort by", selection: $sortBy) {
+                    ForEach(Self.sorts.indices, id: \.self) { i in Text(Self.sorts[i]).tag(i) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(Self.sorts[min(max(sortBy, 0), Self.sorts.count - 1)]).font(StyType.ui).foregroundStyle(Sty.ink).lineLimit(1)
+                    Image(systemName: "arrowtriangle.down.fill").font(.system(size: 8)).foregroundStyle(Sty.inkMuted)
+                }
+                .padding(.horizontal, StySize.space3)
+                .frame(minHeight: 34)
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                .contentShape(StyShape.md)
             }
-        } label: {
-            Image(systemName: "arrow.up.arrow.down").font(.system(size: 16, weight: .medium)).foregroundStyle(Sty.ink)
-                .frame(width: StySize.touch, height: StySize.touch).styThemedButton()
+            .menuStyle(.button).buttonStyle(.plain)
+            .accessibilityLabel("Sort by, \(Self.sorts[min(max(sortBy, 0), Self.sorts.count - 1)])")
         }
-        .accessibilityLabel("Sort by")
+        .padding(.top, StySize.space2)
+        .tourTarget("audire.sort")
     }
 
+    /// One row beside the title, the same four places in both modes: help, Select (Select all while selecting), the plus
+    /// (the trash while selecting) and Record (Done while selecting), so nothing jumps when selecting starts or ends.
     @ViewBuilder private var headerButtons: some View {
-        // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
+        let can = shownNow.filter(pickable).map(\.note)
+        let all = !can.isEmpty && can.allSatisfy(picked.contains)
+        HelpButton(section: .audire, look: .bordered)
         if selecting {
-            Button("Done") { endSelecting() }.buttonStyle(StyButtonStyle(primary: true))
-        } else {
-            if tour == nil && !(list ?? []).isEmpty {
-                Button("Select") { withAnimation(styMotion(.snappy(duration: 0.2))) { selecting = true; picked = [] } }
-                    .buttonStyle(StyButtonStyle()).disabled(core.api == nil)
+            Button { picked = all ? [] : Set(can) } label: {
+                SteadyText("Select all", all: ["Select all", "Select"]) // a second tap with all picked clears them
             }
+            .buttonStyle(StyButtonStyle()).disabled(can.isEmpty)
+            .accessibilityLabel(all ? "Select none" : "Select all")
+            Button(role: .destructive) { deletingPicked = true } label: {
+                StyIcon(ic: .trash, color: Sty.danger, size: 18)
+                    .frame(width: StySize.touch, height: StySize.touch)
+                    .background(Sty.danger.opacity(0.14), in: StyShape.md)
+                    .overlay { StyShape.md.strokeBorder(Sty.danger.opacity(0.35), lineWidth: 1) }
+                    .contentShape(StyShape.md)
+            }
+            .buttonStyle(.plain)
+            .disabled(picked.isEmpty)
+            .opacity(picked.isEmpty ? 0.4 : 1)
+            .accessibilityLabel("Delete the selected recordings everywhere")
+            Button { endSelecting() } label: { SteadyText("Done", all: ["Done", "Record", "Starting"]) }
+                .buttonStyle(StyButtonStyle(primary: true))
+        } else {
+            Button { withAnimation(styMotion(.snappy(duration: 0.2))) { selecting = true; picked = [] } } label: {
+                SteadyText("Select", all: ["Select all", "Select"])
+            }
+            .buttonStyle(StyButtonStyle()).disabled(core.api == nil || tour != nil || (list ?? []).isEmpty)
             Menu {
                 Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
                 Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
             } label: { StyIcon(ic: .plus, size: 20) }
             .menuStyle(.button).buttonStyle(StyButtonStyle())
             .accessibilityLabel("Add")
-            Button(rec.starting ? "Starting" : "Record") { if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true } }
-                .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)
-                .tourTarget("audire.record")
-        }
-    }
-
-    /// The title never squeezes: on a narrow screen the buttons drop to their own row under it.
-    private var titleRow: some View {
-        HStack(spacing: StySize.space2) {
-            Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
-            Spacer(minLength: StySize.space2)
-            if !selecting { HelpButton(section: .audire, look: .bordered); sortMenu }
+            Button { if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true } } label: {
+                SteadyText(rec.starting ? "Starting" : "Record", all: ["Done", "Record", "Starting"])
+            }
+            .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)
+            .tourTarget("audire.record")
         }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: StySize.space2) {
-                    Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
-                    Spacer(minLength: StySize.space2)
-                    if !selecting { HelpButton(section: .audire, look: .bordered); sortMenu }
-                    headerButtons
-                }
-                VStack(alignment: .leading, spacing: StySize.space2) {
-                    titleRow
-                    HStack(spacing: StySize.space2) { Spacer(minLength: 0); headerButtons }
-                }
+            // One row: on the narrowest phones the title gives a little room (it scales down) before the buttons would wrap.
+            HStack(spacing: StySize.space2) {
+                Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).minimumScaleFactor(0.7)
+                    .layoutPriority(-1)
+                Spacer(minLength: StySize.space1)
+                headerButtons
             }
-            if selecting { selectionBar }
+            .animation(styMotion(.snappy(duration: 0.2)), value: selecting)
+            if selecting { selectionNote }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in
                 tapOnly = !on
                 Task { do { try await core.call { try $0.setAudireTapOnly(!on) } } catch { model.notice = whyText(error, "That didn't change") } }
@@ -341,6 +344,7 @@ struct AudireView: View {
                 // Sits outside the List so dragged recordings can drop onto any visible folder row.
                 audireFolderTree(l)
             }
+            if !l.isEmpty { sortRow }
             // A List for the swipes: right to left deletes, left to right moves. Long press has both too.
             List {
                 if inFolder != nil && shown.isEmpty {
@@ -351,7 +355,7 @@ struct AudireView: View {
                     Button {
                         if !selecting { showing = r.note }
                         else if pickable(r) { if picked.contains(r.note) { picked.remove(r.note) } else { picked.insert(r.note) } }
-                    } label: { row(r) }.buttonStyle(.plain)
+                    } label: { row(r).tourTarget(r.id == shown.first?.id ? "audire.row" : "audire.row.\(r.id)") }.buttonStyle(.plain)
                         .accessibilityAddTraits(selecting && picked.contains(r.note) ? .isSelected : [])
                         // Lifted, the card keeps its own rounded shape (not the list row's rectangle), and what is dragged
                         // is a small card with the title: Apple's look for a dragged item, as the Tabularium's cards.

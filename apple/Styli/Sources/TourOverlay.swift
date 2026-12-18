@@ -23,7 +23,7 @@ final class TourState: ObservableObject {
     private(set) var feed: TourFeed?
     /// Where each part marked with .tourTarget is, in the window. Kept even while no tour runs, as a screen measures its
     /// parts when it first shows; the tour draws again only while it runs.
-    var frames: [String: CGRect] = [:] { didSet { if active && frames != oldValue { objectWillChange.send() } } }
+    var frames: [String: CGRect] = [:] { didSet { if (active || EditorTour.shared.running != nil) && frames != oldValue { objectWillChange.send() } } }
 
     var isDone: Bool { UserDefaults.standard.bool(forKey: Self.doneKey) }
 
@@ -151,13 +151,18 @@ private let TOUR: [TourStep] = [
         P("tab.search", "Every notebook, Markdown note and PDF lives here. Search them by name."),
         P("tab.kinds", "Show only handwritten notes, Markdown or PDFs."),
         P("tab.recent", "The notes you opened last stay at hand."),
-        P("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
+        P("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like. Swipe right to see them all, or to go back out of one."),
         P("tab.add", "Make a new folder or note here."),
         P("tab.quick", "Tap Quick note to jot something down fast, or hold it for a handwritten note or today's daily note."),
         Tap(.nexus, "Now tap Nexus to see how your notes link together."),
     ]),
     TourStep(id: "nexus", section: .nexus, sample: true, title: "Your Nexus", points: [
         P(nil, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."),
+    ]),
+    TourStep(id: "nexus-views", section: .nexus, sample: true, title: "Clusters and the list", points: [
+        P("nexus.clusters", "Clusters shows the map by topic. Each topic's name sits over its notes, and the notes are named as you zoom in."),
+        P("nexus.search", "Search for a note to find it on the map, or pick one cluster from All clusters to see it on its own."),
+        P("nexus.list", "List shows the same notes as a list, grouped by topic, biggest first. Tap a note there to find it on the map."),
     ]),
     TourStep(id: "paths", section: .nexus, sample: true, title: "Paths", points: [
         P("nexus.paths", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."),
@@ -166,6 +171,9 @@ private let TOUR: [TourStep] = [
     TourStep(id: "audire", section: .audire, sample: true, title: "Audire", points: [
         P("audire.record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."),
         P("audire.list", "Each recording keeps its audio and its transcript, with who said what."),
+        P("audire.sort", "Sort the recordings by date, name or length."),
+        P("audire.row", "Tap a recording to open it: play it back, read the transcript, name who spoke and fill out its note."),
+        P("bar.audire", "While a recording runs, it sits in this bar at the bottom of every screen. Tap it there to open the full recording view, with the live note, pause and stop."),
         Tap(.trash, "Tap Trash to see where deleted notes go."),
     ]),
     TourStep(id: "trash", section: .trash, sample: true, title: "Trash", points: [
@@ -177,12 +185,16 @@ private let TOUR: [TourStep] = [
     TourStep(id: "pair", section: .settings, sample: false, title: "Link your first device", points: [
         P(nil, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, Help."),
     ]),
+    TourStep(id: "next", section: .tabularium, sample: false, title: "Where to next?", points: [
+        P(nil, "Pick one to try now. The ink and Markdown editors each have a short tour of their own. Each help button keeps this list until you have tried them all."),
+    ]),
 ]
 
 // MARK: The tour's layer
 
 struct TourOverlay: View {
     @ObservedObject private var tour = TourState.shared
+    @ObservedObject private var start = GettingStarted.shared
     let section: AppSection // the section shown: a tap on the one a point asks for moves the tour on
     let onSelectSection: (AppSection) -> Void
     var onStartPairing: () -> Void = {}
@@ -260,6 +272,10 @@ struct TourOverlay: View {
             .transition(.opacity)
             .onChange(of: tour.step, initial: true) { _, s in enter(s) }
             .onChange(of: tour.sub) { _, _ in drawTrail() }
+            .onChange(of: start.request) { _, b in
+                guard b != nil, TOUR.indices.contains(tour.step), TOUR[tour.step].id == "next" else { return }
+                tour.dismiss()
+            }
             .onChange(of: section) { _, s in
                 guard TOUR.indices.contains(tour.step) else { return }
                 let st = TOUR[tour.step]
@@ -347,6 +363,7 @@ struct TourOverlay: View {
             Text(step.title).font(StyType.heading).foregroundStyle(Sty.ink).accessibilityAddTraits(.isHeader)
             Text(point.text).font(StyType.body).foregroundStyle(Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
             if step.id == "welcome" { ComingFromPicker().padding(.top, StySize.space2) }
+            if step.id == "next" { GettingStartedList(showDone: false).multilineTextAlignment(.leading) }
             HStack(spacing: 6) {
                 if !scoped && tour.step > 0 {
                     ForEach(1...count, id: \.self) { i in
@@ -361,8 +378,11 @@ struct TourOverlay: View {
                     Button("Back") { back() }
                         .font(StyType.ui).foregroundStyle(Sty.ink).frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
                 }
+                if step.id == "next" && !scoped {
+                    Button("Pair a device") { finish(); onStartPairing() }.buttonStyle(StyButtonStyle())
+                }
                 if point.tap == nil {
-                    Button(tour.step == 0 ? "Take the tour" : (last && lastPoint ? (scoped ? "Done" : "Pair a device") : "Next")) { next(step) }
+                    Button(tour.step == 0 ? "Take the tour" : (last && lastPoint ? "Done" : "Next")) { next(step) }
                         .buttonStyle(StyButtonStyle(primary: true))
                 }
             }
@@ -387,7 +407,7 @@ struct TourOverlay: View {
             }
             return
         }
-        if tour.step == TOUR.count - 1 { finish(); onStartPairing(); GettingStarted.shared.showing = !GettingStarted.shared.open.isEmpty; return }
+        if tour.step == TOUR.count - 1 { finish(); return }
         withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step += 1 }
     }
 
@@ -409,11 +429,11 @@ struct TourOverlay: View {
 
     private func finish() {
         let scoped = tour.sectionFilter != nil
-        let pairing = !scoped && tour.step == TOUR.count - 1
+        let atList = TOUR.indices.contains(tour.step) && TOUR[tour.step].id == "next"
         tour.dismiss()
-        if !scoped && !pairing { onSelectSection(.tabularium) }
-        // A full tour (not one section's) ends on the list of what to try first.
-        if !scoped && !GettingStarted.shared.open.isEmpty { GettingStarted.shared.showing = true }
+        if !scoped { onSelectSection(.tabularium) }
+        // A full tour left before its last step still offers the list of what to try first; at that step it was shown.
+        if !scoped && !atList && !GettingStarted.shared.open.isEmpty { GettingStarted.shared.showing = true }
     }
 }
 
