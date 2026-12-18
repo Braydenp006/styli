@@ -88,13 +88,13 @@ final class AppGroupSnapshotTest: XCTestCase {
     }
 
     func testNexusCarriesStrengthsTonesAndNotebooks() {
-        // B is linked to both others, so it comes first; A and nb keep their order behind it.
+        // B is linked to both others, so it comes first; A and the notebook keep their order behind it.
         let m = NexusMap(["A", "B", "nb"], ["A", "B", "Book"], Array(repeating: "", count: 3),
                          [false, false, true], [0, 10, 5], [0, 10, 0], [0, 0, 0],
                          [0, 1], [1, 2], [0.9, 0.3], ["", ""],
                          ["Topic"], [0.25])
         let snap = NexusSnapshot.fromMap(m)
-        XCTAssertEqual(snap.nodes.map { $0.title }, ["B", "A", "nb"])
+        XCTAssertEqual(snap.nodes.map { $0.title }, ["B", "A", "Book"])
         XCTAssertEqual(snap.nodes.map { $0.notebook }, [false, false, true])
         XCTAssertEqual(snap.edgeStrengths.count, snap.edges.count)
         XCTAssertEqual(Set(snap.edgeStrengths), [0.9, 0.3])
