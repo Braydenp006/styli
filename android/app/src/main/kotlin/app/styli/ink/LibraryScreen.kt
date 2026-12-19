@@ -1818,7 +1818,7 @@ internal fun markdownCoverText(file: NoteFile): String = try {
 } catch (_: Exception) { "" }
 
 private val PANEL_W = 300.dp // the folder panel's width
-private val DRAWER_REST = 10.dp // how much of the folder panel shows when it is shut
+private val DRAWER_REST = 6.dp // how much of the folder panel shows when it is shut
 private val DRAWER_TAB_W = 22.dp
 private val DRAWER_TAB_H = 60.dp
 private const val DRAWER_TAB_AT = 0.74f // how far down the screen the folder tab sits

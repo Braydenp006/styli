@@ -28,6 +28,11 @@ final class MessagesPickerUITests: XCTestCase {
             app.launch()
             sleep(name == "nexus" ? 8 : 5)
             shoot(name)
+            if name == "nexus" { // zoomed into a cluster: its name stays
+                app.windows.firstMatch.pinch(withScale: 3.5, velocity: 3)
+                sleep(3)
+                shoot("nexus-zoomed")
+            }
             app.terminate()
         }
 

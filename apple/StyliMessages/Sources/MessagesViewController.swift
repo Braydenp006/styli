@@ -372,7 +372,7 @@ struct MessagesPickerView: View {
     /// riding their right edge low down. Drag the tab and they come out under the finger; past half way they open.
     private var drawer: some View {
         GeometryReader { g in
-            let rest: CGFloat = 8, tabW: CGFloat = 20, tabH: CGFloat = 52
+            let rest: CGFloat = 6, tabW: CGFloat = 20, tabH: CGFloat = 52
             let w = min(230, max(0, g.size.width - tabW - 10))
             let shown = min(w, max(rest, drawerPeek ?? (folderPanelOpen ? w : rest)))
             let turn = (shown - rest) / max(1, w - rest)
@@ -386,7 +386,7 @@ struct MessagesPickerView: View {
                     .accessibilityHidden(!folderPanelOpen)
                     .overlay(alignment: .topTrailing) {
                         folderTab(turn: turn, w: tabW, h: tabH)
-                            .offset(x: tabW, y: g.size.height * 0.74 - tabH / 2)
+                            .offset(x: 40, y: g.size.height * 0.74 - tabH / 2) // the tab stands at the left of its 40 point touch target
                             .gesture(
                                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
                                     .onChanged { v in

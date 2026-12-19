@@ -249,7 +249,7 @@ struct FolderDrawer: View {
     @EnvironmentObject private var model: LibraryModel
     let onFolder: (Folder?) -> Void
     let onFile: (NoteFile) -> Void
-    static let rest: CGFloat = 10 // how much of the folders shows when they are closed
+    static let rest: CGFloat = 6 // how much of the folders shows when they are closed
     static let tabW: CGFloat = 22, tabH: CGFloat = 60
     static let tabAt: CGFloat = 0.74 // how far down the page the tab sits
     @State private var dragFrom: CGFloat?
@@ -283,7 +283,7 @@ struct FolderDrawer: View {
                     )
                     .overlay(alignment: .topTrailing) {
                         tab(turn: turn)
-                            .offset(x: Self.tabW, y: g.size.height * Self.tabAt - Self.tabH / 2)
+                            .offset(x: 44, y: g.size.height * Self.tabAt - Self.tabH / 2) // the tab stands at the left of its 44 point touch target
                             .gesture(
                                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
                                     .onChanged { v in
