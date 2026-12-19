@@ -38,36 +38,67 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 
 /** What the Storage settings show and do (the folder picker lives with the app's start-up code). */
-class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit, val onImport: () -> Unit = {}, val notesDir: String = "", val onImportFolder: (String) -> Unit = {})
+class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit, val onImport: () -> Unit = {}, val notesDir: String = "", val onImportFolder: (String) -> Unit = {}, val onCopyNow: () -> Unit = {})
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
-enum class SettingsSection(val label: String, val keywords: String) {
-    LOOK_AND_FEEL("Look and feel", "theme dark light colour color outlines font appearance"),
-    PENMANSHIP("Penmanship", "pen lines shapes level hold selection lasso button double tap scribble erase stylus"), // selection is in penmanship (2026-12-13)
-    PAGES("Pages and scrolling", "paper template size orientation scroll grid fit page new note daily"),
-    TABULARIUM("Tabularium", "library folders view sort daily note quick note"),
-    SIDEBAR("Toolbar", "toolbar rail tools position top bottom left right ink colours"),
-    TRASH("Trash", "deleted restore empty"),
-    IMPORT("Import notes", "notability goodnotes samsung notes evernote notion obsidian apple notes zip pdf"),
-    STORAGE("Storage", "folder files location space"),
-    SYNC("Sync", "pair devices wifi vpn magic words"),
-    ATRIUM("Atrium", "server home computer backup ai handover move"),
-    LOCAL_AI("On-device AI", "model llama handwriting conversion offline"),
-    NOTIFICATIONS("Notifications", "alerts reminders"),
-    NEXUS("Nexus", "map palette paths fade suggestions graph"),
-    ACCESSIBILITY("Accessibility", "motion contrast text size talkback reduce"),
-    HELP("Help", "tour help buttons getting started update what's new review"),
-    ABOUT("About", "version licences privacy legal"),
-    LATER("Coming later", "coming soon planned"),
+enum class SettingsSection(val label: String, val keywords: String, val icon: String) {
+    LOOK_AND_FEEL("Look and feel", "theme dark light colour color appearance app you came from goodnotes notability onenote",
+        "M12 3a9 9 0 100 18c1.1 0 1.5-.8 1.5-1.6 0-.9-.7-1.3-.7-2.1 0-.9.7-1.5 1.6-1.5H17a4 4 0 004-4c0-4.4-4-8.8-9-8.8zM7.5 11.5h.01M9.5 7.5h.01M14.5 7h.01M17 10.5h.01"),
+    PENMANSHIP("Penmanship", "pen lines shapes level hold selection lasso button double tap scribble erase stylus handwriting", // selection is in penmanship (2026-12-13)
+        "M14 4l6 6-8.5 8.5a3 3 0 01-4.2 0l-1.8-1.8a3 3 0 010-4.2zM5.5 18.5L3 21"),
+    PAGES("Pages and scrolling", "paper template size orientation scroll grid fit page new note",
+        "M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11"),
+    TABULARIUM("Tabularium", "daily note today templates template",
+        "M3 20h18M5 20V5h3v15M9.5 20V7h3v13M14 8.2l3-.7 3 12-3 .7z"),
+    SIDEBAR("Toolbar", "toolbar rail tools position top bottom left right ink colours",
+        "M4 5h16v14H4zM8.5 5v14M5.8 9h1M5.8 12h1M5.8 15h1"),
+    TRASH("Trash", "deleted empty keep days",
+        "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"),
+    IMPORT("Import notes", "notability goodnotes samsung notes evernote notion obsidian apple notes zip pdf",
+        "M12 4v11M7 10l5 5 5-5M5 20h14"),
+    STORAGE("Storage", "folder files location space",
+        "M3 13l3-7h12l3 7v5H3zM3 13h18M7 15.5h.01"),
+    SYNC("Sync", "pair devices wifi vpn magic words",
+        "M4.5 11a7.5 7.5 0 0113.4-4.2L20 9M20 4v5h-5M19.5 13a7.5 7.5 0 01-13.4 4.2L4 15M4 20v-5h5"),
+    ATRIUM("Atrium", "server home computer backup ai readers filing linking version history time handover move",
+        "M3 9l9-5 9 5zM5.5 9v9M9.8 9v9M14.2 9v9M18.5 9v9M3 20.5h18"),
+    LOCAL_AI("On-device AI", "model llama handwriting conversion offline",
+        "M10 3l1.6 4.4L16 9l-4.4 1.6L10 15l-1.6-4.4L4 9l4.4-1.6zM18 13l.8 2.2L21 16l-2.2.8L18 19l-.8-2.2L15 16l2.2-.8z"),
+    NOTIFICATIONS("Notifications", "alerts reminders",
+        "M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 20.5a2 2 0 004 0"),
+    NEXUS("Nexus", "map palette paths fade suggested suggestions order graph",
+        "M10.8 8.2L7.2 15M13.2 8.2l3.6 6.8M8.5 17.5h7M14.5 6a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM8.5 17.5a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM20.5 17.5a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z"),
+    ACCESSIBILITY("Accessibility", "motion contrast outlines buttons fields talkback reduce animation",
+        "M12 4.5h.01M5 8.5l7 1.5 7-1.5M12 10v4.5M12 14.5L9 20M12 14.5l3 5.5"),
+    HELP("Help", "tour help buttons getting started replay",
+        "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01"),
+    ABOUT("About", "version licences privacy legal",
+        "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM12 11v6M12 7.5h.01"),
+    LATER("Coming later", "coming soon planned",
+        "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM12 7v5l3.5 2"),
+    DEVELOPERS("For developers", "developer preview cards update review milestone crash getting started",
+        "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"),
 }
+
+/** Settings' groups, in order, as Brayden drew them (2026-12-19): a card for each under its gold heading. Help and About sit
+ *  together at the end, and For developers is a row of its own after them. The same groups as the iPhone's. */
+private val SETTINGS_GROUPS: List<Pair<String, List<SettingsSection>>> = listOf(
+    "Appearance & Writing" to listOf(SettingsSection.LOOK_AND_FEEL, SettingsSection.PENMANSHIP, SettingsSection.PAGES, SettingsSection.SIDEBAR),
+    "Workspace" to listOf(SettingsSection.TABULARIUM, SettingsSection.NEXUS, SettingsSection.ATRIUM, SettingsSection.TRASH),
+    "Data & Storage" to listOf(SettingsSection.IMPORT, SettingsSection.STORAGE, SettingsSection.SYNC),
+    "System & AI" to listOf(SettingsSection.LOCAL_AI, SettingsSection.NOTIFICATIONS, SettingsSection.ACCESSIBILITY),
+    "Help & About" to listOf(SettingsSection.HELP, SettingsSection.ABOUT, SettingsSection.LATER),
+    "" to listOf(SettingsSection.DEVELOPERS),
+)
 
 /** The groups a search in Settings finds: by name, or by the settings on their page. */
 private fun settingsFound(query: String): List<SettingsSection> {
     val words = query.trim().lowercase().split(" ").filter { it.isNotEmpty() }
-    return SettingsSection.entries.filter { g ->
+    return SETTINGS_GROUPS.flatMap { it.second }.filter { g ->
         if (g == SettingsSection.LOCAL_AI && !LOCAL_AI_READY) return@filter false
         val hay = (g.label + " " + g.keywords).lowercase()
         words.all { hay.contains(it) }
@@ -91,33 +122,106 @@ private fun SettingsSearch(query: String, onQuery: (String) -> Unit, onFirst: ()
     )
 }
 
-/** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right (on a phone: the groups in a row above). */
+/**
+ * The Settings tab, as Brayden drew it: the groups as cards under gold headings, each row a gold line icon, its name, what
+ * it is set to and a chevron. On a phone a row opens its page, with a back button; on a tablet the groups stand on the left
+ * and the picked one's page beside them.
+ */
 @Composable
 fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore, shown: Boolean = true) {
-    SettingsHeading()
+    val sty = LocalSty.current
     var query by rememberSaveable { mutableStateOf("") }
     val found = settingsFound(query)
-    LaunchedEffect(query) { if (query.isNotBlank() && found.isNotEmpty() && s.section !in found) s.section = found.first() }
     if (isPhone()) {
-        SettingsSearch(query, { query = it }, { found.firstOrNull()?.let { s.section = it } }, Modifier.padding(top = StySize.space3))
-        SettingsSidebar(s, found, across = true)
+        var open by rememberSaveable { mutableStateOf<String?>(null) }
+        val page = open?.let { name -> SettingsSection.entries.firstOrNull { it.name == name } }
+        if (page != null) {
+            androidx.activity.compose.BackHandler { open = null }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(StySize.touch).stySoft(StyShapes.Md).clickable { open = null }.semantics { contentDescription = "Back to Settings" },
+                    contentAlignment = Alignment.Center,
+                ) { SvgIcon("M15 18l-6-6 6-6", sty.ink, 22.dp) }
+                Text(page.label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+            }
+            Column(Modifier.fillMaxWidth().fillMaxHeight().padding(top = StySize.space3).verticalScroll(rememberScrollState()).padding(bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                SettingsContent(s, lib, ui, storage, sync, shown, heading = false)
+            }
+            return
+        }
         // Room at the end for the section pill, so the last group is never under it.
-        Column(Modifier.fillMaxWidth().fillMaxHeight().padding(top = StySize.space3).verticalScroll(rememberScrollState()).padding(bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
-            SettingsContent(s, lib, ui, storage, sync, shown)
-            if (query.isBlank()) SettingsReviewButton(Modifier.padding(top = StySize.space5))
+        Column(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 110.dp)) {
+            SettingsHeading()
+            SettingsSearch(query, { query = it }, { found.firstOrNull()?.let { s.section = it; open = it.name } }, Modifier.padding(top = StySize.space4))
+            SettingsGroups(s, found, compact = false, modifier = Modifier.padding(top = StySize.space4)) { s.section = it; open = it.name }
+            if (query.isBlank()) SettingsReviewButton(Modifier.padding(top = StySize.space6))
         }
         return
     }
+    LaunchedEffect(query) { if (query.isNotBlank() && found.isNotEmpty() && s.section !in found) s.section = found.first() }
+    SettingsHeading()
     Row(Modifier.fillMaxWidth().padding(top = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space5)) {
-        Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        Column(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
             SettingsSearch(query, { query = it }, { found.firstOrNull()?.let { s.section = it } })
-            SettingsSidebar(s, found)
-            if (query.isBlank()) SettingsReviewButton(Modifier.padding(top = StySize.space4))
+            // The groups scroll on a short window (the tablet in landscape): without this the groups below the fold could not be reached.
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = StySize.space2)) {
+                SettingsGroups(s, found, compact = true) { s.section = it }
+                if (query.isBlank()) SettingsReviewButton(Modifier.padding(top = StySize.space5))
+            }
         }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
             SettingsContent(s, lib, ui, storage, sync, shown)
         }
     }
+}
+
+/** The groups as cards: [compact] beside the page on a tablet (the picked row tinted, no values), otherwise the phone's list. */
+@Composable
+private fun SettingsGroups(s: AppSettings, found: List<SettingsSection>, compact: Boolean, modifier: Modifier = Modifier, onPick: (SettingsSection) -> Unit) {
+    val sty = LocalSty.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (compact) StySize.space3 else StySize.space4)) {
+        if (found.isEmpty()) Text("No settings match.", Modifier.padding(StySize.space3), color = sty.inkMuted)
+        for ((title, all) in SETTINGS_GROUPS) {
+            val rows = all.filter { it in found }
+            if (rows.isEmpty()) continue
+            Column(Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.edge, StyShapes.Lg).padding(bottom = StySize.space1)) {
+                if (title.isNotEmpty()) Text(
+                    title.uppercase(), Modifier.padding(start = StySize.space4, end = StySize.space4, top = StySize.space3, bottom = StySize.space1).semantics { heading() },
+                    color = sty.honeyText, style = MaterialTheme.typography.labelMedium, letterSpacing = androidx.compose.ui.unit.TextUnit(0.08f, androidx.compose.ui.unit.TextUnitType.Em),
+                )
+                rows.forEachIndexed { k, g ->
+                    if (k > 0) HorizontalDivider(Modifier.padding(start = StySize.space4 + 36.dp, end = StySize.space4), color = sty.border)
+                    val on = compact && g == s.section
+                    key(g) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = StySize.touch + 4.dp).background(if (on) sty.honeyTint.copy(alpha = sty.honeyTint.alpha * 0.6f) else androidx.compose.ui.graphics.Color.Transparent)
+                                .clickable { onPick(g) }.padding(horizontal = StySize.space4),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+                        ) {
+                            SvgIcon(g.icon, sty.honeyText, 22.dp)
+                            Text(g.label, Modifier.weight(1f), color = if (on) sty.honeyText else sty.ink, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                            if (!compact) settingsValue(g, s, context)?.let { Text(it, color = sty.inkMuted, style = MaterialTheme.typography.bodyLarge, maxLines = 1) }
+                            StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What a Settings row shows on its right: what the page is set to, where that is quick to say. */
+private fun settingsValue(g: SettingsSection, s: AppSettings, context: android.content.Context): String? = when (g) {
+    SettingsSection.LOOK_AND_FEEL -> {
+        val dark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        StyThemes.load(context)
+        val id = if (dark) StyThemes.darkId else StyThemes.lightId
+        if (id == StyThemes.CUSTOM_ID) "Your own" else StyThemes.ALL.firstOrNull { it.id == id }?.name
+    }
+    SettingsSection.TABULARIUM -> if (s.dailyNotes) "Daily notes on" else null
+    SettingsSection.ABOUT -> runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+    else -> null
 }
 
 /**
@@ -141,7 +245,7 @@ private fun SettingsHeading() {
         Text("Settings", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
         HelpButton(4, "Settings", soft = true)
     }
-    Text("Changes apply at once and are kept for next time.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
+    Text("Changes apply automatically.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
 }
 
 /**
@@ -172,27 +276,28 @@ private fun SettingsSidebar(s: AppSettings, found: List<SettingsSection>, across
 
 /** Each group is its own composable: a change in one group cannot invalidate the others. */
 @Composable
-private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore, shown: Boolean) {
+private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore, shown: Boolean, heading: Boolean = true) {
     val sty = LocalSty.current
-    Text(s.section.label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
+    if (heading) Text(s.section.label, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
     when (s.section) {
-        SettingsSection.LOOK_AND_FEEL -> SettingsCard { LookAndFeelSettings() }
+        SettingsSection.LOOK_AND_FEEL -> { SettingsCard { LookAndFeelSettings() }; ComingFromCard() }
         SettingsSection.PENMANSHIP -> SettingsCard { PenmanshipSettings(s) }
         SettingsSection.PAGES -> SettingsCard { PageSettings(s) }
         SettingsSection.TABULARIUM -> SettingsCard { TabulariumSettings(s) }
         SettingsSection.SIDEBAR -> SidebarEditor(s)
-        SettingsSection.TRASH -> TrashSettings(lib, ui)
+        SettingsSection.TRASH -> { SettingsCard { TrashSettings(lib, ui) }; AtriumSettings(sync, only = "Trash") }
         SettingsSection.IMPORT -> ImportSettings(storage)
         SettingsSection.STORAGE -> StorageSettings(storage, sync)
         SettingsSection.SYNC -> SyncSettings(sync, shown)
         SettingsSection.ATRIUM -> AtriumSettings(sync)
         SettingsSection.LOCAL_AI -> LocalAISettings(sync)
         SettingsSection.NOTIFICATIONS -> SettingsCard { NotificationSettings() }
-        SettingsSection.NEXUS -> SettingsCard { NexusSettings(s) }
+        SettingsSection.NEXUS -> { SettingsCard { NexusSettings(s) }; AtriumSettings(sync, only = "Paths") }
         SettingsSection.ACCESSIBILITY -> SettingsCard { AccessibilitySettings() }
         SettingsSection.HELP -> HelpSettings()
         SettingsSection.ABOUT -> AboutSettings()
         SettingsSection.LATER -> SettingsCard { for (line in COMING_LATER) Note(line) }
+        SettingsSection.DEVELOPERS -> DevelopersCard()
     }
 }
 
@@ -477,7 +582,7 @@ private fun TrashSettings(lib: Library, ui: LibUi) {
     val trashScope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val sty = LocalSty.current
-    Note("Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.")
+    Note("Deleted notes stay in the trash until you bring them back or delete them for good. Once you pair with an atrium, it clears old notes after the days set below.")
     Text("${lib.trash.size} file(s) in the trash", color = sty.ink)
     // A destructive action: red, so it reads as special.
     Button(
@@ -494,14 +599,19 @@ private fun TrashSettings(lib: Library, ui: LibUi) {
 @Composable
 private fun StorageSettings(storage: StorageControls, sync: SyncCore) {
     val sty = LocalSty.current
-    Note("Notes are stored here as ordinary files.")
-    Text(storage.path, color = sty.ink, style = MaterialTheme.typography.titleMedium)
-    Text(if (storage.isDefault) "This is the default folder." else "This is not the default folder.", color = sty.inkMuted)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        Button(storage.onChoose) { Text("Choose another folder") }
-        OutlinedButton(storage.onDefault, enabled = !storage.isDefault) { Text("Use the default folder") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val copy = Storage.copyTree(context)
+    SettingsCard {
+        Note("Styli keeps your notes in its own folder on this device, and a copy of them as ordinary files in a folder you choose, so other apps can open them and they stay if Styli is removed.")
+        Text(if (copy != null) "Copy in ${Storage.treeName(copy)}" else "No copy yet", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+        Text(if (copy != null) "Brought up to date each time you leave Styli." else "Choose a folder, like Documents, to keep one.", color = sty.inkMuted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            Button(storage.onChoose) { Text(if (copy != null) "Choose another folder" else "Choose a folder") }
+            if (copy != null) OutlinedButton(storage.onCopyNow) { Text("Copy now") }
+            OutlinedButton(storage.onDefault) { Text("Bring notes in from a folder") }
+        }
+        Note("Nothing is deleted from that folder: a note you delete in Styli stays in the copy. Bringing notes in only adds the ones Styli doesn't have.")
     }
-    Note("Changing folder asks before moving anything and never deletes the old folder.")
     SyncStorageSettings(sync)
     AppBackupSettings()
 }
@@ -512,7 +622,7 @@ const val LOCAL_AI_READY = true // llama.cpp is in the app (android/llama); mirr
 /** Settings, Coming later: what is built in part but hidden, and what is planned (the iPhone's list is in SettingsView.swift). */
 private val COMING_LATER = listOf(
     "Instant notifications through Google's push service, in place of a check about every 15 minutes.",
-    "Storage per notebook, and pen and palm rejection.",
+    "Storage per notebook.",
 )
 
 /** Bringing notes over from another app (see NoteImport). */
@@ -726,14 +836,25 @@ private fun HelpSettings() {
             androidx.compose.material3.TextButton({ GettingStarted.reset(context) }) { Text("Show these under the help buttons again", color = sty.honeyText) }
         }
     }
+}
+
+/** The app you came from, on Look and feel: one pick sets the toolbar, scrolling and daily note to feel like it. */
+@Composable
+private fun ComingFromCard() {
+    val sty = LocalSty.current
     SettingsCard {
         Text("The app you came from", color = sty.ink, style = MaterialTheme.typography.titleSmall)
         Note("Picking one sets the toolbar, scrolling and daily note to feel like it. Each can still be changed on its own.")
         ComingFromPicker()
     }
+}
+
+/** For developers: each card as it looks when it comes up. Nothing is checked, sent or kept. */
+@Composable
+private fun DevelopersCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
     SettingsCard {
-        Text("For developers", color = sty.ink, style = MaterialTheme.typography.titleSmall)
-        Note("Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page and Getting started. Nothing is checked, sent or kept.")
+        Note("Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page, Getting started and the empty Trash and Audire pages. Nothing is checked, sent or kept.")
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
             OutlinedButton({ UpdateChecker.preview(context) }) { Text("View update screen") }
             OutlinedButton({ ReviewCard.preview() }) { Text("View review screen") }
@@ -741,6 +862,8 @@ private fun HelpSettings() {
             OutlinedButton({ ArtCards.preview(ArtCards.Kind.MILESTONE_1000) }) { Text("View 1,000 notes screen") }
             OutlinedButton({ ArtCards.preview(ArtCards.Kind.CRASH) }) { Text("View crash screen") }
             OutlinedButton({ GettingStarted.showing = true }) { Text("View getting started card") }
+            OutlinedButton({ EmptyCards.preview(EmptyCards.Kind.TRASH) }) { Text("View empty Trash") }
+            OutlinedButton({ EmptyCards.preview(EmptyCards.Kind.AUDIRE) }) { Text("View empty Audire") }
         }
     }
 }

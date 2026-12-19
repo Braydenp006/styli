@@ -93,7 +93,7 @@ class MarkdownActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = Storage.saved(this) ?: Vault.rootDir()
+        val root = Storage.saved(this) ?: Storage.default(this)
         val file = openable(intent.getStringExtra(PATH), root)
         if (file == null) { Toast.makeText(this, "That file cannot be opened here.", Toast.LENGTH_LONG).show(); finish(); return }
         val doc = MarkdownDoc(file)
@@ -183,7 +183,7 @@ class MarkdownActivity : ComponentActivity() {
         fun intent(context: Context, file: File) = Intent(context, MarkdownActivity::class.java).putExtra(PATH, file.path)
 
         /** The file to open: only a `.md` inside the notes folder (the one chosen in Settings), so nothing else on the device can be read or written through here. */
-        internal fun openable(path: String?, root: File = Vault.rootDir()): File? {
+        internal fun openable(path: String?, root: File): File? {
             val f = path?.let(::File)?.takeIf { Vault.isMd(it) } ?: return null
             val inside = try { f.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()) } catch (_: Exception) { false }
             return f.takeIf { inside }

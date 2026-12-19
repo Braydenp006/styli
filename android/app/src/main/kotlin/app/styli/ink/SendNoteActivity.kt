@@ -68,7 +68,7 @@ class SendNoteActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        root = Storage.saved(this) ?: Vault.rootDir()
+        root = Storage.saved(this) ?: Storage.default(this)
         // Pictures for the docs, the press and the README only, and only in a debug build: `styliShots` stands sample
         // notes in for whatever is in the folder, `styliSendState` picks the screen, `styliSendQuery` fills the search.
         val shots = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&

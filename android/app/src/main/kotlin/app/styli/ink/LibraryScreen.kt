@@ -1257,7 +1257,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         }
         GettingStartedCard()
         androidx.compose.runtime.LaunchedEffect(Unit) { UpdateChecker.checkIfNeeded(context) }
-        if (!TourState.active) { UpdateCardOverlay(); ReviewCardOverlay(); ArtCardOverlay() }
+        if (!TourState.active) { UpdateCardOverlay(); ReviewCardOverlay(); ArtCardOverlay(); EmptyCardOverlay() }
         // The 113 and 1,000 notes pages, and View All Notes / Restart App back to the top of the library.
         val noteCount = lib.root.allFiles().size
         androidx.compose.runtime.LaunchedEffect(noteCount) { ArtCards.count(context, noteCount) }

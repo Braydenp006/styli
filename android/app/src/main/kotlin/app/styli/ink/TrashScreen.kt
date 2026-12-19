@@ -73,6 +73,13 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
     }
     androidx.activity.compose.BackHandler(selecting) { stop() }
 
+    if (items.isEmpty() && !selecting) {
+        // Nothing in the trash: Brayden's empty page, the broken column, with only the help button over it.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(3, "Trash") }
+        EmptyPage(EmptyCards.Kind.TRASH)
+        return
+    }
+
     if (selecting) TitleBar({
         Button({ stop() }) { Text("Done") }
         Text("${picked.size} selected", Modifier.weight(1f).padding(start = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)

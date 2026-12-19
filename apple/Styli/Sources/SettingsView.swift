@@ -93,22 +93,19 @@ struct SettingsView: View {
                 HelpButton(section: .settings)
             }
             .padding(.trailing, statusColumn) // clear of the Duo's status icons
-            Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
+            Text("Changes apply automatically.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
             HStack(alignment: .top, spacing: StySize.space5) {
                 // The groups scroll on a short window (iPad in landscape): without this the groups below the fold
                 // cannot be reached.
                 VStack(spacing: StySize.space2) {
                     searchField
                     ScrollView {
-                        VStack(spacing: StySize.space1) {
-                            ForEach(found, id: \.self) { sectionButton($0) }
-                            if found.isEmpty { nothingFound }
-                        }
-                        .padding(.vertical, StySize.space1)
+                        groupedList(compact: true)
+                            .padding(.vertical, StySize.space1)
                         if query.isEmpty { ReviewButton().padding(.top, StySize.space5) }
                     }
                 }
-                .frame(width: 220)
+                .frame(width: 280)
                 content
             }
             .padding(.top, StySize.space4)
@@ -129,26 +126,12 @@ struct SettingsView: View {
                         HelpButton(section: .settings)
                     }
                     .padding(.trailing, statusColumn) // clear of the Duo's status icons
-                    Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
+                    Text("Changes apply automatically.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
                         .padding(.trailing, statusColumn)
                     searchField.padding(.top, StySize.space4).padding(.trailing, statusColumn)
-                    VStack(spacing: 0) {
-                        if found.isEmpty { nothingFound.frame(maxWidth: .infinity, alignment: .leading) }
-                        ForEach(Array(found.enumerated()), id: \.element) { i, g in
-                            if i > 0 { Rectangle().fill(Sty.border).frame(height: 1).padding(.leading, StySize.space4) }
-                            NavigationLink(value: g) {
-                                HStack {
-                                    Text(g.label).font(StyType.body).foregroundStyle(Sty.ink)
-                                    Spacer(minLength: 0)
-                                    StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18)
-                                }
-                                .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch + 4).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .stySurface(in: StyShape.lg)
-                    .padding(.top, StySize.space4)
+                    groupedList(compact: false)
+                        .padding(.top, StySize.space4)
+                        .padding(.trailing, statusColumn)
                     if query.isEmpty { ReviewButton().padding(.top, StySize.space6) }
                 }
                 .padding(StySize.space4)
@@ -158,13 +141,25 @@ struct SettingsView: View {
             .background(Sty.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingsSection.self) { g in
-                page(g)
-                    .padding(.horizontal, StySize.space4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(Sty.bg.ignoresSafeArea())
-                    .navigationTitle(g.label)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .onAppear { store.change { $0.section = g } }
+                // Its own head, not the navigation bar's: the back button and the name sit in the page's margins, clear of
+                // the Duo's status column when it is folded.
+                VStack(alignment: .leading, spacing: StySize.space3) {
+                    HStack(spacing: StySize.space3) {
+                        Button { if !store.phonePath.isEmpty { store.phonePath.removeLast() } } label: {
+                            SvgIcon(d: MoreIcons.back, color: Sty.ink, size: 22).frame(width: StySize.touch, height: StySize.touch).styGlassButton()
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Back to Settings")
+                        Text(g.label).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.trailing, statusColumn)
+                    page(g).padding(.trailing, statusColumn)
+                }
+                .padding(.horizontal, StySize.space4).padding(.top, StySize.space2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Sty.bg.ignoresSafeArea())
+                .toolbar(.hidden, for: .navigationBar)
+                .onAppear { store.change { $0.section = g } }
             }
         }
         .tint(Sty.honeyText)
@@ -175,16 +170,54 @@ struct SettingsView: View {
         }
     }
 
-    private func sectionButton(_ g: SettingsSection) -> some View {
-        let on = g == store.settings.section
-        return Button { store.change { $0.section = g } } label: {
-            Text(g.label).font(StyType.bodyStrong).foregroundStyle(on ? Sty.honeyText : Sty.ink)
-                .padding(.horizontal, StySize.space3).frame(maxWidth: width == .regular ? .infinity : nil, minHeight: StySize.touch, alignment: .leading)
-                .stySoft(in: StyShape.md, sunk: on)
-                .contentShape(StyShape.md)
+    /// Settings' groups as Brayden drew them: a card for each, its name in gold capitals over it, each row a gold line icon,
+    /// its name, what it is set to and a chevron. On a phone a row opens its page; beside the page on a wide screen it
+    /// picks it, and the row picked is tinted.
+    private func groupedList(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? StySize.space3 : StySize.space4) {
+            if found.isEmpty { nothingFound.frame(maxWidth: .infinity, alignment: .leading) }
+            ForEach(SettingsSection.groups.indices, id: \.self) { i in
+                let group = SettingsSection.groups[i]
+                let rows = group.sections.filter { found.contains($0) }
+                if !rows.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !group.title.isEmpty {
+                            Text(group.title.uppercased()).font(StyType.small.weight(.semibold)).tracking(0.8).foregroundStyle(Sty.honeyText)
+                                .padding(.horizontal, StySize.space4).padding(.top, StySize.space3).padding(.bottom, StySize.space1)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        ForEach(Array(rows.enumerated()), id: \.element) { k, g in
+                            if k > 0 { Rectangle().fill(Sty.border).frame(height: 1).padding(.leading, StySize.space4 + 36).padding(.trailing, StySize.space4) }
+                            row(g, compact: compact)
+                        }
+                    }
+                    .padding(.bottom, StySize.space1)
+                    .stySurface(in: StyShape.lg)
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    @ViewBuilder private func row(_ g: SettingsSection, compact: Bool) -> some View {
+        let on = compact && g == store.settings.section
+        let label = HStack(spacing: StySize.space3) {
+            SvgIcon(d: g.icon, color: Sty.honeyText, size: 22).frame(width: 24)
+            Text(g.label).font(StyType.body).foregroundStyle(on ? Sty.honeyText : Sty.ink).lineLimit(1)
+            Spacer(minLength: StySize.space2)
+            if !compact, let v = SettingsValue.of(g) {
+                Text(v).font(StyType.body).foregroundStyle(Sty.inkMuted).lineLimit(1)
+            }
+            StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18)
+        }
+        .padding(.horizontal, StySize.space4).frame(minHeight: StySize.touch + 4)
+        .background(on ? Sty.honeyTint.opacity(0.6) : Color.clear)
+        .contentShape(Rectangle())
+        if compact {
+            Button { store.change { $0.section = g } } label: { label }.buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+        } else {
+            NavigationLink(value: g) { label }.buttonStyle(.plain)
+        }
     }
 
     /// Each group is its own view: a change in one group does not rebuild the others.
@@ -195,26 +228,26 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: StySize.space3) {
                 if heading { Text(section.label).font(StyType.heading).foregroundStyle(Sty.ink) }
                 switch section {
-                case .lookAndFeel: LookAndFeelSettings().styCard()
+                case .lookAndFeel: LookAndFeelSettings().styCard(); ComingFromCard()
                 case .penmanship: PenmanshipSettings().styCard()
                 case .pages: PageSettings().styCard()
                 case .tabularium: TabulariumSettings().styCard()
                 case .sidebar: SidebarEditor()
-                case .trash: TrashCard()
+                case .trash: TrashCard(); AtriumSettingsView(only: "Trash")
                 case .import: ImportCard()
                 case .storage: StorageCard()
                 case .sync: SyncCard()
                 case .atrium: AtriumSettingsView()
                 case .localAI: LocalAISettingsView()
                 case .notifications: NotificationSettings().styCard()
-                case .nexus: NexusSettings().styCard()
+                case .nexus: NexusSettings().styCard(); AtriumSettingsView(only: "Paths")
                 case .accessibility: AccessibilitySettings().styCard()
                 case .help: HelpSettings()
                 case .about: AboutCard()
+                case .developers: DevelopersCard()
                 case .later: // what is built in part but hidden, and what is planned (the tablet's list is COMING_LATER in SettingsScreen.kt)
                     VStack(alignment: .leading, spacing: StySize.space2) {
-                        ForEach(["Instant notifications through Apple's push service, in place of checks when iOS allows.",
-                                 "Storage per notebook."], id: \.self) { Note(text: $0) }
+                        ForEach(["Storage per notebook."], id: \.self) { Note(text: $0) }
                     }.styCard()
                 }
             }
@@ -679,25 +712,54 @@ private struct HelpSettings: View {
                 }
             }
             .styCard()
-            VStack(alignment: .leading, spacing: StySize.space2) {
-                Text("The app you came from").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-                Note(text: "Picking one sets the toolbar, scrolling and daily note to feel like it. Each can still be changed on its own.")
-                ComingFromPicker()
+        }
+    }
+}
+
+/// The app you came from, on Look and feel: one pick sets the toolbar, scrolling and daily note to feel like it.
+private struct ComingFromCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            Text("The app you came from").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
+            Note(text: "Picking one sets the toolbar, scrolling and daily note to feel like it. Each can still be changed on its own.")
+            ComingFromPicker()
+        }
+        .styCard()
+    }
+}
+
+/// For developers: each card as it looks when it comes up. Nothing is checked, sent or kept.
+private struct DevelopersCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            Note(text: "Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page, Getting started and the empty Trash and Audire pages. Nothing is checked, sent or kept.")
+            FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space2) {
+                Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
+                Button("View review screen") { ReviewCard.shared.preview() }.buttonStyle(StyButtonStyle())
+                Button("View 113 notes screen") { ArtCards.shared.preview(.milestone113) }.buttonStyle(StyButtonStyle())
+                Button("View 1,000 notes screen") { ArtCards.shared.preview(.milestone1000) }.buttonStyle(StyButtonStyle())
+                Button("View crash screen") { ArtCards.shared.preview(.crash) }.buttonStyle(StyButtonStyle())
+                Button("View getting started card") { GettingStarted.shared.showing = true }.buttonStyle(StyButtonStyle())
+                Button("View empty Trash") { EmptyCards.shared.preview(.trash) }.buttonStyle(StyButtonStyle())
+                Button("View empty Audire") { EmptyCards.shared.preview(.audire) }.buttonStyle(StyButtonStyle())
             }
-            .styCard()
-            VStack(alignment: .leading, spacing: StySize.space2) {
-                Text("For developers").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-                Note(text: "Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page and Getting started. Nothing is checked, sent or kept.")
-                FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space2) {
-                    Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
-                    Button("View review screen") { ReviewCard.shared.preview() }.buttonStyle(StyButtonStyle())
-                    Button("View 113 notes screen") { ArtCards.shared.preview(.milestone113) }.buttonStyle(StyButtonStyle())
-                    Button("View 1,000 notes screen") { ArtCards.shared.preview(.milestone1000) }.buttonStyle(StyButtonStyle())
-                    Button("View crash screen") { ArtCards.shared.preview(.crash) }.buttonStyle(StyButtonStyle())
-                    Button("View getting started card") { GettingStarted.shared.showing = true }.buttonStyle(StyButtonStyle())
-                }
-            }
-            .styCard()
+        }
+        .styCard()
+    }
+}
+
+/// What a Settings row shows on its right: what the page is set to, where that is quick to say.
+private enum SettingsValue {
+    static func of(_ g: SettingsSection) -> String? {
+        switch g {
+        case .lookAndFeel:
+            let dark = UITraitCollection.current.userInterfaceStyle == .dark
+            let id = UserDefaults.standard.string(forKey: dark ? StyThemes.darkKey : StyThemes.lightKey) ?? "honey"
+            if id == StyThemes.customId { return "Your own" }
+            return StyThemes.all.first { $0.id == id }?.name
+        case .tabularium: return AppSettingsStore.shared.settings.dailyNotes ? "Daily notes on" : nil
+        case .about: return Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        default: return nil
         }
     }
 }
@@ -820,7 +882,7 @@ private struct TrashCard: View {
         _ = model.version
         let count = model.lib?.trash.count ?? 0
         return VStack(alignment: .leading, spacing: StySize.space3) {
-            Note(text: "Deleted files stay in the trash until you bring them back or delete them for good. Once paired, old trash is cleared as set in Storage.")
+            Note(text: "Deleted notes stay in the trash until you bring them back or delete them for good. Once you pair with an atrium, it clears old notes after the days set below.")
             Text("\(count) file(s) in the trash").font(StyType.body).foregroundStyle(Sty.ink)
             Button("Empty the trash for good", action: empty).buttonStyle(DangerButtonStyle()).disabled(count == 0)
         }

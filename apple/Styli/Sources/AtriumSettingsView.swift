@@ -26,7 +26,6 @@ private let atriumCards: [(String, [AtriumRow])] = [
         .toggle("ai.linker_on", "Find related notes", "Looks for notes about the same thing and lists them under each note. It changes nothing in your notes."),
         .toggle("ai.link_nightly", "Find related notes every night"),
         .number("ai.link_hour", "Hour to start, 0 to 23"),
-        .toggle("ai.path_order_by_ai", "Let the AI choose the order of suggested paths", "Off, a suggested path goes from the oldest note to the newest."),
         .number("ai.idle_minutes", "Wait before converting, in minutes", "0 means 20 minutes."),
     ]),
     ("Readers", [
@@ -46,11 +45,17 @@ private let atriumCards: [(String, [AtriumRow])] = [
         .number("history.max_versions", "Keep at most this many versions of each note"),
         .number("history.max_age_days", "Delete versions older than, in days"),
     ]),
-    ("Trash", [.number("trash_retention_days", "Keep items in the trash for, in days", "0 keeps everything until you delete it yourself.")]),
     ("Time check", [
         .toggle("time_check.on", "Check the clock before deleting anything", "It sends none of your notes to the time server."),
         .words("time_check.server", "Time server", "Like pool.ntp.org, or your router's address."),
     ]),
+]
+
+/// Atrium settings shown on another page of Settings, not under Atrium: the trash's days on Trash, the suggested paths'
+/// order on Nexus (Brayden's settings fixes, 2026-12-19).
+private let elsewhereCards: [(String, [AtriumRow])] = [
+    ("Trash", [.number("trash_retention_days", "Keep notes in the trash for, in days", "0 keeps everything until you delete it yourself. Your atrium clears the rest.")]),
+    ("Paths", [.toggle("ai.path_order_by_ai", "Let the AI choose the order of suggested paths", "Off, a suggested path goes from the oldest note to the newest.")]),
 ]
 
 /// The value at a dotted path of the hub's JSON.
@@ -78,6 +83,8 @@ private func patch(_ path: String, _ v: Any) -> String {
 }
 
 struct AtriumSettingsView: View {
+    /// One of the cards kept on another page ("Trash", "Paths"): that card alone, with no section picker.
+    var only: String? = nil
     @EnvironmentObject private var core: CoreBridge
     @State private var state: [String: Any]?
     @State private var failed: String?
@@ -90,7 +97,21 @@ struct AtriumSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
-            if let s = state {
+            if let only, let card = elsewhereCards.first(where: { $0.0 == only }) {
+                if let s = state {
+                    let offline = s["offline"] as? Bool ?? false
+                    let hub = s["hub"] as? [String: Any] ?? [:]
+                    VStack(alignment: .leading, spacing: StySize.space3) {
+                        if let toast { Text(toast).font(StyType.small).foregroundStyle(Sty.danger) }
+                        ForEach(card.1, id: \.id) { row(for: $0, hub: hub, keys: [:]) }
+                        if offline { Note(text: "Your atrium can't be reached, so this shows what it last said. Connect to change it.") }
+                    }
+                    .styCard()
+                    .disabled(offline)
+                } else if failed != nil {
+                    Note(text: only == "Trash" ? "Once you pair with an atrium, set here how long the trash keeps notes." : "Once you pair with an atrium, its AI can choose the order of suggested paths here.").styCard()
+                }
+            } else if let s = state {
                 let offline = s["offline"] as? Bool ?? false
                 let hub = s["hub"] as? [String: Any] ?? [:]
                 let keys = s["reader_keys"] as? [String: Any] ?? [:]

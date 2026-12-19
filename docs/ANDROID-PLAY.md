@@ -45,8 +45,8 @@ From now on the Play workflow builds a signed bundle on each push to main and ke
      unzip it to get `app-release.aab`.
    - In Play Console: Internal testing, Create new release. When it asks about app signing, keep **Use a Google-generated
      key** (that is Play App Signing). Upload `app-release.aab`, save, review and start the rollout.
-   - Play may first ask you to fill in a few app details or declarations (for example the All files access, microphone
-     and foreground service permissions the app uses). The dashboard lists what's missing.
+   - Play may first ask you to fill in a few app details or declarations (for example the microphone and foreground
+     service permissions the app uses; Styli no longer asks for All files access). The dashboard lists what's missing.
 4. **A service account for GitHub:**
    - In Google Cloud Console (console.cloud.google.com): make a project (any name), search for **Google Play Android
      Developer API** and enable it.
@@ -66,5 +66,6 @@ isn't on already.
 ## Switching the tablet to the Play build
 
 The Play build is signed with Google's key, so it won't install over a build you installed yourself (debug, or the local
-release build signed with the debug key). Uninstall that first. The notes are plain files in the folder you chose, so they
-stay; after installing from Play, choose the notes folder and allow "all files" again.
+release build signed with the debug key). Uninstall that first: Styli's own folder goes with it, so let it bring the copy
+of your notes up to date first (it does each time you leave the app), or check the copy folder in Settings, Storage. After
+installing from Play, choose that copy folder at the first start and the notes are brought back in.

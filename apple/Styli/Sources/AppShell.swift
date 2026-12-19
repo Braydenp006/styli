@@ -110,6 +110,7 @@ struct AppShell: View {
                     UpdateCardOverlay()
                     ReviewCardOverlay()
                     ArtCardOverlay() // the milestones and the crash page
+                    EmptyCardOverlay() // For developers' look at the empty pages
                 }
             }
             .onAppear { UpdateChecker.shared.checkIfNeeded(); cardForShots() }
@@ -462,6 +463,8 @@ struct AppShell: View {
         case "crash": ArtCards.shared.preview(.crash)
         case "review": ReviewCard.shared.preview()
         case "update": UpdateChecker.shared.preview()
+        case "emptytrash": EmptyCards.shared.preview(.trash)
+        case "emptyaudire": EmptyCards.shared.preview(.audire)
         default: break
         }
     }

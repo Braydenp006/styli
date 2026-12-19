@@ -40,6 +40,10 @@ struct AudireView: View {
         VStack(alignment: .leading, spacing: StySize.space4) {
             if let id = showing {
                 AudireNoteView(id: id, onBack: { showing = nil }, onOpen: open)
+            } else if let l = list, l.isEmpty, folders.isEmpty, tour == nil, error == nil {
+                // Nothing recorded yet: Brayden's empty Audire, its Record Audio starting a recording as Record does.
+                HStack { Spacer(minLength: 0); HelpButton(section: .audire) }
+                EmptyPage(kind: .audire) { record() }
             } else {
                 header
                 listView
@@ -88,6 +92,12 @@ struct AudireView: View {
         }
         .onChange(of: inFolder) { _, _ in picked = [] } // only what shows can be picked
         .opensNote($opening, root: folder.url, core: core)
+    }
+
+    /// Record, from the header or the empty page: the one-time notice first, then the recording.
+    private func record() {
+        guard rec.note == nil, !rec.starting, core.api != nil else { return }
+        if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true }
     }
 
     /// The recordings showing now (the open folder's), which Select can pick from.
@@ -307,7 +317,7 @@ struct AudireView: View {
             }
             .menuStyle(.button).buttonStyle(.plain)
             .accessibilityLabel("Add")
-            Button { if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true } } label: {
+            Button { record() } label: {
                 SteadyText(rec.starting ? "Starting" : "Record", all: ["Done", "Record", "Starting"])
             }
             .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)

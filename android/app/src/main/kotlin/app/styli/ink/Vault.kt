@@ -1173,17 +1173,6 @@ class Vault(val root: File, private val device: String = newWriter(), private va
          */
         private fun newWriter() = "%016x".format(java.security.SecureRandom().nextLong())
 
-        /** True if the app may use shared storage freely (the "all files" access), which the vault needs. */
-        fun hasAccess() = android.os.Environment.isExternalStorageManager()
-
-        /** Where the notes go: Documents/Tabularium. */
-        fun rootDir() = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "Tabularium")
-
-        /** Opens the system screen where the person allows it. */
-        fun openAccessSettings(context: android.content.Context) = context.startActivity(
-            android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${context.packageName}")),
-        )
-
         private val PAGE = Regex("page-(\\d+)(?:-[0-9a-f]{16})?\\.stylog")
         private const val MDNOTE = ".mdnote"
 

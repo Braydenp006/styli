@@ -195,15 +195,16 @@ fun ArtCardOverlay() {
  * the cards' own buttons (HoneyBlockButton.swift on the iPhone).
  */
 @Composable
-fun HoneyBlockButton(title: String, onHoney: Boolean = false, width: Dp? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun HoneyBlockButton(title: String, onHoney: Boolean = false, width: Dp? = null, modifier: Modifier = Modifier, lines: Color? = null, onClick: () -> Unit) {
     val sty = LocalSty.current
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val depth = 7.dp
     // As Brayden draws it: on the honey page the block is ink lines alone; on paper (Settings) honey with the same lines.
-    val face = if (onHoney) Color.Transparent else sty.honey
-    val side = if (onHoney) Color.Transparent else sty.honey
-    val ink = sty.onHoney
+    // [lines]: in that colour's lines alone, on a page that is not honey (the empty Audire's Record Audio, in the theme's gold).
+    val face = if (onHoney || lines != null) Color.Transparent else sty.honey
+    val side = if (onHoney || lines != null) Color.Transparent else sty.honey
+    val ink = lines ?: sty.onHoney
     val down = if (pressed) depth - 2.dp else 0.dp
     Box(
         modifier
@@ -234,6 +235,69 @@ fun HoneyBlockButton(title: String, onHoney: Boolean = false, width: Dp? = null,
             contentAlignment = Alignment.Center,
         ) {
             Text(title, color = ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * The pages shown where there is nothing yet, drawn from Brayden's mockups: the empty Trash (a broken column, "Nothing in
+ * here") and the empty Audire (a Roman cornu sounding, with Record Audio). They take the theme's own paper and its gold, so
+ * they read in light and dark and in every colour theme. For developers can show each one (EmptyCards.swift on the iPhone).
+ */
+object EmptyCards {
+    enum class Kind { TRASH, AUDIRE }
+    var showing by mutableStateOf<Kind?>(null)
+        private set
+    fun preview(k: Kind) { showing = k }
+    fun dismiss() { showing = null }
+}
+
+/** One empty page; the drawing inks itself in once, from its highest line down. */
+@Composable
+fun EmptyPage(kind: EmptyCards.Kind, modifier: Modifier = Modifier, onRecord: () -> Unit = {}) {
+    val context = LocalContext.current
+    val sty = LocalSty.current
+    val calm = StyA11y.calm(context)
+    val progress = remember(kind) { Animatable(if (calm) 1f else 0f) }
+    LaunchedEffect(kind) { if (calm) progress.snapTo(1f) else progress.animateTo(1f, tween(2200, easing = LinearEasing)) }
+    val t = progress.value
+    val trash = kind == EmptyCards.Kind.TRASH
+    val (art, aspect) = if (trash) EmptyTrashArt.strokes to EmptyTrashArt.ASPECT else EmptyAudireArt.strokes to EmptyAudireArt.ASPECT
+    val gold = sty.honeyText
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val w = maxWidth
+        val h = maxHeight
+        // The drawing stands on the page's foot, as wide as the mockup has it, and never taller than half the page.
+        val artW = minOf(w * (if (trash) 0.82f else 0.86f), 520.dp, h * 0.5f * aspect)
+        Canvas(Modifier.align(Alignment.BottomCenter).padding(bottom = max(16f, h.value * 0.04f).dp).size(artW, artW / aspect)) {
+            drawTraced(art, eased(t, 0.12f, 1f), gold)
+        }
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(top = h * (if (trash) 0.12f else 0.14f)).widthIn(max = 520.dp).padding(horizontal = StySize.space5).alpha(eased(t, 0f, 0.16f)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (trash) {
+                Text("Nothing in here", color = gold, fontFamily = DisplayFont, fontSize = minOf(48f, w.value * 0.12f).sp, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(StySize.space2))
+                Text("Discarded notes", color = gold.copy(alpha = 0.85f), fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            } else {
+                Text("Audio recordings and voice notes", color = gold, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(StySize.space5))
+                HoneyBlockButton("Record Audio", width = 220.dp, lines = gold, onClick = onRecord)
+            }
+        }
+    }
+}
+
+/** For developers' look at an empty page, over the app: Close takes it away. */
+@Composable
+fun EmptyCardOverlay() {
+    val kind = EmptyCards.showing ?: return
+    val sty = LocalSty.current
+    Box(Modifier.fillMaxSize().background(sty.bg).clickable(remember { MutableInteractionSource() }, null) {}) {
+        EmptyPage(kind, onRecord = { EmptyCards.dismiss() })
+        TextButton({ EmptyCards.dismiss() }, Modifier.align(Alignment.TopEnd).padding(StySize.space4)) {
+            Text("Close", color = sty.honeyText, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
