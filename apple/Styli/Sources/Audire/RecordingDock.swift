@@ -42,15 +42,15 @@ struct RecordingDockContent: View {
                     Button { rec.pause(!rec.paused) } label: {
                         Image(systemName: rec.paused ? "play.fill" : "pause.fill").font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Sty.ink)
-                            .frame(width: 34, height: 34).background(Sty.raise.opacity(0.75), in: Circle())
-                            .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
+                            .frame(width: 34, height: 34).stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                            .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel(rec.paused ? "Resume recording" : "Pause recording")
                     Button { withAnimation(RecordingDock.morph(calm)) { rec.stop(core) } } label: {
                         Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Sty.onHoney)
-                            .frame(width: 34, height: 34).background(Sty.honey, in: Circle())
-                            .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
+                            .frame(width: 34, height: 34).background(Sty.honey, in: StyShape.md)
+                            .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel("Stop recording")
                 }
@@ -100,15 +100,15 @@ struct RecordingDockVerticalContent: View {
                 Button { rec.pause(!rec.paused) } label: {
                     Image(systemName: rec.paused ? "play.fill" : "pause.fill").font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Sty.ink)
-                        .frame(width: 34, height: 34).background(Sty.raise.opacity(0.75), in: Circle())
-                        .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
+                        .frame(width: 34, height: 34).stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                        .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel(rec.paused ? "Resume recording" : "Pause recording")
                 Button { withAnimation(RecordingDock.morph(calm)) { rec.stop(core) } } label: {
                     Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Sty.onHoney)
-                        .frame(width: 34, height: 34).background(Sty.honey, in: Circle())
-                        .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Circle())
+                        .frame(width: 34, height: 34).background(Sty.honey, in: StyShape.md)
+                        .frame(minWidth: StySize.touch, minHeight: StySize.touch).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel("Stop recording")
                 }

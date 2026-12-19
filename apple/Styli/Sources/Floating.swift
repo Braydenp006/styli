@@ -23,10 +23,8 @@ extension View {
         }
     }
 
-    /// A round floating glass button's look, for an icon: the touch size, in a circle of glass.
-    func styGlassButton() -> some View {
-        frame(width: StySize.touch, height: StySize.touch).contentShape(Circle()).styGlass(in: Circle())
-    }
+    /// What was the round glass button: now the themed squircle like every other icon button (Brayden, Dec 19).
+    func styGlassButton() -> some View { styThemedButton() }
 
     /// The app's themed squircle icon button (the bordered button's look): the touch size, raised paper with a firm edge.
     func styThemedButton() -> some View {

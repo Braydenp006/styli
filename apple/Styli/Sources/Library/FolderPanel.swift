@@ -231,8 +231,25 @@ struct PanelArrow: View {
 /// from the screen's left edge, and the folders come out under the finger with the tab riding their right edge; let go past
 /// half way and they open, short of it and they go away again. A tap on the tab opens or closes them; a swipe left on the
 /// open folders, or a tap on the page beside them, closes them.
+/// How far the folders are pulled out while a finger is on them: watched by the drawer alone, so a swipe moves only it.
+final class DrawerPeek: ObservableObject {
+    static let shared = DrawerPeek()
+    @Published var x: CGFloat?
+}
+
+/// The folder list inside the drawer, kept from being rebuilt on every frame of a swipe: it changes with the library
+/// itself (it watches the model), never with how far it is pulled.
+private struct DrawerList: View, Equatable {
+    let inNote: Bool
+    let onFolder: (Folder?) -> Void
+    let onFile: (NoteFile) -> Void
+    static func == (a: Self, b: Self) -> Bool { a.inNote == b.inNote }
+    var body: some View { FolderPanel(inNote: inNote, drawer: true, onFolder: onFolder, onFile: onFile) }
+}
+
 struct FolderDrawer: View {
     @EnvironmentObject private var model: LibraryModel
+    @ObservedObject private var peek = DrawerPeek.shared
     var inNote = false
     let onFolder: (Folder?) -> Void
     let onFile: (NoteFile) -> Void
@@ -245,7 +262,7 @@ struct FolderDrawer: View {
     var body: some View {
         GeometryReader { g in
             let w = max(0, g.size.width - Self.tabW - 16) // open, the tab still fits beside them
-            let shown = min(w, max(Self.rest, model.panelPeek ?? (model.panelShown ? w : Self.rest)))
+            let shown = min(w, max(Self.rest, peek.x ?? (model.panelShown ? w : Self.rest)))
             let turn = (shown - Self.rest) / max(1, w - Self.rest)
             ZStack(alignment: .topLeading) {
                 if model.panelShown {
@@ -265,9 +282,9 @@ struct FolderDrawer: View {
                         )
                         .accessibilityHidden(true)
                 }
-                FolderPanel(inNote: inNote, drawer: true, onFolder: onFolder, onFile: onFile)
+                DrawerList(inNote: inNote, onFolder: onFolder, onFile: onFile).equatable()
                     .frame(width: w)
-                    .allowsHitTesting(model.panelShown && model.panelPeek == nil)
+                    .allowsHitTesting(model.panelShown && peek.x == nil)
                     .accessibilityHidden(!model.panelShown)
                     .styDepth(.card, in: Rectangle())
                     .opacity(shown > 0 ? 1 : 0) // its shadow stays off the screen's edge while it is shut

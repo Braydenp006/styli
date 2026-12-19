@@ -901,7 +901,7 @@ private struct PlayerBar: View {
         HStack(spacing: StySize.space3) {
             Button { player.toggle() } label: {
                 Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(.body, weight: .semibold)).foregroundStyle(Sty.onHoney)
-                    .frame(width: StySize.touch, height: StySize.touch).background(Sty.honey, in: Circle())
+                    .frame(width: StySize.touch, height: StySize.touch).background(Sty.honey, in: StyShape.md)
             }
             .buttonStyle(.plain).accessibilityLabel(player.playing ? "Pause" : "Play")
             Text(Audire.clock(player.positionMs)).font(StyType.small).foregroundStyle(Sty.inkMuted).monospacedDigit()

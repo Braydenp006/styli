@@ -5,6 +5,8 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -140,9 +142,9 @@ fun ClashScreen(note: NoteFile, root: File, lib: Library, ui: LibUi, sync: SyncC
             verticalArrangement = Arrangement.spacedBy(StySize.space4),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.sizeIn(minWidth = StySize.touch, minHeight = StySize.touch).semantics { contentDescription = "Back" },
+                Box(
+                    Modifier.size(StySize.touch).stySoft(StyShapes.Md).clickable(onClick = onClose).semantics { contentDescription = "Back" },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Box(Modifier.rotate(180f)) { StyIcon(Ic.CHEVRON, sty.ink) }
                 }

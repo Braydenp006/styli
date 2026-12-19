@@ -956,10 +956,10 @@ private struct RecordingMic: View {
                 } label: {
                     StyIcon(ic: .audire, color: iconColor, size: 20)
                         .frame(width: 40, height: 40)
-                        .contentShape(Circle())
+                        .contentShape(StyShape.md)
                 }
                 .buttonStyle(.plain)
-                .styGlass(in: Circle(), tinted: true)
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
                 .accessibilityLabel(rec.starting ? "Starting recording" : (open ? "Hide the recording controls" : "Recording: show the controls"))
 
                 if open {

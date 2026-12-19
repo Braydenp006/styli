@@ -202,9 +202,9 @@ struct MessagesPickerView: View {
                 Button { up() } label: {
                     Image(systemName: "chevron.left")
                         .font(StyType.caption)
-                        .foregroundStyle(Sty.honeyText)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(Sty.honeyTint))
+                        .foregroundStyle(Sty.ink)
+                        .frame(width: 32, height: 32)
+                        .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false) // the themed squircle, as everywhere
                 }
                 .buttonStyle(.plain)
                 Text(currentFolder)

@@ -1542,3 +1542,17 @@ private struct NotificationSettings: View {
         .buttonStyle(.plain)
     }
 }
+
+/// Settings' pages hide the navigation bar for their own head, and a hidden bar turns off iOS's swipe back from the left
+/// edge. This keeps the swipe (Brayden, Dec 19): back out of a Settings page as out of any iPhone page. It begins only when
+/// there is a page to go back to, so it never takes a swipe from a page at the bottom of its stack.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
+    }
+}
