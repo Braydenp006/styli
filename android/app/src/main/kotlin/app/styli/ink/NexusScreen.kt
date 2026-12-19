@@ -185,7 +185,6 @@ private sealed interface NexusLoad {
     data class Ready(val map: NexusMap) : NexusLoad
 }
 
-private const val ZOOM_OUT = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3M8 11h6" // a magnifier with a minus
 private const val CARD_DOCK = 170.0 // half the card and its margin: a picked note sits in the middle of what is left
 private const val HUB_LINKS = 5
 private const val REVEAL_GAP = 0.45f // the tour's reveal: seconds between one constellation starting and the next, round the chart
@@ -533,7 +532,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         },
     )
     // The view the map opens at, and the way back to it once zoomed in.
-    val home = remember(m, stage) { if (stage.first > 0f) NexusMap.fit(m, stage.first.toDouble(), stage.second.toDouble(), 24.0) else null }
+    val home = remember(m, stage) { if (stage.first > 0f) fitWhole(m, rings, stage.first.toDouble(), stage.second.toDouble()) else null }
     val dash = remember { DashPathEffect(floatArrayOf(6f, 5f), 0f) }
     fun fly(to: NexusView) {
         val from = view ?: return
@@ -611,7 +610,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 .drawBehind {
                     val w = size.width / d; val h = size.height / d
                     if (stage != (w to h)) stage = w to h
-                    val v = view ?: NexusMap.fit(m, w.toDouble(), h.toDouble(), 24.0).also { view = it }
+                    val v = view ?: fitWhole(m, rings, w.toDouble(), h.toDouble()).also { view = it }
                     val ox = (w / 2 + v.x).toFloat(); val oy = (h / 2 + v.y).toFloat(); val s = v.scale.toFloat()
                     val mx = ox + tilt.first; val my = oy + tilt.second // the chart stays put; the notes on it lean
                     drawIntoCanvas { cv ->
@@ -708,12 +707,17 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         }
 
                         // Zoomed out, each cluster's name sits over its notes, as on the iPhone; the notes are named as you zoom in.
-                        if (rv == null && r == null && v.scale <= HUB_ZOOM) {
+                        // Zoomed into a cluster its name stays, over its ring, held at the top of the chart while the ring runs off it.
+                        if (rv == null && r == null) {
                             text.typeface = revealFont; text.textAlign = Paint.Align.CENTER
                             val size = text.textSize; text.textSize = 13f; text.letterSpacing = 0.14f
-                            for ((t, at, _) in rings) {
+                            for ((t, at, reach) in rings) {
                                 val label = m.topicName.getOrNull(t)?.takeIf { it.isNotEmpty() }?.uppercase() ?: continue
-                                val x = mx + at.first.toFloat() * s; val y = my + at.second.toFloat() * s
+                                val zoomed = v.scale > HUB_ZOOM
+                                val top = my + ((at.second - reach) * s).toFloat() - 8; val bottom = my + ((at.second + reach) * s).toFloat()
+                                if (zoomed && (bottom < 60f || top > h)) continue
+                                val x = if (zoomed) (mx + at.first.toFloat() * s).coerceIn(90f, maxOf(90f, w - 90f)) else mx + at.first.toFloat() * s
+                                val y = if (zoomed) maxOf(top, 34f) else my + at.second.toFloat() * s
                                 if (x < -80 || y < -20 || x > w + 80 || y > h + 20) continue
                                 val dim = onlyTopic != null && onlyTopic != t
                                 text.style = Paint.Style.STROKE; text.strokeWidth = 3f; text.color = withAlpha(paper, if (dim) 0.5f else 0.9f)
@@ -754,12 +758,15 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 },
         )
 
-        // The way back to the whole map (or the whole path): one squircle in the chart's corner, its corner following the
-        // chart's rounded frame (12 dp in, its radius the smaller of 48 and a third of the chart's short side).
+        // The way back to the whole map (or the whole path): one squircle up in the chart's corner (Brayden), as close as it
+        // can sit with its own corner still 6 dp inside the rim's curve (the frame 12 dp in, its radius the smaller of 48
+        // and a third of the chart's short side). Left of the card docked at the top right on a tablet.
         if (stage.first > 0f && !(pathsOpen && wide)) {
-            val rim = 12f + min(48f, min(stage.first, stage.second) / 3f) - StySize.radiusMd.value
+            val corner = min(48f, min(stage.first, stage.second) / 3f)
+            val r = StySize.radiusMd.value
+            val rim = max(16f, 12f + corner - r - (corner - 6f - r) / kotlin.math.sqrt(2f))
             Box(
-                Modifier.align(Alignment.TopEnd).padding(top = rim.dp, end = rim.dp).size(StySize.touch)
+                Modifier.align(Alignment.TopEnd).padding(top = rim.dp, end = rim.dp + if (picked >= 0) (dock * 2).dp else 0.dp).size(StySize.touch)
                     .stySoft(RoundedCornerShape(StySize.radiusMd))
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                         val r = route
@@ -913,16 +920,21 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
             }
         }
 
-        // Zoomed in: a way back to the whole map, top right (left of the card docked there on a wide screen).
-        val v = view
-        if (v != null && home != null && v.scale > home.scale * 1.05) Box(
-            Modifier.align(Alignment.TopEnd).padding(top = StySize.space4, end = StySize.space4 + if (picked >= 0 && stop < 0) (dock * 2).dp else 0.dp)
-                .size(44.dp).clip(CircleShape).background(sty.surface).border(1.dp, sty.edge, CircleShape)
-                .clickable(role = androidx.compose.ui.semantics.Role.Button) { fly(home) }
-                .semantics { contentDescription = "Back to the whole map" },
-            contentAlignment = Alignment.Center,
-        ) { SvgIcon(ZOOM_OUT, sty.ink) }
     }
+}
+
+/** The whole map in the middle of the chart, counting the clusters' rings (28 dp past their notes) and the names above
+ *  them, so what is drawn sits in the middle and not only the dots (the iPhone's framed). */
+private fun fitWhole(m: NexusMap, rings: List<Triple<Int, Pair<Double, Double>, Double>>, w: Double, h: Double): NexusView {
+    if (m.size == 0) return NexusView(1.0, 0.0, 0.0)
+    var x0 = m.x.min(); var x1 = m.x.max(); var y0 = m.y.min(); var y1 = m.y.max()
+    for ((_, at, reach) in rings) {
+        x0 = minOf(x0, at.first - reach - 28); x1 = maxOf(x1, at.first + reach + 28)
+        y0 = minOf(y0, at.second - reach - 28); y1 = maxOf(y1, at.second + reach + 28)
+    }
+    val names = 22.0; val pad = 18.0
+    val s = minOf((w - 2 * pad) / maxOf(x1 - x0, 1.0), (h - 2 * pad - names) / maxOf(y1 - y0, 1.0)).coerceIn(0.15, 6.0)
+    return NexusView(s, -(x0 + x1) / 2 * s, -(y0 + y1) / 2 * s + names / 2)
 }
 
 private fun withAlpha(c: Int, a: Float) = (c and 0x00FFFFFF) or (Math.round(a * 255).coerceIn(0, 255) shl 24)

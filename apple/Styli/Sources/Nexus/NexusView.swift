@@ -384,6 +384,7 @@ private struct NexusChart: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.bottomBarDocked) private var bottomBarDocked
+    @Environment(\.sideBarRoom) private var sideBarRoom
     @Environment(\.onScrollMinimize) private var onMinimize
     @ObservedObject private var settings = AppSettingsStore.shared
     @StateObject private var tilt = TiltReader()
@@ -467,13 +468,27 @@ private struct NexusChart: View {
 
     /// The whole map (or, with [path] and a path open, its stops) in the middle of what is left uncovered: the menu pill
     /// floats over the bottom of the chart, so the middle is that much higher than the chart's own middle.
+    /// The middle is taken from what the bar leaves uncovered: the standing bar on the left in landscape (then no pill along
+    /// the bottom), or the pill along the bottom. The whole map counts its clusters' rings and the names over them, so what
+    /// is drawn sits in the middle, not only the dots.
     private func framed(_ size: CGSize, path: Bool) -> NexusCam {
-        let cover = bottomBarDocked ? 96.0 : 0.0
-        let w = Double(size.width), h = max(1, Double(size.height) - cover)
+        let left = Double(sideBarRoom)
+        let cover = left > 0 ? 0.0 : (bottomBarDocked ? 96.0 : 0.0)
+        let w = max(1, Double(size.width) - left), h = max(1, Double(size.height) - cover)
         let placed = path && pathsOpen ? Array(Set((route?.at ?? []).filter { $0 >= 0 })) : []
-        let v = (placed.count >= 2 ? fitPoints(placed.map { m.x[$0] }, placed.map { m.y[$0] }, w, h, 48, offsetX: -shift) : nil)
-            ?? NexusMap.fit(m, w, h, 24)
-        return NexusCam(v.scale, v.x, v.y - cover / 2)
+        if placed.count >= 2, let v = fitPoints(placed.map { m.x[$0] }, placed.map { m.y[$0] }, w, h, 48, offsetX: -shift) {
+            return NexusCam(v.scale, v.x + left / 2, v.y - cover / 2)
+        }
+        guard m.size > 0 else { return NexusCam(1, left / 2, -cover / 2) }
+        var x0 = m.x.min()!, x1 = m.x.max()!, y0 = m.y.min()!, y1 = m.y.max()!
+        for r in prep?.rings ?? NexusPrep(m).rings {
+            x0 = min(x0, r.x - r.reach - 28); x1 = max(x1, r.x + r.reach + 28)
+            y0 = min(y0, r.y - r.reach - 28); y1 = max(y1, r.y + r.reach + 28)
+        }
+        let names = 22.0 // the cluster names stand above the rings, the same size at any zoom
+        let pad = 18.0
+        let sc = min((w - 2 * pad) / max(x1 - x0, 1), (h - 2 * pad - names) / max(y1 - y0, 1)).coerceIn(0.15, 6.0)
+        return NexusCam(sc, -(x0 + x1) / 2 * sc + left / 2, -(y0 + y1) / 2 * sc - cover / 2 + names / 2)
     }
 
     /// A path opened afresh: the map shows the whole of it.
@@ -590,7 +605,9 @@ private struct NexusChart: View {
                 // corner so they sit inside the chart's rim rather than over it.
                 // Set in by the plate's inner rule (6) plus its corner less the button's own, so the button's corner and
                 // the rim's corner share a centre and the two curves run side by side.
-                let inset = 6 + min(NexusSkyDraw.CORNER, min(geo.size.width, geo.size.height) / 3) - StySize.radiusMd
+                // Up in the corner (Brayden): the closest the button can sit with its own corner still 6 inside the rim's curve.
+                let rim = min(NexusSkyDraw.CORNER, min(geo.size.width, geo.size.height) / 3)
+                let inset = max(12, 6 + rim - StySize.radiusMd - (rim - 6 - StySize.radiusMd) / CGFloat(2).squareRoot())
                 mapTools
                     .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : inset)
                     .padding(.top, inset)
@@ -839,10 +856,15 @@ private struct NexusChart: View {
 
         // Each cluster's name above its dots while the map is zoomed out (only the shown one when a cluster is picked), so
         // a cluster reads by its topic and its notes are named only once zoomed in.
-        if rv == nil && route == nil && v.scale <= HUB_ZOOM {
+        // Zoomed into a cluster its name stays: over its ring, or held at the top of the chart while the ring runs off it.
+        if rv == nil && route == nil {
             for r in prep.rings where onlyTopic == nil || r.topic == onlyTopic {
                 guard r.topic >= 0, r.topic < m.topicName.count, !m.topicName[r.topic].isEmpty else { continue }
-                let cx = mx + r.x * s, topY = my + (r.y - r.reach) * s - 6 // over the cluster's ring, worked out once in prep
+                let cx0 = mx + r.x * s, ringTop = my + (r.y - r.reach) * s - 6 // over the cluster's ring, worked out once in prep
+                let ringBottom = my + (r.y + r.reach) * s
+                if v.scale > HUB_ZOOM && (ringBottom < 60 || ringTop > h) { continue }
+                let topY = v.scale > HUB_ZOOM ? max(ringTop, 34) : ringTop
+                let cx = v.scale > HUB_ZOOM ? min(max(cx0, 90), w - 90) : cx0
                 if cx < -80 || cx > w + 80 || topY < -20 || topY > h + 40 { continue }
                 c.draw(Text(m.topicName[r.topic]).font(.custom("Marcellus", size: 14, relativeTo: .footnote)).foregroundColor(topicColour[r.topic]),
                        at: CGPoint(x: cx, y: topY), anchor: .bottom)

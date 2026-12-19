@@ -111,15 +111,7 @@ struct LibraryView: View {
                     if panelSwipe {
                         panelSwipe = false
                         let open = g.translation.width > 110 || g.predictedEndTranslation.width > 260
-                        if open {
-                            withAnimation(styMotion(.spring(response: 0.3, dampingFraction: 0.86))) { model.panelShown = true; model.panelPeek = nil }
-                        } else {
-                            withAnimation(styMotion(.spring(response: 0.28, dampingFraction: 1))) { model.panelPeek = 0 } completion: {
-                                var t = Transaction()
-                                t.disablesAnimations = true
-                                withTransaction(t) { model.panelPeek = nil }
-                            }
-                        }
+                        withAnimation(styMotion(.spring(response: 0.32, dampingFraction: 0.88))) { model.panelShown = open; model.panelPeek = nil }
                         return
                     }
                     guard swipeBackActive, let f = inFolder else {
@@ -144,8 +136,8 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .overlay(alignment: .bottomTrailing) { if !ui.selecting { buttons(lib, here) } }
-        // The folder tab on the left edge, halfway down: a tap or a swipe in from the edge slides the folders out.
-        .overlay(alignment: .leading) { FolderArrowButton(size: 60, tab: true) }
+        // The folders as a drawer at the left edge, its tab low down: drag the tab, tap it, or swipe in from the page.
+        .overlay { if !ui.selecting { FolderDrawer(onFolder: { f in set { ui.openFolder = f } }, onFile: { f in model.show(f) }) } }
         .overlayPreferenceValue(AddAnchor.self) { a in GeometryReader { g in if addOpen, let a { addPopout(g[a], g, here) } } }
         // A note's cover menu (Cover... on a note): its own cover, the saved designs, a new cover.
         .background {

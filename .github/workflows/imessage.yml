@@ -110,6 +110,19 @@ jobs:
           echo "name=$(echo "$type" | sed 's/.*SimDeviceType\.//')" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b
+          # The conversation in the pictures is with George: a contact on the number of the simulator's sample
+          # conversation, with any other contact on that number taken off it, then a restart so Messages reads it afresh.
+          printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nN:;George;;;\r\nFN:George\r\nTEL;TYPE=CELL:+1 (888) 555-1212\r\nEND:VCARD\r\n' > "$RUNNER_TEMP/george.vcf"
+          xcrun simctl addmedia "$id" "$RUNNER_TEMP/george.vcf" || echo "addmedia refused the contact"
+          sleep 3
+          ab=$(find ~/Library/Developer/CoreSimulator/Devices/"$id"/data/Library/AddressBook -name 'AddressBook-v22.abcddb' | head -1)
+          if [ -n "$ab" ]; then
+            sqlite3 "$ab" "DELETE FROM ZABCDPHONENUMBER WHERE ZFULLNUMBER LIKE '%555%1212%' AND ZOWNER NOT IN (SELECT Z_PK FROM ZABCDRECORD WHERE ZFIRSTNAME='George');" || true
+            sqlite3 "$ab" "SELECT ZFIRSTNAME, ZLASTNAME FROM ZABCDRECORD WHERE ZFIRSTNAME IS NOT NULL;" || true
+          fi
+          xcrun simctl shutdown "$id"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b
           xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 
       - name: Open Styli in Messages

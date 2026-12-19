@@ -181,12 +181,6 @@ struct ArtCardOverlay: View {
                     .frame(minHeight: StySize.touch)
                     .padding(.top, StySize.space2)
                     .opacity(Double(eased(t, 0.3, 0.46)))
-                if k == .crash {
-                    Text("The report opens in an email first. It holds what went wrong in Styli's code, your device model and system version, never your notes.")
-                        .font(StyType.small).foregroundStyle(Sty.onHoney.opacity(0.55)).multilineTextAlignment(.center)
-                        .padding(.top, StySize.space1)
-                        .opacity(Double(eased(t, 0.3, 0.46)))
-                }
                 Spacer(minLength: 0)
             }
             .frame(width: column)

@@ -91,6 +91,8 @@ struct MessagesPickerView: View {
     /// Where the shelf is: empty is the top of the library, the same place Tabularium opens on.
     @State private var currentFolder = ""
     @State private var folderPanelOpen = false
+    @State private var drawerPeek: CGFloat? // how far the folders are pulled out while the tab is being dragged
+    @State private var drawerFrom: CGFloat?
     /// The cover pictures and the first words read so far, by note path: kept for the life of the sheet so scrolling
     /// costs nothing.
     @State private var covers: [String: UIImage] = [:]
@@ -159,21 +161,10 @@ struct MessagesPickerView: View {
             }
             .padding(.horizontal, StySize.space3)
             .padding(.top, StySize.space2)
-            if folderPanelOpen {
-                panel
-                    .frame(width: 210)
-                    .padding(.leading, StySize.space2)
-                    .padding(.top, StySize.space2)
-                    .padding(.bottom, StySize.space7)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-            }
+            drawer
             if exporting {
                 exportingCard.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }
-        // The folder tab on the left edge, halfway down, as in the Tabularium: it rides the open panel's edge.
-        .overlay(alignment: .leading) {
-            folderTab.offset(x: folderPanelOpen ? 210 + StySize.space2 : 0)
         }
         // The Tabularium's swipes: in from the left edge opens the folders, back across closes them, and a swipe right
         // anywhere else goes up out of a folder.
@@ -182,15 +173,14 @@ struct MessagesPickerView: View {
                 let dx = g.translation.width, dy = g.translation.height
                 guard abs(dx) > abs(dy) * 1.3 else { return }
                 if folderPanelOpen {
-                    if dx < -60 { folderPanelOpen = false }
+                    if dx < -60 { setDrawer(false) }
                 } else if g.startLocation.x < 28, dx > 50 {
-                    folderPanelOpen = true
+                    setDrawer(true)
                 } else if dx > 90, !currentFolder.isEmpty, !searching {
                     up()
                 }
             }
         )
-        .animation(styMotion(.easeInOut(duration: 0.18)), value: folderPanelOpen)
         .animation(styMotion(.easeInOut(duration: 0.18)), value: currentFolder)
         .task(id: reloader.token) {
             load()
@@ -299,7 +289,7 @@ struct MessagesPickerView: View {
                 ForEach(childFolders) { folder in
                     Button {
                         currentFolder = folder.id
-                        folderPanelOpen = false
+                        setDrawer(false)
                     } label: {
                         ShelfFolderTile(name: folder.name, color: folder.color, total: folder.count,
                                         pinned: folder.pinned, width: folderTileWidth)
@@ -349,7 +339,7 @@ struct MessagesPickerView: View {
                     .font(StyType.caption)
                     .foregroundStyle(Sty.ink)
                 Spacer(minLength: 0)
-                Button { folderPanelOpen = false } label: {
+                Button { setDrawer(false) } label: {
                     Image(systemName: "xmark")
                         .font(StyType.caption)
                         .foregroundStyle(Sty.inkMuted)
@@ -373,18 +363,57 @@ struct MessagesPickerView: View {
                 .padding(.bottom, StySize.space3)
             }
         }
-        .background(RoundedRectangle(cornerRadius: StySize.radiusLg, style: .continuous).fill(Sty.surface))
-        .overlay(
-            RoundedRectangle(cornerRadius: StySize.radiusLg, style: .continuous)
-                .strokeBorder(Sty.edge, lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
+        .background(Sty.bg.ignoresSafeArea())
+        .overlay(alignment: .trailing) { Rectangle().fill(Sty.honey.opacity(0.55)).frame(width: 1.5).ignoresSafeArea() }
+        .shadow(color: Color.black.opacity(0.10), radius: 8, x: 2, y: 0)
+    }
+
+    /// The folders as a drawer, as in the Tabularium (FolderDrawer): always a little open at the left edge, the narrow tab
+    /// riding their right edge low down. Drag the tab and they come out under the finger; past half way they open.
+    private var drawer: some View {
+        GeometryReader { g in
+            let rest: CGFloat = 8, tabW: CGFloat = 20, tabH: CGFloat = 52
+            let w = min(230, max(0, g.size.width - tabW - 10))
+            let shown = min(w, max(rest, drawerPeek ?? (folderPanelOpen ? w : rest)))
+            let turn = (shown - rest) / max(1, w - rest)
+            ZStack(alignment: .topLeading) {
+                if folderPanelOpen {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { setDrawer(false) }.accessibilityHidden(true)
+                }
+                panel
+                    .frame(width: w, height: g.size.height)
+                    .allowsHitTesting(folderPanelOpen && drawerPeek == nil)
+                    .accessibilityHidden(!folderPanelOpen)
+                    .overlay(alignment: .topTrailing) {
+                        folderTab(turn: turn, w: tabW, h: tabH)
+                            .offset(x: tabW, y: g.size.height * 0.74 - tabH / 2)
+                            .gesture(
+                                DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                                    .onChanged { v in
+                                        if drawerFrom == nil { drawerFrom = shown }
+                                        var t = Transaction(); t.disablesAnimations = true
+                                        withTransaction(t) { drawerPeek = min(w, max(rest, (drawerFrom ?? shown) + v.translation.width)) }
+                                    }
+                                    .onEnded { v in
+                                        let from = drawerFrom ?? shown
+                                        drawerFrom = nil
+                                        setDrawer(from + v.predictedEndTranslation.width > w / 2)
+                                    }
+                            )
+                    }
+                    .offset(x: shown - w)
+            }
+        }
+    }
+
+    private func setDrawer(_ open: Bool) {
+        withAnimation(styMotion(.spring(response: 0.32, dampingFraction: 0.88))) { folderPanelOpen = open; drawerPeek = nil }
     }
 
     private func panelRow(path: String, name: String, color: UInt32?, count: Int, depth: Int) -> some View {
         Button {
             currentFolder = path
-            folderPanelOpen = false
+            setDrawer(false)
         } label: {
             HStack(spacing: StySize.space2) {
                 FolderIcon(color: color.map { Color(argb: $0) } ?? Sty.borderStrong)
@@ -410,22 +439,22 @@ struct MessagesPickerView: View {
         .buttonStyle(.plain)
     }
 
-    private var folderTab: some View {
-        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 12, topTrailing: 12), style: .continuous)
-        return Button { folderPanelOpen.toggle() } label: {
-            Image(systemName: "chevron.right")
-                .font(StyType.caption.weight(.semibold))
-                .foregroundStyle(Sty.honeyText)
-                .rotationEffect(.degrees(folderPanelOpen ? 180 : 0))
-                .frame(width: 24, height: 56)
-                .background(Sty.honeyTint, in: shape)
-                .background(Sty.surface, in: shape)
-                .overlay(shape.strokeBorder(Sty.honeyText.opacity(0.55), lineWidth: 1))
-                .frame(width: 40, height: 56, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(folderPanelOpen ? "Close the folders" : "Folders")
+    private func folderTab(turn: CGFloat, w: CGFloat, h: CGFloat) -> some View {
+        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 10, topTrailing: 10), style: .continuous)
+        return Image(systemName: "chevron.right")
+            .font(StyType.caption.weight(.semibold))
+            .foregroundStyle(Sty.honeyText)
+            .rotationEffect(.degrees(180 * turn))
+            .frame(width: w, height: h)
+            .background(Sty.bg, in: shape)
+            .overlay(TabOutline().stroke(Sty.honey.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)))
+            .frame(width: 40, height: h, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { setDrawer(!folderPanelOpen) }
+            .accessibilityElement()
+            .accessibilityLabel(folderPanelOpen ? "Close the folders" : "Folders")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { setDrawer(!folderPanelOpen) }
     }
 
     private var empty: some View {
@@ -586,5 +615,20 @@ struct MessagesPickerView: View {
     /// Back up one shelf: the back chevron beside the search field.
     private func up() {
         currentFolder = currentFolder.split(separator: "/").dropLast().joined(separator: "/")
+    }
+}
+
+/// The folder tab's outline: top, rounded outer end, bottom, open where it meets the drawer.
+private struct TabOutline: SwiftUI.Shape {
+    func path(in r: CGRect) -> Path {
+        let k: CGFloat = 10, x = r.maxX - 0.75, top = r.minY + 0.75, bottom = r.maxY - 0.75
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: top))
+        p.addLine(to: CGPoint(x: x - k, y: top))
+        p.addQuadCurve(to: CGPoint(x: x, y: top + k), control: CGPoint(x: x, y: top))
+        p.addLine(to: CGPoint(x: x, y: bottom - k))
+        p.addQuadCurve(to: CGPoint(x: x - k, y: bottom), control: CGPoint(x: x, y: bottom))
+        p.addLine(to: CGPoint(x: r.minX, y: bottom))
+        return p
     }
 }

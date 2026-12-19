@@ -12,6 +12,25 @@ final class MessagesPickerUITests: XCTestCase {
     }
 
     func testStyliInMessages() throws {
+        // The honey cards as they come up, for a look at them (not App Store pictures).
+        for card in ["113", "1000", "crash", "review", "update"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-styliShots", "YES", "-styliCard", card]
+            app.launch()
+            sleep(5)
+            shoot("card-\(card)")
+            app.terminate()
+        }
+        // The folder tab shut and open, and the Nexus, on the sample notes, for a look at them.
+        for (name, args) in [("tab-shut", [String]()), ("tab-open", ["-styliPanel", "YES"]), ("nexus", ["-styliSection", "nexus"])] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-styliShots", "YES", "-styliSample", "YES"] + args
+            app.launch()
+            sleep(name == "nexus" ? 8 : 5)
+            shoot(name)
+            app.terminate()
+        }
+
         // The app writes a sample shelf into the app group, so the picker has notes to show.
         let styli = XCUIApplication()
         styli.launchArguments = ["-styliShots", "YES", "-styliMessagesSample", "YES"]

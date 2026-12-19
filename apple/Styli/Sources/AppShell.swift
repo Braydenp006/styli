@@ -112,7 +112,7 @@ struct AppShell: View {
                     ArtCardOverlay() // the milestones and the crash page
                 }
             }
-            .onAppear { UpdateChecker.shared.checkIfNeeded() }
+            .onAppear { UpdateChecker.shared.checkIfNeeded(); cardForShots() }
             // While a tour step (or CI screenshot sample) shows the sample, the sections are given it in place of the notes folder.
             .environmentObject(activeFeed?.library ?? model)
             .environment(\.tourFeed, activeFeed)
@@ -431,12 +431,13 @@ struct AppShell: View {
     /// note for the Tabularium; opening a file leaves the note that was open first.
     @ViewBuilder private func panel(inNote: Bool) -> some View {
         let here = inNote == (model.open != nil || model.markdown != nil || model.settling != nil)
-        let shown = (model.panelShown || (model.panelPeek != nil && !inNote)) && here
+        // The Tabularium carries its folders itself, as a drawer (FolderDrawer); this is the one over an open note.
+        let shown = model.panelShown && here && inNote
         ZStack {
             if shown { folderPanel(inNote: inNote).transition(.move(edge: .leading)).zIndex(0) }
             // The arrow stays put over the sliding panel and turns the moment it is tapped (PanelArrow), uncovering the
             // closed arrow on the same spot once the panel has slid away.
-            if here { PanelArrow(inNote: inNote, open: shown).zIndex(1) }
+            if here && inNote { PanelArrow(inNote: inNote, open: shown).zIndex(1) }
         }
     }
 
@@ -451,6 +452,18 @@ struct AppShell: View {
             closeAll()
             model.show(f)
         })
+    }
+
+    /// CI's card pictures (-styliCard 113, 1000, crash, review or update): that card, over the app, as it comes up.
+    private func cardForShots() {
+        switch UserDefaults.standard.string(forKey: "styliCard") {
+        case "113": ArtCards.shared.preview(.milestone113)
+        case "1000": ArtCards.shared.preview(.milestone1000)
+        case "crash": ArtCards.shared.preview(.crash)
+        case "review": ReviewCard.shared.preview()
+        case "update": UpdateChecker.shared.preview()
+        default: break
+        }
     }
 
     private func countNotes() {
