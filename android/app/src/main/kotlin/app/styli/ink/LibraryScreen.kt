@@ -968,15 +968,25 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, startPad = if (sideBar) railW else 0.dp, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
             }
             }
-            // The arrow stays in the bottom left corner of the screen, over the panel when it is open (not pushed by it).
+            // The folder tab on the left edge, halfway down (beside the rail on a tablet in landscape), over the panel when
+            // it is open (not pushed by it): it opens and closes the folder panel and points back while the panel is open.
+            if (tab == 0) {
+                val tabShape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
+                Box(
+                    Modifier.align(Alignment.CenterStart).padding(start = if (sideBar) railW else 0.dp)
+                        .size(44.dp, 68.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { ui.panelOpen = !ui.panelOpen }
+                        .semantics { contentDescription = if (ui.panelOpen) "Close the folders" else "Folders" },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Box(
+                        Modifier.size(30.dp, 68.dp).shadow(6.dp, tabShape).clip(tabShape).background(sty.surface).background(sty.honeyTint)
+                            .border(2.dp, sty.honeyText, tabShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.rotate(if (ui.panelOpen) 180f else 0f)) { StyIcon(Ic.CHEVRON, sty.ink, 20.dp) } }
+                }
+            }
             if (tab == 0) {
                 Row(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = if (sideBar) railW + StySize.space2 else if (phone) StySize.space4 else StySize.space6, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
-                    // The arrow opens and closes the folder panel (same look as the plus; it points back while the panel is open).
-                    Box(
-                        Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
-                            .clickable { ui.panelOpen = !ui.panelOpen },
-                        contentAlignment = Alignment.Center,
-                    ) { Box(Modifier.rotate(if (ui.panelOpen) 180f else 0f)) { StyIcon(Ic.CHEVRON, sty.ink, 28.dp) } }
                     // While something is dragged, the bin shows beside it: let go of a file or folder on it to send it to the trash.
                     androidx.compose.animation.AnimatedVisibility(
                         drag.item != null,
@@ -1206,7 +1216,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         }
         GettingStartedCard()
         androidx.compose.runtime.LaunchedEffect(Unit) { UpdateChecker.checkIfNeeded(context) }
-        if (!TourState.active) { UpdateCardOverlay(); ReviewCardOverlay() }
+        if (!TourState.active) { UpdateCardOverlay(); ReviewCardOverlay(); ArtCardOverlay() }
+        // The 113 and 1,000 notes pages, and View All Notes / Restart App back to the top of the library.
+        val noteCount = lib.root.allFiles().size
+        androidx.compose.runtime.LaunchedEffect(noteCount) { ArtCards.count(context, noteCount) }
+        androidx.compose.runtime.LaunchedEffect(ArtCards.goHome) { if (ArtCards.goHome > 0) { tab = 0; ui.openFolder = null } }
         // Top message card (8 seconds, screen-reader announced, swipe up to dismiss, with optional Undo action).
         val msg = ui.notice
         val onUndo = ui.undo

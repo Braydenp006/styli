@@ -21,7 +21,7 @@ final class ReviewCard: ObservableObject {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000)
             if let id = await Self.storeId(), let url = URL(string: "https://apps.apple.com/app/id\(id)?action=write-review") {
-                UIApplication.shared.open(url)
+                await UIApplication.shared.open(url)
                 return
             }
             guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })

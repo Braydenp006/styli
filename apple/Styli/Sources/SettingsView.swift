@@ -687,10 +687,14 @@ private struct HelpSettings: View {
             .styCard()
             VStack(alignment: .leading, spacing: StySize.space2) {
                 Text("For developers").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-                Note(text: "Shows the page that says a new version is out, as it looks when it comes up, and the page that asks for a review. Nothing is checked or kept.")
-                HStack(spacing: StySize.space2) {
+                Note(text: "Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page and Getting started. Nothing is checked, sent or kept.")
+                FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space2) {
                     Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
                     Button("View review screen") { ReviewCard.shared.preview() }.buttonStyle(StyButtonStyle())
+                    Button("View 113 notes screen") { ArtCards.shared.preview(.milestone113) }.buttonStyle(StyButtonStyle())
+                    Button("View 1,000 notes screen") { ArtCards.shared.preview(.milestone1000) }.buttonStyle(StyButtonStyle())
+                    Button("View crash screen") { ArtCards.shared.preview(.crash) }.buttonStyle(StyButtonStyle())
+                    Button("View getting started card") { GettingStarted.shared.showing = true }.buttonStyle(StyButtonStyle())
                 }
             }
             .styCard()

@@ -53,7 +53,7 @@ final class MessagesPickerUITests: XCTestCase {
         sleep(4)
         dump(sms, "6-expanded")
         shoot("imessage-expanded")
-        XCTAssertTrue(sms.staticTexts["Folders"].exists || sms.textFields["Search notes"].exists
+        XCTAssertTrue(sms.staticTexts["Folders"].exists || sms.textFields["Search notes and recordings"].exists
                       || sms.staticTexts["No notes yet"].exists, "the Styli picker did not come up")
     }
 

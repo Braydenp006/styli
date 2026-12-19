@@ -63,6 +63,7 @@ struct AppShell: View {
     @ObservedObject private var rec = AudireRecorder.shared
     @ObservedObject private var tour = TourState.shared
     @ObservedObject private var start = GettingStarted.shared
+    @ObservedObject private var artCards = ArtCards.shared
     @AppStorage(StyA11y.outlinesKey) private var outlines = "" // colours are read when drawn: a change draws the screens again
     @AppStorage(StyThemes.lightKey) private var lightTheme = "honey"
     @AppStorage(StyThemes.darkKey) private var darkTheme = "honey"
@@ -108,9 +109,17 @@ struct AppShell: View {
                 if !tour.active {
                     UpdateCardOverlay()
                     ReviewCardOverlay()
+                    ArtCardOverlay() // the milestones and the crash page
                 }
             }
             .onAppear { UpdateChecker.shared.checkIfNeeded() }
+            // View All Notes and Restart App: every note closed, back at the top of the Tabularium.
+            .onChange(of: artCards.goHome) {
+                closeAll()
+                model.ui.openFolder = nil
+                section = .tabularium
+                model.changed()
+            }
             // While a tour step (or CI screenshot sample) shows the sample, the sections are given it in place of the notes folder.
             .environmentObject(activeFeed?.library ?? model)
             .environment(\.tourFeed, activeFeed)
@@ -212,6 +221,7 @@ struct AppShell: View {
             }
             // The home screen's widgets and iMessage app stay in step with the folder on every change.
             .onChange(of: model.version, initial: true) { _, _ in
+                if let root = model.lib?.root { ArtCards.shared.count(root.allFiles().count) } // the 113 and 1,000 notes pages
                 WidgetSync.refreshDaily(root: model.root)
                 SharedNotesSync.refresh(root: model.root, lib: model.lib)
                 Task { await SharedAudioSync.refresh(core) } // recordings for the iMessage app, beside their notes
