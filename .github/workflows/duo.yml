@@ -13,7 +13,6 @@ on:
         default: false
   push:
     tags: ["v*"]
-    branches: [duo-workflow] # TRIAL ONLY: taken out before this goes to main
 
 permissions:
   contents: read
