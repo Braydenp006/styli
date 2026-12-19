@@ -51,7 +51,9 @@ final class MessagesPickerUITests: XCTestCase {
         shoot("step-1-messages")
 
         // A conversation: the first one listed, or a new message to a made-up number.
-        if !openFirstConversation(sms) { newConversation(sms) }
+        // A new message to George (Brayden's ask: the pictures' conversation is with George), picked from the contacts the
+        // workflow adds; the simulator's sample conversation only when a new message can't be started.
+        if !newConversation(sms) { _ = openFirstConversation(sms) }
         sleep(2)
         dump(sms, "2-conversation")
         shoot("step-2-conversation")
@@ -103,15 +105,19 @@ final class MessagesPickerUITests: XCTestCase {
         return true
     }
 
-    private func newConversation(_ app: XCUIApplication) {
-        _ = tapFirst(app, ["compose", "Compose", "New Message", "square.and.pencil"], kinds: [.button])
+    private func newConversation(_ app: XCUIApplication) -> Bool {
+        guard tapFirst(app, ["compose", "Compose", "New Message", "square.and.pencil"], kinds: [.button]) else { return false }
         sleep(2)
         let to = app.textFields.firstMatch
-        if to.waitForExistence(timeout: 3) {
-            to.tap()
-            to.typeText("5555550123\n")
-        }
+        guard to.waitForExistence(timeout: 3) else { return false }
+        to.tap()
+        to.typeText("George")
+        sleep(2)
+        // The contact's suggestion under the field, if the contacts list offers it; else the name as typed.
+        let suggestion = app.cells.containing(NSPredicate(format: "label CONTAINS 'George'")).firstMatch
+        if suggestion.waitForExistence(timeout: 3) { suggestion.tap() } else { to.typeText("\n") }
         sleep(1)
+        return true
     }
 
     private enum Kind { case button, cell, staticText, image, any }
