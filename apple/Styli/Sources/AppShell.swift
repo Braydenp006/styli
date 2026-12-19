@@ -113,13 +113,6 @@ struct AppShell: View {
                 }
             }
             .onAppear { UpdateChecker.shared.checkIfNeeded() }
-            // View All Notes and Restart App: every note closed, back at the top of the Tabularium.
-            .onChange(of: artCards.goHome) {
-                closeAll()
-                model.ui.openFolder = nil
-                section = .tabularium
-                model.changed()
-            }
             // While a tour step (or CI screenshot sample) shows the sample, the sections are given it in place of the notes folder.
             .environmentObject(activeFeed?.library ?? model)
             .environment(\.tourFeed, activeFeed)
@@ -221,7 +214,7 @@ struct AppShell: View {
             }
             // The home screen's widgets and iMessage app stay in step with the folder on every change.
             .onChange(of: model.version, initial: true) { _, _ in
-                if let root = model.lib?.root { ArtCards.shared.count(root.allFiles().count) } // the 113 and 1,000 notes pages
+                countNotes() // the 113 and 1,000 notes pages
                 WidgetSync.refreshDaily(root: model.root)
                 SharedNotesSync.refresh(root: model.root, lib: model.lib)
                 Task { await SharedAudioSync.refresh(core) } // recordings for the iMessage app, beside their notes
@@ -354,6 +347,8 @@ struct AppShell: View {
             .ignoresSafeArea(.container, edges: column > 0 ? Edge.Set([.bottom, .trailing]) : Edge.Set.bottom)
         }
         .background(Sty.bg.ignoresSafeArea())
+        // View All Notes and Restart App (the milestone and crash pages): every note closed, back at the top of the Tabularium.
+        .onChange(of: artCards.goHome) { goHome() }
         .onChange(of: section) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false; heldSection = nil } }
         .onChange(of: docked?.slot) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
         .onChange(of: rec.note != nil || rec.starting) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
@@ -456,6 +451,18 @@ struct AppShell: View {
             closeAll()
             model.show(f)
         })
+    }
+
+    private func countNotes() {
+        guard let root = model.lib?.root else { return }
+        ArtCards.shared.count(root.allFiles().count)
+    }
+
+    private func goHome() {
+        closeAll()
+        model.ui.openFolder = nil
+        section = .tabularium
+        model.changed()
     }
 
     private func closeAll() {
