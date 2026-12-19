@@ -10,6 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -193,6 +195,30 @@ private fun deliver(activity: Activity, out: File, mime: String): Boolean {
     }
 }
 
+/** A recording with its note, as the iPhone's Messages app sends one: the audio first, then the note (only the audio to a picker). */
+private fun deliverRecording(activity: Activity, audio: File, note: File?) {
+    val action = activity.intent?.action
+    if (action == Intent.ACTION_GET_CONTENT || action == Intent.ACTION_PICK || note == null) { deliver(activity, audio, audioMime(audio)); return }
+    val uris = arrayListOf(audio, note).map { FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", it) }
+    val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    activity.startActivity(Intent.createChooser(send, "Send recording"))
+}
+
+private fun audioMime(f: File) = when (f.extension.lowercase()) { "m4a", "mp4", "aac" -> "audio/mp4"; "wav" -> "audio/wav"; else -> "audio/ogg" }
+
+/** Copies a recording's audio, and its note when there is one, into `cacheDir/shared-notes`, named after the recording. */
+private fun stageRecording(r: AudireListed, root: File, cacheDir: File): Pair<File, File?> {
+    val dir = File(cacheDir, "shared-notes").apply { mkdirs() }
+    val src = SyncCore.current?.recordingFile(r.note, r.audio) ?: throw IOException("the recordings are not open")
+    val audio = File(dir, "${safeName(r.title)}.${src.extension.ifEmpty { "ogg" }}")
+    src.inputStream().use { input -> FileOutputStream(audio).use { input.copyTo(it) } }
+    val md = File(root, r.path).takeIf { r.path.isNotEmpty() && it.isFile }?.let { n ->
+        File(dir, "${safeName(r.title)}.md").also { out -> n.inputStream().use { input -> FileOutputStream(out).use { input.copyTo(it) } } }
+    }
+    return audio to md
+}
+
 /**
  * [shots] stands [sampleNotes] in for an empty folder, and [sendState] (`"picker"`, `"confirm"` or `"search"`) opens
  * the screen in one of the states a picture of it wants: the search pre-filled with [initialQuery], or the export
@@ -217,7 +243,12 @@ private fun SendNoteScreen(
     var exporting by remember { mutableStateOf<SharedNote?>(null) }
     var progress by remember { mutableStateOf(0 to 0) }
 
+    var recordings by remember { mutableStateOf<List<AudireListed>>(emptyList()) } // the newest with their audio here, when the app has them open
     LaunchedEffect(root, shots, sendState) {
+        recordings = withContext(Dispatchers.IO) {
+            runCatching { SyncCore.current?.recordings()?.first.orEmpty() }.getOrDefault(emptyList())
+                .filter { it.hasAudio && it.lengthMs > 0 }.sortedByDescending { it.made }.take(20)
+        }
         notes = withContext(Dispatchers.IO) { runCatching { loadNotes(root) }.getOrDefault(emptyList()) }
         if (shots && notes.isEmpty()) notes = sampleNotes(root)
         when (sendState) {
@@ -240,6 +271,13 @@ private fun SendNoteScreen(
             val out = runCatching { exportInkPdf(activity, note, root) { done, total -> progress = done to total } }.getOrNull()
             exporting = null
             if (out == null) snackbar.showSnackbar("This note could not be exported") else deliver(activity, out, "application/pdf")
+        }
+    }
+
+    fun shareRecording(r: AudireListed) {
+        scope.launch {
+            val staged = runCatching { withContext(Dispatchers.IO) { stageRecording(r, root, activity.cacheDir) } }.getOrNull()
+            if (staged == null) snackbar.showSnackbar("This recording could not be copied") else deliverRecording(activity, staged.first, staged.second)
         }
     }
 
@@ -271,6 +309,23 @@ private fun SendNoteScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
+                val recs = recordings.filter { query.isBlank() || it.title.contains(query.trim(), true) }
+                if (recs.isNotEmpty()) {
+                    Text("Recordings", style = MaterialTheme.typography.titleSmall, color = sty.ink)
+                    Text("Sends the audio together with its note.", style = MaterialTheme.typography.bodySmall, color = sty.inkMuted)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (r in recs) Row(
+                            Modifier.clip(StyShapes.Md).background(sty.surface).clickable { shareRecording(r) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StyIcon(Ic.MIC, sty.inkMuted, 18.dp)
+                            Column {
+                                Text(r.title, style = MaterialTheme.typography.bodyMedium, color = sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
+                                Text(Audire.clock(r.lengthMs), style = MaterialTheme.typography.bodySmall, color = sty.inkMuted)
+                            }
+                        }
+                    }
+                }
             }
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

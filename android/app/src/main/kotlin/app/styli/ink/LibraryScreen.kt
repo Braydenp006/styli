@@ -582,9 +582,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         ) {
             // The folder panel slides in by moving its layer, and the page slides over with it at its old width; the page takes its new
             // width once, when the panel has opened (or as it starts to close). Animating the width re-measured every card on every frame.
-            val slide = androidx.compose.animation.core.animateFloatAsState(
-                if (tab == 0 && ui.panelOpen) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), label = "folder panel",
-            )
+            // An Animatable, not a target, so a swipe from the left can hold the panel part way and it carries on from there.
+            val slideAnim = remember { androidx.compose.animation.core.Animatable(if (tab == 0 && ui.panelOpen) 1f else 0f) }
+            val slideSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
+            var panelDragging by remember { mutableStateOf(false) }
+            LaunchedEffect(tab == 0 && ui.panelOpen) { if (!panelDragging) slideAnim.animateTo(if (tab == 0 && ui.panelOpen) 1f else 0f, slideSpring) }
+            val slide = slideAnim.asState()
             val panelSeen by remember { derivedStateOf { slide.value > 0f } } // read in composition as yes or no, so the slide itself never recomposes
             val panelSettled by remember { derivedStateOf { slide.value == 1f } }
             Box(Modifier.fillMaxSize().clipToBounds()) {
@@ -619,13 +622,14 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                     }
                     val folderSwipeX = remember { androidx.compose.animation.core.Animatable(0f) }
+                    val folderEnter = remember { androidx.compose.animation.core.Animatable(1f) } // the folder above fades in where it was left
                     val folderSwipeScope = androidx.compose.runtime.rememberCoroutineScope()
                     val screenWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { screenDp.dp.toPx() }
                     Column(
                         Modifier.fillMaxSize().shownOnlyIf(tab == 0)
                             .graphicsLayer {
                                 translationX = folderSwipeX.value
-                                alpha = if (inFolder != null) (1f - folderSwipeX.value / (screenWidthPx * 1.5f)).coerceIn(0.45f, 1f) else 1f
+                                alpha = folderEnter.value * (if (inFolder != null) (1f - folderSwipeX.value / (screenWidthPx * 1.5f)).coerceIn(0.45f, 1f) else 1f)
                             },
                     ) {
                         if (ui.selecting) TitleBar({
@@ -706,6 +710,17 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         val gridState = @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) androidx.compose.foundation.lazy.grid.rememberLazyGridState(
                             cacheWindow = remember { androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) },
                         )
+                        // Each folder keeps its own place: leaving one remembers where it was scrolled to, and coming back
+                        // (by Back, a swipe or the panel) opens it there, from the first frame, so the page never jumps.
+                        val scrollMemory = remember { java.util.IdentityHashMap<Folder, Pair<Int, Int>>() }
+                        var shownFolder by remember { mutableStateOf(inFolder ?: lib.root) }
+                        val nowFolder = inFolder ?: lib.root
+                        if (nowFolder !== shownFolder) {
+                            scrollMemory[shownFolder] = gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+                            val (i, off) = scrollMemory[nowFolder] ?: (0 to 0)
+                            gridState.requestScrollToItem(i, off)
+                            shownFolder = nowFolder
+                        }
                         LaunchedEffect(TourState.active, TourState.step) {
                             if (TourState.active) {
                                 ui.openFolder = null
@@ -715,10 +730,35 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = maxOf(noteWidth(ui.noteSize, phone, screenDp), folderWidth(ui.folderSize, phone, screenDp))),
                             state = gridState,
-                            modifier = Modifier.weight(1f).fillMaxWidth().then(Modifier.pointerInput(inFolder, ui.selecting) {
+                            modifier = Modifier.weight(1f).fillMaxWidth().then(Modifier.pointerInput(inFolder, ui.selecting, ui.panelOpen) {
+                                if (ui.selecting) return@pointerInput
+                                // At the top, a swipe from left to right brings the folder panel out with your finger: hold it
+                                // part way, let go past the middle (or flick) to open it, short of that to put it back.
+                                if (inFolder == null) {
+                                    if (ui.panelOpen) return@pointerInput
+                                    val panelPx = (PANEL_W + railW).toPx()
+                                    val flick = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { flick.resetTracking(); panelDragging = true; folderSwipeScope.launch { slideAnim.stop() } },
+                                        onDragCancel = { panelDragging = false; folderSwipeScope.launch { slideAnim.animateTo(0f, slideSpring) } },
+                                        onDragEnd = {
+                                            panelDragging = false
+                                            val open = slideAnim.value > 0.4f || flick.calculateVelocity().x > 1200f
+                                            ui.panelOpen = open
+                                            folderSwipeScope.launch { slideAnim.animateTo(if (open) 1f else 0f, slideSpring) }
+                                        },
+                                    ) { change, d ->
+                                        flick.addPosition(change.uptimeMillis, change.position)
+                                        val next = (slideAnim.value + d / panelPx).coerceIn(0f, 1f)
+                                        if (next > 0f || slideAnim.value > 0f) {
+                                            change.consume()
+                                            folderSwipeScope.launch { slideAnim.snapTo(next) }
+                                        }
+                                    }
+                                    return@pointerInput
+                                }
                                 // In a folder, a swipe from left to right slides the folder interactively with your finger:
                                 // hold or release midway to cancel, or drag past the threshold to glide out to the parent.
-                                if (inFolder == null || ui.selecting) return@pointerInput
                                 val threshold = SWIPE_UP.toPx() * 1.35f
                                 detectHorizontalDragGestures(
                                     onDragStart = { folderSwipeScope.launch { folderSwipeX.stop() } },
@@ -732,8 +772,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                         folderSwipeScope.launch {
                                             if (go) {
                                                 folderSwipeX.animateTo(screenWidthPx, androidx.compose.animation.core.tween(170))
+                                                folderEnter.snapTo(0f)
                                                 ui.openFolder = inFolder.parent?.takeIf { it !== lib.root }
                                                 folderSwipeX.snapTo(0f)
+                                                folderEnter.animateTo(1f, androidx.compose.animation.core.tween(if (StyA11y.calm(context)) 0 else 180))
                                             } else {
                                                 folderSwipeX.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f))
                                             }
@@ -984,10 +1026,14 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 }
             }
         }
+        // While the keyboard is up the tabs step aside, as on the iPhone: a search or a name being typed needs the room, and
+        // the pill would only sit over the keyboard. A card docked in the pill (the Paths sheet) stays, without the tabs.
+        val typing = @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.WindowInsets.isImeVisible
+        val pillGone = typing && docked == null && !recording
         val pillAlign = if (sideBar) Alignment.CenterStart else Alignment.BottomCenter
         val pillOuterMod = if (sideBar) Modifier.align(pillAlign).padding(start = StySize.space2, top = StySize.space6, bottom = StySize.space6)
         else Modifier.align(pillAlign).navigationBarsPadding().padding(horizontal = if (phone) StySize.space3 else StySize.space6, vertical = StySize.space2)
-        Box(pillOuterMod) {
+        if (!pillGone) Box(pillOuterMod) {
             // Shrunk by a scroll (portrait only): landscape standing pill is always icon-only and never resizes on scroll.
             val mini = barMinimized && !expanded && !sideBar
                 val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(if (expanded) 28.dp else if (sideBar) 38.dp else 32.dp)
@@ -1108,7 +1154,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f))
                 if (sideBar) {
                     Row(glassMod, verticalAlignment = Alignment.CenterVertically) {
-                        tabItems()
+                        if (!typing) tabItems()
                         docked?.let { item ->
                             Box(Modifier.width(1.dp).height(200.dp).background(sty.edge))
                             item.content()
@@ -1127,7 +1173,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             }
                             Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space3).height(1.dp).background(sty.edge))
                         }
-                        tabItems()
+                        if (!typing) tabItems()
                     }
                 }
         }

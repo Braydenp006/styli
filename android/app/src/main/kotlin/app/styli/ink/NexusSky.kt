@@ -102,17 +102,19 @@ object NexusSky {
         specks: List<Speck>,
         rings: List<Ring>,
         font: Typeface,
+        framed: Boolean = true, // false: the chart runs to the edges with no plate or frame (the home screen widget)
     ) {
         if (!(w > 0f) || !(h > 0f)) return
 
         // The plate's corners: rounded like the iPhone's own frame, so the chart's square edges do not look alien on it.
         val r = minOf(48f, minOf(w, h) / 3f)
         fill.color = rgba(paper, 1.0)
-        c.drawRoundRect(0f, 0f, w, h, r, r, fill)
+        if (framed) c.drawRoundRect(0f, 0f, w, h, r, r, fill) else c.drawRect(0f, 0f, w, h, fill)
 
         // The chart stays inside its frame, as on a printed plate.
         c.save()
-        c.clipPath(Path().apply { addRoundRect(12f, 12f, w - 12f, h - 12f, r, r, Path.Direction.CW) }) // Android takes right and bottom, the web width and height
+        if (framed) c.clipPath(Path().apply { addRoundRect(12f, 12f, w - 12f, h - 12f, r, r, Path.Direction.CW) }) // Android takes right and bottom, the web width and height
+        else c.clipRect(0f, 0f, w, h)
         stroke.pathEffect = null
         stroke.strokeWidth = 1f
         stroke.color = rgba(line, if (dark) 0.14 else 0.2)
@@ -172,6 +174,7 @@ object NexusSky {
         }
         stroke.pathEffect = null
         c.restore()
+        if (!framed) return
 
         stroke.color = rgba(line, 0.5)
         stroke.strokeWidth = 1.5f

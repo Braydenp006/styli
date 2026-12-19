@@ -13,6 +13,11 @@ class NexusChartWidgetProvider : AppWidgetProvider() {
         for (id in ids) update(context, manager, id)
     }
 
+    /** Resized on the home screen: drawn again at the new shape. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: android.os.Bundle?) {
+        update(context, manager, id)
+    }
+
     companion object {
 
         /** Redraws every chart widget from the snapshot. */
@@ -27,13 +32,14 @@ class NexusChartWidgetProvider : AppWidgetProvider() {
             val json = WidgetSync.readJson(WidgetSync.nexusSnapshot(context))
             val notes = json?.optInt("notes", 0) ?: 0
             val links = json?.optInt("links", 0) ?: 0
+            // Drawn at the widget's own shape, so the chart fills it edge to edge with nothing cut off or stretched.
+            val o = manager.getAppWidgetOptions(id)
+            val wDp = (o?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH) ?: 0).takeIf { it > 0 } ?: 250
+            val hDp = (o?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) ?: 0).takeIf { it > 0 } ?: 180
+            val k = minOf(2.5f, 800f / maxOf(wDp, hDp))
             val views = RemoteViews(context.packageName, R.layout.widget_nexus)
-            views.setTextViewText(R.id.widget_nexus_title, "Nexus")
-            views.setTextViewText(R.id.widget_nexus_badge, badge(notes, links))
-            views.setImageViewBitmap(R.id.widget_nexus_graph, WidgetSync.renderNexusBitmap(context, 600, 420))
-            views.setInt(R.id.widget_nexus_root, "setBackgroundColor", WidgetSync.surfaceColor(context))
-            views.setTextColor(R.id.widget_nexus_title, WidgetSync.primaryTextColor(context))
-            views.setTextColor(R.id.widget_nexus_badge, WidgetSync.secondaryTextColor(context))
+            views.setImageViewBitmap(R.id.widget_nexus_graph, WidgetSync.renderNexusBitmap(context, (wDp * k).toInt(), (hDp * k).toInt()))
+            views.setContentDescription(R.id.widget_nexus_graph, "Nexus, ${badge(notes, links)}")
             views.setOnClickPendingIntent(R.id.widget_nexus_root, WidgetSync.appIntent(context, "styli://nexus"))
             manager.updateAppWidget(id, views)
         }

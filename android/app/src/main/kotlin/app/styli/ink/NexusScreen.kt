@@ -1,5 +1,10 @@
 package app.styli.ink
 
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import android.animation.ValueAnimator
 import android.content.Context
 import android.widget.Toast
@@ -207,6 +212,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     var asList by remember { mutableStateOf(false) } // the map or the list of it; the map stays composed, so the camera and picked note survive a switch
     var openGroups by remember { mutableStateOf(setOf<Int>()) } // the list's open topics, kept while the map shows
     var onlyTopic by remember { mutableStateOf<Int?>(null) } // one topic on the map, the rest stepped back
+    var query by remember { mutableStateOf("") } // the map's search: the notes that do not match step back
     var showing by remember { mutableIntStateOf(-1) } // the note a tap in the list picks, for the map to fly to
     // Kept built while another tab shows (LibraryScreen), so the camera survives; read again each time it shows.
     var savedGone by remember { mutableStateOf(false) } // the "Saved map from…" line goes 8 seconds after the Nexus opens
@@ -257,38 +263,106 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
         is NexusLoad.Ready -> if (l.map.size == 0 && l.map.savedLine == null) Message("Nexus", "No notes on the map yet.") else {
             val sty = LocalSty.current
-            Box(Modifier.fillMaxSize()) {
-                androidx.compose.runtime.key(l.map) { // a new map is a new chart: nothing of the last one's camera is kept
-                    NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList && shown,
-                        onlyTopic = onlyTopic, showing = showing, onShown = { showing = -1 },
-                        reveal = tour?.reveal == true, tourRoute = if (tour?.showPath == true) tour.route else null)
-                }
-                if (asList) NexusList(l.map, local, openGroups,
-                    { t -> openGroups = if (t in openGroups) openGroups - t else openGroups + t },
-                    { i -> asList = false; showing = i }, { t -> onlyTopic = t; asList = false },
-                    Modifier.fillMaxSize().background(sty.bg))
-                Column(Modifier.align(Alignment.TopStart).padding(StySize.space4)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-                        OutlinedButton({ asList = !asList }) {
-                            ReservedLabel(if (asList) "Map" else "List", listOf("Map", "List"), sty.ink)
-                        }
-                        // One topic alone on the map: the way back to all of it.
-                        if (!asList && onlyTopic != null) OutlinedButton({ onlyTopic = null }) {
-                            Text("Show all topics", color = sty.ink, style = MaterialTheme.typography.labelLarge)
-                        }
-                        // Paths are drawn on the map, so the switch is there only with the map.
-                        if (!asList) OutlinedButton({ showPaths(!pathsOpen) }, Modifier.tourTarget("nexus.paths"),
-                            colors = if (pathsOpen) ButtonDefaults.outlinedButtonColors(containerColor = sty.honeyTint) else ButtonDefaults.outlinedButtonColors()) {
-                            Text("Paths", color = if (pathsOpen) sty.honeyText else sty.ink, style = MaterialTheme.typography.labelLarge)
-                        }
-                        HelpButton(1, "Nexus")
+            val matched = remember(l.map, query) {
+                val term = query.trim()
+                if (term.isEmpty()) null else BooleanArray(l.map.size) { l.map.titles[it].contains(term, true) || l.map.folders[it].contains(term, true) }
+            }
+            // The page's own head (its name, its views, its search), then the engraved star chart under it (NexusView.swift).
+            Column(Modifier.fillMaxSize()) {
+                NexusChrome(l.map, asList, pathsOpen, onlyTopic, query, { query = it },
+                    onView = { v -> when (v) { 0 -> { asList = true; showPaths(false) }; 1 -> { asList = false; showPaths(true) }; else -> { asList = false; showPaths(false) } } },
+                    onTopic = { t -> onlyTopic = t; if (t != null) asList = false })
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    androidx.compose.runtime.key(l.map) { // a new map is a new chart: nothing of the last one's camera is kept
+                        NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList && shown,
+                            onlyTopic = onlyTopic, showing = showing, onShown = { showing = -1 }, matched = matched,
+                            reveal = tour?.reveal == true, tourRoute = if (tour?.showPath == true) tour.route else null)
                     }
+                    if (asList) NexusList(l.map, local, openGroups,
+                        { t -> openGroups = if (t in openGroups) openGroups - t else openGroups + t },
+                        { i -> asList = false; showing = i }, { t -> onlyTopic = t; asList = false },
+                        Modifier.fillMaxSize().background(sty.bg))
                     // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
                     l.map.savedLine?.takeIf { !savedGone && !asList }?.let {
-                        Text(it, Modifier.padding(top = StySize.space2).widthIn(max = 360.dp)
+                        Text(it, Modifier.align(Alignment.TopStart).padding(StySize.space5).widthIn(max = 360.dp)
                             .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.edge, RoundedCornerShape(StySize.radiusMd))
                             .padding(horizontal = StySize.space3, vertical = StySize.space2),
                             color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The Nexus's head (chrome in NexusView.swift): its name and how many notes the map holds, with help; List, Paths and
+ * Clusters as one segmented control; and, with the map, a search bar with the clusters to pick from.
+ */
+@Composable
+private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTopic: Int?, query: String, onQuery: (String) -> Unit,
+                        onView: (Int) -> Unit, onTopic: (Int?) -> Unit) {
+    val sty = LocalSty.current
+    val topics = remember(m) { m.groups().filter { it.first >= 0 } }
+    fun name(t: Int) = m.topicName.getOrNull(t)?.takeIf { it.isNotEmpty() } ?: "Cluster ${t + 1}"
+    Column(Modifier.fillMaxWidth().background(sty.bg).padding(horizontal = StySize.space4, vertical = StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Nexus", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge, maxLines = 1)
+                Text("${"%,d".format(m.size)} connected ${if (m.size == 1) "idea" else "ideas"} \u2022 ${if (asList) "List view" else if (pathsOpen) "Paths view" else "Graph view"}",
+                    color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+            HelpButton(1, "Nexus", soft = true)
+        }
+        val picked = if (asList) 0 else if (pathsOpen) 1 else 2
+        Row(Modifier.fillMaxWidth().stySoft(StyShapes.Md, sunk = true).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for ((k, label) in listOf("List", "Paths", "Clusters (${topics.size})").withIndex()) {
+                val on = k == picked
+                Box(
+                    Modifier.weight(1f).heightIn(min = 28.dp).tourTarget(listOf("nexus.list", "nexus.paths", "nexus.clusters")[k])
+                        .clip(RoundedCornerShape(StySize.radiusSm)).background(if (on) sty.honey else Color.Transparent)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Tab) { onView(k) }
+                        .semantics { selected = on },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = if (on) sty.onHoney else sty.ink, maxLines = 1, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal)
+                }
+            }
+        }
+        if (!asList) Row(
+            Modifier.fillMaxWidth().heightIn(min = 36.dp).stySoft(StyShapes.Md, sunk = true).tourTarget("nexus.search").padding(start = StySize.space3, end = StySize.space2),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2),
+        ) {
+            androidx.compose.foundation.text.BasicTextField(
+                query, onQuery, Modifier.weight(1f),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(sty.honeyText),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                decorationBox = { field ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text("Search notes or folders", color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        field()
+                    }
+                },
+            )
+            if (query.isNotEmpty()) Text("Clear", Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { onQuery("") }.padding(StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+            Box(Modifier.width(1.dp).height(16.dp).background(sty.border))
+            Box {
+                var open by remember { mutableStateOf(false) }
+                Row(Modifier.heightIn(min = 32.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { open = true }.padding(horizontal = StySize.space1),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(onlyTopic?.let { name(it) } ?: "All clusters", Modifier.widthIn(max = 150.dp), color = if (onlyTopic != null) sty.honeyText else sty.ink,
+                        style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Box(Modifier.padding(start = 4.dp).rotate(90f)) { StyIcon(Ic.CHEVRON, if (onlyTopic != null) sty.honeyText else sty.ink, 14.dp) }
+                }
+                DropdownMenu(open, { open = false }) {
+                    DropdownMenuItem({ Text(if (onlyTopic == null) "All clusters  \u2713" else "All clusters") }, { open = false; onTopic(null) })
+                    HorizontalDivider(color = sty.border)
+                    for ((t, notes) in topics) {
+                        val label = "${name(t)} (${notes.size})"
+                        DropdownMenuItem({ Text(if (onlyTopic == t) "$label  \u2713" else label) }, { open = false; onTopic(t) })
                     }
                 }
             }
@@ -308,7 +382,7 @@ private fun Message(title: String, blurb: String) {
 @Composable
 private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
                        paths: PathController, pathsOpen: Boolean, showPaths: (Boolean) -> Unit, modifier: Modifier, back: Boolean,
-                       onlyTopic: Int? = null, showing: Int = -1, onShown: () -> Unit = {},
+                       onlyTopic: Int? = null, showing: Int = -1, onShown: () -> Unit = {}, matched: BooleanArray? = null,
                        reveal: Boolean = false, tourRoute: PathRules.Route? = null) {
     // The tour's reveal (as NexusView.swift): seconds into it while it runs.
     var revealAt by remember { mutableStateOf<Float?>(null) }
@@ -565,7 +639,9 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         paint.style = Paint.Style.STROKE; paint.strokeWidth = 0f; paint.strokeCap = Paint.Cap.BUTT // a hairline: thousands a frame cost little, a 1 dp line many times more
                         val r = route
                         // A picked path's notes, or one topic's: everything else on the map steps back.
-                        val on = onPath ?: onlyTopic?.let { t -> BooleanArray(m.size) { m.topic[it] == t } }
+                        val chosen = onPath ?: onlyTopic?.let { t -> BooleanArray(m.size) { m.topic[it] == t } }
+                        // The search steps back the notes that do not match, as a picked topic does.
+                        val on = if (matched == null) chosen else BooleanArray(m.size) { matched[it] && (chosen?.get(it) ?: true) }
                         val fade = if (on != null) faded else 1f
                         if (rv != null) {
                             val by = HashMap<Int, MutableList<Float>>()
@@ -631,10 +707,27 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                             text.textSize = size; text.letterSpacing = 0f; text.textAlign = Paint.Align.LEFT
                         }
 
+                        // Zoomed out, each cluster's name sits over its notes, as on the iPhone; the notes are named as you zoom in.
+                        if (rv == null && r == null && v.scale <= HUB_ZOOM) {
+                            text.typeface = revealFont; text.textAlign = Paint.Align.CENTER
+                            val size = text.textSize; text.textSize = 13f; text.letterSpacing = 0.14f
+                            for ((t, at, _) in rings) {
+                                val label = m.topicName.getOrNull(t)?.takeIf { it.isNotEmpty() }?.uppercase() ?: continue
+                                val x = mx + at.first.toFloat() * s; val y = my + at.second.toFloat() * s
+                                if (x < -80 || y < -20 || x > w + 80 || y > h + 20) continue
+                                val dim = onlyTopic != null && onlyTopic != t
+                                text.style = Paint.Style.STROKE; text.strokeWidth = 3f; text.color = withAlpha(paper, if (dim) 0.5f else 0.9f)
+                                c.drawText(label, x, y, text)
+                                text.style = Paint.Style.FILL; text.color = withAlpha(topicColour[t], if (dim) faded else 1f)
+                                c.drawText(label, x, y, text)
+                            }
+                            text.textSize = size; text.letterSpacing = 0f; text.textAlign = Paint.Align.LEFT
+                        }
                         // Titles only for the picked note (its folder beside it, muted), a picked path's stops, and hubs once zoomed in.
                         text.typeface = Typeface.DEFAULT
+                        val fewFound = matched != null && matched.count { it } <= 30 // a search's few matches are named
                         for (i in 0 until m.size) {
-                            val stop = on?.get(i) == true
+                            val stop = chosen?.get(i) == true || (fewFound && on?.get(i) == true)
                             if (i != picked && !stop && !(r == null && v.scale > HUB_ZOOM && m.links[i].size >= HUB_LINKS)) continue
                             val x = mx + m.x[i].toFloat() * s; val y = my + m.y[i].toFloat() * s
                             if (x < -40 || y < -20 || x > w + 20 || y > h + 20) continue
@@ -660,6 +753,31 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                     }
                 },
         )
+
+        // The way back to the whole map (or the whole path): one squircle in the chart's corner, its corner following the
+        // chart's rounded frame (12 dp in, its radius the smaller of 48 and a third of the chart's short side).
+        if (stage.first > 0f && !(pathsOpen && wide)) {
+            val rim = 12f + min(48f, min(stage.first, stage.second) / 3f) - StySize.radiusMd.value
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = rim.dp, end = rim.dp).size(StySize.touch)
+                    .stySoft(RoundedCornerShape(StySize.radiusMd))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                        val r = route
+                        val placed = r?.at?.filter { it >= 0 }?.distinct().orEmpty()
+                        val (w, h) = stage
+                        val to = if (placed.isNotEmpty()) fitPoints(placed.map { m.x[it] }, placed.map { m.y[it] }, w.toDouble(), h.toDouble(), 48.0, -shift)
+                                 else home?.let { it.copy(x = it.x - shift) }
+                        if (to != null) { picked = -1; fly(to) }
+                    }
+                    .semantics { contentDescription = if (route != null) "Show the whole path" else "Back to the whole map" },
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.foundation.Canvas(Modifier.size(20.dp)) { // a scope: a ring with a dot in it
+                    drawCircle(sty.ink, size.minDimension / 2 - 1.5f * density, style = androidx.compose.ui.graphics.drawscope.Stroke(1.8f * density))
+                    drawCircle(sty.ink, 2.5f * density)
+                }
+            }
+        }
 
         // The picked note's topic, named at the top.
         val name = if (picked >= 0 && m.topic[picked] >= 0) m.topicName[m.topic[picked]] else ""
