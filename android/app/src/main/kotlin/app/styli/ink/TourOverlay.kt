@@ -214,13 +214,18 @@ private val TOUR = listOf(
         p("tab.search", "Every notebook, Markdown note and PDF lives here. Search them by name."),
         p("tab.kinds", "Show only handwritten notes, Markdown or PDFs."),
         p("tab.recent", "The notes you opened last stay at hand."),
-        p("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like."),
+        p("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like. Swipe right to see them all, or to go back out of one."),
         p("tab.add", "Make a new folder or note here, or bring in a PDF."),
-        p("tab.quick", "Tap Quick note to jot something down fast, or hold it to open today's daily note."),
+        p("tab.quick", "Tap Quick note to jot something down fast, or hold it for a handwritten note or today's daily note."),
         tap(1, "Now tap Nexus to see how your notes link together."),
     )),
     TourStep("nexus", 1, true, "Your Nexus", listOf(
         p(null, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."),
+    )),
+    TourStep("nexus-views", 1, true, "Clusters and the list", listOf(
+        p("nexus.clusters", "Clusters shows the map by topic. Each topic's name sits over its notes, and the notes are named as you zoom in."),
+        p("nexus.search", "Search for a note to find it on the map, or pick one cluster from All clusters to see it on its own."),
+        p("nexus.list", "List shows the same notes as a list, grouped by topic, biggest first. Tap a note there to find it on the map."),
     )),
     TourStep("paths", 1, true, "Paths", listOf(
         p("nexus.paths", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."),
@@ -229,6 +234,8 @@ private val TOUR = listOf(
     TourStep("audire", 2, true, "Audire", listOf(
         p("audire.record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."),
         p("audire.list", "Each recording keeps its audio and its transcript, with who said what."),
+        p("audire.sort", "Sort the recordings by date, name or length."),
+        p("audire.row", "Tap a recording to open it: play it back, read the transcript, name who spoke and fill out its note."),
         tap(3, "Tap Trash to see where deleted notes go."),
     )),
     TourStep("trash", 3, true, "Trash", listOf(
@@ -242,7 +249,10 @@ private val TOUR = listOf(
         p(null, "An AI you run yourself, on your atrium or on your phone or tablet, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server."),
     )),
     TourStep("pair", 4, false, "Link your first device", listOf(
-        p(null, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."),
+        p(null, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, Help."),
+    )),
+    TourStep("next", 0, false, "Where to next?", listOf(
+        p(null, "Pick one to try now. The ink and Markdown editors each have a short tour of their own. Each help button keeps this list until you have tried them all."),
     )),
 )
 
@@ -286,10 +296,10 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
         when {
             TourState.sub < visiblePts.lastIndex -> TourState.sub += 1
             filter != null -> {
-                val nextIdx = TOUR.indices.firstOrNull { it > index && TOUR[it].tab == filter }
+                val nextIdx = TOUR.indices.firstOrNull { it > index && TOUR[it].tab == filter && TOUR[it].id != "next" }
                 if (nextIdx != null) { TourState.sub = 0; TourState.step = nextIdx } else TourState.dismiss(context)
             }
-            index == TOUR.lastIndex -> { TourState.dismiss(context); onSettingsSync() }
+            index == TOUR.lastIndex -> { TourState.dismiss(context); onSelectTab(0) }
             else -> { TourState.sub = 0; TourState.step = index + 1 }
         }
     }
@@ -374,18 +384,24 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
             if (index > 0) Text("${PathRules.roman(index)} of ${PathRules.roman(count)}", color = sty.inkMuted, style = MaterialTheme.typography.labelSmall)
             Text(step.title, Modifier.semantics { heading() }, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
             Text(point.text, color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
+            if (step.id == "welcome") Box(Modifier.padding(top = StySize.space2)) { ComingFromPicker() }
+            if (step.id == "next") GettingStartedList(showDone = false)
             Row(Modifier.padding(top = StySize.space2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (index > 0) for (i in 1..count) {
                     Box(Modifier.width(if (i == index) 18.dp else 6.dp).height(6.dp).clip(RoundedCornerShape(3.dp))
                         .background(if (i == index) sty.honey else if (i < index) sty.borderStrong else sty.border))
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton({
+                if (!last) TextButton({
+                    val full = TourState.sectionFilter == null
                     TourState.dismiss(context)
-                    if (!last) onSelectTab(0)
-                }) { Text(if (index == 0) "Not now" else if (last) "Do it later" else "Skip", color = sty.inkMuted) }
+                    onSelectTab(0)
+                    // A full tour left early still offers the list of what to try first.
+                    if (full && index > 0 && GettingStarted.open.isNotEmpty()) GettingStarted.showing = true
+                }) { Text(if (index == 0) "Not now" else "Skip", color = sty.inkMuted) }
                 if (index > 0) TextButton(goBack) { Text("Back", color = sty.ink) }
-                if (point.tap == null) Button(goOn) { Text(if (index == 0) "Take the tour" else if (last) "Pair a device" else "Next") }
+                if (step.id == "pair" && TourState.sectionFilter == null) TextButton({ TourState.dismiss(context); onSettingsSync() }) { Text("Pair now", color = sty.ink) }
+                if (point.tap == null) Button(goOn) { Text(if (index == 0) "Take the tour" else if (last) "Done" else "Next") }
             }
         }
     }
@@ -603,6 +619,13 @@ fun HelpButton(tab: Int, name: String, soft: Boolean = false) {
             Text("?", color = sty.ink, style = MaterialTheme.typography.labelLarge)
         }
         androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            GettingStarted.load(context)
+            val todo = GettingStarted.open
+            if (todo.isNotEmpty()) {
+                Text("Getting started", Modifier.padding(horizontal = StySize.space4, vertical = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+                for (b in todo) androidx.compose.material3.DropdownMenuItem({ Text(b.title) }, { open = false; GettingStarted.go(b) })
+                androidx.compose.material3.HorizontalDivider(color = sty.border)
+            }
             androidx.compose.material3.DropdownMenuItem({ Text("Replay tour for $name") }, { open = false; TourState.startTab(tab) })
             androidx.compose.material3.DropdownMenuItem({ Text("Hide help buttons") }, { open = false; TourState.setHideHelp(context, true) })
         }

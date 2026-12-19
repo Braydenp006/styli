@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,24 +44,74 @@ import androidx.compose.ui.unit.dp
 class StorageControls(val path: String, val isDefault: Boolean, val onChoose: () -> Unit, val onDefault: () -> Unit, val onImport: () -> Unit = {}, val notesDir: String = "", val onImportFolder: (String) -> Unit = {})
 
 /** The groups on the Settings sidebar. New settings go in a group (or a new one); the list can keep growing. */
-enum class SettingsSection(val label: String) {
-    LOOK_AND_FEEL("Look and feel"), PENMANSHIP("Penmanship"), PAGES("Pages and scrolling"), TABULARIUM("Tabularium"), SIDEBAR("Toolbar"), TRASH("Trash"), // selection is in penmanship (2026-12-13)
-    IMPORT("Import notes"), STORAGE("Storage"), SYNC("Sync"), ATRIUM("Atrium"), LOCAL_AI("On-device AI"), NOTIFICATIONS("Notifications"), NEXUS("Nexus"), ACCESSIBILITY("Accessibility"), ABOUT("About"), LATER("Coming later"),
+enum class SettingsSection(val label: String, val keywords: String) {
+    LOOK_AND_FEEL("Look and feel", "theme dark light colour color outlines font appearance"),
+    PENMANSHIP("Penmanship", "pen lines shapes level hold selection lasso button double tap scribble erase stylus"), // selection is in penmanship (2026-12-13)
+    PAGES("Pages and scrolling", "paper template size orientation scroll grid fit page new note daily"),
+    TABULARIUM("Tabularium", "library folders view sort daily note quick note"),
+    SIDEBAR("Toolbar", "toolbar rail tools position top bottom left right ink colours"),
+    TRASH("Trash", "deleted restore empty"),
+    IMPORT("Import notes", "notability goodnotes samsung notes evernote notion obsidian apple notes zip pdf"),
+    STORAGE("Storage", "folder files location space"),
+    SYNC("Sync", "pair devices wifi vpn magic words"),
+    ATRIUM("Atrium", "server home computer backup ai handover move"),
+    LOCAL_AI("On-device AI", "model llama handwriting conversion offline"),
+    NOTIFICATIONS("Notifications", "alerts reminders"),
+    NEXUS("Nexus", "map palette paths fade suggestions graph"),
+    ACCESSIBILITY("Accessibility", "motion contrast text size talkback reduce"),
+    HELP("Help", "tour help buttons getting started update what's new review"),
+    ABOUT("About", "version licences privacy legal"),
+    LATER("Coming later", "coming soon planned"),
+}
+
+/** The groups a search in Settings finds: by name, or by the settings on their page. */
+private fun settingsFound(query: String): List<SettingsSection> {
+    val words = query.trim().lowercase().split(" ").filter { it.isNotEmpty() }
+    return SettingsSection.entries.filter { g ->
+        if (g == SettingsSection.LOCAL_AI && !LOCAL_AI_READY) return@filter false
+        val hay = (g.label + " " + g.keywords).lowercase()
+        words.all { hay.contains(it) }
+    }
+}
+
+/** The search over Settings' groups. Enter opens the first group it finds. */
+@Composable
+private fun SettingsSearch(query: String, onQuery: (String) -> Unit, onFirst: () -> Unit, modifier: Modifier = Modifier) {
+    val sty = LocalSty.current
+    androidx.compose.material3.OutlinedTextField(
+        query, onQuery, modifier.fillMaxWidth(),
+        placeholder = { Text("Search settings", color = sty.inkMuted) },
+        singleLine = true,
+        trailingIcon = if (query.isEmpty()) null else ({
+            androidx.compose.material3.TextButton({ onQuery("") }) { Text("Clear", color = sty.inkMuted) }
+        }),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onFirst() }),
+        shape = StyShapes.Md,
+    )
 }
 
 /** The Settings tab: a sidebar of groups on the left, the chosen group's settings on the right (on a phone: the groups in a row above). */
 @Composable
 fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageControls, sync: SyncCore, shown: Boolean = true) {
     SettingsHeading()
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = settingsFound(query)
+    LaunchedEffect(query) { if (query.isNotBlank() && found.isNotEmpty() && s.section !in found) s.section = found.first() }
     if (isPhone()) {
-        SettingsSidebar(s, across = true)
-        Column(Modifier.fillMaxWidth().fillMaxHeight().padding(top = StySize.space3).verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        SettingsSearch(query, { query = it }, { found.firstOrNull()?.let { s.section = it } }, Modifier.padding(top = StySize.space3))
+        SettingsSidebar(s, found, across = true)
+        // Room at the end for the section pill, so the last group is never under it.
+        Column(Modifier.fillMaxWidth().fillMaxHeight().padding(top = StySize.space3).verticalScroll(rememberScrollState()).padding(bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
             SettingsContent(s, lib, ui, storage, sync, shown)
         }
         return
     }
     Row(Modifier.fillMaxWidth().padding(top = StySize.space4), horizontalArrangement = Arrangement.spacedBy(StySize.space5)) {
-        SettingsSidebar(s)
+        Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            SettingsSearch(query, { query = it }, { found.firstOrNull()?.let { s.section = it } })
+            SettingsSidebar(s, found)
+        }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
             SettingsContent(s, lib, ui, storage, sync, shown)
         }
@@ -82,11 +133,11 @@ private fun SettingsHeading() {
  * groups out in a row that scrolls sideways, for a phone.
  */
 @Composable
-private fun SettingsSidebar(s: AppSettings, across: Boolean = false) {
+private fun SettingsSidebar(s: AppSettings, found: List<SettingsSection>, across: Boolean = false) {
     val sty = LocalSty.current
     val items: @Composable (Modifier) -> Unit = { width ->
-        for (g in SettingsSection.entries) {
-            if (g == SettingsSection.LOCAL_AI && !LOCAL_AI_READY) continue
+        if (found.isEmpty()) Text("No settings match.", Modifier.padding(StySize.space3), color = sty.inkMuted)
+        for (g in found) {
             val on = g == s.section
             key(g) {
                 Text(
@@ -123,6 +174,7 @@ private fun SettingsContent(s: AppSettings, lib: Library, ui: LibUi, storage: St
         SettingsSection.NOTIFICATIONS -> SettingsCard { NotificationSettings() }
         SettingsSection.NEXUS -> SettingsCard { NexusSettings(s) }
         SettingsSection.ACCESSIBILITY -> SettingsCard { AccessibilitySettings() }
+        SettingsSection.HELP -> HelpSettings()
         SettingsSection.ABOUT -> AboutSettings()
         SettingsSection.LATER -> SettingsCard { for (line in COMING_LATER) Note(line) }
     }
@@ -616,7 +668,6 @@ private fun AboutSettings() {
     }
     Text("Version", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
     Text(runCatching { app.styli.core.mobile.Mobile.version() }.getOrElse { "not available: ${it.message}" }, color = sty.ink, style = MaterialTheme.typography.titleMedium)
-    OutlinedButton({ TourState.start(fromIntro = false) }) { Text("Replay tour") }
     SettingsCard {
         LEGAL.forEachIndexed { i, (name, title) ->
             if (i > 0) HorizontalDivider(color = sty.border)
@@ -627,6 +678,49 @@ private fun AboutSettings() {
                 Text(title, Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.bodyLarge)
                 StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp)
             }
+        }
+    }
+}
+
+/** Help: the help buttons back on (or off), the tour again, the first things to try, and, for the developer, the update and
+ *  review pages as they would look (HelpSettings in SettingsView.swift). */
+@Composable
+private fun HelpSettings() {
+    val sty = LocalSty.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    TourState.loadHelpPref(context)
+    GettingStarted.load(context)
+    SettingsCard {
+        Row(
+            Modifier.fillMaxWidth().clickable { TourState.setHideHelp(context, !TourState.hideHelp) },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Show help buttons", color = sty.ink, style = MaterialTheme.typography.titleSmall)
+                Note("The question mark on each screen, with its part of the tour and what to try first.")
+            }
+            androidx.compose.material3.Switch(!TourState.hideHelp, { TourState.setHideHelp(context, !it) }, colors = styleSwitchColors())
+        }
+        OutlinedButton({ TourState.start(fromIntro = true) }) { Text("Replay tour") }
+    }
+    SettingsCard {
+        Text("Getting started", color = sty.ink, style = MaterialTheme.typography.titleSmall)
+        GettingStartedList()
+        if (GettingStarted.open.size < StartBranch.entries.size) {
+            androidx.compose.material3.TextButton({ GettingStarted.reset(context) }) { Text("Show these under the help buttons again", color = sty.honeyText) }
+        }
+    }
+    SettingsCard {
+        Text("The app you came from", color = sty.ink, style = MaterialTheme.typography.titleSmall)
+        Note("Picking one sets the toolbar, scrolling and daily note to feel like it. Each can still be changed on its own.")
+        ComingFromPicker()
+    }
+    SettingsCard {
+        Text("For developers", color = sty.ink, style = MaterialTheme.typography.titleSmall)
+        Note("Shows the pages that say a new version is out and that ask for a review, as they look when they come up. Nothing is checked or kept.")
+        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            OutlinedButton({ UpdateChecker.preview(context) }) { Text("View update screen") }
+            OutlinedButton({ ReviewCard.preview() }) { Text("View review screen") }
         }
     }
 }

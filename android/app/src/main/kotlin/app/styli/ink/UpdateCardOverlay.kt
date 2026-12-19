@@ -21,6 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -115,7 +120,17 @@ object UpdateChecker {
         }
     }
 
+    private var previewing = false
+
+    /** Settings, Help, For developers: the update page as it looks, without asking for releases or keeping a dismissal. */
+    fun preview(context: Context) {
+        previewing = true
+        val current = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.2" }.getOrDefault("0.2")
+        available = Available(current, PLAY_STORE_URL)
+    }
+
     fun dismiss(context: Context) {
+        if (previewing) { previewing = false; available = null; return }
         available?.version?.let { v ->
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DISMISSED, v).apply()
         }
@@ -135,234 +150,178 @@ object UpdateChecker {
 }
 
 /**
- * Editorial hand-drawn update card styled after Styli's search preview: an animated ink landscape draws itself in the
- * background behind a centered "Go to update" ink button whose sketched border gently shifts to catch the eye.
+ * The update page, as on the iPhone: the honey page with the Colosseum drawn in charcoal as it appears (the same traced
+ * strokes as the iPhone's), "Your current version of the app is out of date", the hand-drawn Update Now sign and
+ * Update Later under it.
  */
 @Composable
 fun UpdateCardOverlay() {
     val update = UpdateChecker.available ?: return
     val context = LocalContext.current
+    HoneyInkPage(
+        key = "update-${update.version}",
+        heading = "Your current version of\nthe app is out of date",
+        action = "Update Now", later = "Update Later",
+        art = UpdateColosseumArt.strokes, aspect = UpdateColosseumArt.ASPECT,
+        onAction = {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.storeUrl))) }
+            UpdateChecker.dismiss(context)
+        },
+        onLater = { UpdateChecker.dismiss(context) },
+    )
+}
+
+/** The review page's state: asked for after real use (as the iPhone's ReviewPrompt), or opened from Settings to see it. */
+object ReviewCard {
+    var showing by mutableStateOf(false)
+        private set
+    private const val PREFS = "styli_review"
+    private const val MIN_ACTIONS = 5
+    private const val MIN_AGE_MS = 3L * 24 * 3600 * 1000
+    private const val COOLDOWN_MS = 90L * 24 * 3600 * 1000
+
+    fun preview() { showing = true }
+    fun dismiss() { showing = false }
+
+    /** A finished note or recording: after five of them, three days in, at most once a version and every ninety days. */
+    fun recordMoment(context: Context) {
+        if (Shots.on) return
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (p.getLong("firstSeen", 0L) == 0L) p.edit().putLong("firstSeen", now).apply()
+        val count = p.getInt("actions", 0) + 1
+        p.edit().putInt("actions", count).apply()
+        if (count < MIN_ACTIONS || now - p.getLong("firstSeen", now) < MIN_AGE_MS) return
+        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" }.getOrDefault("")
+        if (version.isNotEmpty() && p.getString("lastVersion", null) == version) return
+        val last = p.getLong("lastAsked", 0L)
+        if (last > 0L && now - last < COOLDOWN_MS) return
+        p.edit().putLong("lastAsked", now).putString("lastVersion", version).apply()
+        showing = true
+    }
+
+    /** The app's page in the Play Store, where a review is written. */
+    fun leaveReview(context: Context) {
+        showing = false
+        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${context.packageName}"))
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}"))
+        runCatching { context.startActivity(market) }.onFailure { runCatching { context.startActivity(web) } }
+    }
+}
+
+/** "Enjoying the app? Leave us a review": the update page's twin, with the rostra drawn in charcoal. */
+@Composable
+fun ReviewCardOverlay() {
+    if (!ReviewCard.showing) return
+    val context = LocalContext.current
+    HoneyInkPage(
+        key = "review",
+        heading = "Enjoying the app?\nLeave us a review",
+        action = "Leave a Review", later = "Review Later",
+        art = ReviewRostraArt.strokes, aspect = ReviewRostraArt.ASPECT,
+        onAction = { ReviewCard.leaveReview(context) },
+        onLater = { ReviewCard.dismiss() },
+    )
+}
+
+private fun eased(t: Float, from: Float, to: Float): Float {
+    val x = ((t - from) / max(to - from, 0.0001f)).coerceIn(0f, 1f)
+    return x * x * (3 - 2 * x)
+}
+
+/** The honey page both cards share: the drawing inks itself from its highest line down, the words and the sign arrive with it. */
+@Composable
+private fun HoneyInkPage(key: String, heading: String, action: String, later: String, art: List<IntArray>, aspect: Float,
+                         onAction: () -> Unit, onLater: () -> Unit) {
+    val context = LocalContext.current
     val sty = LocalSty.current
     val calm = StyA11y.calm(context)
-    val progress = remember { Animatable(if (calm) 1f else 0f) }
-
-    LaunchedEffect(update.version) {
-        if (calm) progress.snapTo(1f)
-        else progress.animateTo(1f, tween(1350, easing = FastOutSlowInEasing))
+    val progress = remember(key) { Animatable(if (calm) 1f else 0f) }
+    LaunchedEffect(key) {
+        if (calm) progress.snapTo(1f) else progress.animateTo(1f, tween(2600, easing = androidx.compose.animation.core.LinearEasing))
     }
-
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))
-            .clickable(remember { MutableInteractionSource() }, null) { UpdateChecker.dismiss(context) },
-        contentAlignment = Alignment.Center,
+    val t = progress.value
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxSize().background(sty.honey)
+            .clickable(remember { MutableInteractionSource() }, null) { onLater() },
     ) {
-        Box(
-            Modifier
-                .padding(StySize.space4)
-                .widthIn(max = 420.dp)
-                .fillMaxWidth()
-                .heightIn(min = 390.dp, max = 440.dp)
-                .styDepth(Depth.Focal, StyShapes.Lg)
-                .clip(StyShapes.Lg)
-                .background(sty.surface)
-                .border(1.dp, sty.border, StyShapes.Lg)
-                .clickable(remember { MutableInteractionSource() }, null) {},
+        val w = maxWidth
+        val h = maxHeight
+        val artW = if (w < 720.dp) w else 720.dp
+        Canvas(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = max(12f, h.value * 0.03f).dp)
+                .size(artW, artW * aspect)
+        ) { drawTraced(art, eased(t, 0.16f, 1f), sty.onHoney) }
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(top = h * 0.285f).widthIn(max = 520.dp).padding(horizontal = StySize.space4),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            UpdateLandscapeCanvas(progress.value, Modifier.matchParentSize())
-
-            Column(
-                Modifier.fillMaxSize().padding(StySize.space5),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(StySize.space3),
+            Text(
+                heading, color = sty.onHoney, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.alpha(eased(t, 0f, 0.16f)),
+            )
+            Spacer(Modifier.height(h * 0.05f))
+            val signW = if (w * 0.5f < 300.dp) w * 0.5f else 300.dp
+            Box(
+                Modifier.size(signW, signW * 0.319f).clickable(onClick = onAction)
+                    .semantics { contentDescription = action },
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "UPDATE AVAILABLE",
-                    Modifier.clip(CircleShape).background(sty.honeyTint).padding(horizontal = StySize.space3, vertical = 5.dp),
-                    color = sty.honeyText,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Text(
-                    "A newer Styli is ready",
-                    color = sty.ink,
-                    fontFamily = DisplayFont,
-                    style = MaterialTheme.typography.headlineMedium,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    "Version ${update.version} is out with the latest improvements.",
-                    color = sty.inkMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.weight(1f))
-
-                ShiftingInkUpdateButton(calm) {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.storeUrl)))
-                    }
-                    UpdateChecker.dismiss(context)
-                }
-
-                TextButton({ UpdateChecker.dismiss(context) }) {
-                    Text("Not now", color = sty.inkMuted)
-                }
+                Canvas(Modifier.fillMaxSize()) { drawSign(eased(t, 0.04f, 0.34f), sty.onHoney) }
+                Text(action, color = sty.onHoney, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(bottom = signW * 0.319f * 0.1f).alpha(eased(t, 0.28f, 0.4f)))
+            }
+            Spacer(Modifier.height(h * 0.03f))
+            TextButton(onLater, Modifier.alpha(eased(t, 0.4f, 0.56f))) {
+                Text(later, color = sty.onHoney.copy(alpha = 0.62f), style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
 }
 
-@Composable
-private fun ShiftingInkUpdateButton(calm: Boolean, onClick: () -> Unit) {
-    val sty = LocalSty.current
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(calm) {
-        if (calm) return@LaunchedEffect
-        while (true) {
-            delay(150L)
-            tick++
+/** The traced strokes, each drawn from its first point to its last as the pen reaches it ([p] from 0 to 1). */
+private fun DrawScope.drawTraced(art: List<IntArray>, p: Float, ink: Color) {
+    if (art.isEmpty() || p <= 0f) return
+    val kx = size.width / 1000f
+    val ky = size.height / 1000f
+    val pen = Stroke(width = max(1.4f, size.width * 0.0046f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val span = 0.035f
+    val travel = (1f - span) / max(art.size - 1, 1)
+    art.forEachIndexed { i, flat ->
+        val t = (p - i * travel) / span
+        if (t <= 0f || flat.size < 4) return@forEachIndexed
+        val path = Path().apply {
+            moveTo(flat[0] * kx, flat[1] * ky)
+            var k = 2
+            while (k + 1 < flat.size) { lineTo(flat[k] * kx, flat[k + 1] * ky); k += 2 }
         }
-    }
-    Box(contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize().padding(0.dp)) {
-            val pad = 4.dp.toPx()
-            val rect = Rect(-pad, -pad, size.width + pad, size.height + pad)
-            for (pass in 0..1) {
-                val seed = (tick * 7 + pass * 19).toDouble()
-                val inset = if (pass == 0) -1.5.dp.toPx() else 1.dp.toPx()
-                val r = Rect(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
-                val path = sketchyCapsulePath(r, seed, (if (pass == 0) 2.2f else 1.5f) * density)
-                drawPath(
-                    path,
-                    color = sty.ink.copy(alpha = if (pass == 0) 0.88f else 0.45f),
-                    style = Stroke(width = (if (pass == 0) 2.2f else 1.4f) * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val rx = size.width / 2f + 10.dp.toPx()
-            val ry = size.height / 2f + 10.dp.toPx()
-            for (i in 0 until 6) {
-                val a = i * (PI / 3.0) + 0.25 + sin((tick + i * 3) * 1.4) * 0.08
-                val len = (5.5f + 2.5f * abs(sin((tick + i * 5) * 0.9)).toFloat()) * density
-                val sx = cx + (cos(a) * rx).toFloat()
-                val sy = cy + (sin(a) * ry).toFloat()
-                val ex = cx + (cos(a) * (rx + len)).toFloat()
-                val ey = cy + (sin(a) * (ry + len)).toFloat()
-                drawLine(sty.honeyText.copy(alpha = 0.65f), Offset(sx, sy), Offset(ex, ey), strokeWidth = 1.8f * density, cap = StrokeCap.Round)
-            }
-        }
-        Box(
-            Modifier.clip(CircleShape).background(sty.honey).clickable(onClick = onClick)
-                .padding(horizontal = 34.dp, vertical = 15.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("Go to update", color = sty.onHoney, style = MaterialTheme.typography.titleSmall)
+        if (t >= 1f) drawPath(path, ink, style = pen) else {
+            val m = PathMeasure().apply { setPath(path, false) }
+            val part = Path()
+            m.getSegment(0f, m.length * t, part, true)
+            drawPath(part, ink, style = pen)
         }
     }
 }
 
-private fun sketchyCapsulePath(rect: Rect, seed: Double, wobble: Float): Path {
-    val r = rect.height / 2f
-    val straight = max(0f, rect.width - 2f * r)
-    val perim = 2f * straight + (2.0 * PI * r).toFloat()
-    val steps = 48
-    val path = Path()
-    for (i in 0..steps) {
-        val d = perim * i / steps
-        val px: Float; val py: Float; val nx: Float; val ny: Float
-        when {
-            d < straight -> { px = rect.left + r + d; py = rect.top; nx = 0f; ny = -1f }
-            d < straight + (PI * r).toFloat() -> {
-                val a = -PI / 2.0 + (d - straight) / r
-                px = rect.right - r + (cos(a) * r).toFloat()
-                py = rect.center.y + (sin(a) * r).toFloat()
-                nx = cos(a).toFloat(); ny = sin(a).toFloat()
-            }
-            d < 2f * straight + (PI * r).toFloat() -> {
-                val dd = d - straight - (PI * r).toFloat()
-                px = rect.right - r - dd; py = rect.bottom; nx = 0f; ny = 1f
-            }
-            else -> {
-                val a = PI / 2.0 + (d - 2f * straight - (PI * r).toFloat()) / r
-                px = rect.left + r + (cos(a) * r).toFloat()
-                py = rect.center.y + (sin(a) * r).toFloat()
-                nx = cos(a).toFloat(); ny = sin(a).toFloat()
-            }
-        }
-        val w = (sin(i * 1.7 + seed) * 0.6 + cos(i * 0.9 - seed * 0.7) * 0.4).toFloat() * wobble
-        val x = px + nx * w
-        val y = py + ny * w
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    return path
-}
-
-@Composable
-private fun UpdateLandscapeCanvas(progress: Float, modifier: Modifier) {
-    val sty = LocalSty.current
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-
-        drawRect(
-            Brush.radialGradient(
-                listOf(sty.honey.copy(alpha = 0.16f), Color.Transparent),
-                center = Offset(w * 0.78f, h * 0.34f),
-                radius = w * 0.72f,
-            ),
-        )
-
-        val hillBack = Path().apply {
-            moveTo(-10f, h * 0.64f)
-            cubicTo(w * 0.32f, h * 0.48f, w * 0.68f, h * 0.68f, w + 10f, h * 0.56f)
-        }
-        val hillFront = Path().apply {
-            moveTo(-10f, h * 0.76f)
-            cubicTo(w * 0.36f, h * 0.84f, w * 0.64f, h * 0.58f, w + 10f, h * 0.72f)
-        }
-
-        val fillBack = Path().apply { addPath(hillBack); lineTo(w + 10f, h + 10f); lineTo(-10f, h + 10f); close() }
-        drawPath(fillBack, sty.sidebar.copy(alpha = 0.45f * progress))
-        val fillFront = Path().apply { addPath(hillFront); lineTo(w + 10f, h + 10f); lineTo(-10f, h + 10f); close() }
-        drawPath(fillFront, sty.honey.copy(alpha = 0.09f * progress))
-
-        fun drawTrimmed(src: Path, frac: Float, color: Color, widthDp: Float) {
-            val f = frac.coerceIn(0f, 1f)
-            if (f <= 0f) return
-            val dst = Path()
-            val pm = PathMeasure().apply { setPath(src, false) }
-            pm.getSegment(0f, pm.length * f, dst, true)
-            drawPath(dst, color, style = Stroke(width = widthDp * density, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-
-        val p1 = min(1f, max(0f, progress * 1.4f))
-        val p2 = min(1f, max(0f, (progress - 0.15f) * 1.4f))
-        val p3 = min(1f, max(0f, (progress - 0.35f) * 1.5f))
-
-        drawTrimmed(hillBack, p1, sty.inkMuted.copy(alpha = 0.32f), 1.8f)
-        drawTrimmed(hillFront, p2, sty.inkMuted.copy(alpha = 0.46f), 2.0f)
-
-        val sunR = 16.dp.toPx()
-        val sun = Path().apply {
-            addOval(Rect(w * 0.80f - sunR, h * 0.36f - sunR, w * 0.80f + sunR, h * 0.36f + sunR))
-        }
-        drawTrimmed(sun, p3, sty.honey.copy(alpha = 0.55f), 1.8f)
-
-        val ax = w * 0.22f
-        val ay = h * 0.565f
-        val atrium = Path().apply {
-            moveTo(ax - 24 * density, ay - 10 * density)
-            lineTo(ax, ay - 26 * density)
-            lineTo(ax + 24 * density, ay - 10 * density)
-            close()
-            for (dx in listOf(-15f, -5f, 5f, 15f)) {
-                moveTo(ax + dx * density, ay - 10 * density)
-                lineTo(ax + dx * density, ay + 8 * density)
-            }
-            moveTo(ax - 26 * density, ay + 9 * density)
-            lineTo(ax + 26 * density, ay + 9 * density)
-        }
-        drawTrimmed(atrium, p3, sty.inkMuted.copy(alpha = 0.38f), 1.6f)
+/** The hand-drawn sign: a front face with a facet down either side, inked edge by edge as [p] goes from 0 to 1. */
+private fun DrawScope.drawSign(p: Float, ink: Color) {
+    if (p <= 0f) return
+    val w = size.width
+    val h = size.height
+    fun pt(x: Float, y: Float) = Offset(x * w, y * h)
+    val edges = listOf(
+        pt(0.02f, 0.12f) to pt(0.98f, 0.10f), pt(0.98f, 0.10f) to pt(0.97f, 0.82f), pt(0.97f, 0.82f) to pt(0.03f, 0.84f),
+        pt(0.03f, 0.84f) to pt(0.02f, 0.12f), pt(0.06f, 0.20f) to pt(0.94f, 0.19f), pt(0.94f, 0.19f) to pt(0.93f, 0.72f),
+        pt(0.93f, 0.72f) to pt(0.07f, 0.74f), pt(0.07f, 0.74f) to pt(0.06f, 0.20f),
+        pt(0.02f, 0.12f) to pt(0.06f, 0.20f), pt(0.98f, 0.10f) to pt(0.94f, 0.19f),
+        pt(0.97f, 0.82f) to pt(0.93f, 0.72f), pt(0.03f, 0.84f) to pt(0.07f, 0.74f),
+    )
+    val stroke = max(1.3f, w * 0.0135f)
+    val each = 1f / edges.size
+    edges.forEachIndexed { i, (a, b) ->
+        val t = ((p - i * each) / each).coerceIn(0f, 1f)
+        if (t > 0f) drawLine(ink, a, Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t), strokeWidth = stroke, cap = StrokeCap.Round)
     }
 }

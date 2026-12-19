@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.sp
@@ -174,6 +175,7 @@ private fun Root() {
         AppSettings().also { s ->
             vault.readSettings()?.let(s::restore)
             if (Shots.on && Shots.settingsSection == "localAI") s.section = SettingsSection.LOCAL_AI
+            AppSettings.current = s
         }
     }
     // Sync with the atrium, through the Go core: opened in the background, running while the app is in front.
@@ -475,7 +477,7 @@ private fun Root() {
                     chooseAtStart = chooseOnOpen === file, onChooseStarted = { chooseOnOpen = null },
                     initialPage = openPage?.takeIf { it.first === file }?.second ?: 0, onInitialPageUsed = { openPage = null },
                     relatedFiles = { library.root.allFiles().map { it.second } }, libraryVersion = { ui.version },
-                    openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null } }
+                    openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null; ReviewCard.recordMoment(context) } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
@@ -1212,7 +1214,12 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         }
         val sty = LocalSty.current
         val phone = isPhone()
-        val side = if (phone) RailSide.BOTTOM else RailSide.entries[settings.rail] // a phone's tool bar is along the bottom, under the thumb
+        PhoneRail.load(context)
+        // A phone keeps its own bar, top or bottom (bottom at first, under the thumb); a tablet follows Settings, Toolbar.
+        val side = if (phone) PhoneRail.side else RailSide.entries[settings.rail]
+        var railDragAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) } // the finger while the bar is held and dragged
+        var railBox by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) } // the area the bar moves round, in the root
+        val railView = androidx.compose.ui.platform.LocalView.current
         val btnRects = remember { HashMap<String, androidx.compose.ui.geometry.Rect>() } // where each rail button is on screen, so a popout can come out of its own button
         var boxRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
         val groups = mapOf(
@@ -1485,14 +1492,27 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 status = ConvertState.headerStatus(convert.conv),
                 convertWhyNot = ConvertState.whyNot(SyncCore.current?.let { it.status.paired || it.convertsHere() } == true, convert.conv, file.kind == FileKind.PDF, convert.busy),
                 onConvert = convert::convertNow, onConvertBlocked = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() })
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                val rail: @Composable (Modifier) -> Unit = { m -> ToolRail(side, entries, m) { k, r -> btnRects[k] = r } }
+            Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { railBox = it.boundsInRoot() }) {
+                val rail: @Composable (Modifier) -> Unit = { m ->
+                    ToolRail(side, entries, m.tourTarget("ink.rail").alpha(if (railDragAt == null) 1f else 0.35f).railDrag(
+                        onStart = { railDragAt = it; railView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) },
+                        onMove = { railDragAt = it },
+                        onEnd = { at ->
+                            railDragAt = null
+                            if (at != null) {
+                                val edge = nearestRailEdge(at, railBox, phone)
+                                if (phone) PhoneRail.set(context, edge) else settings.rail = edge.ordinal
+                            }
+                        },
+                    )) { k, r -> btnRects[k] = r }
+                }
                 when (side) { // full screen hides the header, the page bar and the sheet; the toolbar stays
                     RailSide.LEFT -> Row(Modifier.fillMaxSize()) { rail(Modifier.fillMaxHeight()); canvasBox(Modifier.weight(1f).fillMaxHeight()) }
                     RailSide.RIGHT -> Row(Modifier.fillMaxSize()) { canvasBox(Modifier.weight(1f).fillMaxHeight()); rail(Modifier.fillMaxHeight()) }
                     RailSide.TOP -> Column(Modifier.fillMaxSize()) { rail(Modifier.fillMaxWidth()); canvasBox(Modifier.weight(1f).fillMaxWidth()) }
                     RailSide.BOTTOM -> Column(Modifier.fillMaxSize()) { canvasBox(Modifier.weight(1f).fillMaxWidth()); rail(Modifier.fillMaxWidth()) }
                 }
+                railDragAt?.let { RailDropHints(it, railBox, phone) }
             }
             if (!full && cover == null && tucked) { // tucked away in every ink note: only the arrow that brings it back
                 val tuckSty = LocalSty.current
@@ -1504,7 +1524,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     }
                 }
             } else if (!full && cover == null) {
-                PageBarHost(pagesState, hereState, infinite, canvas)
+                Box(Modifier.tourTarget("ink.pages")) { PageBarHost(pagesState, hereState, infinite, canvas) }
                 ConvertedSheet(sheet, { sheet = it }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) },
                     onDismissRelated = { related.dismiss(it) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } }, ai = aiFlags,
                     versions = versions, cards = noteCards, cardsKey = file, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
@@ -1533,6 +1553,10 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 confirmButton = { TextButton({ cover?.controls?.shelf?.add(n, notebook.current); coverName = null }) { Text("Save") } },
                 dismissButton = { TextButton({ coverName = null }) { Text("Cancel") } },
             )
+        }
+        if (cover == null) {
+            androidx.compose.runtime.LaunchedEffect(file) { EditorTour.startIfExpected(EditorTourKind.INK) }
+            EditorTourOverlay(EditorTourKind.INK)
         }
         if (pageSettings) PageSettingsDialog(
             template, paper, landscape, infinite, pageColor, darkPage, cover != null, settings.penSaved,

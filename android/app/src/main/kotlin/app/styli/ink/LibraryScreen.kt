@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.alpha
@@ -867,23 +868,27 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                     val fabWrite: @Composable () -> Unit = {
                         if (phone) {
-                            // On a phone the honey button is the Markdown quick note (typing is what a phone is for), and the
-                            // new handwritten note is the glass one, as on the iPhone.
-                            Box(
-                                Modifier.size(60.dp).shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
-                                    .semantics { contentDescription = "New handwritten note" }
-                                    .combinedClickable(onClick = quickInk, onLongClick = { if (settings.dailyNotes) openToday() }),
-                                contentAlignment = Alignment.Center,
-                            ) { StyIcon(Ic.STYLUS, sty.ink, 28.dp) }
-                            Box(
-                                Modifier.size(60.dp).tourTarget("tab.quick").clip(StyShapes.Fab).background(sty.honey)
-                                    .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
-                                    .combinedClickable(
-                                        onClick = quickMd,
-                                        onLongClick = { if (settings.dailyNotes) openToday() }, // holding it opens today's note
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) { StyIcon(Ic.LINES, sty.onHoney, 26.dp) }
+                            // One button on a phone, as on the iPhone: a tap is a Markdown quick note, a hold offers a
+                            // handwritten note or today's note.
+                            var holdMenu by remember { mutableStateOf(false) }
+                            Box {
+                                Box(
+                                    Modifier.size(60.dp).tourTarget("tab.quick").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.honey)
+                                        .semantics {
+                                            contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}"
+                                            customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("New handwritten note") { quickInk(); true })
+                                        }
+                                        .combinedClickable(
+                                            onClick = quickMd,
+                                            onLongClick = { tapView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); holdMenu = true },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) { StyIcon(Ic.LINES, sty.onHoney, 26.dp) }
+                                DropdownMenu(holdMenu, { holdMenu = false }) {
+                                    DropdownMenuItem({ Text("New ink note") }, { holdMenu = false; quickInk() }, leadingIcon = { StyIcon(Ic.STYLUS, sty.ink, 20.dp) })
+                                    if (settings.dailyNotes) DropdownMenuItem({ Text("Today's daily note") }, { holdMenu = false; openToday() })
+                                }
+                            }
                         } else {
                             // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                             Box(
@@ -1138,8 +1143,23 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             onSelectTab = { tab = it },
             onSettingsSync = { settings.section = SettingsSection.SYNC; tab = 4 },
         )
+        // A getting-started branch (the help buttons, Settings' Help, the card after the tour), carried out here.
+        androidx.compose.runtime.LaunchedEffect(Unit) { GettingStarted.attach(context) }
+        androidx.compose.runtime.LaunchedEffect(GettingStarted.request) {
+            val b = GettingStarted.request ?: return@LaunchedEffect
+            GettingStarted.request = null
+            when (b) {
+                StartBranch.MARKDOWN -> { tab = 0; newMarkdown = here }
+                StartBranch.INK -> { tab = 0; creating = true }
+                StartBranch.FOLDER -> { tab = 0; action = Action.NewFolder(here) }
+                StartBranch.DAILY -> { tab = 0; openToday() }
+                StartBranch.IMPORT -> { settings.section = SettingsSection.IMPORT; tab = 4 }
+                StartBranch.RECORD -> { tab = 2; ui.say("Tap Record to record your first meeting. Styli writes the transcript and fills out a note from it.") }
+            }
+        }
+        GettingStartedCard()
         androidx.compose.runtime.LaunchedEffect(Unit) { UpdateChecker.checkIfNeeded(context) }
-        if (!TourState.active) UpdateCardOverlay()
+        if (!TourState.active) { UpdateCardOverlay(); ReviewCardOverlay() }
         // Top message card (8 seconds, screen-reader announced, swipe up to dismiss, with optional Undo action).
         val msg = ui.notice
         val onUndo = ui.undo

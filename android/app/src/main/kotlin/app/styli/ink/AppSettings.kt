@@ -10,6 +10,11 @@ import androidx.compose.runtime.setValue
  * yet), so they go back to these defaults when the app closes. Levels run 0 off, 1 low, 2 medium, 3 high.
  */
 class AppSettings {
+    companion object {
+        /** The settings the app runs with, for parts that have no other way to reach them (the tour's app picker). */
+        var current: AppSettings? = null
+    }
+
     var pLines by mutableIntStateOf(2) // penmanship: how forgiving to be about lines, shapes, and level and upright
     var pShapes by mutableIntStateOf(2)
     var pLevel by mutableIntStateOf(2)
