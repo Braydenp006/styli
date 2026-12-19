@@ -51,11 +51,7 @@ final class MessagesPickerUITests: XCTestCase {
         shoot("step-1-messages")
 
         // A conversation: the first one listed, or a new message to a made-up number.
-        // The conversation in the pictures is with George (Brayden's ask): the simulator's sample conversation, its number
-        // saved as a contact named George from the conversation's own details, as a person would.
-        if !openFirstConversation(sms) { _ = newConversation(sms) }
-        sleep(2)
-        nameGeorge(sms)
+        if !openFirstConversation(sms) { newConversation(sms) }
         sleep(2)
         dump(sms, "2-conversation")
         shoot("step-2-conversation")
@@ -107,19 +103,15 @@ final class MessagesPickerUITests: XCTestCase {
         return true
     }
 
-    private func newConversation(_ app: XCUIApplication) -> Bool {
-        guard tapFirst(app, ["compose", "Compose", "New Message", "square.and.pencil"], kinds: [.button]) else { return false }
+    private func newConversation(_ app: XCUIApplication) {
+        _ = tapFirst(app, ["compose", "Compose", "New Message", "square.and.pencil"], kinds: [.button])
         sleep(2)
         let to = app.textFields.firstMatch
-        guard to.waitForExistence(timeout: 3) else { return false }
-        to.tap()
-        to.typeText("George")
-        sleep(2)
-        // The contact's suggestion under the field, if the contacts list offers it; else the name as typed.
-        let suggestion = app.cells.containing(NSPredicate(format: "label CONTAINS 'George'")).firstMatch
-        if suggestion.waitForExistence(timeout: 3) { suggestion.tap() } else { to.typeText("\n") }
+        if to.waitForExistence(timeout: 3) {
+            to.tap()
+            to.typeText("5555550123\n")
+        }
         sleep(1)
-        return true
     }
 
     private enum Kind { case button, cell, staticText, image, any }
@@ -157,48 +149,5 @@ final class MessagesPickerUITests: XCTestCase {
         a.lifetime = .keepAlways
         add(a)
         try? shot.pngRepresentation.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name).png"))
-    }
-
-    /// From the open conversation: its title, then the details' Create New Contact, named George, Done, and back. Best effort:
-    /// the pictures go on with the number if the screens differ (each step's screen is dumped to the log).
-    private func nameGeorge(_ sms: XCUIApplication) {
-        let title = sms.buttons["ConversationTitle"]
-        guard title.waitForExistence(timeout: 3), title.label != "George" else { return }
-        title.tap()
-        sleep(2)
-        dump(sms, "george-1-details")
-        if !tapFirst(sms, ["Create New Contact", "Add to Contacts", "Add Contact", "New Contact"], kinds: [.button, .cell, .staticText]) {
-            _ = tapFirst(sms, ["info", "Info", "Details"], kinds: [.button])
-            sleep(2)
-            dump(sms, "george-2-info")
-            _ = tapFirst(sms, ["Create New Contact", "Add to Contacts", "Add Contact", "New Contact"], kinds: [.button, .cell, .staticText])
-        }
-        sleep(3)
-        // The new contact form is drawn by Contacts' own view service, not by Messages: its fields are found there.
-        let form = [sms, XCUIApplication(bundleIdentifier: "com.apple.ContactsUI.ContactViewViewService"),
-                    XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")].first { app in
-            app.textFields.matching(NSPredicate(format: "identifier == 'First name' OR placeholderValue == 'First name'")).firstMatch.exists
-        }
-        if let form {
-            let first = form.textFields.matching(NSPredicate(format: "identifier == 'First name' OR placeholderValue == 'First name'")).firstMatch
-            first.tap(); first.typeText("George")
-            if !tapFirst(form, ["Done"], kinds: [.button]) { _ = tapFirst(sms, ["Done"], kinds: [.button]) }
-            sleep(2)
-        } else {
-            dump(XCUIApplication(bundleIdentifier: "com.apple.ContactsUI.ContactViewViewService"), "george-3-service")
-            // The form's first field takes the keyboard when it opens: type into whatever has it.
-            sms.typeText("George")
-            sleep(1)
-            if !tapFirst(sms, ["Done"], kinds: [.button]) { sms.typeText("\n") }
-            sleep(2)
-        }
-        dump(sms, "george-4-after")
-        // Back to the conversation.
-        for _ in 0..<3 where !sms.textFields["messageBodyField"].exists {
-            if sms.buttons["close"].exists { sms.buttons["close"].tap() }
-            else if sms.buttons["Done"].exists { sms.buttons["Done"].tap() }
-            else if sms.buttons["BackButton"].exists { sms.buttons["BackButton"].firstMatch.tap() }
-            sleep(1)
-        }
     }
 }

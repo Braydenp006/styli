@@ -110,8 +110,6 @@ jobs:
           echo "name=$(echo "$type" | sed 's/.*SimDeviceType\.//')" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b
-          # The conversation in the pictures is with George: the test saves the sample conversation's number in Contacts
-          # as George first (MessagesPickerUITests.nameGeorge).
           xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 
       - name: Open Styli in Messages
