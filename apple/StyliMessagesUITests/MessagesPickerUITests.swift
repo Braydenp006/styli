@@ -13,7 +13,7 @@ final class MessagesPickerUITests: XCTestCase {
 
     func testStyliInMessages() throws {
         // The honey cards as they come up, for a look at them (not App Store pictures).
-        for card in ["113", "1000", "crash", "review", "update", "emptytrash", "emptyaudire"] {
+        for card in ["113", "1000", "crash", "review", "update", "emptytrash", "emptyaudire", "emptynexus"] {
             let app = XCUIApplication()
             app.launchArguments = ["-styliShots", "YES", "-styliCard", card]
             app.launch()

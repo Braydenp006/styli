@@ -8,6 +8,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -245,7 +251,7 @@ fun HoneyBlockButton(title: String, onHoney: Boolean = false, width: Dp? = null,
  * they read in light and dark and in every colour theme. For developers can show each one (EmptyCards.swift on the iPhone).
  */
 object EmptyCards {
-    enum class Kind { TRASH, AUDIRE }
+    enum class Kind { TRASH, AUDIRE, NEXUS }
     var showing by mutableStateOf<Kind?>(null)
         private set
     fun preview(k: Kind) { showing = k }
@@ -261,6 +267,7 @@ fun EmptyPage(kind: EmptyCards.Kind, modifier: Modifier = Modifier, onRecord: ()
     val progress = remember(kind) { Animatable(if (calm) 1f else 0f) }
     LaunchedEffect(kind) { if (calm) progress.snapTo(1f) else progress.animateTo(1f, tween(2200, easing = LinearEasing)) }
     val t = progress.value
+    if (kind == EmptyCards.Kind.NEXUS) { EmptyNexus(t, modifier); return }
     val trash = kind == EmptyCards.Kind.TRASH
     val (art, aspect) = if (trash) EmptyTrashArt.strokes to EmptyTrashArt.ASPECT else EmptyAudireArt.strokes to EmptyAudireArt.ASPECT
     val gold = sty.honeyText
@@ -285,6 +292,31 @@ fun EmptyPage(kind: EmptyCards.Kind, modifier: Modifier = Modifier, onRecord: ()
                 Spacer(Modifier.height(StySize.space5))
                 HoneyBlockButton("Record Audio", width = 220.dp, lines = gold, onClick = onRecord)
             }
+        }
+    }
+}
+
+/**
+ * The empty Nexus, as Brayden drew it: the name, the line under it, and the star chart filling the page's middle.
+ * The chart is his engraving kept as a mask, tinted the theme's gold; it fades in rather than inking itself (EmptyCards.swift).
+ */
+@Composable
+private fun EmptyNexus(t: Float, modifier: Modifier) {
+    val gold = LocalSty.current.honeyText
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val w = maxWidth
+        val h = maxHeight
+        val chartW = minOf(w * 0.91f, 620.dp, h * 0.56f)
+        Column(Modifier.fillMaxSize().padding(horizontal = StySize.space5), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(h * 0.1f))
+            Text("Nexus", color = gold, fontFamily = DisplayFont, fontSize = minOf(48f, w.value * 0.12f).sp, modifier = Modifier.alpha(eased(t, 0f, 0.16f)))
+            Spacer(Modifier.height(StySize.space4))
+            Text("Nothing here, start taking notes to make your chart", color = gold, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp).alpha(eased(t, 0f, 0.16f)))
+            Spacer(Modifier.weight(1f).heightIn(min = StySize.space5))
+            Image(painterResource(R.drawable.empty_nexus_chart), null, Modifier.width(chartW).aspectRatio(1000f / 1018f).alpha(eased(t, 0.1f, 0.7f)),
+                contentScale = ContentScale.Fit, colorFilter = ColorFilter.tint(gold))
+            Spacer(Modifier.weight(2f))
         }
     }
 }
