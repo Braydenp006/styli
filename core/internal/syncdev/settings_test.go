@@ -40,8 +40,8 @@ func TestAtriumSettingsFromADevice(t *testing.T) {
 	if _, err := e.SetAtriumSettings(ctx, []byte(`{"ai":{"link_hour":99}}`)); err == nil || errors.Is(err, ErrUnreachable) {
 		t.Fatalf("bad value: %v", err)
 	}
-	if _, err := e.SetAtriumReaderKey(ctx, "linking", "k1"); err != nil || st.Hub().AI.Linking.APIKey != "k1" {
-		t.Fatalf("reader key: %v", err)
+	if _, err := e.SetAtriumReaderKey(ctx, "linking", "k1"); err == nil || st.Hub().AI.Linking.APIKey != "" {
+		t.Fatalf("reader key (the AI is local only, so none is taken): %v", err)
 	}
 
 	s.Shutdown(ctx)

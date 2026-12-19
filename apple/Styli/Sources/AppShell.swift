@@ -465,6 +465,7 @@ struct AppShell: View {
         case "update": UpdateChecker.shared.preview()
         case "emptytrash": EmptyCards.shared.preview(.trash)
         case "emptyaudire": EmptyCards.shared.preview(.audire)
+        case "emptynexus": EmptyCards.shared.preview(.nexus)
         default: break
         }
     }

@@ -1,3 +1,4 @@
+import ImageIO
 import Messages
 import StyliKit
 import SwiftUI
@@ -183,7 +184,7 @@ struct MessagesPickerView: View {
         )
         .animation(styMotion(.easeInOut(duration: 0.18)), value: currentFolder)
         .task(id: reloader.token) {
-            load()
+            await load()
             loadPages()
         }
         .task(id: shelfKey) { loadPages() }
@@ -372,8 +373,8 @@ struct MessagesPickerView: View {
     /// riding their right edge low down. Drag the tab and they come out under the finger; past half way they open.
     private var drawer: some View {
         GeometryReader { g in
-            let rest: CGFloat = 6, tabW: CGFloat = 20, tabH: CGFloat = 52
-            let w = min(230, max(0, g.size.width - tabW - 10))
+            let rest: CGFloat = 6, tabW: CGFloat = 30, tabH: CGFloat = 50
+            let w = min(230, max(0, g.size.width - tabW - 16))
             let shown = min(w, max(rest, drawerPeek ?? (folderPanelOpen ? w : rest)))
             let turn = (shown - rest) / max(1, w - rest)
             ZStack(alignment: .topLeading) {
@@ -386,7 +387,7 @@ struct MessagesPickerView: View {
                     .accessibilityHidden(!folderPanelOpen)
                     .overlay(alignment: .topTrailing) {
                         folderTab(turn: turn, w: tabW, h: tabH)
-                            .offset(x: 40, y: g.size.height * 0.74 - tabH / 2) // the tab stands at the left of its 40 point touch target
+                            .offset(x: 40 + 6, y: g.size.height * 0.74 - tabH / 2) // the tab stands 6 points off the drawer, at the left of its 40 point touch target
                             .gesture(
                                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
                                     .onChanged { v in
@@ -440,14 +441,13 @@ struct MessagesPickerView: View {
     }
 
     private func folderTab(turn: CGFloat, w: CGFloat, h: CGFloat) -> some View {
-        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 10, topTrailing: 10), style: .continuous)
+        // The Tabularium's raised squircle buttons, as the app's folder tab (Brayden, Dec 19).
         return Image(systemName: "chevron.right")
             .font(StyType.caption.weight(.semibold))
-            .foregroundStyle(Sty.honeyText)
+            .foregroundStyle(Sty.ink)
             .rotationEffect(.degrees(180 * turn))
             .frame(width: w, height: h)
-            .background(Sty.bg, in: shape)
-            .overlay(TabOutline().stroke(Sty.honey.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)))
+            .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
             .frame(width: 40, height: h, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { setDrawer(!folderPanelOpen) }
@@ -486,9 +486,15 @@ struct MessagesPickerView: View {
         )
     }
 
-    private func load() {
-        index = AppGroupStore.load(SharedNotesIndex.self, filename: AppGroupStore.notesIndexFile)
-        clips = AppGroupStore.load(SharedClipsIndex.self, filename: AppGroupStore.clipsIndexFile)?.clips ?? []
+    /// Reads the shelf off the main thread, so the sheet draws its frame (paper, search, drawer tab) the moment Messages
+    /// opens it, and the notes arrive after. A big library read before the first frame can keep the sheet blank.
+    private func load() async {
+        let read = await Task.detached(priority: .userInitiated) {
+            (AppGroupStore.load(SharedNotesIndex.self, filename: AppGroupStore.notesIndexFile),
+             AppGroupStore.load(SharedClipsIndex.self, filename: AppGroupStore.clipsIndexFile)?.clips ?? [])
+        }.value
+        index = read.0
+        clips = read.1
     }
 
     /// Reads only the lightweight things the app already mirrored into the app group: a cover PNG per PDF and handwritten
@@ -509,7 +515,7 @@ struct MessagesPickerView: View {
                 let cached = note.relPath.split(separator: "/")
                     .reduce(thumbs) { $0.appendingPathComponent(String($1)) }
                     .appendingPathExtension("png")
-                if let image = UIImage(contentsOfFile: cached.path) { foundCovers[note.relPath] = image }
+                if let image = smallCover(at: cached) { foundCovers[note.relPath] = image }
             }
             for note in wantedProse {
                 let file = note.relPath.split(separator: "/").reduce(files) { $0.appendingPathComponent(String($1)) }
@@ -618,17 +624,16 @@ struct MessagesPickerView: View {
     }
 }
 
-/// The folder tab's outline: top, rounded outer end, bottom, open where it meets the drawer.
-private struct TabOutline: SwiftUI.Shape {
-    func path(in r: CGRect) -> Path {
-        let k: CGFloat = 10, x = r.maxX - 0.75, top = r.minY + 0.75, bottom = r.maxY - 0.75
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: top))
-        p.addLine(to: CGPoint(x: x - k, y: top))
-        p.addQuadCurve(to: CGPoint(x: x, y: top + k), control: CGPoint(x: x, y: top))
-        p.addLine(to: CGPoint(x: x, y: bottom - k))
-        p.addQuadCurve(to: CGPoint(x: x - k, y: bottom), control: CGPoint(x: x, y: bottom))
-        p.addLine(to: CGPoint(x: r.minX, y: bottom))
-        return p
-    }
+/// A cover read at the card's own size rather than the page's, so a shelf of them stays far under the memory iOS gives
+/// a Messages extension (a full-size cover decoded is several megabytes; this is a few hundred kilobytes).
+private func smallCover(at url: URL) -> UIImage? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+    let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceThumbnailMaxPixelSize: 360,
+    ]
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    return UIImage(cgImage: image)
 }

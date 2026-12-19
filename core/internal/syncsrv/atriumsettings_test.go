@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -141,29 +140,23 @@ func TestAStrangerOrARevokedDeviceCannotReachTheSettings(t *testing.T) {
 func TestReaderKeysAreSetButNeverSentBack(t *testing.T) {
 	e, st, _ := settingsSetup(t)
 	_, c := e.device(t, true)
-	s, code, out := send(t, c, "PUT", e.url+"/sync/v1/settings/reader-key", `{"task":"conversion","key":"sk-secret-123"}`)
-	if s != 200 {
-		t.Fatalf("set key: %d %s", s, code)
+	// The AI is local only, so no device can give a reader an API key.
+	if s, _, _ := send(t, c, "PUT", e.url+"/sync/v1/settings/reader-key", `{"task":"conversion","key":"sk-secret-123"}`); s != http.StatusBadRequest {
+		t.Fatalf("set key: %d, want 400", s)
 	}
-	if st.Hub().AI.Conversion.APIKey != "sk-secret-123" {
-		t.Fatal("the key was not saved")
+	if st.Hub().AI.Conversion.APIKey != "" {
+		t.Fatal("a key was saved")
 	}
-	if keys, _ := out["reader_keys"].(map[string]any); keys["conversion"] != true {
-		t.Fatalf("reader_keys: %v", out["reader_keys"])
+	s, _, out := send(t, c, "PUT", e.url+"/sync/v1/settings/reader-key", `{"task":"filing","key":""}`)
+	if keys, _ := out["reader_keys"].(map[string]any); s != 200 || keys["conversion"] != false {
+		t.Fatalf("forgetting: %d %v", s, out["reader_keys"])
 	}
-	for _, path := range []string{"/sync/v1/settings", "/sync/v1/settings/reader-key"} {
-		method, body := "GET", ""
-		if strings.HasSuffix(path, "key") {
-			method, body = "PUT", `{"task":"filing","key":""}`
-		}
-		_, _, out := send(t, c, method, e.url+path, body)
-		b, _ := json.Marshal(out)
-		if bytes.Contains(b, []byte("sk-secret")) {
-			t.Fatalf("%s sent the key back: %s", path, b)
-		}
-	}
-	if s, _, _ := send(t, c, "PUT", e.url+"/sync/v1/settings/reader-key", `{"task":"nope","key":"x"}`); s != http.StatusBadRequest {
+	if s, _, _ := send(t, c, "PUT", e.url+"/sync/v1/settings/reader-key", `{"task":"nope","key":""}`); s != http.StatusBadRequest {
 		t.Fatalf("unknown reader: %d", s)
+	}
+	// Nor point a reader off the network.
+	if s, _, _ := send(t, c, "PUT", e.url+"/sync/v1/settings", `{"ai":{"conversion":{"server":"https://203.0.113.9/v1","model":"x"}}}`); s != http.StatusBadRequest {
+		t.Fatalf("an outside reader: %d, want 400", s)
 	}
 }
 

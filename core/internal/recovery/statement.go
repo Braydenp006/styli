@@ -69,7 +69,20 @@ var (
 	ErrRevokedSigner = errors.New("recovery: the statement was signed by a device that was removed")
 	ErrBadSignature  = errors.New("recovery: the statement's signature does not check out")
 	ErrOtherAtrium   = errors.New("recovery: the statement is about another atrium")
+	ErrNotAdmin      = errors.New("recovery: the statement was signed by a device that can't pair new devices")
+	ErrStale         = errors.New("recovery: the statement is older than this device's last sync with its atrium")
 )
+
+// Slack is how far before a device last reached its atrium a statement may
+// still be dated: clocks differ between devices, and Seen is kept hourly.
+const Slack = 2 * time.Hour
+
+// fresh says a statement made at at can be about the atrium this device
+// follows being gone: that atrium was not seen well after it. seen is zero for
+// a device that never kept it, and then any statement is fresh.
+func fresh(at, seen time.Time) bool {
+	return seen.IsZero() || !at.Before(seen.Add(-Slack))
+}
 
 // Sign makes a statement with the device key k. b.By is filled in from k.
 func Sign(k *devicekey.Key, b Body) (Statement, error) {
@@ -120,7 +133,14 @@ func Read(s Statement) (Body, error) {
 // Verify reads a statement and checks that it is about the atrium with key
 // atriumID (the one the reader is talking to) and was signed by a device in
 // known that was not removed.
-func Verify(s Statement, atriumID string, known []KnownDevice) (Body, error) {
+//
+// When any device in known can pair new devices, only such a device is
+// believed: so one stolen phone without that switch can't move the others. And
+// a statement dated well before seen, when this device's atrium last answered
+// it, is not believed: the atrium was still there after it was made, so it is
+// an old one used again. Nothing expires: a device that hasn't synced since
+// believes it as before.
+func Verify(s Statement, atriumID string, known []KnownDevice, seen time.Time) (Body, error) {
 	b, err := Read(s)
 	if err != nil {
 		return Body{}, err
@@ -137,6 +157,10 @@ func Verify(s Statement, atriumID string, known []KnownDevice) (Body, error) {
 		return Body{}, ErrUnknownSigner
 	case d.Revoked:
 		return Body{}, ErrRevokedSigner
+	case HasAdmins(known) && !d.Admin:
+		return Body{}, ErrNotAdmin
+	case !fresh(b.At, seen):
+		return Body{}, ErrStale
 	}
 	return b, nil
 }
@@ -153,7 +177,12 @@ var ErrNotFromMyAtrium = errors.New("recovery: the handover was not signed by th
 // VerifyHandover reads a handover statement and checks that the atrium the
 // reader follows (current) signed it. newAtrium, if not "", must be the atrium
 // it names: the one that showed it.
-func VerifyHandover(s Statement, current, newAtrium string) (Body, error) {
+//
+// seen, if not zero, is when the current atrium last answered: a handover it
+// signed well before then was undone since (it moved back and carried on), so
+// it is not followed again. Zero inside a sync pass, where the atrium itself
+// says it is moving.
+func VerifyHandover(s Statement, current, newAtrium string, seen time.Time) (Body, error) {
 	b, err := Read(s)
 	if err != nil {
 		return Body{}, err
@@ -166,6 +195,9 @@ func VerifyHandover(s Statement, current, newAtrium string) (Body, error) {
 	}
 	if newAtrium != "" && b.Atrium != newAtrium {
 		return Body{}, ErrOtherAtrium
+	}
+	if !fresh(b.At, seen) {
+		return Body{}, ErrStale
 	}
 	return b, nil
 }

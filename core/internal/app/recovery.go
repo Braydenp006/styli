@@ -166,7 +166,11 @@ func (m *mover) look(ctx context.Context) (*recovery.Offer, error) {
 	}
 	addrs = append(addrs, link.Addr)
 	addrs = append(addrs, link.Addrs...)
-	return recovery.Look(ctx, m.key, link.ID, addrs, known)
+	seen, err := recovery.LastSeen(m.cfg.ConfigDir)
+	if err != nil {
+		return nil, err
+	}
+	return recovery.Look(ctx, m.key, link.ID, addrs, known, seen)
 }
 
 // Offer is the confirmed atrium found to follow, if any.

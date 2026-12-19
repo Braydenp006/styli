@@ -171,6 +171,9 @@ func (r records) isClean(id string, rev uint64, key string) bool {
 	if !ok || c.rev != rev || c.key != key {
 		return false
 	}
+	if !vault.ValidID(id) {
+		return false
+	}
 	fi, err := os.Stat(r.basePath(id))
 	return err == nil && os.SameFile(fi, c.fi) && fi.Size() == c.fi.Size() && fi.ModTime().Equal(c.fi.ModTime())
 }
@@ -206,6 +209,12 @@ func newRecords(vaultRoot string) records {
 	return records{dir: filepath.Join(vaultRoot, ".ids", "sync"), at: &atriumNow{}, clean: &cleanMemo{}}
 }
 
+// errBadID is a group ID that is not one: its base would land outside the
+// sync folder ("../../x"), so nothing is read, written or removed for it.
+var errBadID = errors.New("sync: not a valid note ID")
+
+// basePath is where group id's base is kept. Callers check vault.ValidID first:
+// IDs come from the atrium, and a joined "../" would leave the vault.
 func (r records) basePath(id string) string { return filepath.Join(r.dir, "state", id) }
 
 // base returns the group's base, or nil if it has never synced.
@@ -216,6 +225,9 @@ func (r records) base(id string) (*Base, error) {
 
 // baseInfo is base with the base file's details, for markClean.
 func (r records) baseInfo(id string) (*Base, os.FileInfo, error) {
+	if !vault.ValidID(id) {
+		return nil, nil, nil // no note has that ID, so none has a base; nothing is opened
+	}
 	f, err := os.Open(r.basePath(id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil
@@ -247,6 +259,9 @@ func decodeBase(id string, f io.Reader) (*Base, error) {
 }
 
 func (r records) saveBase(id string, b Base) error {
+	if !vault.ValidID(id) {
+		return errBadID
+	}
 	if epoch, choice := r.at.get(); b.Epoch != "" && b.Epoch == epoch {
 		b.Choice = choice
 	}
@@ -263,6 +278,9 @@ func (r records) saveBase(id string, b Base) error {
 }
 
 func (r records) removeBase(id string) error {
+	if !vault.ValidID(id) {
+		return errBadID
+	}
 	if err := os.Remove(r.basePath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

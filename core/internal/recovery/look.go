@@ -48,7 +48,10 @@ var ErrNoneFound = errors.New("recovery: no new atrium was found")
 // device follows now; an address where it answers is passed over (it is not
 // gone). Looking sends nothing but this device's key, in the TLS handshake,
 // and the request for the statement: nothing changes until the person follows.
-func Look(ctx context.Context, key *devicekey.Key, current string, addrs []string, known []KnownDevice) (*Offer, error) {
+//
+// lastSeen is when the current atrium last answered this device (LastSeen): a
+// statement made well before then is an old one, not believed (see Verify).
+func Look(ctx context.Context, key *devicekey.Key, current string, addrs []string, known []KnownDevice, lastSeen time.Time) (*Offer, error) {
 	var errs []error
 	seen := map[string]bool{}
 	for _, a := range addrs {
@@ -56,7 +59,7 @@ func Look(ctx context.Context, key *devicekey.Key, current string, addrs []strin
 			continue
 		}
 		seen[a] = true
-		o, err := lookAt(ctx, key, current, a, known)
+		o, err := lookAt(ctx, key, current, a, known, lastSeen)
 		if err == nil {
 			return o, nil
 		}
@@ -73,7 +76,7 @@ func Look(ctx context.Context, key *devicekey.Key, current string, addrs []strin
 
 var errStillThere = errors.New("the atrium this device follows answered there")
 
-func lookAt(ctx context.Context, key *devicekey.Key, current, addr string, known []KnownDevice) (*Offer, error) {
+func lookAt(ctx context.Context, key *devicekey.Key, current, addr string, known []KnownDevice, seen time.Time) (*Offer, error) {
 	var mu sync.Mutex
 	var peer string
 	conf := &tls.Config{
@@ -127,10 +130,10 @@ func lookAt(ctx context.Context, key *devicekey.Key, current, addr string, known
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&st); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadStatement, err)
 	}
-	if b, err := VerifyHandover(st, current, got); err == nil {
+	if b, err := VerifyHandover(st, current, got, seen); err == nil {
 		return &Offer{Atrium: got, Name: "styli-" + got[:8], Addr: addr, Addrs: b.Addrs, By: b.ByName, ByID: b.By, At: b.At, Handover: true}, nil
 	}
-	b, err := Verify(st, got, known)
+	b, err := Verify(st, got, known, seen)
 	if err != nil {
 		return nil, err
 	}

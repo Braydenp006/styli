@@ -40,7 +40,6 @@ let linkNowBtn = null;
 let linkNowReason = null;
 let aiLinkError = "";
 let presetsBox = null; // the list of PDF presets, redrawn whenever the list changes
-let readerKeys = {}; // task -> whether that reader has an API key (the browser is never sent the keys)
 
 export const element = h("form", { class: "settings-view", novalidate: true, autocomplete: "off" });
 element.addEventListener("submit", (e) => { e.preventDefault(); save(); });
@@ -83,7 +82,6 @@ export async function show(route) {
   try {
     const s = await api.get("/api/settings");
     if (mine !== seq) return;
-    readerKeys = s.reader_keys || {};
     place = { device: !!s.is_device, offline: !!s.atrium_offline };
     saved = toForm(s);
     form = { ...saved };
@@ -132,46 +130,6 @@ function plainHttpWarning(key) {
   fields[key]?.addEventListener("input", update);
   update();
   return note;
-}
-
-// keyField sets or removes one reader's API key, for a hosted model. It is saved on its own, at once, in the atrium's
-// own settings folder (not in the vault), and is never shown again: the browser only learns whether one is set.
-function keyField(task, label) {
-  const inputId = id();
-  const helpId = id();
-  const input = h("input", { class: "sty-input", id: inputId, type: "password", autocomplete: "new-password", spellcheck: "false", maxlength: "1000", "aria-describedby": helpId });
-  const help = h("span", { class: "sty-help", id: helpId });
-  const error = h("span", { class: "field-error", role: "alert", hidden: true });
-  const setBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Save key");
-  const removeBtn = h("button", { class: "sty-btn sty-btn--ghost", type: "button" }, "Remove key");
-  const draw = () => {
-    const set = !!readerKeys[task];
-    help.textContent = set ? "A key is saved. It is sent to this reader only, and never shown again." : "Only for a hosted model that needs one. Saved on the atrium, outside your vault.";
-    input.placeholder = set ? "Saved" : "";
-    removeBtn.hidden = !set;
-  };
-  const put = async (key) => {
-    error.hidden = true;
-    setBtn.disabled = removeBtn.disabled = true;
-    try {
-      readerKeys = (await api.put("/api/settings/reader-key", { task, key })).reader_keys || {};
-      input.value = "";
-      showToast(key ? "API key saved." : "API key removed.");
-    } catch (err) {
-      error.textContent = err instanceof ApiError ? err.message : "Something went wrong.";
-      error.hidden = false;
-    } finally {
-      setBtn.disabled = removeBtn.disabled = false;
-      draw();
-    }
-  };
-  setBtn.addEventListener("click", () => { if (input.value.trim()) put(input.value.trim()); });
-  removeBtn.addEventListener("click", () => put(""));
-  draw();
-  return h("div", { class: "sty-field setting" },
-    h("label", { for: inputId }, label),
-    h("div", { class: "input-row" }, input, setBtn, removeBtn),
-    help, error);
 }
 
 function toggle({ key, label, help }) {
@@ -309,9 +267,8 @@ function draw() {
   linkNowReason = h("span", { class: "hint", id: linkReasonId });
   aiCard = card("AI", "Turn handwritten notebooks into Markdown using a local AI model (the reader). Leave both the address and model empty to turn the reader off.",
     field({ key: "aiServer", label: "Reader address",
-      help: "An OpenAI-compatible server with http or https, such as localhost:11434/v1 for Ollama." }),
+      help: "An OpenAI-compatible server on your own network, with http or https, such as localhost:11434/v1 for Ollama." }),
     plainHttpWarning("aiServer"),
-    keyField("conversion", "Reader API key"),
     field({ key: "aiModel", label: "Model",
       help: "The reader's context length must be 8192 or more (for Ollama, OLLAMA_CONTEXT_LENGTH)." }),
     field({ key: "aiIdleMinutes", label: "Wait before converting, in minutes", type: "number", width: "narrow",
@@ -331,16 +288,14 @@ function draw() {
     field({ key: "aiFilingServer", label: "Filing reader address",
       help: "Leave empty to use the reader above." }),
     plainHttpWarning("aiFilingServer"),
-    keyField("filing", "Filing reader API key"),
     field({ key: "aiFilingModel", label: "Filing model",
       help: "Leave empty to use the reader above." }),
     h("h3", {}, "Linking"),
     toggle({ key: "aiLinkerOn", label: "Find related notes",
       help: "Looks for notes about the same thing and lists them under each note. It changes nothing in your notes." }),
     field({ key: "aiLinkingServer", label: "Linking reader address",
-      help: "An OpenAI-compatible server that can embed text, with http or https, such as localhost:11434/v1 for Ollama. Leave both empty to turn linking off." }),
+      help: "An OpenAI-compatible server on your own network that can embed text, with http or https, such as localhost:11434/v1 for Ollama. Leave both empty to turn linking off." }),
     plainHttpWarning("aiLinkingServer"),
-    keyField("linking", "Linking reader API key"),
     field({ key: "aiLinkingModel", label: "Linking model",
       help: "An embedding model, for example nomic-embed-text. Notes are sent only to this address. Each likely pair is then checked by the filing reader, or the conversion reader if filing is empty." }),
     field({ key: "aiLinkThreshold", label: "How alike notes must be", type: "number", width: "narrow", step: "0.01", min: "0.30", max: "0.99",

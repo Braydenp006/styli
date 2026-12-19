@@ -170,7 +170,7 @@ function checkReader(server, model, serverKey, modelKey, errors) {
       ok = false;
     }
     if (!ok || hasControl(server)) errors[serverKey] = "Enter a full address starting with http or https and a host name.";
-    else if (extra) errors[serverKey] = "Leave out any user name, password, ? or #. Put an API key in its own field.";
+    else if (extra) errors[serverKey] = "Leave out any user name, password, ? or #.";
     else if (utf8Bytes(server) > 300) errors[serverKey] = "The reader address must be 300 characters or fewer.";
   }
   if (model && (hasControl(model) || utf8Bytes(model) > 200)) {

@@ -218,6 +218,8 @@ func confirmError(err error) (code, msg string) {
 		return "not_recovering", "That atrium isn't waiting to be confirmed. Start the new atrium in recovery mode first."
 	case errors.Is(err, pairing.ErrRevokedKey):
 		return "revoked_key", "This computer was removed from your atrium, so it can't confirm a new one. Use another of your devices."
+	case errors.Is(err, pairing.ErrNotAdmin):
+		return "not_admin", "Confirm the new atrium from a device that can pair new devices. Your other devices only follow one of those."
 	case errors.Is(err, pairing.ErrWrongWords):
 		return "wrong_words", "Those words didn't match. Open a new set on the atrium and try again."
 	case errors.Is(err, pairing.ErrCancelled):

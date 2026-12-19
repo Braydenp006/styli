@@ -126,6 +126,9 @@ func confirmAtrium(set *settings.Store, configDir, name string, given addrList, 
 	case errors.Is(err, pairing.ErrRevokedKey):
 		fmt.Fprintln(stderr, "join: this device was removed from your atrium, so it can't confirm a new one. Use another of your devices.")
 		return 1
+	case errors.Is(err, pairing.ErrNotAdmin):
+		fmt.Fprintln(stderr, "join: confirm the new atrium from a device that can pair new devices. Your other devices only follow one of those.")
+		return 1
 	case errors.Is(err, pairing.ErrSameAtrium):
 		fmt.Fprintln(stderr, "join: that is the atrium this device already syncs with, not a new one.")
 		return 1
@@ -224,7 +227,8 @@ func follow(args []string, in io.Reader, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := context.WithTimeout(context.Background(), time.Minute)
 	defer stop()
-	o, err := look(ctx, key, link.ID, addrs, known)
+	seen, _ := recovery.LastSeen(configDir) // read with known just above: a damaged file was refused there
+	o, err := look(ctx, key, link.ID, addrs, known, seen)
 	if err != nil {
 		if errors.Is(err, recovery.ErrNoneFound) {
 			fmt.Fprintln(stderr, "follow: no new atrium confirmed by one of your devices was found. Confirm it first on one device (styli join --confirm-atrium), or give its address with --atrium.")

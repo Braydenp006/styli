@@ -79,12 +79,18 @@ func (d *Doc) Page(n int) (string, error) {
 // ErrTooBig means the PDF claims more objects than its bytes could hold.
 var ErrTooBig = errors.New("malformed PDF: it claims more objects than the file could hold")
 
+// A name may spell letters as #xx ("/S#69ze"), and a comment or a sign may sit
+// before the number: the PDF library reads all of those, so the check must too.
+const (
+	numAfter = `(?:[\x00\t\n\f\r ]|%[^\r\n]*)*([+-]?\d+)`
+	sizeName = `/(?:S|#53)(?:i|#69)(?:z|#7[aA])(?:e|#65)`
+	idxName  = `/(?:I|#49)(?:n|#6[eE])(?:d|#64)(?:e|#65)(?:x|#78)`
+)
+
 var (
-	sizeRe  = regexp.MustCompile(`/Size\s+(\d+)`)
-	indexRe = regexp.MustCompile(`/Index\s*\[([\d\s]*)\]`)
-	// A line of exactly two numbers is the header of a part of an xref table:
-	// the first object number and how many follow.
-	subRe = regexp.MustCompile(`(?m)^[ \t]*(\d+)[ \t]+(\d+)[ \t]*\r?$`)
+	sizeRe  = regexp.MustCompile(sizeName + numAfter)
+	indexRe = regexp.MustCompile(idxName + `(?:[\x00\t\n\f\r ]|%[^\r\n]*)*\[([^\]]*)\]`)
+	xrefRe  = regexp.MustCompile(`(?:^|[\x00\t\n\f\r ])xref(?:[\x00\t\n\f\r ]|%)`)
 )
 
 // tooBig reports whether the PDF's cross-reference sizes are bigger than the
@@ -93,9 +99,11 @@ var (
 // changed number in a small file would take the whole hub down.
 func tooBig(data []byte) bool {
 	limit := uint64(len(data))
+	// over says a number is not one a real file of this size could hold: too big,
+	// negative or not a number at all.
 	over := func(s []byte) bool {
-		n, err := strconv.ParseUint(string(s), 10, 64)
-		return err != nil || n > limit
+		n, err := strconv.ParseInt(string(s), 10, 64)
+		return err != nil || n < 0 || uint64(n) > limit
 	}
 	for _, m := range sizeRe.FindAllSubmatch(data, -1) {
 		if over(m[1]) {
@@ -104,27 +112,78 @@ func tooBig(data []byte) bool {
 	}
 	for _, m := range indexRe.FindAllSubmatch(data, -1) {
 		var sum uint64
-		for _, f := range bytes.Fields(m[1]) {
+		for _, f := range pdfTokens(m[1]) {
 			if over(f) {
 				return true
 			}
-			n, _ := strconv.ParseUint(string(f), 10, 64)
-			if sum += n; sum > 2*limit {
+			n, _ := strconv.ParseInt(string(f), 10, 64)
+			if sum += uint64(n); sum > 2*limit {
 				return true
 			}
 		}
 	}
-	for _, m := range subRe.FindAllSubmatch(data, -1) {
-		if over(m[1]) || over(m[2]) {
-			return true
-		}
-		a, _ := strconv.ParseUint(string(m[1]), 10, 64)
-		b, _ := strconv.ParseUint(string(m[2]), 10, 64)
-		if a+b > limit {
-			return true
+	// Each xref table: pairs of "first count" headers, each followed by count
+	// three-token entries, up to "trailer". Read by token, as the library reads
+	// it, so line breaks (or none) can't hide a header. A run that isn't
+	// numbers is not a table (the word "xref" in a page's text, say).
+	for _, loc := range xrefRe.FindAllIndex(data, -1) {
+		next := tokenizer(data[loc[1]-1:])
+		for {
+			first, count := next(), next()
+			x, err1 := strconv.ParseInt(string(first), 10, 64)
+			n, err2 := strconv.ParseInt(string(count), 10, 64)
+			if err1 != nil || err2 != nil {
+				break
+			}
+			if x < 0 || n < 0 || uint64(x)+uint64(n) > limit {
+				return true
+			}
+			for k := int64(0); k < 3*n; k++ {
+				if next() == nil {
+					break
+				}
+			}
 		}
 	}
 	return false
+}
+
+// pdfTokens is every token of b (see tokenizer).
+func pdfTokens(b []byte) [][]byte {
+	var out [][]byte
+	for next, t := tokenizer(b), []byte(nil); ; {
+		if t = next(); t == nil {
+			return out
+		}
+		out = append(out, t)
+	}
+}
+
+// tokenizer returns the tokens of b one at a time, split at PDF white space
+// and comments; nil at the end. Only what tooBig needs: numbers and words.
+func tokenizer(b []byte) func() []byte {
+	i := 0
+	return func() []byte {
+		for i < len(b) {
+			switch c := b[i]; {
+			case c == 0 || c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == ' ':
+				i++
+			case c == '%':
+				for i < len(b) && b[i] != '\r' && b[i] != '\n' {
+					i++
+				}
+			default:
+				j := i
+				for j < len(b) && !bytes.ContainsRune([]byte("\x00\t\n\f\r %"), rune(b[j])) {
+					j++
+				}
+				t := b[i:j]
+				i = j
+				return t
+			}
+		}
+		return nil
+	}
 }
 
 func open(data []byte) (r *pdf.Reader, err error) {

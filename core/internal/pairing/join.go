@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"time"
 
 	"filippo.io/cpace"
@@ -41,6 +42,9 @@ var ErrSameAtrium = errors.New("pairing: this is the atrium this device already 
 func ConfirmAtrium(ctx context.Context, addr string, key *devicekey.Key, typedWords, name, current string, known []recovery.KnownDevice, compare func([]Symbol) bool) (string, error) {
 	if recovery.Revoked(known, key.ID) {
 		return "", ErrRevokedKey // a removed device can never confirm a new atrium
+	}
+	if recovery.HasAdmins(known) && !slices.ContainsFunc(known, func(d recovery.KnownDevice) bool { return d.ID == key.ID && d.Admin }) {
+		return "", ErrNotAdmin // its statement would be refused by every other device (recovery.Verify)
 	}
 	return join(ctx, addr, key, typedWords, name, compare, &confirming{addr: addr, current: current, known: known})
 }

@@ -172,6 +172,13 @@ func TestHugeSizeIsRefused(t *testing.T) {
 		"trailer size": regexpReplace(good, `/Size \d+`, "/Size 16000000000"),
 		"xref part":    regexpReplace(good, `(?m)^xref\r?\n0 (\d+)`, "xref\n0 99999999"),
 		"index":        append(append([]byte(nil), good...), []byte("\n<< /Type /XRef /Index [0 4000000000] >>\n")...),
+		// The library reads tokens, not lines: a header on the same line as an
+		// entry, a sign, a #-spelled name or a comment must not hide a size.
+		"xref header on an entry's line": regexpReplace(good, `(?m)^xref\r?\n0 (\d+)\r?\n0000000000 65535 f ?\r?\n`, "xref\n0 1 0000000000 65535 f \n3000000000 1 0000000000 00000 n \n0 $1\n0000000000 65535 f \n"),
+		"signed size":                    regexpReplace(good, `/Size \d+`, "/Size +16000000000"),
+		"escaped name":                   regexpReplace(good, `/Size \d+`, "/S#69ze 16000000000"),
+		"comment":                        regexpReplace(good, `/Size \d+`, "/Size %note\n16000000000"),
+		"negative index":                 append(append([]byte(nil), good...), []byte("\n<< /Type /XRef /Index [0 -5] >>\n")...),
 	} {
 		if _, err := Pages(bad); !errors.Is(err, ErrTooBig) {
 			t.Errorf("%s: Pages gave %v, want ErrTooBig", name, err)
@@ -182,6 +189,10 @@ func TestHugeSizeIsRefused(t *testing.T) {
 	}
 	if n, err := Pages(good); err != nil || n != 1 {
 		t.Fatalf("a good PDF: %d, %v", n, err)
+	}
+	// The word "xref" in a page's text is not a table.
+	if n, err := Pages(makePDF([]string{"see xref tables here"})); err != nil || n != 1 {
+		t.Fatalf("a PDF that says xref: %d, %v", n, err)
 	}
 }
 

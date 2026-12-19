@@ -59,9 +59,12 @@ var (
 	ErrWrongWords = errors.New("pairing: the words did not match")
 	ErrKnownKey   = errors.New("pairing: this device's key is already paired")
 	ErrRevokedKey = errors.New("pairing: this device's key was revoked")
-	ErrCancelled  = errors.New("pairing: cancelled")
-	ErrBadWords   = errors.New("pairing: not four magic words")
-	ErrBadName    = errors.New("pairing: bad device name")
+	// ErrNotAdmin: a device without "Can pair new devices" can't confirm a new
+	// atrium while another device has it: the others would not believe it.
+	ErrNotAdmin  = errors.New("pairing: only a device that can pair new devices can confirm a new atrium")
+	ErrCancelled = errors.New("pairing: cancelled")
+	ErrBadWords  = errors.New("pairing: not four magic words")
+	ErrBadName   = errors.New("pairing: bad device name")
 	// ErrBusy means another network address is already pairing with the atrium: a pairing is kept to the first
 	// address that reaches it.
 	ErrBusy = errors.New("pairing: another device is pairing with the atrium right now; if it isn't yours, restart pairing on the atrium for new words")

@@ -11,13 +11,14 @@ import (
 )
 
 // Windows cannot hold some names that Linux, FreeBSD and Android can (docs/WINDOWS-NAMES.md): device names such as CON
-// or LPT1 with any extension, the characters < > : " / \ | ? * and control characters, and a name that ends in a dot or
+// or LPT1 (or CONIN$) with any extension, the characters < > : " / \ | ? * and control characters, and a name that ends in a dot or
 // a space. On Windows, writing CON.md can open the console and report success, so a note would be "saved" and gone.
 // The vault refuses such a name wherever it makes one, on every OS, so no machine makes a vault that cannot move to
 // Windows; the atrium renames any it already holds at start (RenameUnportable); and on Windows, abs refuses them
 // even for reading.
 
-var winDevices = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true}
+// CONIN$ and CONOUT$ are the console's input and output, as Go's own path rules (internal/filepathlite) count them.
+var winDevices = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true, "CONIN$": true, "CONOUT$": true}
 
 func init() {
 	for _, p := range []string{"COM", "LPT"} {

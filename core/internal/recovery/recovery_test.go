@@ -34,7 +34,7 @@ func TestStatementChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := Verify(st, atrium.ID, known)
+	b, err := Verify(st, atrium.ID, known, time.Time{})
 	if err != nil {
 		t.Fatalf("a statement from a known device: %v", err)
 	}
@@ -48,24 +48,24 @@ func TestStatementChecks(t *testing.T) {
 	if err := json.Unmarshal(js, &back); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Verify(back, atrium.ID, known); err != nil {
+	if _, err := Verify(back, atrium.ID, known, time.Time{}); err != nil {
 		t.Fatalf("after JSON: %v", err)
 	}
 
-	if _, err := Verify(st, newKey(t).ID, known); !errors.Is(err, ErrOtherAtrium) {
+	if _, err := Verify(st, newKey(t).ID, known, time.Time{}); !errors.Is(err, ErrOtherAtrium) {
 		t.Fatalf("a statement about another atrium: %v", err)
 	}
-	if _, err := Verify(st, atrium.ID, nil); !errors.Is(err, ErrUnknownSigner) {
+	if _, err := Verify(st, atrium.ID, nil, time.Time{}); !errors.Is(err, ErrUnknownSigner) {
 		t.Fatalf("with no device list: %v", err)
 	}
 
 	fromStranger, _ := Sign(stranger, body(atrium.ID))
-	if _, err := Verify(fromStranger, atrium.ID, known); !errors.Is(err, ErrUnknownSigner) {
+	if _, err := Verify(fromStranger, atrium.ID, known, time.Time{}); !errors.Is(err, ErrUnknownSigner) {
 		t.Fatalf("a statement from an unknown device: %v", err)
 	}
 
 	fromRevoked, _ := Sign(laptop, body(atrium.ID))
-	if _, err := Verify(fromRevoked, atrium.ID, known); !errors.Is(err, ErrRevokedSigner) {
+	if _, err := Verify(fromRevoked, atrium.ID, known, time.Time{}); !errors.Is(err, ErrRevokedSigner) {
 		t.Fatalf("a statement from a revoked device: %v", err)
 	}
 }
@@ -82,7 +82,7 @@ func TestForgedStatements(t *testing.T) {
 	b.Atrium = other.ID
 	changed := st
 	changed.Body, _ = json.Marshal(b)
-	if _, err := Verify(changed, other.ID, known); !errors.Is(err, ErrBadSignature) {
+	if _, err := Verify(changed, other.ID, known, time.Time{}); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("a changed body: %v", err)
 	}
 
@@ -92,7 +92,7 @@ func TestForgedStatements(t *testing.T) {
 	json.Unmarshal(forged.Body, &fb)
 	fb.By = tablet.ID
 	forged.Body, _ = json.Marshal(fb)
-	if _, err := Verify(forged, atrium.ID, known); !errors.Is(err, ErrBadStatement) {
+	if _, err := Verify(forged, atrium.ID, known, time.Time{}); !errors.Is(err, ErrBadStatement) {
 		t.Fatalf("a stranger's key claiming a known ID: %v", err)
 	}
 	// ...or puts the tablet's key beside its own signature.
@@ -102,7 +102,7 @@ func TestForgedStatements(t *testing.T) {
 	json.Unmarshal(withKey.Body, &wb)
 	wb.By = tablet.ID
 	withKey.Body, _ = json.Marshal(wb)
-	if _, err := Verify(withKey, atrium.ID, known); !errors.Is(err, ErrBadSignature) {
+	if _, err := Verify(withKey, atrium.ID, known, time.Time{}); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("a known key with a stranger's signature: %v", err)
 	}
 
@@ -113,7 +113,7 @@ func TestForgedStatements(t *testing.T) {
 		"not JSON":     {Body: []byte("hello"), Key: st.Key, Sig: st.Sig},
 		"garbage key":  {Body: st.Body, Key: []byte("nope"), Sig: st.Sig},
 	} {
-		if _, err := Verify(s, atrium.ID, known); err == nil {
+		if _, err := Verify(s, atrium.ID, known, time.Time{}); err == nil {
 			t.Errorf("%s: believed", name)
 		}
 	}
@@ -121,7 +121,7 @@ func TestForgedStatements(t *testing.T) {
 	json.Unmarshal(st.Body, &kb)
 	kb.Kind = "handover"
 	wrongKind, _ := Sign(tablet, kb)
-	if _, err := Verify(wrongKind, atrium.ID, known); !errors.Is(err, ErrBadStatement) {
+	if _, err := Verify(wrongKind, atrium.ID, known, time.Time{}); !errors.Is(err, ErrBadStatement) {
 		t.Fatalf("another kind of statement: %v", err)
 	}
 }

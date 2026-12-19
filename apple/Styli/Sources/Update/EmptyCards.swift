@@ -2,12 +2,12 @@ import StyliKit
 import SwiftUI
 
 /// The pages shown where there is nothing yet, drawn from Brayden's mockups: the empty Trash (a broken column, "Nothing in
-/// here") and the empty Audire (a Roman cornu sounding, with Record Audio). They take the theme's own paper and its gold,
+/// here"), the empty Audire (a Roman cornu sounding, with Record Audio) and the empty Nexus (an engraved star chart). They take the theme's own paper and its gold,
 /// so they read in light and dark and in every colour theme. For developers can show each one over the app.
 @MainActor
 final class EmptyCards: ObservableObject {
     static let shared = EmptyCards()
-    enum Kind: String { case trash, audire }
+    enum Kind: String { case trash, audire, nexus }
     @Published var showing: Kind?
     func preview(_ k: Kind) { withAnimation(styMotion(.easeInOut(duration: 0.25))) { showing = k } }
     func dismiss() { withAnimation(styMotion(.easeInOut(duration: 0.25))) { showing = nil } }
@@ -38,7 +38,44 @@ struct EmptyPage: View {
         }
     }
 
-    private func page(size: CGSize, t: CGFloat) -> some View {
+    @ViewBuilder private func page(size: CGSize, t: CGFloat) -> some View {
+        if kind == .nexus { nexusPage(size: size, t: t) } else { drawnPage(size: size, t: t) }
+    }
+
+    /// The empty Nexus, as Brayden drew it: the name, the line under it, and the star chart filling the page's middle.
+    /// The chart is his engraving kept as a mask, so it takes the theme's gold; it fades in rather than inking itself.
+    private func nexusPage(size: CGSize, t: CGFloat) -> some View {
+        let w = size.width, h = size.height
+        let gold = Sty.honeyText
+        let chartW = min(w * 0.91, 620, h * 0.56)
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0).frame(height: h * 0.1)
+            Text("Nexus")
+                .font(.custom("Marcellus-Regular", size: min(48, w * 0.12), relativeTo: .largeTitle))
+                .foregroundStyle(gold)
+                .accessibilityAddTraits(.isHeader)
+                .opacity(Double(eased(t, 0, 0.16)))
+            Text("Nothing here, start taking notes to make your chart")
+                .font(.custom("Marcellus-Regular", size: 22, relativeTo: .title3))
+                .foregroundStyle(gold).multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+                .padding(.top, StySize.space4)
+                .opacity(Double(eased(t, 0, 0.16)))
+            Spacer(minLength: StySize.space5)
+            Image("EmptyNexusChart").resizable().renderingMode(.template).interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .foregroundStyle(gold)
+                .frame(width: chartW)
+                .opacity(Double(eased(t, 0.1, 0.7)))
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, StySize.space5)
+        .frame(width: w, height: h)
+    }
+
+    private func drawnPage(size: CGSize, t: CGFloat) -> some View {
         let w = size.width, h = size.height
         let trash = kind == .trash
         let aspect: CGFloat = trash ? EmptyTrashArt.aspect : EmptyAudireArt.aspect

@@ -90,7 +90,7 @@ func TestConfirmANewAtrium(t *testing.T) {
 
 	// The phone, which only kept the list, now finds the statement and
 	// believes it; nothing else was needed.
-	o, err := recovery.Look(context.Background(), phone, newKey(t).ID, []string{a.addr}, known)
+	o, err := recovery.Look(context.Background(), phone, newKey(t).ID, []string{a.addr}, known, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestConfirmANewAtrium(t *testing.T) {
 		t.Fatalf("offer: %+v", o)
 	}
 	// The atrium the phone already follows is never offered.
-	if _, err := recovery.Look(context.Background(), phone, a.key.ID, []string{a.addr}, known); !errors.Is(err, recovery.ErrNoneFound) {
+	if _, err := recovery.Look(context.Background(), phone, a.key.ID, []string{a.addr}, known, time.Time{}); !errors.Is(err, recovery.ErrNoneFound) {
 		t.Fatalf("its own atrium offered: %v", err)
 	}
 }
@@ -195,5 +195,16 @@ func TestVouchChecksTheStatement(t *testing.T) {
 	wrong, _ := recovery.Sign(tablet, recovery.Body{Kind: recovery.KindRecovery, Atrium: newKey(t).ID, ByName: "Tablet", At: time.Now()})
 	if _, err := a.pair.Vouch(tablet.ID, wrong, nil); err == nil || !state.Pending() {
 		t.Fatal("a statement about another atrium was taken")
+	}
+}
+
+// A device without "Can pair new devices" is told at once to use one that has
+// it: the others would not believe its confirmation (recovery.Verify).
+func TestOnlyAnAdminConfirmsANewAtrium(t *testing.T) {
+	phone, laptop := newKey(t), newKey(t)
+	known := []recovery.KnownDevice{{ID: laptop.ID, Name: "Laptop", Admin: true}, {ID: phone.ID, Name: "Phone"}}
+	_, err := pairing.ConfirmAtrium(context.Background(), "127.0.0.1:1", phone, "a b c d", "Phone", newKey(t).ID, known, nil)
+	if !errors.Is(err, pairing.ErrNotAdmin) {
+		t.Fatalf("a non-admin confirming: %v, want ErrNotAdmin", err)
 	}
 }

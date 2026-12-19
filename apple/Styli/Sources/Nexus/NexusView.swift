@@ -158,7 +158,7 @@ struct NexusView: View {
             case .off(let why): message("Nexus", why).padding(.leading, sideBarRoom)
             case .ready(let m):
                 // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
-                if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.").padding(.leading, sideBarRoom) } else {
+                if m.size == 0 && m.savedLine == nil { EmptyPage(kind: .nexus).padding(.leading, sideBarRoom).padding(.trailing, statusColumn) } else {
                     // The page's own head (its name, its views, its search), then the engraved star chart under it.
                     VStack(spacing: 0) {
                         chrome(m).padding(.leading, sideBarRoom).padding(.trailing, statusColumn) // the map runs under the standing bar and the Duo's status column; its head clears both

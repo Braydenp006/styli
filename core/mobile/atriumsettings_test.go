@@ -101,13 +101,14 @@ func TestTabletAtriumChangesItsOwnSettings(t *testing.T) {
 	if _, err := c.SetAtriumSettings(`{"devices_need_password":false}`); err == nil {
 		t.Fatal("web-only field taken")
 	}
-	if out, err = c.SetAtriumReaderKey("conversion", "sk-secret"); err != nil || strings.Contains(out, "sk-secret") {
+	// The AI is local only, so no reader takes an API key.
+	if out, err = c.SetAtriumReaderKey("conversion", "sk-secret"); err == nil || strings.Contains(out, "sk-secret") {
 		t.Fatalf("reader key: %s %v", out, err)
 	}
 	var got struct {
 		ReaderKeys map[string]bool `json:"reader_keys"`
 	}
-	if out, _ = c.AtriumSettingsJSON(); json.Unmarshal([]byte(out), &got) != nil || !got.ReaderKeys["conversion"] {
+	if out, _ = c.AtriumSettingsJSON(); json.Unmarshal([]byte(out), &got) != nil || got.ReaderKeys["conversion"] {
 		t.Fatalf("settings: %s", out)
 	}
 }

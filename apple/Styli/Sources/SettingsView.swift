@@ -732,7 +732,7 @@ private struct ComingFromCard: View {
 private struct DevelopersCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
-            Note(text: "Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page, Getting started and the empty Trash and Audire pages. Nothing is checked, sent or kept.")
+            Note(text: "Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page, Getting started and the empty Trash, Audire and Nexus pages. Nothing is checked, sent or kept.")
             FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space2) {
                 Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
                 Button("View review screen") { ReviewCard.shared.preview() }.buttonStyle(StyButtonStyle())
@@ -742,6 +742,7 @@ private struct DevelopersCard: View {
                 Button("View getting started card") { GettingStarted.shared.showing = true }.buttonStyle(StyButtonStyle())
                 Button("View empty Trash") { EmptyCards.shared.preview(.trash) }.buttonStyle(StyButtonStyle())
                 Button("View empty Audire") { EmptyCards.shared.preview(.audire) }.buttonStyle(StyButtonStyle())
+                Button("View empty Nexus") { EmptyCards.shared.preview(.nexus) }.buttonStyle(StyButtonStyle())
             }
         }
         .styCard()

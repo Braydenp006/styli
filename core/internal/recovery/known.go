@@ -22,6 +22,9 @@ type KnownDevice struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Revoked bool   `json:"revoked,omitempty"`
+	// Admin is "Can pair new devices". When any device in a list has it, only
+	// those may confirm a new atrium (see Verify).
+	Admin bool `json:"admin,omitempty"`
 }
 
 // KnownFile is the device's copy of the list, in its config folder (outside
@@ -35,39 +38,64 @@ const MaxKnown = 1000
 type knownFile struct {
 	Version int           `json:"version"`
 	Devices []KnownDevice `json:"devices"`
+	// Seen is when the atrium this device follows last answered it (SaveKnown,
+	// at most every seenEvery). A statement made well before then can't be about
+	// replacing that atrium: it was still there.
+	Seen time.Time `json:"seen,omitzero"`
 }
+
+// seenEvery is how often SaveKnown writes a new Seen when the list is the same.
+const seenEvery = time.Hour
 
 // LoadKnown reads the device list kept in configDir. A missing file is an
 // empty list (this device never synced with an atrium that sends it); a
 // damaged one is an error, never an empty list.
 func LoadKnown(configDir string) ([]KnownDevice, error) {
+	f, err := loadKnown(configDir)
+	return f.Devices, err
+}
+
+// LastSeen is when the atrium this device follows last answered it, as SaveKnown
+// kept it: zero if never.
+func LastSeen(configDir string) (time.Time, error) {
+	f, err := loadKnown(configDir)
+	return f.Seen, err
+}
+
+func loadKnown(configDir string) (knownFile, error) {
 	b, err := os.ReadFile(filepath.Join(configDir, KnownFile))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return knownFile{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return knownFile{}, err
 	}
 	var f knownFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("recovery: %s is damaged: %w", KnownFile, err)
+		return knownFile{}, fmt.Errorf("recovery: %s is damaged: %w", KnownFile, err)
 	}
 	if f.Version > 1 {
-		return nil, fmt.Errorf("recovery: %s was written by a newer version of Styli; update this one", KnownFile)
+		return knownFile{}, fmt.Errorf("recovery: %s was written by a newer version of Styli; update this one", KnownFile)
 	}
-	return f.Devices, CheckKnown(f.Devices)
+	return f, CheckKnown(f.Devices)
 }
 
-// SaveKnown keeps the list in configDir, if it differs from the one there.
+// SaveKnown keeps the list in configDir, given by the atrium this device follows
+// just now, and notes that it answered (Seen). The file is written only when the
+// list changed or Seen is older than seenEvery.
 func SaveKnown(configDir string, list []KnownDevice) error {
+	return saveKnown(configDir, list, time.Now())
+}
+
+func saveKnown(configDir string, list []KnownDevice, now time.Time) error {
 	if err := CheckKnown(list); err != nil {
 		return err
 	}
-	old, err := LoadKnown(configDir)
-	if err == nil && slices.Equal(old, list) {
+	old, err := loadKnown(configDir)
+	if err == nil && slices.Equal(old.Devices, list) && now.Sub(old.Seen) < seenEvery && !old.Seen.After(now) {
 		return nil
 	}
-	b, err := json.MarshalIndent(knownFile{1, list}, "", "  ")
+	b, err := json.MarshalIndent(knownFile{1, list, now.UTC()}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -107,9 +135,14 @@ func Revoked(list []KnownDevice, id string) bool {
 func FromDevices(list []devices.Device) []KnownDevice {
 	out := make([]KnownDevice, 0, len(list))
 	for _, d := range list {
-		out = append(out, KnownDevice{ID: d.ID, Name: d.Name, Revoked: d.RevokedAt != nil})
+		out = append(out, KnownDevice{ID: d.ID, Name: d.Name, Revoked: d.RevokedAt != nil, Admin: d.Admin && d.RevokedAt == nil})
 	}
 	return out
+}
+
+// HasAdmins says whether any device in list may pair new devices.
+func HasAdmins(list []KnownDevice) bool {
+	return slices.ContainsFunc(list, func(d KnownDevice) bool { return d.Admin && !d.Revoked })
 }
 
 // ToDevices is a device's kept list as an atrium's, for devices.List.Merge.

@@ -260,7 +260,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         NexusLoad.Loading -> Message("Nexus", "Asking the atrium for the map…")
         is NexusLoad.Off -> Message("Nexus", l.why)
         // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
-        is NexusLoad.Ready -> if (l.map.size == 0 && l.map.savedLine == null) Message("Nexus", "No notes on the map yet.") else {
+        is NexusLoad.Ready -> if (l.map.size == 0 && l.map.savedLine == null) EmptyPage(EmptyCards.Kind.NEXUS) else {
             val sty = LocalSty.current
             val matched = remember(l.map, query) {
                 val term = query.trim()
