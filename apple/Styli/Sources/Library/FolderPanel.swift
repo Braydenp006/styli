@@ -226,15 +226,18 @@ struct PanelArrow: View {
     }
 }
 
-/// The Tabularium's folders, as a drawer (Brayden's folder tab): always a little open at the left edge, a narrow tab with a
-/// thin honey edge standing out of it low on the screen. Drag the tab and the folders come out under the finger with the tab
-/// riding their right edge; let go past half way and they open, short of it and they go back to the sliver. A tap on the tab
-/// opens or closes them; a swipe left on the open folders, or a tap on the page beside them, closes them.
+/// The folders, as a drawer (Brayden's folder tab), in the Tabularium and over an open Markdown note: shut, only the tab shows,
+/// low on the screen at the left edge, with nothing else of the drawer in sight (Brayden, Dec 19). Drag the tab, or swipe in
+/// from the screen's left edge, and the folders come out under the finger with the tab riding their right edge; let go past
+/// half way and they open, short of it and they go away again. A tap on the tab opens or closes them; a swipe left on the
+/// open folders, or a tap on the page beside them, closes them.
 struct FolderDrawer: View {
     @EnvironmentObject private var model: LibraryModel
+    var inNote = false
     let onFolder: (Folder?) -> Void
     let onFile: (NoteFile) -> Void
-    static let rest: CGFloat = 6 // how much of the folders shows when they are closed
+    static let rest: CGFloat = 0 // shut, none of the folders shows: only the tab
+    static let edge: CGFloat = 24 // a swipe that starts this close to the screen's left edge pulls the folders out
     static let tabW: CGFloat = 34, tabH: CGFloat = 56 // the tab: a narrow one of the Tabularium's raised squircle buttons
     static let tabAt: CGFloat = 0.74 // how far down the page the tab sits
     @State private var dragFrom: CGFloat?
@@ -247,13 +250,27 @@ struct FolderDrawer: View {
             ZStack(alignment: .topLeading) {
                 if model.panelShown {
                     Color.clear.contentShape(Rectangle()).onTapGesture { set(false) }.accessibilityHidden(true)
+                } else if inNote {
+                    // Over a note nothing else hears the swipe in from the edge (the Tabularium's own page does), so a thin
+                    // strip along the left edge does.
+                    Color.clear.frame(width: Self.edge).contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                                .onChanged { v in
+                                    guard dragFrom != nil || (v.translation.width > 8 && abs(v.translation.width) > abs(v.translation.height) * 1.3) else { return }
+                                    if dragFrom == nil { dragFrom = Self.rest }
+                                    follow(min(w, max(Self.rest, v.translation.width)))
+                                }
+                                .onEnded { v in end(v, w) }
+                        )
+                        .accessibilityHidden(true)
                 }
-                FolderPanel(inNote: false, drawer: true, onFolder: onFolder, onFile: onFile)
+                FolderPanel(inNote: inNote, drawer: true, onFolder: onFolder, onFile: onFile)
                     .frame(width: w)
                     .allowsHitTesting(model.panelShown && model.panelPeek == nil)
                     .accessibilityHidden(!model.panelShown)
-                    .overlay(alignment: .trailing) { Rectangle().fill(Sty.honey.opacity(0.55)).frame(width: 1.5).ignoresSafeArea() }
                     .styDepth(.card, in: Rectangle())
+                    .opacity(shown > 0 ? 1 : 0) // its shadow stays off the screen's edge while it is shut
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 16, coordinateSpace: .global)
                             .onChanged { v in

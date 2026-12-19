@@ -202,6 +202,10 @@ struct AppShell: View {
                 }
                 // The screenshots of the iPad's note screen open a sample notebook; a second late, so the notes folder is open first.
                 if UserDefaults.standard.bool(forKey: "styliNote") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.openSample() } }
+                // -styliMarkdown YES: the sample library's first Markdown note, open in the editor with its folder tab.
+                if UserDefaults.standard.bool(forKey: "styliMarkdown") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if let f = model.lib?.root.files.first(where: { $0.kind == .markdown }) { model.show(f) } }
+                }
                 // CI App Preview recording (-styliPreview YES): starts the tour on step 1 (real UI) and auto-advances.
                 if UserDefaults.standard.bool(forKey: "styliPreview") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { TourState.shared.start(fromIntro: false) } }
                 if let root = model.lib?.root {
@@ -434,11 +438,25 @@ struct AppShell: View {
         let here = inNote == (model.open != nil || model.markdown != nil || model.settling != nil)
         // The Tabularium carries its folders itself, as a drawer (FolderDrawer); this is the one over an open note.
         let shown = model.panelShown && here && inNote
+        if here && inNote && model.markdown != nil && model.editingCover == nil && model.settling == nil {
+            // Over a Markdown note, the same drawer and tab as the Tabularium's (Brayden, Dec 19).
+            FolderDrawer(inNote: true, onFolder: { f in
+                closeAll()
+                section = .tabularium
+                model.ui.openFolder = f
+                model.changed()
+            }, onFile: { f in
+                guard f !== model.open && f !== model.markdown else { return }
+                closeAll()
+                model.show(f)
+            })
+        } else {
         ZStack {
             if shown { folderPanel(inNote: inNote).transition(.move(edge: .leading)).zIndex(0) }
             // The arrow stays put over the sliding panel and turns the moment it is tapped (PanelArrow), uncovering the
             // closed arrow on the same spot once the panel has slid away.
             if here && inNote { PanelArrow(inNote: inNote, open: shown).zIndex(1) }
+        }
         }
     }
 

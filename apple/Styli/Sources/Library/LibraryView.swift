@@ -88,11 +88,12 @@ struct LibraryView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 16)
                 .onChanged { g in
-                    // At the top of the Tabularium a swipe to the right pulls the folders panel out under the finger (in a
+                    // At the top of the Tabularium a swipe in from the left edge pulls the folders panel out under the finger (in a
                     // folder it goes back); it can be held part way, or pushed back to cancel.
                     if inFolder == nil, !ui.selecting, !model.panelShown {
                         if !panelSwipe {
-                            guard g.translation.width > 12, abs(g.translation.width) > abs(g.translation.height) * 1.3 else { return }
+                            // Only from the screen's left edge, as Brayden asked (Dec 19): a swipe across the page scrolls it.
+                            guard g.startLocation.x < FolderDrawer.edge, g.translation.width > 12, abs(g.translation.width) > abs(g.translation.height) * 1.3 else { return }
                             panelSwipe = true
                         }
                         var t = Transaction()

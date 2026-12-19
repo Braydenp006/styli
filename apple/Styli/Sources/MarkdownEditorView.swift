@@ -276,7 +276,6 @@ private let bridgeScript = """
     useTheirs: () => ask("useTheirs", []),
     render: (text) => ask("render", [String(text)]),
     close: () => window.webkit.messageHandlers.styli.postMessage({ op: "close" }),
-    folders: () => window.webkit.messageHandlers.styli.postMessage({ op: "folders" }),
     rename: () => window.webkit.messageHandlers.styli.postMessage({ op: "rename" }),
     recording: () => ask("recording", []),
     recPause: () => window.webkit.messageHandlers.styli.postMessage({ op: "recPause" }),

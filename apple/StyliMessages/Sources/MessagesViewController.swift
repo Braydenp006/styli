@@ -365,15 +365,14 @@ struct MessagesPickerView: View {
             }
         }
         .background(Sty.bg.ignoresSafeArea())
-        .overlay(alignment: .trailing) { Rectangle().fill(Sty.honey.opacity(0.55)).frame(width: 1.5).ignoresSafeArea() }
         .shadow(color: Color.black.opacity(0.10), radius: 8, x: 2, y: 0)
     }
 
-    /// The folders as a drawer, as in the Tabularium (FolderDrawer): always a little open at the left edge, the narrow tab
-    /// riding their right edge low down. Drag the tab and they come out under the finger; past half way they open.
+    /// The folders as a drawer, as in the Tabularium (FolderDrawer): shut, only the narrow tab shows at the left edge, low
+    /// down; open, it rides their right edge. Drag the tab and they come out under the finger; past half way they open.
     private var drawer: some View {
         GeometryReader { g in
-            let rest: CGFloat = 6, tabW: CGFloat = 30, tabH: CGFloat = 50
+            let rest: CGFloat = 0, tabW: CGFloat = 30, tabH: CGFloat = 50
             let w = min(230, max(0, g.size.width - tabW - 16))
             let shown = min(w, max(rest, drawerPeek ?? (folderPanelOpen ? w : rest)))
             let turn = (shown - rest) / max(1, w - rest)
@@ -385,6 +384,7 @@ struct MessagesPickerView: View {
                     .frame(width: w, height: g.size.height)
                     .allowsHitTesting(folderPanelOpen && drawerPeek == nil)
                     .accessibilityHidden(!folderPanelOpen)
+                    .opacity(shown > 0 ? 1 : 0) // shut, its shadow stays off the sheet's edge: only the tab shows
                     .overlay(alignment: .topTrailing) {
                         folderTab(turn: turn, w: tabW, h: tabH)
                             .offset(x: 40 + 6, y: g.size.height * 0.74 - tabH / 2) // the tab stands 6 points off the drawer, at the left of its 40 point touch target

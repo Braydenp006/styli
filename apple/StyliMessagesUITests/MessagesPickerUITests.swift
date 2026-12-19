@@ -22,7 +22,7 @@ final class MessagesPickerUITests: XCTestCase {
             app.terminate()
         }
         // The folder tab shut and open, and the Nexus, on the sample notes, for a look at them.
-        for (name, args) in [("tab-shut", [String]()), ("tab-open", ["-styliPanel", "YES"]), ("nexus", ["-styliSection", "nexus"]), ("settings", ["-styliSection", "settings"])] {
+        for (name, args) in [("tab-shut", [String]()), ("tab-open", ["-styliPanel", "YES"]), ("markdown-tab", ["-styliMarkdown", "YES"]), ("nexus", ["-styliSection", "nexus"]), ("settings", ["-styliSection", "settings"])] {
             let app = XCUIApplication()
             app.launchArguments = ["-styliShots", "YES", "-styliSample", "YES"] + args
             app.launch()
