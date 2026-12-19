@@ -138,7 +138,15 @@ jobs:
             sleep 8
             xcrun simctl io "$id" screenshot --display="$display" "duo-shots/shot-duo-$side-$shot.png" || true
           }
-          if duoctl open; then
+          # The hinge can be slow to report the inner screen on a busy runner: tried up to three times.
+          opened=no
+          for try in 1 2 3; do
+            if duoctl open; then opened=yes; break; fi
+            echo "duoctl open: try $try did not take, trying again"
+            duoctl close || true
+            sleep 8
+          done
+          if [ "$opened" = yes ]; then
             sleep 4
             duoctl state || true
             for shot in note nexus tabularium; do shoot "$shot" 3 inner; done
