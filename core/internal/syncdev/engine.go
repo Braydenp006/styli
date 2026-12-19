@@ -379,6 +379,15 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 		}
 		for i := range pg.Groups {
 			g := pg.Groups[i]
+			if !vault.ValidID(g.ID) {
+				// Not an ID the atrium could have made: a broken or hostile
+				// atrium. Skipped, so it can't name a path outside the vault.
+				e.logf("sync: skipping a note the atrium sent with an invalid ID")
+				if !holding {
+					done = g.Rev
+				}
+				continue
+			}
 			seen[g.ID] = true
 			if err := e.group(ctx, p, g.ID, &g); err != nil {
 				var sk *skip

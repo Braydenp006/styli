@@ -2,6 +2,7 @@ package syncsrv
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -81,5 +82,49 @@ func TestRecoveryForUnknownNotesIsLimited(t *testing.T) {
 	e.upload(t, "edited offline") // the restore used the staged copy
 	if got := post("aaaaaaaaaaaaaaaaaaaaaaaaad"); got != 200 {
 		t.Fatalf("after a restore: %d", got)
+	}
+}
+
+// sizeless hides a reader's length, so Go sends it chunked, with no size.
+type sizeless struct{ r *strings.Reader }
+
+func (s sizeless) Read(p []byte) (int, error) { return s.r.Read(p) }
+
+// An upload with no size would count as 0 bytes against the device's limit
+// and the free-space floor, so it is refused before anything is staged.
+func TestUploadsWithoutASizeAreRefused(t *testing.T) {
+	e := setup(t)
+	limit(t, &DeviceStaged, 100)
+	c := strings.Repeat("c", 90)
+	req, _ := http.NewRequest("PUT", e.srv.URL+"/sync/v1/blobs/"+hash(c), sizeless{strings.NewReader(c)})
+	res, err := e.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusLengthRequired {
+		t.Fatalf("chunked upload: %d, want 411", res.StatusCode)
+	}
+	if _, ok, _ := e.v.BlobStaged(hash(c)); ok {
+		t.Fatal("a refused upload was staged")
+	}
+}
+
+// A commit is refused if any name in it, a notebook's deleted pages included,
+// is one Windows can't use: a Windows device could never apply it.
+func TestGroupPortableChecksEveryName(t *testing.T) {
+	ver := strings.Repeat("a", 64)
+	ok := vault.Group{Dir: "nb.ext", Files: []vault.File{{Path: "nb.ext/p1.stylog", Version: ver}}, Gone: []vault.File{{Path: "nb.ext/p2.stylog", Version: ver}}}
+	if !groupPortable(ok) {
+		t.Fatal("a plain notebook should pass")
+	}
+	for _, g := range []vault.Group{
+		{Note: &vault.File{Path: "CONOUT$.md", Version: ver}},
+		{Note: &vault.File{Path: "n.md", Version: ver}, Files: []vault.File{{Path: "CONIN$", Version: ver}}},
+		{Dir: "nb.ext", Gone: []vault.File{{Path: "nb.ext/CON.stylog", Version: ver}}},
+	} {
+		if groupPortable(g) {
+			t.Errorf("%+v should not be portable", g)
+		}
 	}
 }
