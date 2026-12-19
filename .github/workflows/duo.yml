@@ -73,23 +73,28 @@ jobs:
         id: duo
         run: |
           xcrun simctl list devicetypes | grep -i "iPhone Duo" || { echo "::error::this Xcode lists no iPhone Duo device type"; exit 1; }
-          newest() {
-            xcrun simctl list runtimes --json | python3 -c '
-          import json, sys
-          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]
-                 and tuple(int(x) for x in r["version"].split(".")[:2]) >= (27, 1)]
-          print(rts[-1]["identifier"] if rts else "")'
-          }
-          rt=$(newest)
-          if [ -z "$rt" ]; then
-            echo "No iOS 27.1 runtime on the runner: downloading it"
-            xcodebuild -downloadPlatform iOS
-            rt=$(newest)
-          fi
-          [ -n "$rt" ] || { echo "::error::no iOS 27.1 or newer simulator runtime"; exit 1; }
           type=$(xcrun simctl list devicetypes --json | python3 -c '
           import json, sys
           print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if "iPhone Duo" in d["name"]))')
+          # The newest iOS runtime that lists the Duo among the devices it runs (an older one answers "Incompatible device").
+          duo_runtime() {
+            xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          t = sys.argv[1]
+          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]
+                 and any(d["identifier"] == t for d in r.get("supportedDeviceTypes", []))]
+          rts.sort(key=lambda r: tuple(int(x) for x in r["version"].split(".")))
+          print(rts[-1]["identifier"] if rts else "")' "$type"
+          }
+          xcrun simctl list runtimes
+          rt=$(duo_runtime)
+          if [ -z "$rt" ]; then
+            echo "No iOS runtime on the runner runs the Duo: downloading the newest"
+            xcodebuild -downloadPlatform iOS
+            rt=$(duo_runtime)
+          fi
+          [ -n "$rt" ] || { echo "::error::no simulator runtime runs the iPhone Duo"; exit 1; }
+          echo "runtime $rt"
           id=$(xcrun simctl create "Styli Duo" "$type" "$rt")
           echo "id=$id" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$id"
