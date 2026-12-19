@@ -43,7 +43,6 @@ final class MessagesPickerUITests: XCTestCase {
         sleep(6)
         styli.terminate()
 
-        nameGeorge()
         let sms = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
         sms.launch()
         sleep(4)
@@ -52,9 +51,11 @@ final class MessagesPickerUITests: XCTestCase {
         shoot("step-1-messages")
 
         // A conversation: the first one listed, or a new message to a made-up number.
-        // The conversation in the pictures is with George (Brayden's ask): the simulator's sample conversation, whose number
-        // is saved in Contacts as George first.
+        // The conversation in the pictures is with George (Brayden's ask): the simulator's sample conversation, its number
+        // saved as a contact named George from the conversation's own details, as a person would.
         if !openFirstConversation(sms) { _ = newConversation(sms) }
+        sleep(2)
+        nameGeorge(sms)
         sleep(2)
         dump(sms, "2-conversation")
         shoot("step-2-conversation")
@@ -158,28 +159,36 @@ final class MessagesPickerUITests: XCTestCase {
         try? shot.pngRepresentation.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name).png"))
     }
 
-    /// Saves the sample conversation's number in Contacts as George, through the Contacts app as a person would, unless a
-    /// George is there already. Best effort: the pictures go on with the number if the app's screens differ.
-    private func nameGeorge() {
-        let contacts = XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")
-        contacts.launch()
-        sleep(3)
-        dismissSheets(contacts)
-        if contacts.staticTexts["George"].exists { contacts.terminate(); return }
-        guard tapFirst(contacts, ["Add", "add", "New Contact", "plus"], kinds: [.button]) else {
-            dump(contacts, "contacts-no-add"); contacts.terminate(); return
+    /// From the open conversation: its title, then the details' Create New Contact, named George, Done, and back. Best effort:
+    /// the pictures go on with the number if the screens differ (each step's screen is dumped to the log).
+    private func nameGeorge(_ sms: XCUIApplication) {
+        let title = sms.buttons["ConversationTitle"]
+        guard title.waitForExistence(timeout: 3), title.label != "George" else { return }
+        title.tap()
+        sleep(2)
+        dump(sms, "george-1-details")
+        if !tapFirst(sms, ["Create New Contact", "Add to Contacts", "Add Contact", "New Contact"], kinds: [.button, .cell, .staticText]) {
+            _ = tapFirst(sms, ["info", "Info", "Details"], kinds: [.button])
+            sleep(2)
+            dump(sms, "george-2-info")
+            _ = tapFirst(sms, ["Create New Contact", "Add to Contacts", "Add Contact", "New Contact"], kinds: [.button, .cell, .staticText])
         }
         sleep(2)
-        let first = contacts.textFields.matching(NSPredicate(format: "placeholderValue CONTAINS[c] 'first' OR label CONTAINS[c] 'first'")).firstMatch
-        if first.waitForExistence(timeout: 3) { first.tap(); first.typeText("George") } else { dump(contacts, "contacts-form") }
-        if tapFirst(contacts, ["add phone", "Add phone", "Add Phone"], kinds: [.button, .cell, .staticText, .any]) {
+        dump(sms, "george-3-form")
+        let first = sms.textFields.matching(NSPredicate(format: "identifier == 'First name' OR placeholderValue == 'First name'")).firstMatch
+        if first.waitForExistence(timeout: 3) {
+            first.tap(); first.typeText("George")
+            let done = sms.navigationBars.buttons["Done"].exists ? sms.navigationBars.buttons["Done"] : sms.buttons.matching(identifier: "Done").firstMatch
+            if done.exists { done.tap() } else { _ = tapFirst(sms, ["Done"], kinds: [.button]) }
+            sleep(2)
+        }
+        dump(sms, "george-4-after")
+        // Back to the conversation.
+        for _ in 0..<3 where !sms.textFields["messageBodyField"].exists {
+            if sms.buttons["close"].exists { sms.buttons["close"].tap() }
+            else if sms.buttons["Done"].exists { sms.buttons["Done"].tap() }
+            else if sms.buttons["BackButton"].exists { sms.buttons["BackButton"].firstMatch.tap() }
             sleep(1)
-            let phone = contacts.textFields.matching(NSPredicate(format: "placeholderValue CONTAINS[c] 'phone' OR label CONTAINS[c] 'phone'")).firstMatch
-            if phone.waitForExistence(timeout: 3) { phone.tap(); phone.typeText("8885551212") }
         }
-        dump(contacts, "contacts-filled")
-        _ = tapFirst(contacts, ["Done"], kinds: [.button])
-        sleep(2)
-        contacts.terminate()
     }
 }
