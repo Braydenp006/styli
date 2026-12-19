@@ -477,7 +477,7 @@ private fun Root() {
                     chooseAtStart = chooseOnOpen === file, onChooseStarted = { chooseOnOpen = null },
                     initialPage = openPage?.takeIf { it.first === file }?.second ?: 0, onInitialPageUsed = { openPage = null },
                     relatedFiles = { library.root.allFiles().map { it.second } }, libraryVersion = { ui.version },
-                    openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null; ReviewCard.recordMoment(context) } }
+                    openNote = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) }) { open = null } }
                 why != null -> NoteMessage("This note could not be read, so it is left exactly as it is: $why")
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }

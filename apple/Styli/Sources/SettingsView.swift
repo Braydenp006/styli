@@ -681,7 +681,7 @@ private struct HelpSettings: View {
             .styCard()
             VStack(alignment: .leading, spacing: StySize.space2) {
                 Text("For developers").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-                Note(text: "Shows the pages that say a new version is out and that ask for a review, as they look when they come up. Nothing is checked or kept.")
+                Note(text: "Shows the page that says a new version is out, as it looks when it comes up, and the page that asks for a review. Nothing is checked or kept.")
                 HStack(spacing: StySize.space2) {
                     Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
                     Button("View review screen") { ReviewCard.shared.preview() }.buttonStyle(StyButtonStyle())

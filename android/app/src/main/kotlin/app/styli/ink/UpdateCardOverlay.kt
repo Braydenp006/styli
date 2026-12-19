@@ -171,34 +171,16 @@ fun UpdateCardOverlay() {
     )
 }
 
-/** The review page's state: asked for after real use (as the iPhone's ReviewPrompt), or opened from Settings to see it. */
+/**
+ * The review page's state. It is opened only from Settings, Help, For developers: a page of Styli's own before the store's
+ * review is not shown to people on its own (the stores' review rules).
+ */
 object ReviewCard {
     var showing by mutableStateOf(false)
         private set
-    private const val PREFS = "styli_review"
-    private const val MIN_ACTIONS = 5
-    private const val MIN_AGE_MS = 3L * 24 * 3600 * 1000
-    private const val COOLDOWN_MS = 90L * 24 * 3600 * 1000
 
     fun preview() { showing = true }
     fun dismiss() { showing = false }
-
-    /** A finished note or recording: after five of them, three days in, at most once a version and every ninety days. */
-    fun recordMoment(context: Context) {
-        if (Shots.on) return
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (p.getLong("firstSeen", 0L) == 0L) p.edit().putLong("firstSeen", now).apply()
-        val count = p.getInt("actions", 0) + 1
-        p.edit().putInt("actions", count).apply()
-        if (count < MIN_ACTIONS || now - p.getLong("firstSeen", now) < MIN_AGE_MS) return
-        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" }.getOrDefault("")
-        if (version.isNotEmpty() && p.getString("lastVersion", null) == version) return
-        val last = p.getLong("lastAsked", 0L)
-        if (last > 0L && now - last < COOLDOWN_MS) return
-        p.edit().putLong("lastAsked", now).putString("lastVersion", version).apply()
-        showing = true
-    }
 
     /** The app's page in the Play Store, where a review is written. */
     fun leaveReview(context: Context) {

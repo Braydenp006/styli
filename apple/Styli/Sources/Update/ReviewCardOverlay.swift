@@ -3,8 +3,8 @@ import StyliKit
 import SwiftUI
 import UIKit
 
-/// The review page: asked for by ReviewPrompt once Styli has been used for a while (never on launch, at most once per
-/// version), or opened from Settings, Help, For developers to see it.
+/// The review page, opened only from Settings, Help, For developers. App Store rule 5.6.1 bars a page of our own before
+/// Apple's rating sheet, so ReviewPrompt asks with Apple's sheet alone and never shows this page.
 @MainActor
 final class ReviewCard: ObservableObject {
     static let shared = ReviewCard()

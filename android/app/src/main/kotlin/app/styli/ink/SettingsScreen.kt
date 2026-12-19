@@ -717,7 +717,7 @@ private fun HelpSettings() {
     }
     SettingsCard {
         Text("For developers", color = sty.ink, style = MaterialTheme.typography.titleSmall)
-        Note("Shows the pages that say a new version is out and that ask for a review, as they look when they come up. Nothing is checked or kept.")
+        Note("Shows the page that says a new version is out, as it looks when it comes up, and the page that asks for a review. Nothing is checked or kept.")
         Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
             OutlinedButton({ UpdateChecker.preview(context) }) { Text("View update screen") }
             OutlinedButton({ ReviewCard.preview() }) { Text("View review screen") }
