@@ -5,6 +5,11 @@ name: iMessage pictures
 # A workflow of its own, like the Duo's, so the Apple workflow never waits for it: started by hand, or for a release tag.
 on:
   workflow_dispatch:
+    inputs:
+      upload:
+        description: "Also put the iMessage screenshots in the App Store Connect draft (never submits)"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
     branches: [batch4] # TRIAL ONLY: taken out before this goes to main
@@ -115,10 +120,22 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/imessage-shots"
           set +e
-          xcodebuild test -project Styli.xcodeproj -scheme StyliMessagesUITests -destination "id=${{ steps.sim.outputs.id }}" \
-            -derivedDataPath build/dd -resultBundlePath "$RUNNER_TEMP/R.xcresult" -skipPackagePluginValidation -skipMacroValidation \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | grep -v "^    /Applications\|^    builtin-\|^    cd \|^    export \|^    /usr/bin" | tail -2500
-          echo "xcodebuild exit: ${PIPESTATUS[0]}"
+          # Signed to run locally ("-"), so the app and the extension carry their app group and the picker can read the
+          # sample shelf; if that signing is refused on the runner, unsigned (the picker then shows its empty page).
+          run_test() {
+            xcodebuild test -project Styli.xcodeproj -scheme StyliMessagesUITests -destination "id=${{ steps.sim.outputs.id }}" \
+              -derivedDataPath build/dd -resultBundlePath "$RUNNER_TEMP/R$1.xcresult" -skipPackagePluginValidation -skipMacroValidation \
+              "${@:2}" 2>&1 | grep -v "^    /Applications\|^    builtin-\|^    cd \|^    export \|^    /usr/bin" | tail -2500
+            return ${PIPESTATUS[0]}
+          }
+          run_test 1 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=NO AD_HOC_CODE_SIGNING_ALLOWED=YES
+          code=$?
+          echo "xcodebuild exit (signed to run locally): $code"
+          if [ "$code" != 0 ] && [ -z "$(find "$RUNNER_TEMP/imessage-shots" -name 'imessage-*.png' 2>/dev/null)" ]; then
+            run_test 2 CODE_SIGNING_ALLOWED=NO
+            echo "xcodebuild exit (unsigned): $?"
+          fi
+          ln -sfn "$RUNNER_TEMP/R1.xcresult" "$RUNNER_TEMP/R.xcresult" 2>/dev/null || true
           exit 0
 
       - name: What the extension said, and any crash
@@ -163,3 +180,43 @@ jobs:
           name: imessage-${{ steps.sim.outputs.name }}
           path: ${{ runner.temp }}/imessage-shots
           if-no-files-found: ignore
+
+  # The App Store's iMessage screenshots: the expanded sheet on each device, at its own size. A job of its own, so the
+  # App Store Connect key never reaches the job that runs the simulator.
+  upload:
+    needs: imessage
+    if: inputs.upload || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: imessage-*
+          path: ${{ runner.temp }}/got
+      - name: Sort the screenshots by device
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 - "$RUNNER_TEMP/got" "$RUNNER_TEMP/shots" <<'PY'
+          import pathlib, sys
+          from PIL import Image
+          got, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          for p in sorted(got.rglob("imessage-expanded.png")):
+              dev = "ipad" if "iPad" in str(p) else "iphone"
+              d = out / "imessage" / dev; d.mkdir(parents=True, exist_ok=True)
+              Image.open(p).convert("RGB").save(d / "01-styli.png")
+              print(dev, Image.open(p).size)
+          PY
+          python3 -c '
+          import sys; sys.path.insert(0, "apple/tools"); import pathlib, appstore_shots
+          n = appstore_shots.validate_and_copy_imessage_shots(pathlib.Path(sys.argv[1]) / "imessage", pathlib.Path(sys.argv[1]) / "checked")
+          print(n, "checked")' "$RUNNER_TEMP/shots"
+      - name: Upload to App Store Connect (draft only)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then echo "::warning::no App Store Connect key"; exit 0; fi
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+          python3 apple/tools/appstore_sync.py "$RUNNER_TEMP/shots" --imessage-only
