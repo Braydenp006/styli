@@ -43,6 +43,7 @@ final class MessagesPickerUITests: XCTestCase {
         sleep(6)
         styli.terminate()
 
+        nameGeorge()
         let sms = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
         sms.launch()
         sleep(4)
@@ -51,9 +52,9 @@ final class MessagesPickerUITests: XCTestCase {
         shoot("step-1-messages")
 
         // A conversation: the first one listed, or a new message to a made-up number.
-        // A new message to George (Brayden's ask: the pictures' conversation is with George), picked from the contacts the
-        // workflow adds; the simulator's sample conversation only when a new message can't be started.
-        if !newConversation(sms) { _ = openFirstConversation(sms) }
+        // The conversation in the pictures is with George (Brayden's ask): the simulator's sample conversation, whose number
+        // is saved in Contacts as George first.
+        if !openFirstConversation(sms) { _ = newConversation(sms) }
         sleep(2)
         dump(sms, "2-conversation")
         shoot("step-2-conversation")
@@ -155,5 +156,30 @@ final class MessagesPickerUITests: XCTestCase {
         a.lifetime = .keepAlways
         add(a)
         try? shot.pngRepresentation.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name).png"))
+    }
+
+    /// Saves the sample conversation's number in Contacts as George, through the Contacts app as a person would, unless a
+    /// George is there already. Best effort: the pictures go on with the number if the app's screens differ.
+    private func nameGeorge() {
+        let contacts = XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")
+        contacts.launch()
+        sleep(3)
+        dismissSheets(contacts)
+        if contacts.staticTexts["George"].exists { contacts.terminate(); return }
+        guard tapFirst(contacts, ["Add", "add", "New Contact", "plus"], kinds: [.button]) else {
+            dump(contacts, "contacts-no-add"); contacts.terminate(); return
+        }
+        sleep(2)
+        let first = contacts.textFields.matching(NSPredicate(format: "placeholderValue CONTAINS[c] 'first' OR label CONTAINS[c] 'first'")).firstMatch
+        if first.waitForExistence(timeout: 3) { first.tap(); first.typeText("George") } else { dump(contacts, "contacts-form") }
+        if tapFirst(contacts, ["add phone", "Add phone", "Add Phone"], kinds: [.button, .cell, .staticText, .any]) {
+            sleep(1)
+            let phone = contacts.textFields.matching(NSPredicate(format: "placeholderValue CONTAINS[c] 'phone' OR label CONTAINS[c] 'phone'")).firstMatch
+            if phone.waitForExistence(timeout: 3) { phone.tap(); phone.typeText("8885551212") }
+        }
+        dump(contacts, "contacts-filled")
+        _ = tapFirst(contacts, ["Done"], kinds: [.button])
+        sleep(2)
+        contacts.terminate()
     }
 }
