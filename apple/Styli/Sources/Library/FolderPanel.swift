@@ -210,7 +210,7 @@ struct FolderArrowButton: View {
 }
 
 /// The tab's outline: its top, its rounded outer end and its bottom, left open where it meets the screen's edge.
-private struct TabEdge: Shape {
+private struct TabEdge: SwiftUI.Shape {
     func path(in r: CGRect) -> Path {
         let k: CGFloat = 14, x = r.maxX - 1, top = r.minY + 1, bottom = r.maxY - 1
         var p = Path()

@@ -166,6 +166,9 @@ struct NexusView: View {
                             NexusChart(m: m, local: local, shown: !asList && visible, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, matched: matched(m), onOpen: { opening = $0 },
                                        reveal: tour?.reveal == true, tourRoute: tour?.showPath == true ? tour?.route : nil)
                                 .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
+                                // On the Duo the chart runs to the screen's right and bottom edges: set in there so its rim's
+                                // rounded corner sits inside the screen's own rounder one, the same gap all the way round.
+                                .padding(.trailing, statusColumn > 0 ? 12 : 0).padding(.bottom, statusColumn > 0 ? 12 : 0)
                             if asList {
                                 NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups, local: local, onOnlyTopic: { onlyTopic = $0; asList = false }).background(Sty.bg)
                             }
