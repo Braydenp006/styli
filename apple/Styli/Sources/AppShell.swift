@@ -279,6 +279,7 @@ struct AppShell: View {
                 }
             }
             .environment(\.bottomBarDocked, true)
+            .environment(\.sideBarRoom, side ? barW + StySize.space3 : 0)
             // A scroll in the page pushes the bar down to one icon (native iOS 26); while recording or with a card merged
             // in, the bar stays open.
             .environment(\.onScrollMinimize) { want in

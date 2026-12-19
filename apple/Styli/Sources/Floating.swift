@@ -128,6 +128,17 @@ extension EnvironmentValues {
     }
 }
 
+private struct SideBarRoomKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    /// The width the section bar takes while it stands at the left (landscape on a wide screen), 0 otherwise. A page that
+    /// runs under the bar (the Nexus map) keeps its own head clear of it with this.
+    var sideBarRoom: CGFloat {
+        get { self[SideBarRoomKey.self] }
+        set { self[SideBarRoomKey.self] = newValue }
+    }
+}
+
 private struct ScrollMinimizeKey: EnvironmentKey { static let defaultValue: (Bool) -> Void = { _ in } }
 
 extension EnvironmentValues {

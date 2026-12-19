@@ -142,7 +142,7 @@ jobs:
           if duoctl open; then
             sleep 4
             duoctl state || true
-            for shot in note nexus panel; do shoot "$shot" 3 inner; done
+            for shot in note nexus tabularium; do shoot "$shot" 3 inner; done
           else
             echo "::warning::duoctl could not open the Duo: no inner-screen pictures"
           fi

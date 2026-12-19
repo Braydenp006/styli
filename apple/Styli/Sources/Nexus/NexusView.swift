@@ -27,6 +27,7 @@ private let REVEAL_END = 3.4 // and how long the last one takes, its name includ
 struct NexusView: View {
     @EnvironmentObject private var core: CoreBridge
     @Environment(\.tourFeed) private var tour // the first-run tour's made-up map, shown in place of the atrium's
+    @Environment(\.sideBarRoom) private var sideBarRoom
     @EnvironmentObject private var folder: NotesFolder
     var visible = true // false while another section shows over it on iPad, which keeps it so the map is not rebuilt
     var newPath: Binding<Bool> = .constant(false) // the menu bar's Nexus shortcut asks for a new path
@@ -153,13 +154,13 @@ struct NexusView: View {
         Group {
             switch load {
             case .loading: NexusSkeleton()
-            case .off(let why): message("Nexus", why)
+            case .off(let why): message("Nexus", why).padding(.leading, sideBarRoom)
             case .ready(let m):
                 // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
-                if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.") } else {
+                if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.").padding(.leading, sideBarRoom) } else {
                     // The page's own head (its name, its views, its search), then the engraved star chart under it.
                     VStack(spacing: 0) {
-                        chrome(m)
+                        chrome(m).padding(.leading, sideBarRoom) // the map runs under the standing bar; its head clears it
                         ZStack(alignment: .topLeading) {
                             NexusChart(m: m, local: local, shown: !asList && visible, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, matched: matched(m), onOpen: { opening = $0 },
                                        reveal: tour?.reveal == true, tourRoute: tour?.showPath == true ? tour?.route : nil)
