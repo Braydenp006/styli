@@ -37,13 +37,19 @@ final class MessagesPickerUITests: XCTestCase {
         sleep(2)
         dump(sms, "3-apps")
         shoot("step-3-apps")
-        if !tapFirst(sms, ["Styli"], kinds: [.button, .cell, .staticText, .image, .any]) {
-            _ = tapFirst(sms, ["More"], kinds: [.button, .cell, .staticText])
-            sleep(2)
-            dump(sms, "4-more")
-            shoot("step-4-more")
-            XCTAssertTrue(tapFirst(sms, ["Styli"], kinds: [.button, .cell, .staticText, .image, .any]), "Styli is not in the apps")
+        // The apps list: Styli is a row in it, often below the first screenful, so the list is scrolled until it shows.
+        let styliRow = sms.cells.matching(NSPredicate(format: "identifier CONTAINS 'app.styli.ink.messages' OR label == 'Styli'")).firstMatch
+        let anyRow = sms.cells.matching(NSPredicate(format: "identifier CONTAINS 'MSMessageExtensionBalloonPlugin'")).firstMatch
+        var tries = 0
+        while !(styliRow.exists && styliRow.isHittable) && tries < 8 {
+            if anyRow.exists { anyRow.swipeUp() } else { sms.swipeUp() }
+            sleep(1)
+            tries += 1
         }
+        dump(sms, "4-more")
+        shoot("step-4-more")
+        XCTAssertTrue(styliRow.exists, "Styli is not in the apps")
+        if styliRow.exists { styliRow.tap() }
         sleep(6)
         dump(sms, "5-styli")
         shoot("imessage-compact")

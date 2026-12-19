@@ -92,7 +92,9 @@ jobs:
           type=$(xcrun simctl list devicetypes --json | python3 -c '
           import json, re, sys
           names = [d for d in json.load(sys.stdin)["devicetypes"] if re.search(sys.argv[1], d["name"])]
-          print(names[-1]["identifier"])' "${{ matrix.device }}")
+          # The newest model: the highest number in its name (iPhone 17 Pro Max over iPhone 11 Pro Max, M5 over M4).
+          num = lambda n: [int(x) for x in re.findall(r"\d+", n)] or [0]
+          print(max(names, key=lambda d: num(d["name"]))["identifier"])' "${{ matrix.device }}")
           rt=$(xcrun simctl list runtimes --json | python3 -c '
           import json, sys
           rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
