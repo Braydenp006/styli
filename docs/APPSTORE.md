@@ -103,6 +103,9 @@ Run one test at a time until App Store Connect reaches **90%+ confidence**:
 
 ## 6. Pre-Launch Checklist (Manual in App Store Connect)
 
+- **For developers card (Settings):** hide it before the App Store release, or show it only in TestFlight builds. It previews every card (update, review, milestones, crash) and is for testing only. Not changed in the app yet.
+- **Coming later (Settings):** take the section out before the App Store release, so the release shows only what works. Not changed in the app yet.
+
 - **iPhone Duo screenshots:** Before the App Store push, set up and upload the iPhone Duo screenshots section in App Store Connect.
 - **Header & Search Results (animated creative assets):** Upload the CI-generated assets from the `appstore-screenshots` artifact (built by `apple/tools/appstore_header.py`):
   - **Product Page Header (`21:9`, `3840×1646`):** `header/header.mp4` (looping hand-drawn Roman colonnade + `Styli` wordmark) or `header/header.png`.

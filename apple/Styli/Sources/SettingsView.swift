@@ -105,6 +105,7 @@ struct SettingsView: View {
                             if found.isEmpty { nothingFound }
                         }
                         .padding(.vertical, StySize.space1)
+                        if query.isEmpty { ReviewButton().padding(.top, StySize.space5) }
                     }
                 }
                 .frame(width: 220)
@@ -148,6 +149,7 @@ struct SettingsView: View {
                     }
                     .stySurface(in: StyShape.lg)
                     .padding(.top, StySize.space4)
+                    if query.isEmpty { ReviewButton().padding(.top, StySize.space6) }
                 }
                 .padding(StySize.space4)
             }
@@ -693,6 +695,19 @@ private struct HelpSettings: View {
             }
             .styCard()
         }
+    }
+}
+
+/// The review button at the bottom of Settings, standing apart from the cards: the raised honey block of the cards'
+/// pages. It opens the review page, whose Leave a Review goes on to the App Store's own review page.
+private struct ReviewButton: View {
+    var body: some View {
+        VStack(spacing: StySize.space2) {
+            HoneyBlockButton(title: "Leave a review") { ReviewCard.shared.preview() }
+            Text("Enjoying Styli? A few words on the App Store help.")
+                .font(StyType.small).foregroundStyle(Sty.inkMuted).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

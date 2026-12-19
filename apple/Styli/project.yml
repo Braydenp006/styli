@@ -142,6 +142,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ../StyliWidgets/Sources
+      - path: ../StyliWidgets/Resources # its privacy manifest
       - path: ../Shared # the design tokens and the Nexus chart, drawn as the app draws them
       - path: ../Styli/Resources/Fonts # Marcellus and Inter: the Nexus chart names its hubs in the app's own faces
     dependencies:

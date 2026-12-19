@@ -30,6 +30,36 @@ enum SharedNotesSync {
         }
     }
 
+    /// A made-up shelf for CI's iMessage pictures: three folders and a few Markdown notes, written into the app group as
+    /// the real mirror writes them. Never called outside the -styliMessagesSample launch.
+    static func writeSample() {
+        guard let group = AppGroup.containerURL else { return }
+        let files = group.appendingPathComponent("shared-files", isDirectory: true)
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let samples: [(String, String, String)] = [
+            ("Shopping list", "", "- Bread\n- Olive oil\n- Lemons\n- Coffee beans"),
+            ("Trip to Lisbon", "", "Day one: Alfama at sunrise, tram 28, pastel de nata at Manteigaria."),
+            ("Book club notes", "Reading", "The Name of the Rose: Adso as an unreliable narrator, the library as a maze."),
+            ("Weekly plan", "Work", "Monday: draft the proposal. Wednesday: review with the team. Friday: send it."),
+            ("Garden ideas", "Ideas", "Tomatoes along the south fence, basil between them, a bench by the fig tree."),
+            ("Recipe: focaccia", "Ideas", "500 g flour, 400 g water, 10 g salt, 4 g yeast. Fold every 30 minutes."),
+        ]
+        var notes: [SharedNoteEntry] = []
+        for (i, (title, folder, body)) in samples.enumerated() {
+            let rel = folder.isEmpty ? "\(title).md" : "\(folder)/\(title).md"
+            let url = place(rel, under: files)
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? "# \(title)\n\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
+            notes.append(SharedNoteEntry(id: rel, title: title, folder: folder, relPath: rel, kind: "markdown", snippet: body,
+                                         updatedMs: now - Int64(i) * 3_600_000))
+        }
+        let folders = [("Ideas", 0xFF8A9A5B as UInt32), ("Reading", 0xFFB5651D), ("Work", 0xFF4A6FA5)].map { name, color in
+            SharedFolderEntry(id: name, name: name, color: color, count: notes.filter { $0.folder == name }.count, pinned: false)
+        }
+        try? AppGroupStore.save(SharedNotesIndex(updatedAt: Date(), notes: notes, folders: folders),
+                                filename: AppGroupStore.notesIndexFile, in: group)
+    }
+
     /// The library's folders as the picker shelves them: each one's path from the root, its own colour, and every note it
     /// holds under it, counted the way its tile counts them.
     private static func folders(of lib: Library) -> [SharedFolderEntry] {

@@ -1,0 +1,163 @@
+name: iMessage pictures
+
+# Styli's iMessage app, opened inside the simulator's Messages by a UI test (apple/StyliMessagesUITests): it shows
+# whether the picker comes up, and photographs it for the App Store's iMessage screenshots on an iPhone and an iPad.
+# A workflow of its own, like the Duo's, so the Apple workflow never waits for it: started by hand, or for a release tag.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [batch4] # TRIAL ONLY: taken out before this goes to main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imessage-pictures
+  cancel-in-progress: true
+
+jobs:
+  imessage:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ["iPhone .* Pro Max", "iPad Pro 13"]
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install gomobile at the version in go.mod
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      - name: The Go core for iOS
+        run: make ios-core
+      - name: sherpa-onnx and onnxruntime for iOS
+        run: make ios-sherpa
+
+      # The simulator spec: StyliLlama left out (no simulator library), and the UI test target added, in a copy only.
+      - name: Project with the iMessage UI test
+        working-directory: apple/Styli
+        run: |
+          brew install xcodegen
+          python3 -c '
+          import re; s = open("project.yml").read()
+          s = re.sub(r"\n  StyliLlama:[^\n]*\n    path:[^\n]*", "", s)
+          s = re.sub(r"\n      - package: StyliLlama\n        product: StyliLlama", "", s)
+          assert "StyliLlama" not in s
+          s += """
+            StyliMessagesUITests:
+              type: bundle.ui-testing
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources:
+                - path: ../StyliMessagesUITests
+              dependencies:
+                - target: Styli
+              settings:
+                base:
+                  TEST_TARGET_NAME: Styli
+                  PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink.messagesuitests
+                  GENERATE_INFOPLIST_FILE: YES
+          schemes:
+            StyliMessagesUITests:
+              build:
+                targets:
+                  Styli: all
+                  StyliMessagesUITests: [test]
+              test:
+                targets:
+                  - StyliMessagesUITests
+          """
+          open("project-sim.yml", "w").write(s)'
+          tail -30 project-sim.yml
+          xcodegen --spec project-sim.yml
+
+      - name: A simulator
+        id: sim
+        run: |
+          type=$(xcrun simctl list devicetypes --json | python3 -c '
+          import json, re, sys
+          names = [d for d in json.load(sys.stdin)["devicetypes"] if re.search(sys.argv[1], d["name"])]
+          print(names[-1]["identifier"])' "${{ matrix.device }}")
+          rt=$(xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+          rts.sort(key=lambda r: tuple(int(x) for x in r["version"].split(".")))
+          print(rts[-1]["identifier"])')
+          echo "device $type on $rt"
+          id=$(xcrun simctl create "Styli Messages" "$type" "$rt")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "name=$(echo "$type" | sed 's/.*SimDeviceType\.//')" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+
+      - name: Open Styli in Messages
+        working-directory: apple/Styli
+        env:
+          TEST_RUNNER_STYLI_SHOTS_DIR: ${{ runner.temp }}/imessage-shots
+        run: |
+          mkdir -p "$RUNNER_TEMP/imessage-shots"
+          set +e
+          xcodebuild test -project Styli.xcodeproj -scheme StyliMessagesUITests -destination "id=${{ steps.sim.outputs.id }}" \
+            -derivedDataPath build/dd -resultBundlePath "$RUNNER_TEMP/R.xcresult" -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | grep -v "^    /Applications\|^    builtin-\|^    cd \|^    export \|^    /usr/bin" | tail -2500
+          echo "xcodebuild exit: ${PIPESTATUS[0]}"
+          exit 0
+
+      - name: What the extension said, and any crash
+        if: always()
+        run: |
+          id=${{ steps.sim.outputs.id }}
+          echo "== system log about the extension =="
+          xcrun simctl spawn "$id" log show --last 15m --style compact \
+            --predicate 'process CONTAINS[c] "StyliMessages" OR eventMessage CONTAINS[c] "app.styli.ink.messages" OR eventMessage CONTAINS[c] "StyliMessages"' 2>&1 | tail -400
+          echo "== crash reports =="
+          for f in ~/Library/Logs/DiagnosticReports/*Styli* ~/Library/Logs/DiagnosticReports/*Messages*; do
+            [ -f "$f" ] || continue
+            echo "--- $f"; head -c 20000 "$f"; echo
+          done
+          find "$HOME/Library/Developer/CoreSimulator/Devices/$id" -name "*.ips" 2>/dev/null | while read -r f; do echo "--- $f"; head -c 20000 "$f"; echo; done
+
+      - name: Pictures into the log
+        if: always()
+        run: |
+          d="$RUNNER_TEMP/imessage-shots"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/R.xcresult" --output-path "$d/xcresult" 2>/dev/null || true
+          ls -laR "$d" | head -60
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 - "$d" "${{ steps.sim.outputs.name }}" <<'PY'
+          import base64, io, pathlib, sys
+          from PIL import Image
+          d, dev = pathlib.Path(sys.argv[1]), sys.argv[2]
+          for p in sorted(d.rglob("*.png")):
+              img = Image.open(p).convert("RGB")
+              img.thumbnail((900, 900))
+              buf = io.BytesIO(); img.save(buf, "JPEG", quality=72)
+              name = f"imsg-{dev}-{p.stem}"
+              print(f"STYLI-SHOT-BEGIN {name}")
+              b = base64.b64encode(buf.getvalue()).decode()
+              for i in range(0, len(b), 4000): print(b[i:i+4000])
+              print(f"STYLI-SHOT-END {name}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: imessage-${{ steps.sim.outputs.name }}
+          path: ${{ runner.temp }}/imessage-shots
+          if-no-files-found: ignore

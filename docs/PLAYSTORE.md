@@ -67,3 +67,8 @@ Ready-to-paste metadata, Data Safety answers, review notes, and Store Listing Ex
 Once live on Google Play, run one experiment at a time in **Grow → Store listing experiments**:
 - **Experiment A (Feature Graphic):** Dark star-chart constellation banner (default) vs. warm parchment handwriting canvas banner.
 - **Experiment B (First Tablet Screenshot):** Handwritten Ink notebook + stylus (default) vs. Nexus constellation map vs. Audire on-device transcription.
+
+## Before the Play release
+
+- **For developers card (Settings):** hide it before the production release, or show it only in test builds. It previews every card (update, review, milestones, crash) and is for testing only. Not changed in the app yet.
+- **Coming later (Settings):** take the section out before the production release. Not changed in the app yet.

@@ -12,6 +12,8 @@ struct StyliApp: App {
         // A phone's screen is narrow: "Fit to screen" leaves only a thin edge round the page.
         if UIDevice.current.userInterfaceIdiom == .phone { PageGeometry.MARGIN = 6 }
         Notify.register()
+        // CI's iMessage pictures (-styliMessagesSample YES): a sample shelf in the app group for the Messages picker.
+        if UserDefaults.standard.bool(forKey: "styliMessagesSample") { SharedNotesSync.writeSample() }
     }
 
     var body: some Scene {
