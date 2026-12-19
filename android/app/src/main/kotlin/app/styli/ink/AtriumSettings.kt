@@ -59,15 +59,12 @@ private val ATRIUM_CARDS: List<Pair<String, List<AtriumRow>>> = listOf(
         AtriumRow.Number("ai.idle_minutes", "Wait before converting, in minutes", "0 means 20 minutes."),
     ),
     "Readers" to listOf(
-        AtriumRow.Words("ai.conversion.server", "Reader address", "An OpenAI-compatible server, such as localhost:11434/v1 for Ollama."),
+        AtriumRow.Words("ai.conversion.server", "Reader address", "An OpenAI-compatible server on your own network, such as localhost:11434/v1 for Ollama."),
         AtriumRow.Words("ai.conversion.model", "Model"),
-        AtriumRow.Key("conversion", "Reader API key"),
         AtriumRow.Words("ai.filing.server", "Filing reader address"),
         AtriumRow.Words("ai.filing.model", "Filing model"),
-        AtriumRow.Key("filing", "Filing API key"),
         AtriumRow.Words("ai.linking.server", "Linking reader address"),
         AtriumRow.Words("ai.linking.model", "Linking model"),
-        AtriumRow.Key("linking", "Linking API key"),
     ),
     "Version history" to listOf(
         AtriumRow.Toggle("history.on", "Keep older versions of notes"),

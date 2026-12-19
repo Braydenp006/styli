@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"styli/core/internal/atomicfile"
+	"styli/core/internal/localnet"
 	"styli/core/internal/vault"
 )
 
@@ -371,7 +372,9 @@ func Open(vaultRoot, deviceDir string) (*Store, error) {
 	if err := validateDevice(df.Device); err != nil {
 		return nil, fmt.Errorf("%s: %w", s.devPath, err)
 	}
-	if err := load(s.keyPath, &s.keys); err != nil {
+	// Styli's AI is local only, so no reader takes an API key any more: one an
+	// earlier version kept is removed, not left on disk unused.
+	if err := os.Remove(s.keyPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	s.hub, s.device = hf.Hub, df.Device
@@ -416,43 +419,32 @@ func save(path string, v any) error {
 	return err
 }
 
-// Hub returns the atrium settings, with the readers' API keys.
+// Hub returns the atrium settings.
 func (s *Store) Hub() Hub {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	h := s.hub
-	h.AI.Conversion.APIKey, h.AI.Filing.APIKey, h.AI.Linking.APIKey = s.keys.Conversion, s.keys.Filing, s.keys.Linking
-	return h
+	return s.hub
 }
 
-// ReaderKeysSet says which tasks' readers have an API key, for the browser, which is never sent the keys.
+// ReaderKeysSet says which tasks' readers have an API key: none, since Styli's
+// AI is local only. Older apps still ask.
 func (s *Store) ReaderKeysSet() map[string]bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	out := map[string]bool{}
 	for _, t := range ReaderTasks {
-		out[t] = *s.keys.of(t) != ""
+		out[t] = false
 	}
 	return out
 }
 
-// SetReaderKey saves (or, with "", forgets) the API key for one task's reader.
+// SetReaderKey is refused for any key: Styli's AI runs on the person's own
+// network and takes none. Forgetting one ("") is fine and changes nothing.
 func (s *Store) SetReaderKey(task, key string) error {
-	if len(key) > 1000 || strings.ContainsFunc(key, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) {
-		return invalid("an API key is up to 1000 characters with no spaces")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	k := s.keys
-	f := k.of(task)
-	if f == nil {
+	if (&readerKeys{}).of(task) == nil {
 		return invalid("no such reader")
 	}
-	*f, k.Version = key, fileVersion
-	if err := save(s.keyPath, k); err != nil {
-		return err
+	if key != "" {
+		return invalid("Styli's AI runs on your own network, so it takes no API key")
 	}
-	s.keys = k
 	return nil
 }
 
@@ -662,7 +654,7 @@ func validReader(r Reader, strict bool) bool {
 		return true
 	}
 	u, err := url.Parse(r.Server)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !localnet.HostOK(u.Hostname()) ||
 		len(r.Server) > 300 || r.Model == "" || len(r.Model) > 200 || strings.ContainsFunc(r.Model+r.Server, unicode.IsControl) {
 		return false
 	}

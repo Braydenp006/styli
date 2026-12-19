@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"styli/core/internal/localnet"
 	"time"
 )
 
@@ -44,10 +45,8 @@ func (c Client) httpClient() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return &http.Client{Timeout: 10 * time.Minute, CheckRedirect: noRedirect}
+	return localnet.Client(10 * time.Minute) // own network only: see localnet
 }
-
-func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // Read sends a prompt and one PNG page image and returns the Markdown.
 // truncated is true when the reader hit its limit, so the page may be cut off;

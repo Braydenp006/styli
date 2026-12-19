@@ -29,15 +29,12 @@ private let atriumCards: [(String, [AtriumRow])] = [
         .number("ai.idle_minutes", "Wait before converting, in minutes", "0 means 20 minutes."),
     ]),
     ("Readers", [
-        .words("ai.conversion.server", "Reader address", "An OpenAI-compatible server, such as localhost:11434/v1 for Ollama."),
+        .words("ai.conversion.server", "Reader address", "An OpenAI-compatible server on your own network, such as localhost:11434/v1 for Ollama."),
         .words("ai.conversion.model", "Model"),
-        .key("conversion", "Reader API key"),
         .words("ai.filing.server", "Filing reader address"),
         .words("ai.filing.model", "Filing model"),
-        .key("filing", "Filing API key"),
         .words("ai.linking.server", "Linking reader address"),
         .words("ai.linking.model", "Linking model"),
-        .key("linking", "Linking API key"),
     ]),
     ("Version history", [
         .toggle("history.on", "Keep older versions of notes"),

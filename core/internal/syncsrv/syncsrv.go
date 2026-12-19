@@ -424,9 +424,15 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusRequestEntityTooLarge, "too_large", "that file is too large")
 		return
 	}
+	if r.ContentLength < 0 {
+		// A chunked upload has no size, so the per-device and free-space limits
+		// would count it as 0 bytes. Styli's devices always send the size.
+		fail(w, http.StatusLengthRequired, "length_required", "send the file's size with the upload")
+		return
+	}
 	cr := r.Header.Get("Content-Range")
 	if cr == "" {
-		if err := s.reserve(DeviceID(r.Context()), hash, max(r.ContentLength, 0)); err != nil {
+		if err := s.reserve(DeviceID(r.Context()), hash, r.ContentLength); err != nil {
 			s.failErr(w, err)
 			return
 		}
@@ -480,6 +486,11 @@ func groupPortable(want vault.Group) bool {
 		return false
 	}
 	for _, f := range want.Files {
+		if !ok(f.Path) {
+			return false
+		}
+	}
+	for _, f := range want.Gone { // a notebook's deleted pages: Windows devices must be able to name them too
 		if !ok(f.Path) {
 			return false
 		}

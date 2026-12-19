@@ -76,7 +76,11 @@ func (c *Core) lookForMoved(ctx context.Context) (*recovery.Offer, error) {
 	}
 	addrs = append(addrs, link.Addr)
 	addrs = append(addrs, link.Addrs...)
-	return recovery.Look(ctx, c.key, link.ID, addrs, known)
+	seen, err := recovery.LastSeen(c.configDir)
+	if err != nil {
+		return nil, err
+	}
+	return recovery.Look(ctx, c.key, link.ID, addrs, known, seen)
 }
 
 func (c *Core) movedOffer() *recovery.Offer {
@@ -219,6 +223,8 @@ func confirmResult(err error) (code, msg string) {
 		return "not_recovering", "That atrium isn't waiting to be confirmed. Start the new atrium in recovery mode first."
 	case errors.Is(err, pairing.ErrRevokedKey):
 		return "revoked_key", "This device was removed from your atrium, so it can't confirm a new one. Use another of your devices."
+	case errors.Is(err, pairing.ErrNotAdmin):
+		return "not_admin", "Confirm the new atrium from a device that can pair new devices. Your other devices only follow one of those."
 	}
 	return pairResult(err)
 }

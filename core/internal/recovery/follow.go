@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"slices"
+	"time"
 
 	"styli/core/internal/settings"
 )
@@ -44,7 +45,7 @@ func HandoverLink(old *settings.AtriumLink, st Statement) (*settings.AtriumLink,
 	if old == nil {
 		return nil, ErrNotFromMyAtrium
 	}
-	b, err := VerifyHandover(st, old.ID, "")
+	b, err := VerifyHandover(st, old.ID, "", time.Time{})
 	if err != nil {
 		return nil, err
 	}

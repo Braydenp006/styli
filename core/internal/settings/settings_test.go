@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -452,37 +453,46 @@ func TestAnOldReaderAddressStillOpens(t *testing.T) {
 
 func TestReaderKeysStayOutOfTheVault(t *testing.T) {
 	root, dev := t.TempDir(), t.TempDir()
-	s := must(Open(root, dev))
-	if err := s.SetReaderKey("filing", "sk-123"); err != nil {
+	// A key an earlier version kept is removed when the settings open: the AI is
+	// local only now, so no reader takes one.
+	if err := os.WriteFile(filepath.Join(dev, "keys.json"), []byte(`{"version":1,"filing":"sk-123"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetReaderKey("filing", "has space"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("key with a space: %v", err)
+	s := must(Open(root, dev))
+	if _, err := os.Stat(filepath.Join(dev, "keys.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("keys.json still there: %v", err)
 	}
-	if err := s.SetReaderKey("nope", "k"); !errors.Is(err, ErrInvalid) {
+	if got := s.Hub().AI.Filing.APIKey; got != "" {
+		t.Errorf("filing key: %q", got)
+	}
+	if err := s.SetReaderKey("filing", "sk-123"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("setting a key: %v, want ErrInvalid", err)
+	}
+	if err := s.SetReaderKey("filing", ""); err != nil {
+		t.Errorf("forgetting a key: %v", err)
+	}
+	if err := s.SetReaderKey("nope", ""); !errors.Is(err, ErrInvalid) {
 		t.Errorf("unknown task: %v", err)
 	}
+	if set := s.ReaderKeysSet(); set["filing"] || set["conversion"] {
+		t.Errorf("keys set: %v", set)
+	}
 	h := s.Hub()
-	h.Name = "Home"
-	h.AI.Filing = Reader{Server: "https://x/v1", Model: "m", APIKey: "from the browser"}
+	h.AI.Filing = Reader{Server: "http://192.168.1.5:11434/v1", Model: "m", APIKey: "from the browser"}
 	if err := s.SetHub(h); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(root, ".ids/settings.json"))
-	if strings.Contains(string(b), "sk-123") || strings.Contains(string(b), "from the browser") {
+	if strings.Contains(string(b), "from the browser") {
 		t.Errorf("an API key is in the vault's settings: %s", b)
 	}
-	s2 := must(Open(root, dev))
-	if got := s2.Hub().AI.Filing.APIKey; got != "sk-123" {
-		t.Errorf("filing key after reopening: %q", got)
-	}
-	if set := s2.ReaderKeysSet(); !set["filing"] || set["conversion"] {
-		t.Errorf("keys set: %v", set)
-	}
-	if fi, err := os.Stat(filepath.Join(dev, "keys.json")); err != nil || fi.Mode().Perm()&0o077 != 0 {
-		t.Errorf("keys.json: %v %v", fi.Mode(), err)
-	}
-	if err := s2.SetReaderKey("filing", ""); err != nil || s2.Hub().AI.Filing.APIKey != "" {
-		t.Errorf("forgetting the key: %v", err)
+	// Only a server on the person's own network: an outside IP is refused here,
+	// a name when it is connected to (localnet).
+	for server, ok := range map[string]bool{"http://localhost:11434/v1": true, "http://nas.local:8080/v1": true,
+		"http://100.101.1.2:11434/v1": true, "https://8.8.8.8/v1": false, "http://[2606:4700::1111]/v1": false} {
+		h.AI.Filing = Reader{Server: server, Model: "m"}
+		if err := s.SetHub(h); (err == nil) != ok {
+			t.Errorf("%s: %v, want ok=%v", server, err, ok)
+		}
 	}
 }

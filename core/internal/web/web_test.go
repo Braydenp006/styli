@@ -568,28 +568,19 @@ func TestSettings(t *testing.T) {
 
 func TestReaderKeysAreWrittenButNeverRead(t *testing.T) {
 	e := newEnv(t)
-	s := e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "conversion", "key": "sk-secret"}, 200)
-	if s["reader_keys"].(map[string]any)["conversion"] != true {
+	// The AI is local only: no reader takes an API key, and the browser can't set one.
+	e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "conversion", "key": "sk-secret"}, 400)
+	if e.set.Hub().AI.Conversion.APIKey != "" {
+		t.Fatal("a key was saved")
+	}
+	s := e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "conversion", "key": ""}, 200)
+	if s["reader_keys"].(map[string]any)["conversion"] != false {
 		t.Fatalf("%v", s["reader_keys"])
 	}
-	if e.set.Hub().AI.Conversion.APIKey != "sk-secret" {
-		t.Fatal("key not saved")
-	}
-	resp, body := e.req(t, "GET", "/api/settings", nil)
-	if resp.StatusCode != 200 || strings.Contains(string(body), "sk-secret") {
-		t.Fatalf("the key reached the browser: %s", body)
-	}
-	// Changing the reader does not lose the key, and the browser cannot set it this way.
 	e.call(t, "PUT", "/api/settings/hub", map[string]any{"ai": map[string]any{"conversion": map[string]any{"server": "http://localhost:1/v1", "model": "m", "api_key": "x", "APIKey": "x"}}}, 400)
 	e.call(t, "PUT", "/api/settings/hub", map[string]any{"ai": map[string]any{"conversion": map[string]any{"server": "http://localhost:1/v1", "model": "m"}}}, 200)
-	if e.set.Hub().AI.Conversion.APIKey != "sk-secret" {
-		t.Fatal("changing the reader lost its key")
-	}
-	e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "conversion", "key": ""}, 200)
-	if e.set.Hub().AI.Conversion.APIKey != "" {
-		t.Fatal("key not forgotten")
-	}
-	e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "other", "key": "k"}, 400)
+	e.call(t, "PUT", "/api/settings/hub", map[string]any{"ai": map[string]any{"conversion": map[string]any{"server": "https://203.0.113.9/v1", "model": "m"}}}, 400)
+	e.call(t, "PUT", "/api/settings/reader-key", map[string]any{"task": "other", "key": ""}, 400)
 }
 
 func TestUnknownRoutesAndMethods(t *testing.T) {

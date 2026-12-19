@@ -93,7 +93,7 @@ func (d *device) follow(n *recAtrium) {
 
 // offer is what d finds when it looks for a new atrium at n.
 func (d *device) offer(n *recAtrium) (*recovery.Offer, error) {
-	return recovery.Look(context.Background(), d.k, d.a.key.ID, []string{n.addr}, d.known)
+	return recovery.Look(context.Background(), d.k, d.a.key.ID, []string{n.addr}, d.known, time.Time{})
 }
 
 // offline stops every device reaching the old atrium.

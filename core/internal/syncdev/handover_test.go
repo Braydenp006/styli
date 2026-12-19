@@ -173,7 +173,7 @@ func TestHandover(t *testing.T) {
 	}
 
 	st := w.copyAll()
-	if _, err := recovery.VerifyHandover(st, w.old.key.ID, w.d1.k.ID); err != nil {
+	if _, err := recovery.VerifyHandover(st, w.old.key.ID, w.d1.k.ID, time.Time{}); err != nil {
 		t.Fatalf("the statement: %v", err)
 	}
 	if w.old.state.Info().Phase != handover.Moved {
@@ -225,7 +225,7 @@ func TestHandoverDeviceOfflineThroughout(t *testing.T) {
 	if err := w.d2.e.Sync(context.Background()); err == nil {
 		t.Fatal("synced with an atrium that is gone")
 	}
-	o, err := recovery.Look(context.Background(), w.d2.k, w.old.key.ID, []string{n.addr}, w.d2.known)
+	o, err := recovery.Look(context.Background(), w.d2.k, w.old.key.ID, []string{n.addr}, w.d2.known, time.Time{})
 	if err != nil || !o.Handover || o.Atrium != n.key.ID {
 		t.Fatalf("found %+v (%v)", o, err)
 	}

@@ -14,12 +14,13 @@ func TestPortableName(t *testing.T) {
 		"COM1.md": false, "lpt9.md": false, "COM¹.md": false, "COM10.md": true, "Console.md": true, "CONx.md": true,
 		"Notes.": false, "Notes ": false, "a<b.md": false, `a"b.md`: false, "a|b.md": false, "a?.md": false, "a*.md": false,
 		"tab\there.md": false, "café.md": true, ".hidden.md": true, "": false,
+		"CONIN$": false, "conout$.md": false, "CONOUT$.txt.md": false, "CONIN.md": true, "$CONOUT.md": true,
 	} {
 		if portableName(name) != ok {
 			t.Errorf("%q: want %v", name, ok)
 		}
 	}
-	for in, want := range map[string]string{"CON.md": "CON-1.md", "nul": "nul-1", "Notes.": "Notes", "a?b.md": "a-b.md", "Con .md": "Con-1.md", "...": "-"} {
+	for in, want := range map[string]string{"CON.md": "CON-1.md", "nul": "nul-1", "Notes.": "Notes", "a?b.md": "a-b.md", "Con .md": "Con-1.md", "...": "-", "CONOUT$.md": "CONOUT$-1.md"} {
 		if got := portableFix(in); got != want || !portableName(got) {
 			t.Errorf("fix %q: %q, want %q", in, got, want)
 		}
