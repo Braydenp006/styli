@@ -1,5 +1,7 @@
 package app.styli.ink
 
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -422,8 +424,8 @@ fun Modifier.railDrag(onStart: (androidx.compose.ui.geometry.Offset) -> Unit, on
     return this
         .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
         .pointerInput(Unit) {
-            androidx.compose.foundation.gestures.awaitEachGesture {
-                val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                 // Let go or moved off before the hold is long enough: an ordinary tap or scroll, left to the bar.
                 val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                     var over = false

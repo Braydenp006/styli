@@ -10,11 +10,6 @@ import androidx.compose.runtime.setValue
  * yet), so they go back to these defaults when the app closes. Levels run 0 off, 1 low, 2 medium, 3 high.
  */
 class AppSettings {
-    companion object {
-        /** The settings the app runs with, for parts that have no other way to reach them (the tour's app picker). */
-        var current: AppSettings? = null
-    }
-
     var pLines by mutableIntStateOf(2) // penmanship: how forgiving to be about lines, shapes, and level and upright
     var pShapes by mutableIntStateOf(2)
     var pLevel by mutableIntStateOf(2)
@@ -124,6 +119,8 @@ class AppSettings {
     fun penmanship() = ShapeGeometry.Settings(STRENGTH[pLines], STRENGTH[pShapes], STRENGTH[pLevel], HOLD_MS[pHold])
 
     companion object {
+        /** The settings the app runs with, for parts that have no other way to reach them (the tour's app picker). */
+        var current: AppSettings? = null
         val STRENGTH = listOf(0f, 0.25f, 1f, 2.5f)
         val HOLD_MS = listOf(300L, 500L, 800L, 1200L)
         val GLIDE = listOf(0.0, 0.5, 1.0, 2.0)
