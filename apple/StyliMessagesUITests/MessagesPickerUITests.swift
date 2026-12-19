@@ -173,13 +173,23 @@ final class MessagesPickerUITests: XCTestCase {
             dump(sms, "george-2-info")
             _ = tapFirst(sms, ["Create New Contact", "Add to Contacts", "Add Contact", "New Contact"], kinds: [.button, .cell, .staticText])
         }
-        sleep(2)
-        dump(sms, "george-3-form")
-        let first = sms.textFields.matching(NSPredicate(format: "identifier == 'First name' OR placeholderValue == 'First name'")).firstMatch
-        if first.waitForExistence(timeout: 3) {
+        sleep(3)
+        // The new contact form is drawn by Contacts' own view service, not by Messages: its fields are found there.
+        let form = [sms, XCUIApplication(bundleIdentifier: "com.apple.ContactsUI.ContactViewViewService"),
+                    XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")].first { app in
+            app.textFields.matching(NSPredicate(format: "identifier == 'First name' OR placeholderValue == 'First name'")).firstMatch.exists
+        }
+        if let form {
+            let first = form.textFields.matching(NSPredicate(format: "identifier == 'First name' OR placeholderValue == 'First name'")).firstMatch
             first.tap(); first.typeText("George")
-            let done = sms.navigationBars.buttons["Done"].exists ? sms.navigationBars.buttons["Done"] : sms.buttons.matching(identifier: "Done").firstMatch
-            if done.exists { done.tap() } else { _ = tapFirst(sms, ["Done"], kinds: [.button]) }
+            if !tapFirst(form, ["Done"], kinds: [.button]) { _ = tapFirst(sms, ["Done"], kinds: [.button]) }
+            sleep(2)
+        } else {
+            dump(XCUIApplication(bundleIdentifier: "com.apple.ContactsUI.ContactViewViewService"), "george-3-service")
+            // The form's first field takes the keyboard when it opens: type into whatever has it.
+            sms.typeText("George")
+            sleep(1)
+            if !tapFirst(sms, ["Done"], kinds: [.button]) { sms.typeText("\n") }
             sleep(2)
         }
         dump(sms, "george-4-after")
