@@ -1,0 +1,164 @@
+name: iPhone Duo pictures
+
+# The iPhone Duo's App Store slides, taken on Apple's own iPhone Duo simulator (Xcode 27.1 or newer, on GitHub's Xcode 27
+# runner). A workflow of its own, so the Apple workflow's build, TestFlight and pictures never wait for it: it runs only
+# when started by hand from GitHub's Actions tab, or for a release tag (v0.2.1 and on). The Apple workflow no longer makes
+# Duo slides of its own.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Also put the Duo slides in the App Store Connect draft (never submits)"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+    branches: [duo-workflow] # TRIAL ONLY: taken out before this goes to main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: duo-pictures
+  cancel-in-progress: true
+
+jobs:
+  duo:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Xcode 27.1 or newer (the first with the iPhone Duo simulator)
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$xcode" ]; then echo "::error::no Xcode 27 on this runner"; ls /Applications; exit 1; fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          v=$(xcodebuild -version | head -1 | awk '{print $2}')
+          python3 -c 'import sys; v = [int(x) for x in sys.argv[1].split(".")[:2]] + [0]; sys.exit(0 if (v[0], v[1]) >= (27, 1) else 1)' "$v" \
+            || { echo "::error::Xcode $v has no iPhone Duo simulator (27.1 or newer has)"; exit 1; }
+
+      - name: Install gomobile at the version in go.mod
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      - name: The Go core for iOS
+        run: make ios-core
+      - name: sherpa-onnx and onnxruntime for iOS
+        run: make ios-sherpa
+
+      # As in the Apple workflow: the simulator build leaves the StyliLlama package out (no simulator library).
+      - name: Build the app for the simulator
+        working-directory: apple/Styli
+        run: |
+          brew install xcodegen
+          python3 -c '
+          import re; s = open("project.yml").read()
+          s = re.sub(r"\n  StyliLlama:[^\n]*\n    path:[^\n]*", "", s)
+          s = re.sub(r"\n      - package: StyliLlama\n        product: StyliLlama", "", s)
+          assert "StyliLlama" not in s, "StyliLlama is still in the simulator spec"
+          open("project-sim.yml", "w").write(s)'
+          xcodegen --spec project-sim.yml
+          xcodebuild build -project Styli.xcodeproj -scheme Styli -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
+
+      - name: An iPhone Duo simulator
+        id: duo
+        run: |
+          xcrun simctl list devicetypes | grep -i "iPhone Duo" || { echo "::error::this Xcode lists no iPhone Duo device type"; exit 1; }
+          newest() {
+            xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]
+                 and tuple(int(x) for x in r["version"].split(".")[:2]) >= (27, 1)]
+          print(rts[-1]["identifier"] if rts else "")'
+          }
+          rt=$(newest)
+          if [ -z "$rt" ]; then
+            echo "No iOS 27.1 runtime on the runner: downloading it"
+            xcodebuild -downloadPlatform iOS
+            rt=$(newest)
+          fi
+          [ -n "$rt" ] || { echo "::error::no iOS 27.1 or newer simulator runtime"; exit 1; }
+          type=$(xcrun simctl list devicetypes --json | python3 -c '
+          import json, sys
+          print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if "iPhone Duo" in d["name"]))')
+          id=$(xcrun simctl create "Styli Duo" "$type" "$rt")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b
+
+      # The Duo has two screens: the inner one (display 3) when it is open, the cover (display 1) when it is shut. Each
+      # picture is taken of both; one that comes out black was a screen that was off, and is left out.
+      - name: Photograph the app on the Duo
+        working-directory: apple/Styli
+        run: |
+          id=${{ steps.duo.outputs.id }}
+          app=$(find build/dd/Build/Products -name Styli.app -maxdepth 2 | head -1)
+          bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+          xcrun simctl install "$id" "$app"
+          mkdir -p duo-shots
+          for shot in note nexus panel tabularium audire-open local-ai; do
+            xcrun simctl terminate "$id" "$bundle" >/dev/null 2>&1 || true
+            case "$shot" in
+              note) extra="-styliNote YES"; s=tabularium; mode=light ;;
+              nexus) extra=""; s=nexus; mode=dark ;;
+              panel) extra="-styliPanel YES"; s=tabularium; mode=light ;;
+              tabularium) extra=""; s=tabularium; mode=light ;;
+              audire-open) extra="-styliAudireOpen YES"; s=audire; mode=light ;;
+              local-ai) extra="-styliSettingsSection localAI"; s=settings; mode=light ;;
+            esac
+            xcrun simctl ui "$id" appearance "$mode" || true
+            xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES -styliSection "$s" $extra
+            sleep 8
+            xcrun simctl io "$id" screenshot --display=3 "duo-shots/shot-duo-inner-$shot.png" || true
+            xcrun simctl io "$id" screenshot --display=1 "duo-shots/shot-duo-outer-$shot.png" || true
+          done
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 -c '
+          import sys, pathlib
+          from PIL import Image, ImageStat
+          for p in sorted(pathlib.Path("duo-shots").glob("*.png")):
+              img = Image.open(p).convert("L")
+              lit = ImageStat.Stat(img).mean[0]
+              print(f"{p.name}: {img.size[0]}x{img.size[1]}, brightness {lit:.0f}")
+              if lit < 3: p.unlink()'
+          ls duo-shots
+
+      - name: Frame the Duo slides
+        run: |
+          python3 apple/tools/appstore_shots.py apple/Styli/duo-shots apple/Styli/duo-slides
+          # The raw pictures and the slides in the log too, small, so they can be looked at without the artifact.
+          for f in apple/Styli/duo-shots/*.png apple/Styli/duo-slides/iphone-duo/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "/tmp/$n.jpg" >/dev/null || continue
+            echo "STYLI-SHOT-BEGIN duo-$n"; base64 -i "/tmp/$n.jpg" | fold -w 1000; echo "STYLI-SHOT-END duo-$n"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: duo-pictures
+          path: |
+            apple/Styli/duo-shots/
+            apple/Styli/duo-slides/iphone-duo/
+          if-no-files-found: ignore
+
+      - name: Put the Duo slides in the App Store Connect draft
+        if: inputs.upload || startsWith(github.ref, 'refs/tags/v')
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then echo "::warning::no App Store Connect key"; exit 0; fi
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+          python3 apple/tools/appstore_sync.py apple/Styli/duo-slides --duo-only
