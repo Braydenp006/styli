@@ -203,15 +203,7 @@ struct AppShell: View {
                 // The screenshots of the iPad's note screen open a sample notebook; a second late, so the notes folder is open first.
                 if UserDefaults.standard.bool(forKey: "styliNote") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.openSample() } }
                 // -styliMarkdown YES: the sample library's first Markdown note, open in the editor with its folder tab.
-                if UserDefaults.standard.bool(forKey: "styliMarkdown") {
-                    // The editor opens on a real file, so the shot makes one in the simulator's own notes folder if it has none.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        guard let lib = model.lib else { return }
-                        var f = lib.root.files.first(where: { $0.kind == .markdown })
-                        if f == nil { _ = model.attempt("make the file") { f = try lib.addFile(lib.root, "Shopping list", .markdown) } }
-                        if let f { model.show(f) }
-                    }
-                }
+                if UserDefaults.standard.bool(forKey: "styliMarkdown") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { markdownForShots() } }
                 // CI App Preview recording (-styliPreview YES): starts the tour on step 1 (real UI) and auto-advances.
                 if UserDefaults.standard.bool(forKey: "styliPreview") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { TourState.shared.start(fromIntro: false) } }
                 if let root = model.lib?.root {
@@ -477,6 +469,15 @@ struct AppShell: View {
             closeAll()
             model.show(f)
         })
+    }
+
+    /// CI's picture of the Markdown editor (-styliMarkdown YES). The editor opens on a real file, so this makes one in the
+    /// simulator's own notes folder if it has none.
+    private func markdownForShots() {
+        guard let lib = model.lib else { return }
+        var made: NoteFile? = lib.root.files.first(where: { $0.kind == .markdown })
+        if made == nil { _ = model.attempt("make the file") { made = try lib.addFile(lib.root, "Shopping list", .markdown) } }
+        if let f = made { model.show(f) }
     }
 
     /// CI's card pictures (-styliCard 113, 1000, crash, review or update): that card, over the app, as it comes up.
