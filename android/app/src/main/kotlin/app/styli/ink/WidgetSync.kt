@@ -133,35 +133,23 @@ object WidgetSync {
         NexusChartWidgetProvider.updateAll(context)
     }
 
-    /** The Nexus chart as a bitmap: encapsulates the entire Nexus circle with celestial ring and topic-coloured stars. */
+    /**
+     * The Nexus as a bitmap for the home screen widget: the whole engraved star chart, edge to edge with no frame or border
+     * (as the iPhone's widget), and every note on it in its topic's colour, the best-linked named.
+     */
     fun renderNexusBitmap(context: Context, widthPx: Int, heightPx: Int): Bitmap {
         val width = max(widthPx, 1)
         val height = max(heightPx, 1)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val dark = isNight(context)
-        canvas.drawColor(if (dark) Color.rgb(19, 17, 14) else Color.rgb(250, 244, 233))
-
-        val unit = min(width, height).toFloat()
-        val pad = max(8f, unit * 0.04f)
-        val cx = width / 2f
-        val cy = height / 2f
-        val circleR = max(12f, unit / 2f - pad)
-
-        // Encapsulating Nexus circle: sky disc, subtle inner orbit, and outer celestial rim.
-        val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = if (dark) Color.rgb(26, 23, 19) else Color.rgb(255, 253, 248)
-        }
-        canvas.drawCircle(cx, cy, circleR, skyPaint)
-        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = max(1.5f, unit * 0.004f)
-            color = if (dark) 0x38F3ECDF else 0x2B1E1B17
-        }
-        canvas.drawCircle(cx, cy, circleR, rimPaint)
-        rimPaint.color = if (dark) 0x18F3ECDF else 0x141E1B17
-        canvas.drawCircle(cx, cy, circleR * 0.56f, rimPaint)
+        val w = width.toFloat(); val h = height.toFloat()
+        val unit = min(w, h)
+        val ink = if (dark) Color.rgb(243, 236, 223) else Color.rgb(30, 27, 23)
+        val paper = if (dark) Color.rgb(20, 18, 15) else Color.rgb(242, 232, 212)
+        val cx = w / 2f; val cy = h / 2f
+        val chartScale = max(w, h) * 0.62f / NexusSky.CHART_RINGS.last()
+        NexusSky.drawChart(canvas, w, h, paper, ink, dark, cx, cy, chartScale, widgetSpecks, emptyList(), Typeface.SERIF, framed = false)
 
         val json = readJson(nexusSnapshot(context)) ?: return bitmap
         val stored = json.optJSONArray("nodes") ?: return bitmap
@@ -173,19 +161,15 @@ object WidgetSync {
         }
         if (rawNodes.isEmpty()) return bitmap
 
-        // Fit the full node cloud uniformly inside the circle so the entire Nexus is visible.
-        val midX = (rawNodes.minOf { it.x } + rawNodes.maxOf { it.x }) / 2f
-        val midY = (rawNodes.minOf { it.y } + rawNodes.maxOf { it.y }) / 2f
-        val maxDist = max(0.05f, rawNodes.maxOf { sqrt((it.x - midX) * (it.x - midX) + (it.y - midY) * (it.y - midY)) })
-        val usableR = circleR * 0.80f
-        val points = rawNodes.map { n ->
-            Point(cx + (n.x - midX) / maxDist * usableR, cy + (n.y - midY) / maxDist * usableR, n.degree, n.title)
-        }
+        // The whole node cloud fitted to the widget, a margin in from each edge, so all of the Nexus shows.
+        val minX = rawNodes.minOf { it.x }; val maxX = rawNodes.maxOf { it.x }
+        val minY = rawNodes.minOf { it.y }; val maxY = rawNodes.maxOf { it.y }
+        val pad = unit * 0.12f
+        val k = min((w - 2 * pad) / max(0.05f, maxX - minX), (h - 2 * pad) / max(0.05f, maxY - minY))
+        val points = rawNodes.map { n -> Point(cx + (n.x - (minX + maxX) / 2f) * k, cy + (n.y - (minY + maxY) / 2f) * k, n.degree, n.title) }
 
         val base = max(2.5f, unit * 0.011f)
-        val radii = FloatArray(points.size) { i ->
-            min(base * (1f + sqrt(points[i].degree.toFloat()) * 0.42f), unit * 0.05f)
-        }
+        val radii = FloatArray(points.size) { i -> min(base * (1f + sqrt(points[i].degree.toFloat()) * 0.42f), unit * 0.05f) }
         val linkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = max(1f, unit * 0.003f)
@@ -207,22 +191,17 @@ object WidgetSync {
         )
         val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         for (i in points.indices) {
-            val col = palette[i % palette.size]
-            if (points[i].degree >= 3) {
-                nodePaint.color = (col and 0x00FFFFFF) or (if (dark) 0x38000000 else 0x28000000)
-                canvas.drawCircle(points[i].x, points[i].y, radii[i] * 2.0f, nodePaint)
-            }
-            nodePaint.color = col
+            nodePaint.color = palette[i % palette.size]
             canvas.drawCircle(points[i].x, points[i].y, radii[i], nodePaint)
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (dark) Color.rgb(243, 236, 223) else Color.rgb(30, 27, 23)
+            color = ink
             textSize = max(11f, unit * 0.034f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
-        val hubs = points.indices.sortedByDescending { points[it].degree }.take(MAX_LABELS)
-        val room = circleR * 0.85f
-        for (i in hubs) {
+        val halo = Paint(labelPaint).apply { style = Paint.Style.STROKE; strokeWidth = labelPaint.textSize * 0.25f; color = paper }
+        val room = w * 0.4f
+        for (i in points.indices.sortedByDescending { points[it].degree }.take(MAX_LABELS)) {
             val point = points[i]
             if (point.title.isBlank()) continue
             var text = point.title.trim()
@@ -232,12 +211,16 @@ object WidgetSync {
             }
             val textWidth = labelPaint.measureText(text)
             var tx = point.x + radii[i] + 4f
-            if (tx + textWidth > cx + circleR - 6f) tx = point.x - radii[i] - 4f - textWidth
-            tx = max(tx, cx - circleR + 6f)
-            canvas.drawText(text, tx, point.y + labelPaint.textSize * 0.35f, labelPaint)
+            if (tx + textWidth > w - 6f) tx = point.x - radii[i] - 4f - textWidth
+            tx = tx.coerceIn(6f, max(6f, w - 6f - textWidth))
+            val ty = point.y + labelPaint.textSize * 0.35f
+            canvas.drawText(text, tx, ty, halo)
+            canvas.drawText(text, tx, ty, labelPaint)
         }
         return bitmap
     }
+
+    private val widgetSpecks by lazy { NexusSky.speckField(7, 260, 1500.0) }
 
     /** Opens the app on [url] from a widget tap. */
     fun appIntent(context: Context, url: String): PendingIntent {

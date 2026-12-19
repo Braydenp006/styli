@@ -140,7 +140,7 @@ struct UpdateCardOverlay: View {
         return ZStack {
             Sty.honey
 
-            UpdateColosseumInk(progress: eased(t, 0.16, 1))
+            TracedInk(progress: eased(t, 0.16, 1), build: UpdateColosseumArt.paths)
                 .frame(width: art, height: art * UpdateColosseumArt.aspect)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, max(StySize.space3, h * 0.022))
@@ -203,15 +203,16 @@ struct UpdateCardOverlay: View {
 }
 
 /// 0 before [from], 1 after [to], eased between: a stroke starts and finishes softly rather than snapping on.
-private func eased(_ t: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
+func eased(_ t: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
     let x = min(1, max(0, (t - from) / max(to - from, 0.0001)))
     return x * x * (3 - 2 * x)
 }
 
-/// The traced Colosseum, stroke by stroke: each one is drawn from its first point to its last as the pen arrives at it,
-/// and the pen travels the page from the ruin's highest line to the scribble at the foot.
-private struct UpdateColosseumInk: View {
+/// A traced drawing (the update page's Colosseum, the review page's rostra), stroke by stroke: each one is drawn from
+/// its first point to its last as the pen arrives at it, and the pen travels the page from the highest line to the foot.
+struct TracedInk: View {
     var progress: CGFloat
+    let build: (CGFloat) -> [Path]
 
     /// The drawing's paths for the width they were built at, laid out once rather than every frame.
     @State private var paths: [Path] = []
@@ -230,14 +231,14 @@ private struct UpdateColosseumInk: View {
                     context.stroke(drawn, with: .color(Sty.onHoney), style: pen) // charcoal on the honey page, in light and dark alike
                 }
             }
-            .task(id: geo.size.width) { paths = UpdateColosseumArt.paths(width: geo.size.width) }
+            .task(id: geo.size.width) { paths = build(geo.size.width) }
         }
     }
 }
 
 /// The Update Now sign, inked the way it is on paper: a wobbly front face with a facet down either side and its own
 /// ground line, each edge drawn by hand rather than measured.
-private struct SketchSign: View {
+struct SketchSign: View {
     var progress: CGFloat
 
     /// Height over width of the drawn sign.
@@ -305,7 +306,7 @@ private struct SketchSign: View {
 }
 
 /// Pressing the sign presses the wood: it gives a little, without a highlight or a shadow.
-private struct SketchSignPress: ButtonStyle {
+struct SketchSignPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.985 : 1)

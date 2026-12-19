@@ -1,5 +1,7 @@
 package app.styli.ink
 
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -33,11 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -221,11 +225,11 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
             }
             if (coverActions != null) coverActions() else {
             if (status != null && !phone) Text(status, color = sty.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            IconBtn("Add an image or a photo", Icons24.PLUS, onClick = onAdd)
+            Box(Modifier.tourTarget("ink.add")) { IconBtn("Add an image or a photo", Icons24.PLUS, onClick = onAdd) }
             if (!phone) IconBtn("Full screen", Icons24.FULL, onClick = onFull)
             // The one honey button of the screen. When it cannot be used it says why (a tap shows the reason too).
             Box(
-                Modifier.height(40.dp).alpha(if (convertWhyNot == null) 1f else 0.4f).clip(StyShapes.Md).background(sty.honey)
+                Modifier.height(40.dp).tourTarget("ink.convert").alpha(if (convertWhyNot == null) 1f else 0.4f).clip(StyShapes.Md).background(sty.honey)
                     .clickable(role = Role.Button, onClick = { if (convertWhyNot == null) onConvert() else onConvertBlocked(convertWhyNot) })
                     .semantics { contentDescription = if (convertWhyNot == null) "Convert now" else "Convert now, not available: $convertWhyNot"; if (convertWhyNot != null) disabled() }
                     .padding(horizontal = 16.dp),
@@ -409,3 +413,74 @@ fun androidx.compose.foundation.layout.RowScope.CoverHeaderActions(onTemplate: (
 
 /** The note sheet's shape: rounded at the top only, since it rises from the bottom edge. */
 private val SheetShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+
+/**
+ * Hold the tool bar and drag it to another edge (as Samsung Notes): [onStart] once the hold is long enough, [onMove] with
+ * the finger in the window's root, [onEnd] where it was let go (null if the gesture was taken away). Watched on the way in,
+ * so the bar's own buttons still take an ordinary tap; once the hold starts a drag, the buttons get nothing.
+ */
+fun Modifier.railDrag(onStart: (androidx.compose.ui.geometry.Offset) -> Unit, onMove: (androidx.compose.ui.geometry.Offset) -> Unit, onEnd: (androidx.compose.ui.geometry.Offset?) -> Unit): Modifier {
+    var origin = androidx.compose.ui.geometry.Offset.Zero
+    return this
+        .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                // Let go or moved off before the hold is long enough: an ordinary tap or scroll, left to the bar.
+                val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    var over = false
+                    while (!over) {
+                        val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        val c = e.changes.firstOrNull { it.id == down.id }
+                        over = c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop
+                    }
+                    true
+                }
+                if (early != null) return@awaitEachGesture
+                var last = origin + down.position
+                onStart(last)
+                while (true) {
+                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val c = e.changes.firstOrNull { it.id == down.id }
+                    if (c == null) { onEnd(null); break }
+                    c.consume()
+                    if (!c.pressed) { onEnd(last); break }
+                    last = origin + c.position
+                    onMove(last)
+                }
+            }
+        }
+}
+
+/** The edge nearest [at] inside [box]: a phone's bar goes only to the top or the bottom. */
+fun nearestRailEdge(at: androidx.compose.ui.geometry.Offset, box: androidx.compose.ui.geometry.Rect, phone: Boolean): RailSide {
+    if (phone) return if (at.y < box.center.y) RailSide.TOP else RailSide.BOTTOM
+    val d = listOf(RailSide.LEFT to at.x - box.left, RailSide.RIGHT to box.right - at.x, RailSide.TOP to at.y - box.top, RailSide.BOTTOM to box.bottom - at.y)
+    return d.minBy { it.second }.first
+}
+
+/** While the bar is dragged: each edge it can go to, the nearest one lit in honey, and a small bar under the finger. */
+@Composable
+fun RailDropHints(at: androidx.compose.ui.geometry.Offset, box: androidx.compose.ui.geometry.Rect, phone: Boolean) {
+    val sty = LocalSty.current
+    val target = nearestRailEdge(at, box, phone)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val local = at - box.topLeft
+        val t = 56.dp.toPx(); val r = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()); val inset = 6.dp.toPx()
+        val edges = if (phone) listOf(RailSide.TOP, RailSide.BOTTOM) else RailSide.entries
+        for (e in edges) {
+            val rect = when (e) {
+                RailSide.LEFT -> androidx.compose.ui.geometry.Rect(inset, inset, inset + t, size.height - inset)
+                RailSide.RIGHT -> androidx.compose.ui.geometry.Rect(size.width - inset - t, inset, size.width - inset, size.height - inset)
+                RailSide.TOP -> androidx.compose.ui.geometry.Rect(inset, inset, size.width - inset, inset + t)
+                RailSide.BOTTOM -> androidx.compose.ui.geometry.Rect(inset, size.height - inset - t, size.width - inset, size.height - inset)
+            }
+            val on = e == target
+            drawRoundRect(if (on) sty.honey.copy(alpha = 0.28f) else sty.ink.copy(alpha = 0.06f), rect.topLeft, rect.size, r)
+            drawRoundRect(if (on) sty.honey else sty.borderStrong, rect.topLeft, rect.size, r, style = androidx.compose.ui.graphics.drawscope.Stroke(if (on) 2.dp.toPx() else 1.dp.toPx()))
+        }
+        val w = 120.dp.toPx(); val h = 36.dp.toPx()
+        drawRoundRect(sty.surface, androidx.compose.ui.geometry.Offset(local.x - w / 2, local.y - h / 2), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
+        drawRoundRect(sty.honey, androidx.compose.ui.geometry.Offset(local.x - w / 2, local.y - h / 2), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(h / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+    }
+}

@@ -1,5 +1,7 @@
 package app.styli.ink
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.draw.alpha
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -330,21 +332,77 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
         if (want.isEmpty()) begin() else ask.launch(want.toTypedArray())
     }
 
-    TitleBar({
-        Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
-    }) {
-        HelpButton(2, "Audire")
-        OutlinedButton({ showSettings = !showSettings }) { SteadyText(if (showSettings) "Done" else "Settings", listOf("Done", "Settings")) }
-        // Beside Record: a new folder, and (not built yet) bringing in audio files from elsewhere.
-        Box {
-            var adding by remember { mutableStateOf(false) }
-            OutlinedButton({ adding = true }, Modifier.semantics { contentDescription = "Add" }) { StyIcon(Ic.PLUS, sty.ink, 20.dp) }
-            androidx.compose.material3.DropdownMenu(adding, { adding = false }) {
-                androidx.compose.material3.DropdownMenuItem({ Text(inFolder?.let { "New folder in ${Audire.folderName(it)}" } ?: "New folder") }, { adding = false; naming = inFolder ?: "Audire" }, enabled = list != null)
-                androidx.compose.material3.DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
+    // Select: taps pick recordings instead of opening them. Sort: the order the list shows in, kept between visits.
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    var deletingPicked by remember { mutableStateOf(false) }
+    val sortPrefs = remember { context.getSharedPreferences("styli_audire", android.content.Context.MODE_PRIVATE) }
+    var sortBy by remember { mutableIntStateOf(sortPrefs.getInt("sort", 0)) }
+    fun shownNow(): List<AudireListed> = list.orEmpty().filter { Audire.folderOf(it, folders) == (inFolder ?: "") && it.note != AudireLive.note }
+    // One row beside the title, the same four places in both modes: help, Select (Select all while selecting), the plus
+    // (the trash while selecting) and Record (Done while selecting), so nothing jumps when selecting starts or ends.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        HelpButton(2, "Audire", soft = true)
+        if (selecting) {
+            val can = shownNow().map { it.note }
+            val all = can.isNotEmpty() && picked.containsAll(can)
+            OutlinedButton({ picked = if (all) emptySet() else can.toSet() }, enabled = can.isNotEmpty()) { SteadyText("Select all", listOf("Select all", "Select")) }
+            Box(
+                Modifier.size(width = 40.dp, height = StySize.touch).alpha(if (picked.isEmpty()) 0.4f else 1f).clip(StyShapes.Md)
+                    .background(sty.danger.copy(alpha = 0.14f)).border(1.dp, sty.danger.copy(alpha = 0.35f), StyShapes.Md)
+                    .clickable(enabled = picked.isNotEmpty(), role = androidx.compose.ui.semantics.Role.Button) { deletingPicked = true }
+                    .semantics { contentDescription = "Delete the selected recordings everywhere" },
+                contentAlignment = Alignment.Center,
+            ) { StyIcon(Ic.TRASH, sty.danger, 18.dp) }
+            Button({ selecting = false; picked = emptySet() }) { SteadyText("Done", listOf("Done", "Record", "Starting")) }
+        } else {
+            OutlinedButton({ selecting = true; picked = emptySet() }, enabled = tour == null && !list.isNullOrEmpty()) { SteadyText("Select", listOf("Select all", "Select")) }
+            // Beside Record: a new folder, Audire's own settings, and (not built yet) bringing in audio files from elsewhere.
+            // A narrow squircle, no wider than the trash that takes its place, so the title keeps its room.
+            Box {
+                var adding by remember { mutableStateOf(false) }
+                Box(
+                    Modifier.size(width = 40.dp, height = StySize.touch).stySoft(StyShapes.Md).clickable(role = androidx.compose.ui.semantics.Role.Button) { adding = true }
+                        .semantics { contentDescription = "Add" },
+                    contentAlignment = Alignment.Center,
+                ) { StyIcon(Ic.PLUS, sty.ink, 18.dp) }
+                androidx.compose.material3.DropdownMenu(adding, { adding = false }) {
+                    androidx.compose.material3.DropdownMenuItem({ Text(inFolder?.let { "New folder in ${Audire.folderName(it)}" } ?: "New folder") }, { adding = false; naming = inFolder ?: "Audire" }, enabled = list != null)
+                    androidx.compose.material3.DropdownMenuItem({ Text("Audire settings") }, { adding = false; showSettings = true })
+                    androidx.compose.material3.DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
+                }
+            }
+            Button({ if (speech?.noticeSeen == false) notice = true else record() }, Modifier.tourTarget("audire.record"), enabled = AudireLive.note == null && !AudireLive.starting) {
+                SteadyText(if (AudireLive.starting) "Starting" else "Record", listOf("Done", "Record", "Starting"))
             }
         }
-        Button({ if (speech?.noticeSeen == false) notice = true else record() }, Modifier.tourTarget("audire.record"), enabled = AudireLive.note == null && !AudireLive.starting) { Text(if (AudireLive.starting) "Starting" else "Record") }
+    }
+    if (selecting) Text(if (picked.isEmpty()) "Tap recordings to select them" else if (picked.size == 1) "1 recording selected" else "${picked.size} recordings selected",
+        color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+    if (deletingPicked) AlertDialog(
+        onDismissRequest = { deletingPicked = false },
+        title = { Text(if (picked.size == 1) "Delete 1 recording everywhere?" else "Delete ${picked.size} recordings everywhere?") },
+        text = { Text("The notes, their audio and their transcripts go to the trash on this device and, when they sync, on the atrium and your other devices. You can bring them back from the trash.") },
+        confirmButton = {
+            Button({
+                val ids = picked.toList()
+                deletingPicked = false; selecting = false; picked = emptySet()
+                list = list?.filter { it.note !in ids } // the list believes it at once; the reread sets it straight
+                scope.launch {
+                    var done = 0; var why: String? = null
+                    for (id in ids) withContext(Dispatchers.IO) { runCatching { sync.deleteRecordingNote(id) } }.onSuccess { done++ }.onFailure { why = it.message }
+                    reread++
+                    val msg = if (why != null) "${ids.size - done} of ${ids.size} recordings couldn't be deleted: $why" else if (done == 1) "1 recording went to the trash." else "$done recordings went to the trash."
+                    if (ui != null) ui.say(msg) else Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White)) { Text("Delete everywhere") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton({ deletingPicked = false }) { Text("Cancel") } },
+    )
+    if (showSettings) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Audire settings", Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.titleMedium)
+        OutlinedButton({ showSettings = false }) { Text("Done") }
     }
     if (notice) AlertDialog(
         onDismissRequest = { notice = false },
@@ -517,8 +575,42 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                 }
                 if (hasSubs) Reveal(audireOpen) { Rows("Audire", 1) }
             }
-            val shown = l.filter { Audire.folderOf(it, folders) == (inFolder ?: "") }
-            LazyColumn(Modifier.tourTarget("audire.list"), verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(StySize.space1)) { // room for the soft shadows
+            val sorts = listOf("Newest first", "Oldest first", "Name", "Longest first", "Shortest first")
+            val shown = l.filter { Audire.folderOf(it, folders) == (inFolder ?: "") }.let { f ->
+                when (sortBy) {
+                    1 -> f.sortedBy { it.made }
+                    2 -> f.sortedWith { a, b -> java.text.Collator.getInstance().compare(a.title, b.title) }
+                    3 -> f.sortedByDescending { it.lengthMs }
+                    4 -> f.sortedBy { it.lengthMs }
+                    else -> f.sortedByDescending { it.made }
+                }
+            }
+            // Under the folders, over the list: the list's name on the left and its order on the right, as a quiet pill menu.
+            Row(Modifier.fillMaxWidth().padding(top = StySize.space2).tourTarget("audire.sort"), verticalAlignment = Alignment.CenterVertically) {
+                Text(inFolder?.let { Audire.folderName(it) } ?: "All recordings", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont,
+                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box {
+                    var sortOpen by remember { mutableStateOf(false) }
+                    Row(
+                        Modifier.heightIn(min = 34.dp).stySoft(StyShapes.Md).clickable(role = androidx.compose.ui.semantics.Role.Button) { sortOpen = true }
+                            .semantics { contentDescription = "Sort by, ${sorts[sortBy.coerceIn(0, sorts.lastIndex)]}" }
+                            .padding(horizontal = StySize.space3),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(sorts[sortBy.coerceIn(0, sorts.lastIndex)], color = sty.ink, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Box(Modifier.rotate(90f)) { StyIcon(Ic.CHEVRON, sty.inkMuted, 12.dp) }
+                    }
+                    androidx.compose.material3.DropdownMenu(sortOpen, { sortOpen = false }) {
+                        sorts.forEachIndexed { i, label ->
+                            androidx.compose.material3.DropdownMenuItem({ Text(if (i == sortBy) "$label  \u2713" else label) }, {
+                                sortOpen = false; sortBy = i; sortPrefs.edit().putInt("sort", i).apply()
+                            })
+                        }
+                    }
+                }
+            }
+            // Room at the end for the section pill, so the last recording is never under it.
+            LazyColumn(Modifier.tourTarget("audire.list"), verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = StySize.space1, end = StySize.space1, top = StySize.space1, bottom = 110.dp)) { // room for the soft shadows
                 if (inFolder != null && shown.isEmpty()) item { Text("Nothing in this folder yet. Long press a recording to move it here, or drag it onto this folder.", color = sty.inkMuted) }
                 items(shown, key = { it.note + "/" + it.audio }) { r ->
                     val origin = remember { floatArrayOf(0f, 0f) }
@@ -543,12 +635,18 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                                     translationX = o.x; translationY = o.y; scaleX = 1f + 0.03f * lift; scaleY = scaleX
                                 }
                                 .styDepth(if (lifted) Depth.Card else Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.edge, StyShapes.Md)
+                                .then(if (selecting && r.note in picked) Modifier.border(2.dp, sty.honey, StyShapes.Md) else Modifier)
+                                .then(if (r === shown.firstOrNull()) Modifier.tourTarget("audire.row") else Modifier)
                                 .semantics {
-                                    onClick("Open") { onShow(r.note); true }
-                                    onLongClick("Move to a folder") { moving = r; true }
+                                    onClick(if (selecting) "Select" else "Open") { if (selecting) { picked = if (r.note in picked) picked - r.note else picked + r.note } else onShow(r.note); true }
+                                    if (!selecting) onLongClick("Move to a folder") { moving = r; true }
+                                    selected = selecting && r.note in picked
                                 }
-                                .pointerInput(r.note) { detectTapGestures(onTap = { onShow(r.note) }) }
-                                .pointerInput(r.note) {
+                                .pointerInput(r.note, selecting) { detectTapGestures(onTap = {
+                                    if (selecting) { if (r.note != AudireLive.note) picked = if (r.note in picked) picked - r.note else picked + r.note } else onShow(r.note)
+                                }) }
+                                .pointerInput(r.note, selecting) {
+                                    if (selecting) return@pointerInput
                                     var travel = 0f
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { off ->

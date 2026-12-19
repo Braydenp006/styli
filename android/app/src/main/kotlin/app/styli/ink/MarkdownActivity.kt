@@ -132,6 +132,12 @@ class MarkdownActivity : ComponentActivity() {
         // The padding goes on a frame around the page (a WebView ignores its own), so it stays inside the system bars and above the keyboard.
         val frame = FrameLayout(this).apply { addView(page) }
         setContentView(frame)
+        // The Markdown editor's own tour, when "See the Markdown editor" opened this note (EditorTour.kt).
+        EditorTour.startIfExpected(EditorTourKind.MARKDOWN)
+        if (EditorTour.running == EditorTourKind.MARKDOWN) frame.addView(androidx.compose.ui.platform.ComposeView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setContent { StyliTheme { EditorTourOverlay(EditorTourKind.MARKDOWN) } }
+        })
         hideSystemNav()
         ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
             val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())

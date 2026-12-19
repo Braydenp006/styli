@@ -249,6 +249,18 @@ jobs:
                 sips -s format jpeg -s formatOptions 60 -Z 900 "shot-ipad-$name.png" --out "shot-ipad-$name.jpg" >/dev/null
                 echo "STYLI-SHOT-BEGIN ipad-$name"; base64 -i "shot-ipad-$name.jpg" | fold -w 1000; echo "STYLI-SHOT-END ipad-$name"
               done
+              # On its side, for the iPhone Duo's slides when the runner has no Duo: the iPad on its side (about 1.44 wide to
+              # 1 tall) is nearly the unfolded Duo's shape (1.41), so nothing is cropped away or squeezed.
+              for shot in note panel; do
+                xcrun simctl terminate "$id" "$bundle" || true
+                case "$shot" in
+                  note) extra="-styliSection tabularium -styliNote YES" ;;
+                  *) extra="-styliSection tabularium -styliPanel YES" ;;
+                esac
+                xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES -styliLandscape YES $extra
+                sleep 8
+                xcrun simctl io "$id" screenshot "shot-ipad-$shot-landscape.png"
+              done
               # The iPad's note screen: a sample notebook, then a tool popout, the note menu, the page settings and the sheet, for checking the tablet layout without an iPad.
               for shot in note note-pen note-more note-page note-sheet note-dark; do
                 xcrun simctl terminate "$id" "$bundle" || true
@@ -349,6 +361,13 @@ jobs:
             python3 apple/tools/appstore_shots.py apple/Styli/screenshots apple/Styli/appstore-screenshots --imessage-dir apple/StyliMessages/screenshots || true
           fi
           python3 apple/tools/appstore_header.py apple/Styli/appstore-screenshots || true
+          # The iPhone Duo's slides in the log as well, small, so they can be looked at without downloading the artifact.
+          for f in apple/Styli/appstore-screenshots/iphone-duo/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "/tmp/$n.jpg" >/dev/null || continue
+            echo "STYLI-SHOT-BEGIN duo-$n"; base64 -i "/tmp/$n.jpg" | fold -w 1000; echo "STYLI-SHOT-END duo-$n"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

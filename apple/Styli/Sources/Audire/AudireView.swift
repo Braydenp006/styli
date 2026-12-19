@@ -279,7 +279,7 @@ struct AudireView: View {
             .accessibilityLabel(all ? "Select none" : "Select all")
             Button(role: .destructive) { deletingPicked = true } label: {
                 StyIcon(ic: .trash, color: Sty.danger, size: 18)
-                    .frame(width: StySize.touch, height: StySize.touch)
+                    .frame(width: 40, height: StySize.touch)
                     .background(Sty.danger.opacity(0.14), in: StyShape.md)
                     .overlay { StyShape.md.strokeBorder(Sty.danger.opacity(0.35), lineWidth: 1) }
                     .contentShape(StyShape.md)
@@ -298,8 +298,13 @@ struct AudireView: View {
             Menu {
                 Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
                 Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
-            } label: { StyIcon(ic: .plus, size: 20) }
-            .menuStyle(.button).buttonStyle(StyButtonStyle())
+            } label: {
+                // A narrow squircle, no wider than the trash that takes its place, so the title keeps its room.
+                StyIcon(ic: .plus, size: 18).frame(width: 40, height: StySize.touch)
+                    .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                    .contentShape(StyShape.md)
+            }
+            .menuStyle(.button).buttonStyle(.plain)
             .accessibilityLabel("Add")
             Button { if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true } } label: {
                 SteadyText(rec.starting ? "Starting" : "Record", all: ["Done", "Record", "Starting"])
@@ -385,6 +390,7 @@ struct AudireView: View {
                 }
             }
             .listStyle(.plain)
+            .contentMargins(.bottom, 110, for: .scrollContent) // the last recording clears the menu pill
             .scrollContentBackground(.hidden)
             .styTrackScrollMinimize()
             .tourTarget("audire.list")

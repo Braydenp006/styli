@@ -67,11 +67,6 @@ struct NexusView: View {
                         .font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1)
                 }
                 Spacer(minLength: StySize.space2)
-                clusterMenu(m, topics) {
-                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(onlyTopic != nil ? Sty.honeyText : Sty.ink).styThemedButton()
-                }
-                .accessibilityLabel("Filter by cluster")
                 HelpButton(section: .nexus, look: .bordered)
             }
             segments(topics.count)
@@ -588,9 +583,12 @@ private struct NexusChart: View {
 
                 // The map's own tools at the top right: back to the whole map, then zoom in and out, set in from the
                 // corner so they sit inside the chart's rim rather than over it.
+                // Set in by the plate's inner rule (6) plus its corner less the button's own, so the button's corner and
+                // the rim's corner share a centre and the two curves run side by side.
+                let inset = 6 + min(NexusSkyDraw.CORNER, min(geo.size.width, geo.size.height) / 3) - StySize.radiusMd
                 mapTools
-                    .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : StySize.space5)
-                    .padding(.top, StySize.space6)
+                    .padding(.trailing, width == .regular && picked >= 0 && stop < 0 ? 320 + StySize.space4 * 2 : inset)
+                    .padding(.top, inset)
                     .frame(maxWidth: .infinity, alignment: .topTrailing)
             }
             .preference(key: BottomDockKey.self, value: dockItem(geo: geo, r: r, stop: stop, wide: wide, dockCard: dockCard, dockPaths: dockPaths))
@@ -629,27 +627,16 @@ private struct NexusChart: View {
     private let showRings = true // the dotted ring round each topic
     private let allNames = false // well linked notes are named once zoomed in, not at every zoom
 
-    private func zoomBy(_ k: Double) {
-        guard let v = view else { return }
-        let s = (v.scale * k).coerceIn(0.15, 6.0)
-        let r = s / v.scale
-        fly(NexusCam(s, v.x * r, v.y * r))
-    }
 
     private var mapTools: some View {
-        // Back to the whole map beside the zoom buttons, at the top of them.
-        HStack(alignment: .top, spacing: StySize.space2) {
-            Button { fly(framed(stage, path: true)) } label: { Image(systemName: "scope").styThemedButton() }
-                .accessibilityLabel(route.map { $0.at.contains { $0 >= 0 } } == true && pathsOpen ? "Show the whole path" : "Back to the whole map")
-            VStack(spacing: 0) {
-                Button { zoomBy(1.5) } label: { Image(systemName: "plus").frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle()) }
-                    .accessibilityLabel("Zoom in")
-                Rectangle().fill(Sty.border).frame(width: 24, height: 1)
-                Button { zoomBy(1 / 1.5) } label: { Image(systemName: "minus").frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle()) }
-                    .accessibilityLabel("Zoom out")
-            }
-            .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+        // Back to the whole map (or the open path). Pinch zooms; there are no zoom buttons. Its corner is cut to the
+        // same curve as the plate's rim, set in so the two corners share a centre.
+        Button { fly(framed(stage, path: true)) } label: {
+            Image(systemName: "scope").frame(width: StySize.touch, height: StySize.touch)
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                .contentShape(StyShape.md)
         }
+        .accessibilityLabel(route.map { $0.at.contains { $0 >= 0 } } == true && pathsOpen ? "Show the whole path" : "Back to the whole map")
         .buttonStyle(.plain)
         .font(.system(size: 16, weight: .medium))
         .foregroundStyle(Sty.ink)

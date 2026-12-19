@@ -119,6 +119,8 @@ class AppSettings {
     fun penmanship() = ShapeGeometry.Settings(STRENGTH[pLines], STRENGTH[pShapes], STRENGTH[pLevel], HOLD_MS[pHold])
 
     companion object {
+        /** The settings the app runs with, for parts that have no other way to reach them (the tour's app picker). */
+        var current: AppSettings? = null
         val STRENGTH = listOf(0f, 0.25f, 1f, 2.5f)
         val HOLD_MS = listOf(300L, 500L, 800L, 1200L)
         val GLIDE = listOf(0.0, 0.5, 1.0, 2.0)

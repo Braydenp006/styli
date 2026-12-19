@@ -313,6 +313,7 @@ struct NexusChartWidget: Widget {
         .configurationDisplayName("Nexus Map")
         .description("A live view of your note connections in the Nexus.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled() // the map runs to the widget's edges, with no margin or frame round it
     }
 }
 
@@ -320,6 +321,7 @@ private struct NexusChartView: View {
     let entry: StyliWidgetEntry
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetFamily) private var family
 
     private var palette: StyliPalette { StyliPalette(scheme) }
     private var nexus: NexusSnapshot? { entry.snapshot?.nexus }
@@ -330,11 +332,10 @@ private struct NexusChartView: View {
             // its dots, from the snapshot the app shares. The widget asks for the plate without its rim and without any
             // names: at this size the border would be half the map and the words would sit on top of the notes.
             NexusSkyChart(snapshot: nexus ?? NexusSnapshot(noteCount: 0, linkCount: 0, nodes: [], edges: []),
-                          labels: 0, rim: false)
-                .padding(2)
+                          labels: 0, rim: false, framed: false)
             if nexus?.nodes.isEmpty ?? true { emptyMap }
         }
-        .overlay(alignment: .bottom) { badge }
+        .overlay(alignment: .bottom) { if family != .systemSmall { badge } } // the small widget is the map alone
         .containerBackground(palette.bg, for: .widget)
         .widgetURL(URL(string: "styli://nexus")!)
     }

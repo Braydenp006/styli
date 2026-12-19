@@ -1,43 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The whole Nexus, edge to edge, with no frame or border (as the iPhone's widget). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_nexus_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FAF4E9"
-    android:orientation="vertical"
-    android:padding="12dp">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/widget_nexus_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#3A342A"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_nexus_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#8A7C63"
-            android:textSize="11sp" />
-    </LinearLayout>
+    android:background="#F2E8D4">
 
     <ImageView
         android:id="@+id/widget_nexus_graph"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
-        android:layout_weight="1"
-        android:contentDescription="Nexus graph"
-        android:scaleType="fitCenter" />
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:contentDescription="Nexus"
+        android:scaleType="centerCrop" />
+</FrameLayout>

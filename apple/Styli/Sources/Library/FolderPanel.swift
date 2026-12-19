@@ -48,7 +48,8 @@ struct FolderPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .background(GeometryReader { g in Color.clear.onAppear { panelW = g.size.width }.onChange(of: g.size.width) { _, w in panelW = w } })
-        .offset(x: dragX)
+        // Pulled out by a swipe from the Tabularium, it follows the finger until it is let go.
+        .offset(x: dragX - (model.panelShown ? 0 : max(0, panelW - (model.panelPeek ?? panelW))))
         .simultaneousGesture(
             DragGesture(minimumDistance: 16)
                 .onChanged { g in
