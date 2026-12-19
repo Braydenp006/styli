@@ -146,7 +146,7 @@ fun ImportFolderSection(storage: StorageControls) {
     var found by remember { mutableStateOf<List<FoundFolder>?>(null) }
     var looking by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
-    // Both buttons scan the same way: what the core finds under a folder, or under this tablet's storage.
+    // What the core finds under a folder.
     val scan: (String) -> Unit = { path ->
         scope.launch {
             looking = true; problem = ""
@@ -159,16 +159,23 @@ fun ImportFolderSection(storage: StorageControls) {
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
-        if (uri != null) {
-            val dir = Storage.fromTree(uri)
-            if (dir == null) Toast.makeText(context, "Pick a folder on this tablet's storage.", Toast.LENGTH_LONG).show() else scan(dir.path)
+        // Without "all files" access (Google Play), the picked folder is copied into Styli's own space first, and read there.
+        if (uri != null) scope.launch {
+            looking = true; problem = ""
+            val stage = java.io.File(context.cacheDir, "import-folder").also { it.deleteRecursively(); it.mkdirs() }
+            val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { FolderCopy.copyIn(context, uri, java.io.File(stage, Storage.treeName(uri).substringAfterLast('/').ifEmpty { "Folder" })) } }
+            looking = false
+            got.onSuccess { r ->
+                if (r.failed.isNotEmpty()) Toast.makeText(context, "${r.failed.size} files in that folder couldn't be read.", Toast.LENGTH_LONG).show()
+                scan(stage.path)
+            }.onFailure { found = emptyList(); problem = "That folder couldn't be read." }
         }
     }
     Text("Folders from other apps", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
     Note("Obsidian and Logseq vaults, Markdown exports and folders of Notability, Samsung Notes, GoodNotes or Evernote files, with the folders inside them kept as they are. Your folders are only read: nothing in them is changed.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
         Button({ pick.launch(null) }) { Text("Choose a folder") }
-        Button({ scan(android.os.Environment.getExternalStorageDirectory().path) }, enabled = !looking) { SteadyText(if (looking) "Looking…" else "Find notes on this tablet", listOf("Looking…", "Find notes on this tablet")) }
+        if (looking) Text("Looking…", color = sty.inkMuted)
     }
     if (problem.isNotEmpty()) Note(problem)
     val rows = found

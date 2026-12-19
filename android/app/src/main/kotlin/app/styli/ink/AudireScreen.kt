@@ -341,7 +341,9 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     fun shownNow(): List<AudireListed> = list.orEmpty().filter { Audire.folderOf(it, folders) == (inFolder ?: "") && it.note != AudireLive.note }
     // One row beside the title, the same four places in both modes: help, Select (Select all while selecting), the plus
     // (the trash while selecting) and Record (Done while selecting), so nothing jumps when selecting starts or ends.
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+    // Nothing recorded yet: Brayden's empty Audire in place of the page, its Record Audio starting a recording as Record does.
+    val bare = list?.isEmpty() == true && folders.isEmpty() && tour == null && AudireLive.note == null && !AudireLive.starting && !showSettings
+    if (!bare) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         HelpButton(2, "Audire", soft = true)
         if (selecting) {
@@ -502,6 +504,10 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     val l = list
     when {
         l == null -> Text("Reading the recordings…", color = sty.inkMuted)
+        bare -> {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(2, "Audire", soft = true) }
+            EmptyPage(EmptyCards.Kind.AUDIRE, onRecord = { if (speech?.noticeSeen == false) notice = true else record() })
+        }
         l.isEmpty() && folders.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
         else -> {
             val rootCount = l.count { Audire.folderOf(it, folders).isEmpty() }

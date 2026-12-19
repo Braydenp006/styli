@@ -20,6 +20,11 @@ struct TrashView: View {
         let items = (model.lib?.trash ?? []).sorted { $0.at > $1.at }
         let now = nowMs()
         return VStack(alignment: .leading, spacing: 0) {
+            if items.isEmpty && !selecting {
+                // Nothing in the trash: Brayden's empty page, the broken column, with only the help button over it.
+                HStack { Spacer(minLength: 0); HelpButton(section: .trash) }.padding(.trailing, statusColumn)
+                EmptyPage(kind: .trash)
+            } else {
             bar(items, compact)
             Text(items.isEmpty ? "Nothing in the trash." : "Deleted files stay here until you bring them back or delete them for good. Hold one for more.")
                 .font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
@@ -33,6 +38,7 @@ struct TrashView: View {
                 .padding(.top, StySize.space4).padding(.bottom, StySize.space6)
             }
             .styTrackScrollMinimize()
+            }
         }
         .padding(.horizontal, compact ? StySize.space3 : StySize.space6)
         .padding(.top, StySize.space5)

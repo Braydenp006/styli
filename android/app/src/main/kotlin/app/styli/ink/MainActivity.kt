@@ -138,37 +138,46 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var allowed by remember { mutableStateOf(Vault.hasAccess()) }
-    // Coming back from the system's permission screen: look again.
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(owner) {
-        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) allowed = Vault.hasAccess() }
-        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
-    }
-    if (!allowed) { AccessScreen(); return }
-    // Where the notes live: chosen at the first start, and changeable in Settings. [picked] is a folder just chosen that waits for a yes.
-    var rootDir by remember { mutableStateOf(Storage.saved(context) ?: if (Shots.on) Storage.default().also { Storage.save(context, it) } else null) }
-    var picked by remember { mutableStateOf<File?>(null) }
-    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            val dir = Storage.fromTree(uri)
-            when {
-                dir == null -> Toast.makeText(context, "Pick a folder on this device or its SD card (not a cloud drive)", Toast.LENGTH_LONG).show()
-                rootDir == null -> { Storage.save(context, dir); rootDir = dir } // the first start: just use it
-                else -> picked = dir
-            }
+    // Where the notes live: Styli's own folder (Storage), with a copy kept in a folder the person picks. At the first start, and
+    // when an older Styli kept the notes in Documents/Tabularium, the notes are brought over from the folder picked here.
+    var rootDir by remember { mutableStateOf(Storage.saved(context) ?: if (Shots.on) Storage.default(context).also { Storage.save(context, it) } else null) }
+    var reload by remember { mutableStateOf(0) } // notes brought in from a folder in Settings: the Tabularium reads its folder again
+    var bringing by remember { mutableStateOf(false) }
+    val io = androidx.compose.runtime.rememberCoroutineScope()
+    /** Copies the notes in [tree] into Styli's folder (adding only what it lacks), keeps [tree] as the folder for the copy, then [done]. */
+    fun bringIn(tree: android.net.Uri, done: () -> Unit) {
+        bringing = true
+        io.launch {
+            val dest = Storage.default(context)
+            val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { FolderCopy.copyIn(context, tree, dest) } }
+            bringing = false
+            got.onSuccess { r ->
+                Storage.saveCopyTree(context, tree)
+                val said = when {
+                    r.failed.isNotEmpty() -> "Brought over ${r.copied} files; ${r.failed.size} couldn't be read, like ${r.failed.first()}. They are still in the folder you picked."
+                    r.copied == 0 && r.skipped == 0 -> "That folder had no notes. Styli will keep a copy of your notes there."
+                    else -> "Brought over ${r.copied} files. Styli keeps a copy of your notes in ${Storage.treeName(tree)}."
+                }
+                Toast.makeText(context, said, Toast.LENGTH_LONG).show()
+                done()
+            }.onFailure { Toast.makeText(context, "That folder couldn't be read: ${it.message}", Toast.LENGTH_LONG).show() }
         }
     }
+    val pickStart = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) bringIn(uri) { Storage.default(context).also { Storage.save(context, it); rootDir = it } }
+    }
     val root = rootDir ?: run {
-        StartScreen(onDefault = { Storage.default().also { Storage.save(context, it); rootDir = it } }, onChoose = { pickFolder.launch(null) })
+        StartScreen(before = Storage.before(context) != null, bringing = bringing,
+            onDefault = { Storage.default(context).also { Storage.save(context, it); rootDir = it } }, onChoose = { pickStart.launch(null) })
         return
     }
-    val vault = remember(root) { Vault(root) }
+    val vault = remember(root, reload) { Vault(root) }
     val library = remember(vault) {
         val fresh = !root.exists()
         vault.load(pages = false).also { // the ink of each note is read in the background, below
             // The very first vault, in the default place, gets some made-up folders and notes to try things with (throwaway, like SampleLibrary).
-            if (fresh && root == Storage.default() && it.root.folders.isEmpty() && it.root.files.isEmpty() && it.trash.isEmpty() && vault.problems.isEmpty()) { it.addSamples(); vault.save(it) }
+            if (fresh && root == Storage.default(context) && Storage.copyTree(context) == null && it.root.folders.isEmpty() && it.root.files.isEmpty() && it.trash.isEmpty() && vault.problems.isEmpty()) { it.addSamples(); vault.save(it) }
         }
     }
     val ui = remember { LibUi() }
@@ -192,6 +201,7 @@ private fun Root() {
             if (entries != null && vault.applyCoreTrash(library, entries)) ui.changed()
         }
     }
+    val shelf = remember(vault) { vault.loadClips() }
     androidx.compose.runtime.DisposableEffect(owner, sync) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             when (e) {
@@ -200,13 +210,12 @@ private fun Root() {
                     editingMarkdown?.let { f -> editingMarkdown = null; ui.attempt(context, "name it after its title") { if (library.nameFromTitle(f)) ui.changed() } }
                     Thread { sync.enter() }.start()
                 }
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> sync.leave()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { sync.leave(); copyNow(context, vault, library, settings, shelf, root, quiet = true) } // the copy in the picked folder catches up
                 else -> {}
             }
         }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs); vault.lock.shut(); Thread { sync.close() }.start() }
     }
-    val shelf = remember(vault) { vault.loadClips() }
     var open by remember(vault) { mutableStateOf<NoteFile?>(null) }
     var editingCover by remember(vault) { mutableStateOf<NoteFile?>(null) } // the note whose cover is being drawn
     var settling by remember(vault) { mutableStateOf<NoteFile?>(null) } // the note whose conflicts are being settled
@@ -405,35 +414,12 @@ private fun Root() {
             }
         }
     }
-    picked?.let { dest ->
-        val fresh = !dest.exists() || dest.list()?.isEmpty() == true
-        val bad = Storage.overlaps(dest, root)
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { picked = null },
-            title = { Text(if (bad) "That folder will not work" else "Use ${Storage.shortName(dest)}?") },
-            text = {
-                Text(
-                    when {
-                        dest == root -> "That is the folder already in use."
-                        bad -> "The new folder cannot be inside the current notes folder, or hold it."
-                        fresh -> "It is empty. You can move your notes there (the old folder is kept as it is, so nothing is lost), or just start using the empty folder."
-                        else -> "It already has files, so your notes are not copied into it. Styli will open what is in it. Your current notes stay where they are."
-                    },
-                )
-            },
-            confirmButton = {
-                if (!bad && dest != root) {
-                    if (fresh) Button({ switchFolder(context, vault, library, settings, shelf, dest, true) { rootDir = dest; picked = null } }) { Text("Move my notes there") }
-                    else Button({ switchFolder(context, vault, library, settings, shelf, dest, false) { rootDir = dest; picked = null } }) { Text("Open that folder") }
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (!bad && dest != root && fresh) TextButton({ switchFolder(context, vault, library, settings, shelf, dest, false) { rootDir = dest; picked = null } }) { Text("Start with an empty folder") }
-                    TextButton({ picked = null }) { Text("Cancel") }
-                }
-            },
-        )
+    // Settings, Storage: the folder for the copy of the notes, and notes brought in from a folder.
+    val pickCopy = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { Storage.saveCopyTree(context, uri); copyNow(context, vault, library, settings, shelf, root) }
+    }
+    val pickBringIn = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); bringIn(uri) { reload++ } }
     }
     // The Tabularium stays built under an open note, only hidden (neither drawn nor touched), so going back shows it at once instead
     // of building every card again in the middle of the closing animation. Its grid is lazy, so this holds only the cards on screen.
@@ -447,8 +433,8 @@ private fun Root() {
         Box(Modifier.shownOnlyIf(libraryShown).graphicsLayer { scaleX = libraryScale; scaleY = libraryScale }) {
         LibraryScreen(
             library, ui, settings,
-            StorageControls(Storage.shortName(root), root == Storage.default(), { pickFolder.launch(null) }, { if (root != Storage.default()) picked = Storage.default() }, ::chooseNotes, root.path,
-                { p -> pdfScope.launch { importFolder(context, vault, library, ui, p) } }),
+            StorageControls("Styli's own folder", true, { pickCopy.launch(null) }, { pickBringIn.launch(null) }, ::chooseNotes, root.path,
+                { p -> pdfScope.launch { importFolder(context, vault, library, ui, p) } }, { copyNow(context, vault, library, settings, shelf, root) }),
             { folder -> importInto = folder; pickFiles.launch(arrayOf("*/*")) }, // the type of each file picks its reader (see importKind)
             { f -> requestExport(f) },
             { f -> if (vault.lock.use(f)) { wanted = f; chooseOnOpen = f; open = f } else syncing(context, f) },
@@ -768,47 +754,41 @@ private fun NoteMessage(text: String) {
 }
 
 /** Moves to [dest]: everything is saved first, the notes are copied if asked (the old folder stays as it was), then the app opens the new folder. */
-private fun switchFolder(context: android.content.Context, vault: Vault, library: Library, settings: AppSettings, shelf: ClipShelf, dest: File, move: Boolean, done: () -> Unit) {
+/** Saves, then brings the copy of the notes in the picked folder up to date, in the background; says so if part failed. */
+internal fun copyNow(context: android.content.Context, vault: Vault, library: Library, settings: AppSettings, shelf: ClipShelf, root: File, quiet: Boolean = false) {
     vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf)
-    if (move) vault.copyTo(dest)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); return }
-    Storage.save(context, dest)
-    done()
+    val tree = Storage.copyTree(context) ?: return
+    val app = context.applicationContext
+    Thread({
+        val r = runCatching { FolderCopy.copyOut(app, root, tree) }
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        r.onSuccess { got ->
+            if (got.failed.isNotEmpty()) main.post { Toast.makeText(app, "${got.failed.size} files couldn't be copied to ${Storage.treeName(tree)}, like ${got.failed.first()}.", Toast.LENGTH_LONG).show() }
+            else if (!quiet) main.post { Toast.makeText(app, "Your notes are copied to ${Storage.treeName(tree)}.", Toast.LENGTH_SHORT).show() }
+        }.onFailure { e -> main.post { Toast.makeText(app, "The copy in ${Storage.treeName(tree)} couldn't be brought up to date: ${e.message}", Toast.LENGTH_LONG).show() } }
+    }, "styli-folder-copy").apply { isDaemon = true }.start()
 }
 
-/** The first start: where should the notes go? */
+/**
+ * The first start, and the first start after an update moved the notes into Styli's own folder: the notes are brought over
+ * from a folder the person picks (Documents/Tabularium, where an older Styli kept them), and a copy of them is kept there.
+ */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun StartScreen(onDefault: () -> Unit, onChoose: () -> Unit) {
+private fun StartScreen(before: Boolean, bringing: Boolean, onDefault: () -> Unit, onChoose: () -> Unit) {
     val sty = LocalSty.current
     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(sty.bg).padding(StySize.space6), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-        Text("Where should your notes be kept?", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
+        Text(if (before) "Bring your notes over" else "Where should a copy of your notes go?", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
         Text(
-            "Your notes are ordinary files, so any app or computer can open and copy them, and they stay if Styli is removed. " +
-                "You can pick another folder later, in Settings.",
+            if (before) "Styli now keeps your notes in its own folder on this device. Choose your Tabularium folder (in Documents) and Styli copies your notes in, then keeps a copy of them there as you write. Nothing in that folder is deleted."
+            else "Styli keeps your notes in its own folder on this device. Choose a folder, like Documents, and Styli keeps a copy of your notes there as ordinary files, so other apps can open them and they stay if Styli is removed. Notes already in it are brought in.",
             Modifier.padding(vertical = StySize.space4), color = sty.inkMuted,
         )
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space2)) {
-            Button(onDefault) { Text("Use Documents/Tabularium") }
-            OutlinedButton(onChoose) { Text("Choose another folder") }
+        if (bringing) Text("Bringing your notes over…", color = sty.honeyText)
+        else androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space2)) {
+            Button(onChoose) { Text(if (before) "Choose your Tabularium folder" else "Choose a folder") }
+            OutlinedButton(onDefault) { Text(if (before) "Start without them" else "Not now") }
         }
-    }
-}
-
-/** Shown until the app may keep its notes in Documents/Tabularium (the notes must stay if the app is removed). */
-@Composable
-private fun AccessScreen() {
-    val sty = LocalSty.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.foundation.layout.Column(
-        Modifier.fillMaxSize().background(sty.bg).padding(StySize.space6), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-    ) {
-        Text("Where your notes live", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
-        Text(
-            "Styli keeps your notes as ordinary files in Documents/Tabularium, so any app or computer can open and copy them, and they stay if Styli is removed. " +
-                "To do that it needs the \"all files\" permission. Styli only ever writes inside that one folder.",
-            Modifier.padding(vertical = StySize.space4), color = sty.inkMuted,
-        )
-        Button({ Vault.openAccessSettings(context) }) { Text("Allow access to files") }
     }
 }
 

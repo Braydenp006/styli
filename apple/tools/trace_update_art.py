@@ -183,10 +183,10 @@ def stitch(strokes):
         lines = out
 
 
-def strokes_of(mockup, crop_box=CROP, label=LABEL, threshold=THRESHOLD):
+def strokes_of(mockup, crop_box=CROP, label=LABEL, threshold=THRESHOLD, light=False):
     x0, y0, x1, y1 = crop_box
     crop = np.asarray(Image.open(mockup).convert('L').crop(crop_box)).astype(np.float32)
-    mask = crop < threshold
+    mask = crop > threshold if light else crop < threshold # light: light lines on a dark page (the empty pages)
     if label:
         lx0, ly0, lx1, ly1 = label
         mask[ly0:ly1, lx0:lx1] = False    # the label is the app's text, not part of the drawing
@@ -311,12 +311,13 @@ def main():
     ap.add_argument('--crop', help='x0,y0,x1,y1 of the drawing in the mockup (the update card\'s by default)')
     ap.add_argument('--erase', help='x0,y0,x1,y1 in crop space of a label to leave out, or "none"')
     ap.add_argument('--threshold', type=float, default=THRESHOLD)
+    ap.add_argument('--light', action='store_true', help='the drawing is light lines on a dark page')
     ap.add_argument('--kotlin', help='also write the drawing as a Kotlin object to this path')
     args = ap.parse_args()
 
     crop_box = tuple(int(v) for v in args.crop.split(',')) if args.crop else CROP
     label = None if args.erase == 'none' else (tuple(int(v) for v in args.erase.split(',')) if args.erase else LABEL)
-    strokes, w, h = strokes_of(args.mockup, crop_box, label, args.threshold)
+    strokes, w, h = strokes_of(args.mockup, crop_box, label, args.threshold, args.light)
     print('%d strokes, %d points' % (len(strokes), sum(len(s) for s in strokes)))
     text = swift(strokes, w, h, args.name, args.what)
     with open(args.out, 'w') as f:

@@ -212,6 +212,8 @@ func eased(_ t: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
 /// its first point to its last as the pen arrives at it, and the pen travels the page from the highest line to the foot.
 struct TracedInk: View {
     var progress: CGFloat
+    /// Charcoal on the honey cards; the empty pages draw in the theme's gold on its own paper.
+    var color: Color = Sty.onHoney
     let build: (CGFloat) -> [Path]
 
     /// The drawing's paths for the width they were built at, laid out once rather than every frame.
@@ -228,7 +230,7 @@ struct TracedInk: View {
                     let t = (progress - CGFloat(i) * travel) / span
                     if t <= 0 { continue }
                     let drawn = t >= 1 ? path : path.trimmedPath(from: 0, to: t)
-                    context.stroke(drawn, with: .color(Sty.onHoney), style: pen) // charcoal on the honey page, in light and dark alike
+                    context.stroke(drawn, with: .color(color), style: pen)
                 }
             }
             .task(id: geo.size.width) { paths = build(geo.size.width) }

@@ -56,7 +56,6 @@ private val ATRIUM_CARDS: List<Pair<String, List<AtriumRow>>> = listOf(
         AtriumRow.Toggle("ai.linker_on", "Find related notes", "Looks for notes about the same thing and lists them under each note. It changes nothing in your notes."),
         AtriumRow.Toggle("ai.link_nightly", "Find related notes every night"),
         AtriumRow.Number("ai.link_hour", "Hour to start, 0 to 23"),
-        AtriumRow.Toggle("ai.path_order_by_ai", "Let the AI choose the order of suggested paths", "Off, a suggested path goes from the oldest note to the newest."),
         AtriumRow.Number("ai.idle_minutes", "Wait before converting, in minutes", "0 means 20 minutes."),
     ),
     "Readers" to listOf(
@@ -76,11 +75,17 @@ private val ATRIUM_CARDS: List<Pair<String, List<AtriumRow>>> = listOf(
         AtriumRow.Number("history.max_versions", "Keep at most this many versions of each note"),
         AtriumRow.Number("history.max_age_days", "Delete versions older than, in days"),
     ),
-    "Trash" to listOf(AtriumRow.Number("trash_retention_days", "Keep items in the trash for, in days", "0 keeps everything until you delete it yourself.")),
     "Time check" to listOf(
         AtriumRow.Toggle("time_check.on", "Check the clock before deleting anything", "It sends none of your notes to the time server."),
         AtriumRow.Words("time_check.server", "Time server", "Like pool.ntp.org, or your router's address."),
     ),
+)
+
+/** Atrium settings shown on another page of Settings, not under Atrium: the trash's days on Trash, the suggested paths'
+ *  order on Nexus (Brayden's settings fixes, 2026-12-19). */
+private val ELSEWHERE_CARDS: List<Pair<String, List<AtriumRow>>> = listOf(
+    "Trash" to listOf(AtriumRow.Number("trash_retention_days", "Keep notes in the trash for, in days", "0 keeps everything until you delete it yourself. Your atrium clears the rest.")),
+    "Paths" to listOf(AtriumRow.Toggle("ai.path_order_by_ai", "Let the AI choose the order of suggested paths", "Off, a suggested path goes from the oldest note to the newest.")),
 )
 
 /** The value at a dotted path of the hub's JSON, or null. */
@@ -100,12 +105,16 @@ private fun patchOf(path: String, value: Any): String {
 }
 
 @Composable
-internal fun AtriumSettings(sync: SyncCore) {
+internal fun AtriumSettings(sync: SyncCore, only: String? = null) {
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var modeTick by remember { mutableStateOf(0) }
     val runningAsAtrium = remember(modeTick, sync.isAtrium) { sync.isAtrium }
+    if (only != null && !runningAsAtrium && !sync.status.paired) {
+        SettingsCard { Note(if (only == "Trash") "Once you pair with an atrium, set here how long the trash keeps notes." else "Once you pair with an atrium, its AI can choose the order of suggested paths here.") }
+        return
+    }
     if (!runningAsAtrium && !sync.status.paired) {
         BecomeAtriumCard(sync) { modeTick++ }
         return
@@ -137,10 +146,10 @@ internal fun AtriumSettings(sync: SyncCore) {
     val groups = (if (runningAsAtrium) listOf("This tablet") else emptyList()) + ATRIUM_CARDS.map { it.first }
     var picked by rememberSaveable { mutableStateOf(0) }
     val at = picked.coerceIn(0, groups.lastIndex)
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+    if (only == null) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
         groups.forEachIndexed { i, g -> SoftChip(i == at, g) { picked = i } }
     }
-    if (runningAsAtrium && at == 0) {
+    if (only == null && runningAsAtrium && at == 0) {
         TabletAtriumPanel(sync) { modeTick++ }
         return
     }
@@ -152,13 +161,13 @@ internal fun AtriumSettings(sync: SyncCore) {
     val offline = s.optBoolean("offline")
     val hub = s.optJSONObject("hub") ?: JSONObject()
     val keys = s.optJSONObject("reader_keys") ?: JSONObject()
-    Note(when {
+    if (only == null || offline) Note(when {
         offline -> "Can't reach your atrium. These are the settings this device last heard; connect to change them."
         runningAsAtrium -> "These are this atrium's own settings: every paired device follows them."
         else -> "These are your atrium's settings: a change here applies to every device."
     }, special = offline)
     run {
-        val (title, rows) = ATRIUM_CARDS[at - (groups.size - ATRIUM_CARDS.size)]
+        val (title, rows) = only?.let { o -> ELSEWHERE_CARDS.first { it.first == o } } ?: ATRIUM_CARDS[at - (groups.size - ATRIUM_CARDS.size)]
         key(title) {
             SettingsCard {
                 if (title == "Readers") ReadersNotice()

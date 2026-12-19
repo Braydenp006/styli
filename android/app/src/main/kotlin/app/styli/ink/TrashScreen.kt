@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -72,6 +73,13 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
         }
     }
     androidx.activity.compose.BackHandler(selecting) { stop() }
+
+    if (items.isEmpty() && !selecting) {
+        // Nothing in the trash: Brayden's empty page, the broken column, with only the help button over it.
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(3, "Trash") }
+        EmptyPage(EmptyCards.Kind.TRASH)
+        return
+    }
 
     if (selecting) TitleBar({
         Button({ stop() }) { Text("Done") }

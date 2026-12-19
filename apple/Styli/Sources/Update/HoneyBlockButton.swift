@@ -9,30 +9,32 @@ struct HoneyBlockButton: View {
     var width: CGFloat? = nil
     /// On the honey page itself the face is a lighter honey; on the paper of Settings it is honey.
     var onHoney = false
+    /// Drawn in this colour's lines alone, on a page that is not honey (the empty Audire's Record Audio, in the theme's gold).
+    var ink: Color? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(StyType.bodyStrong)
-                .foregroundStyle(Sty.onHoney)
+                .foregroundStyle(ink ?? Sty.onHoney)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, StySize.space5)
                 .frame(minWidth: width, minHeight: 54)
         }
-        .buttonStyle(HoneyBlockStyle(onHoney: onHoney))
+        .buttonStyle(HoneyBlockStyle(onHoney: onHoney || ink != nil, ink: ink ?? Sty.onHoney))
         .accessibilityLabel(title)
     }
 }
 
 private struct HoneyBlockStyle: ButtonStyle {
     let onHoney: Bool
+    let ink: Color
     private let depth: CGFloat = 7
 
     func makeBody(configuration: Configuration) -> some View {
         let down: CGFloat = configuration.isPressed ? depth - 2 : 0
-        let ink = Sty.onHoney
         // As Brayden draws it: on the honey page the block is ink lines alone, the page showing through; on paper (the
         // review button in Settings) it is honey with the same ink lines. No other shades.
         let face = onHoney ? Color.clear : Sty.honey
