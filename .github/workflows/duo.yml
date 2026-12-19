@@ -95,18 +95,31 @@ jobs:
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b
 
-      # The Duo has two screens: the inner one (display 3) when it is open, the cover (display 1) when it is shut. Each
-      # picture is taken of both; one that comes out black was a screen that was off, and is left out.
+      # duoctl (github.com/skarol/duoctl, MIT) opens and shuts the simulator's hinge, which Apple's own tools cannot do yet.
+      # It is used only here, in this job, which holds no App Store Connect key: the upload is a job of its own below.
+      - name: duoctl, to open and shut the Duo
+        run: |
+          # Pinned to one commit, so a later change to it can't reach this run unseen.
+          git init -q "$RUNNER_TEMP/duoctl"
+          git -C "$RUNNER_TEMP/duoctl" fetch -q --depth 1 https://github.com/skarol/duoctl c6ff3e961a9858fb061907448e702d7d1617dc4a
+          git -C "$RUNNER_TEMP/duoctl" checkout -q FETCH_HEAD
+          git -C "$RUNNER_TEMP/duoctl" log -1 --format="duoctl at %H (%cs)"
+          echo "$RUNNER_TEMP/duoctl/bin" >> "$GITHUB_PATH"
+
+      # The inner screen (display 3) with the Duo open, then the cover (display 1) with it shut. A picture that comes out
+      # black was taken of a screen that was off, and is left out.
       - name: Photograph the app on the Duo
         working-directory: apple/Styli
         run: |
           id=${{ steps.duo.outputs.id }}
+          export DUOCTL_UDID="$id"
           app=$(find build/dd/Build/Products -name Styli.app -maxdepth 2 | head -1)
           bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
           xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
           xcrun simctl install "$id" "$app"
           mkdir -p duo-shots
-          for shot in note nexus panel tabularium audire-open local-ai; do
+          shoot() { # name, display, pose
+            local shot=$1 display=$2 side=$3
             xcrun simctl terminate "$id" "$bundle" >/dev/null 2>&1 || true
             case "$shot" in
               note) extra="-styliNote YES"; s=tabularium; mode=light ;;
@@ -119,18 +132,31 @@ jobs:
             xcrun simctl ui "$id" appearance "$mode" || true
             xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES -styliSection "$s" $extra
             sleep 8
-            xcrun simctl io "$id" screenshot --display=3 "duo-shots/shot-duo-inner-$shot.png" || true
-            xcrun simctl io "$id" screenshot --display=1 "duo-shots/shot-duo-outer-$shot.png" || true
-          done
+            xcrun simctl io "$id" screenshot --display="$display" "duo-shots/shot-duo-$side-$shot.png" || true
+          }
+          if duoctl open; then
+            sleep 4
+            duoctl state || true
+            for shot in note nexus panel; do shoot "$shot" 3 inner; done
+          else
+            echo "::warning::duoctl could not open the Duo: no inner-screen pictures"
+          fi
+          duoctl close || true
+          sleep 4
+          duoctl state || true
+          for shot in tabularium audire-open local-ai nexus note; do shoot "$shot" 1 outer; done
           python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
           python3 -c '
-          import sys, pathlib
+          import pathlib
           from PIL import Image, ImageStat
           for p in sorted(pathlib.Path("duo-shots").glob("*.png")):
-              img = Image.open(p).convert("L")
-              lit = ImageStat.Stat(img).mean[0]
+              img = Image.open(p)
+              lit = ImageStat.Stat(img.convert("L")).mean[0]
               print(f"{p.name}: {img.size[0]}x{img.size[1]}, brightness {lit:.0f}")
-              if lit < 3: p.unlink()'
+              if lit < 3: p.unlink(); continue
+              # The inner screen is captured a quarter turn from how it is held open (landscape): turned upright here.
+              if "-inner-" in p.name and img.size[1] > img.size[0]:
+                  img.rotate(90, expand=True).save(p)'
           ls duo-shots
 
       - name: Frame the Duo slides
@@ -152,13 +178,26 @@ jobs:
             apple/Styli/duo-slides/iphone-duo/
           if-no-files-found: ignore
 
+  # The upload, apart from the job that ran duoctl: only this job sees the App Store Connect key.
+  upload:
+    needs: duo
+    if: inputs.upload || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: duo-pictures
+          path: duo
       - name: Put the Duo slides in the App Store Connect draft
-        if: inputs.upload || startsWith(github.ref, 'refs/tags/v')
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then echo "::warning::no App Store Connect key"; exit 0; fi
+          slides=$(find duo -type d -name iphone-duo | head -1)
+          [ -n "$slides" ] || { echo "::error::no Duo slides in the artifact"; exit 1; }
           python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
-          python3 apple/tools/appstore_sync.py apple/Styli/duo-slides --duo-only
+          python3 apple/tools/appstore_sync.py "$(dirname "$slides")" --duo-only
