@@ -178,7 +178,7 @@ SEQUENCE: dict[str, tuple[Card, ...]] = {
         Card("tabularium", "fold-pair", "light", "TABULARIUM",
              "Every folder open wide,\nor one tap when folded",
              "Seamless reflow between the inner display and cover screen.",
-             ("shot-duo-inner-panel.png", "shot-ipad-panel-landscape.png", "shot-ipad-tabularium-landscape.png", "shot-ipad-panel-portrait.png", "shot-ipad-tabularium-portrait.png"),
+             ("shot-duo-inner-tabularium.png", "shot-ipad-panel-landscape.png", "shot-ipad-tabularium-landscape.png", "shot-ipad-panel-portrait.png", "shot-ipad-tabularium-portrait.png"),
              ("shot-duo-outer-tabularium.png", "shot-tabularium.png"),
              frame_device="iphone-duo-inner"),
         Card("private-ai", "private-ai", "light", "PRIVATE BY DESIGN",

@@ -8,6 +8,7 @@ struct TrashView: View {
     var emptyTrash: Binding<Bool> = .constant(false)
     let onSettings: () -> Void
     @EnvironmentObject private var model: LibraryModel
+    @Environment(\.statusColumn) private var statusColumn
     @Environment(\.horizontalSizeClass) private var width
     @State private var selecting = false
     @State private var picked: [Trashed] = []
@@ -66,6 +67,7 @@ struct TrashView: View {
                     Button("Empty trash") { ask = items }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
                     HelpButton(section: .trash)
                 }
+                .padding(.trailing, statusColumn) // clear of the Duo's status icons
                 Button(action: onSettings) { Text("Trash settings").underline().font(StyType.ui).foregroundStyle(Sty.honeyText) }
                     .buttonStyle(.plain).frame(minHeight: StySize.touch)
             }

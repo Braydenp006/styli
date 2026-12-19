@@ -1,0 +1,215 @@
+name: iPhone Duo pictures
+
+# The iPhone Duo's App Store slides, taken on Apple's own iPhone Duo simulator (Xcode 27.1 or newer, on GitHub's Xcode 27
+# runner). A workflow of its own, so the Apple workflow's build, TestFlight and pictures never wait for it: it runs only
+# when started by hand from GitHub's Actions tab, or for a release tag (v0.2.1 and on). The Apple workflow no longer makes
+# Duo slides of its own.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Also put the Duo slides in the App Store Connect draft (never submits)"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: duo-pictures
+  cancel-in-progress: true
+
+jobs:
+  duo:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Xcode 27.1 or newer (the first with the iPhone Duo simulator)
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$xcode" ]; then echo "::error::no Xcode 27 on this runner"; ls /Applications; exit 1; fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          v=$(xcodebuild -version | head -1 | awk '{print $2}')
+          python3 -c 'import sys; v = [int(x) for x in sys.argv[1].split(".")[:2]] + [0]; sys.exit(0 if (v[0], v[1]) >= (27, 1) else 1)' "$v" \
+            || { echo "::error::Xcode $v has no iPhone Duo simulator (27.1 or newer has)"; exit 1; }
+
+      - name: Install gomobile at the version in go.mod
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      - name: The Go core for iOS
+        run: make ios-core
+      - name: sherpa-onnx and onnxruntime for iOS
+        run: make ios-sherpa
+
+      # As in the Apple workflow: the simulator build leaves the StyliLlama package out (no simulator library).
+      - name: Build the app for the simulator
+        working-directory: apple/Styli
+        run: |
+          brew install xcodegen
+          python3 -c '
+          import re; s = open("project.yml").read()
+          s = re.sub(r"\n  StyliLlama:[^\n]*\n    path:[^\n]*", "", s)
+          s = re.sub(r"\n      - package: StyliLlama\n        product: StyliLlama", "", s)
+          assert "StyliLlama" not in s, "StyliLlama is still in the simulator spec"
+          open("project-sim.yml", "w").write(s)'
+          xcodegen --spec project-sim.yml
+          xcodebuild build -project Styli.xcodeproj -scheme Styli -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
+
+      - name: An iPhone Duo simulator
+        id: duo
+        run: |
+          xcrun simctl list devicetypes | grep -i "iPhone Duo" || { echo "::error::this Xcode lists no iPhone Duo device type"; exit 1; }
+          type=$(xcrun simctl list devicetypes --json | python3 -c '
+          import json, sys
+          print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if "iPhone Duo" in d["name"]))')
+          # The newest iOS runtime that lists the Duo among the devices it runs (an older one answers "Incompatible device").
+          duo_runtime() {
+            xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          t = sys.argv[1]
+          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]
+                 and any(d["identifier"] == t for d in r.get("supportedDeviceTypes", []))]
+          rts.sort(key=lambda r: tuple(int(x) for x in r["version"].split(".")))
+          print(rts[-1]["identifier"] if rts else "")' "$type"
+          }
+          xcrun simctl list runtimes
+          rt=$(duo_runtime)
+          if [ -z "$rt" ]; then
+            echo "No iOS runtime on the runner runs the Duo: downloading the newest"
+            xcodebuild -downloadPlatform iOS
+            rt=$(duo_runtime)
+          fi
+          [ -n "$rt" ] || { echo "::error::no simulator runtime runs the iPhone Duo"; exit 1; }
+          echo "runtime $rt"
+          id=$(xcrun simctl create "Styli Duo" "$type" "$rt")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b
+
+      # duoctl (github.com/skarol/duoctl, MIT) opens and shuts the simulator's hinge, which Apple's own tools cannot do yet.
+      # It is used only here, in this job, which holds no App Store Connect key: the upload is a job of its own below.
+      - name: duoctl, to open and shut the Duo
+        run: |
+          # Pinned to one commit, so a later change to it can't reach this run unseen.
+          git init -q "$RUNNER_TEMP/duoctl"
+          git -C "$RUNNER_TEMP/duoctl" fetch -q --depth 1 https://github.com/skarol/duoctl c6ff3e961a9858fb061907448e702d7d1617dc4a
+          git -C "$RUNNER_TEMP/duoctl" checkout -q FETCH_HEAD
+          git -C "$RUNNER_TEMP/duoctl" log -1 --format="duoctl at %H (%cs)"
+          echo "$RUNNER_TEMP/duoctl/bin" >> "$GITHUB_PATH"
+
+      # The inner screen (display 3) with the Duo open, then the cover (display 1) with it shut. A picture that comes out
+      # black was taken of a screen that was off, and is left out.
+      - name: Photograph the app on the Duo
+        working-directory: apple/Styli
+        run: |
+          id=${{ steps.duo.outputs.id }}
+          export DUOCTL_UDID="$id"
+          app=$(find build/dd/Build/Products -name Styli.app -maxdepth 2 | head -1)
+          bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+          xcrun simctl install "$id" "$app"
+          mkdir -p duo-shots
+          shoot() { # name, display, pose
+            local shot=$1 display=$2 side=$3
+            xcrun simctl terminate "$id" "$bundle" >/dev/null 2>&1 || true
+            case "$shot" in
+              note) extra="-styliNote YES"; s=tabularium; mode=light ;;
+              nexus) extra=""; s=nexus; mode=dark ;;
+              panel) extra="-styliPanel YES"; s=tabularium; mode=light ;;
+              tabularium) extra=""; s=tabularium; mode=light ;;
+              audire-open) extra="-styliAudireOpen YES"; s=audire; mode=light ;;
+              local-ai) extra="-styliSettingsSection localAI"; s=settings; mode=light ;;
+            esac
+            xcrun simctl ui "$id" appearance "$mode" || true
+            xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES -styliSection "$s" $extra
+            sleep 8
+            xcrun simctl io "$id" screenshot --display="$display" "duo-shots/shot-duo-$side-$shot.png" || true
+          }
+          # The hinge can be slow to report the inner screen on a busy runner: tried up to three times.
+          opened=no
+          for try in 1 2 3; do
+            if duoctl open; then opened=yes; break; fi
+            echo "duoctl open: try $try did not take, trying again"
+            duoctl close || true
+            sleep 8
+          done
+          if [ "$opened" = yes ]; then
+            sleep 4
+            duoctl state || true
+            for shot in note nexus tabularium; do shoot "$shot" 3 inner; done
+          else
+            echo "::warning::duoctl could not open the Duo: no inner-screen pictures"
+          fi
+          duoctl close || true
+          sleep 4
+          duoctl state || true
+          for shot in tabularium audire-open local-ai nexus note; do shoot "$shot" 1 outer; done
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 -c '
+          import pathlib
+          from PIL import Image, ImageStat
+          for p in sorted(pathlib.Path("duo-shots").glob("*.png")):
+              img = Image.open(p)
+              lit = ImageStat.Stat(img.convert("L")).mean[0]
+              print(f"{p.name}: {img.size[0]}x{img.size[1]}, brightness {lit:.0f}")
+              if lit < 3: p.unlink(); continue
+              # The inner screen is captured a quarter turn from how it is held open (landscape): turned upright here.
+              if "-inner-" in p.name and img.size[1] > img.size[0]:
+                  img.rotate(90, expand=True).save(p)'
+          ls duo-shots
+
+      - name: Frame the Duo slides
+        run: |
+          python3 apple/tools/appstore_shots.py apple/Styli/duo-shots apple/Styli/duo-slides
+          # The raw pictures and the slides in the log too, small, so they can be looked at without the artifact.
+          for f in apple/Styli/duo-shots/*.png apple/Styli/duo-slides/iphone-duo/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "/tmp/$n.jpg" >/dev/null || continue
+            echo "STYLI-SHOT-BEGIN duo-$n"; base64 -i "/tmp/$n.jpg" | fold -w 1000; echo "STYLI-SHOT-END duo-$n"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: duo-pictures
+          path: |
+            apple/Styli/duo-shots/
+            apple/Styli/duo-slides/iphone-duo/
+          if-no-files-found: ignore
+
+  # The upload, apart from the job that ran duoctl: only this job sees the App Store Connect key.
+  upload:
+    needs: duo
+    if: inputs.upload || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: duo-pictures
+          path: duo
+      - name: Put the Duo slides in the App Store Connect draft
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then echo "::warning::no App Store Connect key"; exit 0; fi
+          slides=$(find duo -type d -name iphone-duo | head -1)
+          [ -n "$slides" ] || { echo "::error::no Duo slides in the artifact"; exit 1; }
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+          python3 apple/tools/appstore_sync.py "$(dirname "$slides")" --duo-only

@@ -372,12 +372,36 @@ def attach_latest_build(app_id: str, ver_id: str) -> None:
         print(f"::warning::attaching build {bver} answered {p_status}: {json.dumps(p_out)[:300]}")
 
 
+def duo_only(app_id: str, shots_dir: Path) -> int:
+    """Only the iPhone Duo's slides, for the Duo workflow: the listing's words and the other devices' pictures stay as
+    the Apple workflow left them."""
+    states = "PREPARE_FOR_SUBMISSION,DEVELOPER_REJECTED,REJECTED,METADATA_REJECTED"
+    versions = must("GET", f"/apps/{app_id}/appStoreVersions?filter[platform]=IOS&filter[appStoreState]={states}&limit=5")["data"]
+    if not versions:
+        print("::warning::no editable iOS App Store version draft found in App Store Connect; create a version draft first")
+        return 0
+    vlocs = must("GET", f"/appStoreVersions/{versions[0]['id']}/appStoreVersionLocalizations?limit=50")["data"]
+    vloc = next((l for l in vlocs if l["attributes"].get("locale") == LOCALE), vlocs[0] if vlocs else None)
+    if not vloc:
+        sys.exit(f"no {LOCALE} version localization found")
+    if not any((shots_dir / "iphone-duo").glob("*.png")):
+        sys.exit(f"no iPhone Duo slides in {shots_dir / 'iphone-duo'}")
+    sync_screenshots(vloc["id"], shots_dir, [("iphone-duo", "APP_IPHONE_DUO")])
+    print("App Store Connect iPhone Duo slides updated (not submitted for review)")
+    return 0
+
+
 def main() -> int:
-    shots_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    shots_dir = Path(args[0]) if args else None
     apps = must("GET", f"/apps?filter[bundleId]={BUNDLE}")["data"]
     if not apps:
         sys.exit(f"no app with bundle ID {BUNDLE} in App Store Connect")
     app_id = apps[0]["id"]
+    if "--duo-only" in sys.argv[1:]:
+        if shots_dir is None:
+            sys.exit("--duo-only needs the screenshots folder")
+        return duo_only(app_id, shots_dir)
 
     # 1. App Info (Name, Subtitle, Categories)
     infos = must("GET", f"/apps/{app_id}/appInfos?limit=10")["data"]

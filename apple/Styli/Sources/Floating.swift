@@ -128,6 +128,34 @@ extension EnvironmentValues {
     }
 }
 
+private struct SideBarRoomKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    /// The width the section bar takes while it stands at the left (landscape on a wide screen), 0 otherwise. A page that
+    /// runs under the bar (the Nexus map) keeps its own head clear of it with this.
+    var sideBarRoom: CGFloat {
+        get { self[SideBarRoomKey.self] }
+        set { self[SideBarRoomKey.self] = newValue }
+    }
+}
+
+private struct StatusColumnKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    /// The iPhone Duo keeps its clock and status icons in a column down the right edge of both screens, and the system
+    /// keeps that whole edge out of the safe area. The app runs its pages under the column (AppShell) so the room below the
+    /// icons is used; this is the column's width, which a page keeps its top rows (title, search, kinds) clear of. 0 on
+    /// every other device, so nothing changes there.
+    var statusColumn: CGFloat {
+        get { self[StatusColumnKey.self] }
+        set { self[StatusColumnKey.self] = newValue }
+    }
+}
+
+/// The margin a corner button keeps from the screen's edges: the usual 16, and 24 on the Duo, whose screens have rounder
+/// corners and run the page to the very edge.
+func cornerMargin(_ statusColumn: CGFloat) -> CGFloat { statusColumn > 0 ? StySize.space5 : StySize.space4 }
+
 private struct ScrollMinimizeKey: EnvironmentKey { static let defaultValue: (Bool) -> Void = { _ in } }
 
 extension EnvironmentValues {

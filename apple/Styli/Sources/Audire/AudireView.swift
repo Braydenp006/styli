@@ -10,6 +10,7 @@ import UIKit
 /// Fill out. Apple's speech recognizer comes with the system, so there is no speech model to download here.
 struct AudireView: View {
     @EnvironmentObject private var core: CoreBridge
+    @Environment(\.statusColumn) private var statusColumn
     @EnvironmentObject private var model: LibraryModel
     @Environment(\.tourFeed) private var tour // the first-run tour's sample recordings, shown in place of this device's
     @EnvironmentObject private var folder: NotesFolder
@@ -323,6 +324,7 @@ struct AudireView: View {
                 Spacer(minLength: StySize.space1)
                 headerButtons
             }
+            .padding(.trailing, statusColumn) // clear of the Duo's status icons
             .animation(styMotion(.snappy(duration: 0.2)), value: selecting)
             if selecting { selectionNote }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in

@@ -265,6 +265,8 @@ struct AppShell: View {
         // landscape. The sections run under it, as under the iPhone's tab bar.
         GeometryReader { g in
             let side = width == .regular && g.size.width > g.size.height
+            // The Duo's status column: a safe-area edge on the right only (no other device has one edge alone).
+            let column = g.safeAreaInsets.trailing > 20 && g.safeAreaInsets.leading < 4 ? g.safeAreaInsets.trailing : 0
             // The Nexus stays under the other sections, so a switch does not rebuild its map.
             ZStack {
                 page(.nexus).opacity(section == .nexus ? 1 : 0).allowsHitTesting(section == .nexus).accessibilityHidden(section != .nexus)
@@ -279,6 +281,8 @@ struct AppShell: View {
                 }
             }
             .environment(\.bottomBarDocked, true)
+            .environment(\.sideBarRoom, side ? barW + StySize.space3 : 0)
+            .environment(\.statusColumn, column)
             // A scroll in the page pushes the bar down to one icon (native iOS 26); while recording or with a card merged
             // in, the bar stays open.
             .environment(\.onScrollMinimize) { want in
@@ -337,7 +341,7 @@ struct AppShell: View {
                     .ignoresSafeArea(.keyboard, edges: .bottom)
                 }
             }
-            .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(.container, edges: column > 0 ? Edge.Set([.bottom, .trailing]) : Edge.Set.bottom)
         }
         .background(Sty.bg.ignoresSafeArea())
         .onChange(of: section) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false; heldSection = nil } }
