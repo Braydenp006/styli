@@ -1,3 +1,4 @@
+import ImageIO
 import Messages
 import StyliKit
 import SwiftUI
@@ -183,7 +184,7 @@ struct MessagesPickerView: View {
         )
         .animation(styMotion(.easeInOut(duration: 0.18)), value: currentFolder)
         .task(id: reloader.token) {
-            load()
+            await load()
             loadPages()
         }
         .task(id: shelfKey) { loadPages() }
@@ -485,9 +486,15 @@ struct MessagesPickerView: View {
         )
     }
 
-    private func load() {
-        index = AppGroupStore.load(SharedNotesIndex.self, filename: AppGroupStore.notesIndexFile)
-        clips = AppGroupStore.load(SharedClipsIndex.self, filename: AppGroupStore.clipsIndexFile)?.clips ?? []
+    /// Reads the shelf off the main thread, so the sheet draws its frame (paper, search, drawer tab) the moment Messages
+    /// opens it, and the notes arrive after. A big library read before the first frame can keep the sheet blank.
+    private func load() async {
+        let read = await Task.detached(priority: .userInitiated) {
+            (AppGroupStore.load(SharedNotesIndex.self, filename: AppGroupStore.notesIndexFile),
+             AppGroupStore.load(SharedClipsIndex.self, filename: AppGroupStore.clipsIndexFile)?.clips ?? [])
+        }.value
+        index = read.0
+        clips = read.1
     }
 
     /// Reads only the lightweight things the app already mirrored into the app group: a cover PNG per PDF and handwritten
@@ -508,7 +515,7 @@ struct MessagesPickerView: View {
                 let cached = note.relPath.split(separator: "/")
                     .reduce(thumbs) { $0.appendingPathComponent(String($1)) }
                     .appendingPathExtension("png")
-                if let image = UIImage(contentsOfFile: cached.path) { foundCovers[note.relPath] = image }
+                if let image = smallCover(at: cached) { foundCovers[note.relPath] = image }
             }
             for note in wantedProse {
                 let file = note.relPath.split(separator: "/").reduce(files) { $0.appendingPathComponent(String($1)) }
@@ -615,4 +622,18 @@ struct MessagesPickerView: View {
     private func up() {
         currentFolder = currentFolder.split(separator: "/").dropLast().joined(separator: "/")
     }
+}
+
+/// A cover read at the card's own size rather than the page's, so a shelf of them stays far under the memory iOS gives
+/// a Messages extension (a full-size cover decoded is several megabytes; this is a few hundred kilobytes).
+private func smallCover(at url: URL) -> UIImage? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+    let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceThumbnailMaxPixelSize: 360,
+    ]
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    return UIImage(cgImage: image)
 }
