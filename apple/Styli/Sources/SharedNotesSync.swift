@@ -19,6 +19,8 @@ enum SharedNotesSync {
     /// Copies the newest notes under `root` into the app group and writes the index the extension reads. Runs off the
     /// main thread, so a library of many notes does not hold up the screen; nothing happens without a library or a group.
     static func refresh(root: URL?, lib: Library?) {
+        // CI's iMessage pictures keep the sample shelf writeSample() put there, rather than the empty test library.
+        guard !UserDefaults.standard.bool(forKey: "styliMessagesSample") else { return }
         guard let root, let group = AppGroup.containerURL else { return }
         let shelved = lib.map { folders(of: $0) } ?? []
         Task.detached(priority: .utility) {
