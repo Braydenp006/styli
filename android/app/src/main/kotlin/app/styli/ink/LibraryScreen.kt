@@ -1,5 +1,6 @@
 package app.styli.ink
 
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.graphics.asComposePath
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility

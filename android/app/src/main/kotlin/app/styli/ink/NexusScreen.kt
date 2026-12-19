@@ -320,7 +320,7 @@ private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTo
                 val on = k == picked
                 Box(
                     Modifier.weight(1f).heightIn(min = 28.dp).tourTarget(listOf("nexus.list", "nexus.paths", "nexus.clusters")[k])
-                        .clip(RoundedCornerShape(StySize.radiusSm)).background(if (on) sty.honey else Color.Transparent)
+                        .clip(RoundedCornerShape(6.dp)).background(if (on) sty.honey else Color.Transparent)
                         .clickable(role = androidx.compose.ui.semantics.Role.Tab) { onView(k) }
                         .semantics { selected = on },
                     contentAlignment = Alignment.Center,
