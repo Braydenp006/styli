@@ -28,6 +28,7 @@ struct NexusView: View {
     @EnvironmentObject private var core: CoreBridge
     @Environment(\.tourFeed) private var tour // the first-run tour's made-up map, shown in place of the atrium's
     @Environment(\.sideBarRoom) private var sideBarRoom
+    @Environment(\.statusColumn) private var statusColumn
     @EnvironmentObject private var folder: NotesFolder
     var visible = true // false while another section shows over it on iPad, which keeps it so the map is not rebuilt
     var newPath: Binding<Bool> = .constant(false) // the menu bar's Nexus shortcut asks for a new path
@@ -160,7 +161,7 @@ struct NexusView: View {
                 if m.size == 0 && m.savedLine == nil { message("Nexus", "No notes on the map yet.").padding(.leading, sideBarRoom) } else {
                     // The page's own head (its name, its views, its search), then the engraved star chart under it.
                     VStack(spacing: 0) {
-                        chrome(m).padding(.leading, sideBarRoom) // the map runs under the standing bar; its head clears it
+                        chrome(m).padding(.leading, sideBarRoom).padding(.trailing, statusColumn) // the map runs under the standing bar and the Duo's status column; its head clears both
                         ZStack(alignment: .topLeading) {
                             NexusChart(m: m, local: local, shown: !asList && visible, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, matched: matched(m), onOpen: { opening = $0 },
                                        reveal: tour?.reveal == true, tourRoute: tour?.showPath == true ? tour?.route : nil)

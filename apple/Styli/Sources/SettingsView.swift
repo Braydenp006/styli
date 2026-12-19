@@ -45,6 +45,7 @@ final class AppSettingsStore: ObservableObject {
 /// the Files picker in Storage stands in for the picker.
 struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.statusColumn) private var statusColumn
     @ObservedObject private var store = AppSettingsStore.shared
     @State private var query = ""
 
@@ -91,6 +92,7 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
                 HelpButton(section: .settings)
             }
+            .padding(.trailing, statusColumn) // clear of the Duo's status icons
             Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
             HStack(alignment: .top, spacing: StySize.space5) {
                 // The groups scroll on a short window (iPad in landscape): without this the groups below the fold
@@ -125,8 +127,10 @@ struct SettingsView: View {
                         Spacer(minLength: 0)
                         HelpButton(section: .settings)
                     }
+                    .padding(.trailing, statusColumn) // clear of the Duo's status icons
                     Text("Changes apply at once and are kept for next time.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
-                    searchField.padding(.top, StySize.space4)
+                        .padding(.trailing, statusColumn)
+                    searchField.padding(.top, StySize.space4).padding(.trailing, statusColumn)
                     VStack(spacing: 0) {
                         if found.isEmpty { nothingFound.frame(maxWidth: .infinity, alignment: .leading) }
                         ForEach(Array(found.enumerated()), id: \.element) { i, g in

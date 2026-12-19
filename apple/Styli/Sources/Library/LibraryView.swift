@@ -33,6 +33,7 @@ struct LibraryView: View {
     @EnvironmentObject private var model: LibraryModel
     @EnvironmentObject private var core: CoreBridge
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.statusColumn) private var statusColumn
     @State private var query = ""
     @State private var byMeaning = false // search by meaning: the atrium's linking reader finds notes about the same thing
     @State private var meaningHits: Result<[String], MeaningRefusal>? // the found notes' paths, best first; nil while asked
@@ -145,7 +146,7 @@ struct LibraryView: View {
         .overlay(alignment: .bottomTrailing) { if !ui.selecting { buttons(lib, here) } }
         // The folder panel's arrow in the bottom left corner, as on the Android tablet, lined up with the buttons on the right.
         .overlay(alignment: .bottomLeading) {
-            FolderArrowButton(size: 60).padding(.leading, compact ? StySize.space4 : StySize.space6).padding(.bottom, StySize.space4)
+            FolderArrowButton(size: 60).padding(.leading, compact ? cornerMargin(statusColumn) : StySize.space6).padding(.bottom, cornerMargin(statusColumn))
         }
         .overlayPreferenceValue(AddAnchor.self) { a in GeometryReader { g in if addOpen, let a { addPopout(g[a], g, here) } } }
         // A note's cover menu (Cover... on a note): its own cover, the saved designs, a new cover.
@@ -323,7 +324,7 @@ struct LibraryView: View {
     private func pageBody(_ lib: Library, _ inFolder: Folder?, compact: Bool, side: CGFloat, live: Bool) -> some View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if compact { search }
+                if compact { search.padding(.trailing, statusColumn) } // still beside the Duo's status icons
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: StySize.space2) {
                         if !query.trimmingCharacters(in: .whitespaces).isEmpty { FilterChip(text: "Match meaning", on: byMeaning) { byMeaning.toggle() } }
@@ -333,6 +334,7 @@ struct LibraryView: View {
                     .tourTarget("tab.kinds")
                 }.scrollClipDisabled()
                 .padding(.top, compact ? StySize.space3 : 0)
+                .padding(.trailing, compact ? statusColumn : 0)
                 content(lib, inFolder, now: nowMs())
                     .padding(.top, StySize.space4).padding(.bottom, 96)
                     .task(id: live ? "\(byMeaning)|\(query)" : "behind") {
@@ -347,7 +349,7 @@ struct LibraryView: View {
         .modifier(LiveOnly(live: live) { $0.styTrackScrollMinimize() })
         .safeAreaInset(edge: .top, spacing: 0) {
             header(lib, inFolder, compact)
-                .padding(.horizontal, side).padding(.top, StySize.space2).padding(.bottom, StySize.space3)
+                .padding(.horizontal, side).padding(.trailing, statusColumn).padding(.top, StySize.space2).padding(.bottom, StySize.space3)
                 .background { LinearGradient(colors: [Sty.bg, Sty.bg, Sty.bg.opacity(0)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top) }
         }
     }
@@ -720,8 +722,8 @@ struct LibraryView: View {
                 .simultaneousGesture(holdForToday)
             }
         }
-        .padding(.trailing, phone ? StySize.space4 : StySize.space6)
-        .padding(.bottom, StySize.space4)
+        .padding(.trailing, phone ? cornerMargin(statusColumn) : StySize.space6)
+        .padding(.bottom, cornerMargin(statusColumn))
     }
 
     private func holdRow(_ title: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
