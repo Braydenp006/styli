@@ -15,6 +15,8 @@ struct NexusSkyChart: View {
     /// a widget is too small for the numerals to be anything but a band between the map and its edge, so the widget asks
     /// for a hairline instead.
     var rim: Bool = true
+    /// Whether the plate has its rounded frame. The widget asks for none: the map runs to the widget's own edges.
+    var framed: Bool = true
 
     /// The scheme the chart is drawn in, from the view's own environment: a widget's Canvas is not a UIKit view whose
     /// trait collection could be asked instead.
@@ -90,10 +92,10 @@ struct NexusSkyChart: View {
         let plateScale = CGFloat(0.26 * Double(Swift.min(w, h)) / 240)
         NexusSkyDraw.drawChart(context, w: w, h: h, paper: paper, line: ink, dark: dark,
                                cx: w / 2, cy: h / 2, scale: plateScale,
-                               specks: Self.specks, rings: rings, rimmed: rim)
+                               specks: Self.specks, rings: rings, rimmed: rim, framed: framed)
 
         var c = context
-        c.clip(to: NexusSkyDraw.plate(6, 6, w - 12, h - 12)) // the map stays inside the chart's rounded frame
+        c.clip(to: framed ? NexusSkyDraw.plate(6, 6, w - 12, h - 12) : Path(CGRect(x: 0, y: 0, width: w, height: h))) // inside the frame, or every edge
         let hair: CGFloat = 1
 
         // Links: the app's alpha for a link's strength (nexus.js), grouped by strength so a web of them is a few strokes.

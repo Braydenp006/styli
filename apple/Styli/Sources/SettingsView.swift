@@ -147,6 +147,7 @@ struct SettingsView: View {
                 }
                 .padding(StySize.space4)
             }
+            .contentMargins(.bottom, 110, for: .scrollContent) // the end of the page clears the menu pill
             .styTrackScrollMinimize()
             .background(Sty.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -214,6 +215,7 @@ struct SettingsView: View {
             .frame(maxWidth: 720, alignment: .leading)
             .padding(.bottom, StySize.space6)
         }
+        .contentMargins(.bottom, 110, for: .scrollContent) // the end of the page clears the menu pill
         .styTrackScrollMinimize()
     }
 }
@@ -679,8 +681,11 @@ private struct HelpSettings: View {
             .styCard()
             VStack(alignment: .leading, spacing: StySize.space2) {
                 Text("For developers").font(StyType.bodyStrong).foregroundStyle(Sty.ink)
-                Note(text: "Shows the page that says a new version is out, as it looks when one is. Nothing is checked or kept.")
-                Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
+                Note(text: "Shows the pages that say a new version is out and that ask for a review, as they look when they come up. Nothing is checked or kept.")
+                HStack(spacing: StySize.space2) {
+                    Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
+                    Button("View review screen") { ReviewCard.shared.preview() }.buttonStyle(StyButtonStyle())
+                }
             }
             .styCard()
         }

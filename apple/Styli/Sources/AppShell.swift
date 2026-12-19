@@ -105,7 +105,10 @@ struct AppShell: View {
                 startBranch(b)
             }
             .overlay {
-                if !tour.active { UpdateCardOverlay() }
+                if !tour.active {
+                    UpdateCardOverlay()
+                    ReviewCardOverlay()
+                }
             }
             .onAppear { UpdateChecker.shared.checkIfNeeded() }
             // While a tour step (or CI screenshot sample) shows the sample, the sections are given it in place of the notes folder.
@@ -419,7 +422,7 @@ struct AppShell: View {
     /// note for the Tabularium; opening a file leaves the note that was open first.
     @ViewBuilder private func panel(inNote: Bool) -> some View {
         let here = inNote == (model.open != nil || model.markdown != nil || model.settling != nil)
-        let shown = model.panelShown && here
+        let shown = (model.panelShown || (model.panelPeek != nil && !inNote)) && here
         ZStack {
             if shown { folderPanel(inNote: inNote).transition(.move(edge: .leading)).zIndex(0) }
             // The arrow stays put over the sliding panel and turns the moment it is tapped (PanelArrow), uncovering the
@@ -516,6 +519,7 @@ private struct SectionBar: View {
     let vertical: Bool
     var compact = false
     var recordingSpace: Namespace.ID
+    @ObservedObject private var keyboard = KeyboardWatch.shared
     var docked: BottomDockItem? = nil
     var trashEmpty = false
     var minimized = false
@@ -704,8 +708,12 @@ private struct SectionBar: View {
                 }
             }
             .opacity(upperOpacity)
+            // Typing in a card docked here (a path search), the tabs step aside: only the card sits over the keyboard.
+            let typing = keyboard.height > 0 && shownDocked != nil
             HStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
-                .frame(height: minimized ? (compact ? 44 : 48) : 56).padding(StySize.space1)
+                .frame(height: typing ? 0 : minimized ? (compact ? 44 : 48) : 56).padding(typing ? 0 : StySize.space1)
+                .opacity(typing ? 0 : 1).clipped()
+                .accessibilityHidden(typing)
                 .background {
                     GeometryReader { g in
                         Color.clear

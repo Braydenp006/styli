@@ -52,7 +52,7 @@ struct LibraryView: View {
     @State private var dropOver: ObjectIdentifier? // the folder it is over
     @State private var swipeBackX: CGFloat = 0 // interactive right-swipe offset when sliding out of a folder
     @State private var swipeBackActive = false
-    @State private var panelSwipe = false // this swipe already opened the folders panel
+    @State private var panelSwipe = false // this swipe is pulling the folders panel out
     @State private var scrollMemory: [ObjectIdentifier: CGFloat] = [:] // how far each folder was scrolled, so coming back keeps the place
 
     private var ui: LibUi { model.ui }
@@ -70,42 +70,15 @@ struct LibraryView: View {
         let compact = width == .compact
         let side = compact ? StySize.space3 : StySize.space6
         // The bar floats over the list, which scrolls under it edge to edge; search and the kind filter scroll with the list.
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if compact { search }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: StySize.space2) {
-                        if !query.trimmingCharacters(in: .whitespaces).isEmpty { FilterChip(text: "Match meaning", on: byMeaning) { byMeaning.toggle() } }
-                        FilterChip(text: "All", on: ui.filter == nil) { set { ui.filter = nil } }
-                        ForEach(FileKind.allCases, id: \.self) { k in FilterChip(text: kindLabel(k), on: ui.filter == k) { set { ui.filter = k } } }
-                    }
-                    .tourTarget("tab.kinds")
-                }.scrollClipDisabled()
-                .padding(.top, compact ? StySize.space3 : 0)
-                content(lib, inFolder, now: nowMs())
-                    .padding(.top, StySize.space4).padding(.bottom, 96)
-                    .task(id: "\(byMeaning)|\(query)") {
-                        if byMeaning { await findByMeaning() } else { await findOnAtrium() }
-                    }
-            }
-            .padding(.horizontal, side)
-        }
-        .scrollDismissesKeyboard(.immediately)
-        .modifier(FolderScrollMemory(key: ObjectIdentifier(here), saved: $scrollMemory))
-        .styTrackScrollMinimize()
-        .safeAreaInset(edge: .top, spacing: 0) {
-            header(lib, inFolder, compact)
-                .padding(.horizontal, side).padding(.top, StySize.space2).padding(.bottom, StySize.space3)
-                .background { LinearGradient(colors: [Sty.bg, Sty.bg, Sty.bg.opacity(0)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top) }
-        }
+        return pageBody(lib, inFolder, compact: compact, side: side, live: true)
         // The folder's own paper moves with it, so what it uncovers is the folder it goes back to, not an empty page.
         .background(Sty.bg.ignoresSafeArea())
         .shadow(color: Color.black.opacity(swipeBackX > 0 ? 0.12 : 0), radius: 14, x: -4)
         .offset(x: swipeBackX)
         .background {
             if swipeBackX > 0, let f = inFolder {
-                behind(lib, f.parent.flatMap { $0 === lib.root ? nil : $0 }, compact: compact, side: side,
-                       scrolled: scrollMemory[ObjectIdentifier(f.parent ?? lib.root)] ?? 0)
+                pageBody(lib, f.parent.flatMap { $0 === lib.root ? nil : $0 }, compact: compact, side: side, live: false)
+                    .background(Sty.bg.ignoresSafeArea())
                     .offset(x: -min(90, max(0, 90 - swipeBackX / 4)))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -114,12 +87,16 @@ struct LibraryView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 16)
                 .onChanged { g in
-                    // At the top of the Tabularium a swipe to the right opens the folders panel (in a folder it goes back).
-                    if inFolder == nil, !ui.selecting, !model.panelShown, !panelSwipe,
-                       g.translation.width > 60, abs(g.translation.width) > abs(g.translation.height) * 1.5 {
-                        panelSwipe = true
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = true }
+                    // At the top of the Tabularium a swipe to the right pulls the folders panel out under the finger (in a
+                    // folder it goes back); it can be held part way, or pushed back to cancel.
+                    if inFolder == nil, !ui.selecting, !model.panelShown {
+                        if !panelSwipe {
+                            guard g.translation.width > 12, abs(g.translation.width) > abs(g.translation.height) * 1.3 else { return }
+                            panelSwipe = true
+                        }
+                        var t = Transaction()
+                        t.disablesAnimations = true
+                        withTransaction(t) { model.panelPeek = max(0, g.translation.width) }
                         return
                     }
                     guard inFolder != nil, !ui.selecting else { return }
@@ -130,7 +107,20 @@ struct LibraryView: View {
                     swipeBackX = max(0, g.translation.width)
                 }
                 .onEnded { g in
-                    panelSwipe = false
+                    if panelSwipe {
+                        panelSwipe = false
+                        let open = g.translation.width > 110 || g.predictedEndTranslation.width > 260
+                        if open {
+                            withAnimation(styMotion(.spring(response: 0.3, dampingFraction: 0.86))) { model.panelShown = true; model.panelPeek = nil }
+                        } else {
+                            withAnimation(styMotion(.spring(response: 0.28, dampingFraction: 1))) { model.panelPeek = 0 } completion: {
+                                var t = Transaction()
+                                t.disablesAnimations = true
+                                withTransaction(t) { model.panelPeek = nil }
+                            }
+                        }
+                        return
+                    }
                     guard swipeBackActive, let f = inFolder else {
                         if swipeBackX != 0 { withAnimation(styMotion(.spring(response: 0.3, dampingFraction: 0.85))) { swipeBackX = 0 } }
                         swipeBackActive = false
@@ -327,22 +317,39 @@ struct LibraryView: View {
 
     /// The way back up: each folder above this one is a link.
     /// The folder a swipe back goes to, drawn still under the one sliding away: its trail and its contents as they are.
-    private func behind(_ lib: Library, _ folder: Folder?, compact: Bool, side: CGFloat, scrolled: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: StySize.space2) {
-                if folder != nil { StyIcon(ic: .chevron).rotationEffect(.degrees(180)).styThemedButton() }
-                trail(lib, folder).frame(maxWidth: .infinity, alignment: .leading)
+    /// The Tabularium's page for one folder: the list with its search and kinds, under the header. `live` is the page in
+    /// use; the copy behind a swipe out of a folder is the same page, not live, opened where that folder was left
+    /// scrolled, so what the swipe uncovers is exactly what comes back.
+    private func pageBody(_ lib: Library, _ inFolder: Folder?, compact: Bool, side: CGFloat, live: Bool) -> some View {
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if compact { search }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: StySize.space2) {
+                        if !query.trimmingCharacters(in: .whitespaces).isEmpty { FilterChip(text: "Match meaning", on: byMeaning) { byMeaning.toggle() } }
+                        FilterChip(text: "All", on: ui.filter == nil) { set { ui.filter = nil } }
+                        ForEach(FileKind.allCases, id: \.self) { k in FilterChip(text: kindLabel(k), on: ui.filter == k) { set { ui.filter = k } } }
+                    }
+                    .tourTarget("tab.kinds")
+                }.scrollClipDisabled()
+                .padding(.top, compact ? StySize.space3 : 0)
+                content(lib, inFolder, now: nowMs())
+                    .padding(.top, StySize.space4).padding(.bottom, 96)
+                    .task(id: live ? "\(byMeaning)|\(query)" : "behind") {
+                        guard live else { return }
+                        if byMeaning { await findByMeaning() } else { await findOnAtrium() }
+                    }
             }
-            .padding(.top, StySize.space2).padding(.bottom, StySize.space3)
-            .zIndex(1).background(Sty.bg)
-            // Where the folder behind was left scrolled to, so the swipe uncovers it as it will be.
-            content(lib, folder, now: nowMs()).padding(.top, StySize.space4).offset(y: -scrolled)
-            Spacer(minLength: 0)
+            .padding(.horizontal, side)
         }
-        .padding(.horizontal, side)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .clipped()
-        .background(Sty.bg.ignoresSafeArea())
+        .scrollDismissesKeyboard(.immediately)
+        .modifier(FolderScrollMemory(key: ObjectIdentifier(inFolder ?? lib.root), saved: $scrollMemory, live: live))
+        .modifier(LiveOnly(live: live) { $0.styTrackScrollMinimize() })
+        .safeAreaInset(edge: .top, spacing: 0) {
+            header(lib, inFolder, compact)
+                .padding(.horizontal, side).padding(.top, StySize.space2).padding(.bottom, StySize.space3)
+                .background { LinearGradient(colors: [Sty.bg, Sty.bg, Sty.bg.opacity(0)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top) }
+        }
     }
 
     @ViewBuilder private func trail(_ lib: Library, _ inFolder: Folder?) -> some View {
@@ -1048,13 +1055,38 @@ struct MeaningRefusal: Error { let text: String }
 private struct FolderScrollMemory: ViewModifier {
     let key: ObjectIdentifier
     @Binding var saved: [ObjectIdentifier: CGFloat]
+    var live = true
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.modifier(FolderScrollMemory18(key: key, saved: $saved))
+            if live { content.modifier(FolderScrollMemory18(key: key, saved: $saved)) } else { content.modifier(OpenedAt18(y: saved[key] ?? 0)) }
         } else {
             content
         }
+    }
+}
+
+/// The copy behind a swipe: opened at the place its folder was left, and never moving it.
+@available(iOS 18.0, *)
+private struct OpenedAt18: ViewModifier {
+    let y: CGFloat
+    @State private var position: ScrollPosition
+
+    init(y: CGFloat) {
+        self.y = y
+        _position = State(initialValue: y > 0 ? ScrollPosition(point: CGPoint(x: 0, y: y)) : ScrollPosition(edge: .top))
+    }
+
+    func body(content: Content) -> some View { content.scrollPosition($position) }
+}
+
+/// Applies `change` only to the page in use, not to the copy behind a swipe.
+private struct LiveOnly<V: View>: ViewModifier {
+    let live: Bool
+    let change: (AnyView) -> V
+    init(live: Bool, _ change: @escaping (AnyView) -> V) { self.live = live; self.change = change }
+    func body(content: Content) -> some View {
+        if live { change(AnyView(content)) } else { content }
     }
 }
 

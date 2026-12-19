@@ -38,13 +38,14 @@ enum NexusSkyDraw {
 
     static func drawChart(_ c: GraphicsContext, w: CGFloat, h: CGFloat, paper: Color, line: Color, dark: Bool,
                           cx: CGFloat, cy: CGFloat, scale: CGFloat, specks: [NexusSky.Speck], rings: [Ring],
-                          rimmed: Bool = true) {
+                          rimmed: Bool = true, framed: Bool = true) {
         guard w > 0, h > 0 else { return }
-        c.fill(plate(0, 0, w, h), with: .color(paper))
+        let whole = Path(CGRect(x: 0, y: 0, width: w, height: h))
+        c.fill(framed ? plate(0, 0, w, h) : whole, with: .color(paper))
 
-        // The chart stays inside its frame, as on a printed plate.
+        // The chart stays inside its frame, as on a printed plate; unframed (the widget) it runs to every edge.
         var g = c
-        g.clip(to: plate(6, 6, w - 12, h - 12))
+        g.clip(to: framed ? plate(6, 6, w - 12, h - 12) : whole)
         let grid = line.opacity(dark ? 0.14 : 0.2)
         for (i, r) in CHART_RINGS.enumerated() {
             let style = i == DOTTED_RING ? StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 5]) : StrokeStyle(lineWidth: 1)
@@ -79,7 +80,9 @@ enum NexusSkyDraw {
 
         // The plate's frame: the engraved double rule, or — where the plate is too small for the rim's scales to be read
         // — one hairline, so the map keeps its edge without a band of print round it.
-        if rimmed {
+        if !framed {
+            // No frame at all: the map is the whole surface.
+        } else if rimmed {
             c.stroke(plate(3, 3, w - 6, h - 6), with: .color(line.opacity(0.5)), lineWidth: 1.5)
             c.stroke(plate(6, 6, w - 12, h - 12), with: .color(line.opacity(0.5)), lineWidth: 0.75)
         } else {

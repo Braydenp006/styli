@@ -27,6 +27,7 @@ final class LibraryModel: ObservableObject {
     @Published var pickingNotes = false
     /// The folder panel is up across the screen (the arrow in the bottom left corner, in the Tabularium or in a note).
     @Published var panelShown = false
+    @Published var panelPeek: CGFloat? // how far a swipe from the Tabularium has pulled the folders panel out, while the finger is down
     /// Where the folder arrow sits on the screen, by its size (60 in the Tabularium, 44 in a note), for the open panel's arrow.
     var arrowFrames: [CGFloat: CGRect] = [:]
     /// A dialog the folder panel asks the Tabularium for (the Tabularium holds the dialogs).

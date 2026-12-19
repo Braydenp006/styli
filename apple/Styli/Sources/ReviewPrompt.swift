@@ -41,16 +41,9 @@ enum ReviewPrompt {
         let last = d.double(forKey: lastAskedKey)
         if last > 0 && now - last < cooldownSeconds { return }
 
-        guard let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }) else { return }
-
         d.set(now, forKey: lastAskedKey)
         d.set(version, forKey: lastVersionKey)
-        if #available(iOS 18.0, *) {
-            AppStore.requestReview(in: scene)
-        } else {
-            SKStoreReviewController.requestReview(in: scene)
-        }
+        // Styli's own review page first; its Leave a Review button opens Apple's rating sheet.
+        ReviewCard.shared.preview()
     }
 }

@@ -129,15 +129,79 @@ private struct InkScreen: View {
         _rail = StateObject(wrappedValue: r)
     }
 
+    @State private var railDrag: CGPoint? // where the held toolbar is being dragged, in the note screen
+    @State private var screenSize: CGSize = .zero
+    @ObservedObject private var settingsStore = AppSettingsStore.shared // a toolbar moved here redraws the screen
+
+    @ViewBuilder private func railDropHints(_ p: CGPoint) -> some View {
+        let to = nearestEdge(p)
+        let edges: [RailSide] = width == .compact ? [.top, .bottom] : RailSide.allCases
+        ZStack {
+            ForEach(edges, id: \.self) { e in
+                let on = e == to
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(on ? Sty.honey.opacity(0.35) : Sty.raise.opacity(0.5))
+                    .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(on ? Sty.honey : Sty.borderStrong, style: StrokeStyle(lineWidth: on ? 2 : 1, dash: on ? [] : [5, 4])) }
+                    .frame(width: e.vertical ? 52 : nil, height: e.vertical ? nil : 44)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: e == .left ? .leading : e == .right ? .trailing : e == .top ? .top : .bottom)
+                    .padding(6)
+                    .animation(styMotion(.easeOut(duration: 0.15)), value: on)
+            }
+            Capsule().fill(Sty.surface).overlay { Capsule().strokeBorder(Sty.borderStrong, lineWidth: 1) }
+                .frame(width: to.vertical ? 44 : 160, height: to.vertical ? 160 : 44)
+                .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                .position(p)
+                .animation(styMotion(.spring(duration: 0.25)), value: to.vertical)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The edge a dragged toolbar goes to: the one nearest the finger (a phone's toolbar only along the top or bottom,
+    /// as Settings offers there, so the page keeps its width).
+    private func nearestEdge(_ p: CGPoint) -> RailSide {
+        let w = max(screenSize.width, 1), h = max(screenSize.height, 1)
+        let d: [(RailSide, CGFloat)] = [(.top, p.y), (.bottom, h - p.y), (.left, p.x), (.right, w - p.x)]
+        let allowed = width == .compact ? d.filter { !$0.0.vertical } : d
+        return allowed.min { $0.1 < $1.1 }?.0 ?? side
+    }
+
     private var side: RailSide {
-        RailSide(rawValue: width == .compact ? phoneRail : rail.settings.rail) ?? (width == .compact ? .bottom : .left)
+        // The Settings screen's place (AppSettingsStore), which a drag of the toolbar also sets; a phone keeps its own.
+        RailSide(rawValue: width == .compact ? phoneRail : settingsStore.settings.rail) ?? (width == .compact ? .bottom : .left)
     }
 
     var body: some View {
         let canvas = NoteCanvas(notebook: notebook, controller: rail.controller)
             .anchorPreference(key: RailAnchors.self, value: .bounds) { ["canvas": $0] }
             .overlay { SelectionBar(rail: rail, controller: rail.controller) }
+        // Hold the toolbar, then drag it to the top, bottom or a side to move it there (as in Samsung Notes); the place
+        // is kept as Settings keeps it, a phone's on its own.
         let bar = ToolRail(rail: rail, controller: rail.controller, side: side).tourTarget("ink.rail")
+            .opacity(railDrag == nil ? 1 : 0.35)
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.35)
+                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("noteScreen")))
+                    .onChanged { v in
+                        switch v {
+                        case .first(true):
+                            if railDrag == nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); rail.open = nil }
+                        case .second(true, let d?):
+                            railDrag = d.location
+                        default: break
+                        }
+                    }
+                    .onEnded { v in
+                        defer { withAnimation(styMotion(.spring(duration: 0.3))) { railDrag = nil } }
+                        guard case .second(true, let d?) = v else { return }
+                        let to = nearestEdge(d.location)
+                        guard to != side else { return }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(styMotion(.spring(duration: 0.34, bounce: 0.12))) {
+                            if width == .compact { phoneRail = to.rawValue } else { AppSettingsStore.shared.change { $0.rail = to.rawValue } }
+                        }
+                    }
+            )
         // The page with its page bar underneath and the zoom pill over its bottom (a phone has no page bar).
         // Over the page's bottom, as on the tablet: the zoom pill, then the page bar and the converted-text sheet (not on a phone).
         let page = GeometryReader { g in
@@ -196,6 +260,10 @@ private struct InkScreen: View {
         }
         // The keyboard (renaming the note, naming a clip) covers the screen instead of pushing the page and its bars up.
         .ignoresSafeArea(.keyboard)
+        .coordinateSpace(name: "noteScreen")
+        .background(GeometryReader { g in Color.clear.onAppear { screenSize = g.size }.onChange(of: g.size) { _, v in screenSize = v } })
+        // While the toolbar is held: where it can go, the nearest edge lit in honey, and the bar under the finger.
+        .overlay { if let p = railDrag { railDropHints(p) } }
         // Over the page, under the header, while the reader converts this notebook; drawing stays possible around it.
         .overlay(alignment: .top) {
             if let c = convert?.conv, c.converting, !full {
