@@ -980,12 +980,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             // half way, or a flick, they open; short of it they go back to the sliver), tap it to open or close them.
             if (tab == 0) {
                 val tabScope = androidx.compose.runtime.rememberCoroutineScope()
-                val honeyEdge = sty.honey.copy(alpha = 0.55f)
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                     val tabY = maxHeight * DRAWER_TAB_AT - DRAWER_TAB_H / 2
                     Box(
                         Modifier.offset { IntOffset(drawerShownPx(slide.value, (PANEL_W + railW).toPx(), (railW + DRAWER_REST).toPx()).roundToInt(), tabY.roundToPx()) }
-                            .size(44.dp, DRAWER_TAB_H)
+                            .size(50.dp, DRAWER_TAB_H)
                             .pointerInput(railW) {
                                 val panelPx = (PANEL_W + railW).toPx()
                                 val flick = androidx.compose.ui.input.pointer.util.VelocityTracker()
@@ -1009,20 +1008,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             .semantics { contentDescription = if (ui.panelOpen) "Close the folders" else "Folders" },
                         contentAlignment = Alignment.CenterStart,
                     ) {
+                        // The Tabularium's raised squircle buttons (the plus, the menu), only narrower (Brayden, Dec 19).
                         Box(
-                            Modifier.size(DRAWER_TAB_W, DRAWER_TAB_H)
-                                .background(sty.sidebar, androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 11.dp, bottomEnd = 11.dp))
-                                .drawBehind {
-                                    // Top, rounded end and bottom, left open where the tab meets the drawer.
-                                    val k = 11.dp.toPx(); val w = 1.5.dp.toPx(); val x = size.width - w / 2; val t = w / 2; val b = size.height - w / 2
-                                    val p = androidx.compose.ui.graphics.Path().apply {
-                                        moveTo(0f, t); lineTo(x - k, t); quadraticTo(x, t, x, t + k)
-                                        lineTo(x, b - k); quadraticTo(x, b, x - k, b); lineTo(0f, b)
-                                    }
-                                    drawPath(p, honeyEdge, style = Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-                                },
+                            Modifier.padding(start = 6.dp).size(DRAWER_TAB_W, DRAWER_TAB_H).stySoft(StyShapes.Md),
                             contentAlignment = Alignment.Center,
-                        ) { Box(Modifier.graphicsLayer { rotationZ = 180f * slide.value }) { StyIcon(Ic.CHEVRON, sty.ink, 16.dp) } }
+                        ) { Box(Modifier.graphicsLayer { rotationZ = 180f * slide.value }) { StyIcon(Ic.CHEVRON, sty.ink, 20.dp) } }
                     }
                 }
             }
@@ -1819,8 +1809,8 @@ internal fun markdownCoverText(file: NoteFile): String = try {
 
 private val PANEL_W = 300.dp // the folder panel's width
 private val DRAWER_REST = 6.dp // how much of the folder panel shows when it is shut
-private val DRAWER_TAB_W = 22.dp
-private val DRAWER_TAB_H = 60.dp
+private val DRAWER_TAB_W = 34.dp
+private val DRAWER_TAB_H = 56.dp
 private const val DRAWER_TAB_AT = 0.74f // how far down the screen the folder tab sits
 
 /** How far out the folder drawer is, in pixels from the screen's left edge, at `slide` (0 shut, 1 open). */

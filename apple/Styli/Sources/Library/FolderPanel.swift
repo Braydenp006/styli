@@ -196,21 +196,6 @@ struct FolderArrowButton: View {
     }
 }
 
-/// The tab's outline: its top, its rounded outer end and its bottom, left open where it meets the drawer's edge.
-private struct TabEdge: SwiftUI.Shape {
-    func path(in r: CGRect) -> Path {
-        let k: CGFloat = 14, x = r.maxX - 1, top = r.minY + 1, bottom = r.maxY - 1
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: top))
-        p.addLine(to: CGPoint(x: x - k, y: top))
-        p.addQuadCurve(to: CGPoint(x: x, y: top + k), control: CGPoint(x: x, y: top))
-        p.addLine(to: CGPoint(x: x, y: bottom - k))
-        p.addQuadCurve(to: CGPoint(x: x - k, y: bottom), control: CGPoint(x: x, y: bottom))
-        p.addLine(to: CGPoint(x: r.minX, y: bottom))
-        return p
-    }
-}
-
 /// The open panel's arrow, pointing back. It is not part of the sliding panel: it stands exactly where the closed arrow was
 /// (in the Tabularium, or in a note on a phone), so opening and closing the panel only turns the chevron round, and the
 /// arrow itself never moves. Where that spot is not known yet, the left edge (the Tabularium's tab) or the bottom left corner.
@@ -250,13 +235,13 @@ struct FolderDrawer: View {
     let onFolder: (Folder?) -> Void
     let onFile: (NoteFile) -> Void
     static let rest: CGFloat = 6 // how much of the folders shows when they are closed
-    static let tabW: CGFloat = 22, tabH: CGFloat = 60
+    static let tabW: CGFloat = 34, tabH: CGFloat = 56 // the tab: a narrow one of the Tabularium's raised squircle buttons
     static let tabAt: CGFloat = 0.74 // how far down the page the tab sits
     @State private var dragFrom: CGFloat?
 
     var body: some View {
         GeometryReader { g in
-            let w = max(0, g.size.width - Self.tabW - 10) // open, the tab still fits beside them
+            let w = max(0, g.size.width - Self.tabW - 16) // open, the tab still fits beside them
             let shown = min(w, max(Self.rest, model.panelPeek ?? (model.panelShown ? w : Self.rest)))
             let turn = (shown - Self.rest) / max(1, w - Self.rest)
             ZStack(alignment: .topLeading) {
@@ -283,7 +268,7 @@ struct FolderDrawer: View {
                     )
                     .overlay(alignment: .topTrailing) {
                         tab(turn: turn)
-                            .offset(x: 44, y: g.size.height * Self.tabAt - Self.tabH / 2) // the tab stands at the left of its 44 point touch target
+                            .offset(x: 44 + 6, y: g.size.height * Self.tabAt - Self.tabH / 2) // the tab stands 6 points off the drawer, at the left of its 44 point touch target
                             .gesture(
                                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
                                     .onChanged { v in
@@ -299,11 +284,10 @@ struct FolderDrawer: View {
     }
 
     private func tab(turn: CGFloat) -> some View {
-        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 11, topTrailing: 11), style: .continuous)
-        return StyIcon(ic: .chevron, size: 14).rotationEffect(.degrees(180 * turn))
+        // As Brayden asked (Dec 19): the same raised squircle as the plus and menu buttons, only narrower.
+        StyIcon(ic: .chevron, size: 18).rotationEffect(.degrees(180 * turn))
             .frame(width: Self.tabW, height: Self.tabH)
-            .background(Sty.bg, in: shape)
-            .overlay { TabEdge().stroke(Sty.honey.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)) }
+            .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
             .frame(width: 44, height: Self.tabH, alignment: .leading) // a touch target wider than the tab
             .contentShape(Rectangle())
             .onTapGesture { set(!model.panelShown) }
