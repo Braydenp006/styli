@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -167,15 +168,28 @@ func CheckAndSend(ctx context.Context, vaultDir, configDir string) error {
 }
 
 func sendDesktop(title, body string) error {
-	switch runtime.GOOS {
+	cmd := desktopCmd(runtime.GOOS, title, body)
+	if cmd == nil {
+		return nil
+	}
+	return cmd.Run()
+}
+
+// desktopCmd builds the command that shows one notification, or nil when this
+// system has no notifier. Note names reach title and body, so they must never
+// be read as code or markup.
+func desktopCmd(goos, title, body string) *exec.Cmd {
+	switch goos {
 	case "linux":
-		bin, err := exec.LookPath("notify-send")
+		bin, err := lookPath("notify-send")
 		if err != nil {
 			return nil // no notification daemon CLI installed
 		}
-		return exec.Command(bin, "--app-name=Styli", "--", title, body).Run()
+		// Many daemons read the body as markup, so a name with < or & would
+		// add markup or vanish.
+		return exec.Command(bin, "--app-name=Styli", "--", title, html.EscapeString(body))
 	case "darwin":
-		bin, err := exec.LookPath("osascript")
+		bin, err := lookPath("osascript")
 		if err != nil {
 			return nil
 		}
@@ -184,17 +198,25 @@ func sendDesktop(title, body string) error {
 			return strings.ReplaceAll(s, `"`, `\"`)
 		}
 		script := fmt.Sprintf(`display notification "%s" with title "Styli — %s"`, esc(body), esc(title))
-		return exec.Command(bin, "-e", script).Run()
+		return exec.Command(bin, "-e", script)
 	case "windows":
-		bin, err := exec.LookPath("powershell")
+		bin, err := lookPath("powershell")
 		if err != nil {
 			return nil
 		}
-		// Simple Windows Forms balloon tip fallback that needs no extra modules.
-		esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
-		ps := fmt.Sprintf(`Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(5000, 'Styli — %s', '%s', [System.Windows.Forms.ToolTipIcon]::Info)`, esc(title), esc(body))
-		return exec.Command(bin, "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps).Run()
+		// The script is fixed and reads the text from environment variables,
+		// so nothing in a note name is ever parsed as PowerShell. (Quoting
+		// isn't enough: PowerShell also ends strings at curly quotes.)
+		cmd := exec.Command(bin, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", windowsScript)
+		cmd.Env = append(os.Environ(), "STYLI_NOTIFY_TITLE=Styli — "+title, "STYLI_NOTIFY_BODY="+body)
+		return cmd
 	default:
 		return nil
 	}
 }
+
+// lookPath finds a notifier program; tests replace it.
+var lookPath = exec.LookPath
+
+// windowsScript is a Windows Forms balloon tip that needs no extra modules.
+const windowsScript = `Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(5000, $env:STYLI_NOTIFY_TITLE, $env:STYLI_NOTIFY_BODY, [System.Windows.Forms.ToolTipIcon]::Info)`

@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -44,5 +45,30 @@ func TestKindDefaults(t *testing.T) {
 		if k.On != wantOn[k.ID] {
 			t.Errorf("kind %s: On=%v, want %v", k.ID, k.On, wantOn[k.ID])
 		}
+	}
+}
+
+// A note name must never become part of a Windows script or Linux markup.
+func TestDesktopCmdKeepsNamesOutOfCode(t *testing.T) {
+	name := "x\u2019); Start-Process calc; ('<b>&"
+	old := lookPath
+	lookPath = func(string) (string, error) { return "/bin/true", nil }
+	defer func() { lookPath = old }()
+	for _, goos := range []string{"windows", "linux"} {
+		cmd := desktopCmd(goos, "Conflict", name)
+		if cmd == nil {
+			t.Fatalf("%s: no command", goos)
+		}
+		for _, a := range cmd.Args {
+			if strings.Contains(a, "Start-Process") && goos == "windows" {
+				t.Fatalf("windows: note name reached the script: %q", a)
+			}
+			if goos == "linux" && strings.Contains(a, "<b>") {
+				t.Fatalf("linux: markup not escaped: %q", a)
+			}
+		}
+	}
+	if !strings.Contains(windowsScript, "$env:STYLI_NOTIFY_BODY") {
+		t.Fatal("windows script should read the body from the environment")
 	}
 }

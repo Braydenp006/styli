@@ -686,10 +686,32 @@ type tplVal struct {
 	list []tplVal
 }
 
+// maxTplSig and maxTplDepth bound a tpl layout string's length and nesting.
+const (
+	maxTplSig   = 256
+	maxTplDepth = 16
+)
+
 // tplRead reads values laid out as sig says, which must use up b exactly.
 // v is a u16, u and f 32-bit floats, A(T) a u32 count then that many T, S(...)
 // its members in order; all little-endian, packed.
 func tplRead(sig string, b []byte) ([]tplVal, error) {
+	// The layout comes from the file, and parse, size and read recurse once per
+	// bracket: deep nesting would overflow the stack, which Go can't recover
+	// from. Real layouts are under 50 characters and two levels deep.
+	if len(sig) > maxTplSig {
+		return nil, errTpl
+	}
+	for depth, i := 0, 0; i < len(sig); i++ {
+		switch sig[i] {
+		case '(':
+			if depth++; depth > maxTplDepth {
+				return nil, errTpl
+			}
+		case ')':
+			depth--
+		}
+	}
 	type node struct {
 		c    byte
 		kids []node

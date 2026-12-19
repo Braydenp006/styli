@@ -3,6 +3,7 @@
 
 import Foundation
 import Network
+import os
 import StyliKit
 import Stylicore
 import UIKit
@@ -416,9 +417,11 @@ extension MobileCore: @retroactive CoreAPI {} // the throwing forms it needs are
 // The core's callbacks. gomobile makes a protocol and a class of the same name for each Go interface; Swift imports the
 // protocol as `<Name>Protocol`. They are called from the core's own threads.
 
-/// The core's log lines, to the system log.
+/// The core's log lines, to the system log. They can name notes, folders and the atrium's address, so they are
+/// marked private: Console and a sysdiagnose show them redacted unless the phone is set up for debugging.
 final class CoreLogger: NSObject, MobileLoggerProtocol {
-    func log(_ line: String?) { NSLog("StyliCore: %@", line ?? "") }
+    private static let logger = Logger(subsystem: "app.styli.ink", category: "core")
+    func log(_ line: String?) { Self.logger.log("StyliCore: \(line ?? "", privacy: .private)") }
 }
 
 /// The core heard that notes changed on their own (a pull, a move, a delete), at most about once a second.

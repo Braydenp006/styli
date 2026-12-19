@@ -282,6 +282,7 @@ private struct DailyNoteView: View {
                         .font(StyliType.body)
                         .foregroundStyle(row.bullet ? palette.ink : palette.inkMuted)
                         .lineLimit(1)
+                        .privacySensitive() // the note's own words: hidden in StandBy and on the lock screen while locked
                 }
             }
         }

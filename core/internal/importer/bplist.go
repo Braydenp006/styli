@@ -24,6 +24,7 @@ type bplist struct {
 	refSize int
 	offsets []uint64
 	depth   int
+	visits  int
 }
 
 // parseBplist reads a whole binary property list.
@@ -72,6 +73,13 @@ func (p *bplist) object(i uint64) (any, error) {
 	defer func() { p.depth-- }()
 	if p.depth > 64 {
 		return nil, fmt.Errorf("%w: nested too deeply", errPlist)
+	}
+	// Containers are expanded each time they are referred to, so a list that
+	// names the same list twice, 40 levels down, would mean 2^40 reads. Each
+	// real reference takes at least a byte of the file, so a plist never needs
+	// more reads than it has bytes.
+	if p.visits++; p.visits > len(p.b) {
+		return nil, fmt.Errorf("%w: too many shared parts", errPlist)
 	}
 	o := p.offsets[i]
 	b := p.b

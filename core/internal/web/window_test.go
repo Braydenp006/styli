@@ -127,3 +127,20 @@ func TestTheWindowSetsTheAtriumsPassword(t *testing.T) {
 		t.Fatalf("remove: %d %s", resp.StatusCode, b)
 	}
 }
+
+// A browser may change this device's settings, but not the programs and files
+// it runs for transcription: those come only from its own window. Otherwise a
+// signed-in browser could set whisper-cli to /bin/sh and the model to a note.
+func TestOnlyTheWindowChoosesSpeechPrograms(t *testing.T) {
+	sh := "/bin/sh"
+	e := newEnv(t)
+	e.call(t, "PUT", "/api/settings/device", map[string]any{"name": "Laptop", "whisper_path": sh, "speech_model": sh}, 200)
+	if d := e.set.Device(); d.WhisperPath != "" || d.SpeechModel != "" || d.Name != "Laptop" {
+		t.Fatalf("browser change: whisper %q, model %q, name %q", d.WhisperPath, d.SpeechModel, d.Name)
+	}
+	w := newWindowEnv(t, "wails://wails")
+	w.window(t, "PUT", "/api/settings/device", map[string]any{"whisper_path": sh}, 200)
+	if got := w.set.Device().WhisperPath; got != sh {
+		t.Fatalf("window change: whisper %q, want %q", got, sh)
+	}
+}

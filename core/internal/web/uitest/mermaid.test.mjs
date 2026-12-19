@@ -80,6 +80,7 @@ test("Mermaid runs in strict mode with its size caps, and never draws its own er
   assert.equal(c.theme, "base");
   assert.equal(c.suppressErrorRendering, true);
   assert.ok(c.maxTextSize > 0 && c.maxEdges > 0);
+  for (const k of ["securityLevel", "maxTextSize", "maxEdges", "themeCSS", "fontFamily"]) assert.ok(c.secure.includes(k), k);
 });
 
 test("the error line keeps the first line of Mermaid's message, short", () => {

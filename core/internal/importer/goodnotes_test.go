@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -306,5 +307,20 @@ func TestGoodNotesFountainAndCutStrokes(t *testing.T) {
 	ps = read(gnTpl(gnPressureCut, cut...))
 	if len(ps) != 2 || len(ps[0].x) != 3 || ps[0].x[2] != 3 || math.Abs(ps[0].r[2]-0.7) > 1e-6 || len(ps[1].x) != 2 || ps[1].x[1] != 12 {
 		t.Errorf("cut stroke: %+v", ps)
+	}
+}
+
+// A layout nested millions deep is refused instead of overflowing the stack.
+func TestTplReadRefusesDeepLayouts(t *testing.T) {
+	deep := strings.Repeat("S(", 4_000_000) + "v" + strings.Repeat(")", 4_000_000)
+	if _, err := tplRead(deep, []byte{1, 0}); err == nil {
+		t.Fatal("a layout nested 4 million deep should be refused")
+	}
+	nested := strings.Repeat("S(", maxTplDepth+1) + "v" + strings.Repeat(")", maxTplDepth+1)
+	if _, err := tplRead(nested, []byte{1, 0}); err == nil {
+		t.Fatal("a layout past the depth limit should be refused")
+	}
+	if v, err := tplRead("S(S(v))", []byte{7, 0}); err != nil || v[0].list[0].list[0].num != 7 {
+		t.Fatalf("a normal nested layout should still read: %v %v", v, err)
 	}
 }

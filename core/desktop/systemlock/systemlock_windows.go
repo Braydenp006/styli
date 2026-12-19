@@ -31,7 +31,8 @@ func Watch(ctx context.Context, onLock func()) error {
 
 // sessionLocked asks Windows whether this session is locked. Unlike the input
 // desktop, it is not fooled by a UAC prompt. WTSINFOEXW is a DWORD Level, then
-// WTSINFOEX_LEVEL1_W: SessionId, SessionState, then SessionFlags at byte 12.
+// the WTSINFOEX_LEVEL_W union, which holds 64-bit counters and so starts at
+// byte 8: SessionId at 8, SessionState at 12, then SessionFlags at byte 16.
 func sessionLocked() (bool, error) {
 	var buf *byte
 	var n uint32
@@ -40,10 +41,10 @@ func sessionLocked() (bool, error) {
 		return false, err
 	}
 	defer procWTSFreeMemory.Call(uintptr(unsafe.Pointer(buf)))
-	if n < 16 {
+	if n < 20 {
 		return false, errors.New("systemlock: short session information")
 	}
-	switch flags := *(*int32)(unsafe.Add(unsafe.Pointer(buf), 12)); flags {
+	switch flags := *(*int32)(unsafe.Add(unsafe.Pointer(buf), 16)); flags {
 	case wtsSessionLock:
 		return true, nil
 	case wtsSessionUnlock:

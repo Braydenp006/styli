@@ -61,6 +61,10 @@ export function mermaidConfig(themeVariables) {
     maxTextSize: MAX_TEXT,
     maxEdges: MAX_EDGES,
     suppressErrorRendering: true, // a broken diagram throws here instead of Mermaid drawing its error picture
+    // Keys a note's own %%{init}%% line may not change: Mermaid's defaults, plus
+    // the raw CSS ones, since themeCSS can position the diagram over Styli's UI.
+    secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges",
+      "themeCSS", "fontFamily", "altFontFamily"],
   };
 }
 

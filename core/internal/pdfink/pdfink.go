@@ -63,9 +63,14 @@ func (r *Result) Strokes() int {
 // ErrLocked is a PDF that needs a password, or that may not be changed.
 var ErrLocked = errors.New("this PDF is locked, so its handwriting can't be made editable")
 
+// ErrTooManyPages is a PDF whose page count no real file has. The count comes
+// from the file itself, so a tiny crafted PDF could otherwise claim billions.
+var ErrTooManyPages = errors.New("this PDF says it has more pages than any real PDF, so it can't be read")
+
 const (
 	maxPages  = 2000
 	maxPoints = 200000 // per page: beyond it a page keeps its ink as it is
+	maxCount  = 100000 // pages a PDF may claim at all
 )
 
 // Lift reads pdf's handwriting. A PDF pdfcpu cannot read is an error; a page
@@ -97,6 +102,9 @@ func lift(pdf []byte, write bool) (*Result, error) {
 	}
 	if err := ctx.EnsurePageCount(); err != nil {
 		return nil, err
+	}
+	if ctx.PageCount < 0 || ctx.PageCount > maxCount {
+		return nil, ErrTooManyPages
 	}
 	n := ctx.PageCount
 	if n > maxPages {

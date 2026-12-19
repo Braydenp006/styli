@@ -3,6 +3,7 @@ package pdfink
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -261,5 +262,14 @@ func TestLiftTurnedPage(t *testing.T) {
 		if pg.Width != units(c.w) || pg.Strokes[0].X[0] != u(c.x0) || pg.Strokes[0].Y[0] != u(c.y0) {
 			t.Errorf("turn %d: width %d, first point %d,%d; want %d, %d,%d", c.turn, pg.Width, pg.Strokes[0].X[0], pg.Strokes[0].Y[0], units(c.w), u(c.x0), u(c.y0))
 		}
+	}
+}
+
+// A PDF that claims billions of pages is refused before anything is allocated
+// for them, instead of running the app out of memory.
+func TestLiftRefusesImpossiblePageCount(t *testing.T) {
+	pdf := bytes.Replace(makePDF("", ""), []byte("/Count 1"), []byte("/Count 2000000000"), 1)
+	if _, err := Scan(pdf); !errors.Is(err, ErrTooManyPages) {
+		t.Fatalf("err = %v, want ErrTooManyPages", err)
 	}
 }

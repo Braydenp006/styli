@@ -411,9 +411,16 @@ func (s *server) putReaderKey(w http.ResponseWriter, r *http.Request) {
 func (s *server) putDevice(w http.ResponseWriter, r *http.Request) {
 	d := s.Settings.Device()
 	wasFull := len(d.OnlineOnly) == 0
+	model, whisper := d.SpeechModel, d.WhisperPath
 	if err := readJSON(w, r, &d); err != nil {
 		s.failErr(w, err)
 		return
+	}
+	if s.Window == "" {
+		// The speech model and whisper-cli are programs and files this computer
+		// runs, so only its own window may choose them: from a browser they
+		// could point at /bin/sh and a note full of commands.
+		d.SpeechModel, d.WhisperPath = model, whisper
 	}
 	if err := s.Settings.SetDevice(d); err != nil {
 		s.failErr(w, err)

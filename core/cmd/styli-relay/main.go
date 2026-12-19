@@ -76,6 +76,10 @@ func main() {
 		Addr:              *addr,
 		Handler:           &pushrelay.Handler{Sender: ms, Secret: secret},
 		ReadHeaderTimeout: 5 * time.Second,
+		// Without these an idle or slow client holds its connection forever.
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout:  60 * time.Second,
 	}
 	log.Printf("styli-relay: listening on %s", *addr)
 	if *plain {

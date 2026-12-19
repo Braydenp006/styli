@@ -85,7 +85,7 @@ func (h *Handler) wake(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_platform", "platform must be ios or android")
 		return
 	}
-	if req.Token == "" || len(req.Token) > maxToken {
+	if req.Token == "" || len(req.Token) > maxToken || !tokenChars(req.Platform, req.Token) {
 		writeErr(w, http.StatusBadRequest, "bad_token", "invalid push token")
 		return
 	}
@@ -136,6 +136,22 @@ func (h *Handler) rateLimited(key string) bool {
 	}
 	h.lastHit[key] = t
 	return false
+}
+
+// tokenChars says the token has only the characters its platform uses: hex for
+// APNs, letters, digits, '-', '_' and ':' for FCM. The token goes into Apple's
+// URL path and is the rate-limit key, so "abc?1" must not pass as a new token
+// for the same phone.
+func tokenChars(platform, token string) bool {
+	for _, c := range token {
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f', c >= 'A' && c <= 'F':
+		case platform == "android" && (c >= 'g' && c <= 'z' || c >= 'G' && c <= 'Z' || c == '-' || c == '_' || c == ':'):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func writeErr(w http.ResponseWriter, status int, code, msg string) {

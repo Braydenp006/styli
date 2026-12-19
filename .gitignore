@@ -39,3 +39,6 @@ core/graphify-out
 
 # Python bytecode from the Apple screenshot tools
 __pycache__/
+
+# The desktop app built in place by `go build` (a 42 MB binary, never committed)
+/core/desktop/desktop
