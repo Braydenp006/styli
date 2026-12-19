@@ -144,10 +144,8 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .overlay(alignment: .bottomTrailing) { if !ui.selecting { buttons(lib, here) } }
-        // The folder panel's arrow in the bottom left corner, as on the Android tablet, lined up with the buttons on the right.
-        .overlay(alignment: .bottomLeading) {
-            FolderArrowButton(size: 60).padding(.leading, compact ? cornerMargin(statusColumn) : StySize.space6).padding(.bottom, cornerMargin(statusColumn))
-        }
+        // The folder tab on the left edge, halfway down: a tap or a swipe in from the edge slides the folders out.
+        .overlay(alignment: .leading) { FolderArrowButton(size: 60, tab: true) }
         .overlayPreferenceValue(AddAnchor.self) { a in GeometryReader { g in if addOpen, let a { addPopout(g[a], g, here) } } }
         // A note's cover menu (Cover... on a note): its own cover, the saved designs, a new cover.
         .background {

@@ -104,6 +104,7 @@ fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageCont
         // Room at the end for the section pill, so the last group is never under it.
         Column(Modifier.fillMaxWidth().fillMaxHeight().padding(top = StySize.space3).verticalScroll(rememberScrollState()).padding(bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
             SettingsContent(s, lib, ui, storage, sync, shown)
+            if (query.isBlank()) SettingsReviewButton(Modifier.padding(top = StySize.space5))
         }
         return
     }
@@ -111,10 +112,25 @@ fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageCont
         Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
             SettingsSearch(query, { query = it }, { found.firstOrNull()?.let { s.section = it } })
             SettingsSidebar(s, found)
+            if (query.isBlank()) SettingsReviewButton(Modifier.padding(top = StySize.space4))
         }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
             SettingsContent(s, lib, ui, storage, sync, shown)
         }
+    }
+}
+
+/**
+ * The review button at the bottom of Settings, standing apart from the cards: the raised honey block of the cards' pages.
+ * It opens the review page, whose Leave a Review goes on to the store's own page for a review.
+ */
+@Composable
+private fun SettingsReviewButton(modifier: Modifier = Modifier) {
+    val sty = LocalSty.current
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        HoneyBlockButton("Leave a review") { ReviewCard.preview() }
+        Text("Enjoying Styli? A few words on the store help.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -717,10 +733,14 @@ private fun HelpSettings() {
     }
     SettingsCard {
         Text("For developers", color = sty.ink, style = MaterialTheme.typography.titleSmall)
-        Note("Shows the page that says a new version is out, as it looks when it comes up, and the page that asks for a review. Nothing is checked or kept.")
-        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        Note("Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page and Getting started. Nothing is checked, sent or kept.")
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
             OutlinedButton({ UpdateChecker.preview(context) }) { Text("View update screen") }
             OutlinedButton({ ReviewCard.preview() }) { Text("View review screen") }
+            OutlinedButton({ ArtCards.preview(ArtCards.Kind.MILESTONE_113) }) { Text("View 113 notes screen") }
+            OutlinedButton({ ArtCards.preview(ArtCards.Kind.MILESTONE_1000) }) { Text("View 1,000 notes screen") }
+            OutlinedButton({ ArtCards.preview(ArtCards.Kind.CRASH) }) { Text("View crash screen") }
+            OutlinedButton({ GettingStarted.showing = true }) { Text("View getting started card") }
         }
     }
 }

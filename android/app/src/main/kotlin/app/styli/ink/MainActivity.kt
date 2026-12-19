@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Shots.read(this)
+        ArtCards.watchCrashes(this) // a crash in the last run offers the crash page on this one
         handleDeepLink(intent)
         if (AppBackupPrefs.isEnabled(this)) StyliBackupAgent.changed(this) // settings changed since are sent at Android's next backup
         setContent { StyliTheme { Root() } }

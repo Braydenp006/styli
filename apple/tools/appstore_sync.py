@@ -391,6 +391,26 @@ def duo_only(app_id: str, shots_dir: Path) -> int:
     return 0
 
 
+def imessage_only(app_id: str, shots_dir: Path) -> int:
+    """Only the iMessage app's screenshots, for the iMessage workflow: shots_dir/imessage/{iphone,ipad}. The listing's
+    words and the other devices' pictures stay as the Apple workflow left them."""
+    states = "PREPARE_FOR_SUBMISSION,DEVELOPER_REJECTED,REJECTED,METADATA_REJECTED"
+    versions = must("GET", f"/apps/{app_id}/appStoreVersions?filter[platform]=IOS&filter[appStoreState]={states}&limit=5")["data"]
+    if not versions:
+        print("::warning::no editable iOS App Store version draft found in App Store Connect; create a version draft first")
+        return 0
+    vlocs = must("GET", f"/appStoreVersions/{versions[0]['id']}/appStoreVersionLocalizations?limit=50")["data"]
+    vloc = next((l for l in vlocs if l["attributes"].get("locale") == LOCALE), vlocs[0] if vlocs else None)
+    if not vloc:
+        sys.exit(f"no {LOCALE} version localization found")
+    types = [(folder, dtype) for folder, dtype in IMESSAGE_DISPLAY_TYPES if any((shots_dir / folder).glob("*.png"))]
+    if not types:
+        sys.exit(f"no iMessage screenshots under {shots_dir / 'imessage'}")
+    sync_screenshots(vloc["id"], shots_dir, types)
+    print("App Store Connect iMessage screenshots updated (not submitted for review)")
+    return 0
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     shots_dir = Path(args[0]) if args else None
@@ -402,6 +422,10 @@ def main() -> int:
         if shots_dir is None:
             sys.exit("--duo-only needs the screenshots folder")
         return duo_only(app_id, shots_dir)
+    if "--imessage-only" in sys.argv[1:]:
+        if shots_dir is None:
+            sys.exit("--imessage-only needs the screenshots folder")
+        return imessage_only(app_id, shots_dir)
 
     # 1. App Info (Name, Subtitle, Categories)
     infos = must("GET", f"/apps/{app_id}/appInfos?limit=10")["data"]

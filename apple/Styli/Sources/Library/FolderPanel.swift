@@ -169,16 +169,31 @@ struct FolderArrowButton: View {
     var size: CGFloat = 44
     var back = false
     var turned: Bool? = nil // the panel's arrow: which way the chevron points, turning the moment the panel is told to move
+    /// The Tabularium's folder tab: a small tab standing out of the left edge, halfway down the screen, in place of the
+    /// square arrow (the folder tab mockup). `size` still names it for the panel's arrow (PanelArrow) to find its spot.
+    var tab = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 14 / 44, style: .continuous)
         Button { withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = !back } } label: {
-            StyIcon(ic: .chevron, size: size / 2).rotationEffect(.degrees(turned ?? back ? 180 : 0))
-                .frame(width: size, height: size)
-                .background(Sty.honeyTint, in: shape)
-                .background(Sty.bg.opacity(0.7), in: shape)
-                .overlay { shape.strokeBorder(Sty.honeyText, lineWidth: 2) }
-                .styDepth(.card, in: shape)
+            if tab {
+                let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 14, topTrailing: 14), style: .continuous)
+                StyIcon(ic: .chevron, size: 18).rotationEffect(.degrees(turned ?? back ? 180 : 0))
+                    .frame(width: 30, height: 68)
+                    .background(Sty.honeyTint, in: shape)
+                    .background(Sty.surface, in: shape)
+                    .overlay { TabEdge().stroke(Sty.honeyText, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)) }
+                    .styDepth(.card, in: shape)
+                    .frame(width: 44, height: 68, alignment: .leading) // a touch target wider than the tab
+                    .contentShape(Rectangle())
+            } else {
+                let shape = RoundedRectangle(cornerRadius: size * 14 / 44, style: .continuous)
+                StyIcon(ic: .chevron, size: size / 2).rotationEffect(.degrees(turned ?? back ? 180 : 0))
+                    .frame(width: size, height: size)
+                    .background(Sty.honeyTint, in: shape)
+                    .background(Sty.bg.opacity(0.7), in: shape)
+                    .overlay { shape.strokeBorder(Sty.honeyText, lineWidth: 2) }
+                    .styDepth(.card, in: shape)
+            }
         }
         .buttonStyle(.plain).accessibilityLabel(back ? "Close the folders" : "Folders")
         // Where it sits on the screen, so the panel's arrow (PanelArrow) stands on exactly the same spot.
@@ -194,9 +209,24 @@ struct FolderArrowButton: View {
     }
 }
 
+/// The tab's outline: its top, its rounded outer end and its bottom, left open where it meets the screen's edge.
+private struct TabEdge: SwiftUI.Shape {
+    func path(in r: CGRect) -> Path {
+        let k: CGFloat = 14, x = r.maxX - 1, top = r.minY + 1, bottom = r.maxY - 1
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: top))
+        p.addLine(to: CGPoint(x: x - k, y: top))
+        p.addQuadCurve(to: CGPoint(x: x, y: top + k), control: CGPoint(x: x, y: top))
+        p.addLine(to: CGPoint(x: x, y: bottom - k))
+        p.addQuadCurve(to: CGPoint(x: x - k, y: bottom), control: CGPoint(x: x, y: bottom))
+        p.addLine(to: CGPoint(x: r.minX, y: bottom))
+        return p
+    }
+}
+
 /// The open panel's arrow, pointing back. It is not part of the sliding panel: it stands exactly where the closed arrow was
 /// (in the Tabularium, or in a note on a phone), so opening and closing the panel only turns the chevron round, and the
-/// arrow itself never moves. Where that spot is not known yet, the bottom left corner.
+/// arrow itself never moves. Where that spot is not known yet, the left edge (the Tabularium's tab) or the bottom left corner.
 struct PanelArrow: View {
     @EnvironmentObject private var model: LibraryModel
     let inNote: Bool
@@ -207,13 +237,13 @@ struct PanelArrow: View {
         GeometryReader { g in
             if let r = model.arrowFrames[size] {
                 let me = g.frame(in: .global)
-                FolderArrowButton(size: size, back: true, turned: open)
+                FolderArrowButton(size: size, back: true, turned: open, tab: !inNote)
                     .position(x: r.midX - me.minX, y: r.midY - me.minY)
                     .transaction { $0.animation = nil } // never bounce vertically when arrowFrames settles on first tap
             } else {
-                FolderArrowButton(size: size, back: true, turned: open)
-                    .padding(.leading, inNote ? StySize.space3 : StySize.space4).padding(.bottom, StySize.space4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                FolderArrowButton(size: size, back: true, turned: open, tab: !inNote)
+                    .padding(.leading, inNote ? StySize.space3 : 0).padding(.bottom, inNote ? StySize.space4 : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: inNote ? .bottomLeading : .leading)
                     .transaction { $0.animation = nil }
             }
         }

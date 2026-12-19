@@ -171,12 +171,27 @@ struct MessagesPickerView: View {
                 exportingCard.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .overlay(alignment: .bottomLeading) {
-            folderButton
-                .padding(.leading, StySize.space3)
-                .padding(.bottom, StySize.space3)
+        // The folder tab on the left edge, halfway down, as in the Tabularium: it rides the open panel's edge.
+        .overlay(alignment: .leading) {
+            folderTab.offset(x: folderPanelOpen ? 210 + StySize.space2 : 0)
         }
+        // The Tabularium's swipes: in from the left edge opens the folders, back across closes them, and a swipe right
+        // anywhere else goes up out of a folder.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20).onEnded { g in
+                let dx = g.translation.width, dy = g.translation.height
+                guard abs(dx) > abs(dy) * 1.3 else { return }
+                if folderPanelOpen {
+                    if dx < -60 { folderPanelOpen = false }
+                } else if g.startLocation.x < 28, dx > 50 {
+                    folderPanelOpen = true
+                } else if dx > 90, !currentFolder.isEmpty, !searching {
+                    up()
+                }
+            }
+        )
         .animation(styMotion(.easeInOut(duration: 0.18)), value: folderPanelOpen)
+        .animation(styMotion(.easeInOut(duration: 0.18)), value: currentFolder)
         .task(id: reloader.token) {
             load()
             loadPages()
@@ -217,7 +232,7 @@ struct MessagesPickerView: View {
             Image(systemName: "magnifyingglass")
                 .font(StyType.caption)
                 .foregroundStyle(Sty.inkMuted)
-            TextField("Search notes", text: $query)
+            TextField("Search notes and recordings", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(StyType.small)
@@ -395,22 +410,22 @@ struct MessagesPickerView: View {
         .buttonStyle(.plain)
     }
 
-    private var folderButton: some View {
-        Button { folderPanelOpen.toggle() } label: {
-            Image(systemName: "chevron.up")
-                .font(StyType.ui)
+    private var folderTab: some View {
+        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 12, topTrailing: 12), style: .continuous)
+        return Button { folderPanelOpen.toggle() } label: {
+            Image(systemName: "chevron.right")
+                .font(StyType.caption.weight(.semibold))
                 .foregroundStyle(Sty.honeyText)
                 .rotationEffect(.degrees(folderPanelOpen ? 180 : 0))
-                .frame(width: 38, height: 38)
-                .background(
-                    RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous).fill(Sty.honeyTint)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous)
-                        .strokeBorder(Sty.honeyText.opacity(0.55), lineWidth: 1)
-                )
+                .frame(width: 24, height: 56)
+                .background(Sty.honeyTint, in: shape)
+                .background(Sty.surface, in: shape)
+                .overlay(shape.strokeBorder(Sty.honeyText.opacity(0.55), lineWidth: 1))
+                .frame(width: 40, height: 56, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(folderPanelOpen ? "Close the folders" : "Folders")
     }
 
     private var empty: some View {

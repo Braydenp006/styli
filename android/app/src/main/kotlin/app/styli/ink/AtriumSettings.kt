@@ -1,11 +1,13 @@
 package app.styli.ink
 
+import androidx.compose.foundation.background
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -111,6 +113,7 @@ internal fun AtriumSettings(sync: SyncCore) {
     var state by remember { mutableStateOf<JSONObject?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     var askPassword by remember { mutableStateOf<(() -> Unit)?>(null) } // the change to send again once the password is given
+    var outside by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) } // a reader outside the person's network, waiting on the one-time question
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { JSONObject(sync.atriumSettings()) } }
@@ -158,6 +161,7 @@ internal fun AtriumSettings(sync: SyncCore) {
         val (title, rows) = ATRIUM_CARDS[at - (groups.size - ATRIUM_CARDS.size)]
         key(title) {
             SettingsCard {
+                if (title == "Readers") ReadersNotice()
                 for (row in rows) key(row.path + row.label) {
                     when (row) {
                         is AtriumRow.Toggle -> {
@@ -178,7 +182,14 @@ internal fun AtriumSettings(sync: SyncCore) {
                                     val n = typed.trim().toIntOrNull()
                                     if (n == null) Toast.makeText(context, "${row.label}: a whole number", Toast.LENGTH_LONG).show()
                                     else send { sync.setAtriumSettings(patchOf(row.path, n)) }
-                                } else send { sync.setAtriumSettings(patchOf(row.path, typed.trim())) }
+                                } else {
+                                    val address = typed.trim()
+                                    val go = { send { sync.setAtriumSettings(patchOf(row.path, address)) } }
+                                    // A reader's address on someone else's server: asked about once, before notes can go there.
+                                    val host = if (row.path.startsWith("ai.") && row.path.endsWith(".server")) outsideHost(address) else null
+                                    if (host != null && !context.getSharedPreferences("styli_readers", 0).getBoolean("outside_ok", false)) outside = host to go
+                                    else go()
+                                }
                             }
                         }
                         is AtriumRow.Key -> {
@@ -191,6 +202,22 @@ internal fun AtriumSettings(sync: SyncCore) {
                 }
             }
         }
+    }
+
+    outside?.let { (host, go) ->
+        AlertDialog(
+            onDismissRequest = { outside = null },
+            title = { Text("Send notes to this address?") },
+            text = { Text("$host isn't on your own network. The notes this reader reads will be sent to it, under its owner's privacy policy. You're asked once.", color = sty.inkMuted) },
+            confirmButton = {
+                Button({
+                    context.getSharedPreferences("styli_readers", 0).edit().putBoolean("outside_ok", true).apply()
+                    outside = null
+                    go()
+                }) { Text("Send notes there") }
+            },
+            dismissButton = { OutlinedButton({ outside = null }) { Text("Cancel") } },
+        )
     }
 
     askPassword?.let { retry ->
@@ -219,6 +246,35 @@ internal fun AtriumSettings(sync: SyncCore) {
             dismissButton = { OutlinedButton({ askPassword = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** What the Readers card says first: where the notes go (the privacy policy, The AI reader). */
+@Composable
+private fun ReadersNotice() {
+    val sty = LocalSty.current
+    Column(Modifier.fillMaxWidth().background(sty.honeyTint, StyShapes.Md).padding(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+        Text("Where your notes go", color = sty.ink, style = MaterialTheme.typography.titleSmall)
+        Note("A reader reads your notes to convert handwriting, file notes and find related ones. Your notes go only to the addresses you enter here, usually a program on your own atrium or computer. If an address belongs to a service run by someone else, the notes it reads are sent to that service, under its own privacy policy.")
+    }
+}
+
+/**
+ * The host of a reader address when it is outside the person's own network: not this device, a private range, a
+ * Tailscale address or a local name. null for an empty or local address (outsideHost in AtriumSettingsView.swift).
+ */
+internal fun outsideHost(address: String): String? {
+    val a = address.trim()
+    if (a.isEmpty()) return null
+    val host = runCatching { java.net.URI(if ("://" in a) a else "http://$a").host }.getOrNull()?.lowercase()?.trim('[', ']') ?: return null
+    if (host.isEmpty() || host == "localhost" || host == "::1" || ('.' !in host && ':' !in host)) return null
+    if (listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".ts.net").any { host.endsWith(it) }) return null
+    val p = host.split('.').mapNotNull { it.toIntOrNull() }
+    if (p.size == 4) {
+        val (a0, a1) = p[0] to p[1]
+        if (a0 == 10 || a0 == 127 || (a0 == 192 && a1 == 168) || (a0 == 172 && a1 in 16..31) || (a0 == 100 && a1 in 64..127) || (a0 == 169 && a1 == 254)) return null
+    }
+    if (host.startsWith("fd") || host.startsWith("fe80")) return null
+    return host
 }
 
 /** A text box saved when done is pressed or it loses focus, and only if it changed. */

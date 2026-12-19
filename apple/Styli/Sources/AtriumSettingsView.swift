@@ -85,6 +85,8 @@ struct AtriumSettingsView: View {
     @State private var password = ""
     @State private var toast: String?
     @State private var picked = 0 // the group shown: one at a time, as on the tablet (AtriumSettings.kt)
+    /// A reader address outside the person's own network, waiting on the one-time question.
+    @State private var outside: OutsideReader?
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
@@ -97,8 +99,10 @@ struct AtriumSettingsView: View {
                     .font(StyType.body).foregroundStyle(offline ? Sty.honeyText : Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
                 if let toast { Text(toast).font(StyType.small).foregroundStyle(Sty.danger) }
                 Chips(label: "Section", options: atriumCards.map(\.0), chosen: picked) { picked = $0 }
-                let rows = atriumCards[min(picked, atriumCards.count - 1)].1
+                let card = atriumCards[min(picked, atriumCards.count - 1)]
+                let rows = card.1
                 VStack(alignment: .leading, spacing: StySize.space3) {
+                    if card.0 == "Readers" { readersNotice }
                     ForEach(rows, id: \.id) { row(for: $0, hub: hub, keys: keys) }
                 }
                 .styCard()
@@ -109,6 +113,16 @@ struct AtriumSettingsView: View {
             }
         }
         .task { await load() }
+        .alert("Send notes to this address?", isPresented: Binding(get: { outside != nil }, set: { if !$0 { outside = nil } })) {
+            Button("Cancel", role: .cancel) { outside = nil }
+            Button("Send notes there") {
+                UserDefaults.standard.set(true, forKey: readerOutsideKey)
+                outside?.go()
+                outside = nil
+            }
+        } message: {
+            Text("\(outside?.host ?? "This address") isn't on your own network. The notes this reader reads will be sent to it, under its owner's privacy policy. You're asked once.")
+        }
         .alert("Enter the atrium's password", isPresented: Binding(get: { retry != nil }, set: { if !$0 { retry = nil } })) {
             SecureField("Password", text: $password)
             Button("Cancel", role: .cancel) { retry = nil; password = "" }
@@ -160,7 +174,15 @@ struct AtriumSettingsView: View {
             }
         case let .words(path, label, help):
             AtriumField(label: label, help: help, now: value(hub, path) as? String ?? "") { typed in
-                send { c in try goString { c.setAtriumSettings(patch(path, typed.trimmingCharacters(in: .whitespaces)), error: $0) } }
+                let address = typed.trimmingCharacters(in: .whitespaces)
+                let go = { send { c in try goString { c.setAtriumSettings(patch(path, address), error: $0) } } }
+                // A reader's address on someone else's server: asked about once, before notes can go there.
+                if path.hasPrefix("ai."), path.hasSuffix(".server"), let host = outsideHost(address),
+                   !UserDefaults.standard.bool(forKey: readerOutsideKey) {
+                    outside = OutsideReader(host: host, go: go)
+                } else {
+                    go()
+                }
             }
         case let .key(task, label):
             AtriumField(label: label + ((keys[task] as? Bool ?? false) ? " (set)" : " (not set)"), help: "Set here, never shown again. Leave empty and set to forget it.", now: "", secret: true) { typed in
@@ -168,6 +190,46 @@ struct AtriumSettingsView: View {
             }
         }
     }
+}
+
+private extension AtriumSettingsView {
+    /// What the Readers card says first: where the notes go (the privacy policy, The AI reader).
+    var readersNotice: some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text("Where your notes go").font(StyType.ui).foregroundStyle(Sty.ink)
+            Text("A reader reads your notes to convert handwriting, file notes and find related ones. Your notes go only to the addresses you enter here, usually a program on your own atrium or computer. If an address belongs to a service run by someone else, the notes it reads are sent to that service, under its own privacy policy.")
+                .font(StyType.small).foregroundStyle(Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(StySize.space3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Sty.honeyTint, in: StyShape.md)
+    }
+}
+
+private let readerOutsideKey = "styliReaderOutsideOK"
+
+private struct OutsideReader {
+    let host: String
+    let go: () -> Void
+}
+
+/// The host of a reader address when it is outside the person's own network: not this device, a private range, a
+/// Tailscale address or a local name. nil for an empty or local address.
+func outsideHost(_ address: String) -> String? {
+    let a = address.trimmingCharacters(in: .whitespaces)
+    guard !a.isEmpty else { return nil }
+    let withScheme = a.contains("://") ? a : "http://" + a
+    guard let host = URLComponents(string: withScheme)?.host?.lowercased(), !host.isEmpty else { return nil }
+    if host == "localhost" || host == "::1" || !host.contains(".") && !host.contains(":") { return nil }
+    for suffix in [".local", ".lan", ".home", ".home.arpa", ".internal", ".ts.net"] where host.hasSuffix(suffix) { return nil }
+    let parts = host.split(separator: ".").compactMap { Int($0) }
+    if parts.count == 4 {
+        let (a0, a1) = (parts[0], parts[1])
+        if a0 == 10 || a0 == 127 || (a0 == 192 && a1 == 168) || (a0 == 172 && (16...31).contains(a1))
+            || (a0 == 100 && (64...127).contains(a1)) || (a0 == 169 && a1 == 254) { return nil }
+    }
+    if host.hasPrefix("fd") || host.hasPrefix("fe80") { return nil }
+    return host
 }
 
 /// Calls a gomobile method that returns (string, error) via an out-parameter NSErrorPointer.

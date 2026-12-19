@@ -1,0 +1,129 @@
+import XCTest
+
+/// Opens Styli's iMessage app inside the simulator's Messages, the way a person does, to see that it comes up (not the
+/// blank sheet) and to photograph it for the App Store's iMessage screenshots. Built only by the iMessage pictures
+/// workflow (.github/workflows/imessage.yml), which adds this target to a copy of the project; never part of the app.
+final class MessagesPickerUITests: XCTestCase {
+    private let out = ProcessInfo.processInfo.environment["STYLI_SHOTS_DIR"] ?? "/tmp/styli-imessage"
+
+    override func setUp() {
+        continueAfterFailure = true
+        try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+    }
+
+    func testStyliInMessages() throws {
+        // The app writes a sample shelf into the app group, so the picker has notes to show.
+        let styli = XCUIApplication()
+        styli.launchArguments = ["-styliShots", "YES", "-styliMessagesSample", "YES"]
+        styli.launch()
+        sleep(6)
+        styli.terminate()
+
+        let sms = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
+        sms.launch()
+        sleep(4)
+        dismissSheets(sms)
+        dump(sms, "1-messages")
+        shoot("step-1-messages")
+
+        // A conversation: the first one listed, or a new message to a made-up number.
+        if !openFirstConversation(sms) { newConversation(sms) }
+        sleep(2)
+        dump(sms, "2-conversation")
+        shoot("step-2-conversation")
+
+        // The apps: the plus beside the text field, then Styli, under More when it is not listed at once.
+        XCTAssertTrue(tapFirst(sms, ["Apps", "plus", "Add", "More apps"], kinds: [.button]), "no apps button")
+        sleep(2)
+        dump(sms, "3-apps")
+        shoot("step-3-apps")
+        // The apps list: Styli is a row in it, often below the first screenful, so the list is scrolled until it shows.
+        let styliRow = sms.cells.matching(NSPredicate(format: "identifier CONTAINS 'app.styli.ink.messages' OR label == 'Styli'")).firstMatch
+        let anyRow = sms.cells.matching(NSPredicate(format: "identifier CONTAINS 'MSMessageExtensionBalloonPlugin'")).firstMatch
+        var tries = 0
+        while !(styliRow.exists && styliRow.isHittable) && tries < 8 {
+            if anyRow.exists { anyRow.swipeUp() } else { sms.swipeUp() }
+            sleep(1)
+            tries += 1
+        }
+        dump(sms, "4-more")
+        shoot("step-4-more")
+        XCTAssertTrue(styliRow.exists, "Styli is not in the apps")
+        if styliRow.exists { styliRow.tap() }
+        sleep(6)
+        dump(sms, "5-styli")
+        shoot("imessage-compact")
+        // The expanded sheet, the one the App Store shows.
+        let grabber = sms.otherElements["Grabber"]
+        if grabber.exists { grabber.swipeUp() } else { sms.swipeUp() }
+        sleep(4)
+        dump(sms, "6-expanded")
+        shoot("imessage-expanded")
+        XCTAssertTrue(sms.staticTexts["Folders"].exists || sms.textFields["Search notes and recordings"].exists
+                      || sms.staticTexts["No notes yet"].exists, "the Styli picker did not come up")
+    }
+
+    // MARK: helpers
+
+    private func dismissSheets(_ app: XCUIApplication) {
+        for label in ["Continue", "Not Now", "OK", "Done", "Close", "Later"] {
+            let b = app.buttons[label]
+            if b.exists && b.isHittable { b.tap(); sleep(1) }
+        }
+    }
+
+    private func openFirstConversation(_ app: XCUIApplication) -> Bool {
+        let cell = app.cells.firstMatch
+        guard cell.waitForExistence(timeout: 3), cell.isHittable else { return false }
+        cell.tap()
+        return true
+    }
+
+    private func newConversation(_ app: XCUIApplication) {
+        _ = tapFirst(app, ["compose", "Compose", "New Message", "square.and.pencil"], kinds: [.button])
+        sleep(2)
+        let to = app.textFields.firstMatch
+        if to.waitForExistence(timeout: 3) {
+            to.tap()
+            to.typeText("5555550123\n")
+        }
+        sleep(1)
+    }
+
+    private enum Kind { case button, cell, staticText, image, any }
+
+    private func tapFirst(_ app: XCUIApplication, _ labels: [String], kinds: [Kind]) -> Bool {
+        for label in labels {
+            for kind in kinds {
+                let q: XCUIElementQuery
+                switch kind {
+                case .button: q = app.buttons
+                case .cell: q = app.cells
+                case .staticText: q = app.staticTexts
+                case .image: q = app.images
+                case .any: q = app.descendants(matching: .any)
+                }
+                let exact = q[label]
+                if exact.exists && exact.isHittable { exact.tap(); return true }
+                let like = q.matching(NSPredicate(format: "label CONTAINS[c] %@ OR identifier CONTAINS[c] %@", label, label)).firstMatch
+                if like.exists && like.isHittable { like.tap(); return true }
+            }
+        }
+        return false
+    }
+
+    private func dump(_ app: XCUIApplication, _ name: String) {
+        print("STYLI-TREE-BEGIN \(name)")
+        print(app.debugDescription)
+        print("STYLI-TREE-END \(name)")
+    }
+
+    private func shoot(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let a = XCTAttachment(screenshot: shot)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+        try? shot.pngRepresentation.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name).png"))
+    }
+}

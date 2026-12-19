@@ -47,7 +47,8 @@ SIZES = {
 # Watch screenshots are uploaded raw as captured: no frame, background or text is added.
 WATCH_SIZES = ((416, 496), (422, 514))
 
-# Messages screenshots are captured by hand — MobileSMS is not automatable in CI — and
+# Messages screenshots come from the iMessage workflow (.github/workflows/imessage.yml), which drives Messages in the
+# simulator; older hand-captured ones are
 # committed under apple/StyliMessages/screenshots/{iphone,ipad}/. They are only validated here.
 IMESSAGE_SIZES = {
     "iphone": ((1290, 2796), (1320, 2868)),   # 6.7" and 6.9" iPhone

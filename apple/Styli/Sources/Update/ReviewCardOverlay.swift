@@ -3,7 +3,7 @@ import StyliKit
 import SwiftUI
 import UIKit
 
-/// The review page, opened only from Settings, Help, For developers. App Store rule 5.6.1 bars a page of our own before
+/// The review page, opened only from the review button at the bottom of Settings and from For developers. App Store rule 5.6.1 bars a page of our own before
 /// Apple's rating sheet, so ReviewPrompt asks with Apple's sheet alone and never shows this page.
 @MainActor
 final class ReviewCard: ObservableObject {
@@ -13,15 +13,37 @@ final class ReviewCard: ObservableObject {
     func preview() { withAnimation(styMotion(.easeInOut(duration: 0.25))) { showing = true } }
     func dismiss() { withAnimation(styMotion(.easeInOut(duration: 0.25))) { showing = false } }
 
-    /// Apple's own rating sheet, over the app, once the page has gone.
+    /// The App Store's own write-a-review page for Styli, once the page has gone. Its address comes from the App Store's
+    /// public lookup (the same one the update check asks), kept once found. Before Styli is on the store (TestFlight),
+    /// the lookup finds nothing and Apple's rating sheet is asked for instead.
     func leaveReview() {
         dismiss()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000)
+            if let id = await Self.storeId(), let url = URL(string: "https://apps.apple.com/app/id\(id)?action=write-review") {
+                await UIApplication.shared.open(url)
+                return
+            }
             guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }) else { return }
             if #available(iOS 18.0, *) { AppStore.requestReview(in: scene) } else { SKStoreReviewController.requestReview(in: scene) }
         }
+    }
+
+    private static let storeIdKey = "styliStoreTrackId"
+
+    /// Styli's App Store number, from the lookup by bundle id.
+    private static func storeId() async -> Int? {
+        let saved = UserDefaults.standard.integer(forKey: storeIdKey)
+        if saved > 0 { return saved }
+        guard let bundleId = Bundle.main.bundleIdentifier,
+              let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundleId)") else { return nil }
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let first = (json["results"] as? [[String: Any]])?.first,
+              let id = first["trackId"] as? Int else { return nil }
+        UserDefaults.standard.set(id, forKey: storeIdKey)
+        return id
     }
 }
 

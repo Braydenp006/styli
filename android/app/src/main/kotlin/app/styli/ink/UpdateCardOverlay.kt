@@ -172,7 +172,7 @@ fun UpdateCardOverlay() {
 }
 
 /**
- * The review page's state. It is opened only from Settings, Help, For developers: a page of Styli's own before the store's
+ * The review page's state. It is opened only from the review button at the bottom of Settings and from For developers: a page of Styli's own before the store's
  * review is not shown to people on its own (the stores' review rules).
  */
 object ReviewCard {
@@ -206,7 +206,7 @@ fun ReviewCardOverlay() {
     )
 }
 
-private fun eased(t: Float, from: Float, to: Float): Float {
+internal fun eased(t: Float, from: Float, to: Float): Float {
     val x = ((t - from) / max(to - from, 0.0001f)).coerceIn(0f, 1f)
     return x * x * (3 - 2 * x)
 }
@@ -263,7 +263,7 @@ private fun HoneyInkPage(key: String, heading: String, action: String, later: St
 }
 
 /** The traced strokes, each drawn from its first point to its last as the pen reaches it ([p] from 0 to 1). */
-private fun DrawScope.drawTraced(art: List<IntArray>, p: Float, ink: Color) {
+internal fun DrawScope.drawTraced(art: List<IntArray>, p: Float, ink: Color) {
     if (art.isEmpty() || p <= 0f) return
     val kx = size.width / 1000f
     val ky = size.height / 1000f
