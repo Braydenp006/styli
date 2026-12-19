@@ -32,6 +32,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -964,25 +966,64 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             }
             // The panel stays composed (only unplaced while shut), so opening it the first time does not build the whole tree mid-slide.
             // In tablet landscape it runs under the section pill, so the pill frosts the panel's edge and the colours meet.
-            Box(Modifier.width(PANEL_W + railW).fillMaxHeight().shownOnlyIf(panelSeen).graphicsLayer { translationX = (slide.value - 1f) * (PANEL_W + railW).toPx() }) {
-                FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, startPad = if (sideBar) railW else 0.dp, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
+            // Brayden's folder tab: the panel is a drawer, always a little open at the left edge (beside the rail on a tablet in
+            // landscape), with a thin honey line down its edge; shut, only that sliver shows.
+            Box(Modifier.width(PANEL_W + railW).fillMaxHeight().shownOnlyIf(tab == 0)
+                .graphicsLayer { translationX = drawerShownPx(slide.value, (PANEL_W + railW).toPx(), (railW + DRAWER_REST).toPx()) - (PANEL_W + railW).toPx() }
+                .drawWithContent { drawContent(); drawRect(sty.honey.copy(alpha = 0.55f), topLeft = Offset(size.width - 1.5.dp.toPx(), 0f), size = androidx.compose.ui.geometry.Size(1.5.dp.toPx(), size.height)) }) {
+                Box(Modifier.then(if (panelSeen) Modifier else Modifier.clearAndSetSemantics { })) {
+                    FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, startPad = if (sideBar) railW else 0.dp, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
+                }
             }
             }
-            // The folder tab on the left edge, halfway down (beside the rail on a tablet in landscape), over the panel when
-            // it is open (not pushed by it): it opens and closes the folder panel and points back while the panel is open.
+            // The folder tab rides the drawer's right edge, low down: drag it and the folders come out under the finger (past
+            // half way, or a flick, they open; short of it they go back to the sliver), tap it to open or close them.
             if (tab == 0) {
-                val tabShape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
-                Box(
-                    Modifier.align(Alignment.CenterStart).padding(start = if (sideBar) railW else 0.dp)
-                        .size(44.dp, 68.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { ui.panelOpen = !ui.panelOpen }
-                        .semantics { contentDescription = if (ui.panelOpen) "Close the folders" else "Folders" },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
+                val tabScope = androidx.compose.runtime.rememberCoroutineScope()
+                val honeyEdge = sty.honey.copy(alpha = 0.55f)
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val tabY = maxHeight * DRAWER_TAB_AT - DRAWER_TAB_H / 2
                     Box(
-                        Modifier.size(30.dp, 68.dp).shadow(6.dp, tabShape).clip(tabShape).background(sty.surface).background(sty.honeyTint)
-                            .border(2.dp, sty.honeyText, tabShape),
-                        contentAlignment = Alignment.Center,
-                    ) { Box(Modifier.rotate(if (ui.panelOpen) 180f else 0f)) { StyIcon(Ic.CHEVRON, sty.ink, 20.dp) } }
+                        Modifier.offset { IntOffset(drawerShownPx(slide.value, (PANEL_W + railW).toPx(), (railW + DRAWER_REST).toPx()).roundToInt(), tabY.roundToPx()) }
+                            .size(44.dp, DRAWER_TAB_H)
+                            .pointerInput(railW) {
+                                val panelPx = (PANEL_W + railW).toPx()
+                                val flick = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                                detectHorizontalDragGestures(
+                                    onDragStart = { flick.resetTracking(); panelDragging = true; tabScope.launch { slideAnim.stop() } },
+                                    onDragCancel = { panelDragging = false; tabScope.launch { slideAnim.animateTo(if (ui.panelOpen) 1f else 0f, slideSpring) } },
+                                    onDragEnd = {
+                                        panelDragging = false
+                                        val v = flick.calculateVelocity().x
+                                        val open = if (kotlin.math.abs(v) > 1200f) v > 0f else slideAnim.value > 0.5f
+                                        ui.panelOpen = open
+                                        tabScope.launch { slideAnim.animateTo(if (open) 1f else 0f, slideSpring) }
+                                    },
+                                ) { change, d ->
+                                    change.consume()
+                                    flick.addPosition(change.uptimeMillis, change.position)
+                                    tabScope.launch { slideAnim.snapTo((slideAnim.value + d / panelPx).coerceIn(0f, 1f)) }
+                                }
+                            }
+                            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { ui.panelOpen = !ui.panelOpen }
+                            .semantics { contentDescription = if (ui.panelOpen) "Close the folders" else "Folders" },
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Box(
+                            Modifier.size(DRAWER_TAB_W, DRAWER_TAB_H)
+                                .background(sty.sidebar, androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 11.dp, bottomEnd = 11.dp))
+                                .drawBehind {
+                                    // Top, rounded end and bottom, left open where the tab meets the drawer.
+                                    val k = 11.dp.toPx(); val w = 1.5.dp.toPx(); val x = size.width - w / 2; val t = w / 2; val b = size.height - w / 2
+                                    val p = androidx.compose.ui.graphics.Path().apply {
+                                        moveTo(0f, t); lineTo(x - k, t); quadraticTo(x, t, x, t + k)
+                                        lineTo(x, b - k); quadraticTo(x, b, x - k, b); lineTo(0f, b)
+                                    }
+                                    drawPath(p, honeyEdge, style = Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { Box(Modifier.graphicsLayer { rotationZ = 180f * slide.value }) { StyIcon(Ic.CHEVRON, sty.ink, 16.dp) } }
+                    }
                 }
             }
             if (tab == 0) {
@@ -1777,6 +1818,13 @@ internal fun markdownCoverText(file: NoteFile): String = try {
 } catch (_: Exception) { "" }
 
 private val PANEL_W = 300.dp // the folder panel's width
+private val DRAWER_REST = 6.dp // how much of the folder panel shows when it is shut
+private val DRAWER_TAB_W = 22.dp
+private val DRAWER_TAB_H = 60.dp
+private const val DRAWER_TAB_AT = 0.74f // how far down the screen the folder tab sits
+
+/** How far out the folder drawer is, in pixels from the screen's left edge, at `slide` (0 shut, 1 open). */
+private fun drawerShownPx(slide: Float, openPx: Float, restPx: Float) = restPx + slide * (openPx - restPx)
 private val PILL_H = StySize.space2 * 2 + 56.dp // the glass section pill's height along the bottom: 56 dp of tabs, padded
 private val REC_ROW_H = 72.dp // what the recording bar adds to the pill's height in portrait (measured on the emulator)
 private val REC_COL_W = 80.dp // what the recording bar adds to the pill's width in tablet landscape (measured on the emulator)

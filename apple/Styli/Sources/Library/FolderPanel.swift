@@ -10,6 +10,8 @@ struct FolderPanel: View {
     @EnvironmentObject private var model: LibraryModel
     /// A note is open under the panel: rows have no menu.
     let inNote: Bool
+    /// In the Tabularium's drawer (FolderDrawer), which moves it and its tab itself.
+    var drawer = false
     let onFolder: (Folder?) -> Void // nil is the Tabularium itself
     let onFile: (NoteFile) -> Void
     @State private var dragX: CGFloat = 0
@@ -49,7 +51,7 @@ struct FolderPanel: View {
         .background(Sty.bg.ignoresSafeArea())
         .background(GeometryReader { g in Color.clear.onAppear { panelW = g.size.width }.onChange(of: g.size.width) { _, w in panelW = w } })
         // Pulled out by a swipe from the Tabularium, it follows the finger until it is let go.
-        .offset(x: dragX - (model.panelShown ? 0 : max(0, panelW - (model.panelPeek ?? panelW))))
+        .offset(x: drawer ? 0 : dragX - (model.panelShown ? 0 : max(0, panelW - (model.panelPeek ?? panelW))))
         .simultaneousGesture(
             DragGesture(minimumDistance: 16)
                 .onChanged { g in
@@ -76,7 +78,8 @@ struct FolderPanel: View {
                     } else {
                         withAnimation(styMotion(.spring(response: 0.32, dampingFraction: 0.86))) { dragX = 0 }
                     }
-                }
+                },
+            including: drawer ? .subviews : .all // the drawer has its own swipe
         )
         .onAppear {
             // Whatever folder is open shows unfolded, with the ones above it.
@@ -169,23 +172,8 @@ struct FolderArrowButton: View {
     var size: CGFloat = 44
     var back = false
     var turned: Bool? = nil // the panel's arrow: which way the chevron points, turning the moment the panel is told to move
-    /// The Tabularium's folder tab: a small tab standing out of the left edge, halfway down the screen, in place of the
-    /// square arrow (the folder tab mockup). `size` still names it for the panel's arrow (PanelArrow) to find its spot.
-    var tab = false
-
     var body: some View {
         Button { withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = !back } } label: {
-            if tab {
-                let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 14, topTrailing: 14), style: .continuous)
-                StyIcon(ic: .chevron, size: 18).rotationEffect(.degrees(turned ?? back ? 180 : 0))
-                    .frame(width: 30, height: 68)
-                    .background(Sty.honeyTint, in: shape)
-                    .background(Sty.surface, in: shape)
-                    .overlay { TabEdge().stroke(Sty.honeyText, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)) }
-                    .styDepth(.card, in: shape)
-                    .frame(width: 44, height: 68, alignment: .leading) // a touch target wider than the tab
-                    .contentShape(Rectangle())
-            } else {
                 let shape = RoundedRectangle(cornerRadius: size * 14 / 44, style: .continuous)
                 StyIcon(ic: .chevron, size: size / 2).rotationEffect(.degrees(turned ?? back ? 180 : 0))
                     .frame(width: size, height: size)
@@ -193,7 +181,6 @@ struct FolderArrowButton: View {
                     .background(Sty.bg.opacity(0.7), in: shape)
                     .overlay { shape.strokeBorder(Sty.honeyText, lineWidth: 2) }
                     .styDepth(.card, in: shape)
-            }
         }
         .buttonStyle(.plain).accessibilityLabel(back ? "Close the folders" : "Folders")
         // Where it sits on the screen, so the panel's arrow (PanelArrow) stands on exactly the same spot.
@@ -209,7 +196,7 @@ struct FolderArrowButton: View {
     }
 }
 
-/// The tab's outline: its top, its rounded outer end and its bottom, left open where it meets the screen's edge.
+/// The tab's outline: its top, its rounded outer end and its bottom, left open where it meets the drawer's edge.
 private struct TabEdge: SwiftUI.Shape {
     func path(in r: CGRect) -> Path {
         let k: CGFloat = 14, x = r.maxX - 1, top = r.minY + 1, bottom = r.maxY - 1
@@ -237,11 +224,11 @@ struct PanelArrow: View {
         GeometryReader { g in
             if let r = model.arrowFrames[size] {
                 let me = g.frame(in: .global)
-                FolderArrowButton(size: size, back: true, turned: open, tab: !inNote)
+                FolderArrowButton(size: size, back: true, turned: open)
                     .position(x: r.midX - me.minX, y: r.midY - me.minY)
                     .transaction { $0.animation = nil } // never bounce vertically when arrowFrames settles on first tap
             } else {
-                FolderArrowButton(size: size, back: true, turned: open, tab: !inNote)
+                FolderArrowButton(size: size, back: true, turned: open)
                     .padding(.leading, inNote ? StySize.space3 : 0).padding(.bottom, inNote ? StySize.space4 : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: inNote ? .bottomLeading : .leading)
                     .transaction { $0.animation = nil }
@@ -251,5 +238,94 @@ struct PanelArrow: View {
         .allowsHitTesting(open)
         // Closing, it turns round at once over the closed arrow's spot, then goes once the panel has slid away.
         .animation(open ? nil : .linear(duration: 0.01).delay(0.3)) { $0.opacity(open ? 1 : 0) } // only the fade waits, not the turn
+    }
+}
+
+/// The Tabularium's folders, as a drawer (Brayden's folder tab): always a little open at the left edge, a narrow tab with a
+/// thin honey edge standing out of it low on the screen. Drag the tab and the folders come out under the finger with the tab
+/// riding their right edge; let go past half way and they open, short of it and they go back to the sliver. A tap on the tab
+/// opens or closes them; a swipe left on the open folders, or a tap on the page beside them, closes them.
+struct FolderDrawer: View {
+    @EnvironmentObject private var model: LibraryModel
+    let onFolder: (Folder?) -> Void
+    let onFile: (NoteFile) -> Void
+    static let rest: CGFloat = 6 // how much of the folders shows when they are closed
+    static let tabW: CGFloat = 22, tabH: CGFloat = 60
+    static let tabAt: CGFloat = 0.74 // how far down the page the tab sits
+    @State private var dragFrom: CGFloat?
+
+    var body: some View {
+        GeometryReader { g in
+            let w = max(0, g.size.width - Self.tabW - 10) // open, the tab still fits beside them
+            let shown = min(w, max(Self.rest, model.panelPeek ?? (model.panelShown ? w : Self.rest)))
+            let turn = (shown - Self.rest) / max(1, w - Self.rest)
+            ZStack(alignment: .topLeading) {
+                if model.panelShown {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { set(false) }.accessibilityHidden(true)
+                }
+                FolderPanel(inNote: false, drawer: true, onFolder: onFolder, onFile: onFile)
+                    .frame(width: w)
+                    .allowsHitTesting(model.panelShown && model.panelPeek == nil)
+                    .accessibilityHidden(!model.panelShown)
+                    .overlay(alignment: .trailing) { Rectangle().fill(Sty.honey.opacity(0.55)).frame(width: 1.5).ignoresSafeArea() }
+                    .styDepth(.card, in: Rectangle())
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 16, coordinateSpace: .global)
+                            .onChanged { v in
+                                guard model.panelShown || dragFrom != nil else { return }
+                                if dragFrom == nil {
+                                    guard v.translation.width < -12, abs(v.translation.width) > abs(v.translation.height) * 1.3 else { return }
+                                    dragFrom = w
+                                }
+                                follow(min(w, w + v.translation.width))
+                            }
+                            .onEnded { v in end(v, w) }
+                    )
+                    .overlay(alignment: .topTrailing) {
+                        tab(turn: turn)
+                            .offset(x: 44, y: g.size.height * Self.tabAt - Self.tabH / 2) // the tab stands at the left of its 44 point touch target
+                            .gesture(
+                                DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                                    .onChanged { v in
+                                        if dragFrom == nil { dragFrom = shown }
+                                        follow(min(w, max(Self.rest, (dragFrom ?? shown) + v.translation.width)))
+                                    }
+                                    .onEnded { v in end(v, w) }
+                            )
+                    }
+                    .offset(x: shown - w)
+            }
+        }
+    }
+
+    private func tab(turn: CGFloat) -> some View {
+        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 11, topTrailing: 11), style: .continuous)
+        return StyIcon(ic: .chevron, size: 14).rotationEffect(.degrees(180 * turn))
+            .frame(width: Self.tabW, height: Self.tabH)
+            .background(Sty.bg, in: shape)
+            .overlay { TabEdge().stroke(Sty.honey.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)) }
+            .frame(width: 44, height: Self.tabH, alignment: .leading) // a touch target wider than the tab
+            .contentShape(Rectangle())
+            .onTapGesture { set(!model.panelShown) }
+            .accessibilityElement()
+            .accessibilityLabel(model.panelShown ? "Close the folders" : "Folders")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { set(!model.panelShown) }
+    }
+
+    private func follow(_ x: CGFloat) {
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { model.panelPeek = x }
+    }
+
+    private func end(_ v: DragGesture.Value, _ w: CGFloat) {
+        guard let from = dragFrom else { return }
+        dragFrom = nil
+        let landing = from + v.predictedEndTranslation.width
+        set(landing > w / 2)
+    }
+
+    private func set(_ open: Bool) {
+        withAnimation(styMotion(.spring(response: 0.32, dampingFraction: 0.88))) { model.panelShown = open; model.panelPeek = nil }
     }
 }

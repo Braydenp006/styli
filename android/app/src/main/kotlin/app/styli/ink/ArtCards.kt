@@ -185,18 +185,13 @@ fun ArtCardOverlay() {
             TextButton({ if (kind == ArtCards.Kind.CRASH) ArtCards.forget(context); ArtCards.home() }, Modifier.alpha(eased(t, 0.3f, 0.46f))) {
                 Text(link, color = sty.onHoney.copy(alpha = 0.62f), style = MaterialTheme.typography.bodyLarge)
             }
-            if (kind == ArtCards.Kind.CRASH) {
-                Text("The report opens in an email first. It holds what went wrong in Styli's code, your device model and system version, never your notes.",
-                    color = sty.onHoney.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                    modifier = Modifier.alpha(eased(t, 0.3f, 0.46f)))
-            }
         }
     }
 }
 
 /**
- * The cards' raised button, as Brayden's mockups draw it: a honey block outlined in charcoal, its right and bottom faces
- * in a deeper honey so it stands off the page; pressed, the face sinks onto its sides. The review button in Settings and
+ * The cards' raised button, as Brayden's mockups draw it: a block in charcoal ink lines with its right and bottom faces
+ * drawn as depth, nothing filled in on the honey page; pressed, the face sinks onto its sides. The review button in Settings and
  * the cards' own buttons (HoneyBlockButton.swift on the iPhone).
  */
 @Composable
@@ -205,8 +200,9 @@ fun HoneyBlockButton(title: String, onHoney: Boolean = false, width: Dp? = null,
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val depth = 7.dp
-    val face = if (onHoney) Color(0xFFFAC261) else sty.honey
-    val side = if (onHoney) Color(0xFFD67814) else Color(0xFFC7750D)
+    // As Brayden draws it: on the honey page the block is ink lines alone; on paper (Settings) honey with the same lines.
+    val face = if (onHoney) Color.Transparent else sty.honey
+    val side = if (onHoney) Color.Transparent else sty.honey
     val ink = sty.onHoney
     val down = if (pressed) depth - 2.dp else 0.dp
     Box(

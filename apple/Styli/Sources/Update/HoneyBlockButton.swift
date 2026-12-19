@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The cards' raised button, drawn as Brayden's crash page draws it: a honey block outlined in charcoal ink, its right and
-/// bottom faces in a deeper honey so it stands off the page. Pressed, the face sinks onto its sides. Used for the review
+/// The cards' raised button, drawn as Brayden's card mockups draw it: a block in charcoal ink lines, its right and bottom
+/// faces drawn as depth so it stands off the page, and nothing filled in on the honey page. Pressed, the face sinks onto
+/// its sides. Used for the review
 /// button at the bottom of Settings and for Send Crash Report.
 struct HoneyBlockButton: View {
     let title: String
@@ -32,8 +33,10 @@ private struct HoneyBlockStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let down: CGFloat = configuration.isPressed ? depth - 2 : 0
         let ink = Sty.onHoney
-        let face = onHoney ? Color(red: 0.98, green: 0.76, blue: 0.38) : Sty.honey
-        let side = onHoney ? Color(red: 0.84, green: 0.47, blue: 0.08) : Color(red: 0.78, green: 0.46, blue: 0.05)
+        // As Brayden draws it: on the honey page the block is ink lines alone, the page showing through; on paper (the
+        // review button in Settings) it is honey with the same ink lines. No other shades.
+        let face = onHoney ? Color.clear : Sty.honey
+        let side = onHoney ? Color.clear : Sty.honey
         return configuration.label
             // The face, which sinks onto its sides when pressed, carrying the words with it.
             .background { Rectangle().fill(face).overlay { Rectangle().strokeBorder(ink, lineWidth: 1.8) } }
