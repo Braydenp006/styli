@@ -1,0 +1,271 @@
+{
+  "title": "Styli screenshots",
+  "intro": "Every picture CI took of the latest build on main, with sample notes only, sorted by platform and form factor. Click a picture to see it full size.",
+  "threshold": 0.001,
+  "tolerance": 32,
+  "columns": 4,
+  "skip_folders": [
+    "changes"
+  ],
+  "platforms": [
+    {
+      "name": "iPhone and iPad",
+      "folder": "apple",
+      "forms": [
+        {
+          "name": "iPhone",
+          "match": "re:shot-(?!ipad-|watch-|duo-|[0-9A-F]{8}-).*",
+          "width": 200,
+          "prefix": "shot-"
+        },
+        {
+          "name": "iPad",
+          "match": "shot-ipad-*",
+          "width": 260
+        },
+        {
+          "name": "Apple Watch",
+          "match": "shot-watch-*",
+          "width": 160
+        },
+        {
+          "name": "Launch check",
+          "match": "re:shot-[0-9A-F]{8}-.*",
+          "width": 180,
+          "prefix": "shot-"
+        }
+      ]
+    },
+    {
+      "name": "iPhone Duo",
+      "folder": "duo",
+      "forms": [
+        {
+          "name": "Outer screen",
+          "match": "*shot-duo-outer-*",
+          "width": 200
+        },
+        {
+          "name": "Inner screen",
+          "match": "*shot-duo-inner-*",
+          "width": 300
+        },
+        {
+          "name": "App Store slides",
+          "match": "*iphone-duo/*",
+          "width": 200
+        }
+      ]
+    },
+    {
+      "name": "iMessage",
+      "folder": "imessage",
+      "forms": [
+        {
+          "name": "iPad",
+          "match": "*iPad*",
+          "width": 260
+        },
+        {
+          "name": "iPhone",
+          "match": "*",
+          "width": 200
+        }
+      ]
+    },
+    {
+      "name": "Android",
+      "folder": "android",
+      "forms": [
+        {
+          "name": "Phone",
+          "match": "phone-*",
+          "width": 200
+        },
+        {
+          "name": "Tablet",
+          "match": "re:tablet-(?!turned-).*",
+          "width": 360,
+          "prefix": "tablet-"
+        },
+        {
+          "name": "Tablet, upright",
+          "match": "tablet-turned-*",
+          "width": 240
+        },
+        {
+          "name": "Foldable, open",
+          "match": "fold-inner-*",
+          "width": 300
+        },
+        {
+          "name": "Foldable, closed",
+          "match": "fold-outer-*",
+          "width": 200
+        },
+        {
+          "name": "Wear OS watch",
+          "match": "wear-*",
+          "width": 160
+        }
+      ]
+    },
+    {
+      "name": "Android messaging",
+      "folder": "android-messaging",
+      "forms": [
+        {
+          "name": "Phone",
+          "match": "*",
+          "width": 200
+        }
+      ]
+    },
+    {
+      "name": "Desktop and web",
+      "folder": "desktop-and-web",
+      "forms": [
+        {
+          "name": "Windows desktop",
+          "match": "windows-desktop-*",
+          "width": 380
+        },
+        {
+          "name": "macOS and Linux desktop",
+          "match": "macos-linux-desktop-*",
+          "width": 380
+        },
+        {
+          "name": "Web on a phone, Chromium",
+          "match": "windows-phone-*",
+          "width": 200
+        },
+        {
+          "name": "Web on a phone, WebKit",
+          "match": "macos-linux-phone-*",
+          "width": 200
+        }
+      ]
+    },
+    {
+      "name": "App Store",
+      "folder": "appstore",
+      "forms": [
+        {
+          "name": "iPhone",
+          "match": "iphone/*",
+          "width": 200
+        },
+        {
+          "name": "iPad",
+          "match": "ipad/*",
+          "width": 260
+        },
+        {
+          "name": "iPhone Duo",
+          "match": "iphone-duo/*",
+          "width": 200
+        },
+        {
+          "name": "Apple Watch",
+          "match": "watch/*",
+          "width": 160
+        },
+        {
+          "name": "iMessage",
+          "match": "imessage/*",
+          "width": 200
+        },
+        {
+          "name": "Header and search card",
+          "match": "*",
+          "width": 420
+        }
+      ]
+    },
+    {
+      "name": "Google Play",
+      "folder": "play",
+      "forms": [
+        {
+          "name": "Phone",
+          "match": "phone/*",
+          "width": 200
+        },
+        {
+          "name": "7-inch tablet",
+          "match": "tablet7/*",
+          "width": 300
+        },
+        {
+          "name": "10-inch tablet",
+          "match": "tablet/*",
+          "width": 300
+        },
+        {
+          "name": "Wear OS",
+          "match": "wear/*",
+          "width": 160
+        },
+        {
+          "name": "Feature graphic",
+          "match": "*",
+          "width": 420
+        }
+      ]
+    }
+  ],
+  "readme": {
+    "height": 900,
+    "max_width": 1800,
+    "images": [
+      {
+        "name": "iphone",
+        "frame": "phone",
+        "shots": [
+          "apple/shot-tabularium.png",
+          "apple/shot-tabularium-dark.png"
+        ],
+        "caption": "iPhone, light and dark"
+      },
+      {
+        "name": "android-phone",
+        "frame": "phone",
+        "shots": [
+          "android/phone-light-tabularium.png",
+          "android/phone-dark-tabularium.png"
+        ],
+        "caption": "Android phone, light and dark"
+      },
+      {
+        "name": "ipad",
+        "frame": "tablet",
+        "shots": [
+          "apple/shot-ipad-note.png",
+          "apple/shot-ipad-note-dark.png"
+        ],
+        "caption": "iPad, light and dark"
+      },
+      {
+        "name": "android-tablet",
+        "frame": "tablet",
+        "height": 700,
+        "shots": [
+          "android/tablet-light-nexus.png",
+          "android/tablet-dark-nexus.png"
+        ],
+        "caption": "Android tablet, light and dark"
+      },
+      {
+        "name": "desktop",
+        "frame": "desktop",
+        "height": 700,
+        "shots": [
+          "desktop-and-web/windows-desktop-light-note.png",
+          "desktop-and-web/windows-desktop-dark-note.png"
+        ],
+        "caption": "Desktop app, light and dark"
+      }
+    ]
+  }
+}

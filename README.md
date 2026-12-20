@@ -79,11 +79,12 @@ Phase 1 (the Go core on one machine) is complete! There is a hub server with a J
 
 The design is in `docs/DESIGN.md`.
 
-## Screenshot of it now
+## Screenshots
 
-It right now looks like garbage but I'll get on that
+The latest build on main, light and dark. CI takes these and keeps them current. Every screen on every device is in the [screenshots gallery](https://github.com/braydenp006/styli/tree/screenshots).
 
-<img width="2558" height="1437" alt="image" src="https://github.com/user-attachments/assets/50856137-d03b-4a3a-ad07-e706d875dd0f" />
+<!-- screenshot-bot:start -->
+<!-- screenshot-bot:end -->
 
 ## Run the hub
 

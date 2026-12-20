@@ -60,10 +60,13 @@ jobs:
           v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
           go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
           "$(go env GOPATH)/bin/gomobile" init
-      - run: make android-core ANDROID_HOME="$ANDROID_HOME"
-      - run: ./gradlew assembleDebug
+      # The emulator is x86_64. The release core is arm64 only, and on the emulator it ran through Android's ARM
+      # translation, where the app closed as soon as it opened (every run since Dec 18). So this build carries an x86_64
+      # core too (-PstyliCore also packages x86_64 for the speech and AI libraries). Phones and tablets get the arm64 build.
+      - run: make android-core-emulator ANDROID_HOME="$ANDROID_HOME"
+      - run: ./gradlew assembleDebug -PstyliCore="$GITHUB_WORKSPACE/out/stylicore-emulator.aar"
         working-directory: android
-      - run: ./gradlew :wear:assembleDebug
+      - run: ./gradlew :wear:assembleDebug -PstyliCore="$GITHUB_WORKSPACE/out/stylicore-emulator.aar"
         working-directory: android
       - name: Let the emulator use the processor's virtualisation
         run: |
@@ -74,14 +77,53 @@ jobs:
           apk=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)
           mkdir -p out/android-shots
           tabs="tabularium nexus audire trash settings"
+          : > out/android-failed.txt
+          broken="" # the device whose first screen would not open: the rest of its screens are skipped, not retried
+          # The status bar always reads 9:41, full battery and full signal, so a picture only changes when the app does.
+          # One picture of the screen. A foldable has two displays, where a plain `screencap -p` writes a warning into the
+          # picture and breaks it: there each display is taken on its own and the largest kept (an off display compresses
+          # to almost nothing). A file that is not a PNG counts as a failed picture, never published.
+          screen_png() { # $1 output path
+            ids=$(adb shell dumpsys SurfaceFlinger --display-id 2>/dev/null | sed -n 's/^Display \([0-9]*\).*/\1/p' | tr -d '\r' || true)
+            if [ "$(echo "$ids" | grep -c .)" -le 1 ]; then
+              adb exec-out screencap -p > "$1" || true
+            else
+              best=0; rm -f "$1"
+              for id in $ids; do
+                adb exec-out screencap -d "$id" -p > "$1.try" || continue
+                size=$(stat -c %s "$1.try")
+                if [ "$(head -c 8 "$1.try" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] && [ "$size" -gt "$best" ]; then
+                  best=$size; mv "$1.try" "$1"
+                fi
+              done
+              rm -f "$1.try"
+            fi
+            if [ "$(head -c 8 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" != 89504e470d0a1a0a ]; then rm -f "$1"; return 1; fi
+          }
+          freeze_status_bar() {
+            adb shell settings put global sysui_demo_allowed 1
+            demo() { adb shell am broadcast -a com.android.systemui.demo -e command "$@" >/dev/null || true; }
+            demo enter
+            demo clock -e hhmm 0941
+            demo battery -e level 100 -e plugged false
+            demo network -e wifi show -e level 4 -e mobile show -e datatype none -e level 4
+            demo notifications -e visible false
+            # Styli hides the navigation bar, and Android then shows a one-time "Viewing full screen" tip that takes the
+            # focus (and would cover the picture). Mark it as already seen.
+            adb shell settings put secure immersive_mode_confirmations confirmed
+          }
           # Launch one activity with retry until it actually holds window focus (avoids photographing
           # the home screen / launcher when swiftshader_indirect is slow to render the first frame).
+          # A screen that never opens gets no picture at all (never the home screen in its place), the crash in the log,
+          # and a line in out/android-failed.txt, which fails the run at the end.
           capture() { # $1 output path, $2 component, $3... extra am start args
             out="$1"; comp="$2"; shift 2
+            if [ -n "$broken" ]; then echo "$out: skipped, the app did not open on $broken" >> out/android-failed.txt; return 0; fi
             for try in 1 2 3; do
-              adb shell input keyevent KEYCODE_WAKEUP
-              adb shell wm dismiss-keyguard
-              adb shell am force-stop app.styli.ink
+              timeout 120 adb wait-for-device || true # the emulator can drop off for a moment; one bad try is not fatal
+              adb shell input keyevent KEYCODE_WAKEUP || true
+              adb shell wm dismiss-keyguard || true
+              adb shell am force-stop app.styli.ink || true
               adb shell am start -W -S -n "$comp" "$@" >/dev/null || true
               up=0
               for _ in $(seq 15); do
@@ -91,10 +133,16 @@ jobs:
               [ $up = 1 ] && break
               focus=$(adb shell dumpsys window | grep -m1 'mCurrentFocus' || true)
               echo "::warning::$out: app not focused on try $try ($focus)"
-              adb logcat -b crash -d | tail -20 || true
             done
+            if [ $up = 0 ]; then
+              echo "::error::$out: the app did not open; its crash follows"
+              adb logcat -d -b crash -b main -s AndroidRuntime:E GoLog:'*' DEBUG:F libc:F ActivityManager:E | tail -80 || true
+              echo "$out: did not open" >> out/android-failed.txt
+              case "$out" in *-tabularium.png) broken=$(basename "$out" .png) ;; esac
+              return 0
+            fi
             sleep 6 # let Compose and sample data finish drawing
-            adb exec-out screencap -p > "$out"
+            if ! screen_png "$out"; then echo "::error::$out: no picture could be taken"; echo "$out: no picture" >> out/android-failed.txt; fi
           }
           shoot() { # $1 the picture's name prefix
             i=0
@@ -131,6 +179,8 @@ jobs:
             adb shell appops set app.styli.ink MANAGE_EXTERNAL_STORAGE allow # the notes folder is in shared storage
             adb shell settings put system accelerometer_rotation 0
             adb shell settings put system user_rotation 0
+            freeze_status_bar
+            broken=""
             shoot "$name-light"
             adb shell cmd uimode night yes
             shoot "$name-dark"
@@ -169,6 +219,8 @@ jobs:
             adb shell wm dismiss-keyguard
             adb install -r -g "$apk"
             adb shell appops set app.styli.ink MANAGE_EXTERNAL_STORAGE allow
+            freeze_status_bar
+            broken=""
             adb emu unfold || true
             sleep 4
             shoot "fold-inner-light" || true
@@ -187,9 +239,11 @@ jobs:
             while adb devices | grep -q emulator; do sleep 2; done
           fi
           ls out/android-shots
+          cat out/android-failed.txt
       # The watch, in a round Wear OS emulator: ready, recording, synced. Non-fatal, because the wear system
       # image is missing from some runners and none of the phone or tablet pictures should depend on it.
       - name: Photograph the watch when a Wear OS image is available
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
           apk=$(find android/wear/build/outputs/apk/debug -name '*.apk' | head -1)
@@ -281,4 +335,13 @@ jobs:
           if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -d out/play-assets ]; then
             python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
             python3 android/tools/play_sync.py out/play-assets || echo "::warning::Play Store screenshot sync did not complete"
+          fi
+      # Last, so every picture that worked is uploaded first: a screen that did not open turns the run red.
+      - name: Check every screen opened
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -s out/android-failed.txt ]; then
+            echo "::error::$(wc -l < out/android-failed.txt) Android screen(s) did not open. The crash is in the photograph step's log."
+            { echo "### Android screens that did not open"; echo; sed 's/^/- /' out/android-failed.txt; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi

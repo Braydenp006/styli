@@ -201,7 +201,7 @@ jobs:
             echo "STYLI-SHOT-BEGIN $id"; base64 -i "shot-$id.jpg" | fold -w 1000; echo "STYLI-SHOT-END $id"
             if [ "$id" = "$phone" ]; then
               # Each section on the iPhone, the folder panel and the Tabularium's menu, populated with sample data.
-              for shot in tabularium nexus audire trash settings panel menu add note audire-open local-ai; do
+              for shot in tabularium tabularium-dark nexus audire trash settings panel menu add note audire-open local-ai; do
                 xcrun simctl terminate "$id" "$bundle" || true
                 case "$shot" in
                   panel) extra="-styliPanel YES"; s=tabularium; mode=light ;;
@@ -210,6 +210,7 @@ jobs:
                   note) extra="-styliNote YES"; s=tabularium; mode=light ;;
                   audire-open) extra="-styliAudireOpen YES"; s=audire; mode=light ;;
                   local-ai) extra="-styliSettingsSection localAI"; s=settings; mode=light ;;
+                  tabularium-dark) extra=""; s=tabularium; mode=dark ;; # the README's light-and-dark iPhone picture
                   nexus|settings) extra=""; s=$shot; mode=dark ;;
                   *) extra=""; s=$shot; mode=light ;;
                 esac

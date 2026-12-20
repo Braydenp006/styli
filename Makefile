@@ -1,7 +1,7 @@
 # Build and test the Go core. Run from the repo root.
 OUT := $(CURDIR)/out
 
-.PHONY: build desktop desktop-audio test test-full cross ui-assets proto proto-swift apple-names android-core ios-core ios-sherpa apple-check
+.PHONY: build desktop desktop-audio test test-full cross ui-assets proto proto-swift apple-names android-core android-core-emulator ios-core ios-sherpa apple-check
 build:
 	cd core && go build -ldflags "-X main.Version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o $(OUT)/styli ./cmd/styli
 
@@ -63,6 +63,14 @@ android-core:
 	mkdir -p android/app/libs
 	cd core && PATH="$$PATH:$$HOME/go/bin" ANDROID_HOME=$(ANDROID_HOME) ANDROID_NDK_HOME=$(ANDROID_HOME)/ndk/$(NDK_VERSION) \
 		gomobile bind -target=android/arm64 -androidapi 30 -javapkg app.styli.core -ldflags="-extldflags=-Wl,-z,max-page-size=16384" -o ../android/app/libs/stylicore.aar ./mobile
+
+# The Go core for the x86_64 Android emulator (CI's screenshots): out/stylicore-emulator.aar, used with
+# ./gradlew assembleDebug -PstyliCore=$(OUT)/stylicore-emulator.aar. On the emulator the arm64 core only runs through
+# Android's ARM translation, where the app closes as it opens.
+android-core-emulator:
+	mkdir -p $(OUT)
+	cd core && PATH="$$PATH:$$HOME/go/bin" ANDROID_HOME=$(ANDROID_HOME) ANDROID_NDK_HOME=$(ANDROID_HOME)/ndk/$(NDK_VERSION) \
+		gomobile bind -target=android/amd64 -androidapi 30 -javapkg app.styli.core -o $(OUT)/stylicore-emulator.aar ./mobile
 
 # The Go core as an Apple framework (apple/Frameworks/Stylicore.xcframework, not committed) for the iPad and iPhone app.
 # Only on a Mac with Xcode: go install golang.org/x/mobile/cmd/gomobile@latest (and gobind), then gomobile init.

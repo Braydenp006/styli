@@ -104,7 +104,7 @@ android {
     }
 }
 
-if (!file("libs/stylicore.aar").exists()) throw GradleException("android/app/libs/stylicore.aar is missing: run `make android-core` from the repo root first (needs gomobile and the NDK, see the Makefile).")
+if (findProperty("styliCore") == null && !file("libs/stylicore.aar").exists()) throw GradleException("android/app/libs/stylicore.aar is missing: run `make android-core` from the repo root first (needs gomobile and the NDK, see the Makefile).")
 
 val protobufVersion = "4.31.1"
 protobuf {
