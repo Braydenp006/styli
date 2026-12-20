@@ -217,14 +217,14 @@ fun RecordingBarVerticalContent(modifier: Modifier = Modifier) {
     }
 }
 
-/** A circular icon button: a 34 dp circle inside the 44 dp touch target the guidelines ask for. */
+/** The recording's icon buttons: a 34 dp themed squircle inside the 44 dp touch target (every button themed, Dec 19). */
 @Composable
 private fun RecordCircle(label: String, d: String, face: Color, icon: Color, onClick: () -> Unit) {
     Box(
         Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(face), contentAlignment = Alignment.Center) { SvgIcon(d, icon) }
+        Box(Modifier.size(34.dp).clip(StyShapes.Md).background(face).border(1.dp, LocalSty.current.borderStrong.copy(alpha = if (face == LocalSty.current.honey) 0f else 1f), StyShapes.Md), contentAlignment = Alignment.Center) { SvgIcon(d, icon) }
     }
 }
 
@@ -1020,7 +1020,7 @@ private fun PlayerBar(p: Player) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
     ) {
         Box(
-            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(sty.honey)
+            Modifier.size(44.dp).clip(StyShapes.Md).background(sty.honey)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button) { p.toggle() }.semantics { contentDescription = if (p.playing) "Pause" else "Play" },
             contentAlignment = Alignment.Center,
         ) { SvgIcon(if (p.playing) "M7 5h3v14H7zM14 5h3v14h-3z" else "M8 5v14l11-7z", sty.onHoney) }

@@ -961,7 +961,8 @@ private struct NexusCard: View {
                 if expanded { Capsule().fill(Sty.borderStrong).frame(width: 40, height: 5).frame(maxWidth: .infinity) }
                 HStack(spacing: StySize.space2) {
                     Text(m.titles[i]).font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    IconBtn("Close", "M18 6L6 18M6 6l12 12", action: onClose)
+                    Button(action: onClose) { SvgIcon(d: "M18 6L6 18M6 6l12 12", color: Sty.ink, size: 20).styThemedButton() } // the themed squircle, as every button (Dec 19)
+                        .buttonStyle(.plain).accessibilityLabel("Close")
                 }
                 HStack(spacing: StySize.space2) {
                     if let onAddToPath {

@@ -985,8 +985,8 @@ private fun NexusCard(m: NexusMap, i: Int, file: NoteFile?, looked: Boolean, roo
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(m.titles[i], Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Box(Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClose).semantics { contentDescription = "Close" },
-                        contentAlignment = Alignment.Center) { SvgIcon("M18 6L6 18M6 6l12 12", sty.inkMuted) }
+                    Box(Modifier.size(44.dp).stySoft(StyShapes.Md).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClose).semantics { contentDescription = "Close" },
+                        contentAlignment = Alignment.Center) { SvgIcon("M18 6L6 18M6 6l12 12", sty.ink) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
                     if (onAddToPath != null) Button(onAddToPath) { Text("Add to this path") }

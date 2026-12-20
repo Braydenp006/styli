@@ -22,11 +22,11 @@ final class MessagesPickerUITests: XCTestCase {
             app.terminate()
         }
         // The folder tab shut and open, and the Nexus, on the sample notes, for a look at them.
-        for (name, args) in [("tab-shut", [String]()), ("tab-open", ["-styliPanel", "YES"]), ("nexus", ["-styliSection", "nexus"]), ("settings", ["-styliSection", "settings"])] {
+        for (name, args) in [("tab-shut", [String]()), ("tab-open", ["-styliPanel", "YES"]), ("tab-shut-dark", ["-styliDark", "YES"]), ("tab-open-dark", ["-styliPanel", "YES", "-styliDark", "YES"]), ("markdown-tab", ["-styliMarkdown", "YES"]), ("nexus", ["-styliSection", "nexus"]), ("settings", ["-styliSection", "settings"]), ("settings-page", ["-styliSection", "settings", "-styliSettingsSection", "localAI"])] {
             let app = XCUIApplication()
             app.launchArguments = ["-styliShots", "YES", "-styliSample", "YES"] + args
             app.launch()
-            sleep(name == "nexus" ? 8 : 5)
+            sleep(name == "nexus" || name == "markdown-tab" ? 8 : 5)
             shoot(name)
             if name == "nexus" { // zoomed into a cluster: its name stays
                 app.windows.firstMatch.pinch(withScale: 3.5, velocity: 3)

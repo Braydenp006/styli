@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -134,7 +135,7 @@ fun RecordingFullView(bar: Rect) {
                     Text(if (AudireLive.paused) "Paused" else "Recording", color = sty.ink, fontWeight = FontWeight.SemiBold)
                     Text(Audire.clock(AudireLive.elapsedMs), color = sty.inkMuted)
                     Spacer(Modifier.weight(1f))
-                    IconBtn("Back to the recording bar", "M6 9l6 6 6-6") { AudireLive.expanded = false }
+                    Box(Modifier.size(StySize.touch).stySoft(StyShapes.Md).clickable(role = androidx.compose.ui.semantics.Role.Button) { AudireLive.expanded = false }.semantics { contentDescription = "Back to the recording bar" }, contentAlignment = Alignment.Center) { SvgIcon("M6 9l6 6 6-6", sty.ink) } // the themed squircle (Dec 19)
                 }
                 LevelMic(if (AudireLive.paused) 0f else AudireLive.level.coerceIn(0f, 1f), Modifier.align(Alignment.CenterHorizontally))
                 Text("Live. The final transcript is made when you stop.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)

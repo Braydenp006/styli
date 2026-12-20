@@ -202,9 +202,9 @@ struct MessagesPickerView: View {
                 Button { up() } label: {
                     Image(systemName: "chevron.left")
                         .font(StyType.caption)
-                        .foregroundStyle(Sty.honeyText)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(Sty.honeyTint))
+                        .foregroundStyle(Sty.ink)
+                        .frame(width: 32, height: 32)
+                        .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false) // the themed squircle, as everywhere
                 }
                 .buttonStyle(.plain)
                 Text(currentFolder)
@@ -365,15 +365,14 @@ struct MessagesPickerView: View {
             }
         }
         .background(Sty.bg.ignoresSafeArea())
-        .overlay(alignment: .trailing) { Rectangle().fill(Sty.honey.opacity(0.55)).frame(width: 1.5).ignoresSafeArea() }
         .shadow(color: Color.black.opacity(0.10), radius: 8, x: 2, y: 0)
     }
 
-    /// The folders as a drawer, as in the Tabularium (FolderDrawer): always a little open at the left edge, the narrow tab
-    /// riding their right edge low down. Drag the tab and they come out under the finger; past half way they open.
+    /// The folders as a drawer, as in the Tabularium (FolderDrawer): shut, only the narrow tab shows at the left edge, low
+    /// down; open, it rides their right edge. Drag the tab and they come out under the finger; past half way they open.
     private var drawer: some View {
         GeometryReader { g in
-            let rest: CGFloat = 6, tabW: CGFloat = 30, tabH: CGFloat = 50
+            let rest: CGFloat = 0, tabW: CGFloat = 26, tabH: CGFloat = 54
             let w = min(230, max(0, g.size.width - tabW - 16))
             let shown = min(w, max(rest, drawerPeek ?? (folderPanelOpen ? w : rest)))
             let turn = (shown - rest) / max(1, w - rest)
@@ -385,9 +384,10 @@ struct MessagesPickerView: View {
                     .frame(width: w, height: g.size.height)
                     .allowsHitTesting(folderPanelOpen && drawerPeek == nil)
                     .accessibilityHidden(!folderPanelOpen)
+                    .opacity(shown > 0 ? 1 : 0) // shut, its shadow stays off the sheet's edge: only the tab shows
                     .overlay(alignment: .topTrailing) {
                         folderTab(turn: turn, w: tabW, h: tabH)
-                            .offset(x: 40 + 6, y: g.size.height * 0.74 - tabH / 2) // the tab stands 6 points off the drawer, at the left of its 40 point touch target
+                            .offset(x: 40, y: g.size.height * 0.74 - tabH / 2) // the tab sits on the drawer's edge (the sheet's, shut), at the left of its 40 point touch target
                             .gesture(
                                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
                                     .onChanged { v in
@@ -441,13 +441,13 @@ struct MessagesPickerView: View {
     }
 
     private func folderTab(turn: CGFloat, w: CGFloat, h: CGFloat) -> some View {
-        // The Tabularium's raised squircle buttons, as the app's folder tab (Brayden, Dec 19).
+        // The app's folder tab (Brayden, Dec 20): on the side of the sheet, square at the edge and rounded on its free side.
         return Image(systemName: "chevron.right")
             .font(StyType.caption.weight(.semibold))
             .foregroundStyle(Sty.ink)
             .rotationEffect(.degrees(180 * turn))
             .frame(width: w, height: h)
-            .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+            .stySoft(in: StyShape.edgeTab, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
             .frame(width: 40, height: h, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { setDrawer(!folderPanelOpen) }

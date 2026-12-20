@@ -743,8 +743,8 @@ struct HelpButton: View {
             // The Nexus's Map, List and Paths buttons.
             mark.foregroundStyle(Sty.ink)
                 .frame(width: StySize.touch, height: StySize.touch)
-                .background(Sty.surface, in: Capsule()).overlay { Capsule().strokeBorder(Sty.edge, lineWidth: 1) }
-                .contentShape(Capsule())
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                .contentShape(StyShape.md)
         }
     }
 }

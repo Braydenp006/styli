@@ -150,11 +150,25 @@ fun Modifier.stySoft(shape: Shape, sunk: Boolean = false, fill: Color? = null): 
     val sty = LocalSty.current
     val face = fill ?: sty.raise
     val s = StySoft
-    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face)
+    if (!sunk) softShadow(shape, sty.dark).clip(shape).background(face).then(if (sty.dark) Modifier.topLight(shape) else Modifier)
     else clip(shape).background(face).drawBehind {
         innerShadow(shape, 2f, 2f, if (sty.dark) 6f else 5f, if (sty.dark) s.SUNK_SHADE_DARK else s.SUNK_SHADE_LIGHT)
         innerShadow(shape, -2f, -2f, 5f, if (sty.dark) s.SUNK_LIT_DARK else s.SUNK_LIT_LIGHT)
     }
+}
+
+/**
+ * Dark mode's top-edge light on a raised control (Brayden's trial, Dec 20; StySoft.topLight on iOS): the shape's own outline,
+ * one dp inside it, white at 25%, kept only along the top and fading out down the corners.
+ */
+private fun Modifier.topLight(shape: Shape): Modifier = drawWithContent {
+    drawContent()
+    val light = Color(0x40FFFFFF)
+    drawPath(
+        outlinePath(shape),
+        Brush.verticalGradient(0f to light, 0.27f to light, 1f to Color.Transparent, startY = 0f, endY = size.height * 0.3f),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()), // half of it is outside the clip: one dp shows
+    )
 }
 
 /** Only the two outer shadows of soft depth, for something that draws its own face (a Material button). */

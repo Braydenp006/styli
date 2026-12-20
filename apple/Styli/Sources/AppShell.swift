@@ -202,6 +202,9 @@ struct AppShell: View {
                 }
                 // The screenshots of the iPad's note screen open a sample notebook; a second late, so the notes folder is open first.
                 if UserDefaults.standard.bool(forKey: "styliNote") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.openSample() } }
+                // -styliMarkdown YES: the sample library's first Markdown note, open in the editor with its folder tab.
+                if UserDefaults.standard.bool(forKey: "styliMarkdown") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { markdownForShots() } }
+                if UserDefaults.standard.bool(forKey: "styliDark") { darkForShots() }
                 // CI App Preview recording (-styliPreview YES): starts the tour on step 1 (real UI) and auto-advances.
                 if UserDefaults.standard.bool(forKey: "styliPreview") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { TourState.shared.start(fromIntro: false) } }
                 if let root = model.lib?.root {
@@ -434,11 +437,25 @@ struct AppShell: View {
         let here = inNote == (model.open != nil || model.markdown != nil || model.settling != nil)
         // The Tabularium carries its folders itself, as a drawer (FolderDrawer); this is the one over an open note.
         let shown = model.panelShown && here && inNote
+        if here && inNote && model.markdown != nil && model.editingCover == nil && model.settling == nil {
+            // Over a Markdown note, the same drawer and tab as the Tabularium's (Brayden, Dec 19).
+            FolderDrawer(inNote: true, onFolder: { f in
+                closeAll()
+                section = .tabularium
+                model.ui.openFolder = f
+                model.changed()
+            }, onFile: { f in
+                guard f !== model.open && f !== model.markdown else { return }
+                closeAll()
+                model.show(f)
+            })
+        } else {
         ZStack {
             if shown { folderPanel(inNote: inNote).transition(.move(edge: .leading)).zIndex(0) }
             // The arrow stays put over the sliding panel and turns the moment it is tapped (PanelArrow), uncovering the
             // closed arrow on the same spot once the panel has slid away.
             if here && inNote { PanelArrow(inNote: inNote, open: shown).zIndex(1) }
+        }
         }
     }
 
@@ -453,6 +470,22 @@ struct AppShell: View {
             closeAll()
             model.show(f)
         })
+    }
+
+    /// CI's dark mode pictures (-styliDark YES): the app's windows in dark mode, whatever the simulator is set to.
+    private func darkForShots() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = .dark }
+        }
+    }
+
+    /// CI's picture of the Markdown editor (-styliMarkdown YES). The editor opens on a real file, so this makes one in the
+    /// simulator's own notes folder if it has none.
+    private func markdownForShots() {
+        guard let lib = model.lib else { return }
+        var made: NoteFile? = lib.root.files.first(where: { $0.kind == .markdown })
+        if made == nil { _ = model.attempt("make the file") { made = try lib.addFile(lib.root, "Shopping list", .markdown) } }
+        if let f = made { model.show(f) }
     }
 
     /// CI's card pictures (-styliCard 113, 1000, crash, review or update): that card, over the app, as it comes up.
@@ -938,10 +971,10 @@ private struct RecordingMic: View {
                 } label: {
                     StyIcon(ic: .audire, color: iconColor, size: 20)
                         .frame(width: 40, height: 40)
-                        .contentShape(Circle())
+                        .contentShape(StyShape.md)
                 }
                 .buttonStyle(.plain)
-                .styGlass(in: Circle(), tinted: true)
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
                 .accessibilityLabel(rec.starting ? "Starting recording" : (open ? "Hide the recording controls" : "Recording: show the controls"))
 
                 if open {

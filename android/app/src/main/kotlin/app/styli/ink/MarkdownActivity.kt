@@ -132,6 +132,15 @@ class MarkdownActivity : ComponentActivity() {
         // The padding goes on a frame around the page (a WebView ignores its own), so it stays inside the system bars and above the keyboard.
         val frame = FrameLayout(this).apply { addView(page) }
         setContentView(frame)
+        // The folder tab, as in the Tabularium, low on the left edge: it saves the note and goes back to the folders.
+        val tab = androidx.compose.ui.platform.ComposeView(this).apply {
+            layoutParams = FrameLayout.LayoutParams((50 * resources.displayMetrics.density).toInt(), (60 * resources.displayMetrics.density).toInt())
+            setContent { StyliTheme { FolderTabButton { FolderAsk.open = true; if (ready) page.evaluateJavascript("window.styliLeave && window.styliLeave()", null) else finish() } } }
+        }
+        frame.addView(tab)
+        frame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            tab.translationY = (v.height - v.paddingTop - v.paddingBottom) * 0.74f - tab.height / 2f // inside the frame's padding, as the child is
+        }
         // The Markdown editor's own tour, when "See the Markdown editor" opened this note (EditorTour.kt).
         EditorTour.startIfExpected(EditorTourKind.MARKDOWN)
         if (EditorTour.running == EditorTourKind.MARKDOWN) frame.addView(androidx.compose.ui.platform.ComposeView(this).apply {

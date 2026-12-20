@@ -226,34 +226,68 @@ struct PanelArrow: View {
     }
 }
 
-/// The Tabularium's folders, as a drawer (Brayden's folder tab): always a little open at the left edge, a narrow tab with a
-/// thin honey edge standing out of it low on the screen. Drag the tab and the folders come out under the finger with the tab
-/// riding their right edge; let go past half way and they open, short of it and they go back to the sliver. A tap on the tab
-/// opens or closes them; a swipe left on the open folders, or a tap on the page beside them, closes them.
-struct FolderDrawer: View {
-    @EnvironmentObject private var model: LibraryModel
+/// The folders, as a drawer (Brayden's folder tab), in the Tabularium and over an open Markdown note: shut, only the tab shows,
+/// low on the screen at the left edge, with nothing else of the drawer in sight (Brayden, Dec 19). Drag the tab, or swipe in
+/// from the screen's left edge, and the folders come out under the finger with the tab riding their right edge; let go past
+/// half way and they open, short of it and they go away again. A tap on the tab opens or closes them; a swipe left on the
+/// open folders, or a tap on the page beside them, closes them.
+/// How far the folders are pulled out while a finger is on them: watched by the drawer alone, so a swipe moves only it.
+final class DrawerPeek: ObservableObject {
+    static let shared = DrawerPeek()
+    @Published var x: CGFloat?
+}
+
+/// The folder list inside the drawer, kept from being rebuilt on every frame of a swipe: it changes with the library
+/// itself (it watches the model), never with how far it is pulled.
+private struct DrawerList: View, Equatable {
+    let inNote: Bool
     let onFolder: (Folder?) -> Void
     let onFile: (NoteFile) -> Void
-    static let rest: CGFloat = 6 // how much of the folders shows when they are closed
-    static let tabW: CGFloat = 34, tabH: CGFloat = 56 // the tab: a narrow one of the Tabularium's raised squircle buttons
+    static func == (a: Self, b: Self) -> Bool { a.inNote == b.inNote }
+    var body: some View { FolderPanel(inNote: inNote, drawer: true, onFolder: onFolder, onFile: onFile) }
+}
+
+struct FolderDrawer: View {
+    @EnvironmentObject private var model: LibraryModel
+    @ObservedObject private var peek = DrawerPeek.shared
+    var inNote = false
+    let onFolder: (Folder?) -> Void
+    let onFile: (NoteFile) -> Void
+    static let rest: CGFloat = 0 // shut, none of the folders shows: only the tab
+    static let edge: CGFloat = 24 // a swipe that starts this close to the screen's left edge pulls the folders out
+    static let tabW: CGFloat = 30, tabH: CGFloat = 60 // the tab: raised like the Tabularium's buttons, fixed to the edge
     static let tabAt: CGFloat = 0.74 // how far down the page the tab sits
     @State private var dragFrom: CGFloat?
 
     var body: some View {
         GeometryReader { g in
             let w = max(0, g.size.width - Self.tabW - 16) // open, the tab still fits beside them
-            let shown = min(w, max(Self.rest, model.panelPeek ?? (model.panelShown ? w : Self.rest)))
+            let shown = min(w, max(Self.rest, peek.x ?? (model.panelShown ? w : Self.rest)))
             let turn = (shown - Self.rest) / max(1, w - Self.rest)
             ZStack(alignment: .topLeading) {
                 if model.panelShown {
                     Color.clear.contentShape(Rectangle()).onTapGesture { set(false) }.accessibilityHidden(true)
+                } else if inNote {
+                    // Over a note nothing else hears the swipe in from the edge (the Tabularium's own page does), so a thin
+                    // strip along the left edge does.
+                    Color.clear.frame(width: Self.edge).contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                                .onChanged { v in
+                                    guard dragFrom != nil || (v.translation.width > 8 && abs(v.translation.width) > abs(v.translation.height) * 1.3) else { return }
+                                    if dragFrom == nil { dragFrom = Self.rest }
+                                    follow(min(w, max(Self.rest, v.translation.width)))
+                                }
+                                .onEnded { v in end(v, w) }
+                        )
+                        .accessibilityHidden(true)
                 }
-                FolderPanel(inNote: false, drawer: true, onFolder: onFolder, onFile: onFile)
+                DrawerList(inNote: inNote, onFolder: onFolder, onFile: onFile).equatable()
                     .frame(width: w)
-                    .allowsHitTesting(model.panelShown && model.panelPeek == nil)
+                    .allowsHitTesting(model.panelShown && peek.x == nil)
                     .accessibilityHidden(!model.panelShown)
-                    .overlay(alignment: .trailing) { Rectangle().fill(Sty.honey.opacity(0.55)).frame(width: 1.5).ignoresSafeArea() }
                     .styDepth(.card, in: Rectangle())
+                    .opacity(shown > 0 ? 1 : 0) // its shadow stays off the screen's edge while it is shut
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 16, coordinateSpace: .global)
                             .onChanged { v in
@@ -268,7 +302,7 @@ struct FolderDrawer: View {
                     )
                     .overlay(alignment: .topTrailing) {
                         tab(turn: turn)
-                            .offset(x: 44 + 6, y: g.size.height * Self.tabAt - Self.tabH / 2) // the tab stands 6 points off the drawer, at the left of its 44 point touch target
+                            .offset(x: 44, y: g.size.height * Self.tabAt - Self.tabH / 2) // the tab sits on the drawer's edge (the screen's, shut), at the left of its 44 point touch target
                             .gesture(
                                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
                                     .onChanged { v in
@@ -284,10 +318,11 @@ struct FolderDrawer: View {
     }
 
     private func tab(turn: CGFloat) -> some View {
-        // As Brayden asked (Dec 19): the same raised squircle as the plus and menu buttons, only narrower.
-        StyIcon(ic: .chevron, size: 18).rotationEffect(.degrees(180 * turn))
+        // As Brayden asked (Dec 20): a tab on the side of the screen, raised like the plus and menu buttons, square where it
+        // meets the edge and rounded on its free side.
+        StyIcon(ic: .chevron, size: 16).rotationEffect(.degrees(180 * turn))
             .frame(width: Self.tabW, height: Self.tabH)
-            .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+            .stySoft(in: StyShape.edgeTab, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
             .frame(width: 44, height: Self.tabH, alignment: .leading) // a touch target wider than the tab
             .contentShape(Rectangle())
             .onTapGesture { set(!model.panelShown) }

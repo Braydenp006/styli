@@ -311,6 +311,8 @@ enum StyA11y {
 /// Squircles: `.continuous` is iOS's corner that eases into the edge (DESIGN-SYSTEM.md, Shape).
 enum StyShape {
     static let md = RoundedRectangle(cornerRadius: StySize.radiusMd, style: .continuous)
+    /// The folder tab: square where it meets the screen's left edge (or the open folders' edge), rounded on its free side.
+    static let edgeTab = UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: StySize.radiusMd, topTrailingRadius: StySize.radiusMd, style: .continuous)
     static let lg = RoundedRectangle(cornerRadius: StySize.radiusLg, style: .continuous)
 }
 
@@ -395,6 +397,9 @@ enum StySoft {
     static let far = tone(wood.withAlphaComponent(0.15), UIColor(white: 0, alpha: 0.30))       // 0 4 10, #5A3C2026 / #0000004D
     static let sunkShade = tone(wood.withAlphaComponent(0.25), UIColor(white: 0, alpha: 0.65))
     static let sunkLit = tone(UIColor(white: 1, alpha: 0.91), UIColor(white: 1, alpha: 0.07))
+    /// Dark mode only: a one-point white line along a raised control's top edge, as light catching it (Brayden's trial,
+    /// Dec 20). Clear in light mode.
+    static let topLight = tone(UIColor(white: 1, alpha: 0), UIColor(white: 1, alpha: 0.25))
 }
 
 extension View {
@@ -407,6 +412,14 @@ extension View {
                 shape.fill(fill.shadow(.inner(color: StySoft.sunkShade, radius: 2.5, x: 2, y: 2)).shadow(.inner(color: StySoft.sunkLit, radius: 2.5, x: -2, y: -2)))
             } else {
                 shape.fill(fill).shadow(color: StySoft.near, radius: 1.5, x: 0, y: 1).shadow(color: StySoft.far, radius: 5, x: 0, y: 4)
+            }
+        }
+        .overlay {
+            // The top-edge light: the shape's own one-point outline, kept only along the top and fading down the corners.
+            if !sunk {
+                shape.strokeBorder(StySoft.topLight, lineWidth: 1)
+                    .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: .white, location: 0.08), .init(color: .clear, location: 0.3)], startPoint: .top, endPoint: .bottom))
+                    .allowsHitTesting(false)
             }
         }
     }

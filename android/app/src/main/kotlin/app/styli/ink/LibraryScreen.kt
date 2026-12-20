@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -185,6 +186,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var coverFor by remember { mutableStateOf<NoteFile?>(null) } // the note whose cover menu is open
     var action by remember { mutableStateOf<Action?>(null) }
     var tab by remember { mutableIntStateOf(Shots.tab) } // 0 Tabularium, 1 Nexus (paths are in it), 2 Audire, 3 Trash, 4 Settings
+    // The Markdown editor's folder tab (FolderAsk): back in the Tabularium, with its folders out.
+    LaunchedEffect(FolderAsk.open) { if (FolderAsk.open) { FolderAsk.open = false; tab = 0; ui.panelOpen = true } }
     var menuOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
     var newMarkdown by remember { mutableStateOf<Folder?>(null) } // the folder a new Markdown file is being named for
@@ -735,22 +738,26 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             state = gridState,
                             modifier = Modifier.weight(1f).fillMaxWidth().then(Modifier.pointerInput(inFolder, ui.selecting, ui.panelOpen) {
                                 if (ui.selecting) return@pointerInput
-                                // At the top, a swipe from left to right brings the folder panel out with your finger: hold it
+                                // At the top, a swipe in from the left edge brings the folder panel out with your finger: hold it
                                 // part way, let go past the middle (or flick) to open it, short of that to put it back.
                                 if (inFolder == null) {
                                     if (ui.panelOpen) return@pointerInput
                                     val panelPx = (PANEL_W + railW).toPx()
+                                    val edgePx = DRAWER_EDGE.toPx()
                                     val flick = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                                    var fromEdge = false // only a swipe that starts at the screen's left edge pulls the folders (Brayden, Dec 19)
                                     detectHorizontalDragGestures(
-                                        onDragStart = { flick.resetTracking(); panelDragging = true; folderSwipeScope.launch { slideAnim.stop() } },
-                                        onDragCancel = { panelDragging = false; folderSwipeScope.launch { slideAnim.animateTo(0f, slideSpring) } },
+                                        onDragStart = { at -> fromEdge = at.x < edgePx; if (fromEdge) { flick.resetTracking(); panelDragging = true; folderSwipeScope.launch { slideAnim.stop() } } },
+                                        onDragCancel = { if (fromEdge) { panelDragging = false; folderSwipeScope.launch { slideAnim.animateTo(0f, slideSpring) } } },
                                         onDragEnd = {
+                                            if (!fromEdge) return@detectHorizontalDragGestures
                                             panelDragging = false
                                             val open = slideAnim.value > 0.4f || flick.calculateVelocity().x > 1200f
                                             ui.panelOpen = open
                                             folderSwipeScope.launch { slideAnim.animateTo(if (open) 1f else 0f, slideSpring) }
                                         },
                                     ) { change, d ->
+                                        if (!fromEdge) return@detectHorizontalDragGestures
                                         flick.addPosition(change.uptimeMillis, change.position)
                                         val next = (slideAnim.value + d / panelPx).coerceIn(0f, 1f)
                                         if (next > 0f || slideAnim.value > 0f) {
@@ -967,10 +974,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             // The panel stays composed (only unplaced while shut), so opening it the first time does not build the whole tree mid-slide.
             // In tablet landscape it runs under the section pill, so the pill frosts the panel's edge and the colours meet.
             // Brayden's folder tab: the panel is a drawer, always a little open at the left edge (beside the rail on a tablet in
-            // landscape), with a thin honey line down its edge; shut, only that sliver shows.
+            // landscape); shut, none of it shows, only the tab (Brayden, Dec 19).
             Box(Modifier.width(PANEL_W + railW).fillMaxHeight().shownOnlyIf(tab == 0)
-                .graphicsLayer { translationX = drawerShownPx(slide.value, (PANEL_W + railW).toPx(), (railW + DRAWER_REST).toPx()) - (PANEL_W + railW).toPx() }
-                .drawWithContent { drawContent(); drawRect(sty.honey.copy(alpha = 0.55f), topLeft = Offset(size.width - 1.5.dp.toPx(), 0f), size = androidx.compose.ui.geometry.Size(1.5.dp.toPx(), size.height)) }) {
+                .graphicsLayer { translationX = drawerShownPx(slide.value, (PANEL_W + railW).toPx(), (railW + DRAWER_REST).toPx()) - (PANEL_W + railW).toPx() }) {
                 Box(Modifier.then(if (panelSeen) Modifier else Modifier.clearAndSetSemantics { })) {
                     FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, startPad = if (sideBar) railW else 0.dp, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
                 }
@@ -985,6 +991,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     Box(
                         Modifier.offset { IntOffset(drawerShownPx(slide.value, (PANEL_W + railW).toPx(), (railW + DRAWER_REST).toPx()).roundToInt(), tabY.roundToPx()) }
                             .size(50.dp, DRAWER_TAB_H)
+                            .systemGestureExclusion() // gesture navigation's back swipe leaves the tab to the drag
                             .pointerInput(railW) {
                                 val panelPx = (PANEL_W + railW).toPx()
                                 val flick = androidx.compose.ui.input.pointer.util.VelocityTracker()
@@ -1008,11 +1015,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             .semantics { contentDescription = if (ui.panelOpen) "Close the folders" else "Folders" },
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        // The Tabularium's raised squircle buttons (the plus, the menu), only narrower (Brayden, Dec 19).
+                        // A tab on the side of the screen, raised like the plus and menu buttons, square where it meets the edge
+                        // and rounded on its free side (Brayden, Dec 20).
                         Box(
-                            Modifier.padding(start = 6.dp).size(DRAWER_TAB_W, DRAWER_TAB_H).stySoft(StyShapes.Md),
+                            Modifier.size(DRAWER_TAB_W, DRAWER_TAB_H).stySoft(StyShapes.EdgeTab),
                             contentAlignment = Alignment.Center,
-                        ) { Box(Modifier.graphicsLayer { rotationZ = 180f * slide.value }) { StyIcon(Ic.CHEVRON, sty.ink, 20.dp) } }
+                        ) { Box(Modifier.graphicsLayer { rotationZ = 180f * slide.value }) { StyIcon(Ic.CHEVRON, sty.ink, 18.dp) } }
                     }
                 }
             }
@@ -1808,9 +1816,10 @@ internal fun markdownCoverText(file: NoteFile): String = try {
 } catch (_: Exception) { "" }
 
 private val PANEL_W = 300.dp // the folder panel's width
-private val DRAWER_REST = 6.dp // how much of the folder panel shows when it is shut
-private val DRAWER_TAB_W = 34.dp
-private val DRAWER_TAB_H = 56.dp
+private val DRAWER_REST = 0.dp // how much of the folder panel shows when it is shut: none, only the tab
+private val DRAWER_EDGE = 24.dp // a swipe that starts this close to the left edge pulls the folders out
+private val DRAWER_TAB_W = 30.dp
+private val DRAWER_TAB_H = 60.dp
 private const val DRAWER_TAB_AT = 0.74f // how far down the screen the folder tab sits
 
 /** How far out the folder drawer is, in pixels from the screen's left edge, at `slide` (0 shut, 1 open). */
