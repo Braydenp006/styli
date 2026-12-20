@@ -84,6 +84,13 @@ The design is in `docs/DESIGN.md`.
 The latest build on main, light and dark. CI takes these and keeps them current. Every screen on every device is in the [screenshots gallery](https://github.com/braydenp006/styli/tree/screenshots).
 
 <!-- screenshot-bot:start -->
+<!-- Made by tools/screenshots/shots.py from CI's pictures: edit the config, not this block. -->
+<table>
+<tr><td align="center" colspan="1"><img src="docs/screenshots/iphone.png" width="400" alt="iPhone, light and dark"><br><sub>iPhone, light and dark</sub></td><td align="center" colspan="1"><img src="docs/screenshots/android-phone.png" width="400" alt="Android phone, light and dark"><br><sub>Android phone, light and dark</sub></td></tr>
+<tr><td align="center" colspan="2"><img src="docs/screenshots/ipad.png" width="820" alt="iPad, light and dark"><br><sub>iPad, light and dark</sub></td></tr>
+<tr><td align="center" colspan="2"><img src="docs/screenshots/android-tablet.png" width="820" alt="Android tablet, light and dark"><br><sub>Android tablet, light and dark</sub></td></tr>
+<tr><td align="center" colspan="2"><img src="docs/screenshots/desktop.png" width="820" alt="Desktop app, light and dark"><br><sub>Desktop app, light and dark</sub></td></tr>
+</table>
 <!-- screenshot-bot:end -->
 
 ## Run the hub
