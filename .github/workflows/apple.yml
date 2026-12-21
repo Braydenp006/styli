@@ -30,7 +30,9 @@ permissions:
 
 jobs:
   apple:
-    runs-on: macos-26
+    # Xcode 27 (the iOS 27 SDK): an app built with an older SDK runs in a compatibility frame on the iPhone Duo instead of
+    # filling its screens (Brayden saw that on his Duo, Dec 20), so TestFlight builds come from Xcode 27 like the Duo pictures.
+    runs-on: xcode-27
     timeout-minutes: 110 # the build, the upload, and up to 45 minutes of Apple's processing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -39,10 +41,10 @@ jobs:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
 
-      - name: Xcode 26 or newer (StyliKit's generated protobuf code needs Swift 6.2)
+      - name: Xcode 27 or newer (the iOS 27 SDK, so the app fills the iPhone Duo's screens)
         run: |
-          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$xcode" ]; then echo "No Xcode 26 or newer on this runner"; ls /Applications; exit 1; fi
+          xcode=$(ls -d /Applications/Xcode_2[7-9]*.app 2>/dev/null | grep -iv beta | sort -V | tail -1)
+          if [ -z "$xcode" ]; then echo "No Xcode 27 or newer on this runner"; ls /Applications; exit 1; fi
           sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
           swift --version
@@ -185,7 +187,7 @@ jobs:
           phone=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
           devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds]
-          print([d for d in devs if d["name"].startswith("iPhone")][-1]["udid"])')
+          print([d for d in devs if d["name"].startswith("iPhone") and "Duo" not in d["name"]][-1]["udid"])') # Xcode 27 lists the two-screen iPhone Duo last; its pictures come from the Duo workflow
           ok=0
           for id in ${{ steps.sim.outputs.id }} $phone; do
             xcrun simctl boot "$id" || true

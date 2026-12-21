@@ -274,22 +274,30 @@ struct AppShell: View {
             let side = width == .regular && g.size.width > g.size.height
             // The Duo's status column: a safe-area edge on the right only (no other device has one edge alone).
             let column = g.safeAreaInsets.trailing > 20 && g.safeAreaInsets.leading < 4 ? g.safeAreaInsets.trailing : 0
+            // Folded, the Duo's bar stands in that column under the status icons (Brayden, Dec 20), so the page runs to the
+            // bottom edge and stops at the column; unfolded, the bar stands at the left as on an iPad on its side.
+            let rail = column > 0 && !side
             // The Nexus stays under the other sections, so a switch does not rebuild its map.
             ZStack {
-                page(.nexus).opacity(section == .nexus ? 1 : 0).allowsHitTesting(section == .nexus).accessibilityHidden(section != .nexus)
+                page(.nexus)
+                    .environment(\.statusColumn, rail ? Self.railRoom(column) : column) // the map runs under the folded Duo's bar too; its head keeps clear
+                    .opacity(section == .nexus ? 1 : 0).allowsHitTesting(section == .nexus).accessibilityHidden(section != .nexus)
                 if section != .nexus {
                     page(section)
                         .safeAreaInset(edge: .leading, spacing: 0) {
                             if side { Color.clear.frame(width: barW + StySize.space3).allowsHitTesting(false) }
                         }
                         .safeAreaInset(edge: .bottom, spacing: 0) {
-                            if !side { Color.clear.frame(height: keyboard.height > 0 ? 0 : barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) } // the pill is under the keyboard while it is up
+                            if !side && !rail { Color.clear.frame(height: keyboard.height > 0 ? 0 : barH + max(g.safeAreaInsets.bottom - 14, 10)).allowsHitTesting(false) } // the pill is under the keyboard while it is up
+                        }
+                        .safeAreaInset(edge: .trailing, spacing: 0) {
+                            if rail { Color.clear.frame(width: Self.railRoom(column)).allowsHitTesting(false) }
                         }
                 }
             }
             .environment(\.bottomBarDocked, true)
             .environment(\.sideBarRoom, side ? barW + StySize.space3 : 0)
-            .environment(\.statusColumn, column)
+            .environment(\.statusColumn, rail ? 0 : column) // folded, the page stops at the column already
             // A scroll in the page pushes the bar down to one icon (native iOS 26); while recording or with a card merged
             // in, the bar stays open.
             .environment(\.onScrollMinimize) { want in
@@ -329,8 +337,15 @@ struct AppShell: View {
                         .padding(.leading, StySize.space3)
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if rail {
+                    sectionBar(vertical: true, railTop: Self.railTop)
+                        .padding(.trailing, (Self.railRoom(column) - 52) / 2) // centred in the column; a docked card grows to its left
+                        .ignoresSafeArea(.container, edges: .top)
+                }
+            }
             .overlay {
-                if !side {
+                if !side && !rail {
                     // The pill stays where it is when the keyboard comes up (it ignores the keyboard's room); only a card
                     // docked in it, which may hold the field being typed in, rises to sit just above the keyboard.
                     let home = keyboard.height > 0 ? KeyboardWatch.homeInset : g.safeAreaInsets.bottom
@@ -358,12 +373,18 @@ struct AppShell: View {
         .onChange(of: rec.note != nil || rec.starting) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
     }
 
+    /// The folded Duo's bar: how far down it starts (under the clock and the status icons, which the system draws at the
+    /// top of the column) and how much room it takes at the right (the column, or the bar's own width if that is wider).
+    static let railTop: CGFloat = 160
+    static func railRoom(_ column: CGFloat) -> CGFloat { max(column, 52 + StySize.space2 * 2) }
+
     /// The bar, its hold-down menus asking the section for what they name. `RecordingDock.glassID` in `recordingSpace`
     /// lets the recording bar grow out of the pill into RecordingFullView.
-    private func sectionBar(vertical: Bool) -> some View {
+    private func sectionBar(vertical: Bool, railTop: CGFloat? = nil) -> some View {
         let here: Folder? = model.lib.map { lib in model.ui.openFolder.flatMap { lib.contains($0) ? $0 : nil } ?? lib.root }
         return SectionBar(selection: $section, vertical: vertical,
                           compact: width == .compact,
+                          railTop: railTop,
                           recordingSpace: recordingSpace,
                           docked: docked,
                           trashEmpty: (model.lib?.trash ?? []).isEmpty,
@@ -589,6 +610,9 @@ private struct SectionBar: View {
     @Binding var selection: AppSection
     let vertical: Bool
     var compact = false
+    /// The folded iPhone Duo's bar (Brayden, Dec 20, as Instagram does it): standing on the right in the status column, its
+    /// top this far down so it starts just under the clock and status icons. nil everywhere else.
+    var railTop: CGFloat? = nil
     var recordingSpace: Namespace.ID
     @ObservedObject private var keyboard = KeyboardWatch.shared
     var docked: BottomDockItem? = nil
@@ -685,6 +709,15 @@ private struct SectionBar: View {
                 .opacity(heavyTint ? 1 : 0) // a merged card deepens the glass, it does not replace it; the deepening crossfades
         }
         HStack(spacing: 0) {
+            // On the right (the folded Duo) a docked card opens to the bar's left, onto the page, not off the screen.
+            if railTop != nil, let card = shownDocked {
+                HStack(spacing: 0) {
+                    card.build().frame(maxWidth: 340)
+                    Rectangle().fill(Sty.edge).frame(width: 1).padding(.vertical, StySize.space3)
+                }
+                .opacity(sideOpacity)
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+            }
             VStack(alignment: .leading, spacing: 0) {
                 // What the bar holds over the tabs, latched: a closing menu or strip fades where it stands, and only then
                 // does the glass shrink around the tabs.
@@ -700,7 +733,7 @@ private struct SectionBar: View {
                 }
                 .opacity(sideOpacity)
                 VStack(spacing: StySize.space1) { ForEach(AppSection.allCases) { s in item(s) } }
-                    .frame(width: 44).frame(maxHeight: 560).padding(StySize.space1)
+                    .frame(width: 44).frame(maxHeight: railTop == nil ? 560 : 340).padding(StySize.space1) // on the folded Duo a short rail, as Instagram's
                     .background {
                         GeometryReader { g in
                             Color.clear
@@ -721,7 +754,7 @@ private struct SectionBar: View {
                             }
                     )
             }
-            if let card = shownDocked {
+            if railTop == nil, let card = shownDocked {
                 HStack(spacing: 0) {
                     Rectangle().fill(Sty.edge).frame(width: 1).padding(.vertical, StySize.space3)
                     card.build().frame(maxWidth: 340)
@@ -735,8 +768,8 @@ private struct SectionBar: View {
             .animation(expanded ? RecordingDock.morph(StyA11y.calm) : RecordingDock.fold(StyA11y.calm), value: expanded)
             .animation(RecordingDock.morph(StyA11y.calm), value: shownDocked?.slot)
             .animation(RecordingDock.morph(StyA11y.calm), value: heavyTint)
-            .padding(.vertical, StySize.space6)
-            .frame(maxHeight: .infinity)
+            .padding(.top, railTop ?? StySize.space6).padding(.bottom, StySize.space6)
+            .frame(maxHeight: .infinity, alignment: railTop != nil ? .top : .center)
     }
 
     @ViewBuilder private var horizontalBar: some View {
