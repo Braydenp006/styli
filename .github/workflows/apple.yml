@@ -73,6 +73,9 @@ jobs:
           ipads = [d for d in devs if d["name"].startswith("iPad")]
           print((ipads or devs)[-1]["udid"])')
           xcrun simctl list devices available | grep "$id"
+          # Booted and settled before the tests: a simulator still starting up can leave the test runner hung (Dec 21).
+          xcrun simctl boot "$id" 2>/dev/null || true
+          xcrun simctl bootstatus "$id" -b
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
       - name: StyliKit tests in the iPad simulator
@@ -82,8 +85,22 @@ jobs:
           import json, sys
           s = json.load(sys.stdin)["workspace"]["schemes"]
           print("StyliKit-Package" if "StyliKit-Package" in s else "StyliKit")')
-          xcodebuild test -scheme "$scheme" -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
-            -skipPackagePluginValidation -skipMacroValidation
+          # One retry for a test that fails: on the Xcode 27 runner the simulator now and then stalls mid-run (a one-line
+          # parsing test once took 93 seconds and counted as failed, Dec 21). A real failure still fails twice. A runner
+          # that hangs before it connects to the simulator runs the whole step once more, on a freshly started simulator.
+          run() {
+            xcodebuild test -scheme "$scheme" -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
+              -retry-tests-on-failure -test-iterations 2 \
+              -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee test.log
+            return "${PIPESTATUS[0]}"
+          }
+          if run; then exit 0; fi
+          grep -q "hung before establishing connection\|failed to bless service hub" test.log || exit 1
+          echo "The test runner never reached the simulator: starting it again and running the tests once more."
+          xcrun simctl shutdown "${{ steps.sim.outputs.id }}" || true
+          xcrun simctl boot "${{ steps.sim.outputs.id }}"
+          xcrun simctl bootstatus "${{ steps.sim.outputs.id }}" -b
+          run
 
       # llama.cpp's released xcframework (b13358) has no simulator library, so the simulator build leaves the StyliLlama
       # package out (LocalLlamaEngine.swift then says on-device AI is not there).
