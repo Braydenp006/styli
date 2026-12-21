@@ -33,6 +33,7 @@ class AppSettings {
     var penHold by mutableIntStateOf(PenAction.NONE.ordinal) // the tool the pen becomes while the button is held
     var doubleTap by mutableIntStateOf(PenAction.UNDO.ordinal) // what double-tapping the page does (index into [PenAction])
     var scribbleErase by mutableStateOf(true) // scribbling back and forth over ink erases it
+    var fingerDraw by mutableIntStateOf(0) // drawing with a finger: 0 as the device suits (on for a phone, off for a tablet with a pen), 1 on, 2 off
     var rail by mutableIntStateOf(0) // where the tool rail sits: index into [RailSide]
     var newTemplate by mutableIntStateOf(Paper.NEW_NOTE.number) // what a new note starts on (set from the page settings): paper style, size, orientation
     var newPaper by mutableIntStateOf(PageSizes.Paper.A4.ordinal)
@@ -52,7 +53,7 @@ class AppSettings {
 
     /** The values to keep on disk (the group the screen shows is not one of them). */
     fun snapshot(): Map<String, Any?> = mapOf("pLines" to pLines, "pShapes" to pShapes, "pLevel" to pLevel, "pHold" to pHold, "solid" to solid, "gridScroll" to gridScroll, "scroll" to scroll,
-        "pens" to pens, "defPenColor" to defPenColor, "defPenWidth" to defPenWidth, "defHighlighterColor" to defHighlighterColor, "defHighlighterWidth" to defHighlighterWidth, "snapPdf" to snapToPdfText, "newTemplate" to newTemplate, "newPaper" to newPaper, "newLandscape" to newLandscape, "newColor" to newColor, "startFit" to startFit, "dailyNotes" to dailyNotes, "dailyKind" to dailyKind, "rail" to rail, "penClick" to penClick, "penHold" to penHold, "doubleTap" to doubleTap, "scribbleErase" to scribbleErase, "sidebarV" to 2, "inkSlots" to inkSlots.map { it.toString() }, "clipSamples" to clipSamples, "sidebar" to sidebar.toList(), "penSaved" to penSaved.map { it.toString() }, "highSaved" to highSaved.map { it.toString() },
+        "pens" to pens, "defPenColor" to defPenColor, "defPenWidth" to defPenWidth, "defHighlighterColor" to defHighlighterColor, "defHighlighterWidth" to defHighlighterWidth, "snapPdf" to snapToPdfText, "newTemplate" to newTemplate, "newPaper" to newPaper, "newLandscape" to newLandscape, "newColor" to newColor, "startFit" to startFit, "dailyNotes" to dailyNotes, "dailyKind" to dailyKind, "rail" to rail, "penClick" to penClick, "penHold" to penHold, "doubleTap" to doubleTap, "scribbleErase" to scribbleErase, "fingerDraw" to fingerDraw, "sidebarV" to 2, "inkSlots" to inkSlots.map { it.toString() }, "clipSamples" to clipSamples, "sidebar" to sidebar.toList(), "penSaved" to penSaved.map { it.toString() }, "highSaved" to highSaved.map { it.toString() },
         "penColor" to penColor, "penWidth" to penWidth, "highlighterColor" to highlighterColor, "highlighterWidth" to highlighterWidth, "nexusPalette" to nexusPalette, "nexusFade" to nexusFade, "pathSuggestions" to pathSuggestions)
 
     /** Takes back what [snapshot] made; a missing or out-of-range value keeps the default. */
@@ -67,6 +68,7 @@ class AppSettings {
         level("penClick", PenAction.entries.size)?.let { penClick = it }; level("penHold", PenAction.entries.size)?.let { penHold = it.takeIf { h -> PenAction.entries[h] in PenAction.HOLD } ?: 0 }
         level("doubleTap", PenAction.entries.size)?.let { doubleTap = it }
         (m["scribbleErase"] as? Boolean)?.let { scribbleErase = it }
+        level("fingerDraw", 3)?.let { fingerDraw = it }
         (m["inkSlots"] as? List<*>)?.mapNotNull { (it as? String)?.toIntOrNull() }?.takeIf { it.size == 3 }?.let { for (i in 0..2) inkSlots[i] = it[i] }
         (m["clipSamples"] as? Boolean)?.let { clipSamples = it }
         (m["sidebar"] as? List<*>)?.filterIsInstance<String>()?.filter { SidebarItems.def(it) != null }?.let { sidebar.clear(); sidebar.addAll(it) }
@@ -87,10 +89,15 @@ class AppSettings {
         (m["solid"] as? Boolean)?.let { solid = it }; (m["gridScroll"] as? Boolean)?.let { gridScroll = it }
     }
 
+    /** Whether a finger draws ([fingerDraw]): as chosen, else on for a phone and off for a tablet, which has a pen. */
+    fun fingerDraws(context: android.content.Context): Boolean =
+        if (fingerDraw == 0) context.resources.configuration.smallestScreenWidthDp < 600 else fingerDraw == 1
+
     /** Gives a new canvas these settings (it starts with its own defaults). */
     fun applyTo(c: InkCanvasView, file: NoteFile? = null) {
         c.penmanship = penmanship()
         c.scribbleErase = scribbleErase
+        c.fingerDraws = fingerDraws(c.context)
         c.snapToText = snapToPdfText
         c.scrollMode = if (gridScroll) ScrollMode.GRID else ScrollMode.SEAMLESS
         c.scrollIntensity = GLIDE[scroll]

@@ -375,6 +375,9 @@ private struct PenmanshipSettings: View {
             Chips(label: "Outline round what the lasso picks", options: ["Dashed", "Solid"], chosen: s.solid ? 1 : 0) { i in store.change { $0.solid = i == 1 } }
 
             SubHeading(text: "Gestures")
+            Chips(label: "Draw with your finger", options: ["On", "Off"],
+                  chosen: s.fingerDraws(phone: UIDevice.current.userInterfaceIdiom == .phone) ? 0 : 1) { i in store.change { $0.fingerDraw = i == 0 ? 1 : 2 } }
+            Note(text: "One finger draws and two fingers move and zoom the page. A resting palm is still ignored.")
             Chips(label: "Scribble to erase", options: ["On", "Off"], chosen: s.scribbleErase ? 0 : 1) { i in store.change { $0.scribbleErase = i == 0 } }
             Chips(label: "Double-tap the page", options: PenAction.allCases.map(\.label), chosen: s.doubleTap) { i in store.change { $0.doubleTap = i } }
             Note(text: "Double-tapping a tool switches to it, and double-tapping again switches back to the tool you were using.")

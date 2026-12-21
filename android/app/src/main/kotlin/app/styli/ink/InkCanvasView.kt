@@ -1272,18 +1272,41 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     private fun isPen(toolType: Int) = toolType != MotionEvent.TOOL_TYPE_FINGER
 
+    /** A finger draws as the pen does, and two fingers move the page (Settings, Penmanship). */
+    var fingerDraws = false
+    private var fingerStrokeAt = -1L // when the finger that is drawing now landed; -1 when no finger draws
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         val undoPalmSlide = trackPen(event)
         if (dropper != null) return eyedropper(event)
         if (action == MotionEvent.ACTION_DOWN) stopGlide() // a touch catches the page
         if (rulerGrab(event)) return true
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) fingerStrokeAt = -1L
+        // A second finger soon after a finger began to draw: the two move or zoom the page, so that was no line.
+        if (action == MotionEvent.ACTION_POINTER_DOWN && fingerStrokeAt >= 0 && !isPen(event.getToolType(event.actionIndex)) &&
+            event.eventTime - fingerStrokeAt < FINGER_TWO_MS) {
+            fingerStrokeAt = -1L
+            val cancel = MotionEvent.obtain(event).apply { setAction(MotionEvent.ACTION_CANCEL) }
+            if (strokeId != null) drawing(cancel) else { erasing = false; lassoing = false; lining = false; snapped = null }
+            cancel.recycle()
+            slid = 0.0; moveTotal = 0.0; pinched = false; palmLifted = false
+            velocity?.recycle(); velocity = VelocityTracker.obtain(); beginGrid()
+            palm.fingerDown(event.eventTime)
+            palmView = vp; palmScale = vp.scale; palmTx = vp.tx; palmTy = vp.ty
+            gestureActive = true
+            return moving(event)
+        }
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             val i = event.actionIndex
-            if (isPen(event.getToolType(i)) && strokeId == null && snapped == null && !erasing && !lassoing && !lining && !lasering && !shaping && !bucketing && !connecting && !dotting && !textTapping && !tabling && !charting) {
+            // Drawing with a finger: one finger that lands alone, and is no palm, takes the pen's part.
+            val fingerPen = fingerDraws && action == MotionEvent.ACTION_DOWN && !isPen(event.getToolType(i)) &&
+                !palm.isPalm(event.getTouchMajor(i), event.eventTime)
+            if (fingerPen) fingerStrokeAt = event.eventTime
+            if ((isPen(event.getToolType(i)) || fingerPen) && strokeId == null && snapped == null && !erasing && !lassoing && !lining && !lasering && !shaping && !bucketing && !connecting && !dotting && !textTapping && !tabling && !charting) {
                 if (undoPalmSlide && gestureActive && !pinched && carryPage == null) undoPalm() // the finger just before was the palm
                 gestureActive = false // a pen landing after a palm takes over
-                penSeenAt = event.eventTime
+                if (!fingerPen) penSeenAt = event.eventTime // a finger that draws is no pen: the palm rules stay as they are
                 pullX = 0.0; pullY = 0.0
                 requestUnbufferedDispatch(event) // deliver touch events as they happen, not once per frame
                 pointerId = event.getPointerId(i)
@@ -2421,6 +2444,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
 
     /** Whether scribbling back and forth over ink erases the strokes underneath. */
     var scribbleErase = true
+    private val FINGER_TWO_MS = 250L // a second finger this soon after the first makes the two a pan or pinch, not a line
 
     /** Called when the user double-taps the page with one finger (page x, page y). */
     var onDoubleTap: ((Float, Float) -> Unit)? = null

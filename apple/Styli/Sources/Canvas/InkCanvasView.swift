@@ -138,6 +138,8 @@ final class InkCanvasView: UIView {
 
     // ---- The pen ----
     var penTouch: UITouch? // shortcut: tracks one pen only, so a second pencil touch is ignored, as on Android
+    var fingerDraws = false // a finger draws as the pen does, and two fingers move the page (Settings, Penmanship)
+    var fingerPen: UITouch? // the finger that is drawing now, while fingerDraws
     var penSeenAt: TimeInterval = 0
     var eraserEnd = false // Android's S Pen eraser end; an Apple Pencil has none, so the double-tap switches tools instead
     var erasing = false
@@ -680,6 +682,7 @@ final class InkCanvasView: UIView {
     static let POINTS_PER_INCH = 132.0
     static let HANDLE_PX: CGFloat = 36 * PX
     static let ROTATE_STEM_PX: CGFloat = 56 * PX
+    static let FINGER_TWO = 0.25 // seconds: a second finger this soon after the first makes the two a pan or pinch, not a line
     static let PEN_QUIET_MS = 1.5 // seconds: a finger tap this soon after the pen is taken for a palm
     static let MIN_CHART_W: Float = 3000 // a chart box at least 30 mm by 20 mm
     static let MIN_CHART_H: Float = 2000

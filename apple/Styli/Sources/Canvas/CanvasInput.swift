@@ -89,17 +89,25 @@ extension InkCanvasView {
                     if undoPalmSlide && gestureActive && !pinched { undoPalm() } // the finger just before was the palm
                     penDown(t, event)
                 }
+            } else if fingerDraws, let first = fingerPen, first === penTouch, t.timestamp - first.timestamp < InkCanvasView.FINGER_TWO {
+                // A second finger soon after the first: the two move or zoom the page, so the first finger's line was no line.
+                penGesture(.cancel, first, event)
+                penTouch = nil; fingerPen = nil
+                startFingers(first)
+                fingers.append(t)
+                fingersChanged()
+            } else if fingerDraws && penTouch == nil && fingerPen == nil && fingers.isEmpty && !stroking && !palmHeld && !penBusy
+                        && touches.count == 1 && (event?.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled }.count ?? 1) == 1
+                        && !rulerGrab(t) {
+                // Drawing with a finger (Settings, Penmanship): one finger draws as the pen does; a palm still does nothing.
+                if palm.isPalm(touchSize(t), ms(t.timestamp)) { palmHeld = true; continue }
+                fingerPen = t
+                penDown(t, event)
             } else if rulerGrab(t) {
                 // the finger holds the ruler instead of moving the page
             } else if penTouch == nil && !stroking && !palmHeld && (fingers.isEmpty || gestureActive) {
                 if fingers.isEmpty && palm.isPalm(touchSize(t), ms(t.timestamp)) { palmHeld = true; continue } // a palm moves nothing
-                if fingers.isEmpty {
-                    slid = 0; moveTotal = 0; pinched = false; palmLifted = false; velocity.removeAll()
-                    palm.fingerDown(ms(t.timestamp))
-                    palmView = vp; palmScale = vp.scale; palmTx = vp.tx; palmTy = vp.ty
-                    beginGrid() // the cell the scroll is locked to, if it is locked
-                }
-                fingers.append(t)
+                if fingers.isEmpty { startFingers(t) } else { fingers.append(t) }
                 gestureActive = true
                 fingersChanged()
             }
@@ -122,6 +130,16 @@ extension InkCanvasView {
         lifted(touches, event, cancelled: true)
     }
 
+    /// The first finger of a gesture that moves or zooms the page.
+    private func startFingers(_ t: UITouch) {
+        slid = 0; moveTotal = 0; pinched = false; palmLifted = false; velocity.removeAll()
+        palm.fingerDown(ms(t.timestamp))
+        palmView = vp; palmScale = vp.scale; palmTx = vp.tx; palmTy = vp.ty
+        beginGrid() // the cell the scroll is locked to, if it is locked
+        fingers = [t]
+        gestureActive = true
+    }
+
     private func lifted(_ touches: Set<UITouch>, _ event: UIEvent?, cancelled: Bool) {
         // Tells [palm] when the pen lifts, and when every finger is off (trackPen on Android).
         for t in touches where isPen(t) { palm.penUp(ms(t.timestamp)) }
@@ -131,6 +149,7 @@ extension InkCanvasView {
         if let p = penTouch, touches.contains(p) {
             penGesture(cancelled ? .cancel : .up, p, event)
             penTouch = nil
+            fingerPen = nil
         }
         _ = releaseRuler(touches)
         let gone = fingers.filter { t in touches.contains { $0 === t } }

@@ -42,6 +42,8 @@ final class CanvasController: ObservableObject {
         view?.accessibilityLabel = label
     }
 
+    /// Drawing with a finger turned on or off from the note's menu: the open page takes it at once.
+    func setFingerDraws(_ on: Bool) { view?.fingerDraws = on }
     func undo() { view?.undo(); refresh() }
     func redo() { view?.redo(); refresh() }
 
@@ -222,6 +224,7 @@ struct NoteCanvas: UIViewRepresentable {
         v.onDrawn = { [weak c] in c?.refresh() }
         v.onPencilTap = { [weak c] in c?.onPencilTap?() ?? false }
         v.scribbleErase = AppSettingsStore.shared.settings.scribbleErase
+        v.fingerDraws = AppSettingsStore.shared.settings.fingerDraws(phone: UIDevice.current.userInterfaceIdiom == .phone)
         // A double-tap on the page does the action chosen in Settings: nothing, the tool before this one, undo, redo,
         // paste, or a tool (a second double-tap goes back to the tool that was in hand).
         v.onDoubleTap = { [weak v, weak c] px, py in
@@ -255,6 +258,7 @@ struct NoteCanvas: UIViewRepresentable {
         if v.tool != controller.tool { v.tool = controller.tool }
         v.darkPage = context.environment.colorScheme == .dark // called again when the system switches light or dark
         v.scribbleErase = AppSettingsStore.shared.settings.scribbleErase
+        v.fingerDraws = AppSettingsStore.shared.settings.fingerDraws(phone: UIDevice.current.userInterfaceIdiom == .phone)
     }
 
     static func dismantleUIView(_ v: InkCanvasView, coordinator: ()) {

@@ -1234,6 +1234,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
         val buttonState = remember { longArrayOf(0L, -1L) } // when it went down; the tool to give back (ordinal), or -1
         androidx.compose.runtime.SideEffect {
             canvas?.scribbleErase = settings.scribbleErase
+            canvas?.let { it.fingerDraws = settings.fingerDraws(it.context) }
             canvas?.onDoubleTap = { px, py -> runAction(doubleTapAction, px, py, toggleTool = true) }
             PenButton.listener = { down ->
                 val now = android.os.SystemClock.uptimeMillis()
@@ -1559,6 +1560,8 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                         if (phone) Item("Full screen") { open = null; full = true } // the header has no room for its button on a phone
                         if (cover != null) Item("Page settings...") { open = null; pageSettings = true } else {
                         pageMenu()
+                        val fingerOn = settings.fingerDraws(context)
+                        Item("Draw with your finger: " + if (fingerOn) "on" else "off") { settings.fingerDraw = if (fingerOn) 2 else 1 }
                         Item("Export as PDF") { open = null; onExport(null) }
                         if (canvas?.pdfSources()?.isNotEmpty() == true) Item("Make handwriting editable") { open = null; canvas?.let { c -> pdfScope.launch { makePdfInkEditable(context, vault, file, c) } } }
                         if (canvas?.canChoosePages() == true) Item("Export chosen pages as PDF") { open = null; canvas?.startChoosingPages() }

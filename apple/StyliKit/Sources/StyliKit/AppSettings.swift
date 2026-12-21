@@ -29,6 +29,7 @@ public final class AppSettings {
     public var penHold = PenAction.none.ordinal // the tool the pen becomes while the button is held
     public var doubleTap = PenAction.undo.ordinal // what a double-tap on the page does (index into [PenAction])
     public var scribbleErase = true // a scribble with the pen rubs out what it crosses
+    public var fingerDraw = 0 // drawing with a finger: 0 as the device suits (on for a phone, off for a tablet with a pen), 1 on, 2 off
     public var rail = 0 // where the tool rail sits: index into [RailSide]
     public var newTemplate = Paper.NEW_NOTE.rawValue // what a new note starts on (set from the page settings): paper style, size, orientation
     public var newPaper = PageSizes.Paper.allCases.firstIndex(of: .a4)!
@@ -57,7 +58,7 @@ public final class AppSettings {
     public func snapshot() -> JsonMap {
         let s = AppSettings.signed
         return ["pLines": pLines, "pShapes": pShapes, "pLevel": pLevel, "pHold": pHold, "solid": solid, "gridScroll": gridScroll, "scroll": scroll,
-            "pens": pens, "defPenColor": s(defPenColor), "defPenWidth": defPenWidth, "defHighlighterColor": s(defHighlighterColor), "defHighlighterWidth": defHighlighterWidth, "snapPdf": snapToPdfText, "newTemplate": newTemplate, "newPaper": newPaper, "newLandscape": newLandscape, "newColor": newColor, "startFit": startFit, "dailyNotes": dailyNotes, "dailyKind": dailyKind, "rail": rail, "penClick": penClick, "penHold": penHold, "doubleTap": doubleTap, "scribbleErase": scribbleErase, "sidebarV": 2, "inkSlots": inkSlots.map { String(s($0)) as Any? }, "clipSamples": clipSamples, "sidebar": sidebar.map { $0 as Any? }, "penSaved": penSaved.map { String(s($0)) as Any? }, "highSaved": highSaved.map { String(s($0)) as Any? },
+            "pens": pens, "defPenColor": s(defPenColor), "defPenWidth": defPenWidth, "defHighlighterColor": s(defHighlighterColor), "defHighlighterWidth": defHighlighterWidth, "snapPdf": snapToPdfText, "newTemplate": newTemplate, "newPaper": newPaper, "newLandscape": newLandscape, "newColor": newColor, "startFit": startFit, "dailyNotes": dailyNotes, "dailyKind": dailyKind, "rail": rail, "penClick": penClick, "penHold": penHold, "doubleTap": doubleTap, "scribbleErase": scribbleErase, "fingerDraw": fingerDraw, "sidebarV": 2, "inkSlots": inkSlots.map { String(s($0)) as Any? }, "clipSamples": clipSamples, "sidebar": sidebar.map { $0 as Any? }, "penSaved": penSaved.map { String(s($0)) as Any? }, "highSaved": highSaved.map { String(s($0)) as Any? },
             "penColor": s(penColor), "penWidth": penWidth, "highlighterColor": s(highlighterColor), "highlighterWidth": highlighterWidth, "nexusPalette": nexusPalette, "nexusFade": nexusFade, "pathSuggestions": pathSuggestions]
     }
 
@@ -76,6 +77,7 @@ public final class AppSettings {
         if let h = level("penHold", PenAction.allCases.count) { penHold = PenAction.HOLD.contains(PenAction.allCases[h]) ? h : 0 }
         if let x = level("doubleTap", PenAction.allCases.count) { doubleTap = x }
         if let x = m["scribbleErase"] as? Bool { scribbleErase = x }
+        if let x = level("fingerDraw", 3) { fingerDraw = x }
         if let x = AppSettings.colours(m["inkSlots"]), x.count == 3 { for i in 0...2 { inkSlots[i] = x[i] } }
         if let x = m["clipSamples"] as? Bool { clipSamples = x }
         if let x = m["sidebar"] as? [Any?] { sidebar = x.compactMap { $0 as? String }.filter { SidebarItems.def($0) != nil } }
@@ -104,6 +106,8 @@ public final class AppSettings {
     public static let HOLD_MS = [300, 500, 800, 1200]
     public static let GLIDE: [Double] = [0.0, 0.5, 1.0, 2.0]
     public static let LEVELS = ["Off", "Low", "Medium", "High"]
+    /// Whether a finger draws ([fingerDraw]): as chosen, else on for a phone and off for a tablet, which has a pen.
+    public func fingerDraws(phone: Bool) -> Bool { fingerDraw == 0 ? phone : fingerDraw == 1 }
     /// How faint notes and links off a picked path are drawn, by [nexusFade]: their opacity, and the words Settings shows.
     public static let FADES: [Double] = [0.35, 0.15, 0.05]
     public static let FADE_NAMES = ["A little", "Faint", "Almost hidden"]

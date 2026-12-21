@@ -542,6 +542,8 @@ private struct InkScreen: View {
                 Button("Scroll glide: " + AppSettings.LEVELS[rail.settings.scroll].lowercased()) { rail.nextGlide() }
                 Button("Selection outline: " + (rail.settings.solid ? "solid" : "dashed")) { rail.setOutline(!rail.settings.solid) }
             }
+            let fingerOn = AppSettingsStore.shared.settings.fingerDraws(phone: UIDevice.current.userInterfaceIdiom == .phone)
+            Button("Draw with your finger: " + (fingerOn ? "on" : "off")) { AppSettingsStore.shared.change { $0.fingerDraw = fingerOn ? 2 : 1 }; rail.controller.setFingerDraws(!fingerOn) }
             Button("Export as PDF") { export(nil) }
             if !rail.controller.pdfSources.isEmpty { Button("Make handwriting editable") { rail.open = nil; model.makePdfInkEditable(file, rail.controller) } }
             Button("Export chosen pages as PDF") {

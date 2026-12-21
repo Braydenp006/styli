@@ -461,6 +461,9 @@ private fun PenmanshipSettings(s: AppSettings) {
 private fun GesturesSettings(s: AppSettings) {
     val sty = LocalSty.current
     Text("Gestures", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Chips("Draw with your finger", listOf("On", "Off"), if (s.fingerDraws(context)) 0 else 1) { s.fingerDraw = if (it == 0) 1 else 2 }
+    Note("One finger draws and two fingers move and zoom the page. A resting palm is still ignored.")
     Chips("Scribble to erase", listOf("On", "Off"), if (s.scribbleErase) 0 else 1) { s.scribbleErase = it == 0 }
     Chips("Double-tap the page", PenAction.entries.map { it.label }, s.doubleTap) { s.doubleTap = it }
     Note("Double-tapping a tool switches to it, and double-tapping again switches back to the tool you were using.")
