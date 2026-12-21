@@ -22,6 +22,9 @@ object Shots {
     var settingsSection: String? = null // "localAI" for Settings' On-device AI (`--es styliSettingsSection localAI`)
         private set
 
+    /** The tour's sample notes, for the Nexus in CI's pictures: the store shows the map filled, as the iPhone's does (-styliSample). */
+    val sample: TourFeed? by lazy { if (on) runCatching { TourFeed.make(app.styli.core.mobile.Mobile.tourSample()) }.getOrNull() else null }
+
     fun read(a: Activity) {
         if (a.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         on = a.intent.getBooleanExtra("styliShots", false)

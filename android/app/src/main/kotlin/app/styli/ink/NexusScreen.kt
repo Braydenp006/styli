@@ -207,7 +207,7 @@ private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen
 @Composable
 fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, ui: LibUi? = null, shown: Boolean = true,
                 onSettings: (SettingsSection) -> Unit = {}) {
-    val tour = TourState.shown // the first-run tour's made-up map, shown in place of the atrium's
+    val tour = TourState.shown ?: Shots.sample // the first-run tour's made-up map, shown in place of the atrium's (and in CI's pictures)
     var load by remember { mutableStateOf<NexusLoad>(NexusLoad.Loading) }
     var lastMap by remember { mutableStateOf<String?>(null) } // the map as last read: a read with nothing new keeps the chart and where the view was
     val context = LocalContext.current
@@ -391,9 +391,9 @@ private fun Message(title: String, blurb: String, onSettings: ((SettingsSection)
         Text(title, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
         Text(blurb, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
         if (onSettings != null) {
-            Column(Modifier.padding(top = StySize.space5), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
-                HoneyBlockButton("Get the linking model", width = 260.dp) { onSettings(SettingsSection.LOCAL_AI) }
-                HoneyBlockButton("Pair with an atrium", width = 260.dp) { onSettings(SettingsSection.SYNC) }
+            Row(Modifier.padding(top = StySize.space5), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                Button({ onSettings(SettingsSection.LOCAL_AI) }) { Text("Get the linking model") }
+                OutlinedButton({ onSettings(SettingsSection.SYNC) }) { Text("Pair with an atrium") }
             }
         }
     }

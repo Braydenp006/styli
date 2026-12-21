@@ -9,6 +9,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +36,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -91,13 +96,15 @@ private data class SharedNote(
     val kind: String,
     val snippet: String,
     val modified: Long,
+    /** The folders it is in, from the top of the notes folder. */
+    val path: List<String> = emptyList(),
 )
 
 /** Every `.md`, `.pdf` and `.ink` in [root], newest first, skipping hidden entries and `Trash`. */
 private fun loadNotes(root: File): List<SharedNote> {
     val out = ArrayList<SharedNote>()
     fun noteOf(file: File, path: List<String>, title: String, kind: String, snippet: String) =
-        SharedNote(file, title, path.joinToString(" / ").ifEmpty { "Library" }, kind, snippet, file.lastModified())
+        SharedNote(file, title, path.joinToString(" / ").ifEmpty { "Library" }, kind, snippet, file.lastModified(), path)
     fun walk(dir: File, path: List<String>) {
         for (f in dir.listFiles()?.sortedBy { it.name.lowercase() } ?: return) {
             if (f.name.startsWith(".") || f.name == "Trash") continue
@@ -125,12 +132,14 @@ private fun loadNotes(root: File): List<SharedNote> {
 private fun sampleNotes(root: File): List<SharedNote> {
     val now = System.currentTimeMillis()
     fun sample(folder: String, title: String, kind: String, snippet: String, minutesAgo: Long) =
-        SharedNote(File(root, "$folder/$title"), title, folder, kind, snippet, now - minutesAgo * 60_000)
+        SharedNote(File(root, "$folder/$title"), title, folder, kind, snippet, now - minutesAgo * 60_000, listOf(folder))
     return listOf(
         sample("Physics", "Formulas", "Handwritten", "v = u + at\ns = ut + ½at²\nv² = u² + 2as", 4),
         sample("Work", "Atrium sync notes", "Markdown", "Atrium sync notes\nChanges queue while a phone is away\nThe atrium merges when it returns", 40),
         sample("Reading", "Field architecture", "PDF", "PDF document", 180),
         sample("Physics", "Lecture 1", "Handwritten", "Handwritten note", 400),
+        SharedNote(File(root, "Shopping list.md"), "Shopping list", "Library", "Markdown", "# Shopping list\n- Bread\n- Olive oil\n- Lemons\n- Coffee beans", now - 10 * 60_000),
+        SharedNote(File(root, "Trip to Lisbon.md"), "Trip to Lisbon", "Library", "Markdown", "# Trip to Lisbon\nDay one: Alfama at sunrise, tram 28, pastel de nata at Manteigaria.", now - 90 * 60_000),
     )
 }
 
@@ -294,35 +303,44 @@ private fun SendNoteScreen(
         if (q.isEmpty()) notes else notes.filter { it.title.lowercase().contains(q) || it.folder.lowercase().contains(q) || it.kind.lowercase().contains(q) }
     }
 
+    // As the iMessage app's shelf (MessagesViewController.swift): a search capsule, the recordings, then the folders here
+    // and the notes in them as small cards; a folder opens in place, and the chevron goes back up.
+    var here by remember { mutableStateOf(listOf<String>()) }
+    val searching = query.isNotBlank()
+    val shown = if (searching) found else found.filter { it.path == here }
+    val folders = if (searching) emptyList() else notes
+        .filter { it.path.size > here.size && it.path.subList(0, here.size) == here }
+        .groupBy { it.path[here.size] }.map { (name, inside) -> name to inside.size }.sortedBy { it.first.lowercase() }
+    androidx.activity.compose.BackHandler(enabled = here.isNotEmpty() && !searching) { here = here.dropLast(1) }
+
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = scheme.background) { inner ->
         Column(Modifier.fillMaxSize().padding(inner)) {
-            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
-                Text("Send a note", style = MaterialTheme.typography.headlineSmall, color = scheme.onBackground)
-                Spacer(Modifier.height(4.dp))
-                Text("Tap a note to hand its file to another app.", style = MaterialTheme.typography.bodyMedium, color = sty.inkMuted)
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    label = { Text("Search notes") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                val recs = recordings.filter { query.isBlank() || it.title.contains(query.trim(), true) }
-                if (recs.isNotEmpty()) {
-                    Text("Recordings", style = MaterialTheme.typography.titleSmall, color = sty.ink)
-                    Text("Sends the audio together with its note.", style = MaterialTheme.typography.bodySmall, color = sty.inkMuted)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (r in recs) Row(
-                            Modifier.clip(StyShapes.Md).background(sty.surface).clickable { shareRecording(r) }.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            StyIcon(Ic.MIC, sty.inkMuted, 18.dp)
-                            Column {
-                                Text(r.title, style = MaterialTheme.typography.bodyMedium, color = sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
-                                Text(Audire.clock(r.lengthMs), style = MaterialTheme.typography.bodySmall, color = sty.inkMuted)
-                            }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (here.isNotEmpty() && !searching) {
+                    Box(
+                        Modifier.size(36.dp).clip(StyShapes.Md).background(sty.raise).border(1.dp, sty.borderStrong, StyShapes.Md)
+                            .clickable(onClickLabel = "Back") { here = here.dropLast(1) },
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.rotate(180f)) { StyIcon(Ic.CHEVRON, sty.ink, 18.dp) } }
+                    Spacer(Modifier.width(8.dp))
+                    Text(here.last(), Modifier.widthIn(max = 90.dp), style = MaterialTheme.typography.labelMedium, color = sty.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(8.dp))
+                }
+                SearchCapsule(query, { query = it }, Modifier.weight(1f))
+            }
+            val recs = recordings.filter { if (searching) it.title.contains(query.trim(), true) else here.isEmpty() }
+            if (recs.isNotEmpty()) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                Text("Recordings", style = MaterialTheme.typography.labelMedium, color = sty.inkMuted)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (r in recs) Row(
+                        Modifier.widthIn(max = 200.dp).clip(RoundedCornerShape(12.dp)).background(sty.surface).border(1.dp, sty.edge, RoundedCornerShape(12.dp))
+                            .clickable(onClickLabel = "Send the recording and its note") { shareRecording(r) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StyIcon(Ic.MIC, sty.honeyText, 18.dp)
+                        Column {
+                            Text(r.title, style = MaterialTheme.typography.bodySmall, color = sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(Audire.clock(r.lengthMs), style = MaterialTheme.typography.labelSmall, color = sty.inkMuted)
                         }
                     }
                 }
@@ -331,21 +349,23 @@ private fun SendNoteScreen(
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = sty.honey)
                 }
-                found.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (query.isBlank()) "There are no notes to send yet." else "No note matches “$query”.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = sty.inkMuted,
-                    )
+                shown.isEmpty() && folders.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (searching) "No note matches “$query”" else "No notes yet", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = sty.ink)
+                        if (!searching) Text("Notes you make in Styli show up here.", style = MaterialTheme.typography.bodySmall, color = sty.inkMuted)
+                    }
                 }
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    columns = GridCells.Adaptive(88.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(found, key = { it.file.absolutePath }) { note -> NoteCard(note) { pick(note) } }
+                    items(folders, key = { "folder/" + it.first }) { (name, count) ->
+                        FolderShelfTile(name, count, if (shots) SAMPLE_FOLDER_COLOURS[name] else null) { here = here + name }
+                    }
+                    items(shown, key = { it.file.absolutePath }) { note -> NoteCard(note) { pick(note) } }
                 }
             }
         }
@@ -387,44 +407,75 @@ private fun SendNoteScreen(
     }
 }
 
-/** A note as a preview card: its first lines over honey, its title, and the kind it would be sent as. */
+/** The folders the screenshot picker colours, as the iMessage app's sample shelf does. Sample data only. */
+private val SAMPLE_FOLDER_COLOURS = mapOf(
+    "Physics" to androidx.compose.ui.graphics.Color(0xFF6E8B4A), "Work" to androidx.compose.ui.graphics.Color(0xFF3F6DA8),
+    "Reading" to androidx.compose.ui.graphics.Color(0xFFC0632B), "Ideas" to androidx.compose.ui.graphics.Color(0xFF6E8B4A),
+)
+
+/** The search, as a capsule on the paper (the iMessage app's searchField). */
+@Composable
+private fun SearchCapsule(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val sty = LocalSty.current
+    Row(
+        modifier.height(40.dp).clip(RoundedCornerShape(50)).background(sty.surface).border(1.dp, sty.edge, RoundedCornerShape(50)).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
+            val w = 1.6.dp.toPx()
+            drawCircle(sty.inkMuted, size.width * 0.36f, androidx.compose.ui.geometry.Offset(size.width * 0.42f, size.height * 0.42f), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+            drawLine(sty.inkMuted, androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.68f), androidx.compose.ui.geometry.Offset(size.width * 0.95f, size.height * 0.95f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text("Search notes and recordings", style = MaterialTheme.typography.bodyMedium, color = sty.inkMuted, maxLines = 1)
+            androidx.compose.foundation.text.BasicTextField(
+                value, onChange, Modifier.fillMaxWidth(), singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = sty.ink),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(sty.honeyText),
+            )
+        }
+    }
+}
+
+/** A folder on the shelf: the Tabularium's bound folder, its name and how many notes are in it. */
+@Composable
+private fun FolderShelfTile(name: String, count: Int, colour: androidx.compose.ui.graphics.Color?, onClick: () -> Unit) {
+    val sty = LocalSty.current
+    Column(
+        Modifier.fillMaxWidth().clip(StyShapes.Md).clickable(onClickLabel = "Open $name", onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        FolderIcon(colour ?: sty.borderStrong, Modifier.width(64.dp).height(49.dp))
+        Text(name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (count == 1) "1 file" else "$count files", style = MaterialTheme.typography.labelSmall, color = sty.inkMuted)
+    }
+}
+
+/** A note as the shelf's card: its page (the first words of Markdown, the paper's ruling for ink and PDFs), its name and kind. */
 @Composable
 private fun NoteCard(note: SharedNote, onClick: () -> Unit) {
     val sty = LocalSty.current
-    val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth()
             .clip(StyShapes.Md)
-            .background(scheme.surface)
-            .clickable(onClick = onClick)
-            .padding(10.dp)
+            .background(sty.surface)
+            .border(1.dp, sty.edge, StyShapes.Md)
+            .clickable(onClickLabel = "Send ${note.title}", onClick = onClick)
+            .padding(6.dp)
     ) {
-        Box(Modifier.fillMaxWidth().height(92.dp).clip(StyShapes.Md).background(sty.honeyTint).padding(10.dp)) {
-            Text(
-                note.snippet,
-                style = MaterialTheme.typography.bodySmall,
-                color = sty.ink,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.TopStart),
-            )
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.82f).clip(RoundedCornerShape(4.dp)).background(androidx.compose.ui.graphics.Color.White)
+                .border(1.dp, sty.edge, RoundedCornerShape(4.dp)).padding(6.dp)
+        ) {
+            if (note.kind == "Markdown") Text(
+                note.snippet, fontSize = 6.sp, lineHeight = 8.sp, color = androidx.compose.ui.graphics.Color(0xFF3A342B),
+                maxLines = 8, overflow = TextOverflow.Clip,
+            ) else Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(top = 4.dp)) {
+                repeat(6) { i -> Box(Modifier.fillMaxWidth(if (i % 3 == 2) 0.6f else 0.9f).height(2.dp).background(sty.edge)) }
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            note.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            "${note.kind} in ${note.folder}",
-            style = MaterialTheme.typography.labelSmall,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(note.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (note.kind == "Handwritten") "Ink" else note.kind, style = MaterialTheme.typography.labelSmall, color = sty.inkMuted, maxLines = 1)
     }
 }

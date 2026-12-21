@@ -273,9 +273,9 @@ struct NexusView: View {
             Text(title).font(StyType.title).foregroundStyle(Sty.ink)
             Text(blurb).font(StyType.body).foregroundStyle(Sty.inkMuted)
             if offer {
-                VStack(alignment: .leading, spacing: StySize.space3) {
-                    HoneyBlockButton(title: "Get the linking model", width: 260) { onSettings(.localAI) }
-                    HoneyBlockButton(title: "Pair with an atrium", width: 260) { onSettings(.sync) }
+                HStack(spacing: StySize.space3) {
+                    Button("Get the linking model") { onSettings(.localAI) }.buttonStyle(StyButtonStyle(primary: true))
+                    Button("Pair with an atrium") { onSettings(.sync) }.buttonStyle(StyButtonStyle())
                 }
                 .padding(.top, StySize.space4)
             }

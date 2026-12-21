@@ -375,7 +375,7 @@ struct AppShell: View {
 
     /// The folded Duo's bar: how far down it starts (under the clock and the status icons, which the system draws at the
     /// top of the column) and how much room it takes at the right (the column, or the bar's own width if that is wider).
-    static let railTop: CGFloat = 160
+    static let railTop: CGFloat = 196
     static func railRoom(_ column: CGFloat) -> CGFloat { max(column, 52 + StySize.space2 * 2) }
 
     /// The bar, its hold-down menus asking the section for what they name. `RecordingDock.glassID` in `recordingSpace`

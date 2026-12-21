@@ -171,14 +171,19 @@ def draw_beyond_mesh(
     # Center atrium
     draw_atrium(draw, cx, cy - 8 * s, s * 0.72, color, width, seed=seed)
 
-    # Phone (top-left), with the Dynamic Island the camera sits in — no home button, no bare speaker slot.
+    # Phone (top-left), drawn as the store's device frame (_device_frame) draws one: two wandering passes of its rounder
+    # outline, the screen's hairline just inside, and the Dynamic Island filled across the top of the glass with its lens.
     px, py = cx - 108 * s, cy - 135 * s
-    draw_stroke(draw, _rrect_pts(px - 34 * s, py - 58 * s, 68 * s, 116 * s, 12 * s),
+    pw_, ph_ = 64 * s, 120 * s
+    draw_stroke(draw, _rrect_pts(px - pw_ / 2, py - ph_ / 2, pw_, ph_, 15 * s),
                 color, width, seed=seed + 20, wobble=1.4 * s, step=9 * s)
-    draw_stroke(draw, _rrect_pts(px - 11 * s, py - 46 * s, 22 * s, 7.5 * s, 3.75 * s),
-                color, max(2, int(width * 0.9)), seed=seed + 22, wobble=0.6 * s, step=4 * s)
-    draw_stroke(draw, _circle_pts(px + 7 * s, py - 42.25 * s, 1.6 * s, 10),
-                color, max(2, int(width * 0.8)), seed=seed + 24, wobble=0.3 * s, step=3 * s)
+    draw_stroke(draw, _rrect_pts(px - pw_ / 2 + 1.6 * s, py - ph_ / 2 + 1.6 * s, pw_ - 3.2 * s, ph_ - 3.2 * s, 13.5 * s),
+                color, max(2, int(width * 0.75)), seed=seed + 21, wobble=0.9 * s, step=9 * s)
+    draw_stroke(draw, _rrect_pts(px - pw_ / 2 + 5 * s, py - ph_ / 2 + 5 * s, pw_ - 10 * s, ph_ - 10 * s, 10 * s),
+                color, max(2, int(width * 0.55)), seed=seed + 23, wobble=0.8 * s, step=12 * s)
+    iw, ih = 19 * s, 5.5 * s
+    ix, iy = px - iw / 2, py - ph_ / 2 + 8 * s
+    draw.rounded_rectangle([ix, iy, ix + iw, iy + ih], radius=ih / 2, fill=color)
 
     # Tablet (top-right)
     tx, ty = cx + 108 * s, cy - 135 * s

@@ -393,7 +393,17 @@ def write_card(out_dir: Path, shots_dir: Path | None, device: str, index: str, s
         if landscape:
             appstore_art.make_beyond_landscape_poster(out, size, tok, hex_rgba, load_font)
         else:
-            appstore_art.make_card_poster(out, size, "beyond", tok, hex_rgba, load_font)
+            # The App Store's iPhone card, as it is: drawn at the iPhone's size, then set full height in the middle of
+            # Play's wider honey card (its tone runs top to bottom only, so the sides meet it without a seam).
+            apple = out.with_name(out.stem + "-apple.png")
+            appstore_art.make_card_poster(apple, (1320, 2868), "beyond", tok, hex_rgba, load_font)
+            W, H = size
+            card = Image.open(apple).convert("RGBA")
+            card = card.resize((round(card.width * H / card.height), H), Image.Resampling.LANCZOS)
+            canvas = appstore_art._honey_canvas(W, H, tok, hex_rgba)
+            canvas.alpha_composite(card, ((W - card.width) // 2, 0))
+            canvas.convert("RGB").save(out, format="PNG", optimize=True)
+            apple.unlink(missing_ok=True)
         return out
 
     if slug == "everything":

@@ -47,7 +47,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -55,16 +54,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.min
-import kotlinx.coroutines.delay
 
 /** Warm charcoal, cream ink and honey: the palette every Styli screen uses, on both watches. */
 private val Background = Color(0xFF13110E)
@@ -75,6 +72,10 @@ private val Muted = Color(0xFFA39B8F)
 private val Honey = Color(0xFFE6A21E)
 private val OnHoney = Color(0xFF1F1600)
 private val Recording = Color(0xFFD64545)
+
+// The phone app's own type: Marcellus for names, Inter for everything else (Type.kt).
+private val Display = FontFamily(Font(R.font.marcellus_regular))
+private val Body = FontFamily(Font(R.font.inter_regular), Font(R.font.inter_medium, FontWeight.Medium), Font(R.font.inter_semibold, FontWeight.SemiBold))
 
 /**
  * The whole watch app: one round screen with a record button.
@@ -179,7 +180,8 @@ private fun RecordScreen(shotState: String?) {
             Text(
                 text = "Microphone permission needed",
                 color = Muted,
-                fontSize = 10.sp,
+                fontFamily = Body,
+                fontSize = 11.sp,
                 textAlign = TextAlign.Center
             )
         } else {
@@ -188,21 +190,8 @@ private fun RecordScreen(shotState: String?) {
     }
 }
 
-/** Warm charcoal with a honey glow at the top. Never stark black. */
-private fun Modifier.styliBackdrop(): Modifier = drawBehind {
-    drawRect(Background)
-    val glowCenter = Offset(size.width / 2f, size.height * 0.05f)
-    val glowRadius = size.maxDimension * 0.85f
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Honey.copy(alpha = 0.10f), Honey.copy(alpha = 0f)),
-            center = glowCenter,
-            radius = glowRadius
-        ),
-        radius = glowRadius,
-        center = glowCenter
-    )
-}
+/** The app's own dark ground, flat, as the Tabularium and Audire screens are (and the Apple Watch's). */
+private fun Modifier.styliBackdrop(): Modifier = drawBehind { drawRect(Background) }
 
 @Composable
 private fun Eyebrow(recording: Boolean, paused: Boolean) {
@@ -228,70 +217,61 @@ private fun Eyebrow(recording: Boolean, paused: Boolean) {
                 .alpha(if (live) breath else 0.8f)
         )
         Text(
-            text = "AUDIRE",
-            color = Muted,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 2.sp
+            text = if (paused) "Paused" else if (recording) "Recording" else "Audire",
+            color = if (paused) Honey else Cream,
+            fontFamily = Display,
+            fontSize = 14.sp
         )
     }
 }
 
 @Composable
 private fun Clock(recorder: WearRecorder) {
-    val wall = rememberWallClock()
     Text(
-        text = if (recorder.recording) formatDuration(recorder.elapsedMs) else wall,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 20.sp,
+        text = formatDuration(recorder.elapsedMs),
+        fontFamily = Body,
+        fontSize = 24.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.5.sp,
-        color = Cream
+        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"), // the digits keep their places as the time runs
+        color = if (recorder.recording) Cream else Muted
     )
 }
 
 @Composable
 private fun RecordButton(recording: Boolean, level: Float, enabled: Boolean, onClick: () -> Unit) {
+    // The app's squircle (as the Apple Watch's): a hairline rim with the honey level meter running round it, and the honey
+    // face inside it with the sound mark; while recording, a dark face with the honey stop square.
     val ring by animateFloatAsState(
         targetValue = if (recording) level.coerceIn(0f, 1f) else 0f,
         animationSpec = tween(durationMillis = 150),
         label = "level"
     )
-    Box(modifier = Modifier.size(118.dp), contentAlignment = Alignment.Center) {
+    val side = if (recording) 76.dp else 90.dp
+    val radius = side * 0.29f
+    val inset = 7.dp
+    val inner = RoundedCornerShape(maxOf(10.dp, radius - inset * 0.72f))
+    Box(modifier = Modifier.size(side), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 4.dp.toPx()
-            val radius = size.minDimension / 2f - stroke
-            val topLeft = Offset(center.x - radius, center.y - radius)
-            val side = Size(radius * 2f, radius * 2f)
-            // Soft honey track, so the ring reads as a level meter even in a silent room.
-            drawCircle(color = Honey.copy(alpha = 0.20f), radius = radius, style = Stroke(width = stroke))
+            val stroke = 2.dp.toPx()
+            val r = radius.toPx()
+            val rim = Path().apply {
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(stroke / 2f, stroke / 2f, size.width - stroke / 2f, size.height - stroke / 2f, CornerRadius(r, r)))
+            }
+            drawPath(rim, color = Hairline, style = Stroke(width = stroke))
             if (ring > 0.02f) {
-                // The arc grows and brightens with the voice: a quiet room and a loud one look different.
-                drawArc(
-                    color = Honey.copy(alpha = 0.18f),
-                    startAngle = -90f,
-                    sweepAngle = 360f * ring,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = side,
-                    style = Stroke(width = stroke + 8.dp.toPx())
-                )
-                drawArc(
-                    color = Honey,
-                    startAngle = -90f,
-                    sweepAngle = 360f * ring,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = side,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
+                val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(rim, false) }
+                val part = Path()
+                measure.getSegment(0f, measure.length * ring, part, true)
+                drawPath(part, color = Honey, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
             }
         }
         Box(
             modifier = Modifier
-                .size(if (recording) 62.dp else 74.dp)
-                .background(if (recording) Surface else Honey, CircleShape)
-                .then(if (recording) Modifier.border(1.dp, Hairline, CircleShape) else Modifier)
+                .padding(inset)
+                .fillMaxSize()
+                .clip(inner)
+                .background(if (recording) Surface else Honey)
+                .then(if (recording) Modifier.border(1.dp, Hairline, inner) else Modifier)
                 .clickable(
                     enabled = enabled,
                     onClickLabel = if (recording) "Stop recording" else "Start recording",
@@ -302,12 +282,12 @@ private fun RecordButton(recording: Boolean, level: Float, enabled: Boolean, onC
             if (recording) {
                 Box(
                     Modifier
-                        .size(18.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .size(side * 0.28f)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(Honey)
                 )
             } else {
-                AudireWaveIcon(color = OnHoney, modifier = Modifier.size(32.dp))
+                AudireWaveIcon(color = OnHoney, modifier = Modifier.size(side * 0.40f))
             }
         }
     }
@@ -315,11 +295,13 @@ private fun RecordButton(recording: Boolean, level: Float, enabled: Boolean, onC
 
 @Composable
 private fun TactileButton(hint: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(12.dp) // the app's squircle buttons
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .background(Surface, CircleShape)
-            .border(1.dp, Hairline, CircleShape)
+            .size(width = 52.dp, height = 40.dp)
+            .clip(shape)
+            .background(Surface)
+            .border(1.dp, Hairline, shape)
             .clickable(onClickLabel = hint, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -328,44 +310,18 @@ private fun TactileButton(hint: String, onClick: () -> Unit, content: @Composabl
 }
 
 /**
- * Seven rounded bars over a hand-drawn baseline, on a 24-unit grid: the ink-drawn sound wave Styli uses
- * wherever a recording is shown. watchOS draws the same mark from the same numbers.
+ * Seven straight rounded bars on a 24-unit grid: the sound mark Styli uses wherever a recording is shown (the app's
+ * Ic.MIC, and AudireWaveShape on the Apple Watch, from the same numbers).
  */
 @Composable
 private fun AudireWaveIcon(modifier: Modifier = Modifier, color: Color = OnHoney) {
     Canvas(modifier = modifier) {
         val unit = min(size.width, size.height) / 24f
-        val originX = (size.width - 24f * unit) / 2f
-        val originY = (size.height - 24f * unit) / 2f
-        fun at(x: Float, y: Float) = Offset(originX + x * unit, originY + y * unit)
-
-        val stroke = 1.55f * unit
-        val bars = listOf(
-            3f to 2.2f, 6f to 4.6f, 9f to 7.0f, 12f to 3.2f, 15f to 6.6f, 18f to 4.2f, 21f to 2.6f
-        )
+        fun at(x: Float, y: Float) = Offset(size.width / 2f + (x - 12f) * unit, size.height / 2f + (y - 12f) * unit)
+        val bars = listOf(3f to 2f, 6f to 4.5f, 9f to 3f, 12f to 7.5f, 15f to 4f, 18f to 5.5f, 21f to 2.5f)
         bars.forEach { (x, half) ->
-            drawLine(
-                color = color,
-                start = at(x, 9.5f - half),
-                end = at(x, 9.5f + half),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
-            )
+            drawLine(color = color, start = at(x, 12f - half), end = at(x, 12f + half), strokeWidth = 1.55f * unit, cap = StrokeCap.Round)
         }
-
-        // Three shallow arcs under the bars, hand-drawn rather than ruled.
-        val baseline = Path()
-        val start = at(2f, 19.6f)
-        baseline.moveTo(start.x, start.y)
-        var x = 2f
-        while (x < 20f) {
-            val up = at(x + 2f, 17.2f)
-            val down = at(x + 4f, 22.0f)
-            val end = at(x + 6f, 19.6f)
-            baseline.cubicTo(up.x, up.y, down.x, down.y, end.x, end.y)
-            x += 6f
-        }
-        drawPath(baseline, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round))
     }
 }
 
@@ -430,17 +386,19 @@ private fun Caption(paused: Boolean, shotState: String?) {
         shotState == "synced" -> "Saved · synced to atrium"
         pending == 1 -> "1 recording waiting for the phone"
         pending > 1 -> "$pending recordings waiting for the phone"
-        else -> status
+        else -> status.ifEmpty { "Tap to record to your phone" }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (paused) {
-            Text(text = "Paused", color = Honey, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+            Text(text = "Paused", color = Honey, fontFamily = Body, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
         if (text.isNotEmpty()) {
             Text(
                 text = text,
                 color = Muted,
-                fontSize = 10.sp,
+                fontFamily = Body,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -448,20 +406,7 @@ private fun Caption(paused: Boolean, shotState: String?) {
     }
 }
 
-@Composable
-private fun rememberWallClock(): String {
-    val format = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    var time by remember { mutableStateOf(format.format(Date())) }
-    LaunchedEffect(format) {
-        while (true) {
-            delay(1000)
-            time = format.format(Date())
-        }
-    }
-    return time
-}
-
 private fun formatDuration(ms: Long): String {
     val seconds = (ms / 1000L).toInt()
-    return "%02d:%02d".format(Locale.US, seconds / 60, seconds % 60)
+    return "%d:%02d".format(Locale.US, seconds / 60, seconds % 60)
 }

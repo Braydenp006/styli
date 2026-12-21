@@ -1086,7 +1086,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         if (!pillGone) Box(pillOuterMod) {
             // Shrunk by a scroll (portrait only): landscape standing pill is always icon-only and never resizes on scroll.
             val mini = barMinimized && !expanded && !sideBar
-                val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(if (expanded) 28.dp else if (sideBar) 38.dp else 32.dp)
+                // The iPhone's bar (AppShell.swift SectionBar): a rounded rectangle, not a capsule, with a rounded-square lens.
+                val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(if (expanded) 28.dp else if (sideBar) 26.dp else 24.dp)
+                val lensShape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
                 val spots = remember(sideBar) { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.unit.IntOffset>() }
                 var spotSize by remember(sideBar) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
                 var tabsAt by remember(sideBar) { mutableStateOf(Offset.Zero) }
@@ -1136,7 +1138,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             val d = androidx.compose.ui.platform.LocalDensity.current
                             Box(
                                 Modifier.offset { at }.size(with(d) { spotSize.width.toDp() }, with(d) { spotSize.height.toDp() })
-                                    .clip(CircleShape).background(sty.honeyTint),
+                                    .clip(lensShape).background(sty.honeyTint).border(1.dp, sty.honey.copy(alpha = 0.35f), lensShape),
                             )
                         }
                         val renderItem: @Composable (Int, Modifier) -> Unit = { i, itemMod ->
@@ -1144,7 +1146,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             val labelColour by androidx.compose.animation.animateColorAsState(if (tab == i) sty.honeyText else sty.ink, label = "tab label")
                             Box(itemMod, contentAlignment = Alignment.Center) {
                                 Column(
-                                    Modifier.fillMaxSize().tourTarget("bar.$i").clip(CircleShape)
+                                    Modifier.fillMaxSize().tourTarget("bar.$i").clip(lensShape)
                                         .then(if (sideBar || mini) Modifier.semantics { contentDescription = label } else Modifier) // the name is the label, which an icon-only tab does not show
                                         .onGloballyPositioned {
                                             spots[i] = (it.positionInRoot() - tabsAt).let { p -> IntOffset(p.x.roundToInt(), p.y.roundToInt()) }
@@ -1164,9 +1166,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
                                 ) {
-                                    StyIcon(ic, if (tab == i) sty.honeyText else sty.ink, 20.dp)
+                                    StyIcon(ic, if (tab == i) sty.honeyText else sty.ink, 22.dp)
                                     if (!sideBar && labelH > 0.5.dp) Box(Modifier.height(labelH), contentAlignment = Alignment.TopCenter) {
-                                        Text(label, Modifier.alpha(labelAlpha), color = labelColour, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                        Text(label, Modifier.alpha(labelAlpha), color = labelColour, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1, softWrap = false)
                                     }
                                 }
                                 if (i != 4) sectionMenu(i)
