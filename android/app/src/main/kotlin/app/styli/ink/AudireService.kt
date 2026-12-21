@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -53,6 +54,8 @@ object AudireLive {
     val working = mutableStateMapOf<String, String>()
     /** Bumped when a recording was saved or transcribed, so the lists read again. */
     var changes by mutableIntStateOf(0)
+    /** Notes whose recording has stopped and is being saved: the list shows a skeleton row for each until the note is in it. */
+    val finishing = mutableStateListOf<String>()
 
     private val main = Handler(Looper.getMainLooper())
     internal fun onMain(f: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) f() else main.post(f) }
@@ -242,7 +245,10 @@ class AudireService : Service() {
     private fun stopRecording() {
         // Stopped before it began: the start on its way lets go of the microphone, and the skeleton goes too.
         val (note, dir) = halt() ?: run { startingCapture.set(false); AudireLive.starting = false; return }
-        if (note != null && dir != null) queue { finish(dir) } else stopForeground(STOP_FOREGROUND_REMOVE)
+        if (note != null && dir != null) {
+            AudireLive.finishing.add(0, note)
+            queue { try { finish(dir) } finally { AudireLive.onMain { AudireLive.finishing.remove(note) } } }
+        } else stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     /**
@@ -337,6 +343,7 @@ class AudireService : Service() {
             }
             added.writeText("$note\n$audio\n")
             opus.delete()
+            AudireLive.onMain { AudireLive.changes++ } // in the note now: the list reads it, and its row keeps the skeleton while it is transcribed
         }
         try {
             val model = sync.speech().model

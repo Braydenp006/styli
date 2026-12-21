@@ -142,7 +142,7 @@ func (c *Core) LinkNoteHere(noteID string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	hits, err := localai.FindRelatedHere(ctx, c.v, runner, mp, noteID, 5)
+	hits, err := localai.FindRelatedHere(ctx, c.v, runner, mp, nil, noteID, 5)
 	if err != nil {
 		return "", err
 	}

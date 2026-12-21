@@ -31,15 +31,15 @@ class NexusMapTest {
         val threeHoursAgo = java.time.OffsetDateTime.now().minusHours(3).minusMinutes(1).toString()
         val kept = NexusMap(arrayOf("a"), arrayOf("A"), arrayOf("."), BooleanArray(1), doubleArrayOf(0.0), doubleArrayOf(0.0), intArrayOf(-1),
             IntArray(0), IntArray(0), DoubleArray(0), arrayOf(), arrayOf(), DoubleArray(0), threeHoursAgo)
-        assertEquals("Saved map from 3 h ago. The atrium can't be reached, so new links show once it's back.", kept.savedLine)
+        assertEquals("Saved map from 3 h ago. The atrium can't be reached. New links show once it's back, or get the on-device linking model in Settings, On-device AI.", kept.savedLine)
     }
 
     @Test fun anEmptyMapWhileTheAtriumIsAwaySaysWhy() {
         fun empty(synced: String) = NexusMap(arrayOf(), arrayOf(), arrayOf(), BooleanArray(0), DoubleArray(0), DoubleArray(0), IntArray(0),
             IntArray(0), IntArray(0), DoubleArray(0), arrayOf(), arrayOf(), DoubleArray(0), "", true, synced)
-        assertEquals("No map from the atrium yet. The atrium can't be reached, so the map shows once it's back.", empty("").savedLine)
+        assertEquals("No map from the atrium yet. It can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here.", empty("").savedLine)
         val twoHoursAgo = java.time.OffsetDateTime.now().minusHours(2).minusMinutes(1).toString()
-        assertEquals("Last synced with the atrium 2 h ago. The atrium can't be reached, so the map shows once it's back.", empty(twoHoursAgo).savedLine)
+        assertEquals("Last synced with the atrium 2 h ago. The atrium can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here.", empty(twoHoursAgo).savedLine)
     }
 
     @Test fun dotsGrowWithLinksUpToTwelve() {

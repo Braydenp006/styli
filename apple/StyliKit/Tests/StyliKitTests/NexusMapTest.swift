@@ -31,17 +31,17 @@ final class NexusMapTest: XCTestCase {
         let threeHoursAgo = f.string(from: Date().addingTimeInterval(-3 * 3600 - 60))
         let kept = try NexusMap.parse(map + #","saved":""# + threeHoursAgo + #""}"#)
         XCTAssertEqual(threeHoursAgo, kept.saved)
-        XCTAssertEqual("Saved map from 3 h ago. The atrium can't be reached, so new links show once it's back.", kept.savedLine)
+        XCTAssertEqual("Saved map from 3 h ago. The atrium can't be reached. New links show once it's back, or get the on-device linking model in Settings, On-device AI.", kept.savedLine)
     }
 
     func testAnEmptyMapWhileTheAtriumIsAwaySaysWhy() throws {
         let empty = #"{"nodes":[],"edges":[],"topics":[],"away":true"#
         let none = try NexusMap.parse(empty + "}")
         XCTAssertEqual(0, none.size)
-        XCTAssertEqual("No map from the atrium yet. The atrium can't be reached, so the map shows once it's back.", none.savedLine)
+        XCTAssertEqual("No map from the atrium yet. It can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here.", none.savedLine)
         let twoHoursAgo = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-2 * 3600 - 60))
         let synced = try NexusMap.parse(empty + #","synced":""# + twoHoursAgo + #""}"#)
-        XCTAssertEqual("Last synced with the atrium 2 h ago. The atrium can't be reached, so the map shows once it's back.", synced.savedLine)
+        XCTAssertEqual("Last synced with the atrium 2 h ago. The atrium can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here.", synced.savedLine)
     }
 
     func testDotsGrowWithLinksUpToTwelve() {

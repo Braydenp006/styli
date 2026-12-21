@@ -608,7 +608,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // The Nexus too, once opened, so the view stays where it was (2026-12-15).
                 var nexusKept by remember { mutableStateOf(false) }
                 if (tab == 1 && !nexusKept) nexusKept = true
-                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = railW).shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1) }
+                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = railW).shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1, onSettings = { settings.section = it; tab = 4 }) }
                 // The glass section pill is a floating overlay, and the page runs behind it: the page keeps no clearance of
                 // its own (the glass is see-through), only the scrolling lists pad their ends so their last row still comes
                 // to rest clear of the pill and the floating buttons.

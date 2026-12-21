@@ -42,11 +42,21 @@ public protocol CoreAPI: AnyObject {
     /// Convert reads notebooks on this device, and Related is found here (Settings, On-device AI; core/mobile/converthere.go).
     func convertsHere() -> Bool
     func relatedHere() -> Bool
+    /// How far the on-device linking model is reading the notes: {"reading","done","total"} (core/mobile/nexushere.go). Quick.
+    func nexusHereProgress() -> String
 }
 
 extension CoreAPI {
     public func convertsHere() -> Bool { false } // a fake core in the tests has no on-device AI
     public func relatedHere() -> Bool { false }
+    public func nexusHereProgress() -> String { "{}" }
+
+    /// How far the notes are being read on this device, as done and total, or nil while nothing is read.
+    public func linkingProgress() -> (done: Int, total: Int)? {
+        guard let o = try? CoreJson.object(nexusHereProgress()), CoreJson.bool(o["reading"]) else { return nil }
+        let total = CoreJson.int(o["total"], 0)
+        return total > 0 ? (CoreJson.int(o["done"], 0), total) : nil
+    }
 
     /// The note's id at [rel] for on-device AI: known here even with no atrium.
     func idHere(_ rel: String) throws -> String? {
@@ -63,7 +73,7 @@ extension CoreAPI {
 
     /// SyncCore.idsByPath: the ID of every note on this tablet, by its path in the notes folder. Empty when not paired.
     public func idsByPath() throws -> [String: String] {
-        if !paired() { return [:] }
+        if !paired() && !relatedHere() { return [:] } // linked on this device, the ids are this device's own
         let o = try CoreJson.object(try noteIDsJSON())
         var out: [String: String] = [:]
         for (k, v) in o { out[k] = CoreJson.string(v) }

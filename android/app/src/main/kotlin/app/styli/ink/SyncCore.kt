@@ -57,6 +57,8 @@ class SyncCore(private val context: Context, private val root: File, private val
     companion object {
         /** The one in use (made by the library screen), so the editor screen can tell it a file was saved and count itself as in front. */
         @Volatile var current: SyncCore? = null
+        /** Why searching by meaning can't run: no atrium and no on-device linking model. */
+        const val MEANING_NEEDS = "Search by meaning on your atrium, or get the on-device linking model in Settings, On-device AI to search on this tablet."
         private var running: SyncCore? = null // only one core at a time may be at the folder (the screen can be made anew before the last one is closed)
         private val one = Any()
     }
@@ -247,6 +249,11 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun convertsHere(): Boolean = runCatching { core?.convertsHere() ?: false }.getOrDefault(false)
     /** Related notes are found on this tablet: asked for only when the person opens them, never by themselves. */
     fun relatedHere(): Boolean = runCatching { core?.relatedHere() ?: false }.getOrDefault(false)
+    /** How far the notes are being read by the on-device linking model, as done to total, or null while nothing is read. Quick. */
+    fun linkingProgress(): Pair<Int, Int>? = runCatching {
+        val o = JSONObject(core?.nexusHereProgress() ?: return null)
+        if (o.optBoolean("reading") && o.optInt("total") > 0) o.optInt("done") to o.optInt("total") else null
+    }.getOrNull()
     /** The atrium's Nexus map as its JSON (see core/mobile/convert.go Nexus). Read only; not on the UI thread. */
     fun nexus(): String = asked { theCore().nexus() }
     /** The atrium's side of pairing a new device from this one (PairOther.kt): step "" for how it stands, or "open", "approve" or "cancel". Not on the UI thread. */
@@ -280,7 +287,7 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** The ID of every note on this tablet, by its path in the notes folder (a notebook's by its folder): [idFor] for many files at once. Empty when not paired. Not for the UI thread. */
     fun idsByPath(): Map<String, String> {
         val c = core ?: return emptyMap()
-        if (!c.paired()) return emptyMap()
+        if (!c.paired() && !relatedHere()) return emptyMap() // linked on this tablet, the ids are this tablet's own
         return asked { val o = JSONObject(c.noteIDsJSON()); o.keys().asSequence().associateWith { o.getString(it) } }
     }
 
@@ -357,15 +364,19 @@ class SyncCore(private val context: Context, private val root: File, private val
         }.getOrNull()
     }
 
-    /** Asks the atrium for the notes closest in meaning to [q], best first. Fails with a message for the person (no linking reader, offline, unpaired). */
+    /** Asks the atrium, or the on-device linking model, for the notes closest in meaning to [q], best first. Fails with a message for the person (no linking reader, offline, unpaired). */
     fun searchMeaning(q: String): Result<List<AtriumHit>> {
-        val c = core ?: return Result.failure(java.io.IOException("Searching by meaning needs this device paired with an atrium."))
-        if (!c.paired()) return Result.failure(java.io.IOException("Searching by meaning needs this device paired with an atrium."))
+        val c = core ?: return Result.failure(java.io.IOException(MEANING_NEEDS))
+        if (!c.paired() && !relatedHere()) return Result.failure(java.io.IOException(MEANING_NEEDS))
         return runCatching {
             val a = JSONObject(c.searchMeaning(q)).optJSONArray("hits")
             (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { AtriumHit(it.getString("id"), it.optString("title"), it.optString("path"), "") } }
         }.recoverCatching { e ->
-            throw java.io.IOException(if (e.message.orEmpty().startsWith("no_reader:")) "Searching by meaning needs a linking reader on the atrium (Settings, AI)." else "Can't reach the atrium to search by meaning right now.")
+            throw java.io.IOException(when {
+                relatedHere() -> e.message ?: "The on-device linking model could not search your notes."
+                e.message.orEmpty().startsWith("no_reader:") -> "Searching by meaning needs a linking reader on the atrium (Settings, AI), or the on-device linking model (Settings, On-device AI)."
+                else -> "Can't reach the atrium to search by meaning right now. Get the on-device linking model in Settings, On-device AI to search on this tablet."
+            })
         }
     }
 

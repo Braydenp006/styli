@@ -85,6 +85,7 @@ type Core struct {
 	embedder SpeakerEmbedder // optional on-device speaker voiceprint extractor (voiceprint.go)
 
 	hereQ    *aiqueue.Queue // reads notebooks on this device, once Convert first asks (converthere.go)
+	links    linksHere      // the notes read by the on-device linking model, for Related, search and the Nexus (nexushere.go)
 	hereStop context.CancelFunc
 	hereDone chan struct{}
 }

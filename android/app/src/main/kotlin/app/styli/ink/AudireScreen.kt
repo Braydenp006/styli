@@ -342,7 +342,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     // One row beside the title, the same four places in both modes: help, Select (Select all while selecting), the plus
     // (the trash while selecting) and Record (Done while selecting), so nothing jumps when selecting starts or ends.
     // Nothing recorded yet: Brayden's empty Audire in place of the page, its Record Audio starting a recording as Record does.
-    val bare = list?.isEmpty() == true && folders.isEmpty() && tour == null && AudireLive.note == null && !AudireLive.starting && !showSettings
+    val bare = list?.isEmpty() == true && folders.isEmpty() && tour == null && AudireLive.note == null && !AudireLive.starting && !showSettings && AudireLive.finishing.isEmpty()
     if (!bare) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         HelpButton(2, "Audire", soft = true)
@@ -508,7 +508,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(2, "Audire", soft = true) }
             EmptyPage(EmptyCards.Kind.AUDIRE, onRecord = { if (speech?.noticeSeen == false) notice = true else record() })
         }
-        l.isEmpty() && folders.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
+        l.isEmpty() && folders.isEmpty() && AudireLive.finishing.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
         else -> {
             val rootCount = l.count { Audire.folderOf(it, folders).isEmpty() }
             val hasSubs = folders.isNotEmpty()
@@ -618,6 +618,18 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             // Room at the end for the section pill, so the last recording is never under it.
             LazyColumn(Modifier.tourTarget("audire.list"), verticalArrangement = Arrangement.spacedBy(StySize.space2), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = StySize.space1, end = StySize.space1, top = StySize.space1, bottom = 110.dp)) { // room for the soft shadows
                 if (inFolder != null && shown.isEmpty()) item { Text("Nothing in this folder yet. Long press a recording to move it here, or drag it onto this folder.", color = sty.inkMuted) }
+                // A recording that has just stopped is saved before its note can be listed: a skeleton row holds its place.
+                if (inFolder == null) items(AudireLive.finishing.filter { id -> l.none { it.note == id } }, key = { "finishing/$it" }) {
+                    Row(
+                        Modifier.animateItem().fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.edge, StyShapes.Md)
+                            .semantics { contentDescription = "A recording being saved" }.padding(StySize.space3),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+                    ) {
+                        StyIcon(Ic.MIC, sty.inkMuted, 22.dp)
+                        RowSkeleton(Modifier.weight(1f))
+                        Text("Saving", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 items(shown, key = { it.note + "/" + it.audio }) { r ->
                     val origin = remember { floatArrayOf(0f, 0f) }
                     val lifted = dragged === r
@@ -631,7 +643,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                             home.animateTo(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
                         }
                     }
-                    SwipeToDelete(onDelete = { deleting = r }) {
+                    SwipeToDelete(Modifier.animateItem(), onDelete = { deleting = r }) {
                         Row(
                             Modifier.fillMaxWidth().zIndex(if (lifted || home.isRunning) 1f else 0f)
                                 .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y }
@@ -674,11 +686,15 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                         ) {
                             StyIcon(Ic.MIC, sty.inkMuted, 22.dp)
-                            Column(Modifier.weight(1f)) {
-                                Text(r.title, color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val when_ = if (r.made > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.made)) else ""
-                                val bits = listOfNotNull(when_.ifEmpty { null }, Audire.clock(r.lengthMs), if (!r.hasAudio) "Audio not on this device" else null)
-                                Text(bits.joinToString(" · "), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // A note still being made (saved, transcribed or filled out) shows the skeleton in place of its name and
+                            // details, so the finished row settles in rather than popping in.
+                            androidx.compose.animation.Crossfade(AudireLive.working[r.note] != null || r.state == "filling", Modifier.weight(1f), animationSpec = androidx.compose.animation.core.tween(300), label = "row being made") { making ->
+                                if (making) RowSkeleton() else Column {
+                                    Text(r.title, color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val when_ = if (r.made > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.made)) else ""
+                                    val bits = listOfNotNull(when_.ifEmpty { null }, Audire.clock(r.lengthMs), if (!r.hasAudio) "Audio not on this device" else null)
+                                    Text(bits.joinToString(" · "), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                             Text(AudireLive.working[r.note] ?: Audire.stateWords(r.state), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                         }
@@ -689,14 +705,27 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     }
 }
 
+/** A row's name and details while its note is still being made: two pulsing lines, as the list's skeleton. */
+@Composable
+private fun RowSkeleton(modifier: Modifier = Modifier) {
+    val sty = LocalSty.current
+    val pulse by rememberInfiniteTransition().animateFloat(
+        0.45f, 0.9f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse), label = "row skeleton",
+    )
+    Column(modifier.padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+        Box(Modifier.width(170.dp).height(12.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse)))
+        Box(Modifier.width(90.dp).height(10.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse * 0.7f)))
+    }
+}
+
 /** A row that slides left to show Delete; a long slide asks at once. [onDelete] asks before anything goes. */
 @Composable
-private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
+private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
     val sty = LocalSty.current
     val scope = rememberCoroutineScope()
     val offset = remember { androidx.compose.animation.core.Animatable(0f) }
     val reveal = with(androidx.compose.ui.platform.LocalDensity.current) { 104.dp.toPx() }
-    Box(Modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth()) {
         if (offset.value < 0f) Box(
             Modifier.matchParentSize().clip(StyShapes.Md).background(sty.danger)
                 .clickable { scope.launch { offset.animateTo(0f) }; onDelete() }.padding(end = StySize.space4),
@@ -764,7 +793,7 @@ private fun AudireSettingsPanel(sync: SyncCore, settings: AudireSettings?, speec
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
                 Column(Modifier.weight(1f)) {
                     Text("Fill out notes by themselves", color = sty.ink)
-                    Text("When off, a note is filled out only when you tap Fill out. Filling out uses the atrium's reader.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("When off, a note is filled out only when you tap Fill out. It runs on your atrium, or on this device with the on-device model in Settings, On-device AI.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(settings?.tapOnly == false, { on -> act { sync.setAudireTapOnly(!on) } }, enabled = settings != null, colors = styleSwitchColors())
             }

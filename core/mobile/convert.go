@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -80,8 +81,26 @@ func (c *Core) Related(id string) (string, error) {
 // the atrium can't be reached it is the map kept on this device (see syncdev.Engine.NexusHere), fitted to the notes
 // here now, and "saved" is when the atrium sent it (RFC 3339); a live map has no "saved". It must not be called on the
 // UI thread: the atrium may first arrange notes it has not placed yet.
+//
+// With the on-device linking model (Settings, On-device AI, Linking) the map is made here whenever the atrium's live map
+// can't be had: with no atrium paired, or while it can't be reached. It has "here" set and no "saved".
 func (c *Core) Nexus() (string, error) {
-	return c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.NexusHere(ctx) })
+	if !c.Paired() && c.linksOn() {
+		return c.nexusHere()
+	}
+	s, err := c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.NexusHere(ctx) })
+	if c.linksOn() && (err != nil || nexusAway(s)) {
+		return c.nexusHere()
+	}
+	return s, err
+}
+
+// nexusAway is whether the atrium's answer is the map kept here, or empty, because it couldn't be reached.
+func nexusAway(s string) bool {
+	var m struct {
+		Away bool `json:"away"`
+	}
+	return json.Unmarshal([]byte(s), &m) == nil && m.Away
 }
 
 // AiFlags is the AI's switches on a notebook: {"locked":bool,"pinned":bool}. Locked keeps the AI out of it; pinned keeps

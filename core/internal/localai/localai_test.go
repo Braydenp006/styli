@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -99,7 +99,7 @@ func TestHTTPRunnerAndFindRelatedHere(t *testing.T) {
 	_, _ = v.CreateNote("recipes.md", []byte("tomato soup recipe"))
 
 	runner := &HTTPRunner{BaseURL: srv.URL, Model: "nomic-embed-text"}
-	hits, err := FindRelatedHere(context.Background(), v, runner, "", n1.ID, 5)
+	hits, err := FindRelatedHere(context.Background(), v, runner, "", nil, n1.ID, 5)
 	if err != nil {
 		t.Fatalf("FindRelatedHere: %v", err)
 	}

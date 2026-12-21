@@ -40,7 +40,7 @@ struct AudireView: View {
         VStack(alignment: .leading, spacing: StySize.space4) {
             if let id = showing {
                 AudireNoteView(id: id, onBack: { showing = nil }, onOpen: open)
-            } else if let l = list, l.isEmpty, folders.isEmpty, tour == nil, error == nil {
+            } else if let l = list, l.isEmpty, folders.isEmpty, rec.finishing.isEmpty, tour == nil, error == nil {
                 // Nothing recorded yet: Brayden's empty Audire, its Record Audio starting a recording as Record does.
                 HStack { Spacer(minLength: 0); HelpButton(section: .audire) }
                 EmptyPage(kind: .audire) { record() }
@@ -53,6 +53,7 @@ struct AudireView: View {
         .padding(.top, StySize.space5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
+        .onAppear { rec.makingForShots() }
         .task(id: "\(rec.changes)-\(core.api != nil)-\(tour != nil)") {
             while !Task.isCancelled { await read(); try? await Task.sleep(for: .seconds(4)) }
         }
@@ -230,7 +231,8 @@ struct AudireView: View {
         do {
             let json = try await core.call { try $0.audireJSON() }
             let (l, s) = try Audire.parseList(json)
-            list = l; tapOnly = s.tapOnly; error = nil
+            if l != list { withAnimation(styMotion(.easeOut(duration: 0.3))) { list = l } } // a new recording slides in, a finished one settles
+            tapOnly = s.tapOnly; error = nil
             folders = (try? Audire.parseFolders(json, l)) ?? []
             noticeSeen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
         } catch { self.error = whyText(error, "The recordings couldn't be read") }
@@ -343,7 +345,7 @@ struct AudireView: View {
             })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Fill out notes by themselves").font(StyType.ui).foregroundStyle(Sty.ink)
-                    Text("When off, a note is filled out only when you tap Fill out. Filling out uses the atrium's reader.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    Text("When off, a note is filled out only when you tap Fill out. It runs on your atrium, or on this device with the on-device model in Settings, On-device AI.").font(StyType.small).foregroundStyle(Sty.inkMuted)
                 }
             }
             .tint(Sty.honey)
@@ -354,7 +356,7 @@ struct AudireView: View {
         if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
         if let l = list {
             let shown = sorted(l.filter { Audire.folderOf($0, folders) == (inFolder ?? "") })
-            if l.isEmpty && folders.isEmpty {
+            if l.isEmpty && folders.isEmpty && rec.finishing.isEmpty {
                 Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.").font(StyType.body).foregroundStyle(Sty.inkMuted)
             } else {
                 // Compact folder tree matching FolderPanel and MoveDialog: only the root Audire folder shows by default.
@@ -367,6 +369,15 @@ struct AudireView: View {
                 if inFolder != nil && shown.isEmpty {
                     Text("Nothing in this folder yet. Swipe a recording to the right, press and hold it, or drag it onto this folder, to move it here.").font(StyType.body).foregroundStyle(Sty.inkMuted)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
+                // A recording that has just stopped is saved before its note can be listed: a skeleton row holds its place.
+                if inFolder == nil {
+                    ForEach(rec.finishing.filter { id in !l.contains { $0.note == id } }, id: \.self) { _ in
+                        finishingRow
+                            .listRowInsets(EdgeInsets(top: StySize.space1, leading: 0, bottom: StySize.space1, trailing: 0))
+                            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                            .transition(.opacity)
+                    }
                 }
                 ForEach(shown) { r in
                     Button {
@@ -402,6 +413,7 @@ struct AudireView: View {
                 }
             }
             .listStyle(.plain)
+            .animation(styMotion(.easeOut(duration: 0.3)), value: rec.finishing)
             .contentMargins(.bottom, 110, for: .scrollContent) // the last recording clears the menu pill
             .scrollContentBackground(.hidden)
             .styTrackScrollMinimize()
@@ -409,6 +421,41 @@ struct AudireView: View {
             .environment(\.defaultMinListRowHeight, 0)
         } else {
             ListSkeleton(rows: 4)
+        }
+    }
+
+    /// The row of a recording that has just stopped, before its note is listed.
+    private var finishingRow: some View {
+        HStack(spacing: StySize.space3) {
+            StyIcon(ic: .audire, color: Sty.inkMuted, size: 20)
+            RowSkeleton()
+            Spacer()
+            Text("Saving").font(StyType.small).foregroundStyle(Sty.inkMuted)
+        }
+        .padding(StySize.space3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .stySurface(in: StyShape.md)
+    }
+
+    /// Whether the note is still being made here: recorded now, saved, transcribed or filled out.
+    private func making(_ r: AudireListed) -> Bool { r.note == rec.note || rec.working[r.note] != nil || r.state == "filling" }
+
+    /// A row's name and details while its note is still being made: the list skeleton's two lines, pulsing.
+    private struct RowSkeleton: View {
+        @State private var lit = false
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: StySize.space1) {
+                Capsule().fill(Sty.raise).frame(width: 170, height: 12)
+                Capsule().fill(Sty.raise).frame(width: 90, height: 10).opacity(0.7)
+            }
+            .padding(.vertical, 3)
+            .opacity(lit ? 0.45 : 0.9)
+            .onAppear {
+                guard !StyA11y.calm else { return }
+                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { lit = true }
+            }
+            .accessibilityLabel("Being made")
         }
     }
 
@@ -531,15 +578,24 @@ struct AudireView: View {
             } else {
                 StyIcon(ic: .audire, color: Sty.inkMuted, size: 20)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(r.title).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)
-                let when = r.made > 0 ? Date(timeIntervalSince1970: Double(r.made) / 1000).formatted(date: .abbreviated, time: .shortened) : ""
-                let bits = [when, Audire.clock(r.lengthMs), r.hasAudio ? "" : "Audio removed"].filter { !$0.isEmpty }
-                Text(bits.joined(separator: " · ")).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1)
+            // A note still being made (recorded, saved, transcribed or filled out) shows the skeleton in place of its name
+            // and details, so the finished row settles in rather than popping in.
+            if making(r) {
+                RowSkeleton().transition(.opacity)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.title).font(StyType.bodyStrong).foregroundStyle(Sty.ink).lineLimit(1)
+                    let when = r.made > 0 ? Date(timeIntervalSince1970: Double(r.made) / 1000).formatted(date: .abbreviated, time: .shortened) : ""
+                    let bits = [when, Audire.clock(r.lengthMs), r.hasAudio ? "" : "Audio removed"].filter { !$0.isEmpty }
+                    Text(bits.joined(separator: " · ")).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1)
+                }
+                .transition(.opacity)
             }
             Spacer()
-            Text(rec.working[r.note] ?? Audire.stateWords(r.state)).font(StyType.small).foregroundStyle(Sty.inkMuted)
+            Text(r.note == rec.note ? "Recording" : rec.working[r.note] ?? Audire.stateWords(r.state)).font(StyType.small).foregroundStyle(Sty.inkMuted)
+                .contentTransition(.opacity)
         }
+        .animation(styMotion(.easeOut(duration: 0.3)), value: making(r))
         .padding(StySize.space3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .stySurface(in: StyShape.md)

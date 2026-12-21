@@ -12,7 +12,7 @@ private struct LocalTaskMeta: Identifiable {
 private let localTasks = [
     LocalTaskMeta(id: "vision", title: "Handwriting reading", help: "Convert handwritten pages and diagrams when you tap Convert."),
     LocalTaskMeta(id: "fillout", title: "Audire note fill-out", help: "Fill out meeting notes from transcripts when you tap Fill out. Transcribing already runs on-device."),
-    LocalTaskMeta(id: "embedding", title: "Node linking", help: "Find related notes on this device when you tap Find related notes."),
+    LocalTaskMeta(id: "embedding", title: "Node linking", help: "Links your notes on this device, with no atrium: the Nexus, related notes and search by meaning. Each note is read once, when you open one of them, never in the background."),
 ]
 
 private func fmtBytes(_ bytes: Int64) -> String {

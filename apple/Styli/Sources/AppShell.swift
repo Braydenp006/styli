@@ -417,7 +417,7 @@ struct AppShell: View {
         case .tabularium: LibraryView().id(tour.active ? "tour-tab" : "live-tab")
         case .trash: TrashView(emptyTrash: $emptyTrashRequest) { AppSettingsStore.shared.open(.trash); section = .settings }.id(tour.active ? "tour-trash" : "live-trash")
         case .settings: SettingsView()
-        case .nexus: NexusView(visible: s == section, newPath: $newPathRequest)
+        case .nexus: NexusView(visible: s == section, newPath: $newPathRequest, onSettings: { AppSettingsStore.shared.open($0); section = .settings })
         case .audire: AudireView().id(tour.active ? "tour-audire" : "live-audire")
         }
     }

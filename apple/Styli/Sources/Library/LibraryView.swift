@@ -426,7 +426,7 @@ struct LibraryView: View {
         }
     }
 
-    /// Asks the atrium for the notes closest in meaning to the search, once typing pauses (SyncCore.kt's searchMeaning).
+    /// Asks the atrium, or the on-device linking model, for the notes closest in meaning to the search, once typing pauses (SyncCore.kt's searchMeaning).
     private func findByMeaning() async {
         meaningHits = nil
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -435,13 +435,19 @@ struct LibraryView: View {
         guard !Task.isCancelled else { return }
         let api = core.api
         let found = await Task.detached { () -> Result<[String], MeaningRefusal> in
-            guard let api else { return .failure(MeaningRefusal(text: "Searching by meaning needs this device paired with an atrium.")) }
+            let needs = "Search by meaning on your atrium, or get the on-device linking model in Settings, On-device AI to search on this device."
+            guard let api else { return .failure(MeaningRefusal(text: needs)) }
+            let here = api.relatedHere()
+            if !api.paired() && !here { return .failure(MeaningRefusal(text: needs)) }
             do {
                 let o = try JSONSerialization.jsonObject(with: Data(try api.searchMeaning(q).utf8)) as? [String: Any]
                 return .success(((o?["hits"] as? [[String: Any]]) ?? []).compactMap { $0["path"] as? String })
             } catch {
-                let noReader = (error as NSError).localizedDescription.hasPrefix("no_reader:")
-                return .failure(MeaningRefusal(text: noReader ? "Searching by meaning needs a linking reader on the atrium (Settings, AI)." : "Can't reach the atrium to search by meaning right now."))
+                let said = (error as NSError).localizedDescription
+                if here { return .failure(MeaningRefusal(text: said.isEmpty ? "The on-device linking model could not search your notes." : said)) }
+                return .failure(MeaningRefusal(text: said.hasPrefix("no_reader:")
+                    ? "Searching by meaning needs a linking reader on the atrium (Settings, AI), or the on-device linking model (Settings, On-device AI)."
+                    : "Can't reach the atrium to search by meaning right now. Get the on-device linking model in Settings, On-device AI to search on this device."))
             }
         }.value
         if !Task.isCancelled { meaningHits = found }

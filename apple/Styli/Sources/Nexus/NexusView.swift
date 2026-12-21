@@ -9,7 +9,7 @@ typealias NexusCam = StyliKit.NexusView
 
 private enum NexusLoad {
     case loading
-    case off(String)
+    case off(String, offer: Bool = false) // offer: no atrium and no on-device linking model, so the page offers both
     case ready(NexusMap)
 }
 
@@ -32,6 +32,8 @@ struct NexusView: View {
     @EnvironmentObject private var folder: NotesFolder
     var visible = true // false while another section shows over it on iPad, which keeps it so the map is not rebuilt
     var newPath: Binding<Bool> = .constant(false) // the menu bar's Nexus shortcut asks for a new path
+    var onSettings: (SettingsSection) -> Void = { _ in } // opens a page of Settings: On-device AI or Sync
+    @State private var reading: (done: Int, total: Int)? // the on-device linking model reading the notes, while the map is made here
     @State private var load = NexusLoad.loading
     @State private var local: [String: LocalNote]? // the notes on this device, by the atrium's id
     @State private var savedGone = false // the "Saved map from…" line goes 8 seconds after the Nexus opens
@@ -154,8 +156,29 @@ struct NexusView: View {
     var body: some View {
         Group {
             switch load {
-            case .loading: NexusSkeleton()
-            case .off(let why): message("Nexus", why).padding(.leading, sideBarRoom)
+            case .loading:
+                NexusSkeleton()
+                    .overlay(alignment: .topLeading) {
+                        // Linking on this device reads each note once; how far it is shows while it runs.
+                        if let r = reading {
+                            Text("Linking your notes on this device: \(r.done) of \(r.total)").font(StyType.small).foregroundStyle(Sty.ink)
+                                .monospacedDigit().contentTransition(.numericText())
+                                .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
+                                .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusMd))
+                                .overlay { RoundedRectangle(cornerRadius: StySize.radiusMd).strokeBorder(Sty.edge, lineWidth: 1) }
+                                .padding(.horizontal, StySize.space5).padding(.top, 58)
+                                .transition(.opacity)
+                        }
+                    }
+                    .task {
+                        let api = core.api
+                        while !Task.isCancelled {
+                            let now = (try? await offMain { api?.linkingProgress() }) ?? nil
+                            withAnimation(styMotion(.easeOut(duration: 0.2))) { reading = now }
+                            try? await Task.sleep(for: .milliseconds(500))
+                        }
+                    }
+            case .off(let why, let offer): message("Nexus", why, offer: offer).padding(.leading, sideBarRoom)
             case .ready(let m):
                 // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
                 if m.size == 0 && m.savedLine == nil { EmptyPage(kind: .nexus).padding(.leading, sideBarRoom).padding(.trailing, statusColumn) } else {
@@ -194,7 +217,7 @@ struct NexusView: View {
             await read()
             // A first ask can fail while the core is still finding out that the atrium is out of reach; asked again a
             // moment later it knows, and the empty chart shows without a tap.
-            if case .off = load, let api = core.api, (try? await offMain { api.paired() }) == true {
+            if case .off(_, false) = load, let api = core.api, (try? await offMain { api.paired() }) == true {
                 try? await Task.sleep(for: .seconds(3))
                 if !Task.isCancelled { await read() }
             }
@@ -216,8 +239,11 @@ struct NexusView: View {
     private func read() async {
         if let tour { load = .ready(tour.map); lastMap = nil; loads += 1; fromTour = true; return }
         if fromTour { fromTour = false; load = .loading } // not a moment of the sample map once the tour is over
-        let pair = "Pair this device with an atrium in Settings, and the Nexus shows how your notes link."
-        guard let api = core.api, (try? await offMain { api.paired() }) == true else { load = .off(pair); return }
+        let needs = "Run the Nexus on your atrium, or get the on-device linking model to link your notes on this device."
+        guard let api = core.api else { load = .off(needs, offer: true); return }
+        // The on-device linking model makes the map when there is no atrium, or it can't be reached.
+        let (paired, here) = (try? await offMain { (api.paired(), api.relatedHere()) }) ?? (false, false)
+        guard paired || here else { load = .off(needs, offer: true); return }
         do {
             let json = try await offMain { try api.nexus() }
             // The tab is read again each time it shows; an unchanged map keeps the chart, and with it where the view was.
@@ -231,7 +257,7 @@ struct NexusView: View {
                 loads += 1; openGroups = []
             }
         } catch {
-            load = .off(whyText(error, "The atrium could not be reached."))
+            load = .off(whyText(error, here ? "The on-device linking model could not link your notes." : "The atrium could not be reached."))
         }
         guard let root = folder.url else { local = [:]; return }
         local = try? await offMain {
@@ -242,10 +268,17 @@ struct NexusView: View {
         }
     }
 
-    private func message(_ title: String, _ blurb: String) -> some View {
+    private func message(_ title: String, _ blurb: String, offer: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
             Text(title).font(StyType.title).foregroundStyle(Sty.ink)
             Text(blurb).font(StyType.body).foregroundStyle(Sty.inkMuted)
+            if offer {
+                VStack(alignment: .leading, spacing: StySize.space3) {
+                    HoneyBlockButton(title: "Get the linking model", width: 260) { onSettings(.localAI) }
+                    HoneyBlockButton(title: "Pair with an atrium", width: 260) { onSettings(.sync) }
+                }
+                .padding(.top, StySize.space4)
+            }
         }
         .padding(.horizontal, StySize.space6).padding(.vertical, StySize.space5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -128,55 +127,17 @@ type RelatedHit struct {
 	Score float64 `json:"score"`
 }
 
-// FindRelatedHere computes on-click related notes using the local embedding
-// runner against Markdown notes currently present on this device.
-func FindRelatedHere(ctx context.Context, v *vault.Vault, runner Runner, modelPath, noteID string, topK int) ([]RelatedHit, error) {
-	if topK <= 0 {
-		topK = 5
+// FindRelatedHere is the notes on this device most alike in meaning to noteID, notebooks included, read with the local
+// embedding runner. cache may be nil, which reads every note again.
+func FindRelatedHere(ctx context.Context, v *vault.Vault, runner Runner, modelPath string, cache *EmbedCache, noteID string, topK int) ([]RelatedHit, error) {
+	if cache == nil {
+		cache = OpenEmbedCache("")
 	}
-	targetBytes, _, err := v.ReadNote(noteID)
+	all, err := ReadAll(ctx, v, runner, modelPath, cache, nil)
 	if err != nil {
 		return nil, err
 	}
-	targetText := trimForEmbed(string(targetBytes))
-	if targetText == "" {
-		return []RelatedHit{}, nil
-	}
-	targetVec, err := runner.Embed(ctx, modelPath, targetText)
-	if err != nil {
-		return nil, err
-	}
-	groups, err := v.List()
-	if err != nil {
-		return nil, err
-	}
-	var hits []RelatedHit
-	for _, g := range groups {
-		if g.ID == noteID || g.Note == nil {
-			continue
-		}
-		b, _, err := v.ReadNote(g.ID)
-		if err != nil {
-			continue
-		}
-		txt := trimForEmbed(string(b))
-		if txt == "" {
-			continue
-		}
-		vec, err := runner.Embed(ctx, modelPath, txt)
-		if err != nil {
-			return nil, err
-		}
-		score := cosine(targetVec, vec)
-		if score > 0.35 {
-			hits = append(hits, RelatedHit{ID: g.ID, Path: g.Note.Path, Score: score})
-		}
-	}
-	sort.Slice(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
-	if len(hits) > topK {
-		hits = hits[:topK]
-	}
-	return hits, nil
+	return Related(all, noteID, topK)
 }
 
 func trimForEmbed(s string) string {

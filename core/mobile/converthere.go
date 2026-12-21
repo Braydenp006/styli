@@ -120,32 +120,4 @@ func (c *Core) convertNowHere(id string) (string, error) {
 	return convertHere(q, id, func() error { _, err := q.ConvertNow(id); return err })
 }
 
-// relatedHere is Related answered on this device: {"related":[{"id","title","folder","reason","score"}],"waiting":0}.
-func (c *Core) relatedHere(id string) (string, error) {
-	s, err := c.LinkNoteHere(id)
-	if err != nil {
-		return "", err
-	}
-	var got struct {
-		Hits []localai.RelatedHit `json:"hits"`
-	}
-	if err := json.Unmarshal([]byte(s), &got); err != nil {
-		return "", err
-	}
-	type rel struct {
-		ID     string  `json:"id"`
-		Title  string  `json:"title"`
-		Folder string  `json:"folder"`
-		Reason string  `json:"reason"`
-		Score  float64 `json:"score"`
-	}
-	out := []rel{}
-	for _, h := range got.Hits {
-		dir, base := filepath.Split(h.Path)
-		out = append(out, rel{ID: h.ID, Title: trimExt(base), Folder: filepath.Clean("/" + dir)[1:], Score: h.Score})
-	}
-	b, err := json.Marshal(map[string]any{"related": out, "waiting": 0})
-	return string(b), err
-}
-
 func trimExt(name string) string { return name[:len(name)-len(filepath.Ext(name))] }

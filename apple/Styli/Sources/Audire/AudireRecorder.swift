@@ -36,6 +36,8 @@ final class AudireRecorder: ObservableObject {
     @Published private(set) var working: [String: String] = [:]
     /// Bumped when a recording was saved or transcribed, so the lists read again.
     @Published private(set) var changes = 0
+    /// Notes whose recording has stopped and is being saved: the list shows a skeleton row for each until the note is in it.
+    @Published private(set) var finishing: [String] = []
 
     private var engine: AVAudioEngine?
     private var dir: URL?
@@ -130,9 +132,14 @@ final class AudireRecorder: ObservableObject {
 
     /// Stops recording, then saves and transcribes it.
     func stop(_ core: CoreBridge) {
+        let n = note
         guard let d = halt() else { return }
         queued.insert(d.path)
-        queue(core) { try await self.finish(d, core) }
+        if let n { finishing.insert(n, at: 0) }
+        queue(core) {
+            defer { if let n { self.finishing.removeAll { $0 == n } } }
+            try await self.finish(d, core)
+        }
     }
 
     /// Stops recording and throws it away, once the person has said so: the sound, never put in the note, is deleted, and
@@ -190,6 +197,11 @@ final class AudireRecorder: ObservableObject {
 
     private func say(_ note: String, _ what: String?) { working[note] = what }
 
+    /// CI's screenshot of a recording being saved (-styliAudireMaking YES): its skeleton row, with nothing behind it.
+    func makingForShots() {
+        if UserDefaults.standard.bool(forKey: "styliAudireMaking") && finishing.isEmpty { finishing = ["__shot__"] }
+    }
+
     /// Something about the recordings changed outside the queue (a rename), so the Audire screens read them again.
     func noteChanged() { changes += 1 }
 
@@ -222,6 +234,7 @@ final class AudireRecorder: ObservableObject {
             }
             try "\(id)\n\(audio)\n".write(to: addedFile, atomically: true, encoding: .utf8)
             try? fm.removeItem(at: opus)
+            changes += 1 // in the note now: the list reads it, and its row keeps the skeleton while it is transcribed
         }
         try await transcribe(raw, id, audio, core)
         try? fm.removeItem(at: d)

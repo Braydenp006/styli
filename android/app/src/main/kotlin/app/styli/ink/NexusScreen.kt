@@ -115,14 +115,17 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                /** When this tablet last synced (RFC 3339), on an empty map while the atrium is away; "" if not since it started. */
                val synced: String = "",
                /** Each topic's icon, the SVG path the atrium's AI picked for it; "" where it picked none. */
-               val topicIcon: Array<String> = emptyArray()) {
+               val topicIcon: Array<String> = emptyArray(),
+               /** The map was made on this tablet by the on-device linking model, not sent by the atrium. */
+               val here: Boolean = false) {
     val size get() = ids.size
 
     /** The line a map shows while the atrium is away ("Saved map from 3 h ago. …", or why it is empty), or null for a live map. */
     val savedLine: String? get() = when {
-        saved.isNotEmpty() -> "Saved map from ${relativeTimeText(saved)}. The atrium can't be reached, so new links show once it's back."
-        away && synced.isNotEmpty() -> "Last synced with the atrium ${relativeTimeText(synced)}. The atrium can't be reached, so the map shows once it's back."
-        away -> "No map from the atrium yet. The atrium can't be reached, so the map shows once it's back."
+        here -> LINKED_HERE
+        saved.isNotEmpty() -> "Saved map from ${relativeTimeText(saved)}. The atrium can't be reached. New links show once it's back, or get the on-device linking model in Settings, On-device AI."
+        away && synced.isNotEmpty() -> "Last synced with the atrium ${relativeTimeText(synced)}. The atrium can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here."
+        away -> "No map from the atrium yet. It can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here."
         else -> null
     }
     val links: Array<MutableList<Int>> = Array(ids.size) { mutableListOf() } // edge indices per note
@@ -147,6 +150,8 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
     }
 
     companion object {
+        const val LINKED_HERE = "Linked on this device with the on-device linking model."
+
         fun parse(json: String): NexusMap {
             val o = JSONObject(json)
             val n = o.getJSONArray("nodes"); val e = o.getJSONArray("edges"); val t = o.getJSONArray("topics")
@@ -164,6 +169,7 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                 Array(t.length()) { t.getJSONObject(it).optString("name") }, DoubleArray(t.length()) { t.getJSONObject(it).optDouble("tone", 0.0) },
                 o.optString("saved"), o.optBoolean("away"), o.optString("synced"),
                 topicIcon = Array(t.length()) { t.getJSONObject(it).optString("icon") },
+                here = o.optBoolean("here"),
             )
         }
 
@@ -181,7 +187,8 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
 
 private sealed interface NexusLoad {
     data object Loading : NexusLoad
-    data class Off(val why: String) : NexusLoad
+    /** [offer]: no atrium and no on-device linking model, so the page offers both ways to get the map. */
+    data class Off(val why: String, val offer: Boolean = false) : NexusLoad
     data class Ready(val map: NexusMap) : NexusLoad
 }
 
@@ -198,7 +205,8 @@ private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen
  * reached the kept one shows, with a line saying how old it is; with no kept map it says the atrium is needed. Everything is drawn in dp, so the web's sizes carry over unchanged.
  */
 @Composable
-fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, ui: LibUi? = null, shown: Boolean = true) {
+fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, ui: LibUi? = null, shown: Boolean = true,
+                onSettings: (SettingsSection) -> Unit = {}) {
     val tour = TourState.shown // the first-run tour's made-up map, shown in place of the atrium's
     var load by remember { mutableStateOf<NexusLoad>(NexusLoad.Loading) }
     var lastMap by remember { mutableStateOf<String?>(null) } // the map as last read: a read with nothing new keeps the chart and where the view was
@@ -222,7 +230,9 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         if (tour != null) { load = NexusLoad.Ready(tour.map); lastMap = null; local = emptyMap(); fromTour = true; return@LaunchedEffect }
         if (fromTour) { fromTour = false; load = NexusLoad.Loading } // not a moment of the sample map once the tour is over
         val core = SyncCore.current
-        if (core == null || !core.status.paired) { load = NexusLoad.Off("Pair this tablet with an atrium in Settings, and the Nexus shows how your notes link."); return@LaunchedEffect }
+        if (core == null) { load = NexusLoad.Off(NEXUS_NEEDS, offer = true); return@LaunchedEffect }
+        val here = withContext(Dispatchers.IO) { core.relatedHere() } // the on-device linking model makes the map when the atrium can't
+        if (!core.status.paired && !here) { load = NexusLoad.Off(NEXUS_NEEDS, offer = true); return@LaunchedEffect }
         suspend fun read(): NexusLoad = try {
             val json = withContext(Dispatchers.IO) { core.nexus() }
             val now = load
@@ -244,7 +254,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                 NexusLoad.Ready(parsed).also { lastMap = json }
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            NexusLoad.Off(e.message ?: "The atrium could not be reached.")
+            NexusLoad.Off(e.message ?: if (here) "The on-device linking model could not link your notes." else "The atrium could not be reached.")
         }
         load = read()
         // A first ask can fail while the core is still finding out that the atrium is out of reach; asked again a moment
@@ -257,8 +267,13 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         }
     }
     when (val l = load) {
-        NexusLoad.Loading -> Message("Nexus", "Asking the atrium for the map…")
-        is NexusLoad.Off -> Message("Nexus", l.why)
+        NexusLoad.Loading -> {
+            // Linking on this tablet reads each note once; how far it is shows while it runs.
+            var reading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+            LaunchedEffect(Unit) { while (true) { reading = withContext(Dispatchers.IO) { SyncCore.current?.linkingProgress() }; kotlinx.coroutines.delay(500) } }
+            Message("Nexus", reading?.let { (d, t) -> "Linking your notes on this tablet: $d of $t" } ?: "Getting the map…")
+        }
+        is NexusLoad.Off -> Message("Nexus", l.why, if (l.offer) onSettings else null)
         // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
         is NexusLoad.Ready -> if (l.map.size == 0 && l.map.savedLine == null) EmptyPage(EmptyCards.Kind.NEXUS) else {
             val sty = LocalSty.current
@@ -370,13 +385,22 @@ private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTo
 }
 
 @Composable
-private fun Message(title: String, blurb: String) {
+private fun Message(title: String, blurb: String, onSettings: ((SettingsSection) -> Unit)? = null) {
     val sty = LocalSty.current
     Column(Modifier.fillMaxSize().padding(horizontal = StySize.space6, vertical = StySize.space5)) {
         Text(title, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
         Text(blurb, Modifier.padding(top = StySize.space2), color = sty.inkMuted)
+        if (onSettings != null) {
+            Column(Modifier.padding(top = StySize.space5), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                HoneyBlockButton("Get the linking model", width = 260.dp) { onSettings(SettingsSection.LOCAL_AI) }
+                HoneyBlockButton("Pair with an atrium", width = 260.dp) { onSettings(SettingsSection.SYNC) }
+            }
+        }
     }
 }
+
+/** The Nexus with no atrium and no on-device linking model. */
+const val NEXUS_NEEDS = "Run the Nexus on your atrium, or get the on-device linking model to link your notes on this tablet."
 
 @Composable
 private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
