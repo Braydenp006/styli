@@ -223,6 +223,10 @@ var (
 	mdLinkRe  = regexp.MustCompile(`!?\[([^\]\n]*)\]\([^)\n]*\)`)
 	stampRe   = regexp.MustCompile(`\[(?:R([0-9]+) )?([0-9]{1,2}(?::[0-9]{2}){1,2})\]`)
 	topHeadRe = regexp.MustCompile(`(?m)^#{1,2}[ \t]+`)
+	// bulletHeadRe is a bullet that holds a heading: "- ### Budget".
+	bulletHeadRe = regexp.MustCompile(`^\s*[-*+]\s+#{1,6}\s+(.+)$`)
+	// labelRe is the name of something the reader was given, made a heading: "MY NOTES", "Transcript:".
+	labelRe = regexp.MustCompile(`(?i)^(my notes|transcript)\s*:?$`)
 )
 
 // Clean makes the reader's answers into the section's body: its heading first; the reader's own headings moved under
@@ -237,12 +241,29 @@ func Clean(answers []string, srcs []Source) string {
 		a = strings.TrimPrefix(a, "```")
 		a = strings.TrimSuffix(a, "```")
 		var keep []string
+		under := -1 // the indent of a bullet that held a heading: the lines under it move out to the heading's level
 		for _, line := range strings.Split(a, "\n") {
+			if under >= 0 {
+				if n := len(line) - len(strings.TrimLeft(line, " \t")); n > under && strings.TrimSpace(line) != "" {
+					line = strings.TrimLeft(line, " \t")
+					if !strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "*") {
+						line = "- " + line
+					}
+				} else if strings.TrimSpace(line) != "" {
+					under = -1
+				}
+			}
 			if strings.Contains(line, "<!--") || strings.Contains(line, "-->") {
 				continue
 			}
-			if t := strings.TrimSpace(strings.TrimLeft(line, "# ")); strings.EqualFold(t, strings.TrimPrefix(Heading, "## ")) {
-				continue // the reader repeated the heading
+			// A heading the reader put inside a bullet ("- ### Budget") stands on its own line.
+			if m := bulletHeadRe.FindStringSubmatch(line); m != nil {
+				under = len(line) - len(strings.TrimLeft(line, " \t"))
+				line = "### " + m[1]
+			}
+			if t := strings.TrimSpace(strings.TrimLeft(line, "# ")); strings.EqualFold(t, strings.TrimPrefix(Heading, "## ")) ||
+				strings.HasPrefix(strings.TrimSpace(line), "#") && labelRe.MatchString(t) {
+				continue // the reader repeated the heading, or made one of the names of what it was given
 			}
 			keep = append(keep, line)
 		}

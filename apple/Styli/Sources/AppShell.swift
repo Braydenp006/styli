@@ -430,7 +430,7 @@ struct AppShell: View {
             ClashView(note: f) { model.settling = nil }
         } else if let f = model.markdown, let url = Self.markdownFile(f), let root = model.root {
             // .id: a file opened from the folder panel replaces this one, so the editor starts again on it.
-            MarkdownEditorView(file: url, root: root, noteId: openNoteId, onSaved: { core.rescan() }, onFolders: { withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = true } },
+            MarkdownEditorView(file: url, root: root, noteId: openNoteId, core: core, onSaved: { core.rescan() }, onFolders: { withAnimation(styMotion(.spring(duration: 0.3))) { model.panelShown = true } },
                                onRename: { renamingMarkdown = f.name },
                                onRecPause: { rec.pause(!rec.paused) },
                                onRecStop: { withAnimation(RecordingDock.morph(StyA11y.calm)) { rec.stop(core) } },

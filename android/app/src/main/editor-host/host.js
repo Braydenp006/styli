@@ -301,6 +301,39 @@ function paint() {
   for (const id of ["editor", "read"]) document.getElementById(id).style.maxWidth = PAGE_WIDTHS[s.pageWidth] || "none";
 }
 
+// A recording's time in the note ("[0:44](Dec%2021%2004.11.opus#t=44)", as Audire writes them): a tap plays that
+// recording from there, in the app's player, instead of moving the cursor into the link. As audire.js's timeLink.
+function timeAt(target) {
+  if (typeof Styli.playAt !== "function") return null;
+  const el = target?.closest?.(".cm-link[data-url], #read a[href]");
+  if (!el) return null;
+  const m = /^(?:\.\/)?([^/?#]+\.opus)#t=([0-9]+(?:\.[0-9]+)?)$/i.exec(el.getAttribute("data-url") ?? el.getAttribute("href") ?? "");
+  if (!m) return null;
+  let audio = m[1];
+  try { audio = decodeURIComponent(audio); } catch { /* keep it as written */ }
+  return { audio, seconds: Number(m[2]) };
+}
+let touch = null; // where a touch on a time began, so a scroll that starts there is not taken for a tap
+let tapped = 0;
+function playTime(e, t) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (Date.now() - tapped < 600) return; // the mouse events a touch makes come after it
+  tapped = Date.now();
+  Styli.playAt(t.audio, t.seconds);
+}
+document.addEventListener("touchstart", (e) => {
+  touch = timeAt(e.target) && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+}, { capture: true, passive: true });
+document.addEventListener("touchend", (e) => {
+  const t = touch && timeAt(e.target);
+  const c = e.changedTouches[0];
+  if (t && c && Math.hypot(c.clientX - touch.x, c.clientY - touch.y) < 10) playTime(e, t);
+  touch = null;
+}, { capture: true });
+document.addEventListener("mousedown", (e) => { const t = e.button === 0 && timeAt(e.target); if (t) playTime(e, t); }, true);
+document.addEventListener("click", (e) => { if (timeAt(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true);
+
 // Leaving (the back button or the system's back): save first, and stay if that fails so nothing typed is lost.
 function leave() {
   if (save()) Styli.close(); else if (!blocked) setStatus("Not saved yet", true);

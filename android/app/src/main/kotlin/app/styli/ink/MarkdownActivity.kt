@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.MediaPlayer
 import android.os.Bundle
+import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -15,6 +17,25 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
@@ -34,6 +55,10 @@ class MarkdownActivity : ComponentActivity() {
     @Volatile private var noteId: String? = null // this note's id here, once the core has answered
     private var resumed = false
     private var pushed = "" // the recording state last sent to the page
+    // A time tapped in the note plays its recording here, from that moment, in a small bar at the bottom.
+    private var player by mutableStateOf<Player?>(null)
+    private var playerNote by mutableStateOf<String?>(null) // why the recording could not be played, in place of the bar
+    private var playingAudio: String? = null
     private val tick = object : Runnable { // how often the page hears where the recording stands
         override fun run() {
             pushRecording()
@@ -77,11 +102,69 @@ class MarkdownActivity : ComponentActivity() {
 
         @JavascriptInterface fun recording(): String = recordingState()
         @JavascriptInterface fun recPause() { AudireService.pause(this@MarkdownActivity, !AudireLive.paused) }
+        @JavascriptInterface fun playAt(audio: String, seconds: Double) {
+            val ms = (seconds.coerceAtLeast(0.0) * 1000).toLong()
+            runOnUiThread { playAt(audio, ms) }
+        }
         @JavascriptInterface fun recStop() { AudireService.stop(this@MarkdownActivity) }
         @JavascriptInterface fun recAttach() {
             val id = noteId ?: return
             AudireService.attach(this@MarkdownActivity, id)
             runOnUiThread { pushRecording(true) }
+        }
+    }
+
+    /** Plays [audio], this note's recording, from [ms]. The same recording only moves; another one is opened in its place. */
+    private fun playAt(audio: String, ms: Long) {
+        val p = player
+        if (p != null && playingAudio == audio) { p.seek(ms, play = true); return }
+        Thread {
+            val made = runCatching {
+                val id = noteId ?: throw IllegalStateException("This note's recordings aren't on this device yet.")
+                val sync = SyncCore.current ?: throw IllegalStateException("Sync is still starting. Try again in a moment.")
+                val mp = MediaPlayer().apply { setDataSource(sync.recordingFile(id, audio).path); prepare() }
+                Player(mp, mp.duration.toLong().coerceAtLeast(0L))
+            }
+            runOnUiThread {
+                val np = made.getOrNull()
+                if (isDestroyed) { np?.mp?.release(); return@runOnUiThread }
+                if (np == null) {
+                    playerNote = made.exceptionOrNull()?.message?.replaceFirstChar { it.uppercase() } ?: "This recording can't be played here."
+                    return@runOnUiThread
+                }
+                player?.mp?.release()
+                np.mp.setOnCompletionListener { np.playing = false }
+                player = np; playingAudio = audio; playerNote = null
+                np.seek(ms, play = true)
+            }
+        }.start()
+    }
+
+    private fun closePlayer() { player?.mp?.release(); player = null; playingAudio = null; playerNote = null }
+
+    /** The bar a tapped time opens: play and pause, where it is, and a close button. */
+    @Composable
+    private fun NotePlayer() {
+        val p = player
+        val note = playerNote
+        if (p == null && note == null) return
+        val sty = LocalSty.current
+        LaunchedEffect(p, p?.playing) { while (p != null && p.playing) { p.positionMs = p.mp.currentPosition.toLong(); kotlinx.coroutines.delay(200) } }
+        Box(Modifier.fillMaxWidth().padding(StySize.space3), contentAlignment = Alignment.BottomCenter) {
+            Row(
+                Modifier.widthIn(max = 640.dp).fillMaxWidth().styGlass(StyShapes.Xl, tinted = true).clip(StyShapes.Xl)
+                    .padding(start = StySize.space3, end = StySize.space2, top = StySize.space2, bottom = StySize.space2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (p != null) PlayerBar(p) else Text(note ?: "", color = sty.inkMuted)
+                }
+                Box(
+                    Modifier.size(44.dp).clip(StyShapes.Md).clickable(role = androidx.compose.ui.semantics.Role.Button) { closePlayer() }
+                        .semantics { contentDescription = "Close the player" },
+                    contentAlignment = Alignment.Center,
+                ) { SvgIcon(Icons24.CLOSE, sty.inkMuted) }
+            }
         }
     }
 
@@ -138,6 +221,10 @@ class MarkdownActivity : ComponentActivity() {
             setContent { StyliTheme { FolderTabButton { FolderAsk.open = true; if (ready) page.evaluateJavascript("window.styliLeave && window.styliLeave()", null) else finish() } } }
         }
         frame.addView(tab)
+        frame.addView(androidx.compose.ui.platform.ComposeView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+            setContent { StyliTheme { NotePlayer() } }
+        })
         frame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             tab.translationY = (v.height - v.paddingTop - v.paddingBottom) * 0.74f - tab.height / 2f // inside the frame's padding, as the child is
         }
@@ -172,6 +259,7 @@ class MarkdownActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        player?.let { if (it.playing) it.toggle() }
         web?.removeCallbacks(tick)
         resumed = false
         // The page saves by itself when it is hidden, but a WebView that is paused may not run that in time: ask now.
@@ -180,6 +268,7 @@ class MarkdownActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        player?.mp?.release(); player = null
         web?.removeCallbacks(tick)
         web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         super.onDestroy()

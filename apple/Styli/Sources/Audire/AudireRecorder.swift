@@ -511,12 +511,14 @@ enum AudireSpeech {
         }
         let data = try Data(contentsOf: raw, options: .mappedIfSafe)
         let samples: [Int16] = data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
-        let rate = 16000, piece = 50 * rate
+        // Short pieces, cut where it is quietest: the recognizer is asked about each on its own, so one that goes wrong loses
+        // little, and none runs past the length it hears best.
+        let rate = 16000, piece = 20 * rate
         var out: [AudireCue] = []
         var at = 0
         while at < samples.count {
             var end = min(at + piece, samples.count)
-            if end < samples.count { end = samples.withUnsafeBufferPointer { Audire.quietest($0, from: end - 5 * rate, to: end) } }
+            if end < samples.count { end = samples.withUnsafeBufferPointer { Audire.quietest($0, from: end - 4 * rate, to: end) } }
             if end <= at { end = min(at + piece, samples.count) }
             let words = try await hear(rec, samples[at..<end])
             out += Audire.cues(words, offsetMs: Int64(at) * 1000 / Int64(rate))
@@ -534,21 +536,37 @@ enum AudireSpeech {
         for (i, v) in s.enumerated() { f[i] = Float(v) / 32768 }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.requiresOnDeviceRecognition = true
-        req.shouldReportPartialResults = false
+        // On the device the recognizer starts over after each pause: its final answer holds only what was said after the
+        // last one, and the rest comes in the answers before it, each ending an utterance (they carry metadata). So every
+        // such answer is kept, not only the last: a long recording otherwise kept one line in every piece (Dec 21).
+        req.shouldReportPartialResults = true
         req.addsPunctuation = true
         req.append(buf)
         req.endAudio()
         return try await withCheckedThrowingContinuation { k in
             var done = false
+            var kept: [Audire.Heard] = [] // the utterances heard to the end
+            var keptLast: [Audire.Heard] = [] // the last of them, which the final answer often repeats
+            var hearing: [Audire.Heard] = [] // the utterance being heard now
+            func keep(_ u: [Audire.Heard]) {
+                guard !u.isEmpty, u.map(\.text) != keptLast.map(\.text) else { return }
+                kept += u; keptLast = u
+            }
             _ = rec.recognitionTask(with: req) { result, error in
                 if done { return }
-                if let result, result.isFinal {
-                    done = true
-                    k.resume(returning: result.bestTranscription.segments.map { Audire.Heard($0.substring, $0.timestamp, $0.duration) })
+                if let result {
+                    let heard = result.bestTranscription.segments.map { Audire.Heard($0.substring, $0.timestamp, $0.duration) }
+                    if result.isFinal || result.speechRecognitionMetadata != nil { keep(heard); hearing = [] } else { hearing = heard }
+                    if result.isFinal {
+                        done = true
+                        k.resume(returning: kept.sorted { $0.at < $1.at })
+                    }
                 } else if let error {
                     done = true
+                    keep(hearing) // what was heard before it stopped is still worth keeping
                     // "No speech detected" is a quiet piece, not a failure.
-                    if (error as NSError).code == 1110 { k.resume(returning: []) } else { k.resume(throwing: IOException("Transcribing stopped: \(error.localizedDescription)")) }
+                    if (error as NSError).code == 1110 || !kept.isEmpty { k.resume(returning: kept.sorted { $0.at < $1.at }) }
+                    else { k.resume(throwing: IOException("Transcribing stopped: \(error.localizedDescription)")) }
                 }
             }
         }

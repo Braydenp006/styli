@@ -1006,7 +1006,7 @@ private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: Audir
 }
 
 /** A recording's audio, played by Android itself (Ogg Opus), with where it is and how fast. */
-private class Player(val mp: MediaPlayer, val lengthMs: Long) {
+internal class Player(val mp: MediaPlayer, val lengthMs: Long) {
     var playing by mutableStateOf(false)
     var positionMs by mutableLongStateOf(0L)
     var speed by mutableFloatStateOf(1f)
@@ -1042,7 +1042,7 @@ private fun rememberPlayer(sync: SyncCore, id: String, r: AudireListed): Player?
 }
 
 @Composable
-private fun PlayerBar(p: Player) {
+internal fun PlayerBar(p: Player) {
     val sty = LocalSty.current
     Row(
         Modifier.fillMaxWidth(),

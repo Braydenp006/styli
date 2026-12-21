@@ -886,10 +886,15 @@ final class AudirePlayer: ObservableObject {
     private var ticker: Timer?
 
     func load(_ core: CoreBridge, _ id: String, _ r: AudireListed) async {
+        guard r.hasAudio, r.lengthMs > 0 else { release(); return }
+        await load(core, id, audio: r.audio)
+    }
+
+    /// Opens `audio`, one of note `id`'s recordings, by its file name (as a time in a note names it).
+    func load(_ core: CoreBridge, _ id: String, audio: String) async {
         release()
-        guard r.hasAudio, r.lengthMs > 0 else { return }
         do {
-            let src = try await core.call { try $0.recordingFile(id, audio: r.audio) }
+            let src = try await core.call { try $0.recordingFile(id, audio: audio) }
             let wav = FileManager.default.temporaryDirectory.appendingPathComponent("audire-play-\(UUID().uuidString).wav")
             try await offMain {
                 let raw = wav.appendingPathExtension("raw")
@@ -941,6 +946,9 @@ final class AudirePlayer: ObservableObject {
         }
     }
 
+    /// Shows why nothing can be played, in place of the controls.
+    func fail(_ why: String) { release(); failed = why }
+
     func release() {
         ticker?.invalidate(); ticker = nil
         player?.stop(); player = nil
@@ -949,7 +957,7 @@ final class AudirePlayer: ObservableObject {
     }
 }
 
-private struct PlayerBar: View {
+struct PlayerBar: View {
     @ObservedObject var player: AudirePlayer
     @State private var dragging: Double?
 

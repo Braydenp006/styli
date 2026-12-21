@@ -104,7 +104,7 @@ extension View {
     func opensNote(_ note: Binding<LocalNote?>, root: URL?, core: CoreBridge) -> some View {
         fullScreenCover(item: note) { n in
             if let root {
-                MarkdownEditorView(file: n.url, root: root, onSaved: { core.rescan() }, onClose: { note.wrappedValue = nil })
+                MarkdownEditorView(file: n.url, root: root, core: core, onSaved: { core.rescan() }, onClose: { note.wrappedValue = nil })
             }
         }
     }

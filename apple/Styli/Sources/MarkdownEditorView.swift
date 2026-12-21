@@ -26,13 +26,17 @@ struct MarkdownEditorView: View {
     let onRecStop: () -> Void
     let onRecAttach: () -> Void
     let noteId: String? // the note shown here, so a recording in flight can be attached to it (nil: no attach offered)
+    let core: CoreBridge? // to play the note's recordings from a tapped time (nil: times only say they can't play here)
+    @StateObject private var player = AudirePlayer()
+    @State private var playerShown = false
+    @State private var playingAudio: String?
     @State private var opened: Result<EditorDoc, EditorError>
 
     /// `onSaved` runs after each write (have the core rescan); `onClose` once the text is safely written and the page asks to
     /// close; `onFolders` when the page's folders arrow asks for the folder panel; `onRecPause`/`onRecStop` when the page's
     /// recording mic (host.js) pauses or stops the recording in flight; `onRecAttach` when that mic's card asks to attach the
     /// recording to this note (`noteId`).
-    init(file: URL, root: URL, noteId: String? = nil, onSaved: @escaping () -> Void = {}, onFolders: @escaping () -> Void = {}, onRename: @escaping () -> Void = {}, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}, onRecAttach: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
+    init(file: URL, root: URL, noteId: String? = nil, core: CoreBridge? = nil, onSaved: @escaping () -> Void = {}, onFolders: @escaping () -> Void = {}, onRename: @escaping () -> Void = {}, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}, onRecAttach: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
         self.onSaved = onSaved
         self.onClose = onClose
         self.onFolders = onFolders
@@ -41,6 +45,7 @@ struct MarkdownEditorView: View {
         self.onRecStop = onRecStop
         self.onRecAttach = onRecAttach
         self.noteId = noteId
+        self.core = core
         guard EditorDoc.openable(file, root: root) else {
             _opened = State(initialValue: .failure(EditorError("That file cannot be opened here.")))
             return
@@ -55,7 +60,14 @@ struct MarkdownEditorView: View {
         switch opened {
         case .success(let doc):
             EditorWebView(doc: doc, noteId: noteId, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename,
-                          onRecPause: onRecPause, onRecStop: onRecStop, onRecAttach: onRecAttach).background(Sty.bg.ignoresSafeArea())
+                          onRecPause: onRecPause, onRecStop: onRecStop, onRecAttach: onRecAttach, onPlayAt: playAt).background(Sty.bg.ignoresSafeArea())
+                .overlay(alignment: .bottom) {
+                    if playerShown {
+                        NoteTimePlayer(player: player) { withAnimation(styMotion(.spring(duration: 0.3))) { playerShown = false }; player.release(); playingAudio = nil }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .onDisappear { player.release() }
                 .overlay { EditorTourOverlay(kind: .markdown) } // "See the Markdown editor": its tour, over the real page
                 .task { try? await Task.sleep(for: .milliseconds(600)); EditorTour.shared.startIfExpected(.markdown) }
         case .failure(let e):
@@ -67,6 +79,55 @@ struct MarkdownEditorView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Sty.bg.ignoresSafeArea())
         }
+    }
+}
+
+extension MarkdownEditorView {
+    /// A time tapped in the note ("[0:44](Dec 21 04.11.opus#t=44)"): plays that recording of this note from there. The same
+    /// recording only moves; another one is opened in its place.
+    fileprivate func playAt(_ audio: String, _ seconds: Double) {
+        let ms = Int64(max(0, seconds) * 1000)
+        withAnimation(styMotion(.spring(duration: 0.3))) { playerShown = true }
+        if playingAudio == audio, player.ready { player.seek(ms, play: true); return }
+        guard let core, let id = noteId, !id.isEmpty else { player.fail("This note's recordings aren't on this device yet."); return }
+        playingAudio = audio
+        Task { @MainActor in
+            await player.load(core, id, audio: audio)
+            if player.ready { player.seek(ms, play: true) }
+        }
+    }
+}
+
+/// The bar a tapped time opens at the bottom of the note: the Audire player's controls, and a button to close it.
+private struct NoteTimePlayer: View {
+    @ObservedObject var player: AudirePlayer
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: StySize.space2) {
+            Group {
+                if let why = player.failed {
+                    Text(why).font(StyType.small).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, alignment: .leading)
+                } else if player.ready {
+                    PlayerBar(player: player)
+                } else {
+                    HStack(spacing: StySize.space2) {
+                        ProgressView().tint(Sty.honey)
+                        Text("Opening the recording").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+                }
+            }
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(.body, weight: .semibold)).foregroundStyle(Sty.inkMuted)
+                    .frame(width: StySize.touch, height: StySize.touch).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Close the player")
+        }
+        .padding(.leading, StySize.space3).padding(.trailing, StySize.space1).padding(.vertical, StySize.space2)
+        .styGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tinted: true, interactive: false)
+        .frame(maxWidth: 640)
+        .padding(.horizontal, StySize.space3).padding(.bottom, StySize.space2)
     }
 }
 
@@ -90,10 +151,11 @@ private struct EditorWebView: UIViewRepresentable {
     let onRecPause: () -> Void
     let onRecStop: () -> Void
     let onRecAttach: () -> Void
+    let onPlayAt: (String, Double) -> Void
     @ObservedObject private var rec = AudireRecorder.shared // the recording's state reaches the page's mic (see updateUIView)
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(doc: doc, noteId: noteId, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename, onRecPause: onRecPause, onRecStop: onRecStop, onRecAttach: onRecAttach)
+        Coordinator(doc: doc, noteId: noteId, onSaved: onSaved, onClose: onClose, onFolders: onFolders, onRename: onRename, onRecPause: onRecPause, onRecStop: onRecStop, onRecAttach: onRecAttach, onPlayAt: onPlayAt)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -123,6 +185,7 @@ private struct EditorWebView: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) {
         context.coordinator.noteId = noteId
         context.coordinator.onRecAttach = onRecAttach
+        context.coordinator.onPlayAt = onPlayAt
         // The recording reaches the page as one push, only when it truly changed (the clock's ticks do not push): the
         // mic beside the page's settings menu (host.js) shows pause, stop and the words heard, where the recording bar
         // over the editing bar got in the way. The page pulls the state itself as it opens (Styli.recording()).
@@ -160,11 +223,13 @@ private struct EditorWebView: UIViewRepresentable {
         let onRecPause: () -> Void
         let onRecStop: () -> Void
         var onRecAttach: () -> Void
+        var onPlayAt: (String, Double) -> Void
         weak var web: WKWebView?
         private var observers: [NSObjectProtocol] = []
         var pushedRec = "" // the recording state last pushed into the page (updateUIView)
 
-        init(doc: EditorDoc, noteId: String? = nil, onSaved: @escaping () -> Void, onClose: @escaping () -> Void, onFolders: @escaping () -> Void, onRename: @escaping () -> Void, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}, onRecAttach: @escaping () -> Void = {}) {
+        init(doc: EditorDoc, noteId: String? = nil, onSaved: @escaping () -> Void, onClose: @escaping () -> Void, onFolders: @escaping () -> Void, onRename: @escaping () -> Void, onRecPause: @escaping () -> Void = {}, onRecStop: @escaping () -> Void = {}, onRecAttach: @escaping () -> Void = {}, onPlayAt: @escaping (String, Double) -> Void = { _, _ in }) {
+            self.onPlayAt = onPlayAt
             self.doc = doc; self.noteId = noteId; self.onSaved = onSaved; self.onClose = onClose; self.onFolders = onFolders; self.onRename = onRename
             self.onRecPause = onRecPause; self.onRecStop = onRecStop; self.onRecAttach = onRecAttach
             super.init()
@@ -182,7 +247,7 @@ private struct EditorWebView: UIViewRepresentable {
 
         deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
-        // Styli.close(), Styli.folders(), Styli.recPause(), Styli.recStop() and Styli.recAttach()
+        // Styli.close(), Styli.folders(), Styli.recPause(), Styli.recStop(), Styli.recAttach() and Styli.playAt(audio, seconds)
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == scheme else { return }
             switch (message.body as? [String: Any])?["op"] as? String {
@@ -192,6 +257,9 @@ private struct EditorWebView: UIViewRepresentable {
             case "recPause": onRecPause()
             case "recStop": onRecStop()
             case "recAttach": onRecAttach()
+            case "playAt":
+                let b = message.body as? [String: Any]
+                if let audio = b?["audio"] as? String, let at = (b?["seconds"] as? NSNumber)?.doubleValue, at.isFinite { onPlayAt(audio, at) }
             default: break
             }
         }
@@ -281,6 +349,7 @@ private let bridgeScript = """
     recPause: () => window.webkit.messageHandlers.styli.postMessage({ op: "recPause" }),
     recStop: () => window.webkit.messageHandlers.styli.postMessage({ op: "recStop" }),
     recAttach: () => window.webkit.messageHandlers.styli.postMessage({ op: "recAttach" }),
+    playAt: (audio, seconds) => window.webkit.messageHandlers.styli.postMessage({ op: "playAt", audio: String(audio), seconds: Number(seconds) }),
   });
 })();
 """
