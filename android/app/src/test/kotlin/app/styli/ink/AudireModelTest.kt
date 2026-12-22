@@ -139,4 +139,11 @@ class AudireModelTest {
         assertTrue(out.size in 159..160)
         out.forEachIndexed { i, v -> assertEquals(i * 44100.0 / 16000 * 10, v.toDouble(), 1.0) }
     }
+
+    @Test fun theFilledOutSummaryIsReadAsOneParagraph() {
+        val text = "# Standup\n\nmy own line\n\n<!-- styli:audire made=1 -->\n### Summary\nWe went over the **launch** [0:44](a.opus#t=44).\nIt ends on Friday.\n\n### Launch\n- Sam asked about it [1:02](a.opus#t=62)\n\n### Action items\n- [ ] Sam: send the deck\n"
+        assertEquals("We went over the launch. It ends on Friday.", audireSummary(text))
+        assertEquals("", audireSummary("### Summary\nNot filled out by Audire"))
+        assertEquals(listOf("Sam: send the deck"), audireActionItems(text))
+    }
 }

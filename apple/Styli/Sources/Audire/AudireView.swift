@@ -621,6 +621,7 @@ private struct AudireNoteView: View {
     @State private var name = ""
     @State private var naming = false // the recording's own name
     @State private var newName = ""
+    @State private var wide = false // landscape, or much wider than tall: the transcript and a panel side by side
 
     /// CI's screenshot recording (`-styliAudireOpen YES`): a made-up note, so the player and the transcript show something
     /// with nothing recorded. Its id is never a real note's.
@@ -651,11 +652,22 @@ private struct AudireNoteView: View {
                 HStack { IconBtn("Back", MoreIcons.back, action: onBack); Spacer() }
             }
             if let error { Text(error).font(StyType.body).foregroundStyle(Sty.danger) }
-            if let n = note, let r { content(n, r) } else if note != nil { Text("This note has no recordings now.").foregroundStyle(Sty.inkMuted) } else { Text("Reading the recording…").foregroundStyle(Sty.inkMuted) }
-            Spacer(minLength: 0)
-            if !bottomBarDocked, let n = note, let r { controls(n, r) }
+            if wide, let n = note, let r {
+                // Wide: the transcript on the left, and the player, speakers and the note's buttons in a fixed panel on the
+                // right, instead of a pill stretched along the bottom (Brayden, Dec 21).
+                HStack(alignment: .top, spacing: StySize.space4) {
+                    VStack(alignment: .leading, spacing: StySize.space3) { content(n, r, speakersHere: false) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    sidePanel(n, r).frame(width: 320)
+                }
+            } else {
+                if let n = note, let r { content(n, r) } else if note != nil { Text("This note has no recordings now.").foregroundStyle(Sty.inkMuted) } else { Text("Reading the recording…").foregroundStyle(Sty.inkMuted) }
+                Spacer(minLength: 0)
+                if !bottomBarDocked, let n = note, let r { controls(n, r) }
+            }
         }
-        .preference(key: BottomDockKey.self, value: dockControls)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 600 && $0.size.width > $0.size.height * 1.15 } action: { wide = $0 }
+        .preference(key: BottomDockKey.self, value: wide ? nil : dockControls)
         .task(id: "\(id)-\(rec.changes)") {
             if id == Self.sampleId { note = try? Audire.parseNote(Self.sampleNote); error = nil; return } // nothing to ask the core
             while !Task.isCancelled {
@@ -683,7 +695,7 @@ private struct AudireNoteView: View {
         }
     }
 
-    @ViewBuilder private func content(_ n: AudireNote, _ r: AudireRecording) -> some View {
+    @ViewBuilder private func content(_ n: AudireNote, _ r: AudireRecording, speakersHere: Bool = true) -> some View {
         if n.recordings.count > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: StySize.space2) {
@@ -702,16 +714,93 @@ private struct AudireNoteView: View {
             }
         } else {
             if let working { Text(working).font(StyType.small).foregroundStyle(Sty.inkMuted) }
-            let keys = r.cues.map { Audire.speakerKey($0.speaker) }.filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-            if !keys.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: StySize.space2) {
-                    Text("Speakers").font(StyType.small).foregroundStyle(Sty.inkMuted)
-                    ForEach(keys, id: \.self) { k in
-                        Button { name = r.names[k] ?? ""; renaming = k } label: { Chip(text: r.names[k] ?? Audire.unnamed(k), color: Sty.ink, background: Sty.surface) }.buttonStyle(.plain)
-                    }
-                } }.scrollClipDisabled()
-            }
+            if speakersHere { speakers(r, wrap: false) }
             transcript(r)
+        }
+    }
+
+    /// The speakers, when the transcript is split into them: a tap names one. `wrap` lets the names run onto more lines,
+    /// as in the wide layout's panel; otherwise they scroll sideways.
+    @ViewBuilder private func speakers(_ r: AudireRecording, wrap: Bool) -> some View {
+        let keys = r.cues.map { Audire.speakerKey($0.speaker) }.filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        if !keys.isEmpty {
+            let chips = Group {
+                Text("Speakers").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                ForEach(keys, id: \.self) { k in
+                    Button { name = r.names[k] ?? ""; renaming = k } label: { Chip(text: r.names[k] ?? Audire.unnamed(k), color: Sty.ink, background: Sty.surface) }.buttonStyle(.plain)
+                }
+            }
+            if wrap {
+                FlowRow(spacing: StySize.space2, lineSpacing: StySize.space2) { chips }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: StySize.space2) { chips } }.scrollClipDisabled()
+            }
+        }
+    }
+
+    /// The wide layout's panel: the player, the speakers, Fill out, Open note, Add as to-dos and the filled-out summary.
+    private func sidePanel(_ n: AudireNote, _ r: AudireRecording) -> some View {
+        let todos = actionItems(n, r)
+        let summary = n.filled ? noteText(r).map(Audire.summary) ?? "" : ""
+        return ScrollView {
+            VStack(alignment: .leading, spacing: StySize.space3) {
+                if player.ready {
+                    PlayerBar(player: player, stacked: true)
+                } else {
+                    Text(audioNote(r)).font(StyType.small).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                speakers(r, wrap: true)
+                if n.recordings.contains(where: { !$0.cues.isEmpty }) {
+                    Button { if n.filled && n.edited { askReplace = true } else { fill(false) } } label: {
+                        Text(n.filling ? "Filling out…" : n.filled ? "Fill out again" : "Fill out").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(StyButtonStyle(primary: true)).disabled(n.filling)
+                }
+                Button { onOpen(r.listed.path) } label: { Text("Open note").frame(maxWidth: .infinity) }.buttonStyle(StyButtonStyle())
+                if !todos.isEmpty {
+                    Button { addTodos(todos) } label: { Text("Add as to-dos").frame(maxWidth: .infinity) }.buttonStyle(StyButtonStyle())
+                }
+                if !summary.isEmpty {
+                    VStack(alignment: .leading, spacing: StySize.space1) {
+                        Text("Summary").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+                        Text(summary).font(StyType.body).foregroundStyle(Sty.ink).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(StySize.space4)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .styGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), interactive: false)
+        .padding(.bottom, StySize.space2)
+    }
+
+    private func audioNote(_ r: AudireRecording) -> String {
+        !r.listed.hasAudio ? "The audio of this recording was removed. Its transcript stays."
+            : r.listed.lengthMs == 0 ? "The audio of this recording isn't on this device yet." : (player.failed ?? "Reading the audio…")
+    }
+
+    /// The text of the recording's note, where it is a Markdown note on this device.
+    private func noteText(_ r: AudireRecording) -> String? {
+        guard let root = model.root else { return nil }
+        let u = root.appendingPathComponent(r.listed.path)
+        var isDir: ObjCBool = false
+        let md = FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) && isDir.boolValue ? u.appendingPathComponent("note.md") : u
+        return try? String(contentsOf: md, encoding: .utf8)
+    }
+
+    private func actionItems(_ n: AudireNote, _ r: AudireRecording) -> [String] {
+        n.filled ? noteText(r).map(Audire.actionItems) ?? [] : []
+    }
+
+    private func addTodos(_ todos: [String]) {
+        let card = NoteCard("", NoteCards.TODO, "Action items", todos.map { CardItem(false, $0) })
+        Task {
+            do {
+                _ = try await offMain { try coreCards(id, core.api).put(card, at: -1) }
+                model.notice = "Added \(todos.count) \(todos.count == 1 ? "to-do" : "to-dos") to this note."
+            } catch {
+                model.notice = whyText(error, "Couldn't add those to-dos")
+            }
         }
     }
 
@@ -737,32 +826,13 @@ private struct AudireNoteView: View {
             if player.ready {
                 PlayerBar(player: player)
             } else {
-                Text(!r.listed.hasAudio ? "The audio of this recording was removed. Its transcript stays."
-                     : r.listed.lengthMs == 0 ? "The audio of this recording isn't on this device yet." : (player.failed ?? "Reading the audio…"))
-                    .font(StyType.small).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, minHeight: StySize.touch)
+                Text(audioNote(r)).font(StyType.small).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, minHeight: StySize.touch)
             }
-            let todos: [String] = {
-                guard n.filled, let root = model.root else { return [] }
-                let u = root.appendingPathComponent(r.listed.path)
-                var isDir: ObjCBool = false
-                let md = FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) && isDir.boolValue ? u.appendingPathComponent("note.md") : u
-                return (try? String(contentsOf: md, encoding: .utf8)).map(Audire.actionItems) ?? []
-            }()
+            let todos = actionItems(n, r)
             HStack(spacing: StySize.space2) {
                 Button("Open note") { onOpen(r.listed.path) }.buttonStyle(StyButtonStyle())
                 if !todos.isEmpty {
-                    Button("Add as to-dos") {
-                        let card = NoteCard("", NoteCards.TODO, "Action items", todos.map { CardItem(false, $0) })
-                        Task {
-                            do {
-                                _ = try await offMain { try coreCards(id, core.api).put(card, at: -1) }
-                                model.notice = "Added \(todos.count) \(todos.count == 1 ? "to-do" : "to-dos") to this note."
-                            } catch {
-                                model.notice = whyText(error, "Couldn't add those to-dos")
-                            }
-                        }
-                    }
-                    .buttonStyle(StyButtonStyle())
+                    Button("Add as to-dos") { addTodos(todos) }.buttonStyle(StyButtonStyle())
                 }
                 if n.recordings.contains(where: { !$0.cues.isEmpty }) {
                     Button { if n.filled && n.edited { askReplace = true } else { fill(false) } } label: {
@@ -959,9 +1029,38 @@ final class AudirePlayer: ObservableObject {
 
 struct PlayerBar: View {
     @ObservedObject var player: AudirePlayer
+    var stacked = false // the wide layout's panel: the bar across the top, the buttons and times under it
     @State private var dragging: Double?
 
+    private var slider: some View {
+        Slider(value: Binding(get: { dragging ?? (player.lengthMs > 0 ? Double(player.positionMs) / Double(player.lengthMs) : 0) }, set: { dragging = $0 }),
+               onEditingChanged: { editing in if !editing, let d = dragging { player.seek(Int64(d * Double(player.lengthMs))); dragging = nil } })
+            .tint(Sty.honey)
+    }
+
     var body: some View {
+        if stacked {
+            VStack(spacing: StySize.space2) {
+                slider
+                HStack(spacing: StySize.space2) {
+                    Text(Audire.clock(player.positionMs)).font(StyType.small).foregroundStyle(Sty.inkMuted).monospacedDigit()
+                    Spacer(minLength: 0)
+                    Button(player.speed == 1 ? "1×" : "\(player.speed.formatted())×") { player.nextSpeed() }.buttonStyle(StyTextButtonStyle())
+                    Button { player.toggle() } label: {
+                        Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(.title3, weight: .semibold)).foregroundStyle(Sty.onHoney)
+                            .frame(width: 52, height: 52).background(Sty.honey, in: StyShape.md)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(player.playing ? "Pause" : "Play")
+                    Spacer(minLength: 0)
+                    Text(Audire.clock(player.lengthMs)).font(StyType.small).foregroundStyle(Sty.inkMuted).monospacedDigit()
+                }
+            }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: StySize.space3) {
             Button { player.toggle() } label: {
                 Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(.body, weight: .semibold)).foregroundStyle(Sty.onHoney)
@@ -969,9 +1068,7 @@ struct PlayerBar: View {
             }
             .buttonStyle(.plain).accessibilityLabel(player.playing ? "Pause" : "Play")
             Text(Audire.clock(player.positionMs)).font(StyType.small).foregroundStyle(Sty.inkMuted).monospacedDigit()
-            Slider(value: Binding(get: { dragging ?? (player.lengthMs > 0 ? Double(player.positionMs) / Double(player.lengthMs) : 0) }, set: { dragging = $0 }),
-                   onEditingChanged: { editing in if !editing, let d = dragging { player.seek(Int64(d * Double(player.lengthMs))); dragging = nil } })
-                .tint(Sty.honey)
+            slider
             Text(Audire.clock(player.lengthMs)).font(StyType.small).foregroundStyle(Sty.inkMuted).monospacedDigit()
             Button(player.speed == 1 ? "1×" : "\(player.speed.formatted())×") { player.nextSpeed() }.buttonStyle(StyTextButtonStyle())
         }

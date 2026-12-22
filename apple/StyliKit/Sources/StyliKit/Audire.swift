@@ -357,6 +357,28 @@ private func le32(_ v: UInt32) -> Data { Data((0..<4).map { UInt8((v >> (8 * $0)
 private func le64(_ v: UInt64) -> Data { Data((0..<8).map { UInt8((v >> (8 * UInt64($0))) & 0xFF) }) }
 
 extension Audire {
+    /// The Summary of the filled-out Audire section of a note's Markdown text, as one plain paragraph ("" when it has none).
+    public static func summary(_ noteText: String) -> String {
+        guard let range = noteText.range(of: "<!-- styli:audire made=") else { return "" }
+        let anyHead = try? NSRegularExpression(pattern: "^#{1,6}\\s+")
+        let summaryHead = try? NSRegularExpression(pattern: "^#{1,6}\\s+summary\\b", options: [.caseInsensitive])
+        let bullet = try? NSRegularExpression(pattern: "^[-*+]\\s+")
+        let stamp = try? NSRegularExpression(pattern: "\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\]\\([^)]*#t=\\d+[^)]*\\)")
+        func has(_ re: NSRegularExpression?, _ s: String) -> Bool { re?.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil }
+        func strip(_ re: NSRegularExpression?, _ s: String) -> String { re?.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "") ?? s }
+        var out: [String] = []
+        var inside = false
+        for raw in noteText[range.lowerBound...].components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("<!--") { if inside { break } else { continue } }
+            if has(anyHead, line) { if inside { break }; inside = has(summaryHead, line); continue }
+            guard inside, !line.isEmpty else { continue }
+            let text = strip(stamp, strip(bullet, line)).replacingOccurrences(of: "**", with: "").trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty { out.append(text) }
+        }
+        return out.joined(separator: " ")
+    }
+
     /// Pulls to-do items from the filled-out Audire section of a note's Markdown text.
     public static func actionItems(_ noteText: String) -> [String] {
         guard let range = noteText.range(of: "<!-- styli:audire made=") else { return [] }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -829,6 +830,10 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
     }
     val n = note
     val rec = n?.recordings?.getOrNull(which)
+    // Landscape, or any screen much wider than tall: the transcript on the left and the player, speakers and the note's
+    // buttons in a fixed panel on the right (AudireView.swift's wide layout), instead of a pill stretched along the bottom.
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= 600.dp && maxWidth > maxHeight * 1.15f
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
     // The back arrow, and the name centred over the screen; a tap on the name renames the recording and its note (AudireView.swift).
     Box(Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
@@ -871,7 +876,66 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
     }
     error?.let { Text(it, color = sty.danger) }
     val player = rec?.let { rememberPlayer(sync, id, it.listed) }
-    Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+    val todos = remember(n?.filled, rec?.listed?.path, ui?.version) {
+        if (n == null || rec == null || !n.filled || lib == null) emptyList()
+        else fileAtPath(lib, rec.listed.path)?.disk?.let { d ->
+            val md = if (d.isDirectory) java.io.File(d, "note.md") else d
+            runCatching { audireActionItems(md.readText()) }.getOrDefault(emptyList())
+        }.orEmpty()
+    }
+    val summary = remember(wide, n?.filled, n?.filling, rec?.listed?.path, ui?.version) {
+        if (!wide || n == null || rec == null || !n.filled || lib == null) ""
+        else fileAtPath(lib, rec.listed.path)?.disk?.let { d ->
+            val md = if (d.isDirectory) java.io.File(d, "note.md") else d
+            runCatching { audireSummary(md.readText()) }.getOrDefault("")
+        }.orEmpty()
+    }
+    val audioNote: String? = rec?.let {
+        when {
+            player != null -> null
+            !it.listed.hasAudio -> "The audio of this recording was removed. Its transcript stays."
+            it.listed.lengthMs == 0L -> "The audio of this recording isn't on this device yet."
+            else -> "Reading the audio…"
+        }
+    }
+    @Composable fun AddTodos() {
+        if (rec != null && todos.isNotEmpty()) OutlinedButton({
+            act {
+                CoreCards(id).put(NoteCard("", NoteCards.TODO, "Action items", todos.map { CardItem(false, it) }), -1)
+                ui?.say("Added ${todos.size} ${if (todos.size == 1) "to-do" else "to-dos"} to this note.")
+            }
+        }, Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier)) { Text("Add as to-dos") }
+    }
+    @Composable fun FillOut() {
+        if (n != null && n.recordings.any { it.cues.isNotEmpty() }) Button(
+            { if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } },
+            Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier), enabled = !n.filling,
+        ) { ReservedLabel(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out", listOf("Fill out", "Filling out…", "Fill out again")) }
+    }
+    if (wide) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space4)) {
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+            if (n == null) Text("Reading the recording…", color = sty.inkMuted)
+            else if (rec == null) Text("This note has no recordings now.", color = sty.inkMuted)
+            else AudireNoteBody(sync, id, n, rec, player, hasModel, which, { which = it }, speakersHere = false) { f -> act(f) }
+        }
+        if (n != null && rec != null) Column(
+            Modifier.width(320.dp).fillMaxHeight().padding(bottom = StySize.space2)
+                .styGlass(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(StySize.space4),
+            verticalArrangement = Arrangement.spacedBy(StySize.space3),
+        ) {
+            player?.let { PlayerBar(it, stacked = true) } ?: Text(audioNote ?: "", Modifier.fillMaxWidth(), color = sty.inkMuted)
+            SpeakerChips(sync, id, rec, wrap = true) { f -> act(f) }
+            FillOut()
+            OutlinedButton({ onOpen(rec.listed.path) }, Modifier.fillMaxWidth()) { Text("Open note") }
+            AddTodos()
+            if (summary.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+                Text("Summary", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Text(summary, color = sty.ink)
+            }
+        }
+    } else Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
         if (n == null) Text("Reading the recording…", color = sty.inkMuted)
         else if (rec == null) Text("This note has no recordings now.", color = sty.inkMuted)
         else AudireNoteBody(sync, id, n, rec, player, hasModel, which, { which = it }) { f -> act(f) }
@@ -879,41 +943,23 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
     // The pill along the bottom, two rows: the player, then Open note and Fill out (Fill out keeps the room of its longest label).
     // In the pill dock these controls go into the app's shared pill, which brings the glass; elsewhere they keep their own.
     val dock = LocalPillDock.current
-    if (n != null && rec != null) {
+    if (!wide && n != null && rec != null) {
         val controls: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                 player?.let { PlayerBar(it) } ?: Text(
-                    when {
-                        !rec.listed.hasAudio -> "The audio of this recording was removed. Its transcript stays."
-                        rec.listed.lengthMs == 0L -> "The audio of this recording isn't on this device yet."
-                        else -> "Reading the audio…"
-                    },
+                    audioNote ?: "",
                     Modifier.fillMaxWidth().heightIn(min = 44.dp), color = sty.inkMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
-                val todos = remember(n.filled, rec.listed.path, ui?.version) {
-                    if (!n.filled || lib == null) emptyList()
-                    else fileAtPath(lib, rec.listed.path)?.disk?.let { d ->
-                        val md = if (d.isDirectory) java.io.File(d, "note.md") else d
-                        runCatching { audireActionItems(md.readText()) }.getOrDefault(emptyList())
-                    }.orEmpty()
-                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.CenterHorizontally)) {
                     OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
-                    if (todos.isNotEmpty()) OutlinedButton({
-                        act {
-                            CoreCards(id).put(NoteCard("", NoteCards.TODO, "Action items", todos.map { CardItem(false, it) }), -1)
-                            ui?.say("Added ${todos.size} ${if (todos.size == 1) "to-do" else "to-dos"} to this note.")
-                        }
-                    }) { Text("Add as to-dos") }
-                    if (n.recordings.any { it.cues.isNotEmpty() }) Button({ if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } }, enabled = !n.filling) {
-                        ReservedLabel(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out", listOf("Fill out", "Filling out…", "Fill out again"))
-                    }
+                    AddTodos()
+                    FillOut()
                 }
             }
         }
         if (dock != null) {
             // Re-registered when the controls change face (this recording, filling out, a player), not on every frame.
-            val item = PillDockItem(id = "audire-ctl-$id-$which-${n.filling}-${n.filled}-${player != null}", slot = "audire-ctl", tinted = false, content = controls)
+            val item = PillDockItem(id = "audire-ctl-$id-$which-${n.filling}-${n.filled}-${player != null}-${todos.size}", slot = "audire-ctl", tinted = false, content = controls)
             SideEffect { if (dock.item?.id != item.id) dock.item = item }
             DisposableEffect(Unit) { onDispose { if (dock.item?.slot == "audire-ctl") dock.item = null } }
         } else Column(
@@ -921,15 +967,15 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
         ) { controls() }
     }
     }
+    }
 }
 
 /** A recording's transcript and its speakers, between the name and the player (a tap on a line plays from it). */
 @Composable
 private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: AudireRecording, player: Player?, hasModel: Boolean,
-                           which: Int, onWhich: (Int) -> Unit, act: (() -> Unit) -> Unit) {
+                           which: Int, onWhich: (Int) -> Unit, speakersHere: Boolean = true, act: (() -> Unit) -> Unit) {
     val sty = LocalSty.current
     val context = LocalContext.current
-    var renaming by remember { mutableStateOf<String?>(null) } // the speaker key being named
     if (n.recordings.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
         n.recordings.forEachIndexed { i, r ->
             val chosen = i == which
@@ -950,14 +996,34 @@ private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: Audir
         return
     }
     working?.let { Text(it, color = sty.inkMuted) }
-    // Speakers, when the transcript is split into them (on a computer's call recordings): a tap names one.
+    if (speakersHere) SpeakerChips(sync, id, rec, act = act)
+    val listState = rememberLazyListState()
+    val now = player?.positionMs ?: -1L
+    val playing = rec.cues.indexOfLast { it.startMs <= now }
+    TranscriptList(rec, player, listState, now, playing)
+}
+
+/** Speakers, when the transcript is split into them (on a computer's call recordings): a tap names one. [wrap] lets the
+ *  names run onto more lines, as in the wide layout's narrow panel. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SpeakerChips(sync: SyncCore, id: String, rec: AudireRecording, wrap: Boolean = false, act: (() -> Unit) -> Unit) {
+    val sty = LocalSty.current
+    var renaming by remember { mutableStateOf<String?>(null) } // the speaker key being named
     val keys = rec.cues.map { Audire.speakerKey(it.speaker) }.filter { it.isNotEmpty() }.distinct()
-    if (keys.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalAlignment = Alignment.CenterVertically) {
-        Text("Speakers", color = sty.inkMuted)
-        keys.forEach { k ->
-            val shown = rec.names[k] ?: Audire.unnamed(k)
-            Text(shown, Modifier.clip(StyShapes.Crumb).border(1.dp, sty.edge, StyShapes.Crumb).clickable { renaming = k }.padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink)
+    if (keys.isNotEmpty()) {
+        val chips: @Composable () -> Unit = {
+            Text("Speakers", color = sty.inkMuted)
+            keys.forEach { k ->
+                val shown = rec.names[k] ?: Audire.unnamed(k)
+                Text(shown, Modifier.clip(StyShapes.Crumb).border(1.dp, sty.edge, StyShapes.Crumb).clickable { renaming = k }.padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink)
+            }
         }
+        if (wrap) androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) { chips() }
+        else Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalAlignment = Alignment.CenterVertically) { chips() }
     }
     renaming?.let { k ->
         var name by remember(k) { mutableStateOf(rec.names[k] ?: "") }
@@ -975,9 +1041,12 @@ private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: Audir
             dismissButton = { androidx.compose.material3.TextButton({ renaming = null }) { Text("Cancel") } },
         )
     }
-    val listState = rememberLazyListState()
-    val now = player?.positionMs ?: -1L
-    val playing = rec.cues.indexOfLast { it.startMs <= now }
+}
+
+/** The transcript's lines: a tap on a line plays from its start, on a word from that word. */
+@Composable
+private fun TranscriptList(rec: AudireRecording, player: Player?, listState: androidx.compose.foundation.lazy.LazyListState, now: Long, playing: Int) {
+    val sty = LocalSty.current
     LaunchedEffect(playing, player?.playing) { if (player?.playing == true && playing >= 0) listState.animateScrollToItem(playing) }
     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
         items(rec.cues.size) { i ->
@@ -1042,8 +1111,32 @@ private fun rememberPlayer(sync: SyncCore, id: String, r: AudireListed): Player?
 }
 
 @Composable
-internal fun PlayerBar(p: Player) {
+internal fun PlayerBar(p: Player, stacked: Boolean = false) {
     val sty = LocalSty.current
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    if (stacked) {
+        // The wide layout's panel: the bar across the top, then where it is, play and pause, the speed and the length.
+        Column(Modifier.fillMaxWidth()) {
+            Slider(
+                dragging ?: (if (p.lengthMs > 0) p.positionMs.toFloat() / p.lengthMs else 0f),
+                { dragging = it }, Modifier.fillMaxWidth(),
+                onValueChangeFinished = { dragging?.let { p.seek((it * p.lengthMs).toLong()) }; dragging = null },
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(Audire.clock(p.positionMs), color = sty.inkMuted, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                Spacer(Modifier.weight(1f))
+                TextButton({ p.nextSpeed() }) { Text(if (p.speed == 1f) "1×" else "${p.speed}×") }
+                Box(
+                    Modifier.size(52.dp).clip(StyShapes.Md).background(sty.honey)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { p.toggle() }.semantics { contentDescription = if (p.playing) "Pause" else "Play" },
+                    contentAlignment = Alignment.Center,
+                ) { SvgIcon(if (p.playing) "M7 5h3v14H7zM14 5h3v14h-3z" else "M8 5v14l11-7z", sty.onHoney) }
+                Spacer(Modifier.weight(1f))
+                Text(Audire.clock(p.lengthMs), color = sty.inkMuted, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+            }
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
@@ -1054,7 +1147,6 @@ internal fun PlayerBar(p: Player) {
             contentAlignment = Alignment.Center,
         ) { SvgIcon(if (p.playing) "M7 5h3v14H7zM14 5h3v14h-3z" else "M8 5v14l11-7z", sty.onHoney) }
         Text(Audire.clock(p.positionMs), color = sty.inkMuted)
-        var dragging by remember { mutableStateOf<Float?>(null) }
         Slider(
             dragging ?: (if (p.lengthMs > 0) p.positionMs.toFloat() / p.lengthMs else 0f),
             { dragging = it }, Modifier.weight(1f),

@@ -277,3 +277,24 @@ fun audireActionItems(noteText: String): List<String> {
     }
     return out
 }
+
+private val AUDIRE_SUMMARY_HEAD = Regex("^#{1,6}\\s+summary\\b", RegexOption.IGNORE_CASE)
+private val AUDIRE_ANY_HEAD = Regex("^#{1,6}\\s+")
+private val AUDIRE_ANY_STAMP = Regex("\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\([^)]*#t=\\d+[^)]*\\)")
+
+/** The Summary of the filled-out Audire section of a note's Markdown text, as one plain paragraph ("" when it has none). */
+fun audireSummary(noteText: String): String {
+    val start = noteText.indexOf(AUDIRE_SECTION_MARK)
+    if (start < 0) return ""
+    val out = ArrayList<String>()
+    var inside = false
+    for (raw in noteText.substring(start).lines()) {
+        val line = raw.trim()
+        if (line.startsWith("<!--")) { if (inside) break else continue }
+        if (AUDIRE_ANY_HEAD.containsMatchIn(line)) { if (inside) break; inside = AUDIRE_SUMMARY_HEAD.containsMatchIn(line); continue }
+        if (!inside || line.isEmpty()) continue
+        val text = line.replace(Regex("^[-*+]\\s+"), "").replace(AUDIRE_ANY_STAMP, "").replace("**", "").trim()
+        if (text.isNotEmpty()) out.add(text)
+    }
+    return out.joinToString(" ")
+}

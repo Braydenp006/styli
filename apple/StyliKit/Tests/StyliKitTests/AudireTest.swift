@@ -156,4 +156,11 @@ final class AudireTest: XCTestCase {
         XCTAssertEqual(f.packets.count, 150) // that page's 50 packets are gone
         XCTAssertThrowsError(try OggOpusFile(Data("not ogg at all, not even close......".utf8)))
     }
+
+    func testTheFilledOutSummaryIsReadAsOneParagraph() {
+        let text = "# Standup\n\nmy own line\n\n<!-- styli:audire made=1 -->\n### Summary\nWe went over the **launch** [0:44](a.opus#t=44).\nIt ends on Friday.\n\n### Launch\n- Sam asked about it [1:02](a.opus#t=62)\n\n### Action items\n- [ ] Sam: send the deck\n"
+        XCTAssertEqual(Audire.summary(text), "We went over the launch. It ends on Friday.")
+        XCTAssertEqual(Audire.summary("### Summary\nNot filled out by Audire"), "")
+        XCTAssertEqual(Audire.actionItems(text), ["Sam: send the deck"])
+    }
 }

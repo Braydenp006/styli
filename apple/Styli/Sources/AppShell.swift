@@ -838,7 +838,9 @@ private struct SectionBar: View {
                         }
                 )
         }
-        .frame(maxWidth: minimized ? (compact ? nil : 360) : (compact ? .infinity : 440))
+        // Never wider than 440, so on a phone on its side it stays the size it is upright and a docked card grows it upward,
+        // not across the screen (Brayden, Dec 21). An upright phone is narrower than that, so it still spans the width there.
+        .frame(maxWidth: minimized ? (compact ? nil : 360) : 440)
         .clipShape(shape)
         .background { barBg.matchedGeometryEffect(id: RecordingDock.glassID, in: recordingSpace, isSource: recordingLive) }
         .animation(expanded ? RecordingDock.morph(StyA11y.calm) : RecordingDock.fold(StyA11y.calm), value: expanded)

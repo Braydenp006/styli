@@ -1200,7 +1200,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                 }
                 val glassMod = Modifier
-                    .then(if (sideBar) Modifier else Modifier.widthIn(max = if (phone) Dp.Unspecified else 440.dp))
+                    .then(if (sideBar) Modifier else Modifier.widthIn(max = if (phone) (screenDp - 32f).dp else 440.dp)) // a phone on its side keeps the upright width: a docked card grows the pill upward, not across (AppShell.swift)
                     .onGloballyPositioned { if (recording) recordingBar = it.boundsInRoot() }
                     .styGlass(pillShape, tinted = heavyTint, vertical = sideBar)
                     .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f))
