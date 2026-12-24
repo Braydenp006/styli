@@ -76,6 +76,12 @@ internal object StyDepth {
      * radius r into sigma = 0.57735 r + 0.5, so r = (sigma - 0.5) / 0.57735.
      */
     fun blurRadius(cssBlur: Float): Float = ((cssBlur / 2f - 0.5f) / 0.57735f).coerceAtLeast(0.1f)
+
+    /**
+     * Android's own shadow for a level, for what Android draws in a window of its own (menus and dialogs): the window is cut
+     * to its content, so a drawn shadow would be clipped there. The heights are picked to look like the tokens' larger layer.
+     */
+    fun elevation(depth: Depth): Dp = when (depth) { Depth.Raised -> 2.dp; Depth.Card -> 8.dp; Depth.Focal -> 24.dp }
 }
 
 /**
