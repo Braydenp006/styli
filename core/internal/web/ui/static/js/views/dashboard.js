@@ -2,7 +2,7 @@
 // Nothing here changes by itself. The maid never retries something it held
 // back, and a missing note is only ever moved to the trash when asked.
 import { api, ApiError } from "../api.js";
-import { h, setChildren } from "../dom.js";
+import { h, setChildren, skeletons } from "../dom.js";
 import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
 import { openDialog, UserError } from "../dialogs.js";
@@ -30,7 +30,7 @@ const changed = () => document.dispatchEvent(new CustomEvent("attention-changed"
 export async function show() {
   document.title = "Atrium dashboard — Styli";
   preview = null;
-  setChildren(element, h("h1", { class: "view-title" }, "Atrium dashboard"), h("p", { class: "view-sub", role: "status" }, "Loading…"));
+  setChildren(element, h("h1", { class: "view-title" }, "Atrium dashboard"), h("div", { class: "sk-cards" }, skeletons(4, "dash-card")));
   await load();
   clearInterval(pollTimer);
   pollTimer = setInterval(() => {
@@ -330,7 +330,6 @@ function devicesCard(devices) {
 function soonCards() {
   return [
     soonCard("AI queue", "Handwriting waiting to be read, what is running now, and which machine is doing the work.", ["Pause queue", "Choose reader model", "Add a worker machine"]),
-    soonCard("Atrium handover", "Move the Atrium to another device, or rebuild it if this one is lost.", ["Promote a device…", "Restore from a backup…", "Rebuild from all devices…"]),
     soonCard("On-device AI", "Read handwriting, fill out Audire notes and find related notes with a model on this computer.", ["Choose a model"]),
     soonCard("Backups", "Back up the vault folder from here. For now, backing it up is up to you.", ["Back up the vault now"]),
   ];

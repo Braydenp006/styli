@@ -1,7 +1,9 @@
 name: Release builds
 
 # Pushing a tag such as v0.1.0 builds the desktop app for Linux, macOS (Apple silicon and Intel) and Windows, and the
-# styli server for Linux, macOS, Windows and FreeBSD. The files are kept on the run (Actions, this run, Artifacts), not on a public release page.
+# styli server for Linux, macOS, Windows and FreeBSD. The files are kept on the run (Actions, this run, Artifacts). For a tag,
+# once the release environment is approved, they also go on a draft release that only you see: tools/release/publish.sh
+# signs it on your computer and publishes it (docs/RELEASING.md). No signing key is ever here.
 # Unsigned: macOS asks once (right-click, Open) and Windows SmartScreen once (More info, Run anyway); Linux needs
 # WebKitGTK 4.1 installed, Windows the WebView2 runtime (part of Windows 10 and 11).
 on:
@@ -153,3 +155,28 @@ jobs:
         with:
           name: styli-desktop-windows
           path: ${{ env.PKG }}
+
+  draft:
+    needs: [server, desktop-linux, desktop-macos, desktop-windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release # Settings, Environments: needs your approval
+    permissions:
+      contents: write # the draft release, and nothing in the other jobs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: files
+          merge-multiple: true
+      - name: The files and the list of them, on a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd core && go run ./internal/update/manifest "${GITHUB_REF_NAME#v}" ../files) > manifest.json
+          gh release create "$GITHUB_REF_NAME" --draft --prerelease --title "Styli ${GITHUB_REF_NAME#v}" --notes "" files/* manifest.json

@@ -48,4 +48,12 @@ class NexusCameraTest {
         assertTrue(NexusSky.speckField(7, 0, 100.0).isEmpty())
         assertTrue(NexusSky.speckField(7, -3, 100.0).isEmpty())
     }
+
+    @Test
+    fun dotsShrinkAsTheMapIsZoomedOutAndNeverGrow() {
+        assertEquals(6f, nexusDots(6f, 1.0), 1e-6f)
+        assertEquals(6f, nexusDots(6f, 4.0), 1e-6f)
+        assertEquals(3f, nexusDots(6f, 0.25), 1e-6f)
+        assertEquals(6f * 0.33f, nexusDots(6f, 0.001), 1e-4f)
+    }
 }

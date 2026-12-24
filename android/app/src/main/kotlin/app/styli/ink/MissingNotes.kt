@@ -5,7 +5,6 @@ package app.styli.ink
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +49,7 @@ internal fun MissingNotes(sync: SyncCore) {
         }
     }
 
-    Text("Missing from this tablet", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+    Text("Missing from this device", color = sty.ink, style = MaterialTheme.typography.titleMedium)
     Note("These notes were removed from the notes folder outside the app. Nothing was deleted anywhere: get each one back from the atrium, or delete it everywhere.")
     for (m in missing) {
         val name = m.paths.firstOrNull() ?: m.id

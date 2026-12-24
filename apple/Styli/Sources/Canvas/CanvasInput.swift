@@ -300,10 +300,11 @@ extension InkCanvasView {
                 return
             }
             // The stroke belongs to the page it started on, even if the pen has gone to another since.
-            let item = (strokePage ?? model).add(liveTool, liveColor, liveWidth, drawn)
+            let on = strokePage ?? model
+            let item = on.add(liveTool, liveColor, liveWidth, drawn)
             placed[item.id] = place(item)
             endLive()
-            invalidate()
+            invalidate(item, on: on)
             onChanged?()
         case .cancel:
             holdCheck?.cancel()
@@ -431,9 +432,14 @@ extension InkCanvasView {
     func eraseAt(_ at: CGPoint) {
         let g = geometry
         let partial = tool == .eraserPart && !eraserEnd
-        if model.erase(Float(g.toPageX(Double(at.x))), Float(g.toPageY(Double(at.y))), Float(Double(eraserPx) / g.scale), partial: partial, only: eraseOnly,
-                       textHeight: { Float(self.layoutOf($0).height) }) {
-            invalidate()
+        let m = model, before = m.items
+        func others() -> Int { m.texts.count + m.shapes.count + m.connectors.count + m.tables.count + m.fills.count + m.highlights.count }
+        let had = others()
+        if m.erase(Float(g.toPageX(Double(at.x))), Float(g.toPageY(Double(at.y))), Float(Double(eraserPx) / g.scale), partial: partial, only: eraseOnly,
+                   textHeight: { Float(self.layoutOf($0).height) }) {
+            if others() != had { invalidate(); return }
+            let kept = Set(m.items.map { ObjectIdentifier($0) })
+            for item in before where !kept.contains(ObjectIdentifier(item)) { invalidate(item, on: m) }
         }
     }
 

@@ -1,10 +1,11 @@
 package app.styli.ink
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,7 +50,7 @@ private fun Soft(
     Box(modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center, propagateMinConstraints = true) {
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
             val depth = when {
-                !enabled -> Modifier
+                !enabled -> Modifier.alpha(0.5f).softShadow(shape, sty.dark) // faded as a whole, as the iPhone's
                 pressed -> Modifier.offset(y = 1.dp).clip(shape).drawWithContent { drawContent(); sunkOverlay(shape, sty.dark) }
                 else -> Modifier.softShadow(shape, sty.dark)
             }
@@ -58,6 +60,10 @@ private fun Soft(
 }
 
 private val flat: ButtonElevation @Composable get() = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp)
+private val PAD = PaddingValues(horizontal = StySize.space4, vertical = StySize.space2)
+
+/** The same colours when off: the button fades as a whole instead of going grey. */
+private fun ButtonColors.sameWhenOff() = copy(disabledContainerColor = containerColor, disabledContentColor = contentColor)
 
 @Composable
 fun Button(
@@ -65,19 +71,19 @@ fun Button(
     colors: ButtonColors = ButtonDefaults.buttonColors(), content: @Composable RowScope.() -> Unit,
 ) = Soft(modifier, shape, enabled) { m, source ->
     // Pure soft-depth raised button (no hairline border; matches soft-depth tokens).
-    androidx.compose.material3.Button(onClick, m, enabled, shape, colors, flat, null, interactionSource = source, content = content)
+    androidx.compose.material3.Button(onClick, m.heightIn(min = StySize.touch), enabled, shape, colors.sameWhenOff(), flat, null, PAD, source, content)
 }
 
 /** The quieter button: the `raise` colour (where the caller gave none), raised softly off the page. */
 @Composable
 fun OutlinedButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: Shape = StyShapes.Md,
-    colors: ButtonColors = ButtonDefaults.outlinedButtonColors(), content: @Composable RowScope.() -> Unit,
+    colors: ButtonColors = ButtonDefaults.outlinedButtonColors(contentColor = LocalSty.current.ink), content: @Composable RowScope.() -> Unit,
 ) {
     val sty = LocalSty.current
     val face = if (colors.containerColor == Color.Transparent) colors.copy(containerColor = sty.raise) else colors
     Soft(modifier, shape, enabled) { m, source ->
-        androidx.compose.material3.OutlinedButton(onClick, m, enabled, shape, face, flat, null, interactionSource = source, content = content)
+        androidx.compose.material3.OutlinedButton(onClick, m.heightIn(min = StySize.touch), enabled, shape, face.sameWhenOff(), flat, null, PAD, source, content)
     }
 }
 
@@ -91,11 +97,23 @@ fun styleSwitchColors(): androidx.compose.material3.SwitchColors {
     )
 }
 
+/** Which row of a dialog's buttons this is in (see [AlertDialog]): null anywhere else. */
+internal enum class DialogSlot { DISMISS, CONFIRM }
+internal val LocalDialogSlot = staticCompositionLocalOf<DialogSlot?> { null }
+
+/** Words that act, in honey. Among a dialog's buttons it is a button with a face, as the iPhone's Cancel is. */
 @Composable
 fun TextButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: Shape = StyShapes.Md,
-    colors: ButtonColors = ButtonDefaults.textButtonColors(), content: @Composable RowScope.() -> Unit,
-) = androidx.compose.material3.TextButton(onClick, modifier, enabled, shape, colors, content = content)
+    colors: ButtonColors = ButtonDefaults.textButtonColors(contentColor = LocalSty.current.honeyText), content: @Composable RowScope.() -> Unit,
+) = when (LocalDialogSlot.current) {
+    DialogSlot.DISMISS -> OutlinedButton(onClick, modifier, enabled, shape, content = content)
+    DialogSlot.CONFIRM -> Button(onClick, modifier, enabled, shape, content = content)
+    null -> androidx.compose.material3.TextButton(
+        onClick, modifier.alpha(if (enabled) 1f else 0.4f), enabled, shape, colors.sameWhenOff(),
+        contentPadding = PaddingValues(horizontal = StySize.space2), content = content,
+    )
+}
 
 /**
  * A button's words that change (Pause and Resume): it keeps the width of the longest of them, so the button and what sits

@@ -40,10 +40,4 @@ public enum StyDepth {
     /// Android's blur radius for a CSS blur. CSS blurs with a Gaussian of sigma = blur / 2; Android (Skia) turns a blur
     /// radius r into sigma = 0.57735 r + 0.5, so r = (sigma - 0.5) / 0.57735.
     static func blurRadius(_ cssBlur: Float) -> Float { ((cssBlur / 2 - 0.5) / 0.57735).coerceAtLeast(0.1) }
-
-    /// Android's own shadow for a level, for what Android draws in a window of its own (menus and dialogs): the window is cut
-    /// to its content, so a drawn shadow would be clipped there. The heights are picked to look like the tokens' larger layer. In dp.
-    static func elevation(_ depth: Depth) -> Float {
-        switch depth { case .raised: return 2; case .card: return 8; case .focal: return 24 }
-    }
 }

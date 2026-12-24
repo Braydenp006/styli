@@ -1,0 +1,164 @@
+name: System tests
+
+# Styli run for real, as its owner would, on FreeBSD (a virtual machine), Linux, macOS and Windows: the server and the
+# desktop app. Made-up notes only.
+on:
+  push:
+    branches: [system-tests]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RELEASE_RUN: "51461536870" # the "Release builds" run whose desktop apps are tried
+
+jobs:
+  freebsd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, tests, jails, power, reader]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Programs for FreeBSD
+        run: |
+          export GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0; f=$PWD/out/fbsd; mkdir -p $f
+          (cd core && for v in a b; do go build -trimpath -ldflags "-s -w -X main.Version=test-$v" -o $f/styli-$v ./cmd/styli; done && go build -o $f/systest ./cmd/systest)
+          git fetch -q --depth 1 origin tag v0.1.0 && git worktree add -q /tmp/old v0.1.0 && (cd /tmp/old/core && go build -ldflags "-X main.Version=0.1.0" -o $f/styli-0.1.0 ./cmd/styli)
+          cp tools/freebsd/styli docs/FREEBSD-SERVER.md tools/systest/freebsd-vm.sh $f/
+          if [ ${{ matrix.part }} = tests ]; then
+            mkdir -p $f/tests $f/src && (cd core && go test -c -o $f/tests/ ./... 2>&1 | grep -v 'no test files'; go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.Name}} {{.ImportPath}}{{end}}' ./... | sed -n 's# styli/core/# #p' | awk '{n=split($2,a,"/"); print a[n]" "$2}' > $f/pkgs)
+            git archive HEAD core design proto docs tools | tar -x -C $f/src; ls $f/tests | wc -l; wc -l < $f/pkgs
+          fi
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq qemu-system-x86 >/dev/null; sudo chmod a+rw /dev/kvm
+          bash tools/systest/freebsd-host.sh ${{ matrix.part }}
+
+  server:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26, windows-latest]
+        part: [checks, tests]
+        exclude: [{ os: windows-latest, part: tests }] # split up in systest-windows.yml
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - if: matrix.part == 'tests'
+        run: |
+          cd core && go test -timeout 45m ./...
+      - if: matrix.part == 'checks'
+        run: |
+          mkdir -p out && o=$PWD/out && e=$(go env GOEXE)
+          (cd core && for v in a b; do CGO_ENABLED=0 go build -ldflags "-X main.Version=test-$v" -o $o/styli-$v$e ./cmd/styli; done && go build -o $o/systest$e ./cmd/systest)
+          git fetch -q --depth 1 origin tag v0.1.0 && git worktree add -q old v0.1.0 && (cd old/core && CGO_ENABLED=0 go build -ldflags "-X main.Version=0.1.0" -o $o/styli-old$e ./cmd/styli)
+          case $RUNNER_OS in
+          Linux) s=/mnt/small; sudo mkdir -p $s && sudo mount -t tmpfs -o size=900m,mode=777 tmpfs $s ;;
+          macOS) hdiutil create -quiet -size 900m -fs APFS -volname small out/small.dmg && hdiutil attach out/small.dmg; s=/Volumes/small ;;
+          Windows) printf 'create vdisk file=%s maximum=900\nselect vdisk file=%s\nattach vdisk\ncreate partition primary\nformat fs=ntfs quick\nassign letter=S\n' 'C:\small.vhdx' 'C:\small.vhdx' > dp.txt; diskpart //s dp.txt; s=S:/ ;;
+          esac
+          rc=0; $o/systest$e all -part "main swap older" -styli $o/styli-a$e -new $o/styli-b$e -old $o/styli-old$e -dir $o/run || rc=1
+          $o/systest$e all -part disk -styli $o/styli-a$e -dir $o/run -small $s || rc=1
+          exit $rc
+      - if: ${{ !cancelled() && matrix.part == 'checks' && runner.os == 'Windows' }}
+        name: As a Windows service
+        shell: pwsh
+        run: |
+          mkdir C:\StyliNotes | Out-Null; "# Sample" | Out-File -Encoding utf8 C:\StyliNotes\Sample.md
+          .\out\styli-a.exe service install --vault C:\StyliNotes --addr 127.0.0.1:7878; Start-Sleep 6
+          $s = Get-Service Styli*; $s | Format-List Name,Status,StartType
+          (curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:7878/)
+          Stop-Process -Name styli-a -Force; Start-Sleep 10; "after a crash: $((Get-Service $s.Name).Status)"
+          (curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:7878/)
+          .\out\styli-a.exe service uninstall; Get-Content C:\StyliNotes\Sample.md
+      - if: ${{ !cancelled() && matrix.part == 'checks' && runner.os == 'Linux' }}
+        name: As a systemd service
+        run: |
+          sudo install out/styli-a /usr/local/bin/styli; sudo useradd -r -m -d /var/lib/styli styli; sudo -u styli mkdir /var/lib/styli/vault
+          printf '[Unit]\nAfter=network-online.target\n[Service]\nUser=styli\nExecStart=/usr/local/bin/styli serve --vault /var/lib/styli/vault\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n' | sudo tee /etc/systemd/system/styli.service >/dev/null
+          sudo systemctl enable --now styli; sleep 4; systemctl is-active styli; curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7878/
+          sudo pkill -9 -x styli; sleep 3; echo "after a crash: $(systemctl is-active styli)"; sudo systemctl stop styli; sudo journalctl -u styli --no-pager | grep -v 'web:' | tail -20
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, art: styli-desktop-linux }
+          - { os: macos-26, art: styli-desktop-macos-arm64 }
+          - { os: windows-latest, art: styli-desktop-windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: The app, as downloaded
+        run: |
+          e=$(go env GOEXE); mkdir -p out app shots
+          (cd core && CGO_ENABLED=0 go build -o ../out/styli$e ./cmd/styli && go build -o ../out/systest$e ./cmd/systest)
+          gh run download $RELEASE_RUN -n ${{ matrix.art }} -D app
+          cd app; case $RUNNER_OS in Linux) tar xzf *.tar.gz ;; macOS) ditto -x -k *.zip . ;; Windows) 7z x *.zip >/dev/null; (cd ../core/desktop && CGO_ENABLED=0 go build -tags desktop,production -ldflags "-H windowsgui" -o "$(ls -d $OLDPWD/styli-desktop-*/)styli-desktop.exe" .) ;; esac; find . -maxdepth 4 | head -30
+      - name: What the system says of it
+        run: |
+          case $RUNNER_OS in
+          macOS) a=app/Styli.app; codesign -dv $a 2>&1 | grep -E 'Signature|TeamId|Identifier'; xattr -w com.apple.quarantine "0081;00000000;Safari;" $a; spctl -a -vv $a || true; xattr -d com.apple.quarantine $a
+            open $a; sleep 8; pgrep -l styli-desktop && echo "opened from Finder: running" || echo "opened from Finder: nothing is running 8 seconds later" ;;
+          Windows) powershell -NoProfile -Command "Get-AuthenticodeSignature (Get-ChildItem -Recurse app -Filter styli-desktop.exe).FullName | Format-List Status,StatusMessage" ;;
+          Linux) ldd app/*/styli-desktop | grep 'not found' || echo "every library is there" ;;
+          esac
+      - if: runner.os == 'Linux'
+        run: |
+          echo "a plain Ubuntu lacks: $(ldd app/*/styli-desktop | grep -c 'not found') libraries"
+          sudo apt-get update -q && sudo apt-get install -yq libwebkit2gtk-4.1-0 xvfb openbox imagemagick libglib2.0-bin dbus-x11 pulseaudio >/dev/null; ldd app/*/styli-desktop | grep 'not found' || true
+      - name: Use it
+        run: |
+          e=$(go env GOEXE); o=$PWD
+          case $RUNNER_OS in
+          Linux) SHOT="import -window root $o/shots/{}" dbus-run-session xvfb-run -s "-screen 0 1280x800x24" bash -c "openbox & sleep 1; out/systest desktop -app $(ls app/*/styli-desktop) -styli out/styli -dir $o/run" ;;
+          macOS) SHOT="screencapture -x $o/shots/{}" out/systest desktop -app app/Styli.app/Contents/MacOS/styli-desktop -styli out/styli -dir $o/run ;;
+          Windows) cat > shot.ps1 <<'P'
+          param($f); Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save("$PWD\shots\$f")
+          P
+            SHOT="powershell -NoProfile -ExecutionPolicy Bypass -File shot.ps1 {}" out/systest.exe desktop -app $(ls app/*/styli-desktop.exe) -styli out/styli.exe -dir run ;;
+          esac
+      - if: always()
+        name: Audire's programs
+        run: |
+          e=$(go env GOEXE); d=$(dirname $(find $PWD/app -name "styli-audio$e" | head -1)); cd out
+          "$d/styli-audio$e" version; "$d/styli-audio$e" record </dev/null 2>&1 >rec.raw & sleep 4; kill $! 2>/dev/null; ls -l rec.raw
+          curl -fsSL -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin
+          curl -fsSL -o jfk.wav https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav
+          "$d/whisper-cli$e" -m tiny.bin -f jfk.wav -nt 2>/dev/null | tr -d '\r'
+          cd ../core && STYLI_AUDIO="$d/styli-audio$e" go test -count=1 -v -run Real ./internal/recorder | tail -4
+      - if: always()
+        name: The pictures, small, in the log
+        run: |
+          cd shots; for f in *.png; do
+            case $RUNNER_OS in Linux) convert "$f" -resize 900x -quality 55 s.jpg ;; macOS) sips -s format jpeg -s formatOptions 45 -Z 900 "$f" --out s.jpg >/dev/null ;; Windows) magick "$f" -resize 900x -quality 55 s.jpg ;; esac
+            echo "STYLI-SHOT $f"; base64 < s.jpg | tr -d '\r'; echo "STYLI-END"
+          done

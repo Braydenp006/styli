@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS links (
 	hash_a TEXT NOT NULL DEFAULT '',
 	hash_b TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (a, b));
+CREATE INDEX IF NOT EXISTS link_candidates_b ON link_candidates (b);
+CREATE INDEX IF NOT EXISTS links_b ON links (b);
 CREATE TABLE IF NOT EXISTS topic_names (
 	key  TEXT PRIMARY KEY, -- topicKey of the topic's notes
 	name TEXT NOT NULL DEFAULT '',
@@ -113,27 +115,42 @@ func (q *Queue) linkPass(ctx context.Context) error {
 	}
 	now, idle := q.now().Unix(), int64(ai.Idle()/time.Second)
 	threshold := ai.Threshold()
+	// What is stored is read once for the pass, not once a note: the locks and the vectors' states, and the vectors
+	// themselves when the first note is embedded.
+	locks, err := q.lockedNotes()
+	if err != nil {
+		return err
+	}
+	stored, err := q.vectorStates()
+	if err != nil {
+		return err
+	}
+	var others map[string]otherVec
 	var linked int
 	for _, g := range groups {
 		if linked == maxLinkAsk && !force { // "find related notes now" has no cap
 			break
 		}
-		locked, err := q.Locked(g.ID)
-		if err != nil {
-			return err
-		}
-		if locked {
+		if locks[g.ID] {
 			continue
 		}
 		title, hash, ok := q.textHash(g)
 		if !ok {
 			continue
 		}
-		due, err := q.linkDue(g.ID, hash, cfg.Model, now, idle, force)
+		due, err := q.linkDue(g.ID, hash, cfg.Model, stored, now, idle, force)
 		if err != nil {
 			return err
 		}
+		if stored[g.ID].hash != hash {
+			delete(others, g.ID) // linkDue let go of the vector: it was of the old text
+		}
 		if !due {
+			continue
+		}
+		if locked, err := q.Locked(g.ID); err != nil { // locked since the pass began: it can take hours
+			return err
+		} else if locked {
 			continue
 		}
 		title, text, ok := q.noteText(g)
@@ -150,7 +167,13 @@ func (q *Queue) linkPass(ctx context.Context) error {
 		if err := q.keepVector(g.ID, hash, cfg.Model, vec); err != nil {
 			return err
 		}
-		if err := q.findCandidates(g.ID, hash, unit(vec), cfg.Model, threshold); err != nil {
+		if others == nil {
+			if others, err = q.vectors(cfg.Model); err != nil {
+				return err
+			}
+		}
+		others[g.ID] = otherVec{hash, unit(vec)}
+		if err := q.findCandidates(g.ID, others, threshold); err != nil {
 			return err
 		}
 		linked++
@@ -259,65 +282,93 @@ func (q *Queue) LinkWaiting() int {
 	return n
 }
 
-// linkDue is whether the note is to be embedded now: its text unchanged for the idle time, and not already embedded as
-// it stands by this model. The first look starts the clock.
-func (q *Queue) linkDue(id, hash, model string, now, idle int64, force bool) (bool, error) {
-	var seen int64
-	var have, haveModel string
-	err := q.db.QueryRow(`SELECT seen_at, hash, model FROM vectors WHERE note_id=?`, id).Scan(&seen, &have, &haveModel)
-	if errors.Is(err, sql.ErrNoRows) {
-		_, err = q.db.Exec(`INSERT INTO vectors (note_id, seen_at, hash) VALUES (?,?,?)`, id, now, hash)
-		return force && err == nil, err
-	}
+// vectorState is what linkDue goes by: what a note's stored vector was made from.
+type vectorState struct {
+	seen        int64
+	hash, model string
+}
+
+func (q *Queue) vectorStates() (map[string]vectorState, error) {
+	rows, err := q.db.Query(`SELECT note_id, seen_at, hash, model FROM vectors`)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	if have != hash { // written on since: the clock starts again, and the stored vector is of the old text
-		_, err = q.db.Exec(`INSERT INTO vectors (note_id, seen_at, hash) VALUES (?,?,?) ON CONFLICT (note_id) DO UPDATE SET seen_at=excluded.seen_at, hash=excluded.hash, model='', vec=''`, id, now, hash)
+	defer rows.Close()
+	out := map[string]vectorState{}
+	for rows.Next() {
+		var id string
+		var s vectorState
+		if err := rows.Scan(&id, &s.seen, &s.hash, &s.model); err != nil {
+			return nil, err
+		}
+		out[id] = s
+	}
+	return out, rows.Err()
+}
+
+// otherVec is a note's vector and the hash of the text it was made from.
+type otherVec struct {
+	hash string
+	vec  []float32
+}
+
+// vectors is every stored vector the model made, by note.
+func (q *Queue) vectors(model string) (map[string]otherVec, error) {
+	rows, err := q.db.Query(`SELECT note_id, hash, vec FROM vectors WHERE model=?`, model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]otherVec{}
+	for rows.Next() {
+		var id string
+		var o otherVec
+		var b sql.RawBytes
+		if err := rows.Scan(&id, &o.hash, &b); err != nil {
+			return nil, err
+		}
+		o.vec = decodeVec(b)
+		out[id] = o
+	}
+	return out, rows.Err()
+}
+
+// linkDue is whether the note is to be embedded now: its text unchanged for the idle time, and not already embedded as
+// it stands by this model (stored says). The first look starts the clock.
+func (q *Queue) linkDue(id, hash, model string, stored map[string]vectorState, now, idle int64, force bool) (bool, error) {
+	have, ok := stored[id]
+	if !ok {
+		_, err := q.db.Exec(`INSERT INTO vectors (note_id, seen_at, hash) VALUES (?,?,?)`, id, now, hash)
 		return force && err == nil, err
 	}
-	return haveModel != model && (force || seen+idle <= now), nil
+	if have.hash != hash { // written on since: the clock starts again, and the stored vector is of the old text
+		_, err := q.db.Exec(`INSERT INTO vectors (note_id, seen_at, hash) VALUES (?,?,?) ON CONFLICT (note_id) DO UPDATE SET seen_at=excluded.seen_at, hash=excluded.hash, model='', vec=''`, id, now, hash)
+		return force && err == nil, err
+	}
+	return have.model != model && (force || have.seen+idle <= now), nil
 }
 
 // findCandidates comes after a note is embedded: its old candidates go, so do the links of its last text (a pair whose
-// note changed is asked about again; a dismissed one never is, whatever the hashes), and every other stored vector of
-// the same model that is alike enough becomes a candidate. There is no cut-off: every pair over the threshold waits.
-// A pair that was linked, or rejected, as both notes stand is not asked about again.
-func (q *Queue) findCandidates(id, hash string, vec []float32, model string, threshold float64) error {
+// note changed is asked about again; a dismissed one never is, whatever the hashes), and every other vector of
+// the same model (others, the note's own among them) that is alike enough becomes a candidate. There is no cut-off:
+// every pair over the threshold waits. A pair that was linked, or rejected, as both notes stand is not asked about again.
+func (q *Queue) findCandidates(id string, others map[string]otherVec, threshold float64) error {
+	hash, vec := others[id].hash, others[id].vec
 	if _, err := q.db.Exec(`DELETE FROM link_candidates WHERE a=? OR b=?`, id, id); err != nil {
 		return err
 	}
 	if _, err := q.db.Exec(`DELETE FROM links WHERE ((a=? AND hash_a<>?) OR (b=? AND hash_b<>?)) AND state<>'dismissed'`, id, hash, id, hash); err != nil {
 		return err
 	}
-	rows, err := q.db.Query(`SELECT note_id, hash, vec FROM vectors WHERE model=? AND note_id<>?`, model, id)
-	if err != nil {
-		return err
-	}
-	type other struct {
-		id, hash string
-		vec      []float32
-	}
-	var others []other
-	for rows.Next() {
-		var o other
-		var b []byte
-		if err := rows.Scan(&o.id, &o.hash, &b); err != nil {
-			rows.Close()
-			return err
+	for other, o := range others {
+		if other == id {
+			continue
 		}
-		o.vec = decodeVec(b)
-		others = append(others, o)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	for _, o := range others {
 		score := dot(vec, o.vec)
 		if float64(score) < threshold {
 			continue
 		}
-		a, b, hA, hB := id, o.id, hash, o.hash
+		a, b, hA, hB := id, other, hash, o.hash
 		if a > b {
 			a, b, hA, hB = b, a, hB, hA
 		}
@@ -449,31 +500,17 @@ func (q *Queue) dropVectors(groups []vault.Group) error {
 	for _, g := range groups {
 		here[g.ID] = true
 	}
-	rows, err := q.db.Query(`SELECT note_id FROM vectors`)
+	locked, err := q.lockedNotes()
 	if err != nil {
 		return err
 	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Close(); err != nil {
+	ids, err := q.ids(`SELECT note_id FROM vectors`)
+	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if here[id] {
-			locked, err := q.Locked(id)
-			if err != nil {
-				return err
-			}
-			if !locked {
-				continue
-			}
+	for id := range ids {
+		if here[id] && !locked[id] {
+			continue
 		}
 		if _, err := q.db.Exec(`DELETE FROM vectors WHERE note_id=?`, id); err != nil {
 			return err
@@ -488,24 +525,6 @@ func (q *Queue) dropVectors(groups []vault.Group) error {
 		}
 	}
 	return nil
-}
-
-// loadVector is a note's stored vector, for the passes that link notes (L2); ok false when there is none, or it was made
-// by another model, so it is missing.
-func (q *Queue) loadVector(id string) ([]float32, bool, error) {
-	var model string
-	var b []byte
-	err := q.db.QueryRow(`SELECT model, vec FROM vectors WHERE note_id=?`, id).Scan(&model, &b)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	if len(b) == 0 || model != q.ai().Linking.Model {
-		return nil, false, nil
-	}
-	return decodeVec(b), true, nil
 }
 
 // Related is one note linked to another, for the API.

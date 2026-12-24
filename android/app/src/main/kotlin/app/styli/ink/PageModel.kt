@@ -709,6 +709,8 @@ class PageModel(page: PageSet = A4_LINED) {
 
     /** The layers after a change that did not name them: what is gone leaves, a new stroke, text box, shape or connector goes on top, a new table or fill at the bottom. */
     private fun settle(old: List<String>, to: Snap): List<String> {
+        // The usual change, one new stroke, is written out: on a full page the sets below take several milliseconds as the pen lifts.
+        topStroke(to)?.let { return old + it.id }
         val have = HashSet<String>()
         to.items.mapTo(have) { it.id }; to.texts.mapTo(have) { it.id }; to.tables.mapTo(have) { it.id }
         to.shapes.mapTo(have) { it.id }; to.connectors.mapTo(have) { it.id }; to.fills.mapTo(have) { it.id }; to.pictures.mapTo(have) { it.id }; to.charts.mapTo(have) { it.id }
@@ -719,6 +721,14 @@ class PageModel(page: PageSet = A4_LINED) {
             to.pictures.filter { it.id !in known }.map { it.id } + to.charts.filter { it.id !in known }.map { it.id }
         val bottom = to.fills.filter { it.id !in known }.map { it.id } + to.tables.filter { it.id !in known }.map { it.id }
         return if (kept.size == old.size && top.isEmpty() && bottom.isEmpty()) old else bottom + kept + top
+    }
+
+    /** The stroke [to] has that the page does not, when that is all that changed (and it is the last one), else null. */
+    private fun topStroke(to: Snap): Item? {
+        val alone = to.items.size == items.size + 1 && to.texts === texts && to.tables === tables && to.shapes === shapes && to.connectors === connectors &&
+            to.fills === fills && to.pictures === pictures && to.charts === charts &&
+            order.size == items.size + texts.size + tables.size + shapes.size + connectors.size + fills.size + pictures.size + charts.size
+        return if (alone && items.indices.all { items[it] === to.items[it] }) to.items.last() else null
     }
 
     /**
@@ -760,10 +770,14 @@ class PageModel(page: PageSet = A4_LINED) {
 
     /** Goes from [from] to [to] and writes what that means to the log. */
     private fun move(from: Snap, to: Snap, tf: Tf? = null) {
-        val now = to.items.mapTo(HashSet()) { it.id }
-        val was = from.items.mapTo(HashSet()) { it.id }
-        from.items.filter { it.id !in now }.forEach { log.add(Ev.Erased(it.id)) }
-        to.items.filter { it.id !in was }.forEach { log.add(Ev.Added(it)) }
+        // Only the strokes past the ones both lists start with can differ.
+        var same = 0
+        while (same < from.items.size && same < to.items.size && from.items[same] === to.items[same]) same++
+        val old = from.items.subList(same, from.items.size); val new = to.items.subList(same, to.items.size)
+        val now = new.mapTo(HashSet()) { it.id }
+        val was = old.mapTo(HashSet()) { it.id }
+        old.filter { it.id !in now }.forEach { log.add(Ev.Erased(it.id)) }
+        new.filter { it.id !in was }.forEach { log.add(Ev.Added(it)) }
         if (tf != null && tf.ids.isNotEmpty()) log.add(Ev.Transformed(tf.ids, tf.map))
         val textNow = to.texts.mapTo(HashSet()) { it.id }
         val textWas = from.texts.associateBy { it.id }
@@ -817,6 +831,10 @@ class PageModel(page: PageSet = A4_LINED) {
 
     /** Writes [Ev.ZMoved] for every object whose place the format's plain rules would not give (see ink.proto). */
     private fun logLayers(from: Snap, to: Snap) {
+        var same = 0
+        while (same < from.order.size && same < to.order.size && from.order[same] == to.order[same]) same++
+        if (same == to.order.size) return // nothing moved: at most, the top ones went
+        if (same == from.order.size && same + 1 == to.order.size && to.items.lastOrNull()?.id == to.order[same]) return // one stroke on top
         val have = to.order.toHashSet()
         val was = from.order.toHashSet()
         val plain = from.order.filterTo(ArrayList()) { it in have }
@@ -842,6 +860,6 @@ class PageModel(page: PageSet = A4_LINED) {
         val A4_LINED: PageSet = PageSet.newBuilder().setWidth(21000).setHeight(29700).setTemplate(Template.TEMPLATE_LINED).build()
 
         private val random = SecureRandom()
-        private fun newId(): String = ByteArray(16).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        private fun newId(): String = ByteArray(16).also { random.nextBytes(it) }.toHexString()
     }
 }

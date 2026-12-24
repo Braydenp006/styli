@@ -8,7 +8,11 @@ public enum AppGroup {
 
     /// The group's shared folder, nil when the app has no group (a test, or a build without one).
     public static var containerURL: URL? {
+        #if canImport(Darwin)
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+        #else
+        nil
+        #endif
     }
 }
 

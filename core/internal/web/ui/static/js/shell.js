@@ -18,6 +18,9 @@ import { openPalette } from "./views/quickopen.js";
 import { openQuickNote } from "./quicknote.js";
 import { importDialog, offerImportOnce } from "./importnotes.js";
 import { mountToasts } from "./toasts.js";
+import { countNotes, offerCrashReport } from "./artcards.js";
+import { startCard } from "./startcard.js";
+import { offerUpdate } from "./updates.js";
 import { inWindow, quitApp, lockWindow } from "./desktopapp.js";
 import { moveLineElement } from "./atriummove.js";
 import { mountRecordingBar, startRecording, markMoment, canRecordHere, recorder } from "./audire.js";
@@ -92,6 +95,7 @@ def("view.modeRead", "Read view", "View", null, () => ws.setMode("preview"), ws.
 let isAtrium = false;
 api.get("/api/sync").catch((err) => { isAtrium = err instanceof ApiError && err.code === "not_device"; });
 def("devices.pair", "Pair new device", "File", null, go(href.pairDevice()), () => isAtrium);
+def("help.start", "Where to next?", "Help", null, () => startCard({ all: true }));
 def("help.shortcuts", "Keyboard shortcuts", "Help", "F1", go("#/settings/keys"));
 defineEditorCommands((name, arg) => ws.exec(name, arg), ws.hasNote);
 document.addEventListener("keydown", handleKeydown, true);
@@ -120,7 +124,7 @@ menubar = createMenuBar({
       commandItem("nav.tabularium"), commandItem("nav.nexus"), commandItem("nav.audire"), commandItem("nav.trash"), commandItem("nav.atrium"), commandItem("nav.settings"), { separator: true },
       commandItem("nav.nextTab"), commandItem("nav.prevTab"), commandItem("nav.moveTabLeft"), commandItem("nav.moveTabRight"), { separator: true }, commandItem("nav.quickOpen"), commandItem("nav.commands"), commandItem("nav.focusTree"), commandItem("nav.focusList"),
     ] },
-    { label: "Help", items: () => [commandItem("help.shortcuts")] },
+    { label: "Help", items: () => [commandItem("help.start"), commandItem("help.shortcuts")] },
   ],
 });
 const syncJump = () => { menubar.refreshJump(bindingOf("nav.quickOpen")); menubar.refreshQuick(bindingOf("file.quickNote")); };
@@ -171,13 +175,11 @@ function drawTabs() {
     const el = tabEls.get(key);
     el.classList.toggle("is-active", key === here);
     if (key === here) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
-    el.querySelector(".sty-tab-badge")?.remove();
+    for (const old of el.querySelectorAll(".sty-tab-badge, .sty-tab-count")) old.remove();
     const n = key === "trash" ? counts.trash : key === "atrium" ? counts.atrium : 0;
     if (n) {
       el.append(h("span", { class: "sty-tab-badge", "aria-hidden": "true" }, n > 99 ? "99+" : String(n)));
-      el.setAttribute("aria-label", `${label}, ${n} ${key === "trash" ? (n === 1 ? "item" : "items") : (n === 1 ? "thing needs" : "things need") + " your attention"}`);
-    } else {
-      el.removeAttribute("aria-label");
+      el.append(h("span", { class: "sr-only sty-tab-count" }, `, ${n} ${key === "trash" ? (n === 1 ? "item" : "items") : (n === 1 ? "thing needs" : "things need") + " your attention"}`));
     }
   }
   movePill();
@@ -193,6 +195,10 @@ async function refreshAttention() {
     const [status, missing] = await Promise.all([api.get("/api/status"), api.get("/api/missing")]);
     attentionCount = attentionItems({ run: status.last_maid_run, missing: missing.missing, failed: status.failed_commits, recovery: status.recovery, rollback: status.rollback }).length;
     setAtrium();
+    if (route.name !== "note") { // never over what someone is writing
+      countNotes(status.hub?.notes);
+      if (inWindow) offerUpdate();
+    }
   } catch {
     // keep the old number; the dashboard shows the real error if there is one
   }
@@ -268,7 +274,9 @@ onRouteChange(async (r) => {
     return;
   }
   shownHash = location.hash;
+  const leftNote = route.name === "note" && r.name !== "note";
   route = r;
+  if (leftNote) refreshAttention(); // a milestone reached while writing shows now
   if (r.name === "nexus" && !prefs.get().nexusUsed) prefs.set({ nexusUsed: true });
   drawTabs();
   drawMain();
@@ -279,6 +287,7 @@ refreshFolders();
 refreshTrashCount();
 refreshConflictCount();
 refreshAttention();
+if (inWindow) offerCrashReport();
 mountToasts(); // the notification stack in the top right, mounted once
 mountRecordingBar(); // the desktop app's recording bar, on every screen while recording
 offerImportOnce(); // the first time this device opens the app: bring notes over from another app?

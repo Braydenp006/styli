@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated 19 December 2026.
+Last updated 23 December 2026.
 
 Styli is a notes app that keeps your notes on your own devices. This policy covers the Styli apps for phones and tablets, the desktop app, and the atrium and its web pages.
 
@@ -32,7 +32,7 @@ Before the atrium's cleanup deletes old trash or old versions, it can ask a time
 
 ## The update check
 
-At most once every 12 hours, Styli asks whether a newer version is out, so it can tell you about it: on iPhone and iPad it asks the App Store's public lookup, and on other phones and tablets GitHub's public list of Styli releases. The request names only the app, not you, and contains none of your notes. Apple or GitHub sees the address it came from, under its own privacy policy.
+At most once every 12 hours, Styli asks whether a newer version is out, so it can tell you about it: on iPhone and iPad it asks the App Store's public lookup, and on other phones and tablets, and in the desktop app, GitHub's public list of Styli releases. The request names only the app, not you, and contains none of your notes. Apple or GitHub sees the address it came from, under its own privacy policy. The desktop app downloads a new version from GitHub only when you press Update Now, and you can turn its check off in Settings, Desktop app. The styli server program never checks by itself.
 
 ## Permissions
 

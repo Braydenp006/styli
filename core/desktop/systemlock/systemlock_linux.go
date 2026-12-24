@@ -14,9 +14,20 @@ const Supported = true
 // Watch calls onLock each time the computer locks, until ctx ends. It fails
 // only if neither the system bus nor the session bus can be watched.
 func Watch(ctx context.Context, onLock func()) error {
-	ch := make(chan *dbus.Signal, 16)
 	var session dbus.ObjectPath
 	watching := 0
+	listen := func(c *dbus.Conn) {
+		ch := make(chan *dbus.Signal, 16) // its own: closing a connection closes its channel, and a second close is a panic
+		c.Signal(ch)
+		go func() { <-ctx.Done(); c.Close() }()
+		go func() {
+			for s := range ch {
+				if ctx.Err() == nil && isLock(s, session) {
+					onLock()
+				}
+			}
+		}()
+	}
 	if sys, err := dbus.ConnectSystemBus(); err == nil {
 		session = sessionPath(sys)
 		opts := []dbus.MatchOption{dbus.WithMatchInterface(sessionIface), dbus.WithMatchMember("Lock")}
@@ -29,8 +40,7 @@ func Watch(ctx context.Context, onLock func()) error {
 		if session != "" && sys.AddMatchSignal(dbus.WithMatchInterface(propsIface), dbus.WithMatchMember("PropertiesChanged"), dbus.WithMatchObjectPath(session)) == nil {
 			watching++
 		}
-		sys.Signal(ch)
-		go func() { <-ctx.Done(); sys.Close() }()
+		listen(sys)
 	}
 	if ses, err := dbus.ConnectSessionBus(); err == nil {
 		for _, iface := range []string{"org.freedesktop.ScreenSaver", "org.gnome.ScreenSaver"} {
@@ -38,27 +48,11 @@ func Watch(ctx context.Context, onLock func()) error {
 				watching++
 			}
 		}
-		ses.Signal(ch)
-		go func() { <-ctx.Done(); ses.Close() }()
+		listen(ses)
 	}
 	if watching == 0 {
 		return errors.New("cannot watch D-Bus for the computer locking")
 	}
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case s, ok := <-ch:
-				if !ok {
-					return
-				}
-				if isLock(s, session) {
-					onLock()
-				}
-			}
-		}
-	}()
 	return nil
 }
 

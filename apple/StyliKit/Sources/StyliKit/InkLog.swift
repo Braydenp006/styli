@@ -38,7 +38,6 @@ private func idBytes(_ id: String) -> Data {
     return Data((0..<(hex.count / 2)).map { nibble(hex[$0 * 2]) << 4 | nibble(hex[$0 * 2 + 1]) })
 }
 
-private func idString(_ b: Data) -> String { b.map { String(format: "%02x", $0) }.joined() }
 
 /// The place of [v] among its enum's cases: Kotlin's `ordinal`.
 private func ordinal<T: CaseIterable & Equatable>(_ v: T) -> Int { Array(T.allCases).firstIndex(of: v)! }
@@ -307,8 +306,15 @@ public enum InkLogReader {
         var highlights = OrderedMap<TextHighlight>() // not layers: nothing to place
         var order: [String] = []
         // A new object takes its place by the format's plain rules: tables and fills at the bottom, everything else on top.
-        func place(_ id: String, _ known: Bool, _ bottom: Bool) { if !known { if bottom { order.insert(id, at: 0) } else { order.append(id) } } }
-        func dropOrder(_ id: String) { if let i = order.firstIndex(of: id) { order.remove(at: i) } }
+        // What was removed leaves [order] in one go, when something needs its place: one search a removal is slow on a page much erased.
+        var gone = Set<String>()
+        func sweep() { if !gone.isEmpty { order.removeAll { gone.contains($0) }; gone.removeAll() } }
+        func place(_ id: String, _ known: Bool, _ bottom: Bool) {
+            if known { return }
+            if gone.contains(id) { sweep() }
+            if bottom { order.insert(id, at: 0) } else { order.append(id) }
+        }
+        func dropOrder(_ id: String) { gone.insert(id) }
         var last: [String: Int] = [:]
         var first = true
         while true {
@@ -336,27 +342,29 @@ public enum InkLogReader {
             }
             guard case .event(let e)? = rec.body else { continue }
             if !e.device.isEmpty { last[e.device] = max(last[e.device] ?? -1, Int(Int64(bitPattern: e.seq))) }
-            let id = idString(e.id)
+            let id = hexString(e.id)
             switch e.kind {
             case .strokeAdded(let s)?:
                 var x = s.x0; var y = s.y0; var t = 0
                 let pressure = [UInt8](s.pressure)
                 func p(_ i: Int) -> Float { i < pressure.count ? Float(pressure[i]) / 255 : 1 }
+                let dx = s.dx, dy = s.dy, dt = s.dt
+                // Kotlin throws IndexOutOfBoundsException when dy is shorter than dx; Swift would stop the app, so this throws.
+                guard dy.count >= dx.count else { throw ModelError.illegalArgument("a stroke has fewer dy than dx") }
                 var pts: [Pt] = []
+                pts.reserveCapacity(dx.count + 1)
                 pts.append(Pt(Float(x), Float(y), 0, p(0)))
-                for i in 0..<s.dx.count {
-                    // Kotlin throws IndexOutOfBoundsException when dy is shorter than dx; Swift would stop the app, so this throws.
-                    guard i < s.dy.count else { throw ModelError.illegalArgument("a stroke has fewer dy than dx") }
-                    x = x &+ s.dx[i]; y = y &+ s.dy[i]; if i < s.dt.count { t += signed(s.dt[i]) }
+                for i in dx.indices {
+                    x = x &+ dx[i]; y = y &+ dy[i]; if i < dt.count { t += signed(dt[i]) }
                     pts.append(Pt(Float(x), Float(y), t, p(i + 1)))
                 }
-                if items[id] == nil { order.append(id) }
+                place(id, items[id] != nil, false)
                 let tool: Tool
                 if case .UNRECOGNIZED = s.tool { tool = .pen } else { tool = s.tool }
                 items[id] = Item(id, tool, s.color, signed(s.width), pts)
             case .strokeErased?: items.remove(id); dropOrder(id)
             case .textBoxSet(let t)?:
-                if texts[id] == nil { order.append(id) }
+                place(id, texts[id] != nil, false)
                 texts[id] = TextBox(id, Float(t.x), Float(t.y), Float(signed(t.width)), Float(signed(t.fontSize)), t.text,
                                     color: t.color, highlight: t.highlight, angle: Float(Double(t.angle) * Double.pi / 18000.0))
             case .textBoxRemoved?: texts.remove(id); dropOrder(id)
@@ -379,18 +387,19 @@ public enum InkLogReader {
             case .chartRemoved?: charts.remove(id); dropOrder(id)
             case .pageSet(let p)?: page = p
             case .zMoved(let z)?:
-                dropOrder(id)
+                dropOrder(id); sweep()
                 let above = z.above
-                let to = above.isEmpty ? 0 : (order.firstIndex(of: idString(above)) ?? -1) + 1
+                let to = above.isEmpty ? 0 : (order.firstIndex(of: hexString(above)) ?? -1) + 1
                 order.insert(id, at: to)
             // A move or resize: whole text boxes, tables and the rest are written again with it, so only strokes change here.
             case .transformed(let m)?:
                 let map = Affine(m.a, m.b, m.c, m.d, m.e, m.f)
-                for target in m.ids { let k = idString(target); if let it2 = items[k] { items[k] = Item(k, it2.tool, it2.color, it2.width, it2.pts.map(map.apply)) } }
+                for target in m.ids { let k = hexString(target); if let it2 = items[k] { items[k] = Item(k, it2.tool, it2.color, it2.width, it2.pts.map(map.apply)) } }
             case nil: break // a kind this reader does not know is skipped, as the format says
             }
         }
         if first { throw ModelError.illegalArgument("not an ink log: it has no header") } // nothing at all, or only a damaged start
+        sweep()
         let model = PageModel(page)
         model.load(page, items.values, texts.values, order, tables: tables.values, shapes: shapes.values, connectors: connectors.values,
                    fills: fills.values, pictures: pictures.values, charts: charts.values, highlights: highlights.values)
@@ -415,7 +424,7 @@ public enum InkLogReader {
     }
 
     private static func end(_ e: ConnectorEnd) -> End {
-        End(e.shape.isEmpty ? nil : idString(e.shape), signed(e.anchor), Float(e.x), Float(e.y), frac(e.fx), frac(e.fy))
+        End(e.shape.isEmpty ? nil : hexString(e.shape), signed(e.anchor), Float(e.x), Float(e.y), frac(e.fx), frac(e.fy))
     }
 
     private static func connector(_ id: String, _ c: ConnectorSet) -> Connector {
@@ -439,7 +448,7 @@ public enum InkLogReader {
     }
 
     private static func picture(_ id: String, _ p: ImageSet) -> Picture {
-        Picture(id, Float(p.x), Float(p.y), Float(signed(p.width)), Float(signed(p.height)), safePictureName(p.file, idString(p.sha256)), idString(p.sha256), signed(p.srcWidth), signed(p.srcHeight),
+        Picture(id, Float(p.x), Float(p.y), Float(signed(p.width)), Float(signed(p.height)), safePictureName(p.file, hexString(p.sha256)), hexString(p.sha256), signed(p.srcWidth), signed(p.srcHeight),
                 angle: angle(p.angle), cropX: frac(p.cropX), cropY: frac(p.cropY),
                 cropW: p.cropW == 0 ? 1 : frac(p.cropW), cropH: p.cropH == 0 ? 1 : frac(p.cropH)) // a zero size means the whole file
     }
@@ -455,7 +464,7 @@ public enum InkLogReader {
             },
             xLabel: c.xLabel, yLabel: c.yLabel, angle: angle(c.angle), hideLegend: c.hideLegend, hideGrid: c.hideGrid, stacked: c.stacked,
             textColor: c.textColor, fontSize: Float(signed(c.fontSize)),
-            source: c.sourceTable.isEmpty ? nil : ChartSource(idString(c.sourceTable), signed(c.srcRow), signed(c.srcCol), signed(c.srcRows), signed(c.srcCols), c.seriesInRows),
+            source: c.sourceTable.isEmpty ? nil : ChartSource(hexString(c.sourceTable), signed(c.srcRow), signed(c.srcCol), signed(c.srcRows), signed(c.srcCols), c.seriesInRows),
             horizontal: c.horizontal, percent: c.percent, curve: entry(c.curve.rawValue, Curve.straight), hideMarkers: c.hideMarkers, hole: signed(c.hole),
             filled: c.filled, threeD: c.threeD, totals: Set(c.totals.map(signed)), showValues: c.showValues,
             gaugeMin: Int(c.gaugeMin), gaugeMax: Int(c.gaugeMax), pyramid: c.pyramid, dateAxis: c.dateAxis, groups: c.groups, bins: signed(c.bins),
@@ -468,22 +477,18 @@ public enum InkLogReader {
 
 /// A dictionary that remembers the order its keys were first put in, as Kotlin's LinkedHashMap does (a key put again keeps its place).
 private struct OrderedMap<V> {
-    private var map: [String: V] = [:]
-    private var keys: [String] = []
+    private var map: [String: (at: Int, v: V)] = [:]
+    private var next = 0
 
     subscript(key: String) -> V? {
-        get { map[key] }
+        get { map[key]?.v }
         set {
-            if let v = newValue {
-                if map[key] == nil { keys.append(key) }
-                map[key] = v
-            } else { remove(key) }
+            guard let v = newValue else { return remove(key) }
+            map[key] = (map[key]?.at ?? next, v); next += 1
         }
     }
 
-    mutating func remove(_ key: String) {
-        if map.removeValue(forKey: key) != nil, let i = keys.firstIndex(of: key) { keys.remove(at: i) }
-    }
+    mutating func remove(_ key: String) { map[key] = nil }
 
-    var values: [V] { keys.map { map[$0]! } }
+    var values: [V] { map.values.sorted { $0.at < $1.at }.map { $0.v } }
 }

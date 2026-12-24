@@ -1,20 +1,18 @@
 package app.styli.ink
 
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +21,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 
@@ -43,6 +44,9 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
     var ask by remember { mutableStateOf<List<Trashed>?>(null) } // what a delete-for-good dialog is about
     val now = System.currentTimeMillis()
     val items = lib.trash.sortedByDescending { it.at }
+
+    // Asked for by holding Trash in the section bar: the same question as Empty trash.
+    androidx.compose.runtime.LaunchedEffect(SectionAsk.clearTrash) { if (SectionAsk.clearTrash) { SectionAsk.clearTrash = false; if (items.isNotEmpty()) ask = items } }
 
     fun stop() { selecting = false; picked.clear() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -76,31 +80,31 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
 
     if (items.isEmpty() && !selecting) {
         // Nothing in the trash: Brayden's empty page, the broken column, with only the help button over it.
-        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(3, "Trash") }
-        EmptyPage(EmptyCards.Kind.TRASH)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(3, "Trash") }
+        EmptyPage(EmptyCards.Kind.TRASH, Modifier.aboveBar())
         return
     }
 
-    if (selecting) TitleBar({
-        Button({ stop() }) { Text("Done") }
-        Text("${picked.size} selected", Modifier.weight(1f).padding(start = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
-    }) {
-        Button({ restore(picked.toList()) }, enabled = picked.isNotEmpty()) { Text("Restore") }
-        OutlinedButton({ ask = picked.toList() }, enabled = picked.isNotEmpty()) { Text("Delete for good") }
-    } else TitleBar({
-        Text("Trash", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
-    }) {
-        TextButton(onSettings) { Text("Trash settings") }
-        OutlinedButton({ selecting = true }, enabled = items.isNotEmpty()) { Text("Select") }
-        OutlinedButton({ ask = items }, enabled = items.isNotEmpty()) { Text("Empty trash") }
-        HelpButton(3, "Trash")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        if (selecting) {
+            Button({ stop() }) { Text("Done") }
+            Text("${picked.size}\nselected", Modifier.weight(1f), color = sty.inkMuted, maxLines = 2, style = MaterialTheme.typography.bodySmall)
+            Button({ restore(picked.toList()) }, enabled = picked.isNotEmpty()) { Text("Restore") }
+            OutlinedButton({ ask = picked.toList() }, enabled = picked.isNotEmpty()) { Text("Delete for good") }
+        } else {
+            Text("Trash", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, maxLines = 1, style = MaterialTheme.typography.headlineLarge)
+            OutlinedButton({ selecting = true }) { Text("Select") }
+            OutlinedButton({ ask = items }) { Text("Empty trash") }
+            HelpButton(3, "Trash")
+        }
     }
-    Text(
-        if (items.isEmpty()) "Nothing in the trash." else "Deleted files stay here until you bring them back or delete them for good. Hold one for more.",
-        Modifier.padding(top = StySize.space2), color = sty.inkMuted,
+    if (!selecting) Text(
+        "Trash settings", Modifier.clip(StyShapes.Md).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onSettings).padding(vertical = StySize.space3),
+        color = sty.honeyText, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline, style = MaterialTheme.typography.labelLarge,
     )
+    Text("Deleted files stay here until you bring them back or delete them for good. Hold one for more.", Modifier.padding(top = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
     FlowRow(
-        Modifier.tourTarget("trash.items").verticalScroll(rememberScrollState()).padding(top = StySize.space4, bottom = StySize.space6),
+        Modifier.tourTarget("trash.items").verticalScroll(rememberScrollState()).padding(top = StySize.space2, bottom = 110.dp),
         // The library's gap and card width for this screen, so as many fit to a row as there (four small on a phone; it showed three).
         horizontalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)), verticalArrangement = Arrangement.spacedBy(gridGap(ui.noteSize)),
     ) {
@@ -116,7 +120,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Restore") }, { menu = false; restore(listOf(t)) })
                     DropdownMenuItem({ Text("Select") }, { menu = false; selecting = true; picked.add(t) })
-                    DropdownMenuItem({ Text("Delete for good") }, { menu = false; ask = listOf(t) })
+                    DropdownMenuItem({ Text("Delete for good") }, { menu = false; ask = listOf(t) }, danger = true)
                 }
             }
         }
@@ -136,7 +140,7 @@ fun TrashScreen(lib: Library, ui: LibUi, onSettings: () -> Unit) {
                         if (why != null) ui.say("Could not delete for good: $why")
                         ui.changed()
                     }
-                }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete for good") }
+                }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = androidx.compose.ui.graphics.Color.White)) { Text("Delete for good") }
             },
             dismissButton = { TextButton({ ask = null }) { Text("Cancel") } },
         )

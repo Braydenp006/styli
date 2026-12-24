@@ -26,10 +26,10 @@ enum class Ic { LIBRARY, NEXUS, ROUTE, MIC, STYLUS, TRASH, SETTINGS, PLUS, PIN, 
 private const val STYLUS = "M3.00 21.00L4.31 17.50L11.94 9.86C12.65 9.16 12.58 8.23 12.71 7.68C12.38 6.79 12.77 5.79 13.61 5.35C14.46 4.91 15.50 5.16 16.05 5.94C16.19 6.65 18.06 7.10 18.76 7.25C19.54 7.79 19.80 8.83 19.36 9.68C18.92 10.53 17.92 10.91 17.02 10.59C15.77 11.42 14.84 11.35 14.14 12.06L6.50 19.69Z"
 
 @Composable
-fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
+fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp, bold: Boolean = false) { // bold: the section in use
     Canvas(Modifier.size(size)) {
         val k = this.size.width / 24f
-        val st = Stroke(1.5f * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val st = Stroke((if (bold) 2f else 1.5f) * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
         fun p(x: Float, y: Float) = Offset(x * k, y * k)
         fun line(a: Offset, b: Offset) = drawLine(color, a, b, st.width, StrokeCap.Round)
         when (ic) {
@@ -39,13 +39,18 @@ fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
             }
             Ic.CHEVRON -> { line(p(9f, 6f), p(15f, 12f)); line(p(15f, 12f), p(9f, 18f)) } // points right
             Ic.PLUS -> { line(p(12f, 5f), p(12f, 19f)); line(p(5f, 12f), p(19f, 12f)) }
-            Ic.LIBRARY -> { // a book
-                drawRoundRect(color, p(5f, 4f), Size(14f * k, 16f * k), CornerRadius(2f * k), style = st)
-                line(p(9f, 4f), p(9f, 20f)); line(p(12f, 8f), p(16f, 8f))
+            Ic.LIBRARY -> { // three books on a shelf, the last leaning, as the iPhone's
+                drawRoundRect(color, p(3f, 5f), Size(4.5f * k, 15f * k), CornerRadius(1.2f * k), style = st)
+                drawRoundRect(color, p(7.5f, 3f), Size(5f * k, 17f * k), CornerRadius(1.2f * k), style = st)
+                val leaning = Path().apply { moveTo(13.6f * k, 6.6f * k); lineTo(17.3f * k, 5.6f * k); lineTo(21f * k, 18.9f * k); lineTo(17.3f * k, 19.9f * k); close() }
+                drawPath(leaning, color, style = st)
+                line(p(7.5f, 7f), p(12.5f, 7f)); line(p(3f, 16.5f), p(7.5f, 16.5f))
             }
-            Ic.NEXUS -> { // three linked nodes
-                line(p(7f, 16f), p(12f, 7f)); line(p(12f, 7f), p(17f, 16f)); line(p(7f, 16f), p(17f, 16f))
-                for (c in listOf(p(12f, 6f), p(6f, 17f), p(18f, 17f))) drawCircle(color, 2.5f * k, c, style = st)
+            Ic.NEXUS -> { // three notes joined by dotted lines
+                val dots = Stroke(st.width, cap = StrokeCap.Round, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(0.1f, 3f * k), 0f))
+                for ((a, b) in listOf(p(10.5f, 8f) to p(6.5f, 15f), p(13.5f, 8f) to p(17.5f, 15f), p(8.5f, 18f) to p(15.5f, 18f)))
+                    drawLine(color, a, b, dots.width, StrokeCap.Round, dots.pathEffect)
+                for (c in listOf(p(12f, 5.5f), p(5.2f, 18f), p(18.8f, 18f))) drawCircle(color, 2.7f * k, c, style = st)
             }
             Ic.ROUTE -> { // a winding path between two stops (paths in the Nexus)
                 val route = Path().apply { moveTo(7f * k, 18f * k); cubicTo(18f * k, 18f * k, 6f * k, 11f * k, 17f * k, 6f * k) }
@@ -62,17 +67,26 @@ fun StyIcon(ic: Ic, color: Color, size: Dp = 24.dp) {
                     line(p(x, 12f - h), p(x, 12f + h))
                 }
             }
-            Ic.TRASH -> {
-                line(p(4f, 7f), p(20f, 7f)); line(p(9f, 7f), p(9f, 4f)); line(p(9f, 4f), p(15f, 4f)); line(p(15f, 4f), p(15f, 7f))
-                val body = Path().apply { moveTo(6f * k, 7f * k); lineTo(7f * k, 20f * k); lineTo(17f * k, 20f * k); lineTo(18f * k, 7f * k) }
-                drawPath(body, color, style = st)
+            Ic.TRASH -> { // a ribbed bin
+                line(p(4f, 6.5f), p(20f, 6.5f))
+                val lid = Path().apply { moveTo(9f * k, 6.5f * k); lineTo(9f * k, 4.8f * k); quadraticTo(9f * k, 3.4f * k, 10.4f * k, 3.4f * k); lineTo(13.6f * k, 3.4f * k); quadraticTo(15f * k, 3.4f * k, 15f * k, 4.8f * k); lineTo(15f * k, 6.5f * k) }
+                val body = Path().apply { moveTo(5.8f * k, 6.5f * k); lineTo(6.7f * k, 19f * k); quadraticTo(6.9f * k, 20.8f * k, 8.6f * k, 20.8f * k); lineTo(15.4f * k, 20.8f * k); quadraticTo(17.1f * k, 20.8f * k, 17.3f * k, 19f * k); lineTo(18.2f * k, 6.5f * k) }
+                drawPath(lid, color, style = st); drawPath(body, color, style = st)
+                line(p(9.4f, 10f), p(9.8f, 17.3f)); line(p(12f, 10f), p(12f, 17.3f)); line(p(14.6f, 10f), p(14.2f, 17.3f))
             }
             Ic.LINES -> { line(p(4f, 7f), p(20f, 7f)); line(p(4f, 12f), p(16.5f, 12f)); line(p(4f, 17f), p(12f, 17f)) } // the logo's written lines: a Markdown note
             Ic.GRIP -> { line(p(5f, 8f), p(19f, 8f)); line(p(5f, 12f), p(19f, 12f)); line(p(5f, 16f), p(19f, 16f)) }
-            Ic.SETTINGS -> { // three sliders
-                for ((y, x) in listOf(6f to 9f, 12f to 15f, 18f to 8f)) {
-                    line(p(4f, y), p(20f, y)); drawCircle(color, 2.5f * k, p(x, y), style = st)
+            Ic.SETTINGS -> { // a gear of eight soft teeth
+                val gear = Path().apply {
+                    for (i in 0 until 192) {
+                        val a = i / 192.0 * 2 * Math.PI
+                        val r = 8.3 + 1.25 * (kotlin.math.cos(8 * a) * 1.8).coerceIn(-1.0, 1.0)
+                        val x = (12 + r * kotlin.math.sin(a)).toFloat() * k; val y = (12 - r * kotlin.math.cos(a)).toFloat() * k
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
                 }
+                drawPath(gear, color, style = st); drawCircle(color, 3.3f * k, p(12f, 12f), style = st)
             }
         }
     }

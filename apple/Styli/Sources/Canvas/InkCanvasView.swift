@@ -254,7 +254,6 @@ final class InkCanvasView: UIView {
     var tableHit: StyliKit.Table?
     var textDragging = false
     var textFromX: Float = 0, textFromY: Float = 0, textToX: Float = 0, textToY: Float = 0
-    var editingText: Bool { editor != nil }
 
     // ---- Lasso: draw a loop round strokes, then drag inside the box to move or a corner to resize. ----
     enum Drag { case loop, move, resize, rotate, line, shapeVertex, shapeCorner, chartSize, connFrom, connTo, connBend, connVia, add, crop }
@@ -362,6 +361,14 @@ final class InkCanvasView: UIView {
 
     /// pageLayer.invalidate() on Android.
     func invalidate() { pageLayer.setNeedsDisplay() }
+
+    /// Draws again only where the stroke [item], just added to [p] or rubbed out of it, is: the rest of a full page is not drawn over again each time the pen lifts.
+    func invalidate(_ item: Item, on p: PageModel) {
+        guard p === active, pullDrawX == 0, pullDrawY == 0 else { invalidate(); return }
+        let b = item.box, w = Float(item.width)
+        let l = sx(Double(b[0] - w)), t = sy(Double(b[1] - w)), r = sx(Double(b[2] + w)), btm = sy(Double(b[3] + w))
+        pageLayer.setNeedsDisplay(CGRect(x: l, y: t, width: r - l, height: btm - t).insetBy(dx: -2, dy: -2))
+    }
 
     func clearCaches() {
         placed.removeAll(); layouts.removeAll(); shapeLayouts.removeAll(); cellLayouts.removeAll(); dottedPaths.removeAll()
@@ -560,15 +567,15 @@ final class InkCanvasView: UIView {
     func changed(_ did: Bool) {
         if !did { return }
         let all = notebook.pages
-        let itemIds = Set(all.flatMap { p in p.items.map { $0.id } })
-        placed = placed.filter { itemIds.contains($0.key) }
-        dottedPaths = dottedPaths.filter { itemIds.contains($0.key) }
+        // The paths of strokes that are gone are let go once there are more paths than strokes: looking up every stroke of a long notebook takes a while.
+        if placed.count + dottedPaths.count > all.reduce(0, { $0 + $1.items.count }) {
+            let itemIds = Set(all.flatMap { p in p.items.map { $0.id } })
+            placed = placed.filter { itemIds.contains($0.key) }
+            dottedPaths = dottedPaths.filter { itemIds.contains($0.key) }
+        }
         let textIds = Set(all.flatMap { p in p.texts.map { $0.id } })
         layouts = layouts.filter { textIds.contains($0.key) }
-        var live = Set(model.items.map { $0.id })
-        for ids in [model.texts.map { $0.id }, model.tables.map { $0.id }, model.shapes.map { $0.id }, model.fills.map { $0.id },
-                    model.highlights.map { $0.id }, model.connectors.map { $0.id }, model.pictures.map { $0.id }, model.charts.map { $0.id }] { live.formUnion(ids) }
-        selection.formIntersection(live)
+        if !selection.isEmpty { selection.formIntersection(model.order + model.highlights.map { $0.id }) }
         let fillIds = Set(all.flatMap { p in p.fills.map { $0.id } })
         fillPaths = fillPaths.filter { fillIds.contains($0.key) }
         let shapeIds = Set(all.flatMap { p in p.shapes.map { $0.id } })
@@ -715,7 +722,7 @@ final class PageLayerView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext(), let o = owner else { return }
-        o.drawPageLayer(ctx)
+        o.drawPageLayer(ctx, rect)
     }
 }
 

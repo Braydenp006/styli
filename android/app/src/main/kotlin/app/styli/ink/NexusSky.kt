@@ -113,7 +113,7 @@ object NexusSky {
 
         // The chart stays inside its frame, as on a printed plate.
         c.save()
-        if (framed) c.clipPath(Path().apply { addRoundRect(12f, 12f, w - 12f, h - 12f, r, r, Path.Direction.CW) }) // Android takes right and bottom, the web width and height
+        if (framed) c.clipPath(Path().apply { addRoundRect(6f, 6f, w - 6f, h - 6f, r, r, Path.Direction.CW) }) // Android takes right and bottom, the web width and height
         else c.clipRect(0f, 0f, w, h)
         stroke.pathEffect = null
         stroke.strokeWidth = 1f
@@ -178,9 +178,9 @@ object NexusSky {
 
         stroke.color = rgba(line, 0.5)
         stroke.strokeWidth = 1.5f
-        c.drawRoundRect(8f, 8f, w - 8f, h - 8f, r, r, stroke)
+        c.drawRoundRect(3f, 3f, w - 3f, h - 3f, r, r, stroke)
         stroke.strokeWidth = 0.75f
-        c.drawRoundRect(12f, 12f, w - 12f, h - 12f, r, r, stroke)
+        c.drawRoundRect(6f, 6f, w - 6f, h - 6f, r, r, stroke)
     }
 
     // Fine meridians every 15 degrees between the first circle and the rim, the degree scale and the rim's circles.

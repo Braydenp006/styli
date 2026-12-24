@@ -3,7 +3,8 @@
 // Above it, recovery candidates: versions a delete everywhere would otherwise
 // have thrown away, kept until someone decides.
 import { api, ApiError } from "../api.js";
-import { h, setChildren } from "../dom.js";
+import { h, setChildren, skeletons } from "../dom.js";
+import { emptyPage } from "../artcards.js";
 import { coverText } from "../folders.js";
 import { icon } from "../icons.js";
 import { href } from "../router.js";
@@ -18,6 +19,7 @@ let items = [];
 let candidates = [];
 let retentionDays = null; // null: unknown; 0: kept until deleted by hand
 let loadSeq = 0;
+let loaded = false;
 
 const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
 const list = h("div", { class: "fv-list trash-list", role: "grid", "aria-label": "Trash", "aria-multiselectable": "true" });
@@ -51,7 +53,7 @@ export async function show() {
 
 async function load() {
   const seq = ++loadSeq;
-  status.textContent = "Loading…";
+  if (!loaded) setChildren(list, skeletons(6, "fv-row"));
   try {
     const [trash, settings, rec] = await Promise.all([
       api.get("/api/trash"),
@@ -62,10 +64,12 @@ async function load() {
     items = trash.trash.sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at));
     candidates = rec.candidates;
     retentionDays = settings ? settings.trash_retention_days : null;
+    loaded = true;
     draw();
   } catch (err) {
     if (seq !== loadSeq) return;
     status.textContent = "";
+    element.classList.remove("is-empty");
     emptyBtn.hidden = true;
     list.removeAttribute("role"); // a message, not rows: not a grid while it shows
     list.removeAttribute("aria-multiselectable");
@@ -89,10 +93,13 @@ function draw() {
   coverBox.hidden = notes.length === 0;
   setChildren(coverBox, notes.map(coverCard));
   loadCovers(notes);
+  const wasEmpty = element.classList.contains("is-empty");
+  element.classList.toggle("is-empty", items.length + candidates.length === 0); // the drawn page has the whole screen
   if (items.length === 0) {
     list.removeAttribute("role"); // a message, not rows: not a grid while it shows
     list.removeAttribute("aria-multiselectable");
-    setChildren(list, h("div", { class: "empty" }, h("h2", {}, "The trash is empty"), h("p", {}, "Notes you move to the trash show up here, so you can bring them back.")));
+    if (candidates.length) setChildren(list, h("p", { class: "list-empty" }, "Nothing else is in the trash."));
+    else if (!wasEmpty) setChildren(list, emptyPage("trash")); // drawn once, not at every reload
     drawBulk();
     return;
   }

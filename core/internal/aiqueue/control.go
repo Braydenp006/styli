@@ -210,6 +210,29 @@ func (q *Queue) Locked(noteID string) (bool, error) {
 	return n == 1, err
 }
 
+// lockedNotes is every locked note, for a pass over the whole vault.
+func (q *Queue) lockedNotes() (map[string]bool, error) {
+	return q.ids(`SELECT note_id FROM notes WHERE locked=1`)
+}
+
+// ids is the set of notes a query gives, one ID a row.
+func (q *Queue) ids(query string) (map[string]bool, error) {
+	rows, err := q.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // SetLocked locks or unlocks a note. Unlocking pokes the loop, so what waited is written or read at once.
 func (q *Queue) SetLocked(noteID string, locked bool) error {
 	if _, err := q.db.Exec(`INSERT INTO notes (note_id, locked, dirty) VALUES (?, ?, ?) ON CONFLICT (note_id) DO UPDATE SET locked=excluded.locked, dirty=CASE WHEN excluded.locked=0 THEN 1 ELSE dirty END`, noteID, b2i(locked), 0); err != nil {

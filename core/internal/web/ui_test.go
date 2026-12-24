@@ -1,6 +1,9 @@
 package web
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -200,5 +203,33 @@ func TestMermaidLibraryIsServed(t *testing.T) {
 	}
 	if _, err := fs.Stat(uiFiles, "ui/static/vendor/licenses/mermaid-MIT.txt"); err != nil {
 		t.Error("Mermaid's licence should ship with it")
+	}
+}
+
+// Go's client asks for gzip and unzips by itself; asked for by hand, it hands over what was sent.
+func TestStaticTextIsZippedForABrowserThatTakesIt(t *testing.T) {
+	e := newEnv(t)
+	const js = "/static/vendor/editor/styli-editor.js"
+	plain, whole := e.req(t, "GET", js, nil, "Accept-Encoding", "identity")
+	resp, sent := e.req(t, "GET", js, nil, "Accept-Encoding", "gzip, br")
+	if resp.Header.Get("Content-Encoding") != "gzip" || resp.Header.Get("Vary") != "Accept-Encoding" || len(sent) > len(whole)/2 {
+		t.Fatalf("not zipped: %q, %d of %d bytes", resp.Header.Get("Content-Encoding"), len(sent), len(whole))
+	}
+	zr := must(gzip.NewReader(bytes.NewReader(sent)))
+	if got := must(io.ReadAll(zr)); !bytes.Equal(got, whole) {
+		t.Fatal("unzipped, it is not the file")
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != plain.Header.Get("Content-Type") {
+		t.Fatalf("type %q, plain %q", ct, plain.Header.Get("Content-Type"))
+	}
+	tag := resp.Header.Get("ETag")
+	if tag == plain.Header.Get("ETag") {
+		t.Fatal("two different answers have one ETag")
+	}
+	if again, b := e.req(t, "GET", js, nil, "Accept-Encoding", "gzip", "If-None-Match", tag); again.StatusCode != 304 || len(b) != 0 {
+		t.Fatalf("asked again: %d, %d bytes", again.StatusCode, len(b))
+	}
+	if font, _ := e.req(t, "GET", "/static/fonts/inter-latin-400-normal.woff2", nil, "Accept-Encoding", "gzip"); font.Header.Get("Content-Encoding") != "" {
+		t.Fatal("a font is packed already")
 	}
 }

@@ -66,7 +66,6 @@ object WearTransfer {
             val files = waiting(context)
             pendingCount = files.size
             if (files.isEmpty()) {
-                if (lastStatus.isEmpty()) lastStatus = "Nothing to send"
                 return@launch
             }
             var sent = 0

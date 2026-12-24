@@ -31,14 +31,6 @@ public enum EraseOnly: CaseIterable, Hashable {
         default: return false
         }
     }
-
-    // Kotlin calls these texts, shapes, connectors, tables, fills and highlights; Swift cannot give a property the name of a case.
-    public var takesTexts: Bool { self == .all || self == .textBoxes }
-    public var takesShapes: Bool { self == .all || self == .shapes }
-    public var takesConnectors: Bool { self == .all || self == .connectors }
-    public var takesTables: Bool { self == .all || self == .tables }
-    public var takesFills: Bool { self == .all || self == .fills }
-    public var takesHighlights: Bool { self == .all || self == .highlights }
 }
 
 /// The filter the screen offers: any mix of kinds. Nothing ticked, or [EraseOnly.ALL] ticked, means everything.

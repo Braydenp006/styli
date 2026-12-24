@@ -159,6 +159,34 @@ class InkLogTest {
         assertEquals(m.connectors.map { it.id }.toSet(), back.connectors.map { it.id }.toSet())
     }
 
+    // The page writes only what changed and the reader takes removed things out in one go, so any run of edits must still read back the same.
+    @Test fun anyEditsReadBackAsThePageWas() {
+        val r = java.util.Random(7)
+        repeat(40) {
+            val m = PageModel(); val w = InkLogWriter("dev", clock = { 1000L })
+            var log = w.header()
+            repeat(60) {
+                val x = r.nextInt(200) * 100f; val y = r.nextInt(290) * 100f
+                when (r.nextInt(12)) {
+                    in 0..4 -> m.add(Tool.TOOL_PEN, -16777216, 40, listOf(Pt(x, y, 0, 1f), Pt(x + 300, y + 300, 8, 1f)))
+                    5 -> m.addText(x, y, 3000f, 400f, "t")
+                    6 -> m.addTable(x, y, 4000f, 4000f, 2, 2)
+                    7 -> m.addShape { Shape(it, ShapeKind.RECT, x, y, 900f, 900f) }
+                    8 -> { m.erase(x, y, 1500f, r.nextBoolean()); m.endErase() }
+                    9 -> if (m.order.isNotEmpty()) m.arrange(setOf(m.order[r.nextInt(m.order.size)]), Arrange.entries[r.nextInt(4)])
+                    10 -> repeat(1 + r.nextInt(6)) { m.undo() }
+                    else -> repeat(1 + r.nextInt(6)) { m.redo() }
+                }
+                if (r.nextInt(4) == 0) { log += w.encode(m.log); m.log.clear() }
+            }
+            log += w.encode(m.log)
+            val back = InkLogReader.read(log).page
+            assertEquals(m.order, back.order)
+            assertEquals(m.items.map { it.id }.toSet(), back.items.map { it.id }.toSet())
+            assertEquals(m.order.toSet(), (m.items.map { it.id } + m.texts.map { it.id } + m.tables.map { it.id } + m.shapes.map { it.id }).toSet())
+        }
+    }
+
     @Test fun anEmptyOrCorruptLogIsAnErrorNotAnEmptyPage() {
         for (bytes in listOf(ByteArray(0), byteArrayOf(1, 2, 3, 4))) {
             try { InkLogReader.read(bytes); fail() } catch (_: IllegalArgumentException) {}

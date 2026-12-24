@@ -44,3 +44,12 @@ extension Comparable {
     /// Kotlin's `coerceAtMost(hi)`.
     public func coerceAtMost(_ hi: Self) -> Self { min(self, hi) }
 }
+
+/// [bytes] as lowercase hex. An ink page asks for this for every stroke, so it does not go through String(format:), which is slow.
+func hexString<S: Collection>(_ bytes: S) -> String where S.Element == UInt8 {
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count * 2)
+    func digit(_ n: UInt8) -> UInt8 { n < 10 ? 0x30 + n : 0x57 + n }
+    for b in bytes { out.append(digit(b >> 4)); out.append(digit(b & 15)) }
+    return String(decoding: out, as: UTF8.self)
+}

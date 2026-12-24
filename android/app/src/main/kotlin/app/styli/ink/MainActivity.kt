@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.drop
 import android.os.Bundle
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -58,8 +58,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.geometry.Offset
@@ -72,8 +70,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
@@ -207,7 +203,15 @@ private fun Root() {
             when (e) {
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
                     // Back from the Markdown editor: a new note (or a quick note) takes the name of its title line.
-                    editingMarkdown?.let { f -> editingMarkdown = null; ui.attempt(context, "name it after its title") { if (library.nameFromTitle(f)) ui.changed() } }
+                    editingMarkdown?.let { f ->
+                        editingMarkdown = null
+                        val name = MarkdownActivity.renameTo; MarkdownActivity.renameTo = null
+                        if (name == null) ui.attempt(context, "name it after its title") { if (library.nameFromTitle(f)) ui.changed() }
+                        else { // renamed from its editor: it opens again under its new name
+                            library.root.allFolders().firstOrNull { x -> x.files.any { it === f } }?.let { folder -> ui.attempt(context, "rename it") { library.renameFile(folder, f, name) } }
+                            f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) }
+                        }
+                    }
                     Thread { sync.enter() }.start()
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> { sync.leave(); copyNow(context, vault, library, settings, shelf, root, quiet = true) } // the copy in the picked folder catches up
@@ -281,7 +285,7 @@ private fun Root() {
         else { exportFile = f; exportPages = only; createPdf.launch("${f.name}.pdf") }
     }
     exportProgress?.let { st ->
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = {}, title = { Text("Exporting as PDF") },
             text = { Column { if (st.title.isNotEmpty()) Text(st.title); Text("Page ${minOf(st.done + 1, st.total)} of ${st.total}"); androidx.compose.material3.LinearProgressIndicator(progress = { st.done.toFloat() / st.total }, modifier = Modifier.padding(top = StySize.space3)) } },
             confirmButton = {}, dismissButton = { TextButton({ exportJob?.cancel() }) { Text("Cancel") } },
@@ -304,7 +308,7 @@ private fun Root() {
     pdfChoice?.let { (dest, uris, presets) ->
         val sty = LocalSty.current
         var chosen by remember(pdfChoice) { mutableStateOf(0) }
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { pdfChoice = null },
             title = { Text("Add the PDF as") },
             text = {
@@ -339,7 +343,7 @@ private fun Root() {
         )
     }
     inkAsk?.let { (n, answer) ->
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { answer.complete(null) },
             title = { Text("This PDF has handwriting") },
             text = { Text("Make it editable, so you can move, change and erase it? The PDF itself is kept as it is. (${if (n == 1) "1 stroke" else "$n strokes"} found.)") },
@@ -355,7 +359,7 @@ private fun Root() {
     // The first start (or the first since importing came in): offer it once, once the notes folder is chosen.
     var offerImport by remember { mutableStateOf(!Storage.importOffered(context) && !Shots.on) }
     if (offerImport) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { Storage.markImportOffered(context); offerImport = false },
             title = { Text("Bring notes over from another app?") },
             text = { Text("Styli can import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex), Notion (its zipped export) and PDFs, or a .zip of them. They go in the ${NoteImport.FOLDER} folder. You can do this later in Settings, under Import notes.") },
@@ -404,9 +408,11 @@ private fun Root() {
     androidx.compose.runtime.LaunchedEffect(library) {
         fun waiting(f: NoteFile) = f.hasPages && !f.missing && f.notebook == null && f.loadError == null && f.disk != null
         androidx.compose.runtime.snapshotFlow { ui.version to wanted }.conflate().collect { // a change to the library (a restore, say) may bring back a note to read
+            var rest = emptyList<NoteFile>().iterator() // sorted once for all the notes to read, not again for each
+            fun following(): NoteFile? { while (rest.hasNext()) rest.next().let { if (waiting(it)) return it }; return null }
             while (true) {
-                val next = wanted?.takeIf(::waiting)
-                    ?: (library.recent(Int.MAX_VALUE).map { it.second } + library.trash.map { it.file }).firstOrNull(::waiting)
+                val next = wanted?.takeIf(::waiting) ?: following()
+                    ?: run { rest = (library.recent(Int.MAX_VALUE).map { it.second } + library.trash.map { it.file }).iterator(); following() }
                     ?: break
                 val dir = next.disk!!; val stamp = next.stamp
                 val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vault.readPages(dir) } }
@@ -446,6 +452,10 @@ private fun Root() {
             copyInk = { t, f, n -> vault.copyInk(library, t, f, n) },
         ) { f, page -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; openPage = if (page > 0) f to page else null; open = f } else syncing(context, f) }
         }
+        var renamed by remember { mutableStateOf(0) } // counts renames of the open note
+        var renaming by remember { mutableStateOf<NoteFile?>(null) } // a tap on the open note's name
+        var noteFolders by remember { mutableStateOf(false) } // the folder panel over an open note (a phone)
+        var arrowAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) } // where the note's folders arrow stands
         // Opening a note grows it in from slightly smaller over the Tabularium; closing it shrinks it away.
         noteShift.AnimatedContent(
             transitionSpec = {
@@ -460,7 +470,11 @@ private fun Root() {
             when {
                 file.missing -> MissingNote(file, library, vault, ui, { open = null })
                 // A new canvas view for each file, so it starts on that file's own pages.
-                file.notebook != null -> androidx.compose.runtime.key(file) { InkScreen(file, settings, shelf, vault, { only -> requestExport(file, only) }, convertSave = { vault.save(library) },
+                // After a rename too: its PDFs are read from the folder it now has.
+                file.notebook != null -> androidx.compose.runtime.key(file, renamed) { InkScreen(file, settings, shelf, vault, { only -> requestExport(file, only) },
+                    onRename = { renaming = file },
+                    folderArrow = { if (isPhone()) FolderArrow(false, Modifier.padding(StySize.space3).alpha(if (noteFolders) 0f else 1f).onGloballyPositioned { arrowAt = it.positionInRoot() }) { noteFolders = true } },
+                    convertSave = { vault.save(library) },
                     chooseAtStart = chooseOnOpen === file, onChooseStarted = { chooseOnOpen = null },
                     initialPage = openPage?.takeIf { it.first === file }?.second ?: 0, onInitialPageUsed = { openPage = null },
                     relatedFiles = { library.root.allFiles().map { it.second } }, libraryVersion = { ui.version },
@@ -469,6 +483,19 @@ private fun Root() {
                 else -> { androidx.compose.runtime.LaunchedEffect(file) { wanted = file }; NoteMessage("Opening…") }
             }
         } }
+        androidx.compose.runtime.LaunchedEffect(open) { noteFolders = false }
+        if (open != null && isPhone()) NoteFolders(library, ui, noteFolders, arrowAt, { noteFolders = false }, onFolder = { open = null },
+            onOpen = { f -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; open = f } else syncing(context, f) })
+        renaming?.let { f ->
+            NameDialog("Rename note", f.name, { renaming = null }) { n ->
+                renaming = null
+                library.root.allFolders().firstOrNull { x -> x.files.any { it === f } }?.let { folder ->
+                    if (n.trim() != f.name) try { library.renameFile(folder, f, n); renamed++ }
+                    catch (e: java.io.IOException) { Toast.makeText(context, "Could not rename it: ${e.message}", Toast.LENGTH_LONG).show() }
+                    ui.changed()
+                }
+            }
+        }
         // Recording while inside a note: shrinks to just the floating glass recording pill, which still grows full screen.
         var noteRecordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
         // The ink note on screen, by its id here, so a recording made anywhere can be attached to it.
@@ -794,11 +821,10 @@ private fun StartScreen(before: Boolean, bringing: Boolean, onDefault: () -> Uni
 
 // Phase 0a prototype only: not styled with the Styli design system on purpose.
 @Composable
-private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: (List<PageModel>?) -> Unit, cover: CoverEdit? = null, chooseAtStart: Boolean = false, onChooseStarted: () -> Unit = {}, initialPage: Int = 0, onInitialPageUsed: () -> Unit = {}, convertSave: () -> List<String> = { emptyList() }, relatedFiles: () -> List<NoteFile> = { emptyList() }, libraryVersion: () -> Int = { 0 }, openNote: (NoteFile) -> Unit = {}, onLibrary: () -> Unit) {
+private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, vault: Vault, onExport: (List<PageModel>?) -> Unit, cover: CoverEdit? = null, onRename: (() -> Unit)? = null, folderArrow: @Composable () -> Unit = {}, chooseAtStart: Boolean = false, onChooseStarted: () -> Unit = {}, initialPage: Int = 0, onInitialPageUsed: () -> Unit = {}, convertSave: () -> List<String> = { emptyList() }, relatedFiles: () -> List<NoteFile> = { emptyList() }, libraryVersion: () -> Int = { 0 }, openNote: (NoteFile) -> Unit = {}, onLibrary: () -> Unit) {
     val notebook = file.notebook!!
     val pdfPages = remember(file) { file.disk?.let { PdfSources(it) } } // the PDFs behind this note's pages, opened as they are needed
     androidx.compose.runtime.DisposableEffect(pdfPages) { onDispose { pdfPages?.close() } }
-    var latency by remember { mutableStateOf("Draw to measure latency") }
     var canvas by remember { mutableStateOf<InkCanvasView?>(null) }
     var infinite by remember { mutableStateOf(false) }
     var template by remember { mutableStateOf(Template.TEMPLATE_LINED) }
@@ -840,7 +866,6 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     val inkCtx = LocalContext.current
     val prefs = remember { inkCtx.getSharedPreferences("styli-ink", android.content.Context.MODE_PRIVATE) }
     var tucked by remember { mutableStateOf(prefs.getBoolean("inkBottomTucked", false)) } // the page bar and converted text tucked to one arrow, in every ink note
-    val sheetShown = remember { androidx.compose.runtime.mutableFloatStateOf(SheetState.CLOSED_DP) } // the converted-text sheet's height as drawn (the zoom pill rides on it)
     var ink by remember { mutableStateOf(settings.penColor) }
     var hlInk by remember { mutableStateOf(settings.highlighterColor) }
     var penW by remember { mutableStateOf(settings.penWidth) }
@@ -974,7 +999,6 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                     it.darkPage = darkPage
                     if (cover != null) it.allowPictures = false // a cover is one file on its own: no pictures
                     settings.applyTo(it, file)
-                    it.onLatency = { text -> latency = text }
                     it.onZoom = { percent -> zoomState.intValue = percent }
                     it.onPlacing = { c -> placing = c }
                     it.onChosenChanged = { chosenCount = if (it.choosingPages) it.chosenPages().size else null }
@@ -1007,16 +1031,6 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             update = { it.darkPage = darkPage },
         ) }
         val gap = Modifier.padding(start = 8.dp)
-        @Composable fun ColumnScope.toolsMenu() {
-            Menu("Tool: " + toolName(tool)) { close ->
-                for (t in InkCanvasView.Tool.entries) Choice(toolName(t), t == tool) {
-                    tool = t
-                    canvas?.tool = t
-                    if (t == InkCanvasView.Tool.TABLE) tableDialog = true // ask for the rows and columns first
-                    close()
-                }
-            }
-        }
         @Composable fun ColumnScope.toolOptions() {
             if (tool == InkCanvasView.Tool.ERASER_STROKE || tool == InkCanvasView.Tool.ERASER_PART) {
                 Menu("Erase only") { _ ->
@@ -1060,31 +1074,6 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 Item("Done") { canvas?.finishText() }
             }
 
-
-        }
-        @Composable fun ColumnScope.inkMenu() {
-            Menu("Ink") { close ->
-                Heading("Colour")
-                Item("Pen colour…") { picking = 8; close() } // any colour, with the eyedropper
-                Item("Highlighter colour…") { picking = 9; close() }
-                for (k in 0..2) Choice("Colour ${k + 1}", shade == k) {
-                    shade = k
-                    canvas?.apply {
-                        penColor = listOf(0xFF000000.toInt(), 0xFF1565C0.toInt(), 0xFFC62828.toInt())[k]
-                        highlighterColor = listOf(0x99FFEB3B.toInt(), 0x9966BB6A.toInt(), 0x99F06292.toInt())[k]
-                    }
-                    close()
-                }
-                Heading("Width")
-                for (k in 0..2) Choice(listOf("Fine", "Medium", "Broad")[k], thick == k) {
-                    thick = k
-                    canvas?.apply {
-                        penWidth = listOf(40, 80, 160)[k]
-                        highlighterWidth = listOf(400, 700, 1000)[k]
-                    }
-                    close()
-                }
-            }
 
         }
         // What the lasso holds: each of these shows in a panel under the selection, only when it applies.
@@ -1357,6 +1346,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                                         for (row in rest.chunked(4)) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                             for (t in row) OptionChip(toolLabel(t), toolIcon(t), t == tool) { choose(t); open = if (t == Tool.SHAPE) "shape" else null }
                                         }
+                                        if (tool !in onRail) toolOptions() // the options of a tool picked here
                                     }
                                     "clip" -> clipMenu()
                                     "ruler" -> rulerMenu()
@@ -1390,9 +1380,37 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 }
             }
         }
+        val bottomBars: @Composable () -> Unit = {
+            if (!full && cover == null && tucked) { // tucked away in every ink note: only the arrow that brings it back
+                Box(Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 16.dp), contentAlignment = Alignment.CenterEnd) {
+                    Box(Modifier.size(44.dp).stySoft(StyShapes.Md)
+                        .clickable { tucked = false; prefs.edit().putBoolean("inkBottomTucked", false).apply() }
+                        .semantics { contentDescription = "Show the page bar and converted text" }, contentAlignment = Alignment.Center) {
+                        SvgIcon(Icons24.UP, sty.ink)
+                    }
+                }
+            } else if (!full && cover == null) {
+                Box(Modifier.tourTarget("ink.pages")) { PageBarHost(pagesState, hereState, infinite, canvas) }
+                ConvertedSheet(sheet, { sheet = it }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) },
+                    onDismissRelated = { related.dismiss(it) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } }, ai = aiFlags,
+                    versions = versions, cards = noteCards, cardsKey = file, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+                    onTuck = { tucked = true; prefs.edit().putBoolean("inkBottomTucked", true).apply() }) { canvas?.showPage(it.page) }
+            }
+        }
         val canvasBox: @Composable (Modifier) -> Unit = { mod ->
             Box(mod.onGloballyPositioned { boxRect = it.boundsInWindow() }) {
                 canvasView(Modifier.fillMaxSize())
+                // Over the page's bottom, as one piece: the zoom pill (a phone's folders arrow beside it), then the page bar and the
+                // converted-text sheet. The page keeps its size under them, so pulling the sheet up does not lay it out again.
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                        if (!full && cover == null) folderArrow()
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            ZoomPill(zoomState, { canvas?.fitToScreen() }, { canvas?.overview() }, if (full) null else ({ open = null; full = true }))
+                        }
+                    }
+                    bottomBars()
+                }
                 val which = open
                 if (which != null && which != "page") { // the toolbar stays in full screen, and so do its pop-outs
                     Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = null })
@@ -1468,12 +1486,12 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 }
             }
         }
-        Column(Modifier.fillMaxSize().background(sty.bg).statusBarsPadding().navigationBarsPadding()) {
-            if (!full) NoteHeader(if (cover != null) "Cover of ${cover.note.name}" else file.name, if (cover != null) "Everything you draw is saved as you go" else latency, onLibrary, { full = true }, { open = if (open == "page") null else "page" }, { open = if (open == "add") null else "add" },
+        Column(Modifier.fillMaxSize().background(if (full) sty.bg else sty.surface).statusBarsPadding().background(sty.bg).navigationBarsPadding()) { // the header's own paper runs up behind the status bar
+            if (!full) NoteHeader(if (cover != null) "Cover of ${cover.note.name}" else file.name, if (cover != null) "Everything you draw is saved as you go" else "", onLibrary, { full = true }, { open = if (open == "page") null else "page" }, { open = if (open == "add") null else "add" },
                 if (cover == null) null else ({ CoverHeaderActions({ coverName = "" }, { full = true }, onLibrary) }),
                 status = ConvertState.headerStatus(convert.conv),
                 convertWhyNot = ConvertState.whyNot(SyncCore.current?.let { it.status.paired || it.convertsHere() } == true, convert.conv, file.kind == FileKind.PDF, convert.busy),
-                onConvert = convert::convertNow, onConvertBlocked = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() })
+                onConvert = convert::convertNow, onConvertBlocked = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }, onRename = onRename)
             Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { railBox = it.boundsInRoot() }) {
                 val rail: @Composable (Modifier) -> Unit = { m ->
                     ToolRail(side, entries, m.tourTarget("ink.rail").alpha(if (railDragAt == null) 1f else 0.35f).railDrag(
@@ -1496,22 +1514,6 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 }
                 railDragAt?.let { RailDropHints(it, railBox, phone) }
             }
-            if (!full && cover == null && tucked) { // tucked away in every ink note: only the arrow that brings it back
-                val tuckSty = LocalSty.current
-                Box(Modifier.fillMaxWidth().padding(12.dp).navigationBarsPadding(), contentAlignment = Alignment.CenterEnd) {
-                    Box(Modifier.size(44.dp).clip(StyShapes.Md).background(tuckSty.raise).border(1.dp, tuckSty.borderStrong, StyShapes.Md)
-                        .clickable { tucked = false; prefs.edit().putBoolean("inkBottomTucked", false).apply() }
-                        .semantics { contentDescription = "Show the page bar and converted text" }, contentAlignment = Alignment.Center) {
-                        SvgIcon(Icons24.UP, tuckSty.ink)
-                    }
-                }
-            } else if (!full && cover == null) {
-                Box(Modifier.tourTarget("ink.pages")) { PageBarHost(pagesState, hereState, infinite, canvas) }
-                ConvertedSheet(sheet, { sheet = it }, highlightsState.value, text = convertedText, ended = convert.ended, related = related.ui, onOpenRelated = { related.open(it) },
-                    onDismissRelated = { related.dismiss(it) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } }, ai = aiFlags,
-                    versions = versions, cards = noteCards, cardsKey = file, onNotice = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
-                    onShown = { sheetShown.floatValue = it }, onTuck = { tucked = true; prefs.edit().putBoolean("inkBottomTucked", true).apply() }) { canvas?.showPage(it.page) }
-            }
         }
         // Adding things (a picture, a photo), from the plus button in the header.
         if (open == "add" && !full) {
@@ -1529,9 +1531,9 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
         }
         coverName?.let { n ->
-            androidx.compose.material3.AlertDialog(
+            AlertDialog(
                 onDismissRequest = { coverName = null }, title = { Text("Save as a cover design") },
-                text = { androidx.compose.material3.OutlinedTextField(n, { coverName = it }, label = { Text("Name") }, singleLine = true) },
+                text = { OutlinedTextField(n, { coverName = it }, label = { Text("Name") }, singleLine = true) },
                 confirmButton = { TextButton({ cover?.controls?.shelf?.add(n, notebook.current); coverName = null }) { Text("Save") } },
                 dismissButton = { TextButton({ coverName = null }) { Text("Cancel") } },
             )
@@ -1566,8 +1568,10 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                         if (canvas?.pdfSources()?.isNotEmpty() == true) Item("Make handwriting editable") { open = null; canvas?.let { c -> pdfScope.launch { makePdfInkEditable(context, vault, file, c) } } }
                         if (canvas?.canChoosePages() == true) Item("Export chosen pages as PDF") { open = null; canvas?.startChoosingPages() }
                         if (!phone) CycleRow("Toolbar position", RailSide.entries, RailSide.entries[settings.rail], { it.label }, { null }) { settings.rail = it.ordinal }
-                        PopHeading("For testing")
-                        Item("Add chart samples to this note") { canvas?.addChartSamples(); open = null }
+                        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                            PopHeading("For testing")
+                            Item("Add chart samples to this note") { canvas?.addChartSamples(); open = null }
+                        }
                         }
                     }
                 }
@@ -1590,7 +1594,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             PdfInkAsked.mark(context, file)
             if (n > 0) inkOffer = n
         }
-        if (inkOffer > 0) androidx.compose.material3.AlertDialog(
+        if (inkOffer > 0) AlertDialog(
             onDismissRequest = { inkOffer = 0 },
             title = { Text("This PDF has handwriting") },
             text = { Text("Make it editable, so you can move, change and erase it? The PDF itself is kept as it is, and undo on a page puts it back.") },
@@ -1609,7 +1613,6 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             }
         }
         androidx.compose.runtime.DisposableEffect(canvas) { onDispose { canvas?.let(::keep) } }
-        ZoomPill(zoomState, full, { sheetShown.floatValue + (if (phone && !full) PHONE_BAR_DP else 0f) }, { canvas?.fitToScreen() }, { canvas?.overview() }, { open = null; full = true })
         if (full) Surface(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp), shape = StyShapes.Md,
             color = LocalSty.current.surface, shadowElevation = 4.dp, border = androidx.compose.foundation.BorderStroke(1.dp, LocalSty.current.border),
@@ -1625,7 +1628,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(when (n) { 0 -> "Tap the pages to export"; 1 -> "1 page chosen"; else -> "$n pages chosen" })
                     TextButton(onClick = { canvas?.stopChoosingPages() }, Modifier.padding(start = 8.dp)) { Text("Cancel") }
-                    androidx.compose.material3.Button(
+                    Button(
                         onClick = { canvas?.let { c -> val pages = c.chosenPages(); c.stopChoosingPages(); onExport(pages) } },
                         enabled = n > 0, modifier = Modifier.padding(start = 4.dp),
                     ) { Text("Export") }
@@ -1743,25 +1746,6 @@ private val FILLS = listOf(
     0, 0x99FFEB3B, 0x9966BB6A, 0x99F06292, 0x994FC3F7, 0x99FFB74D,
     0xFFFFF59D, 0xFFA5D6A7, 0xFFF8BBD0, 0xFF81D4FA, 0xFFFFCC80, 0xFFE1BEE7, 0xFFFFFFFF, 0xFFBDBDBD, 0xFF616161,
 ).map { it.toInt() }
-
-private fun toolName(t: InkCanvasView.Tool) = when (t) {
-    InkCanvasView.Tool.PEN -> "Pen"
-    InkCanvasView.Tool.HIGHLIGHTER -> "Highlighter"
-    InkCanvasView.Tool.ERASER_STROKE -> "Eraser (whole stroke)"
-    InkCanvasView.Tool.ERASER_PART -> "Eraser (part of a stroke)"
-    InkCanvasView.Tool.LASSO -> "Lasso"
-    InkCanvasView.Tool.LINE -> "Line"
-    InkCanvasView.Tool.LINE_HIGHLIGHTER -> "Line highlighter"
-    InkCanvasView.Tool.DOTTED -> "Dotted pen"
-    InkCanvasView.Tool.LINE_DOTTED -> "Dotted line"
-    InkCanvasView.Tool.LASER -> "Laser pointer"
-    InkCanvasView.Tool.TEXT -> "Text"
-    InkCanvasView.Tool.TABLE -> "Table"
-    InkCanvasView.Tool.SHAPE -> "Shape"
-    InkCanvasView.Tool.BUCKET -> "Paint bucket"
-    InkCanvasView.Tool.CONNECTOR -> "Connector"
-    InkCanvasView.Tool.CHART -> "Chart"
-}
 
 private typealias Tool = InkCanvasView.Tool
 
@@ -1892,7 +1876,7 @@ private fun ClipTile(c: Clip, thumb: (String) -> android.graphics.Bitmap?, chose
  * changes and a moment after, and stays while it is not 100. Its own composable, so the zoom changing every frame redoes only this.
  */
 @Composable
-private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntState, full: Boolean, sheetDp: () -> Float, onFit: () -> Unit, onOverview: () -> Unit, onFull: () -> Unit) {
+private fun ZoomPill(zoomState: androidx.compose.runtime.MutableIntState, onFit: () -> Unit, onOverview: () -> Unit, onFull: (() -> Unit)?) {
     val zoom = zoomState.intValue
     var shown by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf(true) }
@@ -1902,37 +1886,32 @@ private fun BoxScope.ZoomPill(zoomState: androidx.compose.runtime.MutableIntStat
         delay(2500)
         shown = false
     }
-    if (shown || zoom != 100) {
-        Surface(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).padding(bottom = if (full) 0.dp else (sheetDp() + 52).dp),
-            shape = StyShapes.Crumb, color = LocalSty.current.surface.copy(alpha = 0.88f), shadowElevation = 4.dp,
-        ) {
-            // Rounded-square corners with buttons rounded to match (the iPhone's is liquid glass, ZoomPill in PageBar.swift).
-            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("$zoom%", Modifier.padding(end = 4.dp))
-                ZoomPillButton("Fit to screen", onFit)
-                ZoomPillButton("Overview", onOverview)
-                if (!full) ZoomPillButton("Full screen", onFull)
-            }
-        }
+    if (!shown && zoom == 100) return
+    val sty = LocalSty.current
+    val short = isPhone() // the labels shorten on a narrow page
+    // Rounded-square corners with buttons rounded to match (ZoomPill in PageBar.swift).
+    Row(
+        Modifier.padding(16.dp).styGlass(StyShapes.Crumb).pointerInput(Unit) {}.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("$zoom%", Modifier.padding(end = 4.dp), color = sty.ink, maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+        ZoomPillButton("Fit to screen", onFit) { Text(if (short) "Fit" else "Fit to screen", color = sty.ink, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+        ZoomPillButton("Overview", onOverview) { Text(if (short) "All" else "Overview", color = sty.ink, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+        if (onFull != null) ZoomPillButton("Full screen", onFull, 8.dp) { SvgIcon(Icons24.FULL, sty.ink) }
     }
 }
 
 /** A button in the zoom pill, rounded like the pill (14 less the 4 around it) so the corners run in step. */
 @Composable
-private fun ZoomPillButton(text: String, onClick: () -> Unit) {
-    val sty = LocalSty.current
+private fun ZoomPillButton(label: String, onClick: () -> Unit, pad: androidx.compose.ui.unit.Dp = 12.dp, content: @Composable () -> Unit) {
     Box(
-        Modifier.heightIn(min = StySize.touch).clip(ZoomButtonShape).background(sty.surface.copy(alpha = 0.55f))
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.heightIn(min = 36.dp).clip(ZoomButtonShape).background(LocalSty.current.surface.copy(alpha = 0.55f))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = label }.padding(horizontal = pad),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = sty.ink, style = MaterialTheme.typography.labelLarge) }
+    ) { content() }
 }
 
 private val ZoomButtonShape = SquircleShape(10.dp)
-
-/** How tall a phone's tool bar is (a 44 dp button, 8 dp above and below, and its line), so the zoom pill sits above it. */
-private const val PHONE_BAR_DP = 61f
 
 /** The page bar. It reads the pages and the page in view itself, so those changing redoes only this. */
 @Composable

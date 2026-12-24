@@ -145,7 +145,10 @@ struct CoverView: View {
         else if let p { content = .ruling(p.template, aspect: aspect) }
         else { content = .ruling(nil, aspect: aspect) }
         return ShelfPage(content: content, width: width, height: height, paper: paper)
-            .task(id: "\(Covers.version(file))-\(Covers.bucket(Int(w)))-\(refresh)") { picture = PagePicture.cover(file, px: w) }
+            .task(id: "\(Covers.version(file))-\(Covers.bucket(Int(w)))-\(refresh)") {
+                let p = await PagePicture.cover(file, px: w)
+                if !Task.isCancelled { picture = p }
+            }
     }
 }
 

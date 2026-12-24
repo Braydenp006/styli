@@ -10,12 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,7 +61,7 @@ internal fun VoiceSettings(sync: SyncCore) {
         }
         raw.delete()
         busy = null; reading = false
-        say(err ?: "Your voice is remembered on this tablet. Your lines will show as You.")
+        say(err ?: "Your voice is remembered on this device. Your lines will show as You.")
         reload()
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -75,7 +71,7 @@ internal fun VoiceSettings(sync: SyncCore) {
     SettingsCard {
         Text("Your voice", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
         if (!model) {
-            Note("Audire can tell the people in a recording apart, as Speaker 1, Speaker 2 and so on, on this tablet. It needs the CAM++ voice model, run by sherpa-onnx, about 30 MB.")
+            Note("Audire can tell the people in a recording apart, as Speaker 1, Speaker 2 and so on, on this device. It needs the CAM++ voice model, run by sherpa-onnx, about 30 MB.")
             Button({
                 busy = "Downloading"
                 scope.launch {
@@ -87,11 +83,11 @@ internal fun VoiceSettings(sync: SyncCore) {
             }, enabled = busy == null) { SteadyText(if (busy == "Downloading") "Downloading…" else "Download voice model", listOf("Downloading…", "Download voice model")) }
             return@SettingsCard
         }
-        Note(if (voice) "Audire tells speakers apart on this tablet with the CAM++ voice model, and knows your voice: your lines show as You."
-             else "Audire tells speakers apart on this tablet with the CAM++ voice model. Read a sentence aloud once and your own lines will show as You. Only a voiceprint is kept, on this tablet; the recording is deleted.")
+        Note(if (voice) "Audire tells speakers apart on this device with the CAM++ voice model, and knows your voice: your lines show as You."
+             else "Audire tells speakers apart on this device with the CAM++ voice model. Read a sentence aloud once and your own lines will show as You. Only a voiceprint is kept, on this device; the recording is deleted.")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
             if (voice) OutlinedButton({
-                scope.launch { withContext(Dispatchers.IO) { sync.deleteVoiceprint() }?.let { say(it) } ?: say("Your voice is forgotten on this tablet"); reload() }
+                scope.launch { withContext(Dispatchers.IO) { sync.deleteVoiceprint() }?.let { say(it) } ?: say("Your voice is forgotten on this device"); reload() }
             }) { Text("Forget my voice") }
             else Button({ reading = true }) { Text("Remember my voice") }
             OutlinedButton({

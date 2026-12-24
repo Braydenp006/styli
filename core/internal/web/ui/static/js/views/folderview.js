@@ -5,7 +5,7 @@
 // right-click or menu key opens a menu. Notes drag onto folders (in the list or
 // the tree), onto a breadcrumb or onto the Trash tab.
 import { api, ApiError } from "../api.js";
-import { h, setChildren } from "../dom.js";
+import { h, setChildren, skeletons } from "../dom.js";
 import { icon, folderIcon, sealIcon } from "../icons.js";
 import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
@@ -38,6 +38,8 @@ export function createFolderView(host) {
   let state = { loading: false, error: null, loaded: false, truncated: false };
   let seq = 0;
   let items = []; // what the list shows, in order
+  let extras = []; // pinned items from other folders: covers on the first screen, not rows of the list
+  let kind = "all"; // the filter chips: "all", "ink" or "markdown"
   const picked = new Set();
   let anchor = -1;
   let focusKey = null;
@@ -67,10 +69,13 @@ export function createFolderView(host) {
   const menuBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("menu", 24));
   const listBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Show the list", "aria-expanded": "false", "aria-controls": "fv-drawer", onclick: () => setDrawer(!drawerOpen) }, icon("bullets", 22));
   const head = h("header", { class: "fv-head" }, treeBtn, h("div", { class: "fv-titles" }, title, crumbBar),
-    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), meaningToggle, quickBtn, newBtn, listBtn, menuBtn));
+    h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), quickBtn, newBtn, listBtn, menuBtn));
   const actions = h("div", { class: "fv-actions", hidden: true, role: "toolbar", "aria-label": "Selected items" });
   const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
-  const coverBox = h("div", { class: "fv-covers" });
+  const chips = h("div", { class: "fv-chips", role: "group", "aria-label": "Show" }, [["all", "All"], ["ink", "Ink"], ["markdown", "Markdown"]].map(([id, label]) =>
+    h("button", { class: "sty-chip", type: "button", "aria-pressed": String(id === kind), "data-id": id, onclick: () => { kind = id; draw(); } }, label)));
+  const filters = h("div", { class: "fv-filters" }, chips, meaningToggle);
+  const coverBox = h("div", { class: "fv-sections" });
   const listEl = h("div", { class: "fv-list", role: "grid", "aria-label": "Folders and notes", "aria-multiselectable": "true" });
   const drawer = h("aside", { class: "fv-drawer", id: "fv-drawer", "aria-label": "List of folders and notes", inert: "" }, listEl);
   // Notes on the atrium that are not on this device (only on a device), and the atrium's search hits among them.
@@ -78,7 +83,7 @@ export function createFolderView(host) {
   let notHere = [];
   let atriumHits = null; // ids, while searching
   const body = h("div", { class: "fv-body" }, coverBox, elsewhere, drawer);
-  const element = h("section", { class: "folderview", "aria-label": "Tabularium" }, head, status, body, actions);
+  const element = h("section", { class: "folderview", "aria-label": "Tabularium" }, head, filters, status, body, actions);
 
   // The name list slides out from the right over the covers; search opens it, for the snippets.
   let drawerOpen = false;
@@ -212,34 +217,53 @@ export function createFolderView(host) {
   }
 
   function buildItems() {
-    if (q) return (meaning ? all : sorted(all)).map((n) => noteItem(n)); // by meaning keeps the closest first
+    const shown = kind === "all" ? all : all.filter((n) => !!n.notebook === (kind === "ink"));
+    extras = [];
+    if (q) return (meaning ? shown : sorted(shown)).map((n) => noteItem(n)); // by meaning keeps the closest first
     const subs = childFolders(host.folders(), folder).map((p) => ({ key: "f:" + p, kind: "folder", path: p, name: basename(p),
-      count: all.filter((n) => n.path.startsWith(p + "/")).length }));
-    const notes = sorted(all.filter((n) => dirname(n.path) === folder)).map((n) => noteItem(n));
-    return [...subs, ...notes];
+      count: shown.filter((n) => n.path.startsWith(p + "/")).length }));
+    const notes = sorted(shown.filter((n) => dirname(n.path) === folder)).map((n) => noteItem(n));
+    const list = kind === "all" ? [...subs, ...notes] : [...subs.filter((f) => f.count), ...notes];
+    if (!folder) {
+      const p = prefs.get();
+      extras = [...p.pinFolders.filter((f) => f.includes("/") && host.folders().includes(f)).map((f) => ({ key: "f:" + f, kind: "folder", path: f, name: basename(f), count: shown.filter((n) => n.path.startsWith(f + "/")).length })),
+        ...shown.filter((n) => p.pinNotes.includes(n.id) && dirname(n.path)).map((n) => noteItem(n))];
+    }
+    return list;
+  }
+  const isPinned = (it) => (it.kind === "folder" ? prefs.get().pinFolders.includes(it.path) : prefs.get().pinNotes.includes(it.id));
+  const itemAt = (i) => items[i] ?? extras[i - items.length];
+  const itemByKey = (key) => items.find((x) => x.key === key) ?? extras.find((x) => x.key === key);
+
+  // The covers under their headings, as the apps have them: what is pinned (on the first screen), the folders, the files.
+  function drawCovers() {
+    const card = (it) => (it.kind === "folder" ? folderCard(it) : coverCard(it));
+    const part = (label, list) => (list.length ? h("div", { class: "fv-section" }, h("p", { class: "fv-section-title", "aria-hidden": "true" }, label), h("div", { class: "fv-covers" }, list.map(card))) : null);
+    const shown = items.slice(0, 300);
+    if (q) return setChildren(coverBox, h("div", { class: "fv-covers" }, shown.map(card)));
+    setChildren(coverBox, folder ? null : part("Pinned", [...items.filter(isPinned), ...extras]),
+      part("Folders", shown.filter((it) => it.kind === "folder")), part("Files", shown.filter((it) => it.kind === "note")));
   }
   const noteItem = (n) => ({ key: "n:" + n.id, kind: "note", id: n.id, name: n.title || basename(n.path), note: n });
 
   function draw() {
     drawChrome();
-    status.textContent = state.loading && !state.loaded ? "Loading…" : "";
+    status.textContent = "";
+    for (const c of chips.children) c.setAttribute("aria-pressed", String(c.dataset.id === kind));
+    element.setAttribute("aria-busy", String(state.loading && !state.loaded));
     if (state.error) {
       setChildren(coverBox);
       return setChildren(listEl, h("div", { class: "banner banner--danger", role: "alert" },
         h("span", { class: "grow" }, state.error instanceof ApiError ? state.error.message : "Something went wrong."),
         h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: load }, "Try again")));
     }
-    if (!state.loaded) { setChildren(coverBox); return setChildren(listEl); }
+    if (!state.loaded) { setChildren(coverBox, h("div", { class: "fv-covers" }, skeletons(12, "sty-cover"))); return setChildren(listEl); }
     items = buildItems();
-    for (const k of [...picked]) if (!items.some((i) => i.key === k)) picked.delete(k);
-    coverBox.hidden = items.length === 0;
-    setChildren(coverBox, items.slice(0, 300).map((it) => (it.kind === "folder" ? folderCard(it) : coverCard(it))));
+    for (const k of [...picked]) if (!itemByKey(k)) picked.delete(k);
+    if (items.length + extras.length) drawCovers(); else setChildren(coverBox, nothing());
     if (q) status.textContent = `${all.length}${state.truncated ? "+" : ""} ${all.length === 1 ? "note" : "notes"}`;
     if (!items.length) {
-      setChildren(listEl, h("div", { class: "list-empty" }, q
-        ? [h("strong", {}, "No notes match"), h("span", {}, ` “${q}”.`), h("span", { class: "view-sub" }, "Try fewer or different words.")]
-        : [h("strong", {}, folder ? "Nothing in this folder yet" : "Your tabularium is empty"),
-          h("span", { class: "view-sub" }, "Press New note to write one, or drop Markdown files into your vault folder and they will appear here.")]));
+      setChildren(listEl, nothing());
     } else {
       setChildren(listEl, listHeader(), items.map(rowFor));
     }
@@ -251,6 +275,12 @@ export function createFolderView(host) {
     const f = focusKey && listEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     if (f && listEl.contains(document.activeElement)) f.focus({ preventScroll: true });
   }
+
+  const nothing = () => h("div", { class: "list-empty" }, q
+    ? [h("strong", {}, "No notes match"), h("span", {}, ` “${q}”.`), h("span", { class: "view-sub" }, "Try fewer or different words.")]
+    : kind !== "all" ? h("strong", {}, `No ${kind === "ink" ? "ink" : "Markdown"} notes here`)
+    : [h("strong", {}, folder ? "Nothing in this folder yet" : "Your tabularium is empty"),
+      h("span", { class: "view-sub" }, "Press New note to write one, or drop Markdown files into your vault folder and they will appear here.")]);
 
   function drawElsewhere() {
     const list = atriumHits ? notHere.filter((n) => atriumHits.has(n.id)) : notHere.filter((n) => !folder || dirname(n.path) === folder);
@@ -344,6 +374,8 @@ export function createFolderView(host) {
     else page.replaceChildren(...[cover.under, cover.src].filter(Boolean).map((src) => h("img", { src, alt: "" })));
   }
 
+  const indexOf = (it) => { const i = items.indexOf(it); return i < 0 ? items.length + extras.indexOf(it) : i; };
+
   function coverCard(it) {
     const n = it.note;
     const page = h("div", { class: "sty-cover-page", "data-cover": n.id, "data-mod": n.modified, "aria-hidden": "true" });
@@ -351,20 +383,20 @@ export function createFolderView(host) {
     const cached = covers.get(n.id + n.modified);
     if (cached !== undefined) fillCover(page, cached);
     const el = h("div", { class: "sty-cover", "data-key": it.key, "aria-hidden": "true", draggable: "true" }, page,
-      h("span", { class: "sty-cover-name" }, it.name),
+      h("span", { class: "sty-cover-name" }, it.name, isPinned(it) ? sealIcon(14) : null),
       h("span", { class: "sty-cover-meta" }, "Edited " + relativeTime(n.modified)),
       h("div", { class: "fv-cover-actions", hidden: true }));
-    wire(el, it, items.indexOf(it));
+    wire(el, it, indexOf(it));
     return el;
   }
 
   function folderCard(it) {
     const el = h("div", { class: "sty-cover fv-folder-card", "data-key": it.key, "aria-hidden": "true" },
       h("div", { class: "sty-cover-page fv-folder-page", "aria-hidden": "true" }, folderIcon(folderColor(it.path), 64, 50)),
-      h("span", { class: "sty-cover-name" }, it.name),
+      h("span", { class: "sty-cover-name" }, it.name, isPinned(it) ? sealIcon(14) : null),
       h("span", { class: "sty-cover-meta" }, `${it.count} ${it.count === 1 ? "file" : "files"}`),
       h("div", { class: "fv-cover-actions", hidden: true }));
-    wire(el, it, items.indexOf(it));
+    wire(el, it, indexOf(it));
     return el;
   }
 
@@ -394,12 +426,12 @@ export function createFolderView(host) {
   const open = (it) => { location.hash = it.kind === "folder" ? href.folder(it.path) : href.note(it.id, q ? it.note?.page : 0); };
 
   function choose(i, { shift = false, toggle = false }) {
-    const it = items[i];
+    const it = itemAt(i);
     if (!it) return;
     if (shift && anchor >= 0) {
       const [a, b] = [Math.min(anchor, i), Math.max(anchor, i)];
       if (!toggle) picked.clear();
-      for (let k = a; k <= b; k++) picked.add(items[k].key);
+      for (let k = a; k <= b; k++) picked.add(itemAt(k).key);
     } else if (toggle) {
       if (picked.has(it.key)) picked.delete(it.key); else picked.add(it.key);
       anchor = i;
@@ -423,7 +455,7 @@ export function createFolderView(host) {
       const box = el.querySelector(".fv-item-actions, .fv-cover-actions");
       if (!box) continue;
       if (box.classList.contains("fv-cover-actions")) box.hidden = !(on && singleKey); // a row's cell stays in its column, empty
-      setChildren(box, on && singleKey ? itemActions(items.find((x) => x.key === singleKey)) : null);
+      setChildren(box, on && singleKey ? itemActions(itemByKey(singleKey)) : null);
     }
   }
 
@@ -519,7 +551,7 @@ export function createFolderView(host) {
   function itemMenu() {
     const ns = pickedNotes();
     const fs = pickedFolders();
-    const one = picked.size === 1 ? items.find((x) => x.key === [...picked][0]) : null;
+    const one = picked.size === 1 ? itemByKey([...picked][0]) : null;
     const allPinned = ns.every((n) => prefs.get().pinNotes.includes(n.id)) && fs.every((f) => prefs.get().pinFolders.includes(f));
     return [
       one ? { label: "Open", icon: "eye", onSelect: () => open(one) } : null,

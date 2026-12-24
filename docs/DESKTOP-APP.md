@@ -23,7 +23,7 @@ A window on Linux, Windows and macOS that is the Styli app on that machine: the 
 | One copy at a time | A lock on the vault, held by whatever opens it (the app or `styli serve`). Today the only guard is the web port, which the app no longer has, so two copies could write the same vault |
 | Quitting | Closing the window stops sync, unless "Keep syncing when the window is closed" is on (see below). A pass cut short is safe today (it is crash-safe), so nothing special is needed |
 | GPU on Linux | Always on (`WebviewGpuPolicyAlways`); Wails' default is off, which made the editor crawl |
-| Packaging | `wails build` per OS: an AppImage on Linux, a zip with the `.exe` on Windows, an `.app` on macOS. No auto-update, no installer services |
+| Packaging | `wails build` per OS: an AppImage on Linux, a zip with the `.exe` on Windows, an `.app` on macOS. No installer services. Updates: see below |
 
 ## Syncing with the window closed (built 2026-12-11)
 
@@ -34,6 +34,23 @@ Two choices in Settings, Desktop app, both off by default and kept on this compu
 - **Lock when this computer locks** (atrium lock, an optional switch, off until set): Linux through D-Bus; Windows and macOS (built 2026-12-16) ask every two seconds whether the session is locked (`WTSQuerySessionInformation` on Windows, so a UAC prompt is not a lock; CoreGraphics' `CGSSessionScreenIsLocked` on macOS), in `core/desktop/systemlock`. The Windows code was built and its tests run under Wine, which cannot answer the lock question; the macOS code first compiles in `release.yml`. Both are tried by hand in phase 6.5.
 
 There is no tray icon (Wails v2 has none). One copy runs per vault (`SingleInstanceLock`, keyed on the vault path). The routes (`GET`/`PUT /api/window/background`, `POST /api/window/quit`) are only on the window's handler. Code: `core/internal/background`, `core/internal/web/background.go`, `core/desktop/main.go`.
+
+## Opened without a notes folder (built 2026-12-23)
+
+A double click or a menu gives no `--vault`. The app then opens the folder chosen before, or asks "Where should your notes live?": a new folder, `Styli` in the home folder, or one picked in the system's own dialog. It is not in Documents, which iCloud and OneDrive often sync. Nothing is made or written until the person has chosen, and the home folder itself is refused.
+
+The choice is kept in `styli/desktop-folder` in the computer's settings folder, and Styli starts again on it, because the one-copy lock is per folder and is taken before a window opens. Until setup is finished the setup screen has "Change folder". A folder that has gone (a drive that isn't connected) brings the question back, with its name. `--vault DIR` works as before and is not remembered. Code: `core/internal/notesfolder`, `core/internal/web/setupfolder.go`.
+
+## Updating itself (built 2026-12-23)
+
+Signed releases on GitHub, checked twice a day at most, installed only on Update Now ([RELEASING.md](RELEASING.md) has the keys and the steps). Code: `core/internal/update`, `core/internal/web/update.go`, `js/updates.js`.
+
+1. The window shows the Colosseum page once for each new version. Settings, Desktop app has the version, Check now or Update Now, and the switch for the checks.
+2. Update Now waits for a recording or a transcript, and for the atrium when the new version syncs in a newer way. It downloads to the settings folder (never the notes folder, which syncs), checks the signature, size and hash, and unpacks.
+3. The new files take the old ones' place, and the old ones are kept beside them as `.styli-old-…`. A folder that can't be written is said here, before anything has changed.
+4. The app closes as Quit Styli does, with its work saved. The old program, started with `--finish-update`, waits for that, opens the new one and watches. Once the new one has the notes open it removes the old files. If it ends, or two minutes pass, the old files go back and the old version opens and says so.
+
+An atrium is away for those few seconds, and its devices carry on by themselves.
 
 ## Not in the first version
 

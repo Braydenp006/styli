@@ -51,11 +51,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -200,12 +197,12 @@ fun RecordingBarVerticalContent(modifier: Modifier = Modifier) {
         if (AudireLive.paused) 0f else AudireLive.level.coerceIn(0f, 1f), androidx.compose.animation.core.tween(100), label = "level",
     )
     Column(
-        modifier.width(64.dp).clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true },
+        modifier.clickable(onClickLabel = "Show full screen") { AudireLive.expanded = true },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(StySize.space2),
     ) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(if (AudireLive.paused) sty.inkMuted else RECORD_RED))
-        Text(Audire.clock(AudireLive.elapsedMs), color = sty.inkMuted, maxLines = 1, softWrap = false)
+        Text(Audire.clock(AudireLive.elapsedMs), color = sty.inkMuted, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall)
         Box(Modifier.width(6.dp).height(52.dp).clip(CircleShape).background(sty.border), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.fillMaxWidth().fillMaxHeight(level).background(sty.honey))
         }
@@ -292,12 +289,15 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             list = l; settings = s; folders = emptyList(); inFolder = null; error = null
             return@LaunchedEffect
         }
+        var misses = 0
         while (true) {
             val got = withContext(Dispatchers.IO) { runCatching { sync.recordingsAndFolders() } }
             val sp = withContext(Dispatchers.IO) { runCatching { sync.speech() } }
-            got.onSuccess { (l, s, f) -> list = l; settings = s; folders = f; error = null }.onFailure { error = it.message }
+            got.onSuccess { (l, s, f) -> list = l; settings = s; folders = f; error = null; misses = 0 }
+                // The first asks can come while the core is still opening: the list's skeleton shows, not an error, for a few seconds.
+                .onFailure { if (list != null || ++misses > 8) error = it.message }
             sp.onSuccess { speech = it }
-            delay(if (speech?.download?.over == false) 1000 else 4000)
+            delay(if (list == null && error == null) 400 else if (speech?.download?.over == false) 1000 else 4000)
         }
     }
 
@@ -333,6 +333,13 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
         if (want.isEmpty()) begin() else ask.launch(want.toTypedArray())
     }
 
+    // Asked for by holding Audire in the section bar, once it is known whether the notice was read.
+    LaunchedEffect(SectionAsk.record, speech != null) {
+        if (!SectionAsk.record || speech == null) return@LaunchedEffect
+        SectionAsk.record = false
+        if (speech?.noticeSeen == false) notice = true else record()
+    }
+
     // Select: taps pick recordings instead of opening them. Sort: the order the list shows in, kept between visits.
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<String>()) }
@@ -345,8 +352,8 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     // Nothing recorded yet: Brayden's empty Audire in place of the page, its Record Audio starting a recording as Record does.
     val bare = list?.isEmpty() == true && folders.isEmpty() && tour == null && AudireLive.note == null && !AudireLive.starting && !showSettings && AudireLive.finishing.isEmpty()
     if (!bare) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-        HelpButton(2, "Audire", soft = true)
+        Text("Audire", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        HelpButton(2, "Audire")
         if (selecting) {
             val can = shownNow().map { it.note }
             val all = can.isNotEmpty() && picked.containsAll(can)
@@ -370,10 +377,10 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                         .semantics { contentDescription = "Add" },
                     contentAlignment = Alignment.Center,
                 ) { StyIcon(Ic.PLUS, sty.ink, 18.dp) }
-                androidx.compose.material3.DropdownMenu(adding, { adding = false }) {
-                    androidx.compose.material3.DropdownMenuItem({ Text(inFolder?.let { "New folder in ${Audire.folderName(it)}" } ?: "New folder") }, { adding = false; naming = inFolder ?: "Audire" }, enabled = list != null)
-                    androidx.compose.material3.DropdownMenuItem({ Text("Audire settings") }, { adding = false; showSettings = true })
-                    androidx.compose.material3.DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
+                DropdownMenu(adding, { adding = false }) {
+                    DropdownMenuItem({ Text(inFolder?.let { "New folder in ${Audire.folderName(it)}" } ?: "New folder") }, { adding = false; naming = inFolder ?: "Audire" }, enabled = list != null)
+                    DropdownMenuItem({ Text("Audire settings") }, { adding = false; showSettings = true })
+                    DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
                 }
             }
             Button({ if (speech?.noticeSeen == false) notice = true else record() }, Modifier.tourTarget("audire.record"), enabled = AudireLive.note == null && !AudireLive.starting) {
@@ -401,7 +408,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                 }
             }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White)) { Text("Delete everywhere") }
         },
-        dismissButton = { androidx.compose.material3.TextButton({ deletingPicked = false }) { Text("Cancel") } },
+        dismissButton = { TextButton({ deletingPicked = false }) { Text("Cancel") } },
     )
     if (showSettings) Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Audire settings", Modifier.weight(1f), color = sty.ink, style = MaterialTheme.typography.titleMedium)
@@ -418,18 +425,30 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             }) { Text("Record") }
         },
         dismissButton = {
-            Row {
-                androidx.compose.material3.TextButton({
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Audire", CHAT_LINE))
-                    Toast.makeText(context, "Copied: $CHAT_LINE", Toast.LENGTH_SHORT).show()
-                }) { Text("Copy a line for the chat") }
-                androidx.compose.material3.TextButton({ notice = false }) { Text("Cancel") }
-            }
+            TextButton({
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Audire", CHAT_LINE))
+                Toast.makeText(context, "Copied: $CHAT_LINE", Toast.LENGTH_SHORT).show()
+            }) { Text("Copy a line for the chat") }
+            TextButton({ notice = false }) { Text("Cancel") }
         },
     )
 
     if (showSettings) { AudireSettingsPanel(sync, settings, speech) { s, sp -> settings = s ?: settings; speech = sp ?: speech }; return }
 
+    // Whether notes fill out by themselves, in the page's head as on the iPhone (it was in Audire's settings).
+    if (!bare && list != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Fill out notes by themselves", color = sty.ink, style = MaterialTheme.typography.labelLarge)
+            Text("When off, a note is filled out only when you tap Fill out. It runs on your atrium, or on this device with the on-device model in Settings, On-device AI.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(settings?.tapOnly == false, { on ->
+            settings = settings?.copy(tapOnly = !on) // it moves at once; the reread sets it straight
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { sync.setAudireTapOnly(!on) } }.onFailure { Toast.makeText(context, it.message ?: "That didn't change", Toast.LENGTH_LONG).show() }
+                reread++
+            }
+        }, Modifier.semantics { contentDescription = "Fill out notes by themselves" }, enabled = settings != null && tour == null, colors = styleSwitchColors())
+    }
     if (speech != null && speech?.model.isNullOrEmpty()) Text(
         "Download a speech model in Settings to transcribe here. Recordings are kept until then.",
         Modifier.clip(StyShapes.Md).background(sty.honeyTint).padding(StySize.space3).fillMaxWidth(), color = sty.honeyText,
@@ -479,7 +498,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
         AlertDialog(
             onDismissRequest = { colouring = null }, title = { Text("Colour for \"${Audire.folderName(f)}\"") },
             text = { Swatches(libFolder(f)?.color) { c -> colouring = null; libFolder(f)?.color = c; ui?.changed() } },
-            confirmButton = {}, dismissButton = { androidx.compose.material3.TextButton({ colouring = null }) { Text("Cancel") } },
+            confirmButton = {}, dismissButton = { TextButton({ colouring = null }) { Text("Cancel") } },
         )
     }
     moving?.let { r ->
@@ -499,15 +518,22 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White),
                 ) { Text("Delete everywhere") }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
         )
     }
     val l = list
     when {
-        l == null -> Text("Reading the recordings…", color = sty.inkMuted)
+        l == null -> if (error == null) Column(Modifier.semantics { contentDescription = "Reading the recordings" }, verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            repeat(4) {
+                Row(Modifier.padding(StySize.space2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+                    Box(Modifier.size(20.dp).clip(CircleShape).background(sty.raise))
+                    RowSkeleton()
+                }
+            }
+        }
         bare -> {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(2, "Audire", soft = true) }
-            EmptyPage(EmptyCards.Kind.AUDIRE, onRecord = { if (speech?.noticeSeen == false) notice = true else record() })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(2, "Audire") }
+            EmptyPage(EmptyCards.Kind.AUDIRE, Modifier.aboveBar(), onRecord = { if (speech?.noticeSeen == false) notice = true else record() })
         }
         l.isEmpty() && folders.isEmpty() && AudireLive.finishing.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
         else -> {
@@ -572,9 +598,9 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                                 Text(Audire.folderName(f), Modifier.padding(start = StySize.space2).weight(1f), color = if (selected) sty.honeyText else sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                                 Text("$count", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                             }
-                            androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
-                                androidx.compose.material3.DropdownMenuItem({ Text("New folder inside") }, { menu = false; naming = f })
-                                androidx.compose.material3.DropdownMenuItem({ Text("Change colour") }, { menu = false; colouring = f }, enabled = libFolder(f) != null)
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("New folder inside") }, { menu = false; naming = f })
+                                DropdownMenuItem({ Text("Change colour") }, { menu = false; colouring = f }, enabled = libFolder(f) != null)
                             }
                         }
                         if (kids) Reveal(open) { Rows(f, depth + 1) }
@@ -607,9 +633,9 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                         Text(sorts[sortBy.coerceIn(0, sorts.lastIndex)], color = sty.ink, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         Box(Modifier.rotate(90f)) { StyIcon(Ic.CHEVRON, sty.inkMuted, 12.dp) }
                     }
-                    androidx.compose.material3.DropdownMenu(sortOpen, { sortOpen = false }) {
+                    DropdownMenu(sortOpen, { sortOpen = false }) {
                         sorts.forEachIndexed { i, label ->
-                            androidx.compose.material3.DropdownMenuItem({ Text(if (i == sortBy) "$label  \u2713" else label) }, {
+                            DropdownMenuItem({ Text(if (i == sortBy) "$label  \u2713" else label) }, {
                                 sortOpen = false; sortBy = i; sortPrefs.edit().putInt("sort", i).apply()
                             })
                         }
@@ -626,7 +652,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                             .semantics { contentDescription = "A recording being saved" }.padding(StySize.space3),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                     ) {
-                        StyIcon(Ic.MIC, sty.inkMuted, 22.dp)
+                        StyIcon(Ic.MIC, sty.inkMuted, 20.dp)
                         RowSkeleton(Modifier.weight(1f))
                         Text("Saving", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                     }
@@ -644,7 +670,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                             home.animateTo(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
                         }
                     }
-                    SwipeToDelete(Modifier.animateItem(), onDelete = { deleting = r }) {
+                    SwipeRow(Modifier.animateItem(), enabled = !selecting, onMove = { moving = r }, onDelete = { deleting = r }) {
                         Row(
                             Modifier.fillMaxWidth().zIndex(if (lifted || home.isRunning) 1f else 0f)
                                 .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y }
@@ -654,7 +680,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                                     translationX = o.x; translationY = o.y; scaleX = 1f + 0.03f * lift; scaleY = scaleX
                                 }
                                 .styDepth(if (lifted) Depth.Card else Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.edge, StyShapes.Md)
-                                .then(if (selecting && r.note in picked) Modifier.border(2.dp, sty.honey, StyShapes.Md) else Modifier)
+                                .then(if (selecting && r.note in picked) Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)
                                 .then(if (r === shown.firstOrNull()) Modifier.tourTarget("audire.row") else Modifier)
                                 .semantics {
                                     onClick(if (selecting) "Select" else "Open") { if (selecting) { picked = if (r.note in picked) picked - r.note else picked + r.note } else onShow(r.note); true }
@@ -686,12 +712,12 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                                 .padding(StySize.space3),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                         ) {
-                            StyIcon(Ic.MIC, sty.inkMuted, 22.dp)
+                            if (selecting) SelectHex(r.note in picked, Modifier) else StyIcon(Ic.MIC, sty.inkMuted, 20.dp)
                             // A note still being made (saved, transcribed or filled out) shows the skeleton in place of its name and
                             // details, so the finished row settles in rather than popping in.
                             androidx.compose.animation.Crossfade(AudireLive.working[r.note] != null || r.state == "filling", Modifier.weight(1f), animationSpec = androidx.compose.animation.core.tween(300), label = "row being made") { making ->
                                 if (making) RowSkeleton() else Column {
-                                    Text(r.title, color = sty.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(r.title, color = sty.ink, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val when_ = if (r.made > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.made)) else ""
                                     val bits = listOfNotNull(when_.ifEmpty { null }, Audire.clock(r.lengthMs), if (!r.hasAudio) "Audio not on this device" else null)
                                     Text(bits.joinToString(" · "), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -719,39 +745,43 @@ private fun RowSkeleton(modifier: Modifier = Modifier) {
     }
 }
 
-/** A row that slides left to show Delete; a long slide asks at once. [onDelete] asks before anything goes. */
+/** A row that slides left to show Delete and right to show Move; a long slide asks at once. Both ask before anything goes. */
 @Composable
-private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
+private fun SwipeRow(modifier: Modifier = Modifier, enabled: Boolean, onMove: () -> Unit, onDelete: () -> Unit, content: @Composable () -> Unit) {
     val sty = LocalSty.current
     val scope = rememberCoroutineScope()
     val offset = remember { androidx.compose.animation.core.Animatable(0f) }
     val reveal = with(androidx.compose.ui.platform.LocalDensity.current) { 104.dp.toPx() }
+    LaunchedEffect(enabled) { if (!enabled) offset.animateTo(0f) }
     Box(modifier.fillMaxWidth()) {
-        if (offset.value < 0f) Box(
-            Modifier.matchParentSize().clip(StyShapes.Md).background(sty.danger)
-                .clickable { scope.launch { offset.animateTo(0f) }; onDelete() }.padding(end = StySize.space4),
-            contentAlignment = Alignment.CenterEnd,
-        ) { Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold) }
+        val under = offset.value
+        if (under != 0f) Box(
+            Modifier.matchParentSize().clip(StyShapes.Md).background(if (under < 0f) sty.danger else sty.honey)
+                .clickable { scope.launch { offset.animateTo(0f) }; if (under < 0f) onDelete() else onMove() }.padding(horizontal = StySize.space4),
+            contentAlignment = if (under < 0f) Alignment.CenterEnd else Alignment.CenterStart,
+        ) { Text(if (under < 0f) "Delete" else "Move", color = if (under < 0f) Color.White else sty.onHoney, style = MaterialTheme.typography.titleMedium) }
         Box(
-            Modifier.offset { androidx.compose.ui.unit.IntOffset(offset.value.toInt(), 0) }.pointerInput(Unit) {
+            Modifier.offset { androidx.compose.ui.unit.IntOffset(offset.value.toInt(), 0) }.pointerInput(enabled) {
+                if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
+                            val at = offset.value
                             when {
-                                offset.value < -reveal * 1.8f -> { offset.animateTo(0f); onDelete() }
-                                offset.value < -reveal / 2 -> offset.animateTo(-reveal)
+                                kotlin.math.abs(at) > reveal * 1.8f -> { offset.animateTo(0f); if (at < 0f) onDelete() else onMove() }
+                                kotlin.math.abs(at) > reveal / 2 -> offset.animateTo(if (at < 0f) -reveal else reveal)
                                 else -> offset.animateTo(0f)
                             }
                         }
                     },
                     onDragCancel = { scope.launch { offset.animateTo(0f) } },
-                ) { change, dx -> change.consume(); scope.launch { offset.snapTo((offset.value + dx).coerceIn(-reveal * 2.5f, 0f)) } }
+                ) { change, dx -> change.consume(); scope.launch { offset.snapTo((offset.value + dx).coerceIn(-reveal * 2.5f, reveal * 2.5f)) } }
             },
         ) { content() }
     }
 }
 
-/** Settings, Audire: the speech model, and whether notes fill out by themselves. */
+/** Settings, Audire: the speech model. */
 @Composable
 private fun AudireSettingsPanel(sync: SyncCore, settings: AudireSettings?, speech: SpeechState?, changed: (AudireSettings?, SpeechState?) -> Unit) {
     val sty = LocalSty.current
@@ -764,7 +794,7 @@ private fun AudireSettingsPanel(sync: SyncCore, settings: AudireSettings?, speec
         changed(s, sp)
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
-        item { Text("Speech model", color = sty.ink, fontWeight = FontWeight.SemiBold) }
+        item { Text("Speech model", color = sty.ink, style = MaterialTheme.typography.titleMedium) }
         item { Text("Transcribing runs on this device with a whisper model, downloaded once. Downloading it sends nothing of yours anywhere.", color = sty.inkMuted) }
         val dl = speech?.download
         items(speech?.models.orEmpty(), key = { it.key }) { m ->
@@ -786,17 +816,6 @@ private fun AudireSettingsPanel(sync: SyncCore, settings: AudireSettings?, speec
                     dl != null && !dl.over -> Text(if (dl.key == m.key) "Downloading" else "", color = sty.inkMuted)
                     else -> OutlinedButton({ act { sync.downloadSpeechModel(m.key) } }) { Text("Download") }
                 }
-            }
-        }
-        item { Spacer(Modifier.height(StySize.space2)) }
-        item { Text("Fill out", color = sty.ink, fontWeight = FontWeight.SemiBold) }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Fill out notes by themselves", color = sty.ink)
-                    Text("When off, a note is filled out only when you tap Fill out. It runs on your atrium, or on this device with the on-device model in Settings, On-device AI.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(settings?.tapOnly == false, { on -> act { sync.setAudireTapOnly(!on) } }, enabled = settings != null, colors = styleSwitchColors())
             }
         }
     }
@@ -854,7 +873,7 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
         title = { Text("Replace the filled-out notes?") },
         text = { Text("You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") },
         confirmButton = { Button({ askReplace = false; act { sync.fillOut(id, true) } }) { Text("Replace") } },
-        dismissButton = { androidx.compose.material3.TextButton({ askReplace = false }) { Text("Cancel") } },
+        dismissButton = { TextButton({ askReplace = false }) { Text("Cancel") } },
     )
     if (naming && rec != null) {
         var name by remember { mutableStateOf(rec.listed.title) }
@@ -871,7 +890,7 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
             confirmButton = {
                 Button({ naming = false; act { sync.renameNote(id, name.trim()) } }, enabled = name.isNotBlank() && !bad) { Text("Rename") }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ naming = false }) { Text("Cancel") } },
+            dismissButton = { TextButton({ naming = false }) { Text("Cancel") } },
         )
     }
     error?.let { Text(it, color = sty.danger) }
@@ -945,7 +964,7 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
     val dock = LocalPillDock.current
     if (!wide && n != null && rec != null) {
         val controls: @Composable () -> Unit = {
-            Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            Column(if (dock != null) Modifier.padding(StySize.space3) else Modifier, verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                 player?.let { PlayerBar(it) } ?: Text(
                     audioNote ?: "",
                     Modifier.fillMaxWidth().heightIn(min = 44.dp), color = sty.inkMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -981,8 +1000,8 @@ private fun AudireNoteBody(sync: SyncCore, id: String, n: AudireNote, rec: Audir
             val chosen = i == which
             Text(
                 "Recording ${i + 1} · ${Audire.clock(r.listed.lengthMs)}",
-                Modifier.clip(StyShapes.Crumb).background(if (chosen) sty.honeyTint else sty.surface).clickable { onWhich(i) }.padding(horizontal = StySize.space3, vertical = StySize.space1),
-                color = if (chosen) sty.honeyText else sty.inkMuted,
+                Modifier.clip(CircleShape).background(if (chosen) sty.honeyTint else sty.surface).clickable { onWhich(i) }.padding(horizontal = StySize.space3, vertical = 6.dp),
+                color = if (chosen) sty.honeyText else sty.inkMuted, style = MaterialTheme.typography.labelMedium,
             )
         }
     }
@@ -1013,10 +1032,10 @@ private fun SpeakerChips(sync: SyncCore, id: String, rec: AudireRecording, wrap:
     val keys = rec.cues.map { Audire.speakerKey(it.speaker) }.filter { it.isNotEmpty() }.distinct()
     if (keys.isNotEmpty()) {
         val chips: @Composable () -> Unit = {
-            Text("Speakers", color = sty.inkMuted)
+            Text("Speakers", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
             keys.forEach { k ->
                 val shown = rec.names[k] ?: Audire.unnamed(k)
-                Text(shown, Modifier.clip(StyShapes.Crumb).border(1.dp, sty.edge, StyShapes.Crumb).clickable { renaming = k }.padding(horizontal = StySize.space3, vertical = StySize.space1), color = sty.ink)
+                Text(shown, Modifier.clip(CircleShape).background(sty.surface).border(1.dp, sty.edge, CircleShape).clickable { renaming = k }.padding(horizontal = StySize.space3, vertical = 6.dp), color = sty.ink, style = MaterialTheme.typography.labelMedium)
             }
         }
         if (wrap) androidx.compose.foundation.layout.FlowRow(
@@ -1038,7 +1057,7 @@ private fun SpeakerChips(sync: SyncCore, id: String, rec: AudireRecording, wrap:
                     act { sync.setSpeakers(id, rec.listed.audio, names) }
                 }) { Text("Save") }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ renaming = null }) { Text("Cancel") } },
+            dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } },
         )
     }
 }
@@ -1058,7 +1077,7 @@ private fun TranscriptList(rec: AudireRecording, player: Player?, listState: and
             ) {
                 Text(Audire.clock(c.startMs), Modifier.width(56.dp), color = sty.honeyText, style = MaterialTheme.typography.bodySmall)
                 Column(Modifier.weight(1f)) {
-                    if (c.speaker.isNotEmpty()) Text(Audire.shownSpeaker(c.speaker, rec.names), color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    if (c.speaker.isNotEmpty()) Text(Audire.shownSpeaker(c.speaker, rec.names), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
                     // A tap on a word plays from that word; on the rest of the line, from the line's start.
                     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                     Text(

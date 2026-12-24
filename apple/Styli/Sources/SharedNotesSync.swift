@@ -123,7 +123,7 @@ enum SharedNotesSync {
                                       options: [.skipsHiddenFiles, .skipsPackageDescendants])
         else { return [] }
 
-        var found: [SharedNoteEntry] = []
+        var found: [(rel: String, kind: String, url: URL, mod: Date)] = []
         for case let url as URL in walk {
             let rel = relative(url, from: root)
             if rel.isEmpty { continue }
@@ -148,16 +148,18 @@ enum SharedNotesSync {
                 continue
             }
             let mod = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date(timeIntervalSince1970: 0)
-            found.append(SharedNoteEntry(
-                id: rel,
-                title: url.deletingPathExtension().lastPathComponent,
-                folder: rel.split(separator: "/").dropLast().joined(separator: "/"),
-                relPath: rel,
-                kind: kind,
-                snippet: snippet(kind: kind, url: url),
-                updatedMs: Int64(mod.timeIntervalSince1970 * 1000)))
+            found.append((rel, kind, url, mod))
         }
-        return Array(found.sorted { $0.updatedMs > $1.updatedMs }.prefix(maxNotes))
+        return found.sorted { $0.mod > $1.mod }.prefix(maxNotes).map { n in // only the ones kept are opened for their first words
+            SharedNoteEntry(
+                id: n.rel,
+                title: n.url.deletingPathExtension().lastPathComponent,
+                folder: n.rel.split(separator: "/").dropLast().joined(separator: "/"),
+                relPath: n.rel,
+                kind: n.kind,
+                snippet: snippet(kind: n.kind, url: n.url),
+                updatedMs: Int64(n.mod.timeIntervalSince1970 * 1000))
+        }
     }
 
     /// What the Messages list shows under a note's title: its first words of prose for Markdown, and a word for what the

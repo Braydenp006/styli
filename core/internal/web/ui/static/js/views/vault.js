@@ -600,4 +600,4 @@ let lastEditMode = "document";
 export const workspace = workspace_;
 
 // A changed shortcut reaches every open editor.
-onBindingsChange(() => { const keys = editorKeyMap(); for (const e of pool.values()) e.inst.setKeys(keys); });
+onBindingsChange(() => { const keys = editorKeyMap(); for (const e of pool.values()) e.inst?.setKeys?.(keys); });

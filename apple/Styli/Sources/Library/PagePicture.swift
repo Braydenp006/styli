@@ -41,13 +41,23 @@ enum PagePicture {
     // The covers, made once and kept until the page changes (Covers.version says when), one per note and size bucket.
     private static let made: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 24 * 1024 * 1024; return c }()
 
+    private static var drawing = false
+
     /// The cover picture of `file` for a card `px` points wide, or nil for a blank first page (the card draws its paper itself).
-    static func cover(_ file: NoteFile, px: CGFloat) -> UIImage? {
+    /// New ones are drawn one a frame, and not at all for a card that is gone by its turn, so a row of them does not hold up a scroll.
+    static func cover(_ file: NoteFile, px: CGFloat) async -> UIImage? {
         let version = Covers.version(file)
         guard version != 0, let page = Covers.shown(file) else { return nil }
         let bucket = Covers.bucket(Int(px.rounded(.up)))
         let key = "\(ObjectIdentifier(file).hashValue)-\(version)-\(bucket)" as NSString
-        if let hit = made.object(forKey: key) { return hit }
+        while true {
+            if let hit = made.object(forKey: key) { return hit }
+            if !drawing { break }
+            try? await Task.sleep(for: .milliseconds(8))
+            if Task.isCancelled { return nil }
+        }
+        drawing = true
+        Task { try? await Task.sleep(for: .milliseconds(8)); drawing = false }
         guard let img = make(page, width: CGFloat(bucket)) else { return nil }
         made.setObject(img, forKey: key, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
         return img

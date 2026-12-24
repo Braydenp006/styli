@@ -9,12 +9,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** The colours of `design/tokens.json` that screens use beyond Material's own slots. Mirror the tokens, never invent. */
 class StyColors(
@@ -273,15 +275,29 @@ val InterFont: FontFamily = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal), Font(R.font.inter_medium, FontWeight.Medium), Font(R.font.inter_semibold, FontWeight.SemiBold),
 )
 
-/** Material's type scale in Inter. Sizes stay in sp, so text grows with the system font size (DESIGN-SYSTEM.md). */
+/**
+ * Material's type scale in Inter, at the sizes the iPhone uses (Tokens.swift StyType: display 40, title 32, heading 22, body
+ * 15, ui 14, small 13, caption 12) and with no letter spacing. Sizes stay in sp, so text grows with the system font size.
+ */
 private val StyTypography: Typography = Typography().run {
-    fun TextStyle.inter() = copy(fontFamily = InterFont)
+    fun TextStyle.inter(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+        copy(fontFamily = InterFont, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp, fontWeight = weight)
+    val medium = FontWeight.Medium
     Typography(
-        displayLarge.inter(), displayMedium.inter(), displaySmall.inter(), headlineLarge.inter(), headlineMedium.inter(),
-        headlineSmall.inter(), titleLarge.inter(), titleMedium.inter(), titleSmall.inter(), bodyLarge.inter(), bodyMedium.inter(),
-        bodySmall.inter(), labelLarge.inter(), labelMedium.inter(), labelSmall.inter(),
+        displayLarge.inter(40, 46), displayMedium.inter(40, 46), displaySmall.inter(40, 46),
+        headlineLarge.inter(32, 38), headlineMedium.inter(32, 38), headlineSmall.inter(22, 28),
+        titleLarge.inter(22, 28), titleMedium.inter(15, 20, FontWeight.SemiBold), titleSmall.inter(14, 18, medium),
+        bodyLarge.inter(15, 21), bodyMedium.inter(14, 19), bodySmall.inter(13, 18),
+        labelLarge.inter(14, 18, medium), labelMedium.inter(12, 16, medium), labelSmall.inter(11, 14, medium),
     )
 }
+
+/** Dark status and navigation bar icons on a light page, and light ones on a dark page. */
+internal fun android.view.Window.barIconsFor(dark: Boolean) =
+    androidx.core.view.WindowCompat.getInsetsController(this, decorView).run {
+        isAppearanceLightStatusBars = !dark
+        isAppearanceLightNavigationBars = !dark
+    }
 
 /** Whether the person asked for more contrast: Android 14's contrast level, or the older high-contrast text switch. */
 @Composable
@@ -330,6 +346,13 @@ object StyA11y {
     }
 }
 
+/** The activity a composable is shown in, through any wrapped contexts. */
+private tailrec fun android.content.Context.hostActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.hostActivity()
+    else -> null
+}
+
 /** Follows the system light or dark setting. */
 @Composable
 fun StyliTheme(content: @Composable () -> Unit) {
@@ -347,6 +370,9 @@ fun StyliTheme(content: @Composable () -> Unit) {
         surfaceContainer = c.surface, surfaceContainerHigh = c.surface, surfaceContainerHighest = c.sidebar,
         error = c.danger, outline = c.borderStrong, outlineVariant = c.border,
     )
+    // The page's own colour decides: a custom light theme can be a dark page.
+    val darkPage = c.bg.luminance() < 0.4f
+    androidx.compose.runtime.LaunchedEffect(darkPage) { ctx.hostActivity()?.window?.barIconsFor(darkPage) }
     androidx.compose.runtime.CompositionLocalProvider(LocalSty provides c) {
         MaterialTheme(
             colorScheme = scheme, typography = StyTypography, content = content,

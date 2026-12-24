@@ -35,7 +35,8 @@ export function createMenuBar({ menus, openPalette, quickNote }) {
     icon("edit", 14), h("span", {}, "Quick note"));
   // Only the menus are the menu bar (a menubar may hold only menu items); the title, Quick note and search sit beside it.
   const el = h("div", { class: "menubar" },
-    h("img", { class: "menubar-logo", src: "/static/img/styli-mark-light-bg.svg", alt: "", width: "20", height: "20" }),
+    h("picture", { class: "menubar-logo" }, h("source", { srcset: "/static/img/styli-mark-dark-bg.svg", media: "(prefers-color-scheme: dark)" }),
+      h("img", { src: "/static/img/styli-mark-light-bg.svg", alt: "", width: "20", height: "20" })),
     h("div", { class: "menubar-menus", role: "menubar", "aria-label": "Application menu" }, ...buttons), title, quick, jump);
   // The title follows the page's: the note or folder you are on.
   const tag = document.querySelector("title");

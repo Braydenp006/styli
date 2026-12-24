@@ -21,6 +21,7 @@ enum WidgetSync {
             }
         }
         let prev = AppGroupStore.load(WidgetSnapshot.self, filename: AppGroupStore.widgetFile)
+        if let prev, prev.daily == daily { return } // the widgets show it already
         let snapshot = WidgetSnapshot(updatedAt: Date(), daily: daily, nexus: prev?.nexus)
         try? AppGroupStore.save(snapshot, filename: AppGroupStore.widgetFile)
         WidgetCenter.shared.reloadAllTimelines()

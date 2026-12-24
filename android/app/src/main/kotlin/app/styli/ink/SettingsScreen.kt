@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -71,15 +75,15 @@ enum class SettingsSection(val label: String, val keywords: String, val icon: St
     NOTIFICATIONS("Notifications", "alerts reminders",
         "M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 20.5a2 2 0 004 0"),
     NEXUS("Nexus", "map palette paths fade suggested suggestions order graph",
-        "M10.8 8.2L7.2 15M13.2 8.2l3.6 6.8M8.5 17.5h7M14.5 6a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM8.5 17.5a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM20.5 17.5a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z"),
+        "M10.8 8.2L7.2 15M13.2 8.2l3.6 6.8M8.5 17.5h7M14.5 6a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 0 1 5 0zM8.5 17.5a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 0 1 5 0zM20.5 17.5a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 0 1 5 0z"),
     ACCESSIBILITY("Accessibility", "motion contrast outlines buttons fields talkback reduce animation",
         "M12 4.5h.01M5 8.5l7 1.5 7-1.5M12 10v4.5M12 14.5L9 20M12 14.5l3 5.5"),
     HELP("Help", "tour help buttons getting started replay",
-        "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01"),
+        "M21 12a9 9 0 1 1 -18 0a9 9 0 0 1 18 0zM9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01"),
     ABOUT("About", "version licences privacy legal",
-        "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM12 11v6M12 7.5h.01"),
+        "M21 12a9 9 0 1 1 -18 0a9 9 0 0 1 18 0zM12 11v6M12 7.5h.01"),
     LATER("Coming later", "coming soon planned",
-        "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM12 7v5l3.5 2"),
+        "M21 12a9 9 0 1 1 -18 0a9 9 0 0 1 18 0zM12 7v5l3.5 2"),
     DEVELOPERS("For developers", "developer preview cards update review milestone crash getting started",
         "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"),
 }
@@ -108,17 +112,10 @@ private fun settingsFound(query: String): List<SettingsSection> {
 /** The search over Settings' groups. Enter opens the first group it finds. */
 @Composable
 private fun SettingsSearch(query: String, onQuery: (String) -> Unit, onFirst: () -> Unit, modifier: Modifier = Modifier) {
-    val sty = LocalSty.current
-    androidx.compose.material3.OutlinedTextField(
-        query, onQuery, modifier.fillMaxWidth(),
-        placeholder = { Text("Search settings", color = sty.inkMuted) },
-        singleLine = true,
-        trailingIcon = if (query.isEmpty()) null else ({
-            androidx.compose.material3.TextButton({ onQuery("") }) { Text("Clear", color = sty.inkMuted) }
-        }),
+    SearchField(
+        query, onQuery, "Search settings", modifier.fillMaxWidth(),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onFirst() }),
-        shape = StyShapes.Md,
     )
 }
 
@@ -133,7 +130,7 @@ fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageCont
     var query by rememberSaveable { mutableStateOf("") }
     val found = settingsFound(query)
     if (isPhone()) {
-        var open by rememberSaveable { mutableStateOf<String?>(null) }
+        var open by rememberSaveable { mutableStateOf(if (Shots.settingsSection == "localAI") SettingsSection.LOCAL_AI.name else null) }
         val page = open?.let { name -> SettingsSection.entries.firstOrNull { it.name == name } }
         if (page != null) {
             androidx.activity.compose.BackHandler { open = null }
@@ -153,7 +150,7 @@ fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageCont
         Column(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 110.dp)) {
             SettingsHeading()
             SettingsSearch(query, { query = it }, { found.firstOrNull()?.let { s.section = it; open = it.name } }, Modifier.padding(top = StySize.space4))
-            SettingsGroups(s, found, compact = false, modifier = Modifier.padding(top = StySize.space4)) { s.section = it; open = it.name }
+            SettingsGroups(s, query, found, compact = false, modifier = Modifier.padding(top = StySize.space4)) { s.section = it; open = it.name }
             if (query.isBlank()) SettingsReviewButton(Modifier.padding(top = StySize.space6))
         }
         return
@@ -164,12 +161,12 @@ fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageCont
         Column(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
             SettingsSearch(query, { query = it }, { found.firstOrNull()?.let { s.section = it } })
             // The groups scroll on a short window (the tablet in landscape): without this the groups below the fold could not be reached.
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = StySize.space2)) {
-                SettingsGroups(s, found, compact = true) { s.section = it }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = StySize.space2, bottom = 110.dp)) {
+                SettingsGroups(s, query, found, compact = true) { s.section = it }
                 if (query.isBlank()) SettingsReviewButton(Modifier.padding(top = StySize.space5))
             }
         }
-        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = StySize.space6), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).wrapContentWidth(Alignment.Start).widthIn(max = 720.dp).padding(bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
             SettingsContent(s, lib, ui, storage, sync, shown)
         }
     }
@@ -177,18 +174,18 @@ fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageCont
 
 /** The groups as cards: [compact] beside the page on a tablet (the picked row tinted, no values), otherwise the phone's list. */
 @Composable
-private fun SettingsGroups(s: AppSettings, found: List<SettingsSection>, compact: Boolean, modifier: Modifier = Modifier, onPick: (SettingsSection) -> Unit) {
+private fun SettingsGroups(s: AppSettings, query: String, found: List<SettingsSection>, compact: Boolean, modifier: Modifier = Modifier, onPick: (SettingsSection) -> Unit) {
     val sty = LocalSty.current
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (compact) StySize.space3 else StySize.space4)) {
-        if (found.isEmpty()) Text("No settings match.", Modifier.padding(StySize.space3), color = sty.inkMuted)
+        if (found.isEmpty()) Text("No settings match \"$query\".", Modifier.padding(StySize.space3), color = sty.inkMuted)
         for ((title, all) in SETTINGS_GROUPS) {
             val rows = all.filter { it in found }
             if (rows.isEmpty()) continue
             Column(Modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.edge, StyShapes.Lg).padding(bottom = StySize.space1)) {
                 if (title.isNotEmpty()) Text(
                     title.uppercase(), Modifier.padding(start = StySize.space4, end = StySize.space4, top = StySize.space3, bottom = StySize.space1).semantics { heading() },
-                    color = sty.honeyText, style = MaterialTheme.typography.labelMedium, letterSpacing = androidx.compose.ui.unit.TextUnit(0.08f, androidx.compose.ui.unit.TextUnitType.Em),
+                    color = sty.honeyText, style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = 0.8.sp,
                 )
                 rows.forEachIndexed { k, g ->
                     if (k > 0) HorizontalDivider(Modifier.padding(start = StySize.space4 + 36.dp, end = StySize.space4), color = sty.border)
@@ -243,35 +240,9 @@ private fun SettingsHeading() {
     val sty = LocalSty.current
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Settings", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
-        HelpButton(4, "Settings", soft = true)
+        HelpButton(4, "Settings")
     }
-    Text("Changes apply automatically.", Modifier.padding(top = StySize.space2), color = sty.inkMuted)
-}
-
-/**
- * Only the sidebar reads the chosen section, so changing a setting does not rebuild the heading or the sidebar. [across] lays the
- * groups out in a row that scrolls sideways, for a phone.
- */
-@Composable
-private fun SettingsSidebar(s: AppSettings, found: List<SettingsSection>, across: Boolean = false) {
-    val sty = LocalSty.current
-    val items: @Composable (Modifier) -> Unit = { width ->
-        if (found.isEmpty()) Text("No settings match.", Modifier.padding(StySize.space3), color = sty.inkMuted)
-        for (g in found) {
-            val on = g == s.section
-            key(g) {
-                Text(
-                    g.label, width.heightIn(min = StySize.touch).stySoft(StyShapes.Md, sunk = on)
-                        .clickable { s.section = g }.padding(horizontal = StySize.space3, vertical = StySize.space3),
-                    color = if (on) sty.honeyText else sty.ink, style = MaterialTheme.typography.titleMedium, maxLines = if (across) 1 else Int.MAX_VALUE,
-                )
-            }
-        }
-    }
-    // Spaced and padded for the soft shadows, which a scrolling row would otherwise clip. The standing column scrolls
-    // too: on a short window (the tablet in landscape) the groups below the fold could not be reached.
-    if (across) Row(Modifier.padding(top = StySize.space3).horizontalScroll(rememberScrollState()).padding(StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { items(Modifier) }
-    else Column(Modifier.width(220.dp).verticalScroll(rememberScrollState()).padding(vertical = StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) { items(Modifier.fillMaxWidth()) }
+    Text("Changes apply automatically.", Modifier.padding(top = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.bodyLarge)
 }
 
 /** Each group is its own composable: a change in one group cannot invalidate the others. */
@@ -315,33 +286,42 @@ private fun LookAndFeelSettings() {
     if (StyThemes.darkId == StyThemes.CUSTOM_ID) CustomThemeEditor(dark = true)
 }
 
+/** [count] equal cells, as many to a row as fit at 168 dp or more each (the iPhone's adaptive grid, wide enough here for "Make your own"). */
+@Composable
+private fun EvenGrid(count: Int, cell: @Composable (Int) -> Unit) = androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val across = ((maxWidth + StySize.space2) / (168.dp + StySize.space2)).toInt().coerceAtLeast(2)
+    Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        for (row in (0 until count).chunked(across)) Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            for (i in row) androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { cell(i) }
+            repeat(across - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
 @Composable
 private fun ThemePickerRow(darkPreview: Boolean, selectedId: String, onPick: (String) -> Unit) {
+    val sty = LocalSty.current
     val customPreview = StyThemes.buildCustomColors(if (darkPreview) StyThemes.customDark else StyThemes.customLight, darkPreview)
     @Composable
     fun chip(id: String, name: String, preview: StyColors) {
         val chosen = id == selectedId
         Row(
-            Modifier
-                .clip(StyShapes.Md)
-                .background(preview.bg)
-                .border(if (chosen) 2.dp else 1.dp, if (chosen) preview.honey else preview.borderStrong.copy(alpha = 0.45f), StyShapes.Md)
-                .clickable { onPick(id) }
-                .padding(horizontal = StySize.space3, vertical = StySize.space2)
-                .semantics { contentDescription = "$name${if (chosen) ", selected" else ""}" },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(StySize.space2),
+            Modifier.fillMaxWidth().heightIn(min = StySize.touch).stySoft(StyShapes.Md, sunk = chosen, fill = if (chosen) sty.honeyTint.compositeOver(sty.raise) else null)
+                .clickable { onPick(id) }.padding(horizontal = StySize.space3).semantics { contentDescription = "$name${if (chosen) ", selected" else ""}" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2),
         ) {
-            androidx.compose.foundation.layout.Box(
-                Modifier.size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).background(preview.honey)
-                    .border(1.dp, preview.ink.copy(alpha = 0.25f), androidx.compose.foundation.shape.CircleShape),
-            )
-            Text(name, color = preview.ink, style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { // the page, the cards and the accent
+                for (c in listOf(preview.bg, preview.surface, preview.honey)) androidx.compose.foundation.layout.Box(
+                    Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c)
+                        .then(if (c == preview.honey) Modifier else Modifier.border(1.dp, preview.borderStrong, androidx.compose.foundation.shape.CircleShape)),
+                )
+            }
+            Text(name, color = if (chosen) sty.honeyText else sty.ink, maxLines = 2, style = MaterialTheme.typography.labelLarge)
         }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        for (scheme in StyThemes.ALL) chip(scheme.id, scheme.name, if (darkPreview) scheme.dark else scheme.light)
-        chip(StyThemes.CUSTOM_ID, "Make your own", customPreview)
+    EvenGrid(StyThemes.ALL.size + 1) { i ->
+        if (i == StyThemes.ALL.size) chip(StyThemes.CUSTOM_ID, "Make your own", customPreview)
+        else StyThemes.ALL[i].let { chip(it.id, it.name, if (darkPreview) it.dark else it.light) }
     }
 }
 
@@ -381,7 +361,7 @@ private fun CustomThemeEditor(dark: Boolean) {
                 }
             }
         }
-        androidx.compose.material3.TextButton({
+        TextButton({
             StyThemes.setCustom(context, dark, if (dark) StyThemes.DEFAULT_CUSTOM_DARK else StyThemes.DEFAULT_CUSTOM_LIGHT)
         }) { Text("Reset custom colours", color = sty.honeyText) }
     }
@@ -415,7 +395,7 @@ private fun HsvColorPickerDialog(title: String, initialArgb: Int, onDismiss: () 
     val curArgb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
     val sty = LocalSty.current
 
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, fontFamily = DisplayFont) },
         text = {
@@ -428,18 +408,18 @@ private fun HsvColorPickerDialog(title: String, initialArgb: Int, onDismiss: () 
                     Text("#%06X".format(curArgb and 0xFFFFFF), color = sty.ink, style = MaterialTheme.typography.titleMedium)
                 }
                 Text("Hue", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-                androidx.compose.material3.Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..360f)
+                Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..360f)
                 Text("Saturation", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-                androidx.compose.material3.Slider(value = sat, onValueChange = { sat = it }, valueRange = 0f..1f)
+                Slider(value = sat, onValueChange = { sat = it }, valueRange = 0f..1f)
                 Text("Brightness", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-                androidx.compose.material3.Slider(value = value, onValueChange = { value = it }, valueRange = 0f..1f)
+                Slider(value = value, onValueChange = { value = it }, valueRange = 0f..1f)
             }
         },
         confirmButton = {
-            androidx.compose.material3.Button({ onPick(curArgb) }) { Text("Use colour") }
+            Button({ onPick(curArgb) }) { Text("Use colour") }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onDismiss) { Text("Cancel") }
+            TextButton(onDismiss) { Text("Cancel") }
         },
     )
 }
@@ -451,8 +431,8 @@ private fun PenmanshipSettings(s: AppSettings) {
     Chips("Shapes", AppSettings.LEVELS, s.pShapes) { s.pShapes = it }
     Chips("Snap to level and upright", AppSettings.LEVELS, s.pLevel) { s.pLevel = it }
     Chips("Hold time", listOf("0.3 s", "0.5 s", "0.8 s", "1.2 s"), s.pHold) { s.pHold = it }
-    GesturesSettings(s)
     SelectionSettings(s)
+    GesturesSettings(s)
     PenButtonSettings(s)
     PensSettings(s)
 }
@@ -543,12 +523,12 @@ internal fun SettingsCard(content: @Composable () -> Unit) {
 private fun NexusSettings(s: AppSettings) {
     val sty = LocalSty.current
     Text("Topic colours", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        NexusPalette.ALL.forEachIndexed { i, p ->
+    EvenGrid(NexusPalette.ALL.size) { i ->
+        NexusPalette.ALL[i].let { p ->
             val on = i == s.nexusPalette
             val stops = if (sty.dark) p.dark else p.light
             Column(
-                Modifier.width(168.dp).stySoft(StyShapes.Md, sunk = on)
+                Modifier.fillMaxWidth().stySoft(StyShapes.Md, sunk = on)
                     .then(if (on) Modifier.border(2.dp, sty.honeyText, StyShapes.Md) else Modifier)
                     .clickable(onClickLabel = p.name) { s.nexusPalette = i }.padding(StySize.space3),
                 verticalArrangement = Arrangement.spacedBy(StySize.space2),
@@ -559,9 +539,9 @@ private fun NexusSettings(s: AppSettings) {
                 Row(horizontalArrangement = Arrangement.spacedBy(StySize.space1), verticalAlignment = Alignment.CenterVertically) {
                     stops.forEach { c -> androidx.compose.foundation.layout.Box(Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(c))) }
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    if (on) Text("In use", color = sty.honeyText, style = MaterialTheme.typography.labelSmall)
+                    if (on) SvgIcon("M20 6L9 17l-5-5", sty.honeyText, 16.dp)
                 }
-                Text(p.name, color = sty.ink, style = MaterialTheme.typography.titleSmall)
+                Text(p.name, color = sty.ink, style = MaterialTheme.typography.titleMedium)
             }
         }
     }
@@ -595,7 +575,7 @@ private fun TrashSettings(lib: Library, ui: LibUi) {
             if (why != null) android.widget.Toast.makeText(context, "Could not empty the trash: $why", android.widget.Toast.LENGTH_LONG).show()
             ui.changed()
         } }, enabled = lib.trash.isNotEmpty(),
-        colors = ButtonDefaults.buttonColors(containerColor = sty.danger),
+        colors = ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = androidx.compose.ui.graphics.Color.White),
     ) { Text("Empty the trash for good") }
 }
 
@@ -671,7 +651,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         PairOtherSettings(sync, shown)
         AtriumMoveSettings(sync, shown)
         Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.syncNow() }?.let { Toast.makeText(context, "Could not sync: $it", Toast.LENGTH_LONG).show() } } }, enabled = !sync.syncing) { SteadyText(if (sync.syncing) "Syncing…" else "Sync now", listOf("Syncing…", "Sync now")) }
-        Note("The tablet syncs while the app is open.")
+        Note("This device syncs while the app is open.")
         return
     }
     var addr by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
@@ -693,8 +673,8 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
     when (step) {
         1 -> {
             Text("Find your atrium", color = sty.ink, style = MaterialTheme.typography.titleMedium)
-            Note("Pair this tablet with your atrium to sync your notes.")
-            androidx.compose.material3.OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth().tourTarget("settings.pair"))
+            Note("Pair this device with your atrium to sync your notes.")
+            OutlinedTextField(addr, { addr = it.trim(); typed = true }, label = { Text("Atrium address (for example 192.168.2.178:7879)") }, singleLine = true, modifier = Modifier.fillMaxWidth().tourTarget("settings.pair"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.search() }; loneAtrium(sync.found, addr)?.let { addr = it; typed = false } } },
                     enabled = !sync.searching) { Text(if (sync.searching) "Looking on this network…" else "Look again") }
@@ -704,14 +684,14 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
             Button({ step = 2 }, enabled = addr.isNotEmpty()) { Text("Next") }
         }
         2 -> {
-            Text("Set up this tablet", color = sty.ink, style = MaterialTheme.typography.titleMedium)
+            Text("Set up this device", color = sty.ink, style = MaterialTheme.typography.titleMedium)
             Note("Choose these now: a change later only applies to notes that arrive after it. Both are in Settings, Storage too.")
             Chips("What this device keeps of notes from other devices", StorageChoice.entries.map { it.label }, choice.ordinal) { choice = StorageChoice.entries[it] }
             Note(choice.help)
             if (choice != StorageChoice.FULL) { // Full sync keeps every note: nothing to make room for
                 Text("Room for opened notes", color = sty.ink, style = MaterialTheme.typography.titleMedium)
                 Note("Notes you open that are not kept here stay for later. When they take more than this, the ones opened longest ago are removed from this device; the atrium keeps them.")
-                androidx.compose.material3.OutlinedTextField(roomText, { roomText = it; roomError = false }, label = { Text("Limit in GB, empty for no limit") }, singleLine = true, isError = roomError,
+                OutlinedTextField(roomText, { roomText = it; roomError = false }, label = { Text("Limit in GB, empty for no limit") }, singleLine = true, isError = roomError,
                     supportingText = if (roomError) ({ Text("Enter a number of GB, or leave it empty.") }) else null)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
@@ -723,7 +703,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
             Text("Magic words", color = sty.ink, style = MaterialTheme.typography.titleMedium)
             Note("On the atrium, choose File, Pair new device (or Settings, Devices): it shows four magic words.")
             // The words are a one-time secret: no autocorrect, and a password-type field so the keyboard does not learn them.
-            androidx.compose.material3.OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(words, { words = it }, label = { Text("The four magic words") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
             val reading = if (words.isBlank()) WordReading.EMPTY else sync.readWords(words)
             // The words the one being typed could become: a tap finishes it.
@@ -756,7 +736,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
         else -> {}
     }
     (sync.pairing as? PairState.Emoji)?.let { e ->
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = {}, title = { Text("Do these match the atrium?") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                 Text(e.chars, style = MaterialTheme.typography.displaySmall)
@@ -764,7 +744,7 @@ private fun SyncSettings(sync: SyncCore, shown: Boolean) {
                 Text("Check that the atrium shows the same six symbols in the same order, then approve there too.")
             } },
             confirmButton = { Button({ scope.launch { kotlinx.coroutines.withContext(io) { sync.confirmEmoji(true) } } }) { Text("They match") } },
-            dismissButton = { androidx.compose.material3.TextButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.confirmEmoji(false) } } }) { Text("They don't match") } },
+            dismissButton = { TextButton({ scope.launch { kotlinx.coroutines.withContext(io) { sync.confirmEmoji(false) } } }) { Text("They don't match") } },
         )
     }
 }
@@ -836,7 +816,7 @@ private fun HelpSettings() {
         Text("Getting started", color = sty.ink, style = MaterialTheme.typography.titleSmall)
         GettingStartedList()
         if (GettingStarted.open.size < StartBranch.entries.size) {
-            androidx.compose.material3.TextButton({ GettingStarted.reset(context) }) { Text("Show these under the help buttons again", color = sty.honeyText) }
+            TextButton({ GettingStarted.reset(context) }) { Text("Show these under the help buttons again", color = sty.honeyText) }
         }
     }
 }
@@ -927,7 +907,7 @@ private fun LegalText(name: String) {
 @Composable
 internal fun Note(text: String, special: Boolean = false) {
     val sty = LocalSty.current
-    Text(text, color = if (special) sty.honeyText else sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
+    Text(text, color = if (special) sty.honeyText else sty.inkMuted, style = MaterialTheme.typography.bodyLarge)
 }
 
 private val PEN_COLOURS = listOf("Black" to 0xFF000000.toInt(), "Blue" to 0xFF1B3A8A.toInt(), "Red" to 0xFFC0392B.toInt(), "Green" to 0xFF2E7D32.toInt(), "Orange" to 0xFFD9772B.toInt(), "Purple" to 0xFF6A3FA0.toInt())

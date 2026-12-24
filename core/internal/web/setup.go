@@ -25,6 +25,8 @@ type SetupDeps struct {
 	ConfigDir string // where this device's key lives
 	Vault     string // the notes folder, shown when this computer replaces a lost atrium
 	Logf      func(string, ...any)
+	// ChangeFolder goes back to choosing the notes folder. Nil when the app was started with one (--vault).
+	ChangeFolder func() error
 	// Done is called once, when setup is finished: "device" once paired (the
 	// atrium is saved in Settings), "atrium" when chosen, "recover" when this
 	// computer replaces an atrium that is gone. The app then starts the core
@@ -83,6 +85,9 @@ func NewSetup(d SetupDeps) http.Handler {
 	mux.HandleFunc("POST /api/setup/new-key", st.newKey)
 	mux.HandleFunc("POST /api/setup/atrium", st.becomeAtrium)
 	mux.HandleFunc("POST /api/setup/recover", st.recoverAtrium)
+	if st.ChangeFolder != nil {
+		mux.HandleFunc("POST /api/setup/change-folder", st.changeFolder)
+	}
 	return s.recoverer(s.logger(s.guard(mux)))
 }
 
@@ -102,6 +107,7 @@ func (st *setup) get(w http.ResponseWriter, r *http.Request) {
 	if st.Vault != "" {
 		out["vault"] = st.Vault
 		out["vault_empty"] = folderEmpty(st.Vault)
+		out["change_folder"] = st.ChangeFolder != nil
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -118,6 +124,22 @@ func folderEmpty(dir string) bool {
 		}
 	}
 	return true
+}
+
+// changeFolder undoes a wrong choice of folder, which has been left as it was until setup is finished.
+func (st *setup) changeFolder(w http.ResponseWriter, r *http.Request) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.finished != "" || (st.join != nil && (st.join.State == "connecting" || st.join.State == "emoji")) {
+		fail(w, http.StatusConflict, "busy", "Finish or cancel the pairing first.")
+		return
+	}
+	if err := st.ChangeFolder(); err != nil {
+		st.Logf("setup: changing the folder: %v", err)
+		fail(w, http.StatusInternalServerError, "internal", "The folder could not be changed.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // hostName is the computer's name, as a device name the atrium accepts ("" if not).

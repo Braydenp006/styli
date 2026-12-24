@@ -116,10 +116,10 @@ All gathered in phase 6.5 of the roadmap in `DESIGN.md` (2026-12-15); the full l
 
 Each is a `shortcut:` comment in the code, so `/ponytail-debt` lists them.
 
-- The first scan hashes every file while holding the vault's lock (`vault/scan.go`), and Reindex rereads every note (`store/index.go`).
+- The first scan hashes every file while holding the vault's lock (`vault/scan.go`).
 - The device reads every base on each call (`syncdev/storage.go`), and a version over 16 MiB can't be fetched (`syncdev/history.go`).
 - Ink merging compares every pair of objects (`ink/merge.go`).
-- The web Nexus draws every note and link each frame (`nexus.js`); the folder tree fetches up to 5,000 titles on each reload (`foldertree.js`).
+- The folder tree fetches up to 5,000 titles on each reload (`foldertree.js`).
 - The editor copies the whole note on each keystroke (`tools/editor/src/editor.js`).
 - Only 500 topics are named (`web/ai.go`).
 - The diff view has no proper Myers diff (`diff.js`).

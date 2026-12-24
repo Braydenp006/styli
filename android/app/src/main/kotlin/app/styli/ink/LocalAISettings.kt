@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -89,7 +88,7 @@ internal fun LocalAISettings(sync: SyncCore) {
             val got = withContext(Dispatchers.IO) { runCatching { JSONObject(sync.localAIJson(ramMB)) }.getOrNull() }
             snap = got
             val dl = got?.optJSONObject("download")
-            delay(if (dl != null && dl.optString("error").isEmpty()) 800 else 4000)
+            delay(if (got == null) 200 else if (dl != null && dl.optString("error").isEmpty()) 800 else 4000) // the core may still be opening: ask again soon
         }
     }
 

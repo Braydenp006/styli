@@ -27,7 +27,7 @@ sealed interface RelatedUi {
 
 /** The decisions behind the related-notes section, as plain functions so they can be tested without a device. */
 object RelatedState {
-    const val NOT_LOCAL = "Not on this tablet yet"
+    const val NOT_LOCAL = "Not on this device yet"
 
     /** Ask only while paired, the atrium is not too old for it, and the screen is in front (the caller's scope). */
     fun shouldLoad(paired: Boolean, supported: Boolean, onScreen: Boolean) = paired && supported && onScreen

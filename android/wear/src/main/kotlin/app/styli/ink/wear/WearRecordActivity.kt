@@ -171,7 +171,7 @@ private fun RecordScreen(shotState: String?) {
                     PausePlayIcon(paused = recorder.paused, color = Cream, modifier = Modifier.size(15.dp))
                 }
                 TactileButton(hint = "Discard this recording", onClick = { recorder.discard() }) {
-                    TrashIcon(color = Muted, modifier = Modifier.size(15.dp))
+                    TrashIcon(color = Recording, modifier = Modifier.size(15.dp))
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -184,8 +184,8 @@ private fun RecordScreen(shotState: String?) {
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center
             )
-        } else {
-            Caption(paused = recorder.paused, shotState = shotState)
+        } else if (!recorder.recording) { // while recording, its buttons stand there
+            Caption(shotState)
         }
     }
 }
@@ -379,31 +379,23 @@ private fun TrashIcon(color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Caption(paused: Boolean, shotState: String?) {
+private fun Caption(shotState: String?) {
     val pending = WearTransfer.pendingCount
-    val status = WearTransfer.lastStatus
-    val text = when {
-        shotState == "synced" -> "Saved · synced to atrium"
-        pending == 1 -> "1 recording waiting for the phone"
-        pending > 1 -> "$pending recordings waiting for the phone"
-        else -> status.ifEmpty { "Tap to record to your phone" }
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (paused) {
-            Text(text = "Paused", color = Honey, fontFamily = Body, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        }
-        if (text.isNotEmpty()) {
-            Text(
-                text = text,
-                color = Muted,
-                fontFamily = Body,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-    }
+    val waiting = shotState != "synced" && pending > 0
+    Text(
+        text = when {
+            shotState == "synced" -> "Saved · synced to atrium"
+            pending == 1 -> "1 waiting for the phone"
+            pending > 1 -> "$pending waiting for the phone"
+            else -> WearTransfer.lastStatus.ifEmpty { "Tap to record to your phone" }
+        },
+        color = if (waiting) Honey else Muted,
+        fontFamily = Body,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(horizontal = 16.dp)
+    )
 }
 
 private fun formatDuration(ms: Long): String {

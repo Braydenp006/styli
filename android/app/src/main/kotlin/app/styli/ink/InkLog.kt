@@ -37,7 +37,7 @@ private fun idBytes(id: String): ByteString {
     return ByteString.copyFrom(ByteArray(id.length / 2) { id.substring(it * 2, it * 2 + 2).toInt(16).toByte() })
 }
 
-private fun idString(b: ByteString) = b.toByteArray().joinToString("") { "%02x".format(it) }
+private fun idString(b: ByteString) = b.toByteArray().toHexString()
 
 /** Writes a page's events as the ink log: records, each a varint length then a Record message. [device] and a counter go on every event. */
 class InkLogWriter(private val device: String, private var seq: Long = 0, private val clock: () -> Long = System::currentTimeMillis) {
@@ -201,8 +201,11 @@ object InkLogReader {
         val highlights = LinkedHashMap<String, TextHighlight>() // not layers: nothing to place
         val fills = LinkedHashMap<String, Fill>(); val pictures = LinkedHashMap<String, Picture>(); val charts = LinkedHashMap<String, Chart>()
         // A new object takes its place by the format's plain rules: tables and fills at the bottom, everything else on top.
-        fun place(id: String, known: Boolean, bottom: Boolean) { if (!known) { if (bottom) order.add(0, id) else order.add(id) } }
-        fun drop(id: String, from: MutableMap<String, *>) { from.remove(id); order.remove(id) }
+        // What was removed leaves [order] in one go, when something needs its place: one search a removal is slow on a page much erased.
+        val gone = HashSet<String>()
+        fun sweep() { if (gone.isNotEmpty()) { order.removeAll(gone); gone.clear() } }
+        fun place(id: String, known: Boolean, bottom: Boolean) { if (!known) { if (id in gone) sweep(); if (bottom) order.add(0, id) else order.add(id) } }
+        fun drop(id: String, from: MutableMap<String, *>) { from.remove(id); gone.add(id) }
         val last = HashMap<String, Long>()
         var first = true
         while (true) {
@@ -241,16 +244,16 @@ object InkLogReader {
                         x += s.getDx(i); y += s.getDy(i); if (i < s.dtCount) t += s.getDt(i)
                         pts.add(Pt(x.toFloat(), y.toFloat(), t, p(i + 1)))
                     }
-                    if (id !in items) order.add(id)
+                    place(id, id in items, false)
                     items[id] = Item(id, app.styli.ink.proto.Tool.forNumber(s.toolValue) ?: app.styli.ink.proto.Tool.TOOL_PEN, s.color, s.width, pts)
                 }
-                Event.KindCase.STROKE_ERASED -> { items.remove(id); order.remove(id) }
+                Event.KindCase.STROKE_ERASED -> drop(id, items)
                 Event.KindCase.TEXT_BOX_SET -> {
                     val t = e.textBoxSet
-                    if (id !in texts) order.add(id)
+                    place(id, id in texts, false)
                     texts[id] = TextBox(id, t.x.toFloat(), t.y.toFloat(), t.width.toFloat(), t.fontSize.toFloat(), t.text, t.color, t.highlight, (t.angle * PI / 18000.0).toFloat())
                 }
-                Event.KindCase.TEXT_BOX_REMOVED -> { texts.remove(id); order.remove(id) }
+                Event.KindCase.TEXT_BOX_REMOVED -> drop(id, texts)
                 Event.KindCase.TABLE_SET -> { place(id, id in tables, bottom = true); tables[id] = table(id, e.tableSet) }
                 Event.KindCase.TABLE_REMOVED -> drop(id, tables)
                 Event.KindCase.SHAPE_SET -> { place(id, id in shapes, false); shapes[id] = shape(id, e.shapeSet) }
@@ -267,7 +270,7 @@ object InkLogReader {
                 Event.KindCase.CHART_REMOVED -> drop(id, charts)
                 Event.KindCase.PAGE_SET -> page = e.pageSet
                 Event.KindCase.Z_MOVED -> {
-                    order.remove(id)
+                    gone.add(id); sweep()
                     val above = e.zMoved.above
                     val at = if (above.isEmpty) 0 else order.indexOf(idString(above)) + 1
                     order.add(at, id)
@@ -282,6 +285,7 @@ object InkLogReader {
             }
         }
         require(!first) { "not an ink log: it has no header" } // nothing at all, or only a damaged start
+        sweep()
         val model = PageModel(page)
         model.load(page, items.values.toList(), texts.values.toList(), order, tables.values.toList(), shapes.values.toList(), connectors.values.toList(), fills.values.toList(), pictures.values.toList(), charts.values.toList(), highlights.values.toList())
         return Result(model, last)

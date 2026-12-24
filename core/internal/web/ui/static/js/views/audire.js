@@ -2,7 +2,8 @@
 // computer that can record. Below the list, Audire's settings: when notes are filled out, where, and (on the
 // desktop app) the speech model and the programs that record and transcribe.
 import { api, ApiError } from "../api.js";
-import { h, setChildren } from "../dom.js";
+import { h, setChildren, skeletons } from "../dom.js";
+import { emptyPage } from "../artcards.js";
 import { icon, folderIcon } from "../icons.js";
 import { folderColor } from "../folders.js";
 import { href } from "../router.js";
@@ -50,7 +51,7 @@ document.addEventListener("audire-changed", () => { if (element.isConnected) loa
 async function load() {
   const seq = ++loadSeq;
   clearTimeout(timer);
-  if (!recs.length) status.textContent = "Loading…";
+  if (!settings) setChildren(list, skeletons(5, "fv-row"));
   try {
     const r = await api.get("/api/audire");
     if (seq !== loadSeq) return;
@@ -71,6 +72,7 @@ async function load() {
   } catch (err) {
     if (seq !== loadSeq) return;
     status.textContent = "";
+    element.classList.remove("is-empty");
     list.removeAttribute("role"); // a message, not rows: not a list while it shows
     setChildren(list, h("div", { class: "banner banner--danger", role: "alert" },
       h("span", { class: "grow" }, err instanceof ApiError ? err.message : "Something went wrong."),
@@ -91,8 +93,17 @@ const childrenOf = (parent) => folders.filter((f) => f.startsWith(parent + "/") 
   .sort((a, b) => folderName(a).toLowerCase().localeCompare(folderName(b).toLowerCase()));
 
 function drawList() {
+  const none = !recs.length && !folders.length;
+  const was = element.classList.contains("is-empty");
+  element.classList.toggle("is-empty", none);
+  if (none) { // the apps' drawn page, inked once and not at every reload
+    if (was) return;
+    folderBox.hidden = true;
+    list.removeAttribute("role");
+    return setChildren(list, emptyPage("audire", canRecordHere() ? { onRecord: () => startRecording() } : {}));
+  }
   const hasSubs = folders.length > 0;
-  folderBox.hidden = !recs.length && !hasSubs;
+  folderBox.hidden = !hasSubs; // with no folders there is nothing to choose
   if (!folderBox.hidden) {
     const rootCount = recs.filter((r) => folderOf(r) === "").length;
     let subWrap = null;
@@ -159,9 +170,7 @@ function drawList() {
   if (!shown.length) {
     list.removeAttribute("role"); // a message, not rows: not a list while it shows
     setChildren(list, h("p", { class: "list-empty" }, inFolder ? "No recordings in this folder yet. Use Move on a recording to put it here."
-      : recs.length ? "Every recording is in a folder." : canRecordHere()
-        ? "No recordings yet. Press Record before a meeting, a lecture or a call, and jot notes as you would anyway. Afterwards Styli writes down what was said and fills out your notes from it."
-        : "No recordings yet."));
+      : recs.length ? "Every recording is in a folder." : "No recordings yet."));
     return;
   }
   list.setAttribute("role", "list"); // rows again: a list holds only those
@@ -323,8 +332,8 @@ function drawSettings() {
   const tap = h("input", { type: "checkbox", checked: settings.tap_only, onchange: () => save({ tap_only: tap.checked }) });
   const parts = [
     h("h2", {}, "Settings"),
-    h("label", { class: "setting-check" }, tap, h("span", {}, h("strong", {}, "Fill out notes only when I tap"),
-      h("span", { class: "hint" }, "Otherwise they're filled out by themselves once the transcript is written."))),
+    h("div", {}, h("label", { class: "sty-toggle" }, tap, h("span", {}), "Fill out notes only when I tap"),
+      h("p", { class: "sty-help" }, "Otherwise they're filled out by themselves once the transcript is written.")),
   ];
   if (settings.device) parts.push(whereBox());
   if (canRecordHere()) parts.push(speechBox);

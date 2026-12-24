@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,8 +42,8 @@ internal fun AppBackupSettings() {
             title = { Text("Back up settings to Google?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
-                    Note("Android will back up Styli's settings on this tablet, such as accessibility, to your Google account, so a new tablet can get them back.")
-                    Note("Your notes, this device's key and its pairing are never backed up. After a restore, pair this tablet again.")
+                    Note("Android will back up Styli's settings on this device, such as accessibility, to your Google account, so a new tablet can get them back.")
+                    Note("Your notes, this device's key and its pairing are never backed up. After a restore, pair this device again.")
                 }
             },
             confirmButton = {

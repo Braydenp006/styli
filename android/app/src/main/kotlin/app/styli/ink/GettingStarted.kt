@@ -175,7 +175,7 @@ fun GettingStartedList(showDone: Boolean = true) {
 fun GettingStartedCard() {
     if (!GettingStarted.showing || GettingStarted.open.isEmpty()) return
     val sty = LocalSty.current
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = { GettingStarted.showing = false },
         title = { Text("Where to next?", fontFamily = DisplayFont) },
         text = {
@@ -184,8 +184,8 @@ fun GettingStartedCard() {
                 GettingStartedList(showDone = false)
             }
         },
-        confirmButton = { TextButton({ GettingStarted.showing = false }) { Text("Later", color = sty.ink) } },
-        containerColor = sty.surface,
+        confirmButton = {},
+        dismissButton = { TextButton({ GettingStarted.showing = false }) { Text("Later") } },
     )
 }
 

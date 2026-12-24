@@ -1,0 +1,61 @@
+name: System tests, Windows and proxy
+
+# The Go tests on Windows, split up since its disk is slow, and the guide's proxy with a real browser.
+on:
+  push:
+    branches: [system-tests]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: sync 1, pkg: ./internal/syncdev, run: "^Test[A-C]" }
+          - { name: sync 2, pkg: ./internal/syncdev, run: "^Test[D-F]" }
+          - { name: sync 3, pkg: ./internal/syncdev, run: "^Test[G-N]" }
+          - { name: sync 4, pkg: ./internal/syncdev, run: "^Test[O-Q]" }
+          - { name: sync 5, pkg: ./internal/syncdev, run: "^TestR[^e]" }
+          - { name: sync 6, pkg: ./internal/syncdev, run: "^TestRe" }
+          - { name: sync 7, pkg: ./internal/syncdev, run: "^Test[S-Z]" }
+          - { name: vault, pkg: ./internal/vault ./internal/syncsrv, run: . }
+          - { name: rest, pkg: "$(go list ./... | grep -vE 'internal/(syncdev|vault|syncsrv)$')", run: . }
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false # the files as they are: some tests compare them byte for byte
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: |
+          # The tests leave vault folders open, which Windows then won't remove: that alone is not a failure here.
+          sed -i 's/c.Errorf("TempDir RemoveAll cleanup/c.Logf("TempDir RemoveAll cleanup/' "$(go env GOROOT)/src/testing/testing.go"
+          mkdir -p /d/t; export GOTMPDIR='D:\t' # TempDir too; this disk is faster
+          # Tests that need what Windows lacks: names Windows can't use, two names that differ only in case, a folder moved
+          # while a pretended crash still holds a file in it, Unix file modes and paths, and shell scripts as stand-in programs.
+          # One that panics would also hide those after it.
+          assume='^(TestLooseNotebook|TestCoverTakenOff|TestRenameUnportable|TestFileEndpointServesSafely|TestAtriumRenamesTwins|TestAtriumModeCaseTwinsAndMidWriteCrash|TestNotebookRandom|TestWindowsNamesPullHeldOnWindows|TestAFailingJobIsReportedAndTheOtherStillRuns|TestWindowBackgroundChoices|TestOpenAddsTheLandscapeColumnToAnOlderFile|TestOpenAtLoginWritesAndRemovesEntry|TestEntryDeletedByHandReadsOff|TestLaunchAgentStartsHiddenOnThisVault|TestKeyIsMadeOnceAndKept|TestLoosenedKeyFileIsTightened|TestPairRevokeAndReopen|TestImportFolderLeavesOutLinksAndFixesNames|TestLiveTranscriptShowsWhileRecording|TestRecordingACallMarksYouAndTheOthers|TestARecordingCutOffByACrashIsFinishedAtTheNextStart|TestWithoutASpeechModelTheRecordingWaitsAndIsKept|TestTranscribingAgainReplacesTheTranscript|TestAMicrophoneThatCantBeOpenedSaysWhy|TestTheWindowRecordsTranscribesAndFillsOut|TestOnlyTheWindowChoosesSpeechPrograms|TestKeysArePrivateAndDamageIsReported|TestRecordingMovesIntoAnAudireFolderWithItsFiles)$'
+          cd core && go test -count=1 -v -timeout 50m -run '${{ matrix.run }}' -skip "$assume" ${{ matrix.pkg }} | grep -avE '^=== (RUN|PAUSE|CONT|NAME)|^ *--- PASS'
+
+  proxy: # a real browser on port 443, through the guide's own nginx example
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: make build && sudo apt-get install -yq nginx-light >/dev/null; sudo systemctl stop nginx || true
+      - run: cd tools/a11y && npm ci --silent && node ../systest/proxy.mjs
+

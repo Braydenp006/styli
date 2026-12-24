@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -50,16 +51,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +93,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.styli.ink.proto.Template
@@ -177,6 +175,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     val sty = LocalSty.current
     val context = LocalContext.current
     val phone = isPhone()
+    val searchBelow = phone || ui.panelOpen && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 900
     val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.let { minOf(it.screenWidthDp, it.screenHeightDp) }
     val drag = remember { DragState() }
     val hover by remember { derivedStateOf { drag.over() } }
@@ -398,12 +397,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         fullSyncAsked = true
         fullSyncUnfinished = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.storage().fullSyncPending }.getOrDefault(false) }
     }
-    if (fullSyncUnfinished) androidx.compose.material3.AlertDialog(
+    if (fullSyncUnfinished) AlertDialog(
         onDismissRequest = { fullSyncUnfinished = false },
         title = { Text("Full sync incomplete") },
         text = { Text("Some notes are not on this device yet. Return to Settings to continue.") },
         confirmButton = { Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 4 }) { Text("Go to Settings") } },
-        dismissButton = { androidx.compose.material3.TextButton({ fullSyncUnfinished = false }) { Text("Later") } },
+        dismissButton = { TextButton({ fullSyncUnfinished = false }) { Text("Later") } },
     )
     AtriumMovedPrompt(sync) // a new atrium that replaces a lost one: follow it?
 
@@ -490,10 +489,12 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 if (file.hasPages) DropdownMenuItem({ Text("Cover...") }, { menu = false; coverFor = file })
                 if (file.hasPages) DropdownMenuItem({ Text("Export as PDF") }, { menu = false; onExport(file) })
                 if (file.hasPages) DropdownMenuItem({ Text("Export chosen pages as PDF") }, { menu = false; onExportChosen(file) })
-                DropdownMenuItem({ Text("Delete") }, { menu = false; action = Action.DeleteFile(folder, file) })
+                DropdownMenuItem({ Text("Delete") }, { menu = false; action = Action.DeleteFile(folder, file) }, danger = true)
             }
         }
     }
+
+    var enterFolder: (Folder) -> Unit = { ui.openFolder = it } // set where the page is drawn (below)
 
     @Composable
     fun FolderTile(folder: Folder) {
@@ -507,7 +508,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 folder, w, total, hover === folder,
                 Modifier.alpha(if (drag.item?.folder === folder) 0.3f else 1f).graphicsLayer { scaleX = grow; scaleY = grow }
                     .dropTarget(drag, folder)
-                    .dragSource(drag, item, { if (ui.selecting) ui.toggle(folder) else ui.openFolder = folder }, { menu = true }, { moved(item, it) }, enabled = !ui.selecting, onTrash = { trashed(item) }),
+                    .dragSource(drag, item, { if (ui.selecting) ui.toggle(folder) else enterFolder(folder) }, { menu = true }, { moved(item, it) }, enabled = !ui.selecting, onTrash = { trashed(item) }),
                 picked = if (ui.selecting) folder in ui.selected else null,
             )
             DropdownMenu(menu, { menu = false }) {
@@ -517,7 +518,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 DropdownMenuItem({ Text("Rename folder") }, { menu = false; action = Action.RenameFolder(folder) })
                 DropdownMenuItem({ Text("Move to folder") }, { menu = false; action = Action.MoveFolder(folder) })
                 DropdownMenuItem({ Text("Sum up this folder") }, { menu = false; sumUp(folder, folder.files.toList(), folder.name, "From the notes in " + folder.name + ".") })
-                DropdownMenuItem({ Text("Delete folder") }, { menu = false; action = Action.DeleteFolder(folder) })
+                DropdownMenuItem({ Text("Delete folder") }, { menu = false; action = Action.DeleteFolder(folder) }, danger = true)
             }
         }
     }
@@ -541,9 +542,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var recordingBar by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) } // where the recording bar's glass is
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val sideBar = !phone && cfg.screenWidthDp > cfg.screenHeightDp
-    // The glass section pill's footprint in tablet landscape: 8 dp in from the edge, 76 dp of tabs, 8 dp of gap.
+    // The section bar's footprint in tablet landscape: 12 dp in from the edge, then 52 dp of tabs.
     // Everything anchored to the left keeps this much clear of it (the pill itself is a floating overlay).
-    val railW = if (sideBar) 56.dp + StySize.space2 * 2 else 0.dp
+    val railW = if (sideBar) RAIL_W + StySize.space3 else 0.dp
+    val panelW = if (phone) cfg.screenWidthDp.dp - DRAWER_TAB_W - StySize.space4 else PANEL_WIDE // open on a phone, the tab still fits beside it
     // A recording in the pill makes it taller (portrait); in tablet landscape it stands upright inside the pill, so the
     // pill does not widen. What is beside it moves to make room, in step with the pill's own growth. The full view covers
     // everything, so this stays put while it is open.
@@ -578,6 +580,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         LocalPillDock provides pillDock,
         LocalPillVertical provides sideBar,
         LocalGlassBackdrop provides glassBackdrop,
+        LocalBarTuck provides { away -> barMinimized = away && pillDock.item == null && !((AudireLive.note != null || AudireLive.starting) && !AudireLive.expanded) },
     ) {
     Box(Modifier.fillMaxSize().background(sty.bg)) {
         Box(
@@ -599,8 +602,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             Box(Modifier.fillMaxSize().clipToBounds()) {
             Box(
                 // On a phone the panel would leave the page a sliver, so it lies over the page instead of pushing it aside.
-                Modifier.fillMaxSize().then(if (panelSettled && !phone) Modifier.padding(start = PANEL_W + railW) else Modifier)
-                    .graphicsLayer { translationX = if (panelSettled || phone) 0f else slide.value * (PANEL_W + railW).toPx() },
+                Modifier.fillMaxSize().then(if (panelSettled && !phone) Modifier.padding(start = panelW + railW) else Modifier)
+                    .graphicsLayer { translationX = if (panelSettled || phone) 0f else slide.value * (panelW + railW).toPx() },
             ) {
                 // The Tabularium stays built while another tab shows (only hidden), and Settings and the Nexus once opened: switching
                 // back then shows them at once, where they were. The other tabs are built when shown and let go when left.
@@ -627,65 +630,90 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     if (tab == 3) Column(Modifier.fillMaxSize()) {
                         TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
                     }
+                    val folderSwipeScope = androidx.compose.runtime.rememberCoroutineScope()
+                    val pageLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+                    val pageShots = remember { java.util.IdentityHashMap<Folder, androidx.compose.ui.graphics.ImageBitmap>() }
+                    LaunchedEffect(ui.version, sty, cfg) { pageShots.clear() } // a change to the library or the screen: the pictures no longer match
+                    // A folder opened from the page: a picture of the page is taken first, for the swipe back.
+                    enterFolder = { f ->
+                        folderSwipeScope.launch {
+                            runCatching { pageLayer.toImageBitmap() }.onSuccess { pageShots[inFolder ?: lib.root] = it }
+                            ui.openFolder = f
+                        }
+                    }
                     val folderSwipeX = remember { androidx.compose.animation.core.Animatable(0f) }
                     val folderEnter = remember { androidx.compose.animation.core.Animatable(1f) } // the folder above fades in where it was left
-                    val folderSwipeScope = androidx.compose.runtime.rememberCoroutineScope()
                     val screenWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { screenDp.dp.toPx() }
+                    // The page a swipe back uncovers: a picture of the folder above, kept as it was left (when its folder was opened),
+                    // coming in from a quarter of the way over, as on the iPhone.
+                    val behind = inFolder?.let { f -> pageShots[f.parent ?: lib.root] }
+                    if (tab == 0 && behind != null) Canvas(Modifier.fillMaxSize().graphicsLayer {
+                        alpha = if (folderSwipeX.value > 0f) 1f else 0f
+                        translationX = -(screenWidthPx - folderSwipeX.value).coerceAtLeast(0f) * 0.25f
+                    }) { drawImage(behind) }
                     Column(
                         Modifier.fillMaxSize().shownOnlyIf(tab == 0)
                             .graphicsLayer {
                                 translationX = folderSwipeX.value
-                                alpha = folderEnter.value * (if (inFolder != null) (1f - folderSwipeX.value / (screenWidthPx * 1.5f)).coerceIn(0.45f, 1f) else 1f)
-                            },
+                                alpha = folderEnter.value
+                            }
+                            .then(if (behind != null) Modifier.drawBehind { if (folderSwipeX.value > 0f) drawRect(sty.bg, topLeft = Offset(-StySize.space6.toPx(), 0f), size = androidx.compose.ui.geometry.Size(size.width + 2 * StySize.space6.toPx(), size.height)) } else Modifier)
+                            .drawWithContent { pageLayer.record { this@drawWithContent.drawContent() }; drawLayer(pageLayer) },
                     ) {
-                        if (ui.selecting) TitleBar({
-                            Button({ ui.stopSelect() }) { Text("Done") }
-                            Text("${ui.selected.size} selected", Modifier.weight(1f).padding(start = StySize.space2), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineMedium)
-                        }) {
+                        if (ui.selecting) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
                             val any = ui.selected.isNotEmpty()
                             val allPinned = ui.selected.all { (it as? NoteFile)?.pinned ?: (it as Folder).pinned }
-                            OutlinedButton({ ui.selected.forEach { if (it is NoteFile) lib.setPinned(it, !allPinned) else lib.setPinned(it as Folder, !allPinned) }; ui.changed() }, enabled = any) { Text(if (allPinned && any) "Unpin" else "Pin") }
+                            Button({ ui.stopSelect() }) { Text("Done") }
+                            Text("${ui.selected.size}\nselected", Modifier.weight(1f), color = sty.inkMuted, maxLines = 2, style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton({ ui.selected.forEach { if (it is NoteFile) lib.setPinned(it, !allPinned) else lib.setPinned(it as Folder, !allPinned) }; ui.changed() }, enabled = any) { SteadyText(if (allPinned && any) "Unpin" else "Pin", listOf("Unpin", "Pin")) }
                             OutlinedButton({ action = Action.MoveSelected }, enabled = any) { Text("Move") }
-                            OutlinedButton({ onExportMany(ui.selected.toList()); ui.stopSelect() }, enabled = any) { Text("Export as PDF") }
-                            Button({ action = Action.DeleteSelected }, enabled = any, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete") }
+                            Box(
+                                Modifier.size(StySize.touch).alpha(if (any) 1f else 0.4f).stySoft(StyShapes.Md)
+                                    .clickable(any, role = androidx.compose.ui.semantics.Role.Button) { onExportMany(ui.selected.toList()); ui.stopSelect() }.semantics { contentDescription = "Export as PDF" },
+                                contentAlignment = Alignment.Center,
+                            ) { SvgIcon(Icons24.DOWNLOAD, sty.ink, 20.dp) }
+                            Box(
+                                Modifier.size(StySize.touch).alpha(if (any) 1f else 0.4f).clip(StyShapes.Md).background(sty.danger.copy(alpha = 0.14f)).border(1.dp, sty.danger.copy(alpha = 0.35f), StyShapes.Md)
+                                    .clickable(any, role = androidx.compose.ui.semantics.Role.Button) { action = Action.DeleteSelected }.semantics { contentDescription = "Delete" },
+                                contentAlignment = Alignment.Center,
+                            ) { StyIcon(Ic.TRASH, sty.danger, 20.dp) }
                         } else Row(verticalAlignment = Alignment.CenterVertically) {
                             if (inFolder != null) Box(
-                                // Also a place to drop things: a note dragged onto Back moves up a level (a phone shows no path).
-                                Modifier.padding(end = StySize.space3).size(StySize.touch).dropTarget(drag, inFolder.parent ?: lib.root, key = "back" to inFolder)
-                                    .clip(StyShapes.Crumb).background(if (hover === (inFolder.parent ?: lib.root)) sty.honey else sty.honeyTint)
-                                    .clickable { ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
+                                // Also a place to drop things: a note dragged onto Back moves up a level.
+                                Modifier.padding(end = StySize.space2).size(StySize.touch).dropTarget(drag, inFolder.parent ?: lib.root, key = "back" to inFolder)
+                                    .stySoft(StyShapes.Md, fill = if (hover === (inFolder.parent ?: lib.root)) sty.honey else null)
+                                    .clickable(onClickLabel = "Back") { ui.openFolder = inFolder.parent?.takeIf { it !== lib.root } },
                                 contentAlignment = Alignment.Center,
                             ) { Box(Modifier.rotate(180f)) { StyIcon(Ic.CHEVRON, sty.ink, 24.dp) } }
-                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                // The way back up: each folder above this one is a link, and a place to drop things.
-                                val trail = generateSequence(inFolder) { it.parent }.takeWhile { it !== lib.root }.toList().reversed()
+                            // The way back up: each folder above this one is a link, and a place to drop things. A long way scrolls,
+                            // and opens at its end, on the folder's own name.
+                            val trail = generateSequence(inFolder) { it.parent }.takeWhile { it !== lib.root }.toList().reversed()
+                            val trailScroll = rememberScrollState()
+                            LaunchedEffect(inFolder, trailScroll.maxValue) { trailScroll.scrollTo(trailScroll.maxValue) }
+                            Row(Modifier.weight(1f).horizontalScroll(trailScroll), verticalAlignment = Alignment.CenterVertically) {
                                 if (inFolder == null) Text("Tabularium", color = sty.ink, fontFamily = DisplayFont, maxLines = 1, softWrap = false, style = MaterialTheme.typography.headlineLarge)
                                 else {
-                                    // With the folder panel open the path is already on show there, so only the folder's own name is kept;
-                                    // a phone has no room for the path, and the back arrow beside it goes up a level.
-                                    val short = ui.panelOpen || phone
-                                    if (!short) Crumb("Tabularium", hover === lib.root, Modifier.dropTarget(drag, lib.root)) { ui.openFolder = null }
+                                    Crumb("Tabularium", hover === lib.root, Modifier.dropTarget(drag, lib.root)) { ui.openFolder = null }
                                     trail.forEachIndexed { i, f ->
-                                        if (short && i != trail.lastIndex) return@forEachIndexed
-                                        if (!short) Text("/", Modifier.padding(horizontal = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.titleMedium)
+                                        Text("/", Modifier.padding(horizontal = StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.labelLarge)
                                         if (i == trail.lastIndex) {
-                                            f.color?.let { Box(Modifier.padding(end = StySize.space2).size(14.dp).clip(CircleShape).background(Color(it))) }
-                                            Text(f.name, color = sty.ink, fontFamily = DisplayFont, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium)
+                                            f.color?.let { Box(Modifier.padding(end = StySize.space1).size(14.dp).clip(CircleShape).background(Color(it))) }
+                                            Text(f.name, color = sty.ink, fontFamily = DisplayFont, maxLines = 1, softWrap = false, style = MaterialTheme.typography.headlineSmall)
                                         } else Crumb(f.name, hover === f, Modifier.dropTarget(drag, f)) { ui.openFolder = f }
                                     }
                                 }
                             }
-                            // On a phone the search box has a line of its own, under the title (below).
-                            if (!phone) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp).tourTarget("tab.search"), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
-                            Box(Modifier.padding(start = StySize.space3)) { HelpButton(0, "Tabularium", soft = true) }
+                            // On a phone, and beside the open folders on a foldable, the search box has a line of its own, under the title (below).
+                            if (!searchBelow) OutlinedTextField(query, { query = it }, Modifier.width(if (ui.panelOpen) 170.dp else 260.dp).tourTarget("tab.search"), singleLine = true, placeholder = { Text(if (ui.panelOpen) "Search" else "Search by name") })
+                            Box(Modifier.padding(start = StySize.space2)) { HelpButton(0, "Tabularium") }
                             // The plus sits up here with the other buttons, as on the iPhone (it was a floating button by the
                             // write buttons on a tablet).
                             Box(Modifier.padding(start = StySize.space2)) {
                                 Box(
                                     Modifier.size(StySize.touch).tourTarget("tab.add").stySoft(StyShapes.Md).clickable { plusOpen = !plusOpen; menuOpen = false },
                                     contentAlignment = Alignment.Center,
-                                ) { Box(Modifier.rotate(if (plusOpen) 45f else 0f)) { StyIcon(Ic.PLUS, sty.ink, 24.dp) } }
-                                DropdownMenu(plusOpen, { plusOpen = false }) {
+                                ) { Box(Modifier.rotate(androidx.compose.animation.core.animateFloatAsState(if (plusOpen) 45f else 0f, label = "plus turns").value)) { StyIcon(Ic.PLUS, sty.ink, 24.dp) } }
+                                DropdownMenu(plusOpen, { plusOpen = false }, Modifier.width(220.dp)) {
                                     if (settings.dailyNotes) DropdownMenuItem({ Text("Today's note") }, { plusOpen = false; openToday() })
                                     DropdownMenuItem({ Text("New folder") }, { plusOpen = false; action = Action.NewFolder(here) })
                                     DropdownMenuItem({ Text("New Markdown file") }, { plusOpen = false; newMarkdown = here })
@@ -699,17 +727,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                         .clickable { menuOpen = !menuOpen },
                                     contentAlignment = Alignment.Center,
                                 ) { MenuIcon(menuOpen, sty.ink) }
-                                DropdownMenu(menuOpen, { menuOpen = false }) {
+                                DropdownMenu(menuOpen, { menuOpen = false }, Modifier.width(220.dp)) {
                                     DropdownMenuItem({ Text("Select") }, { menuOpen = false; ui.startSelect() })
                                     DropdownMenuItem({ Text("View options") }, { menuOpen = false; action = Action.ViewOptions })
                                 }
                             }
-                        }
-                        if (phone && !ui.selecting) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = StySize.space3).tourTarget("tab.search"), singleLine = true, placeholder = { Text("Search by name") })
-                        Row(Modifier.padding(top = StySize.space2).tourTarget("tab.kinds").horizontalScroll(rememberScrollState()).padding(StySize.space1 + 2.dp), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { // room for the soft shadows, which the scroll would clip
-                            if (query.isNotBlank()) SoftChip(byMeaning, "Match meaning") { byMeaning = !byMeaning }
-                            SoftChip(ui.filter == null, "All") { ui.filter = null }
-                            for (k in FileKind.entries) SoftChip(ui.filter == k, kindLabel(k)) { ui.filter = k }
                         }
                         // A lazy grid: only the cards and covers on screen are composed. The two accordion bodies
                         // stay as one cell each so their fold animation is unchanged; the big lists below are lazy.
@@ -742,7 +764,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 // part way, let go past the middle (or flick) to open it, short of that to put it back.
                                 if (inFolder == null) {
                                     if (ui.panelOpen) return@pointerInput
-                                    val panelPx = (PANEL_W + railW).toPx()
+                                    val panelPx = (panelW + railW).toPx()
                                     val edgePx = DRAWER_EDGE.toPx()
                                     val flick = androidx.compose.ui.input.pointer.util.VelocityTracker()
                                     var fromEdge = false // only a swipe that starts at the screen's left edge pulls the folders (Brayden, Dec 19)
@@ -782,7 +804,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                         folderSwipeScope.launch {
                                             if (go) {
                                                 folderSwipeX.animateTo(screenWidthPx, androidx.compose.animation.core.tween(170))
-                                                folderEnter.snapTo(0f)
+                                                val covered = pageShots[inFolder.parent ?: lib.root] != null // its picture is already in place: no fade
+                                                if (!covered) folderEnter.snapTo(0f)
                                                 ui.openFolder = inFolder.parent?.takeIf { it !== lib.root }
                                                 folderSwipeX.snapTo(0f)
                                                 folderEnter.animateTo(1f, androidx.compose.animation.core.tween(if (StyA11y.calm(context)) 0 else 180))
@@ -810,6 +833,17 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                         ) {
                             // The lists are plain lists, so what this block draws changes only when it is told: reading the version makes it run again after a change.
                             @Suppress("UNUSED_EXPRESSION") ui.version
+                            // The search and the kinds go up with the list, as on the iPhone; the title and its buttons stay.
+                            fullWidth("find") {
+                                Column {
+                                    if (searchBelow) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = StySize.space3).tourTarget("tab.search"), singleLine = true, placeholder = { Text("Search by name") })
+                                    Row(Modifier.tourTarget("tab.kinds").horizontalScroll(rememberScrollState()).padding(top = StySize.space2, bottom = StySize.space2, end = StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { // room for the soft shadows, which the scroll would clip
+                                        if (query.isNotBlank()) SoftChip(byMeaning, "Match meaning") { byMeaning = !byMeaning }
+                                        SoftChip(ui.filter == null, "All") { ui.filter = null }
+                                        for (k in FileKind.entries) SoftChip(ui.filter == k, kindLabel(k)) { ui.filter = k }
+                                    }
+                                }
+                            }
                             if (query.isNotBlank() && byMeaning) {
                                 val found = meaningHits
                                 when {
@@ -925,7 +959,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             var holdMenu by remember { mutableStateOf(false) }
                             Box {
                                 Box(
-                                    Modifier.size(60.dp).tourTarget("tab.quick").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.honey)
+                                    Modifier.size(60.dp).tourTarget("tab.quick").styDepth(Depth.Card, StyShapes.Quick).clip(StyShapes.Quick).background(sty.honey)
                                         .semantics {
                                             contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}"
                                             customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("New handwritten note") { quickInk(); true })
@@ -936,15 +970,15 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) { StyIcon(Ic.LINES, sty.onHoney, 26.dp) }
-                                DropdownMenu(holdMenu, { holdMenu = false }) {
+                                DropdownMenu(holdMenu, { holdMenu = false }, Modifier.width(230.dp)) {
                                     DropdownMenuItem({ Text("New ink note") }, { holdMenu = false; quickInk() }, leadingIcon = { StyIcon(Ic.STYLUS, sty.ink, 20.dp) })
-                                    if (settings.dailyNotes) DropdownMenuItem({ Text("Today's daily note") }, { holdMenu = false; openToday() })
+                                    if (settings.dailyNotes) DropdownMenuItem({ Text("Today's daily note") }, { holdMenu = false; openToday() }, leadingIcon = { SvgIcon(CALENDAR, sty.ink, 20.dp) })
                                 }
                             }
                         } else {
                             // A quick note: straight onto a page in Quick notes, no name to choose; the AI files it later.
                             Box(
-                                Modifier.size(60.dp).tourTarget("tab.quick").shadow(6.dp, StyShapes.Fab).clip(StyShapes.Fab).background(sty.bg.copy(alpha = 0.7f)).background(sty.honeyTint).border(2.dp, sty.honeyText, StyShapes.Fab)
+                                Modifier.size(60.dp).tourTarget("tab.quick").styDepth(Depth.Card, StyShapes.Quick).clip(StyShapes.Quick).background(sty.surface).border(2.dp, sty.honeyText, StyShapes.Quick)
                                     .semantics { contentDescription = if (here === lib.root) "Quick note" else "New note in ${here.name}" }
                                     // The Markdown note, written straight away; inside a folder it is named by the time and not
                                     // a quick note, so the AI does not file it.
@@ -955,7 +989,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                 contentAlignment = Alignment.Center,
                             ) { StyIcon(Ic.LINES, sty.ink, 26.dp) }
                             Box(
-                                Modifier.size(60.dp).clip(StyShapes.Fab).background(sty.honey)
+                                Modifier.size(60.dp).styDepth(Depth.Card, StyShapes.Quick).clip(StyShapes.Quick).background(sty.honey)
                                     .semantics { contentDescription = if (here === lib.root) "New handwritten note" else "New handwritten note in ${here.name}" }
                                     // Inside a folder: a handwritten note there, named by the time (ink has no title line to name it).
                                     .combinedClickable(onClick = quickInk, onLongClick = { if (settings.dailyNotes) openToday() }),
@@ -971,14 +1005,41 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     else Row(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = StySize.space6, bottom = if (sideBar) StySize.space4 else PILL_H + StySize.space2 + StySize.space4 + recRoom), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) { fabWrite() }
                 }
             }
+            val drawerScope = androidx.compose.runtime.rememberCoroutineScope()
+            if (phone && tab == 0 && ui.panelOpen) { // over the page, a tap beside them or Back puts the folders away
+                androidx.activity.compose.BackHandler { ui.panelOpen = false }
+                Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Close the folders") { ui.panelOpen = false })
+            }
             // The panel stays composed (only unplaced while shut), so opening it the first time does not build the whole tree mid-slide.
             // In tablet landscape it runs under the section pill, so the pill frosts the panel's edge and the colours meet.
             // Brayden's folder tab: the panel is a drawer, always a little open at the left edge (beside the rail on a tablet in
             // landscape); shut, none of it shows, only the tab (Brayden, Dec 19).
-            Box(Modifier.width(PANEL_W + railW).fillMaxHeight().shownOnlyIf(tab == 0)
-                .graphicsLayer { translationX = drawerShownPx(slide.value, (PANEL_W + railW).toPx(), (railW + DRAWER_REST).toPx()) - (PANEL_W + railW).toPx() }) {
+            Box(Modifier.width(panelW + railW).fillMaxHeight().shownOnlyIf(tab == 0)
+                .then(if (!ui.panelOpen) Modifier else Modifier.pointerInput(panelW) {
+                    // A swipe left on the open folders puts them away, under the finger (only while open: shut, this lies over the page).
+                    val panelPx = (panelW + railW).toPx()
+                    val flick = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    detectHorizontalDragGestures(
+                        onDragStart = { flick.resetTracking(); panelDragging = true; drawerScope.launch { slideAnim.stop() } },
+                        onDragCancel = { panelDragging = false; drawerScope.launch { slideAnim.animateTo(1f, slideSpring) } },
+                        onDragEnd = {
+                            panelDragging = false
+                            val open = slideAnim.value > 0.5f && flick.calculateVelocity().x > -1200f
+                            ui.panelOpen = open
+                            drawerScope.launch { slideAnim.animateTo(if (open) 1f else 0f, slideSpring) }
+                        },
+                    ) { change, d ->
+                        flick.addPosition(change.uptimeMillis, change.position)
+                        change.consume()
+                        drawerScope.launch { slideAnim.snapTo((slideAnim.value + d / panelPx).coerceIn(0f, 1f)) }
+                    }
+                })
+                .graphicsLayer {
+                    translationX = drawerShownPx(slide.value, (panelW + railW).toPx(), (railW + DRAWER_REST).toPx()) - (panelW + railW).toPx()
+                    alpha = (slide.value * 12f).coerceIn(0f, 1f) // shut, nothing of it or its shadow shows, under the bar either
+                }) {
                 Box(Modifier.then(if (panelSeen) Modifier else Modifier.clearAndSetSemantics { })) {
-                    FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, startPad = if (sideBar) railW else 0.dp, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
+                    FolderPanel(lib, ui, drag, hover, here, onOpen = ::open, onAction = { action = it }, onTrash = ::trashed, covers = phone, width = panelW, startPad = if (sideBar) railW else 0.dp, bottomPad = if (sideBar) 0.dp else PILL_H + StySize.space2 + recRoom)
                 }
             }
             }
@@ -989,11 +1050,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                     val tabY = maxHeight * DRAWER_TAB_AT - DRAWER_TAB_H / 2
                     Box(
-                        Modifier.offset { IntOffset(drawerShownPx(slide.value, (PANEL_W + railW).toPx(), (railW + DRAWER_REST).toPx()).roundToInt(), tabY.roundToPx()) }
+                        Modifier.offset { IntOffset(drawerShownPx(slide.value, (panelW + railW).toPx(), (railW + DRAWER_REST).toPx()).roundToInt(), tabY.roundToPx()) }
                             .size(50.dp, DRAWER_TAB_H)
                             .systemGestureExclusion() // gesture navigation's back swipe leaves the tab to the drag
                             .pointerInput(railW) {
-                                val panelPx = (PANEL_W + railW).toPx()
+                                val panelPx = (panelW + railW).toPx()
                                 val flick = androidx.compose.ui.input.pointer.util.VelocityTracker()
                                 detectHorizontalDragGestures(
                                     onDragStart = { flick.resetTracking(); panelDragging = true; tabScope.launch { slideAnim.stop() } },
@@ -1051,38 +1112,43 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         val barView = androidx.compose.ui.platform.LocalView.current
         val recording = (AudireLive.note != null || AudireLive.starting) && !AudireLive.expanded
         val docked = pillDock.item
-        val expanded = recording || docked != null
         val heavyTint = docked?.tinted == true
         var holdTab by remember { mutableStateOf<Int?>(null) }
-        val sectionMenu: @Composable (Int) -> Unit = { idx ->
-            DropdownMenu(
-                expanded = holdTab == idx,
-                onDismissRequest = { holdTab = null },
-                offset = if (sideBar) androidx.compose.ui.unit.DpOffset(railW, 0.dp) else androidx.compose.ui.unit.DpOffset.Zero,
-            ) {
-                when (idx) {
-                    0 -> {
-                        DropdownMenuItem({ Text("New Markdown note") }, { holdTab = null; tab = 0; newMarkdown = here })
-                        DropdownMenuItem({ Text("New ink note") }, { holdTab = null; tab = 0; creating = true })
-                    }
-                    1 -> DropdownMenuItem({ Text("Open Nexus") }, { holdTab = null; tab = 1 })
-                    2 -> if (AudireLive.note == null) {
-                        DropdownMenuItem({ Text("Open Audire") }, { holdTab = null; tab = 2 })
-                    } else {
-                        DropdownMenuItem({ Text(if (AudireLive.paused) "Resume recording" else "Pause recording") }, { holdTab = null; AudireService.pause(context, !AudireLive.paused) })
-                        DropdownMenuItem({ Text("Stop recording") }, { holdTab = null; AudireService.stop(context) })
-                    }
-                    3 -> DropdownMenuItem({ Text("Open Trash") }, { holdTab = null; tab = 3 })
+        // What holding a section offers: its own making, so it need not be open first. The bar grows up into it (SectionBar's
+        // menu in AppShell.swift); it fades out before the bar closes round the tabs, so nothing slides behind them.
+        var shownHold by remember { mutableStateOf<Int?>(null) }
+        val holdFade = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(holdTab) {
+            if (holdTab != null) { shownHold = holdTab; holdFade.animateTo(1f, androidx.compose.animation.core.tween(180)) }
+            else { holdFade.animateTo(0f, androidx.compose.animation.core.tween(100)); shownHold = null }
+        }
+        LaunchedEffect(tab) { holdTab = null }
+        val holdItems: @Composable (Int, Modifier) -> Unit = { idx, mod ->
+            when (idx) {
+                0 -> {
+                    HoldItem("New Markdown", mod, icon = { StyIcon(Ic.LINES, it, 18.dp) }) { holdTab = null; tab = 0; newMarkdown = here }
+                    HoldItem("New ink note", mod, icon = { StyIcon(Ic.STYLUS, it, 18.dp) }) { holdTab = null; tab = 0; creating = true }
                 }
+                1 -> HoldItem("New path", mod, icon = { StyIcon(Ic.ROUTE, it, 18.dp) }) { holdTab = null; tab = 1; SectionAsk.newPath = true }
+                2 -> if (AudireLive.note != null) {
+                    HoldItem(if (AudireLive.paused) "Resume" else "Pause", mod, icon = { SvgIcon(if (AudireLive.paused) "M8 5v14l11-7z" else "M8 5v14M16 5v14", it, 18.dp) }) { holdTab = null; AudireService.pause(context, !AudireLive.paused) }
+                    HoldItem("Stop recording", mod, icon = { SvgIcon("M6 6h12v12H6z", it, 18.dp) }) { holdTab = null; AudireService.stop(context) }
+                } else HoldItem("Start recording", mod, enabled = !AudireLive.starting, icon = { StyIcon(Ic.MIC, it, 18.dp) }) { holdTab = null; tab = 2; SectionAsk.record = true }
+                3 -> HoldItem("Clear trash", mod, enabled = lib.trash.isNotEmpty(), danger = true, icon = { StyIcon(Ic.TRASH, it, 18.dp) }) { holdTab = null; tab = 3; SectionAsk.clearTrash = true }
             }
         }
+        val expanded = recording || docked != null || shownHold != null
         // While the keyboard is up the tabs step aside, as on the iPhone: a search or a name being typed needs the room, and
         // the pill would only sit over the keyboard. A card docked in the pill (the Paths sheet) stays, without the tabs.
         val typing = @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.WindowInsets.isImeVisible
         val pillGone = typing && docked == null && !recording
         val pillAlign = if (sideBar) Alignment.CenterStart else Alignment.BottomCenter
-        val pillOuterMod = if (sideBar) Modifier.align(pillAlign).padding(start = StySize.space2, top = StySize.space6, bottom = StySize.space6)
-        else Modifier.align(pillAlign).navigationBarsPadding().padding(horizontal = if (phone) StySize.space3 else StySize.space6, vertical = StySize.space2)
+        val pillOuterMod = if (sideBar) Modifier.align(pillAlign).padding(start = StySize.space3, top = StySize.space6, bottom = StySize.space6)
+        else Modifier.align(pillAlign).navigationBarsPadding().padding(horizontal = if (phone) StySize.space3 else StySize.space6).padding(bottom = PILL_GAP)
+        if (holdTab != null) {
+            androidx.activity.compose.BackHandler { holdTab = null }
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { holdTab = null } }) // a tap anywhere on the page closes it
+        }
         if (!pillGone) Box(pillOuterMod) {
             // Shrunk by a scroll (portrait only): landscape standing pill is always icon-only and never resizes on scroll.
             val mini = barMinimized && !expanded && !sideBar
@@ -1097,12 +1163,11 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // together smoothly (never snapping the icons inward before the capsule resizes).
                 val glassSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.84f, stiffness = 360f)
                 val miniT by androidx.compose.animation.core.animateFloatAsState(if (mini) 1f else 0f, glassSpring, label = "pill mini")
-                val rowW = 56.dp
-                val itemH = if (sideBar) 48.dp else (56f - 8f * miniT).dp
+                val itemH = (56f - (if (phone) 12f else 8f) * miniT).dp
                 val labelH = if (sideBar) 0.dp else (14f * (1f - miniT)).dp
                 val labelAlpha = if (sideBar) 0f else (1f - miniT * 1.4f).coerceIn(0f, 1f)
                 val tabItems: @Composable () -> Unit = {
-                    val tabRowMod = (if (sideBar) Modifier.width(rowW).then(if (recording) Modifier else Modifier.heightIn(max = 520.dp)) else Modifier.height(itemH))
+                    val tabRowMod = (if (sideBar) Modifier.width(RAIL_W).heightIn(max = 560.dp).fillMaxHeight() else Modifier.height(itemH + StySize.space1 * 2))
                         .padding(StySize.space1)
                         .onGloballyPositioned { tabsAt = it.positionInRoot() }
                         .pointerInput(sideBar, tabs.size) {
@@ -1158,39 +1223,30 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                             indication = null,
                                             onClick = {
+                                                if (holdTab == i) { holdTab = null; return@combinedClickable }
                                                 if (tab != i) barView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) // a light tick on switching section
                                                 tab = i; if (i == 0) ui.openFolder = null
                                             },
-                                            onLongClick = if (i == 4) null else ({ holdTab = i }),
+                                            onLongClick = if (i == 4) null else ({ holdTab = i }), // Settings makes nothing: nothing to offer
+                                            onLongClickLabel = "More",
                                         ),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
                                 ) {
-                                    StyIcon(ic, if (tab == i) sty.honeyText else sty.ink, 22.dp)
+                                    StyIcon(ic, if (tab == i) sty.honeyText else sty.ink, 22.dp, bold = tab == i)
                                     if (!sideBar && labelH > 0.5.dp) Box(Modifier.height(labelH), contentAlignment = Alignment.TopCenter) {
-                                        Text(label, Modifier.alpha(labelAlpha), color = labelColour, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1, softWrap = false)
+                                        Text(label, Modifier.alpha(labelAlpha), color = labelColour, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false)
                                     }
                                 }
-                                if (i != 4) sectionMenu(i)
                             }
                         }
-                        if (sideBar) Column(Modifier.fillMaxWidth()) {
-                            tabs.indices.forEach { i ->
-                                renderItem(i, Modifier.fillMaxWidth().height(itemH))
-                                // A recording stands upright in the pill between Nexus and Audire, the tab it belongs to.
-                                if (i == 1 && recording) {
-                                    Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space2).height(1.dp).background(sty.edge))
-                                    Box(Modifier.fillMaxWidth().padding(vertical = StySize.space2), contentAlignment = Alignment.Center) {
-                                        if (AudireLive.starting) RecordingSkeleton(vertical = true) else RecordingBarVerticalContent(Modifier.fillMaxWidth())
-                                    }
-                                    Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space2).height(1.dp).background(sty.edge))
-                                }
-                            }
+                        if (sideBar) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+                            tabs.indices.forEach { i -> renderItem(i, Modifier.fillMaxWidth().weight(1f)) } // spread evenly down the bar
                         } else {
                             // Interpolate each tab slot width smoothly between full width and compact icon width so the
                             // pill and icons shrink in lockstep. On tablets keep the shrink subtle (440 -> 358 dp) like iPhone.
-                            val fullW = if (phone) (screenDp - 32f) else minOf(screenDp - 64f, 440f)
-                            val minSlot = if (phone) 52f else 70f
+                            val fullW = minOf(screenDp - (if (phone) 24f else 64f), 440f)
+                            val minSlot = if (phone) 52f else 70.4f
                             val slotW = ((fullW - 8f) / tabs.size).coerceAtLeast(minSlot)
                             val curSlotW = (slotW + (minSlot - slotW) * miniT).dp
                             Row(Modifier.fillMaxHeight()) {
@@ -1200,13 +1256,27 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                 }
                 val glassMod = Modifier
-                    .then(if (sideBar) Modifier else Modifier.widthIn(max = if (phone) (screenDp - 32f).dp else 440.dp)) // a phone on its side keeps the upright width: a docked card grows the pill upward, not across (AppShell.swift)
+                    .then(if (sideBar) Modifier else Modifier.widthIn(max = minOf(screenDp - (if (phone) 24f else 64f), 440f).dp)) // a phone on its side keeps the upright width: a docked card grows the pill upward, not across (AppShell.swift)
                     .onGloballyPositioned { if (recording) recordingBar = it.boundsInRoot() }
-                    .styGlass(pillShape, tinted = heavyTint, vertical = sideBar)
-                    .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f))
+                    .styPaper(pillShape, tinted = heavyTint)
+                    // A docked card that sizes itself under a finger is followed exactly; anything else grows and shuts on a spring.
+                    .animateContentSize(if (docked?.sizesItself == true) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f))
                 if (sideBar) {
                     Row(glassMod, verticalAlignment = Alignment.CenterVertically) {
-                        if (!typing) tabItems()
+                        // What the bar holds stands over its tabs: a held section's menu, a recording on its end.
+                        if (!typing) Column {
+                            shownHold?.let { h ->
+                                Column(Modifier.graphicsLayer { alpha = holdFade.value }.width(220.dp).padding(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) { holdItems(h, Modifier.fillMaxWidth()) }
+                                Box(Modifier.width(220.dp).padding(horizontal = StySize.space3).height(1.dp).background(sty.edge))
+                            }
+                            if (recording) {
+                                Box(Modifier.width(RAIL_W).padding(vertical = StySize.space2), contentAlignment = Alignment.Center) {
+                                    if (AudireLive.starting) RecordingSkeleton(vertical = true) else RecordingBarVerticalContent(Modifier.fillMaxWidth())
+                                }
+                                Box(Modifier.width(RAIL_W).padding(horizontal = StySize.space2).height(1.dp).background(sty.edge))
+                            }
+                            tabItems()
+                        }
                         docked?.let { item ->
                             Box(Modifier.width(1.dp).height(200.dp).background(sty.edge))
                             item.content()
@@ -1214,6 +1284,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     }
                 } else {
                     Column(glassMod) {
+                        shownHold?.let { h ->
+                            Row(Modifier.graphicsLayer { alpha = holdFade.value }.width(minOf(screenDp - (if (phone) 24f else 64f), 440f).dp).padding(StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { holdItems(h, Modifier.weight(1f)) }
+                            Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space3).height(1.dp).background(sty.edge))
+                        }
                         docked?.let { item ->
                             item.content()
                             Box(Modifier.fillMaxWidth().padding(horizontal = StySize.space3).height(1.dp).background(sty.edge))
@@ -1444,8 +1518,8 @@ private fun Crumb(text: String, hovered: Boolean, modifier: Modifier, onClick: (
     val sty = LocalSty.current
     Text(
         text, modifier.clip(StyShapes.Md).background(if (hovered) sty.honeyTint else Color.Transparent)
-            .clickable(onClick = onClick).padding(horizontal = StySize.space2, vertical = StySize.space1),
-        color = sty.honeyText, style = MaterialTheme.typography.titleMedium,
+            .clickable(onClick = onClick).heightIn(min = StySize.touch).wrapContentHeight().padding(horizontal = StySize.space2),
+        color = sty.honeyText, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge,
     )
 }
 
@@ -1562,7 +1636,7 @@ internal fun CardFace(color: Int?, file: NoteFile, w: Dp, sub: String, modifier:
 
 /** A folder tile: coloured icon, name, file count. Also what is shown lifted while it is dragged. */
 @Composable
-private fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modifier: Modifier, picked: Boolean? = null) {
+internal fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modifier: Modifier, picked: Boolean? = null) {
     val sty = LocalSty.current
     Box(Modifier.width(w)) {
     Column(
@@ -1587,7 +1661,7 @@ private fun FolderFace(folder: Folder, w: Dp, total: Int, hovered: Boolean, modi
  * tick once picked (SelectHex in LibraryCards.swift; the canvas draws the same for pages being chosen).
  */
 @Composable
-private fun SelectHex(picked: Boolean, modifier: Modifier) {
+internal fun SelectHex(picked: Boolean, modifier: Modifier) {
     val sty = LocalSty.current
     Canvas(modifier.size(width = 26.dp, height = 28.dp).semantics { contentDescription = if (picked) "Selected" else "Not selected" }) {
         val inset = 1.dp.toPx()
@@ -1685,7 +1759,7 @@ internal fun Cover(file: NoteFile, width: Dp, height: Dp, modifier: Modifier, @S
 }
 
 @Composable
-private fun NameDialog(title: String, start: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+internal fun NameDialog(title: String, start: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
     var text by remember { mutableStateOf(start) }
     val bad = text.isNotBlank() && !isPortableName(text)
     AlertDialog(
@@ -1715,8 +1789,8 @@ private fun DeleteDialog(title: String, paired: Boolean, notebooks: Boolean, ite
                 else "It goes to the trash on this device first, so you can bring it back. \"Delete everywhere\" is not available until this device is paired with an atrium.",
             )
         },
-        confirmButton = { Button({ onDelete(DeleteScope.THIS_DEVICE) }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger)) { Text("Delete from this device") } },
-        dismissButton = { Row { TextButton({ onDelete(DeleteScope.EVERYWHERE) }, enabled = paired && canDeleteEverywhere(items, notebooks)) { Text("Delete everywhere") }; TextButton(onDismiss) { Text("Cancel") } } },
+        confirmButton = { Button({ onDelete(DeleteScope.THIS_DEVICE) }, colors = ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = androidx.compose.ui.graphics.Color.White)) { Text("Delete from this device") } },
+        dismissButton = { TextButton({ onDelete(DeleteScope.EVERYWHERE) }, enabled = paired && canDeleteEverywhere(items, notebooks)) { Text("Delete everywhere") }; TextButton(onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -1747,19 +1821,19 @@ private fun NewFileDialog(lib: Library, start: Folder, settings: AppSettings, on
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("New file") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, isError = bad, supportingText = if (bad) { { Text(WINDOWS_NAME_HINT) } } else null)
                 Text("Folder", color = LocalSty.current.inkMuted, style = MaterialTheme.typography.labelMedium)
                 Box {
-                    TextButton({ picking = true }) { Text(lib.path(folder).joinToString(" / ").ifEmpty { "Tabularium (top level)" }) }
+                    TextButton({ picking = true }) { Text(lib.path(folder).joinToString(" / ").ifEmpty { "Tabularium (top level)" }, color = LocalSty.current.honeyText) }
                     DropdownMenu(picking, { picking = false }) {
                         folderChoices(lib).forEach { (f, label) -> DropdownMenuItem({ Text(label.replace("    ", " ")) }, { folder = f; picking = false }) }
                     }
                 }
                 Chips("Paper", PageSizes.Paper.entries.map { it.label }, look.paper.ordinal) { look = look.copy(paper = PageSizes.Paper.entries[it]) }
-                Chips("Orientation", listOf("Portrait", "Landscape"), if (look.landscape) 1 else 0) { look = look.copy(landscape = it == 1) }
-                Chips("Pages", listOf("Fixed", "Infinite canvas"), if (look.infinite) 1 else 0) { look = look.copy(infinite = it == 1) }
-                Chips("Paper style", Paper.STYLES.map(Paper::label), Paper.STYLES.indexOf(look.template)) { look = look.copy(template = Paper.STYLES[it]) }
+                CyclePicker("Orientation", listOf("Portrait", "Landscape"), if (look.landscape) 1 else 0) { look = look.copy(landscape = it == 1) }
+                CyclePicker("Pages", listOf("Fixed", "Infinite canvas"), if (look.infinite) 1 else 0) { look = look.copy(infinite = it == 1) }
+                TemplatePicker(look) { look = look.copy(template = it) }
             }
         },
         confirmButton = { Button({ onCreate(name, folder, look) }, enabled = name.isNotBlank() && !bad) { Text("Create") } },
@@ -1767,12 +1841,77 @@ private fun NewFileDialog(lib: Library, start: Folder, settings: AppSettings, on
     )
 }
 
+/** One choice at a time with an arrow each side that steps through the options and wraps around (CyclePicker in LibraryDialogs.swift). */
+@Composable
+private fun CyclePicker(label: String, options: List<String>, chosen: Int, onPick: (Int) -> Unit) {
+    val sty = LocalSty.current
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            IconBtn("Previous ${label.lowercase()}", onClick = { onPick((chosen - 1 + options.size) % options.size) }) { Box(Modifier.rotate(180f)) { StyIcon(Ic.CHEVRON, sty.ink, 20.dp) } }
+            Text(options[chosen], Modifier.widthIn(min = 140.dp), color = sty.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge)
+            IconBtn("Next ${label.lowercase()}", onClick = { onPick((chosen + 1) % options.size) }) { StyIcon(Ic.CHEVRON, sty.ink, 20.dp) }
+        }
+    }
+}
+
+/** The paper styles as small pages, drawn as they will look, in a row to swipe through; the chosen one has the honey edge. */
+@Composable
+private fun TemplatePicker(look: NewFileLook, onPick: (Template) -> Unit) {
+    val sty = LocalSty.current
+    val (pageW, pageH) = PageSizes.of(look.paper, look.landscape)
+    val paint = remember { android.graphics.Paint() }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Template", color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = StySize.space1, vertical = StySize.space2), horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+            for (t in Paper.STYLES) {
+                val on = t == look.template
+                Column(
+                    Modifier.width(76.dp).selectable(on, remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(t) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(StySize.space1),
+                ) {
+                    val shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
+                    Canvas(Modifier.size(64.dp, 64.dp * (pageH.toFloat() / pageW)).clip(shape).background(sty.surface).border(if (on) 3.dp else 1.dp, if (on) sty.honey else sty.edge, shape)) {
+                        drawIntoCanvas { c -> Paper.draw(c.nativeCanvas, t, pageW, pageH, false, 0.0, 0.0, pageW.toDouble(), pageH.toDouble(), 0.0, 0.0, size.width / pageW.toDouble(), sty.dark, paint) }
+                    }
+                    Text(Paper.label(t), color = if (on) sty.honeyText else sty.inkMuted, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+/** One setting's choices: every one of them as a chip, or on a phone one row, the label and the choice, which opens the others. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun Chips(label: String, options: List<String>, chosen: Int, special: Boolean = false, onPick: (Int) -> Unit) {
-    Text(label, color = LocalSty.current.inkMuted, style = MaterialTheme.typography.labelMedium)
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) { // wraps, so every option is in view
-        options.forEachIndexed { i, o -> SoftChip(i == chosen, o, special) { onPick(i) } }
+    val sty = LocalSty.current
+    if (!isPhone()) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
+            Text(label, color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) { // wraps, so every option is in view
+                options.forEachIndexed { i, o -> SoftChip(i == chosen, o, special) { onPick(i) } }
+            }
+        }
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = StySize.touch), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        Text(label, Modifier.weight(1f), color = sty.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Start, style = MaterialTheme.typography.bodyLarge)
+        Box {
+            Row(
+                Modifier.heightIn(min = StySize.touch - 8.dp).stySoft(StyShapes.Md).clickable(onClickLabel = label) { open = true }.padding(horizontal = StySize.space3),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space1),
+            ) {
+                Text(options.getOrNull(chosen) ?: "Choose", color = if (special) sty.honeyText else sty.inkMuted, style = MaterialTheme.typography.labelLarge)
+                SvgIcon("M8 10l4-4 4 4M8 14l4 4 4-4", sty.inkMuted, 16.dp)
+            }
+            DropdownMenu(open, { open = false }) {
+                options.forEachIndexed { i, o ->
+                    DropdownMenuItem({ Text(o) }, { open = false; onPick(i) }, Modifier.semantics { selected = i == chosen }, trailingIcon = if (i == chosen) ({ SvgIcon("M20 6L9 17l-5-5", sty.honeyText, 18.dp) }) else null)
+                }
+            }
+        }
     }
 }
 
@@ -1787,12 +1926,12 @@ internal fun SoftChip(selected: Boolean, text: String, special: Boolean = false,
     Box(
         Modifier.heightIn(min = StySize.touch)
             .stySoft(shape, sunk = selected, fill = if (selected && special) sty.honey else null)
-            .then(if (selected && !special) Modifier.border(2.dp, sty.honeyText, shape) else Modifier)
+            .then(if (selected && !special) Modifier.border(1.dp, sty.honey.copy(alpha = 0.6f), shape) else Modifier)
             .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
             .padding(horizontal = StySize.space3),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (selected && special) sty.onHoney else if (selected) sty.honeyText else sty.ink, style = MaterialTheme.typography.labelLarge)
+        Text(text, color = if (selected && special) sty.onHoney else sty.ink, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -1817,18 +1956,47 @@ internal fun markdownCoverText(file: NoteFile): String = try {
         ?.replace(Regex("<!--[\\s\\S]*?-->"), "")?.lines()?.map { it.trimEnd() }?.fold(ArrayList<String>()) { out, l -> if (l.isNotEmpty() || (out.isNotEmpty() && out.last().isNotEmpty())) out.add(l); out }?.take(14)?.joinToString("\n") ?: ""
 } catch (_: Exception) { "" }
 
-private val PANEL_W = 300.dp // the folder panel's width
+private val PANEL_WIDE = 300.dp // the folder panel's width beside the page; on a phone it covers the page but for the tab
 private val DRAWER_REST = 0.dp // how much of the folder panel shows when it is shut: none, only the tab
 private val DRAWER_EDGE = 24.dp // a swipe that starts this close to the left edge pulls the folders out
 private val DRAWER_TAB_W = 30.dp
 private val DRAWER_TAB_H = 60.dp
 private const val DRAWER_TAB_AT = 0.74f // how far down the screen the folder tab sits
 
+/** One thing a held section offers, in the grown bar: its icon and its name on a raised piece of its own. */
+@Composable
+private fun HoldItem(text: String, modifier: Modifier, enabled: Boolean = true, danger: Boolean = false, icon: @Composable (Color) -> Unit, onClick: () -> Unit) {
+    val sty = LocalSty.current
+    val color = if (danger) sty.danger else sty.ink
+    Row(
+        modifier.heightIn(min = 40.dp).alpha(if (enabled) 1f else 0.5f).clip(StyShapes.Fab)
+            .background(if (danger) sty.danger.copy(alpha = 0.12f) else sty.raise.copy(alpha = 0.85f))
+            .border(1.dp, if (danger) sty.danger.copy(alpha = 0.35f) else sty.border, StyShapes.Fab)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = StySize.space3),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.CenterHorizontally),
+    ) {
+        icon(color)
+        Text(text, color = color, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** What a held section in the bar asks of its screen; the screen carries it out and takes the ask back. */
+internal object SectionAsk {
+    var newPath by mutableStateOf(false)
+    var record by mutableStateOf(false)
+    var clearTrash by mutableStateOf(false)
+}
+
 /** How far out the folder drawer is, in pixels from the screen's left edge, at `slide` (0 shut, 1 open). */
 private fun drawerShownPx(slide: Float, openPx: Float, restPx: Float) = restPx + slide * (openPx - restPx)
-private val PILL_H = StySize.space2 * 2 + 56.dp // the glass section pill's height along the bottom: 56 dp of tabs, padded
+private const val CALENDAR = "M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1 -1 1H5a1 1 0 0 1 -1 -1V6a1 1 0 0 1 1 -1zM4 10h16M8 3v4M16 3v4"
+private val PILL_GAP = 10.dp // under the section bar along the bottom
+/** Keeps a page that does not scroll clear of the section bar where it lies along the bottom (beside the page it covers nothing). */
+@Composable
+internal fun Modifier.aboveBar(): Modifier = androidx.compose.ui.platform.LocalConfiguration.current.let { if (!isPhone() && it.screenWidthDp > it.screenHeightDp) this else padding(bottom = PILL_H) }
+internal val PILL_H = StySize.space1 * 2 + 56.dp + PILL_GAP // the section bar's height along the bottom, with the gap under it: 56 dp of tabs, padded
+private val RAIL_W = 52.dp // the section bar's width standing at the left: 44 dp of tabs, padded
 private val REC_ROW_H = 72.dp // what the recording bar adds to the pill's height in portrait (measured on the emulator)
-private val REC_COL_W = 80.dp // what the recording bar adds to the pill's width in tablet landscape (measured on the emulator)
 private val SWIPE_UP = 96.dp // how far a left-to-right swipe in a folder must go to take it up a level
 
 /** The look a new note starts with: the paper, template and colour chosen last in the new note dialog. */
@@ -1857,7 +2025,7 @@ private fun TemplateDialog(lib: Library, inkToo: Boolean, onDismiss: () -> Unit,
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("New from template") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
                 for (t in templates) {
                     Text(
                         t.name + if (t.kind == FileKind.INK) " (handwritten)" else "",

@@ -5,6 +5,7 @@
 //	styli pair --vault DIR [--config DIR]   (on the atrium's machine: pair a new device, no browser needed)
 //	styli pair --allow NAME                 (let a paired device pair new devices too)
 //	styli ink dump FILE
+//	styli update [--check]                  (bring this program up to date from a signed release)
 //	styli version
 package main
 
@@ -37,7 +38,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli service install --vault DIR | styli version")
+		fmt.Fprintln(stderr, "usage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli service install --vault DIR | styli update [--check] | styli version")
 		return 2
 	}
 	switch args[0] {
@@ -56,8 +57,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return inkCmd(args[1:], stdout, stderr)
 	case "service":
 		return serviceCmd(args[1:], stdout, stderr)
+	case "update":
+		return updateCmd(args[1:], stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "unknown command %q\nusage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli service install --vault DIR | styli version\n", args[0])
+	fmt.Fprintf(stderr, "unknown command %q\nusage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli service install --vault DIR | styli update [--check] | styli version\n", args[0])
 	return 2
 }
 

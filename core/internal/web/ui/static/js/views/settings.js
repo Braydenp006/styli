@@ -3,7 +3,7 @@
 // Saving never deletes anything itself; afterwards the screen shows what the
 // next cleanup would delete under the new settings.
 import { api, ApiError } from "../api.js";
-import { h, setChildren } from "../dom.js";
+import { h, setChildren, skeletons } from "../dom.js";
 import { href } from "../router.js";
 import { openDialog } from "../dialogs.js";
 import { showToast } from "../toast.js";
@@ -12,8 +12,11 @@ import { browsersCard } from "./browsers.js";
 import { pairingCard } from "./pairing.js";
 import { changeAtriumCard } from "../atriummove.js";
 import { startTour } from "../tour.js";
-import { markdownCard, shortcutsCard, nexusCard, accessibilityCard, storageCard, desktopCard, windowLockCard } from "./devicesettings.js";
+import { icon, pathIcon } from "../icons.js";
+import { SECTIONS, sectionFits } from "../settingsnav.js";
+import { developersCard, lookCard, markdownCard, shortcutsCard, nexusCard, accessibilityCard, storageCard, desktopCard, windowLockCard } from "./devicesettings.js";
 import { importCard } from "../importnotes.js";
+import { startCard } from "../startcard.js";
 
 const AI_POLL_MS = 2000;
 
@@ -78,7 +81,7 @@ export async function show(route) {
   const mine = ++seq;
   document.title = "Settings — Styli";
   stopAIPoll();
-  setChildren(element, h("h1", { class: "view-title" }, "Settings"), h("p", { class: "view-sub", role: "status" }, "Loading…"));
+  setChildren(element, h("h1", { class: "view-title" }, "Settings"), h("div", { class: "sk-cards" }, skeletons(4, "dash-card")));
   try {
     const s = await api.get("/api/settings");
     if (mine !== seq) return;
@@ -314,10 +317,11 @@ function draw() {
 
   setChildren(element,
     h("h1", { class: "view-title" }, "Settings"),
-    h("p", { class: "view-sub" }, "Sections under “On this device” apply at once and stay here. Sections under “Atrium” apply to your whole Atrium and are saved together."),
+    h("p", { class: "view-sub" }, "Sections marked “Whole atrium” change every device and are saved together. The rest stay on this one."),
     errorSlot, notice,
 
     h("div", { class: "settings-body" }, nav, h("div", { class: "settings-groups" },
+    lookCard(),
     markdownCard(),
     shortcutsCard(),
     nexusCard(),
@@ -373,10 +377,12 @@ function draw() {
 
     card("About", "How Styli treats your notes, how usable it is for everyone, and the open-source software it is built with.",
       h("div", { class: "banner-actions", style: "margin-bottom: var(--space-2)" },
-        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => startTour({ fromIntro: false }) }, "Replay tour")),
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => startTour({ fromIntro: false }) }, "Replay tour"),
+        h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => startCard({ all: true }) }, "Where to next?")),
       legalDoc("privacy", "Privacy policy"),
       legalDoc("accessibility", "Accessibility statement"),
-      legalDoc("licences", "Open-source licences")))),
+      legalDoc("licences", "Open-source licences")),
+    developersCard())),
     bar);
   drawPresets();
   drawAIStatus();
@@ -440,33 +446,58 @@ function pairNow() {
 // On a device whose atrium can't be reached, the Atrium sections show the settings this device last heard, and can't be
 // changed: a change is never kept to send later, where it could land over a newer one.
 function showAtriumAway() {
-  setChildren(notice, h("p", { class: "hint" }, "Can't reach your atrium. The Atrium sections show the settings this device last heard; connect to change them."));
+  setChildren(notice, h("p", { class: "hint" }, "Can't reach your atrium. The sections marked “Whole atrium” show the settings this device last heard; connect to change them."));
   for (const c of element.querySelectorAll(".settings-card")) {
-    if (DEVICE_GROUPS.has(groupTitle(c)) || groupTitle(c) === "About") continue;
+    if (!c.classList.contains("is-shared")) continue;
     for (const el of c.querySelectorAll("input, select, textarea, button")) el.disabled = true;
   }
 }
 
 // ---- the list of sections: one is shown at a time ----
 let activeGroup = null; // the title of the section on show, kept while the form is redrawn
-const DEVICE_GROUPS = new Set(["Markdown editor", "Keyboard shortcuts", "Nexus", "Accessibility", "Storage", "Desktop app", "Atrium lock", "Import notes", "This device"]);
+let query = ""; // what the search over the list holds
 const groupTitle = (c) => c.querySelector("h2").textContent;
 
 function showGroup(card) {
   activeGroup = groupTitle(card);
   for (const c of element.querySelectorAll(".settings-card")) c.classList.toggle("is-off", c !== card); // not "hidden": some cards show and hide themselves
-  for (const b of nav.querySelectorAll("button")) b.setAttribute("aria-current", String(b.dataset.title === activeGroup));
+  for (const b of nav.querySelectorAll(".settings-navbtn")) b.setAttribute("aria-current", String(b.dataset.title === activeGroup));
   syncAIPoll();
 }
 
 function buildNav() {
   const cards = [...element.querySelectorAll(".settings-card")];
-  const btn = (c) => h("button", { class: "settings-navbtn", type: "button", "data-title": groupTitle(c), onclick: () => showGroup(c) }, groupTitle(c));
-  const group = (label, list) => h("div", { class: "settings-navgroup" }, h("h3", {}, label), list.map(btn));
-  const about = (c) => groupTitle(c) === "About";
-  setChildren(nav, group("On this device", cards.filter((c) => DEVICE_GROUPS.has(groupTitle(c)))), group("Atrium", cards.filter((c) => !DEVICE_GROUPS.has(groupTitle(c)) && !about(c))), group("Styli", cards.filter(about)));
+  const byTitle = new Map(cards.map((c) => [groupTitle(c), c]));
+  const find = h("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings", value: query });
+  const none = h("p", { class: "hint", role: "status" });
+  const groups = SECTIONS.map(({ group, items }) => {
+    const btns = items.filter((it) => byTitle.has(it.title)).map((it) => {
+      const c = byTitle.get(it.title);
+      if (it.shared && !c.classList.contains("is-shared")) {
+        c.classList.add("is-shared");
+        c.querySelector("h2").after(h("span", { class: "sty-chip settings-scope" }, "Whole atrium"));
+      }
+      return { it, el: h("button", { class: "settings-navbtn", type: "button", "data-title": it.title, onclick: () => showGroup(c) },
+        pathIcon(it.icon, 20), h("span", {}, it.title), icon("chevron", 14)) };
+    });
+    return { btns, el: h("div", { class: "settings-navgroup" }, h("h3", {}, group), h("div", { class: "settings-navcard" }, btns.map((b) => b.el))) };
+  });
+  const filter = () => {
+    query = find.value;
+    for (const g of groups) {
+      for (const b of g.btns) b.el.hidden = !sectionFits(b.it, query);
+      g.el.hidden = g.btns.every((b) => b.el.hidden);
+    }
+    none.textContent = groups.every((g) => g.el.hidden) ? "No settings match." : "";
+  };
+  find.addEventListener("input", filter);
+  find.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); nav.querySelector(".settings-navbtn:not([hidden])")?.click(); } // not a save
+  });
+  setChildren(nav, h("label", { class: "sty-search" }, icon("search", 18), find), none, groups.map((g) => g.el));
+  filter();
   const want = section === "keys" ? "Keyboard shortcuts" : section === "pair" ? "Devices" : activeGroup;
-  showGroup(cards.find((c) => groupTitle(c) === want) || cards[0]);
+  showGroup(byTitle.get(want) || cards[0]);
   // A card that takes itself away (Browsers, on a device) also leaves the list.
   groupsObserver?.disconnect();
   groupsObserver = new MutationObserver(() => { if (element.querySelectorAll(".settings-card").length !== cards.length) buildNav(); });

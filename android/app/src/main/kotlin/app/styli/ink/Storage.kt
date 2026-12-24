@@ -58,11 +58,6 @@ object Storage {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(IMPORT_OFFERED, true).apply()
     }
 
-    /** A folder picked with the system's folder picker, as an ordinary path (only phone and SD card storage can be one). */
-    fun fromTree(uri: android.net.Uri): File? = try {
-        treeIdToFile(android.provider.DocumentsContract.getTreeDocumentId(uri), android.os.Environment.getExternalStorageDirectory())
-    } catch (_: Exception) { null }
-
     /** "primary:Documents/Notes" is Documents/Notes on the phone's storage; "1A2B-3C4D:Notes" is Notes on that card. Anything else (a cloud drive) is null. */
     fun treeIdToFile(docId: String, primary: File, volumes: File = File("/storage")): File? {
         val colon = docId.indexOf(':')
@@ -78,7 +73,4 @@ object Storage {
         val x = a.canonicalFile.path + File.separator; val y = b.canonicalFile.path + File.separator
         return x.startsWith(y) || y.startsWith(x)
     }
-
-    /** A path for people to read: Documents/Tabularium rather than /storage/emulated/0/Documents/Tabularium. */
-    fun shortName(f: File): String = f.path.removePrefix(android.os.Environment.getExternalStorageDirectory().path + "/")
 }

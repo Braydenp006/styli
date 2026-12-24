@@ -32,7 +32,7 @@ object ConvertState {
     /** Why the button cannot be used, or null if it can. [c] is null until the first answer, which does not forbid it. */
     fun whyNot(paired: Boolean, c: Conversion?, pdf: Boolean, busy: Boolean): String? = when {
         pdf -> "PDF notes are not converted by the reader yet"
-        !paired -> "Pair this tablet with an atrium to convert, or turn on reading handwriting in Settings, On-device AI"
+        !paired -> "Pair this device with an atrium to convert, or turn on reading handwriting in Settings, On-device AI"
         c != null && !c.reader -> "The atrium has no reader set up"
         c?.converting == true -> "The reader is already converting this notebook"
         busy -> "Working on it"

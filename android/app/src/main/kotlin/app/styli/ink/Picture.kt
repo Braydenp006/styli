@@ -123,7 +123,7 @@ class PictureStore {
 
     /** Keeps [data] and returns its SHA-256 as 64 hex characters; the same bytes twice are kept once. */
     fun put(data: ByteArray): String {
-        val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+        val sha = MessageDigest.getInstance("SHA-256").digest(data).toHexString()
         bytes.getOrPut(sha) { data }
         return sha
     }

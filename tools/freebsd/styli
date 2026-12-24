@@ -1,0 +1,44 @@
+#!/bin/sh
+#
+# PROVIDE: styli
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+#
+# Runs Styli as a service. Install as /usr/local/etc/rc.d/styli, then: service styli enable
+# The settings, for rc.conf, with their defaults (docs/FREEBSD-SERVER.md):
+#   styli_account="styli"               the user it runs as, which owns the folders
+#   styli_dir="/var/db/styli"           holds the vault, config and index folders
+#   styli_vault="${styli_dir}/vault"    the notes folder
+#   styli_args="--addr 0.0.0.0:7878"    options for styli serve
+#   styli_log="/var/log/styli.log"
+
+. /etc/rc.subr
+
+name=styli
+rcvar=styli_enable
+load_rc_config $name
+
+: ${styli_enable:=NO}
+: ${styli_account:=styli} # not styli_user: rc.subr would then run daemon itself as that user
+: ${styli_dir:=/var/db/styli}
+: ${styli_vault:=${styli_dir}/vault}
+: ${styli_args:=--addr 0.0.0.0:7878}
+: ${styli_log:=/var/log/styli.log}
+
+pidfile=/var/run/styli.pid
+command=/usr/sbin/daemon
+# daemon(8) starts it again 5 seconds after a crash. -P is daemon's own pid, so stopping it stops both; -H opens the
+# log again on SIGHUP, for newsyslog.
+command_args="-f -H -r -R 5 -P ${pidfile} -o ${styli_log} -u ${styli_account} /usr/local/bin/styli serve --vault ${styli_vault} --config ${styli_dir}/config --data ${styli_dir}/index ${styli_args}"
+start_precmd=styli_prestart
+
+# Makes the folders that are missing. One that is there keeps its owner and permissions.
+styli_prestart()
+{
+	local d
+	for d in "${styli_dir}" "${styli_vault}" "${styli_dir}/config" "${styli_dir}/index"; do
+		[ -d "$d" ] || install -d -m 0700 -o "${styli_account}" "$d" || return 1
+	done
+}
+
+run_rc_command "$1"

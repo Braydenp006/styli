@@ -10,7 +10,7 @@ import kotlin.math.sin
  */
 fun sampleClips(): List<Clip> {
     val random = java.security.SecureRandom()
-    fun id() = ByteArray(16).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) } // the format wants 16 random bytes as hex
+    fun id() = ByteArray(16).also { random.nextBytes(it) }.toHexString() // the format wants 16 random bytes as hex
     fun stroke(vararg pts: Pair<Float, Float>, color: Int = 0xFF000000.toInt(), width: Int = 40) =
         Item(id(), app.styli.ink.proto.Tool.TOOL_PEN, color, width, pts.mapIndexed { i, (x, y) -> Pt(x, y, i * 8L, 1f) })
     /** A smooth line through a formula, dense like real pen input. */

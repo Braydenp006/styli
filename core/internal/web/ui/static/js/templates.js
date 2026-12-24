@@ -7,8 +7,6 @@ import { showToast } from "./toast.js";
 import { openDialog, textField, UserError } from "./dialogs.js";
 import { fileName } from "./sumup.js";
 
-export const TEMPLATES_FOLDER = "Templates";
-
 const pad = (n) => String(n).padStart(2, "0");
 
 // The local date of d as YYYY-MM-DD.

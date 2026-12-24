@@ -1,14 +1,18 @@
 package web
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"io/fs"
 	"mime"
 	"net/http"
+	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"styli/core/internal/mdrender"
 )
@@ -23,6 +27,7 @@ func init() {
 	// Go's built-in table may not know this one, and the CSP's nosniff means a
 	// guess would not be corrected.
 	mime.AddExtensionType(".woff2", "font/woff2")
+	mime.AddExtensionType(".js", "text/javascript; charset=utf-8") // on Windows the registry may say otherwise
 }
 
 // noDirs makes directories look missing, so /static/ shows no file listing.
@@ -49,31 +54,62 @@ func (s *server) staticRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, root, "index.html")
 	})
-	mux.Handle("GET /static/", revalidated(root, http.FileServerFS(root)))
+	mux.Handle("GET /static/", revalidated(root, s.Window == "", http.FileServerFS(root)))
 	mux.HandleFunc("GET /ca.crt", s.caCert)
+}
+
+// uiFile is one of the UI's files as it is sent: its ETag, and its content zipped (nil for one that isn't worth it).
+type uiFile struct {
+	tag string
+	gz  []byte
 }
 
 // revalidated lets the browser keep the UI's files, asking each time whether
 // they changed: each file's ETag is its content's hash, so an unchanged file
 // comes back as a 304 with no body, and a new version of Styli is seen at once.
-func revalidated(root fs.FS, next http.Handler) http.Handler {
-	var tags sync.Map // file name -> ETag
+// With zip, text goes out gzipped to a browser that takes it, about a third of
+// the size (not to the desktop window, which reads from memory).
+func revalidated(root fs.FS, zip bool, next http.Handler) http.Handler {
+	var files sync.Map // file name -> uiFile; they are part of the binary, so each is hashed and zipped once
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
-		tag, ok := tags.Load(name)
+		have, ok := files.Load(name)
 		if !ok {
 			if b, err := fs.ReadFile(root, name); err == nil {
 				sum := sha256.Sum256(b)
-				tag, _ = tags.LoadOrStore(name, `"`+hex.EncodeToString(sum[:16])+`"`)
+				f := uiFile{tag: hex.EncodeToString(sum[:16])}
+				if zip && zipped[path.Ext(name)] {
+					var buf bytes.Buffer
+					zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression) // a level it knows: never an error
+					zw.Write(b)
+					zw.Close()
+					f.gz = buf.Bytes()
+				}
+				have, _ = files.LoadOrStore(name, f)
+				ok = true
 			}
 		}
-		if t, ok := tag.(string); ok {
-			w.Header().Set("Cache-Control", "no-cache")
-			w.Header().Set("ETag", t)
+		if ok {
+			f, h := have.(uiFile), w.Header()
+			h.Set("Cache-Control", "no-cache")
+			h.Set("ETag", `"`+f.tag+`"`)
+			if f.gz != nil {
+				h.Set("Vary", "Accept-Encoding")
+				if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+					h.Set("ETag", `"`+f.tag+`-gz"`)
+					h.Set("Content-Encoding", "gzip")
+					h.Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+					http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(f.gz))
+					return
+				}
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
 }
+
+// zipped are the UI's text files; pictures and fonts are packed already.
+var zipped = map[string]bool{".js": true, ".mjs": true, ".css": true, ".svg": true}
 
 // CA is the atrium's own certificate authority, for phones to install.
 type CA struct {

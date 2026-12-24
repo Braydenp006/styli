@@ -128,7 +128,7 @@ public final class PictureStore {
 
     /// Keeps [data] and returns its SHA-256 as 64 hex characters; the same bytes twice are kept once.
     public func put(_ data: Data) -> String {
-        let sha = PictureStore.sha256(data).map { String(format: "%02x", $0) }.joined()
+        let sha = hexString(PictureStore.sha256(data))
         if bytes[sha] == nil { bytes[sha] = data }
         return sha
     }

@@ -76,12 +76,6 @@ internal object StyDepth {
      * radius r into sigma = 0.57735 r + 0.5, so r = (sigma - 0.5) / 0.57735.
      */
     fun blurRadius(cssBlur: Float): Float = ((cssBlur / 2f - 0.5f) / 0.57735f).coerceAtLeast(0.1f)
-
-    /**
-     * Android's own shadow for a level, for what Android draws in a window of its own (menus and dialogs): the window is cut
-     * to its content, so a drawn shadow would be clipped there. The heights are picked to look like the tokens' larger layer.
-     */
-    fun elevation(depth: Depth): Dp = when (depth) { Depth.Raised -> 2.dp; Depth.Card -> 8.dp; Depth.Focal -> 24.dp }
 }
 
 /**
@@ -138,6 +132,17 @@ fun Modifier.styGlass(shape: Shape, tinted: Boolean = false, vertical: Boolean =
         .background(sty.surface.copy(alpha = face))
         .background(wash)
         .border(1.dp, rimBrush, shape)
+}
+
+/**
+ * The section bar's surface (SectionBar in AppShell.swift): the app's own paper with the card edge and a soft lift, not
+ * floating glass, so it matches the pages. [tinted] (a card docked in it) lays the raised colour over it.
+ */
+fun Modifier.styPaper(shape: Shape, tinted: Boolean = false): Modifier = composed {
+    val sty = LocalSty.current
+    drawBehind { shadow(ShadowLayer(4f, 24f, 0x1A000000), shape) }
+        .clip(shape).background(sty.surface).then(if (tinted) Modifier.background(sty.raise.copy(alpha = 0.6f)) else Modifier)
+        .border(1.dp, sty.border, shape)
 }
 
 /**
@@ -239,13 +244,17 @@ private fun DrawScope.topLine(shape: Shape, color: Color) {
     clipPath(outline) { drawPath(band, color) }
 }
 
-/** One thing a pill dock can show: the same [slot] replaces the one before it, and [tinted] asks the pill for tinted glass. */
-class PillDockItem(val id: String, val slot: String, val tinted: Boolean = false, val content: @Composable () -> Unit)
+/** One thing a pill dock can show: the same [slot] replaces the one before it, [tinted] asks the pill for the raised colour,
+ *  and [sizesItself] says it moves its own height (a sheet under a finger), so the pill only follows. */
+class PillDockItem(val id: String, val slot: String, val tinted: Boolean = false, val sizesItself: Boolean = false, val content: @Composable () -> Unit)
 
 /** What the app's pill dock is showing now; a screen puts its controls here instead of in a glass pill of its own. */
 class PillDockState { var item by mutableStateOf<PillDockItem?>(null) }
 
 val LocalPillDock = compositionLocalOf<PillDockState?> { null }
+
+/** Tucks the section bar down to its icons (true) or brings it back, for a page that moves without scrolling (the Nexus map). */
+val LocalBarTuck = compositionLocalOf<(Boolean) -> Unit> { {} }
 
 /** Whether the pill dock stands its pill up the side (a tall, narrow window) instead of along the bottom. */
 val LocalPillVertical = compositionLocalOf { false }

@@ -33,3 +33,9 @@ export function setChildren(el, ...children) {
   el.replaceChildren();
   append(el, children);
 }
+
+// Grey stand-ins for [n] things while they load, each with the class of what it stands for, so nothing jumps when they
+// come. A screen reader hears "Loading" from the first.
+export function skeletons(n, cls) {
+  return Array.from({ length: n }, (_, i) => h("div", { class: `${cls} is-skeleton`, "aria-hidden": i ? "true" : false }, i ? null : h("span", { class: "sr-only", role: "status" }, "Loading")));
+}

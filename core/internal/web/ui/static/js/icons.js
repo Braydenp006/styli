@@ -5,23 +5,14 @@ const NS = "http://www.w3.org/2000/svg";
 // Each icon is a list of SVG path strings (circles are drawn with arcs).
 const circle = (cx, cy, r) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
 const PATHS = {
-  library: ["M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M9 4v16", "M12 8h4"],
+  library: ["M3 20h18", "M5 20V5h3v15", "M9.5 20V7h3v13", "M14 8.2l3-.7 3 12-3 .7z"], // books on a shelf
   nexus: ["M7 16l5-9 5 9z", circle(12, 6, 2.5), circle(6, 17, 2.5), circle(18, 17, 2.5)],
   route: ["M7 18C18 18 6 11 17 6", circle(6, 18, 2), circle(18, 6, 2)],
-  audire: [
-    "M3.9 9.5Q3.6 12 4 14.5",
-    "M6.5 6.5Q6.9 12 6.4 17.5",
-    "M9.5 8.2Q9.2 12 9.6 15.8",
-    "M12 4Q12.4 12 11.9 20",
-    "M14.9 6.8Q14.5 12 15 17.2",
-    "M17.5 8.5Q17.9 12 17.4 15.5",
-    "M20.3 9.8Q20 12 20.4 14.2",
-    "M2 12.2C5.5 10.6 8.5 13.6 12 12C15.5 10.4 18.5 13.4 22 11.8",
-  ], // ink-drawn sound waves
+  audire: ["M3 10v4", "M6 7.5v9", "M9 9v6", "M12 4.5v15", "M15 8v8", "M18 6.5v11", "M21 9.5v5"], // sound waves
   newnote: ["M14 4H6v16h12v-9", "M9 9h3", "M9 13h6", "M20 4l-7 7 -.5 1.5 1.5-.5 7-7z"],
-  trash: ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13"],
+  trash: ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13", "M10 11v6", "M14 11v6"],
   settings: ["M4 6h16", "M4 12h16", "M4 18h16", circle(9, 6, 2.5), circle(15, 12, 2.5), circle(8, 18, 2.5)],
-  atrium: ["M4 20V9l8-5 8 5v11z", "M9 20v-6h6v6"], // a house with a door: the machine that holds the notes
+  atrium: ["M3 9l9-5 9 5z", "M5.5 9v9", "M9.8 9v9", "M14.2 9v9", "M18.5 9v9", "M3 20.5h18"], // a temple front: the machine that holds the notes
   plus: ["M12 5v14", "M5 12h14"],
   pin: ["M10 3h4a1 1 0 0 1 1 1v6l3 3H6l3-3V4a1 1 0 0 1 1-1z", "M12 13v8"],
   chevron: ["M9 6l6 6-6 6"], // points right; rotate it for other ways

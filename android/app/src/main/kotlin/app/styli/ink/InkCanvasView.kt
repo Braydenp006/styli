@@ -21,7 +21,6 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.FrameLayout
 import androidx.ink.authoring.ExperimentalInkHandoffApi
-import androidx.ink.authoring.ExperimentalInkLatencyDataApi
 import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
@@ -49,12 +48,10 @@ import app.styli.ink.proto.Tool as StrokeTool
  * which is an ordinary view that redraws the page, its template and every finished stroke that is on
  * screen. Strokes are kept in page units (0.01 mm), see [PageGeometry].
  */
-@SuppressLint("RestrictedApi") // the latency callback is marked library-internal, fine for a test tool
-@OptIn(ExperimentalInkLatencyDataApi::class, ExperimentalInkHandoffApi::class)
+@SuppressLint("RestrictedApi") // parts of the ink library this uses are marked library-internal
+@OptIn(ExperimentalInkHandoffApi::class)
 class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : FrameLayout(context) {
 
-    /** Called with a short latency summary while drawing. */
-    var onLatency: ((String) -> Unit)? = null
 
     /** A finished stroke and its box in page units, so a redraw can skip the ones off screen. */
     private class Placed(val item: Item, val stroke: Stroke, val l: Float, val t: Float, val r: Float, val b: Float) {
@@ -508,8 +505,6 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         dropX = -1f
         pageLayer.invalidate()
     }
-
-    fun cancelEyedropper() { dropper = null; pageLayer.invalidate() }
 
     /** The colour drawn at the screen point, with the page drawn alone (no selection frames or other overlays). */
     private fun colourAt(sx: Float, sy: Float): Int {
@@ -984,8 +979,6 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private var strokeId: InProgressStrokeId? = null
     private var pointerId = -1
 
-    private val latencySamplesMs = ArrayDeque<Double>()
-
     init {
         addView(pageLayer)
         addView(liveLayer)
@@ -1009,34 +1002,6 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 }
             }
         )
-
-        // Library timestamps: pen touching the glass to the app finishing its draw calls. Some devices (this
-        // tablet) never fill in the "pixels visible" time, so fall back to the draw-finished time, which
-        // leaves out the display's own delay (up to one frame).
-        liveLayer.setLatencyDataCallback { data ->
-            if (!data.isOsDetectsEventSet) return@setLatencyDataCallback
-            val none = Long.MIN_VALUE
-            val end =
-                listOf(
-                        data.estimatedPixelPresentationTime,
-                        data.canvasFrontBufferStrokesRenderHelperData.finishesDrawCalls,
-                        data.hwuiInProgressStrokesRenderHelperData.finishesDrawCalls,
-                    )
-                    .firstOrNull { it != none } ?: return@setLatencyDataCallback
-            val ms = (end - data.osDetectsEvent) / 1e6
-            if (ms !in 0.0..200.0) return@setLatencyDataCallback // predicted points can give odd values
-            latencySamplesMs.addLast(ms)
-            if (latencySamplesMs.size > 60) latencySamplesMs.removeFirst()
-            if (latencySamplesMs.size % 10 == 0) {
-                onLatency?.invoke(
-                    "Input to drawn: avg %.1f ms, max %.1f ms (last %d)".format(
-                        latencySamplesMs.average(),
-                        latencySamplesMs.max(),
-                        latencySamplesMs.size,
-                    )
-                )
-            }
-        }
     }
 
     fun undo() {
@@ -1063,10 +1028,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun changed(did: Boolean) {
         if (!did) return
         val all = notebook.pages
-        dottedPaths.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.items.map { it.id } })
-        placed.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.items.map { it.id } })
+        // The paths of strokes that are gone are let go once there are more paths than strokes: looking up every stroke of a long notebook takes a while.
+        if (placed.size + dottedPaths.size > all.sumOf { it.items.size }) {
+            val ids = all.flatMapTo(HashSet()) { p -> p.items.map { it.id } }
+            dottedPaths.keys.retainAll(ids); placed.keys.retainAll(ids)
+        }
         layouts.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.texts.map { it.id } })
-        selection.retainAll(model.items.mapTo(HashSet<String>()) { it.id } + model.texts.map { it.id } + model.tables.map { it.id } + model.shapes.map { it.id } + model.fills.map { it.id } + model.highlights.map { it.id } + model.connectors.map { it.id } + model.pictures.map { it.id } + model.charts.map { it.id })
+        if (selection.isNotEmpty()) selection.retainAll(model.order.toHashSet().apply { addAll(model.highlights.map { it.id }) })
         fillPaths.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.fills.map { it.id } })
         shapeLayouts.keys.retainAll(all.flatMapTo(HashSet()) { p -> p.shapes.map { it.id } })
         cellSel = cellSel?.takeIf { (r, c) -> lineTable()?.let { r < it.rows && c < it.cols } == true }
@@ -2198,8 +2166,6 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private var editBox: TextBox? = null // the box as edited; its ID is empty until it is added
     private var editScale = 1.0 // the page's scale when the editor was made; it is zoomed by the ratio since
     private val layouts = HashMap<String, Pair<TextBox, StaticLayout>>()
-
-    val editingText get() = editor != null
 
     private fun layoutOf(box: TextBox): StaticLayout {
         val c = layouts[box.id]

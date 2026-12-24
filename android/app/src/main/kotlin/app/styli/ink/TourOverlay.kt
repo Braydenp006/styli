@@ -604,30 +604,26 @@ private fun MeshChart(modifier: Modifier) {
  * tour for [tab], or hides help buttons from now on. Hidden while a tour runs, after "Hide help buttons", and in screenshots.
  */
 @Composable
-fun HelpButton(tab: Int, name: String, soft: Boolean = false) {
+fun HelpButton(tab: Int, name: String) {
     if (TourState.active || TourState.hideHelp || Shots.on) return
     val context = androidx.compose.ui.platform.LocalContext.current
     val sty = LocalSty.current
     var open by remember { mutableStateOf(false) }
     Box {
-        val describe = Modifier.semantics { contentDescription = "Help for $name" }
-        if (soft) Box(
-            Modifier.size(StySize.touch).stySoft(StyShapes.Md).clickable { open = true }.then(describe),
+        Box(
+            Modifier.size(StySize.touch).stySoft(StyShapes.Md).clickable { open = true }.semantics { contentDescription = "Help for $name" },
             contentAlignment = Alignment.Center,
         ) { Text("?", color = sty.ink, style = MaterialTheme.typography.titleMedium) }
-        else androidx.compose.material3.OutlinedButton({ open = true }, describe) {
-            Text("?", color = sty.ink, style = MaterialTheme.typography.labelLarge)
-        }
-        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+        DropdownMenu(open, { open = false }) {
             GettingStarted.load(context)
             val todo = GettingStarted.open
             if (todo.isNotEmpty()) {
                 Text("Getting started", Modifier.padding(horizontal = StySize.space4, vertical = StySize.space2), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
-                for (b in todo) androidx.compose.material3.DropdownMenuItem({ Text(b.title) }, { open = false; GettingStarted.go(b) })
+                for (b in todo) DropdownMenuItem({ Text(b.title) }, { open = false; GettingStarted.go(b) })
                 androidx.compose.material3.HorizontalDivider(color = sty.border)
             }
-            androidx.compose.material3.DropdownMenuItem({ Text("Replay tour for $name") }, { open = false; TourState.startTab(tab) })
-            androidx.compose.material3.DropdownMenuItem({ Text("Hide help buttons") }, { open = false; TourState.setHideHelp(context, true) })
+            DropdownMenuItem({ Text("Replay tour for $name") }, { open = false; TourState.startTab(tab) })
+            DropdownMenuItem({ Text("Hide help buttons") }, { open = false; TourState.setHideHelp(context, true) })
         }
     }
 }

@@ -149,7 +149,7 @@ struct LocalAISettingsView: View {
                 await reload()
                 let dl = snap?["download"] as? [String: Any]
                 let active = dl != nil && ((dl?["error"] as? String) ?? "").isEmpty
-                try? await Task.sleep(for: .milliseconds(active ? 800 : 4000))
+                try? await Task.sleep(for: .milliseconds(snap == nil ? 200 : active ? 800 : 4000)) // the core may still be opening: ask again soon
             }
         }
         .alert("Download \(askDownload?["name"] as? String ?? "model")?", isPresented: Binding(get: { askDownload != nil }, set: { if !$0 { askDownload = nil } })) {

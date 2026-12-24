@@ -35,11 +35,6 @@ export function slideTabs(page, from, to) {
   }
 }
 
-// One disabled button for a feature that is not built yet.
-export function soonButton(label) {
-  return h("span", { class: "soon-btn" }, h("button", { class: "sty-btn sty-btn--secondary", type: "button", disabled: true, "aria-disabled": "true" }, label), h("span", { class: "soon-tag" }, "Coming soon"));
-}
-
 // A card whose buttons are real but disabled, so nothing can be clicked or sent.
 export function soonCard(title, blurb, labels) {
   const id = "soon-" + title.toLowerCase().replace(/\W+/g, "-");

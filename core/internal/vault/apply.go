@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -614,7 +615,12 @@ func (v *Vault) Adopt(from, id string, want Group) (Group, error) {
 	return v.load(id)
 }
 
+// fsyncDir makes a rename or removal in dir durable. Windows refuses to flush a
+// folder ("Access is denied") and keeps renames in its own journal.
 func fsyncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	d, err := os.Open(dir)
 	if err != nil {
 		return err

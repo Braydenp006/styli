@@ -30,17 +30,6 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .settings: return "gearshape"
         }
     }
-
-    /// What the placeholder says until the section is built.
-    var coming: String {
-        switch self {
-        case .tabularium: return "Soon your folders, notebooks and Markdown files will show here."
-        case .nexus: return "Soon your notes will show here as a map of how they link."
-        case .audire: return "Soon your recordings and their transcripts will show here."
-        case .trash: return "Soon the notes you delete will wait here until you restore them or delete them for good."
-        case .settings: return ""
-        }
-    }
 }
 
 /// The frame of the app: a rail on the left on a wide screen (iPad), a tab bar at the bottom on a narrow one (iPhone, and
@@ -216,9 +205,12 @@ struct AppShell: View {
                     TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
                 }
             }
-            // The home screen's widgets and iMessage app stay in step with the folder on every change.
-            .onChange(of: model.version, initial: true) { _, _ in
+            // The home screen's widgets and iMessage app stay in step with the folder. They look through the whole of it, so they
+            // wait until the changes stop for a second: at the start one comes with every few notes read.
+            .task(id: model.version) {
                 countNotes() // the 113 and 1,000 notes pages
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
                 WidgetSync.refreshDaily(root: model.root)
                 SharedNotesSync.refresh(root: model.root, lib: model.lib)
                 Task { await SharedAudioSync.refresh(core) } // recordings for the iMessage app, beside their notes
@@ -961,22 +953,6 @@ private struct SectionBar: View {
         .frame(width: 220, alignment: .leading)
         .buttonStyle(.plain)
         .transition(.asymmetric(insertion: .opacity, removal: .identity)) // the pill fades it out before it goes
-    }
-}
-
-/// A section that is not built yet: its title and one sentence.
-private struct ComingSoon: View {
-    let section: AppSection
-
-    var body: some View {
-        VStack(spacing: StySize.space3) {
-            Text(section.title).font(StyType.title).foregroundStyle(Sty.ink)
-            Text(section.coming).font(StyType.body).foregroundStyle(Sty.inkMuted).multilineTextAlignment(.center)
-        }
-        .padding(StySize.space6)
-        .frame(maxWidth: 520)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Sty.bg.ignoresSafeArea())
     }
 }
 

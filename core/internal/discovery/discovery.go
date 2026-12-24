@@ -38,6 +38,7 @@ type Found struct {
 type iface struct {
 	net.Interface
 	ips []net.IP
+	v6  bool // it has an IPv6 address, if only a link-local one
 }
 
 // quiet keeps the library's own logging out of the terminal.
@@ -55,13 +56,19 @@ func usableInterfaces() []iface {
 		}
 		addrs, _ := f.Addrs()
 		var ips []net.IP
+		v6 := false
 		for _, a := range addrs {
-			if n, ok := a.(*net.IPNet); ok && n.IP.IsGlobalUnicast() {
+			n, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			v6 = v6 || n.IP.To4() == nil
+			if n.IP.IsGlobalUnicast() {
 				ips = append(ips, n.IP)
 			}
 		}
 		if len(ips) > 0 {
-			out = append(out, iface{f, ips})
+			out = append(out, iface{f, ips, v6})
 		}
 	}
 	return out
@@ -123,7 +130,8 @@ func browseOn(ctx context.Context, ifs []iface, timeout time.Duration) ([]Found,
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := mdns.QueryContext(ctx, &mdns.QueryParam{Service: Service, Timeout: timeout, Interface: &f.Interface, Entries: entries, Logger: quiet})
+			// Without an IPv6 address FreeBSD refuses the IPv6 question, and the library then gives up on IPv4 too.
+			err := mdns.QueryContext(ctx, &mdns.QueryParam{Service: Service, Timeout: timeout, Interface: &f.Interface, Entries: entries, Logger: quiet, DisableIPv6: !f.v6})
 			if err != nil {
 				mu.Lock()
 				errs = append(errs, fmt.Errorf("%s: %w", f.Name, err))

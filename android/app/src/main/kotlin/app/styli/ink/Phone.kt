@@ -1,15 +1,6 @@
 package app.styli.ink
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 
 /**
@@ -34,16 +25,3 @@ object Phone {
 /** True on a phone-sized screen: a bottom tool bar, one column, buttons that wrap. */
 @Composable
 fun isPhone(): Boolean = LocalConfiguration.current.let { Phone.isCompact(it.screenWidthDp, it.screenHeightDp) }
-
-/**
- * A screen's title line and its buttons: one row on a wide screen, as before; on a phone the buttons wrap on lines of their
- * own under the title, so none is pushed off the screen.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun TitleBar(title: @Composable RowScope.() -> Unit, buttons: @Composable () -> Unit) {
-    if (isPhone()) Column(verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { title() }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space1)) { buttons() }
-    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { title(); buttons() }
-}

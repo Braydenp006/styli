@@ -45,7 +45,9 @@ final class LibraryModel: ObservableObject {
     let settings = AppSettings()
 
     private var wanted: NoteFile? // read this note's pages before the others
+    private var toRead: [NoteFile] = [] // the others, the next one last (made again whenever the library changes)
     private var reading = false
+    private var drawingSoon = false
     private var timer: Timer?
     private var told: [String] = []
     private var lastSettings = ""
@@ -125,7 +127,19 @@ final class LibraryModel: ObservableObject {
     func changed() {
         ui.changed()
         version = ui.version
+        toRead = lib.map { l in ((l.recent(Int.max).map { $0.1 } + l.trash.map { $0.file }).filter(waiting)).reversed() } ?? []
         readPages()
+    }
+
+    /// The same, a moment from now: notes are read faster than the Tabularium can draw again for each one.
+    private func changedSoon() {
+        if drawingSoon { return }
+        drawingSoon = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            self?.drawingSoon = false
+            self?.changed()
+        }
     }
 
     /// Shows [text] with an Undo button that runs [undo].
@@ -427,9 +441,9 @@ final class LibraryModel: ObservableObject {
     private func waiting(_ f: NoteFile) -> Bool { f.hasPages && !f.missing && f.notebook == nil && f.loadError == nil && Self.disk(f) != nil }
 
     private func readPages() {
-        guard !reading, let lib, let vault else { return }
-        let next = wanted.flatMap { waiting($0) ? $0 : nil }
-            ?? (lib.recent(Int.max).map { $0.1 } + lib.trash.map { $0.file }).first(where: waiting)
+        guard !reading, let vault else { return }
+        var next = wanted.flatMap { waiting($0) ? $0 : nil }
+        while next == nil, let f = toRead.popLast() { if waiting(f) { next = f } }
         guard let file = next, let dir = Self.disk(file) else { return }
         reading = true
         DispatchQueue.global(qos: .userInitiated).async { // reading makes only new objects; they are handed over on the main thread
@@ -437,7 +451,7 @@ final class LibraryModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.reading = false
-                guard self.vault === vault else { return } // the folder changed meanwhile
+                guard self.vault === vault else { self.readPages(); return } // the folder changed meanwhile
                 switch got {
                 case .success(let pages):
                     vault.attachPages(file, dir, pages) // moved meanwhile: it is read again
@@ -445,7 +459,8 @@ final class LibraryModel: ObservableObject {
                 case .failure(let e): vault.pagesFailed(file, dir, Self.message(e))
                 }
                 if self.wanted === file && file.notebook != nil { self.wanted = nil }
-                self.changed() // draws the cover, and reads the next note
+                if self.open === file { self.changed() } else { self.changedSoon() } // draws the note, or its cover
+                self.readPages()
             }
         }
     }

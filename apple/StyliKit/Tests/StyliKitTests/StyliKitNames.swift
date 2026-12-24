@@ -143,7 +143,6 @@ typealias Storage = StyliKit.Storage
 typealias StorageChoice = StyliKit.StorageChoice
 typealias StorageControls = StyliKit.StorageControls
 typealias Store = StyliKit.Store
-typealias StyColors = StyliKit.StyColors
 typealias StyDepth = StyliKit.StyDepth
 typealias SyncCore = StyliKit.SyncCore
 typealias Table = StyliKit.Table

@@ -101,6 +101,7 @@ make build
 ```
 
 - `--vault` is the notes folder. It must already exist.
+- `styli update` brings a released `styli` up to date ([docs/RELEASING.md](docs/RELEASING.md)).
 - The hub listens on `http://127.0.0.1:7878` and **refuses any other address**, because there is no login yet. Nothing on your network can reach it.
 - `--data` (search index) and `--config` (this device's settings) default to your cache and config folders.
 - Stop it with Ctrl-C. It shuts down cleanly.

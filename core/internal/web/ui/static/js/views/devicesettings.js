@@ -7,6 +7,10 @@ import { STORAGE_CHOICES, storageChoiceOf, parseCacheGb } from "../settingsform.
 import { loadMdSettings, saveMdSettings, MD_DEFAULTS } from "../mdsettings.js";
 import { NEXUS_PALETTES, nexusPalette, setNexusPalette, stopVars, FADE_NAMES, nexusFade, setNexusFade, pathSuggestions, setPathSuggestions } from "../nexuspalette.js";
 import { inWindow, lockWindow } from "../desktopapp.js";
+import { SCHEMES, SLOTS, CUSTOM, palette, resetCustom, setCustom, setTheme, themes } from "../themes.js";
+import { emptyPage, showArtCard } from "../artcards.js";
+import { startCard } from "../startcard.js";
+import { updateLines } from "../updates.js";
 import { allCommands, bindingOf, comboFromEvent, formatCombo, conflictWith, setBinding, resetBinding, resetAll, isCustom, captureKeys, onBindingsChange } from "../keys.js";
 
 let nextId = 0;
@@ -16,6 +20,54 @@ function card(title, intro, ...children) {
   const titleId = uid();
   return h("section", { class: "dash-card settings-card", "aria-labelledby": titleId, id: "card-" + title.toLowerCase().replace(/\W+/g, "-") },
     h("h2", { id: titleId }, title), intro ? h("p", { class: "hint" }, intro) : null, ...children);
+}
+
+// ---- look and feel: a colour scheme for light and one for dark ----
+export function lookCard() {
+  const body = h("div", {});
+  const part = (dark) => {
+    const t = themes();
+    const on = dark ? t.dark : t.light;
+    const label = dark ? "Dark mode" : "Light mode";
+    const chips = [...SCHEMES.map((s) => [s[0], s[1]]), [CUSTOM, "Make your own"]].map(([id, name]) => {
+      const p = palette(dark, id);
+      return h("button", { class: "palette-opt theme-opt", type: "button", role: "radio", "data-id": id, "aria-checked": String(id === on), onclick: () => { setTheme(dark, id); draw(`${dark}-${id}`); } },
+        h("span", { class: "palette-dots", "aria-hidden": "true" }, ["bg", "surface", "honey"].map((k) => h("span", { class: "palette-dot", style: `background: ${p[k]}` }))), name);
+    });
+    const own = on !== CUSTOM ? null : h("div", { class: "theme-own" },
+      SLOTS.map(([slot, name]) => {
+        const id = uid();
+        const input = h("input", { type: "color", id, value: "#" + t.custom[dark ? "dark" : "light"][slot] });
+        input.addEventListener("input", () => setCustom(dark, slot, input.value)); // drawn as it is picked
+        return h("div", { class: "theme-slot" }, h("label", { for: id }, name), input);
+      }),
+      h("button", { class: "link-button", type: "button", onclick: () => { resetCustom(dark); draw(`${dark}-${CUSTOM}`); } }, "Reset custom colours"));
+    return [h("h3", {}, label), h("div", { class: "palette-opts theme-opts", role: "radiogroup", "aria-label": label }, chips), own];
+  };
+  const draw = (focus) => {
+    setChildren(body, part(false), part(true));
+    if (focus) { const [d, id] = focus.split("-"); body.querySelectorAll(".theme-opts")[d === "true" ? 1 : 0].querySelector(`[data-id="${id}"]`)?.focus(); }
+  };
+  draw();
+  return card("Look and feel", "Choose a colour scheme for light mode and dark mode separately. Styli follows your computer's light or dark setting. Changes apply at once.", body);
+}
+
+// ---- for developers: each drawn page as it looks, without waiting for its moment ----
+export function developersCard() {
+  const btn = (label, onclick) => h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick }, label);
+  const empty = (kind) => () => {
+    const dlg = h("dialog", { class: "artcard emptycard", "aria-label": "Preview" }, emptyPage(kind, kind === "audire" ? { onRecord: () => dlg.close() } : {}),
+      h("button", { class: "sty-btn sty-btn--ghost emptycard-close", type: "button", onclick: () => dlg.close() }, "Close"));
+    dlg.addEventListener("close", () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  };
+  return card("For developers", "Shows each of Styli's drawn pages as it looks, without waiting for its moment.",
+    h("h3", {}, "Cards"),
+    h("div", { class: "banner-actions" }, btn("113 notes", () => showArtCard("milestone113")), btn("1,000 notes", () => showArtCard("milestone1000")),
+      btn("Crash", () => showArtCard("crash")), btn("Update", () => showArtCard("update")), btn("Where to next?", () => startCard({ all: true }))),
+    h("h3", {}, "Empty pages"),
+    h("div", { class: "banner-actions" }, btn("Trash", empty("trash")), btn("Audire", empty("audire")), btn("Nexus", empty("nexus"))));
 }
 
 // ---- the Markdown editor ----
@@ -253,7 +305,7 @@ export function desktopCard(api) {
   if (!inWindow) return null;
   const status = h("p", { class: "hint", role: "status", "aria-live": "polite" });
   const body = h("div", {});
-  const el = card("Desktop app", "How Styli runs on this computer. Changes apply at once.", body, status);
+  const el = card("Desktop app", "How Styli runs on this computer. Changes apply at once.", body, updateLines((...a) => toggle(...a)), status);
   const put = async (patch) => {
     try { draw(await api.put("/api/window/background", patch)); status.textContent = "Saved."; } catch (err) { status.textContent = `Not saved: ${err.message}`; reload(); }
   };

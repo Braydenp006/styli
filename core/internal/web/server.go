@@ -25,6 +25,8 @@ import (
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/background"
 	"styli/core/internal/browsers"
+	"styli/core/internal/crashlog"
+	"styli/core/internal/update"
 	"styli/core/internal/devices"
 	"styli/core/internal/handover"
 	"styli/core/internal/legal"
@@ -106,6 +108,10 @@ type Deps struct {
 	// Background, with Window, is the desktop app's choice to keep running
 	// with its window closed and to open at sign-in, and its Quit Styli.
 	Background *background.Controller
+	// Crashes, with Window, is the report of the desktop app's last crash, for the page that offers to send it.
+	Crashes *crashlog.Log
+	// Updates, with Window, brings the desktop app up to date (see update.go).
+	Updates *update.App
 	// WindowLock, with Window on the atrium, is atrium lock: the window
 	// behind the atrium's password (see windowlock.go). nil on a device.
 	WindowLock *windowlock.Lock
@@ -286,6 +292,17 @@ func (s *server) routes(mux *http.ServeMux) {
 		mux.HandleFunc("GET /api/window/background", s.getBackground)
 		mux.HandleFunc("PUT /api/window/background", s.putBackground)
 		mux.HandleFunc("POST /api/window/quit", s.quitApp)
+	}
+	if s.Window != "" && s.Crashes != nil {
+		mux.HandleFunc("GET /api/window/crash", s.getCrash)
+		mux.HandleFunc("DELETE /api/window/crash", s.clearCrash)
+	}
+	if s.Window != "" && s.Updates != nil {
+		mux.HandleFunc("GET /api/window/update", s.getUpdate)
+		mux.HandleFunc("PUT /api/window/update", s.putUpdate)
+		mux.HandleFunc("POST /api/window/update/check", s.checkUpdate)
+		mux.HandleFunc("POST /api/window/update/offered", s.updateOffered)
+		mux.HandleFunc("POST /api/window/update/install", s.installUpdate)
 	}
 
 	if s.Window != "" {

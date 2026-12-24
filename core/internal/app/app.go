@@ -17,6 +17,8 @@ import (
 	"strings"
 	"styli/core/internal/activity"
 	"styli/core/internal/background"
+	"styli/core/internal/crashlog"
+	"styli/core/internal/update"
 	"sync"
 	"time"
 
@@ -92,6 +94,10 @@ type Config struct {
 	// Background, with Window, is the desktop app's keep-running and
 	// open-at-sign-in choices and its Quit Styli (see web.Deps.Background).
 	Background *background.Controller
+	// Crashes, with Window, is the report of the desktop app's last crash.
+	Crashes *crashlog.Log
+	// Updates, with Window, brings the desktop app up to date.
+	Updates *update.App
 	// WindowLock, with Window, is atrium lock (see web.Deps.WindowLock). It
 	// is given the atrium's password here; on a device it stays unused.
 	// SystemLockSupported says the desktop app can tell when the computer locks.
@@ -632,7 +638,7 @@ func Run(parent context.Context, cfg Config) error {
 	}
 	if cfg.Window != nil {
 		d := deps
-		d.Window, d.OpenURL, d.Background, d.PickFolder = cfg.WindowOrigin, cfg.OpenURL, cfg.Background, cfg.PickFolder
+		d.Window, d.OpenURL, d.Background, d.PickFolder, d.Crashes, d.Updates = cfg.WindowOrigin, cfg.OpenURL, cfg.Background, cfg.PickFolder, cfg.Crashes, cfg.Updates
 		if brs != nil { // the lock is the atrium's alone: a device has no password
 			d.WindowLock, d.SystemLockSupported = cfg.WindowLock, cfg.SystemLockSupported
 		}

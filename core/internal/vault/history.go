@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -296,9 +297,13 @@ func listVersions(dir string) ([]Version, error) {
 	return vs, nil // ReadDir sorts by name, and the names are fixed width
 }
 
+var gzWriters = sync.Pool{New: func() any { return gzip.NewWriter(nil) }} // each holds about 800 KB of tables
+
 func writeGz(dst string, b []byte, overwrite bool) error {
 	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
+	zw := gzWriters.Get().(*gzip.Writer)
+	defer gzWriters.Put(zw)
+	zw.Reset(&buf)
 	if _, err := zw.Write(b); err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite" // pure-Go driver, registers "sqlite"
 )
@@ -50,7 +51,9 @@ func Open(dir string) (*Store, error) {
 	// Finding a note's files (each listing does it for every note) needs this
 	// index. It is made here rather than in a migration so the database version
 	// stays the same and an older Styli still opens the file.
-	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS files_by_group ON files (group_n, path)`); err != nil {
+	// The same goes for stamps (see stampOf), which say what each group was when it was last indexed.
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS files_by_group ON files (group_n, path);
+		CREATE TABLE IF NOT EXISTS stamps (group_n INTEGER PRIMARY KEY REFERENCES groups(n) ON DELETE CASCADE, stamp TEXT NOT NULL)`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -60,11 +63,17 @@ func Open(dir string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-func openDB(dir string) (*sql.DB, string, error) { return OpenDB(dir, "index.db") }
+// openDB opens the index. It does not wait for the disk on every commit: a power cut can lose the last changes to the
+// index (never damage it), and the next start reads those notes again.
+func openDB(dir string) (*sql.DB, string, error) {
+	return open(dir, "index.db", "&_pragma=synchronous(NORMAL)")
+}
 
 // OpenDB opens the SQLite file in dir with the index's rules (private folder and file, WAL, busy wait). Other
 // stores that hold private data, such as the AI queue's ai.db, use it so that they get the same care.
-func OpenDB(dir, file string) (*sql.DB, string, error) {
+func OpenDB(dir, file string) (*sql.DB, string, error) { return open(dir, file, "") }
+
+func open(dir, file, pragmas string) (*sql.DB, string, error) {
 	// Absolute, or the file: URL below reads a relative path's first folder as a host.
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -92,9 +101,13 @@ func OpenDB(dir, file string) (*sql.DB, string, error) {
 		}
 	}
 	// WAL for concurrent readers, foreign keys for the cascades, and a wait
-	// instead of an immediate "database is locked".
-	dsn := (&url.URL{Scheme: "file", Path: path}).String() +
-		"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	// instead of an immediate "database is locked", which also needs a transaction to take the write lock as it begins.
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") { // Windows: C:/… without a slash in front would be read as a host
+		p = "/" + p
+	}
+	dsn := (&url.URL{Scheme: "file", Path: p}).String() +
+		"?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)" + pragmas
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, "", err

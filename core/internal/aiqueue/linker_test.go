@@ -2,6 +2,7 @@ package aiqueue
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -675,4 +676,22 @@ func TestLinkerKeepsPairsAndSaysWhyWithNoChecker(t *testing.T) {
 	if w.waiting() != 0 || w.q.LinkTrouble() != "" {
 		t.Fatalf("%d left, trouble %q", w.waiting(), w.q.LinkTrouble())
 	}
+}
+
+// loadVector is a note's stored vector; ok false when there is none, or it was made
+// by another model, so it is missing.
+func (q *Queue) loadVector(id string) ([]float32, bool, error) {
+	var model string
+	var b []byte
+	err := q.db.QueryRow(`SELECT model, vec FROM vectors WHERE note_id=?`, id).Scan(&model, &b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if len(b) == 0 || model != q.ai().Linking.Model {
+		return nil, false, nil
+	}
+	return decodeVec(b), true, nil
 }

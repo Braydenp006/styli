@@ -24,11 +24,6 @@ extension InkCanvasView {
         invalidate()
     }
 
-    func cancelEyedropper() {
-        drop.take = nil
-        invalidate()
-    }
-
     var eyedropperOn: Bool { drop.take != nil }
 
     /// The colour drawn at the screen point, with the page drawn alone (no selection frames or other overlays).
@@ -41,7 +36,7 @@ extension InkCanvasView {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: fmt).image { r in
             let c = r.cgContext
             c.translateBy(x: -sx, y: -sy)
-            drawPageLayer(c)
+            drawPageLayer(c, bounds)
         }
         guard let cg = image.cgImage else { return 0xFF00_0000 }
         var px: [UInt8] = [0, 0, 0, 0]

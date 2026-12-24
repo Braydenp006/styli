@@ -24,10 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -259,7 +257,6 @@ fun PathsPanel(ctl: PathController, route: PathRules.Route?, onFocusStop: (Int) 
     }
 }
 
-private const val SEARCH = "M11 4a7 7 0 100 14 7 7 0 100-14M20 20l-4.3-4.3"
 
 /** A 44 dp icon button: the Paths panel's X and magnifier. */
 @Composable
@@ -281,6 +278,7 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean,
     var suggested by remember { mutableStateOf<List<SyncCore.SuggestedPath>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
+    LaunchedEffect(SectionAsk.newPath) { if (SectionAsk.newPath) { SectionAsk.newPath = false; naming = true } } // Nexus held in the section bar
     var searching by remember { mutableStateOf(false) } // the search field in place of the header
     var query by remember { mutableStateOf("") }
 
@@ -309,7 +307,7 @@ private fun PathList(ctl: PathController, onClose: () -> Unit, suggest: Boolean,
             PanelIcon("Stop finding", Icons24.CLOSE) { searching = false; query = "" }
         } else {
             Text("Paths", Modifier.weight(1f), color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineSmall)
-            PanelIcon("Find a path", SEARCH) { searching = true }
+            PanelIcon("Find a path", Icons24.SEARCH) { searching = true }
             Button({ naming = true }) { Text("New path") }
             PanelIcon("Close", Icons24.CLOSE, onClose)
         }
@@ -660,7 +658,7 @@ private fun PathFindDialog(ctl: PathController, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Find a note") },
+        scrolls = false, title = { Text("Find a note") },
         text = {
             Column {
                 OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, label = { Text("Find a note") },

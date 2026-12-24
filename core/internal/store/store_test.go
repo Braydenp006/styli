@@ -340,3 +340,44 @@ func TestNotebookIsListedAsOneItem(t *testing.T) {
 		t.Error(folderOf(g))
 	}
 }
+
+func TestReindexReadsOnlyWhatChanged(t *testing.T) {
+	v, s := newVault(t), newStore(t)
+	a := must(v.CreateNote("a.md", []byte("# A\nalpha")))
+	b := must(v.CreateNote("b.md", []byte("# B\nbeta")))
+	must(0, s.Reindex(v))
+	// What the index holds is changed behind its back: only a note that is read again gets its own text back.
+	must(s.db.Exec(`UPDATE notes_fts SET body = 'planted'`))
+	must(0, s.Reindex(v))
+	if n := len(must(s.Search("planted", 10))); n != 2 {
+		t.Fatalf("notes that had not changed were read again: %d left", n)
+	}
+	must(v.WriteNote(a.ID, []byte("# A\ngamma"), a.Note.Version))
+	must(0, s.Reindex(v))
+	if len(must(s.Search("gamma", 10))) != 1 || len(must(s.Search("planted", 10))) != 1 {
+		t.Fatal("the edited note, and only it, should have been read again")
+	}
+	// Upsert alone leaves no stamp, so the note is read again.
+	must(0, s.Upsert(must(v.Get(b.ID)), []byte("wrong"), time.Now()))
+	must(0, s.Reindex(v))
+	if len(must(s.Search("beta", 10))) != 1 {
+		t.Fatal("a note indexed without a stamp was not read again")
+	}
+}
+
+func TestReindexAfterTwoNotesSwapNames(t *testing.T) {
+	v, s := newVault(t), newStore(t)
+	a := must(v.CreateNote("x/one.md", []byte("alpha")))
+	b := must(v.CreateNote("x/two.md", []byte("beta")))
+	must(0, s.Reindex(v))
+	must(0, v.Move(a.ID, "y"))
+	must(v.RenameNote(b.ID, "one"))
+	must(v.RenameNote(a.ID, "two"))
+	must(0, v.Move(a.ID, "x"))
+	must(0, s.Reindex(v))
+	for id, want := range map[string]string{a.ID: "x/two.md", b.ID: "x/one.md"} {
+		if got := must(s.Note(id)).Path; got != want {
+			t.Fatalf("%s: %s, want %s", id, got, want)
+		}
+	}
+}

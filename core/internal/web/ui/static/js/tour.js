@@ -66,8 +66,6 @@ let ticker = 0;
 let drawnFor = ""; // the point the trail was last drawn in for
 let lastHole = null; // kept while the next part is not on screen yet, so the spotlight never blinks off
 
-export function isTourActive() { return active; }
-
 /** What the Nexus shows for the tour now: its map building itself, or the sample path (by note ids); null for nothing. */
 export function tourNexus() {
   if (!active || !shim || !sample) return null;
@@ -118,6 +116,7 @@ function end(next = "#/") {
   layer = null;
   setShim(false);
   location.hash = next;
+  if (next === "#/") import("./startcard.js").then((m) => m.startCard()); // not over the pairing just asked for
 }
 
 function setShim(on) {

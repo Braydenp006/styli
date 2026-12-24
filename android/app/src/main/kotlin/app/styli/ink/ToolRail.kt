@@ -72,7 +72,7 @@ object Icons24 {
     const val HIGHLIGHTER = "M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 01-2.8 0l-5.2-5.2a2 2 0 010-2.8L14 4"
     const val ERASER = "M7 21l-4.3-4.3a1 1 0 010-1.4l10-10a1 1 0 011.4 0l5.6 5.6a1 1 0 010 1.4L11 21M22 21H7M5 11l9 9"
     const val LINE = "M4 20L20 4"
-    const val LASSO = "M7 22a5 5 0 01-2-4M3.3 14A7 7 0 013 12c0-4.4 4-8 9-8s9 3.6 9 8-4 8-9 8a10 10 0 01-3-.5M5 18a2 2 0 100-4 2 2 0 000 4z"
+    const val LASSO = "M7 22a5 5 0 01-2-4M3.3 14A7 7 0 013 12c0-4.4 4-8 9-8s9 3.6 9 8-4 8-9 8a10 10 0 01-3-.5M5 18a2 2 0 1 0 0 -4a2 2 0 0 0 0 4z"
     const val TEXT = "M4 7V4h16v3M9 20h6M12 4v16"
     const val UNDO = "M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3"
     const val REDO = "M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3"
@@ -83,26 +83,26 @@ object Icons24 {
     const val UP = "M6 15l6-6 6 6"
     const val LOCK = "M6 11h12a2 2 0 012 2v6a2 2 0 01-2 2H6a2 2 0 01-2-2v-6a2 2 0 012-2zM8 11V7a4 4 0 018 0v4"
     const val GRID = "M4 3h5a1 1 0 011 1v7a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1zM15 3h5a1 1 0 011 1v7a1 1 0 01-1 1h-5a1 1 0 01-1-1V4a1 1 0 011-1zM4 15h5a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1v-4a1 1 0 011-1zM15 15h5a1 1 0 011 1v4a1 1 0 01-1 1h-5a1 1 0 01-1-1v-4a1 1 0 011-1z"
-    const val SHAPES = "M12 3l5 8H7zM5 14h6v6H5zM17.5 14a3.5 3.5 0 100 7 3.5 3.5 0 000-7z"
+    const val SHAPES = "M12 3l5 8H7zM5 14h6v6H5zM17.5 14a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0 -7z"
     const val CLIPBOARD = "M9 3h6v3H9zM9 4.5H6a1 1 0 00-1 1V20a1 1 0 001 1h12a1 1 0 001-1V5.5a1 1 0 00-1-1h-3"
     const val RULER = "M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2"
     const val ASSIST = "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z"
     const val PAGE = "M6 3h8l4 4v14H6zM14 3v4h4"
-    const val SHAPE = "M3 3h10v10H3zM17 11a4 4 0 100 8 4 4 0 000-8z"
+    const val SHAPE = "M3 3h10v10H3zM17 11a4 4 0 1 0 0 8a4 4 0 0 0 0 -8z"
     const val TABLE = "M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2zM3 10h18M3 15h18M9 3v18"
     const val CONNECTOR = "M3 4h5v5H3zM16 15h5v5h-5zM8 6.5h4a4 4 0 014 4V15"
     const val BUCKET = "M19 11l-8-8-8.6 8.6a2 2 0 000 2.8l5.2 5.2a2 2 0 002.8 0zM5 2l5 5M2 13h15M22 20a2 2 0 11-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"
     const val CHART = "M3 3v18h18M7 16v-5M12 16V7M17 16v-3"
-    const val LASER = "M10 12a2 2 0 104 0 2 2 0 10-4 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"
-    const val IMAGE = "M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2zM8.5 10a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM21 15l-5-5L5 21"
+    const val LASER = "M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"
+    const val IMAGE = "M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2zM8.5 10a1.5 1.5 0 1 0 0 -3a1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21"
     const val DOTTED_PEN = "M12 20h.01M15 20h.01M18 20h.01M21 20h.01M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"
     const val DOTTED_LINE = "M4 20h.01M8 16h.01M12 12h.01M16 8h.01M20 4h.01"
     const val LINE_HIGHLIGHTER = "M5 19L19 5M3 15L15 3M9 21L21 9"
     const val ERASER_WHOLE = "M7 21l-4.3-4.3a1 1 0 010-1.4l10-10a1 1 0 011.4 0l5.6 5.6a1 1 0 010 1.4L11 21M22 21H7"
-    const val MENU = "M4 6h16M4 12h16M4 18h16"
+    const val MORE = "M12 5h.01M12 12h.01M12 19h.01"
     const val DELETE = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
     const val CROP = "M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14"
-    const val RESET = "M3 12a9 9 0 109-9 9 9 0 00-6.7 3L3 8M3 3v5h5"
+    const val RESET = "M3 12a9 9 0 1 0 9 -9a9 9 0 0 0 -6.7 3L3 8M3 3v5h5"
     const val LAYERS = "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5"
     const val TO_FRONT = "M12 17V5M6 11l6-6 6 6M5 21h14"
     const val TO_BACK = "M12 7v12M6 13l6 6 6-6M5 3h14"
@@ -114,8 +114,9 @@ object Icons24 {
     const val HEAD_NONE = "M4 12h16"
     const val HEAD_OPEN = "M4 12h16M14 6l6 6-6 6"
     const val HEAD_FILLED = "M4 12h9M12 6l8 6-8 6z"
-    const val HEAD_DOT = "M4 12h10M14 12a3 3 0 106 0 3 3 0 10-6 0"
-    const val CAMERA = "M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1zM12 10a3.5 3.5 0 100 7 3.5 3.5 0 000-7z"
+    const val HEAD_DOT = "M4 12h10M14 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"
+    const val CAMERA = "M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1zM12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0 -7z"
+    const val SEARCH = "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0 -14M20 20l-4.3-4.3"
     const val PLUS = "M12 5v14M5 12h14"
     const val CLOSE = "M18 6L6 18M6 6l12 12"
     const val DOWN = "M6 9l6 6 6-6"
@@ -161,18 +162,18 @@ fun SvgIcon(d: String, color: Color, size: Dp = 20.dp) {
 
 /** A 44 dp button; the chosen one has the honey tint behind it (the icon stays ink). */
 @Composable
-fun IconBtn(label: String, chosen: Boolean = false, enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
+fun IconBtn(label: String, chosen: Boolean = false, enabled: Boolean = true, height: Dp = StySize.touch, onClick: () -> Unit, content: @Composable () -> Unit) {
     val sty = LocalSty.current
     Box(
-        Modifier.size(StySize.touch).alpha(if (enabled) 1f else 0.4f).clip(StyShapes.Md).background(if (chosen) sty.honeyTint else Color.Transparent)
+        Modifier.size(StySize.touch, height).alpha(if (enabled) 1f else 0.4f).clip(StyShapes.Md).background(if (chosen) sty.honeyTint else Color.Transparent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { content() }
 }
 
 @Composable
-fun IconBtn(label: String, d: String, chosen: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) =
-    IconBtn(label, chosen, enabled, onClick) { SvgIcon(d, LocalSty.current.ink) }
+fun IconBtn(label: String, d: String, chosen: Boolean = false, enabled: Boolean = true, height: Dp = StySize.touch, onClick: () -> Unit) =
+    IconBtn(label, chosen, enabled, height, onClick) { SvgIcon(d, LocalSty.current.ink) }
 
 /** One thing on the rail. */
 sealed class RailEntry {
@@ -187,23 +188,24 @@ sealed class RailEntry {
 fun ToolRail(side: RailSide, entries: List<RailEntry>, modifier: Modifier = Modifier, onPos: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> }) {
     val sty = LocalSty.current
     val vertical = side == RailSide.LEFT || side == RailSide.RIGHT
+    val btnH = if (vertical) StySize.touch else 34.dp // a top or bottom toolbar stays thin: its buttons are shorter than elsewhere too
     val body: @Composable () -> Unit = {
         for (e in entries) when (e) {
-            is RailEntry.Btn -> Box(Modifier.onGloballyPositioned { onPos(e.key, it.boundsInWindow()) }) { IconBtn(e.label, e.icon, e.chosen, onClick = e.onClick) }
+            is RailEntry.Btn -> Box(Modifier.onGloballyPositioned { onPos(e.key, it.boundsInWindow()) }) { IconBtn(e.label, e.icon, e.chosen, height = btnH, onClick = e.onClick) }
             is RailEntry.Ink -> Box(Modifier.onGloballyPositioned { onPos(e.key, it.boundsInWindow()) }) {
-                IconBtn("Ink colour (tap the chosen one to change it)", e.chosen, onClick = e.onClick) {
+                IconBtn("Ink colour (tap the chosen one to change it)", e.chosen, height = btnH, onClick = e.onClick) {
                     Box(Modifier.size(20.dp).clip(CircleShape).background(Color(e.color)).border(1.dp, sty.inkMuted, CircleShape))
                 }
             }
             RailEntry.Gap -> Box(if (vertical) Modifier.height(28.dp) else Modifier.width(28.dp))
-            RailEntry.Sep -> Box(Modifier.padding(6.dp).background(sty.border).let { if (vertical) it.width(28.dp).height(1.dp) else it.width(1.dp).height(28.dp) })
+            RailEntry.Sep -> Box(Modifier.padding(6.dp).background(sty.border).let { if (vertical) it.width(28.dp).height(1.dp) else it.width(1.dp).height(20.dp) })
         }
     }
     val hairline = if (vertical) Modifier.width(1.dp).fillMaxHeight() else Modifier.height(1.dp).fillMaxWidth()
     val align = when (side) { RailSide.LEFT -> Alignment.CenterEnd; RailSide.RIGHT -> Alignment.CenterStart; RailSide.TOP -> Alignment.BottomCenter; RailSide.BOTTOM -> Alignment.TopCenter }
     Box(modifier.background(sty.surface), contentAlignment = Alignment.Center) {
         if (vertical) Column(Modifier.padding(8.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) { body() }
-        else Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { body() }
+        else Row(Modifier.padding(horizontal = 8.dp, vertical = 1.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { body() }
         Box(Modifier.align(align).then(hairline).background(sty.border))
     }
 }
@@ -211,7 +213,7 @@ fun ToolRail(side: RailSide, entries: List<RailEntry>, modifier: Modifier = Modi
 /** The bar over the page: back to the library, the note's name, and the buttons that are planned but not built. */
 @Composable
 fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, coverActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null, modifier: Modifier = Modifier,
-    status: String? = null, convertWhyNot: String? = null, onConvert: () -> Unit = {}, onConvertBlocked: (String) -> Unit = {}) {
+    status: String? = null, convertWhyNot: String? = null, onConvert: () -> Unit = {}, onConvertBlocked: (String) -> Unit = {}, onRename: (() -> Unit)? = null) {
     val sty = LocalSty.current
     // A phone has room for the name, Add, Convert now and the menu: the conversion's status takes the subtitle's line, Full screen
     // moves into the menu, and the lock that is not built yet is left out.
@@ -219,9 +221,10 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
     Column(modifier.background(sty.surface)) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = if (phone) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 8.dp)) {
             IconBtn("Back to the Tabularium", Icons24.BACK, onClick = onBack)
-            Column(Modifier.weight(1f)) {
-                Text(title, color = sty.ink, fontFamily = DisplayFont, fontSize = 17.sp, maxLines = 1)
-                Text(if (phone && status != null && coverActions == null) status else subtitle, color = sty.inkMuted, fontSize = 12.sp, maxLines = 1)
+            Column(Modifier.weight(1f).then(if (onRename == null) Modifier else Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Rename the note", onClick = onRename))) {
+                Text(title, color = sty.ink, fontFamily = DisplayFont, fontSize = 17.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                val under = if (phone && status != null && coverActions == null) status else subtitle
+                if (under.isNotEmpty()) Text(under, color = sty.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             if (coverActions != null) coverActions() else {
             if (status != null && !phone) Text(status, color = sty.inkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -229,14 +232,14 @@ fun NoteHeader(title: String, subtitle: String, onBack: () -> Unit, onFull: () -
             if (!phone) IconBtn("Full screen", Icons24.FULL, onClick = onFull)
             // The one honey button of the screen. When it cannot be used it says why (a tap shows the reason too).
             Box(
-                Modifier.height(40.dp).tourTarget("ink.convert").alpha(if (convertWhyNot == null) 1f else 0.4f).clip(StyShapes.Md).background(sty.honey)
+                Modifier.height(StySize.touch).tourTarget("ink.convert").alpha(if (convertWhyNot == null) 1f else 0.4f).clip(StyShapes.Md).background(sty.honey)
                     .clickable(role = Role.Button, onClick = { if (convertWhyNot == null) onConvert() else onConvertBlocked(convertWhyNot) })
                     .semantics { contentDescription = if (convertWhyNot == null) "Convert now" else "Convert now, not available: $convertWhyNot"; if (convertWhyNot != null) disabled() }
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Convert now", color = sty.onHoney, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
             }
-            IconBtn("Page settings and more", Icons24.MENU, onClick = onMenu)
+            IconBtn("Note menu", Icons24.MORE, onClick = onMenu)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(sty.border))
     }
@@ -272,7 +275,7 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
     val cols = cells.maxOf { it.col } - minC + 1; val rows = cells.maxOf { it.row } - minR + 1
     val slot = 28.dp
     val k = minOf(1f, 36.dp / (slot * rows), (if (isPhone()) 120.dp else 240.dp) / (slot * cols)) // a phone has room for half the map beside the buttons
-    Row(modifier.fillMaxWidth().height(44.dp).background(sty.bg), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+    Row(modifier.fillMaxWidth().height(44.dp).background(sty.bg).pointerInput(Unit) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         IconBtn("Previous page", Icons24.BACK, enabled = current > 0, onClick = onPrev)
         Canvas(
             Modifier.padding(horizontal = 12.dp).size(slot * cols * k, slot * rows * k).semantics { contentDescription = "Pages on the grid, ${cells.size} pages" }
@@ -305,7 +308,7 @@ fun PageBar(cells: List<MapCell>, current: Int, onPick: (Int) -> Unit, onPrev: (
  * and to-dos ([cards]), the related notes the atrium's AI found ([related]), its versions, then the AI switches ([ai]).
  */
 @Composable
-fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, cards: CardStore? = null, cardsKey: Any? = null, onNotice: (String) -> Unit = {}, onShown: (Float) -> Unit = {}, onTuck: (() -> Unit)? = null, onGo: (HighlightRow) -> Unit) {
+fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlights: List<HighlightRow>, modifier: Modifier = Modifier, text: String? = null, ended: Boolean = false, related: RelatedUi? = null, onOpenRelated: (RelatedRow) -> Unit = {}, onDismissRelated: (RelatedRow) -> Unit = {}, ai: AiFlagsController? = null, versions: VersionsController? = null, cards: CardStore? = null, cardsKey: Any? = null, onNotice: (String) -> Unit = {}, onTuck: (() -> Unit)? = null, onGo: (HighlightRow) -> Unit) {
     val sty = LocalSty.current
     var list by remember { mutableStateOf(0) } // 0: the converted text, 1: the highlights, 2: the note (sticky notes and to-dos, related notes, versions, AI switches)
     val rel = related?.takeIf { it !is RelatedUi.None }
@@ -322,7 +325,6 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
     val moved = remember { androidx.compose.animation.core.Animatable(SheetState.dp(height, screenDp)) } // glides to each new height
     LaunchedEffect(height, screenDp) { moved.animateTo(SheetState.dp(height, screenDp), androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)) }
     val shownDp = dragDp ?: moved.value
-    androidx.compose.runtime.SideEffect { onShown(shownDp) } // the height as drawn, every frame, so what floats above it moves with it
     val drag = androidx.compose.foundation.gestures.rememberDraggableState { px ->
         dragDp = ((dragDp ?: SheetState.dp(height, screenDp)) - px / density).coerceIn(SheetState.CLOSED_DP, SheetState.dp(SheetHeight.TALL, screenDp))
     }
@@ -348,10 +350,10 @@ fun ConvertedSheet(height: SheetHeight, onHeight: (SheetHeight) -> Unit, highlig
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (noting) "Note" else if (listing) "Highlights" else "Converted text", color = sty.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f).clickable(enabled = !open) { onHeight(SheetHeight.HALF) })
-                    if (highlights.isNotEmpty()) TextButton({ if (listing) list = 0 else show(1) }) {
+                    if (highlights.isNotEmpty()) OutlinedButton({ if (listing) list = 0 else show(1) }) {
                         SteadyText(if (listing) "Converted text" else "Highlights (${highlights.size})", listOf("Converted text", "Highlights (${highlights.size})"), sty.ink, 14.sp)
                     }
-                    if (hasNote) TextButton({ if (noting) list = 0 else { ai?.load(); versions?.load(); show(2, tall = true) } }) {
+                    if (hasNote) OutlinedButton({ if (noting) list = 0 else { ai?.load(); versions?.load(); show(2, tall = true) } }) {
                         SteadyText(if (noting) "Converted text" else "Note", listOf("Converted text", "Note"), sty.ink, 14.sp)
                     }
                     // Always points down: open, it folds the sheet to its bar; folded, it tucks the bar away, leaving one arrow.
@@ -403,12 +405,9 @@ private fun NoteHeading(text: String) = Text(text, Modifier.padding(top = 12.dp,
 /** The header buttons of the cover editor: save the design, full screen, Done (the one honey button) and the page settings. */
 @Composable
 fun androidx.compose.foundation.layout.RowScope.CoverHeaderActions(onTemplate: () -> Unit, onFull: () -> Unit, onDone: () -> Unit) {
-    val sty = LocalSty.current
-    androidx.compose.material3.TextButton(onTemplate) { Text("Save as template") }
+    OutlinedButton(onTemplate) { Text("Save as template") }
     if (!isPhone()) IconBtn("Full screen", Icons24.FULL, onClick = onFull) // on a phone it is in the menu
-    Box(Modifier.height(40.dp).clip(StyShapes.Md).background(sty.honey).clickable(onClick = onDone).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-        Text("Done", color = sty.onHoney, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    }
+    Button(onDone) { Text("Done") }
 }
 
 /** The note sheet's shape: rounded at the top only, since it rises from the bottom edge. */

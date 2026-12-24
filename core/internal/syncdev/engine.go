@@ -245,6 +245,17 @@ func (e *Engine) checkProtocol(atrium int) error {
 	return fmt.Errorf("%w (sync protocol %d; the atrium has %d). Update the atrium to sync. Nothing was sent", ErrNewerDevice, here, atrium)
 }
 
+// AtriumTakes says whether a device that speaks protocol can sync with the atrium, for an update to wait until the
+// atrium has had its own. Only a protocol newer than this build's needs asking, and not while notebooks are off: such a
+// vault speaks protocol 1 in every build (see syncsrv.ProtocolOf).
+func (e *Engine) AtriumTakes(ctx context.Context, protocol int) (bool, error) {
+	if protocol <= syncsrv.Protocol || e.protocol() < syncsrv.Protocol {
+		return true, nil
+	}
+	h, err := e.c.hello(ctx)
+	return h.Protocol >= protocol, err
+}
+
 // pass is the state of one sync pass.
 type pass struct {
 	waiting  map[string]string // group ID -> why it is waiting

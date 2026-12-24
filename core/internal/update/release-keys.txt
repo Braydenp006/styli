@@ -1,0 +1,2 @@
+# The keys a Styli release may be signed with: the .pub lines of Brayden's release key and of its spare
+# (docs/RELEASING.md). The app and the server take updates signed by either, and with no key here they take none.

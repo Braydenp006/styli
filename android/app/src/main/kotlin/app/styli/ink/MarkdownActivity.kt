@@ -59,6 +59,7 @@ class MarkdownActivity : ComponentActivity() {
     private var player by mutableStateOf<Player?>(null)
     private var playerNote by mutableStateOf<String?>(null) // why the recording could not be played, in place of the bar
     private var playingAudio: String? = null
+    private var renaming by mutableStateOf(false)
     private val tick = object : Runnable { // how often the page hears where the recording stands
         override fun run() {
             pushRecording()
@@ -97,6 +98,8 @@ class MarkdownActivity : ComponentActivity() {
         /** The note's Markdown as safe HTML, from the Go core: the same renderer the atrium's web UI uses. Empty if it fails. */
         @JavascriptInterface fun render(text: String): String = try { app.styli.core.mobile.Mobile.renderMarkdown(text) } catch (e: Exception) { "<p>This note could not be shown: ${android.text.Html.escapeHtml(e.message ?: "error")}</p>" }
         @JavascriptInterface fun close() { runOnUiThread { finish() } }
+        /** A tap on the note's name; the page has saved its text by now. */
+        @JavascriptInterface fun rename() { runOnUiThread { renaming = true } }
 
         // ---- The recording, so the page can show it and put it in this note ----
 
@@ -225,6 +228,14 @@ class MarkdownActivity : ComponentActivity() {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
             setContent { StyliTheme { NotePlayer() } }
         })
+        // Renamed closed, as from the Tabularium, which does it and opens the note again (see [renameTo]).
+        frame.addView(androidx.compose.ui.platform.ComposeView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(0, 0)
+            setContent { StyliTheme {
+                val was = file.name.dropLast(3)
+                if (renaming) NameDialog("Rename note", was, { renaming = false }) { n -> renaming = false; if (n.trim() != was) { renameTo = n; finish() } }
+            } }
+        })
         frame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             tab.translationY = (v.height - v.paddingTop - v.paddingBottom) * 0.74f - tab.height / 2f // inside the frame's padding, as the child is
         }
@@ -275,6 +286,8 @@ class MarkdownActivity : ComponentActivity() {
     }
 
     companion object {
+        /** The new name asked for the note that just closed; the Tabularium takes it when it is back in front. */
+        internal var renameTo: String? = null
         private const val PATH = "path"
         private const val REC_EVERY_MS = 800L // how often the page is told where the recording stands, at most
 

@@ -2,8 +2,6 @@ package app.styli.ink
 
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.selected
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import android.animation.ValueAnimator
 import android.content.Context
@@ -22,6 +20,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -56,9 +56,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -197,6 +195,10 @@ private const val HUB_LINKS = 5
 private const val REVEAL_GAP = 0.45f // the tour's reveal: seconds between one constellation starting and the next, round the chart
 private const val REVEAL_END = 3.4f // and how long the last one takes, its name included
 private const val HUB_ZOOM = 1.5
+private const val BAR_COVER = 96.0 // what the section bar along the bottom covers of the chart: the whole map is centred above it
+
+/** How big the dots are at a zoom, on a map whose own size gives them [base]: smaller as it is zoomed out, so far off they stay stars. */
+internal fun nexusDots(base: Float, zoom: Double): Float = base * kotlin.math.sqrt(zoom).coerceIn(0.33, 1.0).toFloat()
 private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen, beside the map
 
 /**
@@ -215,6 +217,7 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     val paths = remember { PathController(context, pathScope, lib, root, ui) }
     var pathsOpen by remember { mutableStateOf(false) } // the Paths section: a panel beside the map, or a sheet under it on a narrower screen
     fun showPaths(open: Boolean) { pathsOpen = open; if (!open && paths.id != null) paths.open(null) }
+    LaunchedEffect(SectionAsk.newPath) { if (SectionAsk.newPath) showPaths(true) } // the Paths list asks for the name
     var local by remember { mutableStateOf<Map<String, NoteFile>?>(null) } // the atrium's ids of the notes on this tablet
     var asList by remember { mutableStateOf(false) } // the map or the list of it; the map stays composed, so the camera and picked note survive a switch
     var openGroups by remember { mutableStateOf(setOf<Int>()) } // the list's open topics, kept while the map shows
@@ -268,10 +271,17 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     }
     when (val l = load) {
         NexusLoad.Loading -> {
+            val sty = LocalSty.current
             // Linking on this tablet reads each note once; how far it is shows while it runs.
             var reading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
             LaunchedEffect(Unit) { while (true) { reading = withContext(Dispatchers.IO) { SyncCore.current?.linkingProgress() }; kotlinx.coroutines.delay(500) } }
-            Message("Nexus", reading?.let { (d, t) -> "Linking your notes on this tablet: $d of $t" } ?: "Getting the map…")
+Box {
+                NexusSkeleton()
+                reading?.let { (done, total) ->
+                    Text("Linking your notes on this device: $done of $total", Modifier.padding(start = StySize.space5, top = 58.dp).background(sty.surface, StyShapes.Md).border(1.dp, sty.edge, StyShapes.Md)
+                        .padding(horizontal = StySize.space3, vertical = StySize.space2), color = sty.ink, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+                }
+            }
         }
         is NexusLoad.Off -> Message("Nexus", l.why, if (l.offer) onSettings else null)
         // An empty map while the atrium is away still draws the chart, with the line saying why it is empty.
@@ -326,20 +336,20 @@ private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTo
                 Text("${"%,d".format(m.size)} connected ${if (m.size == 1) "idea" else "ideas"} \u2022 ${if (asList) "List view" else if (pathsOpen) "Paths view" else "Graph view"}",
                     color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
-            HelpButton(1, "Nexus", soft = true)
+            HelpButton(1, "Nexus")
         }
         val picked = if (asList) 0 else if (pathsOpen) 1 else 2
         Row(Modifier.fillMaxWidth().stySoft(StyShapes.Md, sunk = true).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((k, label) in listOf("List", "Paths", "Clusters (${topics.size})").withIndex()) {
                 val on = k == picked
                 Box(
-                    Modifier.weight(1f).heightIn(min = 28.dp).tourTarget(listOf("nexus.list", "nexus.paths", "nexus.clusters")[k])
+                    Modifier.weight(1f).heightIn(min = 26.dp).tourTarget(listOf("nexus.list", "nexus.paths", "nexus.clusters")[k])
                         .clip(RoundedCornerShape(6.dp)).background(if (on) sty.honey else Color.Transparent)
                         .clickable(role = androidx.compose.ui.semantics.Role.Tab) { onView(k) }
                         .semantics { selected = on },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, color = if (on) sty.onHoney else sty.ink, maxLines = 1, style = MaterialTheme.typography.labelMedium,
+                    Text(label, color = if (on) sty.onHoney else sty.ink, maxLines = 1, style = MaterialTheme.typography.bodySmall,
                         fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal)
                 }
             }
@@ -348,6 +358,7 @@ private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTo
             Modifier.fillMaxWidth().heightIn(min = 36.dp).stySoft(StyShapes.Md, sunk = true).tourTarget("nexus.search").padding(start = StySize.space3, end = StySize.space2),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2),
         ) {
+            SvgIcon(Icons24.SEARCH, sty.inkMuted, 16.dp)
             androidx.compose.foundation.text.BasicTextField(
                 query, onQuery, Modifier.weight(1f),
                 singleLine = true,
@@ -361,14 +372,17 @@ private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTo
                     }
                 },
             )
-            if (query.isNotEmpty()) Text("Clear", Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { onQuery("") }.padding(StySize.space1), color = sty.inkMuted, style = MaterialTheme.typography.labelMedium)
+            if (query.isNotEmpty()) Box(
+                Modifier.size(28.dp).clip(StyShapes.Md).clickable(role = androidx.compose.ui.semantics.Role.Button) { onQuery("") }.semantics { contentDescription = "Clear the search" },
+                contentAlignment = Alignment.Center,
+            ) { SvgIcon(Icons24.CLOSE, sty.inkMuted, 14.dp) }
             Box(Modifier.width(1.dp).height(16.dp).background(sty.border))
             Box {
                 var open by remember { mutableStateOf(false) }
                 Row(Modifier.heightIn(min = 32.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { open = true }.padding(horizontal = StySize.space1),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(onlyTopic?.let { name(it) } ?: "All clusters", Modifier.widthIn(max = 150.dp), color = if (onlyTopic != null) sty.honeyText else sty.ink,
-                        style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     Box(Modifier.padding(start = 4.dp).rotate(90f)) { StyIcon(Ic.CHEVRON, if (onlyTopic != null) sty.honeyText else sty.ink, 14.dp) }
                 }
                 DropdownMenu(open, { open = false }) {
@@ -380,6 +394,29 @@ private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTo
                     }
                 }
             }
+        }
+    }
+}
+
+/** While the map is asked for: the page's head and a faint chart, pulsing quietly where the real ones will land (NexusView.swift). */
+@Composable
+private fun NexusSkeleton() {
+    val sty = LocalSty.current
+    val calm = StyA11y.calm(LocalContext.current)
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "map skeleton").animateFloat(
+        0.95f, if (calm) 0.95f else 0.5f, androidx.compose.animation.core.infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "map skeleton",
+    )
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = StySize.space5).padding(top = StySize.space4).graphicsLayer { alpha = pulse }.semantics { contentDescription = "Reading the map" },
+        verticalArrangement = Arrangement.spacedBy(StySize.space3),
+    ) {
+        Text("Nexus", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
+        Box(Modifier.width(180.dp).height(12.dp).background(sty.raise, RoundedCornerShape(50)))
+        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { repeat(3) { Box(Modifier.width(84.dp).height(34.dp).background(sty.raise, RoundedCornerShape(12.dp))) } }
+        Box(Modifier.fillMaxWidth().height(40.dp).background(sty.raise, RoundedCornerShape(14.dp)))
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().weight(1f)) {
+            val r = size.minDimension * 0.43f
+            for ((part, line) in listOf(1f to 2f, 0.62f to 1f, 0.3f to 1f)) drawCircle(sty.raise, r * part, style = androidx.compose.ui.graphics.drawscope.Stroke(line.dp.toPx()))
         }
     }
 }
@@ -400,7 +437,7 @@ private fun Message(title: String, blurb: String, onSettings: ((SettingsSection)
 }
 
 /** The Nexus with no atrium and no on-device linking model. */
-const val NEXUS_NEEDS = "Run the Nexus on your atrium, or get the on-device linking model to link your notes on this tablet."
+const val NEXUS_NEEDS = "Run the Nexus on your atrium, or get the on-device linking model to link your notes on this device."
 
 @Composable
 private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
@@ -457,6 +494,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         }
     }
     val revealFont = remember { androidx.core.content.res.ResourcesCompat.getFont(revealContext, R.font.marcellus_regular) ?: Typeface.SERIF }
+    val nameFont = remember { androidx.core.content.res.ResourcesCompat.getFont(revealContext, R.font.inter_regular) ?: Typeface.DEFAULT }
     val rings = remember(m) {
         val members = Array(m.tone.size) { mutableListOf<Int>() }
         for (i in 0 until m.size) if (m.topic[i] >= 0) members[m.topic[i]].add(i)
@@ -534,11 +572,16 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     // The sheet's height in dp, and how far a drag under way has pulled it down (up is negative). Both are read only when
     // the sheet is laid out, never while composing: a drag then moves the sheet alone, not the whole map, so it keeps up
     // with a fast finger.
-    fun sheetHeight(k: Int) = if (k == 0) 104f else stage.second * (if (k == 1) 0.42f else 0.86f)
+    // Folded it shows its heading and New path, or the stop picked on the map; never taller than leaves the chart's top in view.
+    fun sheetHeight(k: Int): Float = when (k) {
+        0 -> if (picked >= 0 && route?.at?.contains(picked) == true) 132f else 96f
+        1 -> (stage.second * 0.42f).coerceIn(240f, 380f)
+        else -> (stage.second * 0.78f).coerceIn(420f, 640f)
+    }.coerceAtMost((stage.second - 140f).coerceAtLeast(136f))
     val sheetH = remember { Animatable(-1f) }
     val sheetDrag = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var sheetDragging by remember { mutableStateOf(false) }
-    LaunchedEffect(sheet, stage.second) {
+    LaunchedEffect(sheet, stage.second, sheetHeight(0)) {
         if (stage.second <= 0f || sheetDragging) return@LaunchedEffect
         if (sheetH.value < 0f || StyA11y.calm(sensorContext)) sheetH.snapTo(sheetHeight(sheet)) else sheetH.animateTo(sheetHeight(sheet), spring(stiffness = Spring.StiffnessMediumLow))
     }
@@ -547,7 +590,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         rememberDraggableState { sheetDrag.floatValue += it / d }, Orientation.Vertical,
         onDragStarted = { sheetDragging = true; sheetH.stop() },
         onDragStopped = { v ->
-            val now = (sheetH.value - sheetDrag.floatValue).coerceIn(104f, sheetHeight(2))
+            val now = (sheetH.value - sheetDrag.floatValue).coerceIn(sheetHeight(0), sheetHeight(2).coerceAtLeast(sheetHeight(0)))
             val end = now - v / d * 0.25f
             val next = (0..2).minBy { kotlin.math.abs(sheetHeight(it) - end) }
             sheetH.snapTo(now); sheetDrag.floatValue = 0f; sheetDragging = false
@@ -555,8 +598,19 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
             if (StyA11y.calm(sensorContext)) sheetH.snapTo(sheetHeight(next)) else sheetH.animateTo(sheetHeight(next), spring(stiffness = Spring.StiffnessMediumLow))
         },
     )
+    // Its height is read as it is laid out (see sheetH), so dragging it does not compose the map again.
+    val sheetLayout = Modifier.layout { m, c ->
+        val hdp = (if (sheetH.value < 0f) sheetHeight(sheet) else sheetH.value) - sheetDrag.floatValue
+        val hpx = hdp.coerceIn(0f, sheetHeight(2)).dp.roundToPx().coerceIn(c.minHeight, c.maxHeight)
+        val p = m.measure(c.copy(minHeight = hpx, maxHeight = hpx))
+        layout(p.width, hpx) { p.place(0, 0) }
+    }
+    // The section bar floats over the bottom of the chart (standing at the side it covers none), so the middle is higher by half of it.
+    val cover = if (LocalPillDock.current != null && !LocalPillVertical.current) BAR_COVER else 0.0
     // The view the map opens at, and the way back to it once zoomed in.
-    val home = remember(m, stage) { if (stage.first > 0f) fitWhole(m, rings, stage.first.toDouble(), stage.second.toDouble()) else null }
+    val home = remember(m, stage, cover) { if (stage.first > 0f) fitWhole(m, rings, stage.first.toDouble(), stage.second.toDouble(), cover) else null }
+    val tuckBar by rememberUpdatedState(LocalBarTuck.current)
+    var settling by remember { mutableStateOf<Job?>(null) }
     val dash = remember { DashPathEffect(floatArrayOf(6f, 5f), 0f) }
     fun fly(to: NexusView) {
         val from = view ?: return
@@ -609,6 +663,9 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                     detectTransformGestures { c, pan, zoom, _ ->
                         val v = view ?: return@detectTransformGestures
                         flight?.cancel()
+                        // The bar steps down to its icons while the map moves, and comes back once it rests.
+                        tuckBar(true)
+                        settling?.cancel(); settling = scope.launch { delay(700); tuckBar(false) }
                         val (w, h) = stage
                         val cx = c.x / d - w / 2; val cy = c.y / d - h / 2
                         val s = (v.scale * zoom).coerceIn(0.15, 6.0)
@@ -624,7 +681,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         var best = -1; var bestD = Double.MAX_VALUE
                         for (i in 0 until m.size) {
                             val dd = hypot(w / 2 + v.x + tilt.first + m.x[i] * v.scale - px, h / 2 + v.y + tilt.second + m.y[i] * v.scale - py)
-                            if (dd < bestD && dd <= NexusMap.dot(m.links[i].size) * dotScale + 12) { best = i; bestD = dd } // a finger is wider than a pointer
+                            if (dd < bestD && dd <= NexusMap.dot(m.links[i].size) * nexusDots(dotScale, v.scale) + 12) { best = i; bestD = dd } // a finger is wider than a pointer
                         }
                         if (best >= 0 && paths.adding && paths.id != null && paths.ready && !paths.conflict) {
                             paths.addNote(m.ids[best], m.titles[best], localNow?.get(m.ids[best])) // adding by taps: each note goes on the end
@@ -634,9 +691,10 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                 .drawBehind {
                     val w = size.width / d; val h = size.height / d
                     if (stage != (w to h)) stage = w to h
-                    val v = view ?: fitWhole(m, rings, w.toDouble(), h.toDouble()).also { view = it }
+                    val v = view ?: fitWhole(m, rings, w.toDouble(), h.toDouble(), cover).also { view = it }
                     val ox = (w / 2 + v.x).toFloat(); val oy = (h / 2 + v.y).toFloat(); val s = v.scale.toFloat()
                     val mx = ox + tilt.first; val my = oy + tilt.second // the chart stays put; the notes on it lean
+                    val dots = nexusDots(dotScale, v.scale); val pickedDots = max(1.8f * dots, 1.5f)
                     drawIntoCanvas { cv ->
                         val c = cv.nativeCanvas
                         c.save(); c.scale(d, d)
@@ -655,8 +713,8 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         val only = if (picked >= 0) m.topic[picked] else -1
                         val shown = rings.filter { (rings.size <= 12 || it.first == only) && (rv == null || rv >= turn(it.first) + 1.2f) }
                             .map { (t, at, reach) -> NexusSky.Ring(ox + at.first.toFloat() * s, oy + at.second.toFloat() * s, ((reach + 28) * s).toFloat(), topicColour[t]) }
-                        NexusSky.drawChart(c, w, h, paper, ink, dark, ox, oy, s, specks, shown, Typeface.SERIF)
-                        c.save(); c.clipPath(android.graphics.Path().apply { addRoundRect(12f, 12f, w - 12f, h - 12f, minOf(48f, minOf(w, h) / 3f), minOf(48f, minOf(w, h) / 3f), android.graphics.Path.Direction.CW) }) // the map stays inside the chart's rounded frame
+                        NexusSky.drawChart(c, w, h, paper, ink, dark, ox, oy, s, specks, shown, revealFont)
+                        c.save(); c.clipPath(android.graphics.Path().apply { addRoundRect(6f, 6f, w - 6f, h - 6f, minOf(48f, minOf(w, h) / 3f), minOf(48f, minOf(w, h) / 3f), android.graphics.Path.Direction.CW) }) // the map stays inside the chart's rounded frame
 
                         c.save(); c.translate(mx, my); c.scale(s, s)
                         paint.style = Paint.Style.STROKE; paint.strokeWidth = 0f; paint.strokeCap = Paint.Cap.BUTT // a hairline: thousands a frame cost little, a 1 dp line many times more
@@ -698,7 +756,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         paint.style = Paint.Style.FILL
                         for (i in 0 until m.size) {
                             val x = mx + spotX(i) * s; val y = my + spotY(i) * s
-                            val rad = NexusMap.dot(m.links[i].size) * (if (i == picked) max(1.8f * dotScale, 1.5f) else dotScale) * flare(vis(i))
+                            val rad = NexusMap.dot(m.links[i].size) * (if (i == picked) pickedDots else dots) * flare(vis(i))
                             if (rad <= 0f) continue
                             if (x < -rad || y < -rad || x > w + rad || y > h + rad) continue
                             val colour = if (m.topic[i] >= 0) topicColour[m.topic[i]] else ink
@@ -709,10 +767,10 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         val hereAt = if (r != null && paths.here.isNotEmpty()) indexOf[paths.here]?.takeIf { on?.get(it) == true } else null
                         if (hereAt != null) {
                             paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = honeyText
-                            c.drawCircle(mx + m.x[hereAt].toFloat() * s, my + m.y[hereAt].toFloat() * s, NexusMap.dot(m.links[hereAt].size) * dotScale + 6f, paint)
+                            c.drawCircle(mx + m.x[hereAt].toFloat() * s, my + m.y[hereAt].toFloat() * s, NexusMap.dot(m.links[hereAt].size) * dots + 6f, paint)
                         }
                         if (picked >= 0) {
-                            val pr = NexusMap.dot(m.links[picked].size) * max(1.8f * dotScale, 1.5f)
+                            val pr = NexusMap.dot(m.links[picked].size) * pickedDots
                             paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = honeyText
                             shape(c, mx + m.x[picked].toFloat() * s, my + m.y[picked].toFloat() * s, pr, m.notebook[picked], paint, square)
                         }
@@ -734,47 +792,46 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         // Zoomed into a cluster its name stays, over its ring, held at the top of the chart while the ring runs off it.
                         if (rv == null && r == null) {
                             text.typeface = revealFont; text.textAlign = Paint.Align.CENTER
-                            val size = text.textSize; text.textSize = 13f; text.letterSpacing = 0.14f
+                            val size = text.textSize; text.textSize = 14f
                             for ((t, at, reach) in rings) {
-                                val label = m.topicName.getOrNull(t)?.takeIf { it.isNotEmpty() }?.uppercase() ?: continue
+                                if (onlyTopic != null && onlyTopic != t) continue // one cluster picked: only its name
+                                val label = m.topicName.getOrNull(t)?.takeIf { it.isNotEmpty() } ?: continue
                                 val zoomed = v.scale > HUB_ZOOM
-                                val top = my + ((at.second - reach) * s).toFloat() - 8; val bottom = my + ((at.second + reach) * s).toFloat()
+                                val top = my + ((at.second - reach) * s).toFloat() - 6; val bottom = my + ((at.second + reach) * s).toFloat()
                                 if (zoomed && (bottom < 60f || top > h)) continue
                                 val x = if (zoomed) (mx + at.first.toFloat() * s).coerceIn(90f, maxOf(90f, w - 90f)) else mx + at.first.toFloat() * s
-                                val y = if (zoomed) maxOf(top, 34f) else my + at.second.toFloat() * s
-                                if (x < -80 || y < -20 || x > w + 80 || y > h + 20) continue
-                                val dim = onlyTopic != null && onlyTopic != t
-                                text.style = Paint.Style.STROKE; text.strokeWidth = 3f; text.color = withAlpha(paper, if (dim) 0.5f else 0.9f)
-                                c.drawText(label, x, y, text)
-                                text.style = Paint.Style.FILL; text.color = withAlpha(topicColour[t], if (dim) faded else 1f)
+                                val y = if (zoomed) maxOf(top, 34f) else top
+                                if (x < -80 || y < -20 || x > w + 80 || y > h + 40) continue
+                                text.color = topicColour[t]
                                 c.drawText(label, x, y, text)
                             }
                             text.textSize = size; text.letterSpacing = 0f; text.textAlign = Paint.Align.LEFT
                         }
                         // Titles only for the picked note (its folder beside it, muted), a picked path's stops, and hubs once zoomed in.
-                        text.typeface = Typeface.DEFAULT
-                        val fewFound = matched != null && matched.count { it } <= 30 // a search's few matches are named
+                        text.typeface = nameFont
+                        val fewFound = matched != null && matched.count { it } <= 8 // a short search's few results are named at any zoom
                         for (i in 0 until m.size) {
-                            val stop = chosen?.get(i) == true || (fewFound && on?.get(i) == true)
+                            val stop = onPath?.get(i) == true || (on?.get(i) == true && (v.scale > HUB_ZOOM || (onlyTopic == null && fewFound)))
                             if (i != picked && !stop && !(r == null && v.scale > HUB_ZOOM && m.links[i].size >= HUB_LINKS)) continue
                             val x = mx + m.x[i].toFloat() * s; val y = my + m.y[i].toFloat() * s
                             if (x < -40 || y < -20 || x > w + 20 || y > h + 20) continue
                             val title = m.titles[i].let { if (it.length > 22) it.take(21) + "…" else it }
-                            val tx = x + NexusMap.dot(m.links[i].size) * dotScale + 4; val ty = y - (text.descent() + text.ascent()) / 2
+                            val tx = x + NexusMap.dot(m.links[i].size) * dots + 4; val ty = y - (text.descent() + text.ascent()) / 2
                             text.color = ink; c.drawText(title, tx, ty, text)
                             if (i == picked && m.folders[i].isNotEmpty() && m.folders[i] != ".") { text.color = muted; c.drawText(m.folders[i], tx + text.measureText(title) + 6, ty, text) }
                         }
                         // Each stop's number above its note, in Roman numerals; a note that is a stop twice shows both.
                         if (r != null) {
-                            text.typeface = Typeface.SERIF; text.color = honeyText; text.textAlign = Paint.Align.CENTER
+                            text.typeface = revealFont; text.color = honeyText; text.textAlign = Paint.Align.CENTER
+                            val size = text.textSize; text.textSize = 13f
                             val above = HashMap<Int, String>()
                             r.at.forEachIndexed { k, at -> if (at >= 0) above[at] = above[at]?.let { "$it, ${PathRules.roman(k + 1)}" } ?: PathRules.roman(k + 1) }
                             for ((at, label) in above) {
                                 val x = mx + m.x[at].toFloat() * s; val y = my + m.y[at].toFloat() * s
                                 if (x < -40 || y < -20 || x > w + 40 || y > h + 20) continue
-                                c.drawText(label, x, y - NexusMap.dot(m.links[at].size) * dotScale - 6, text)
+                                c.drawText(label, x, y - NexusMap.dot(m.links[at].size) * dots - 6, text)
                             }
-                            text.textAlign = Paint.Align.LEFT
+                            text.textAlign = Paint.Align.LEFT; text.textSize = size
                         }
                         c.restore()
                         c.restore()
@@ -783,12 +840,12 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         )
 
         // The way back to the whole map (or the whole path): one squircle up in the chart's corner (Brayden), as close as it
-        // can sit with its own corner still 6 dp inside the rim's curve (the frame 12 dp in, its radius the smaller of 48
+        // can sit with its own corner still 6 dp inside the rim's curve (the frame 6 dp in, its radius the smaller of 48
         // and a third of the chart's short side). Left of the card docked at the top right on a tablet.
         if (stage.first > 0f && !(pathsOpen && wide)) {
             val corner = min(48f, min(stage.first, stage.second) / 3f)
             val r = StySize.radiusMd.value
-            val rim = max(16f, 12f + corner - r - (corner - 6f - r) / kotlin.math.sqrt(2f))
+            val rim = max(12f, 6f + corner - r - (corner - 6f - r) / kotlin.math.sqrt(2f))
             Box(
                 Modifier.align(Alignment.TopEnd).padding(top = rim.dp, end = rim.dp + if (picked >= 0) (dock * 2).dp else 0.dp).size(StySize.touch)
                     .stySoft(RoundedCornerShape(StySize.radiusMd))
@@ -796,17 +853,14 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                         val r = route
                         val placed = r?.at?.filter { it >= 0 }?.distinct().orEmpty()
                         val (w, h) = stage
-                        val to = if (placed.isNotEmpty()) fitPoints(placed.map { m.x[it] }, placed.map { m.y[it] }, w.toDouble(), h.toDouble(), 48.0, -shift)
+                        val to = if (placed.isNotEmpty()) fitPoints(placed.map { m.x[it] }, placed.map { m.y[it] }, w.toDouble(), h - cover, 48.0, -shift)?.let { it.copy(y = it.y - cover / 2) }
                                  else home?.let { it.copy(x = it.x - shift) }
                         if (to != null) { picked = -1; fly(to) }
                     }
                     .semantics { contentDescription = if (route != null) "Show the whole path" else "Back to the whole map" },
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.foundation.Canvas(Modifier.size(20.dp)) { // a scope: a ring with a dot in it
-                    drawCircle(sty.ink, size.minDimension / 2 - 1.5f * density, style = androidx.compose.ui.graphics.drawscope.Stroke(1.8f * density))
-                    drawCircle(sty.ink, 2.5f * density)
-                }
+                SvgIcon("M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M12 2v7M12 15v7M2 12h7M15 12h7", sty.ink) // a scope: a ring with a cross hair
             }
         }
 
@@ -834,6 +888,9 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         val dockCard = back && pillDock != null && showNoteCard
         val isRecording = AudireLive.note != null && !AudireLive.expanded
 
+        // Docked, the sheet grows out of the bar from nothing.
+        LaunchedEffect(dockPaths) { if (dockPaths && !StyA11y.calm(sensorContext)) { sheetH.snapTo(0f); sheetH.animateTo(sheetHeight(sheet), spring(stiffness = Spring.StiffnessMediumLow)) } }
+
         if (pillDock != null) {
             val item: PillDockItem? = when {
                 dockCard -> {
@@ -855,15 +912,15 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                     }
                 }
                 dockPaths -> {
-                    val maxH = if (sideBar) (LocalConfiguration.current.screenHeightDp * 0.76f).dp.coerceAtMost(620.dp)
-                    else (LocalConfiguration.current.screenHeightDp * (if (isRecording) 0.42f else 0.56f)).dp.coerceAtMost(if (isRecording) 320.dp else 440.dp)
+                    val maxH = (LocalConfiguration.current.screenHeightDp * 0.76f).dp.coerceAtMost(620.dp)
                     PillDockItem(
-                        id = "nexus-paths-$sideBar-$sheet-$stop-$picked-${paths.id ?: ""}-$isRecording",
+                        id = "nexus-paths-$sideBar-$stop-$picked-${paths.id ?: ""}-$isRecording", // not the sheet's size: a drag must not build it afresh
                         slot = "nexus-paths",
                         tinted = true,
+                        sizesItself = !sideBar,
                     ) {
                         val mod = if (sideBar) Modifier.width(320.dp).heightIn(max = maxH)
-                        else Modifier.fillMaxWidth().heightIn(max = maxH).then(sheetGrab)
+                        else Modifier.fillMaxWidth().then(sheetGrab).then(sheetLayout)
                         Column(mod) {
                             if (!sideBar) Box(
                                 Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = "Make the paths panel taller or shorter" }
@@ -872,7 +929,7 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
                                 contentAlignment = Alignment.Center,
                             ) { Box(Modifier.width(40.dp).height(5.dp).background(sty.borderStrong.copy(alpha = 0.5f), RoundedCornerShape(50))) }
                             PathsPanel(paths, route, ::focusStop, { f -> onOpen(f) }, { showPaths(false) },
-                                Modifier.fillMaxWidth().heightIn(min = 120.dp, max = maxH - if (sideBar) 0.dp else 28.dp)
+                                (if (sideBar) Modifier.fillMaxWidth().heightIn(min = 120.dp, max = maxH) else Modifier.fillMaxWidth().weight(1f))
                                     .padding(horizontal = StySize.space4).padding(bottom = StySize.space3, top = if (sideBar) StySize.space3 else 0.dp),
                                 suggest = settings.pathSuggestions,
                                 stop = if (stop < 0) null else PathStopInfo(stop, m.ids[picked], m.folders[picked], local?.get(m.ids[picked]), local != null),
@@ -898,14 +955,6 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
         if (showPathsSheet && !dockPaths) {
             // It floats over the map, inset from the edges, with the card depth: folded, it still shows its heading and New path.
             val panelShape = RoundedCornerShape(StySize.radiusLg)
-            val folded = 104.dp
-            // Its height is read as it is laid out (see sheetH), so dragging it does not compose the map again.
-            val sheetLayout = Modifier.layout { m, c ->
-                val hdp = (if (sheetH.value < 0f) sheetHeight(sheet) else sheetH.value) - sheetDrag.floatValue
-                val hpx = hdp.coerceIn(104f, sheetHeight(2)).dp.roundToPx().coerceIn(c.minHeight, c.maxHeight)
-                val p = m.measure(c.copy(minHeight = hpx, maxHeight = hpx))
-                layout(p.width, hpx) { p.place(0, 0) }
-            }
             val panelModifier = if (wide) Modifier.align(Alignment.TopStart).padding(start = StySize.space4, top = 72.dp, bottom = StySize.space4).width(PATH_PANEL.dp).fillMaxHeight()
             else Modifier.align(Alignment.BottomCenter).padding(horizontal = StySize.space3).padding(bottom = StySize.space3).fillMaxWidth().then(sheetLayout)
             // A drag anywhere on the sheet moves it, not only on its top (2026-12-15); lists inside scroll first.
@@ -949,8 +998,9 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
 
 /** The whole map in the middle of the chart, counting the clusters' rings (28 dp past their notes) and the names above
  *  them, so what is drawn sits in the middle and not only the dots (the iPhone's framed). */
-private fun fitWhole(m: NexusMap, rings: List<Triple<Int, Pair<Double, Double>, Double>>, w: Double, h: Double): NexusView {
-    if (m.size == 0) return NexusView(1.0, 0.0, 0.0)
+private fun fitWhole(m: NexusMap, rings: List<Triple<Int, Pair<Double, Double>, Double>>, w: Double, tall: Double, cover: Double): NexusView {
+    val h = maxOf(1.0, tall - cover)
+    if (m.size == 0) return NexusView(1.0, 0.0, -cover / 2)
     var x0 = m.x.min(); var x1 = m.x.max(); var y0 = m.y.min(); var y1 = m.y.max()
     for ((_, at, reach) in rings) {
         x0 = minOf(x0, at.first - reach - 28); x1 = maxOf(x1, at.first + reach + 28)
@@ -958,7 +1008,7 @@ private fun fitWhole(m: NexusMap, rings: List<Triple<Int, Pair<Double, Double>, 
     }
     val names = 22.0; val pad = 18.0
     val s = minOf((w - 2 * pad) / maxOf(x1 - x0, 1.0), (h - 2 * pad - names) / maxOf(y1 - y0, 1.0)).coerceIn(0.15, 6.0)
-    return NexusView(s, -(x0 + x1) / 2 * s, -(y0 + y1) / 2 * s + names / 2)
+    return NexusView(s, -(x0 + x1) / 2 * s, -(y0 + y1) / 2 * s - cover / 2 + names / 2)
 }
 
 private fun withAlpha(c: Int, a: Float) = (c and 0x00FFFFFF) or (Math.round(a * 255).coerceIn(0, 255) shl 24)
@@ -1090,7 +1140,7 @@ private fun NexusCardDetails(m: NexusMap, i: Int, file: NoteFile?, looked: Boole
     // A note's sticky notes and to-dos belong to the note, so they show here as in the note and on a path's stop.
     NoteCardsSection(CoreCards(m.ids[i]), m.ids[i], Modifier.padding(top = StySize.space1))
     if (file != null) Button({ onOpen(file) }, Modifier.padding(top = StySize.space1)) { Text("Go to this note") }
-    else Text(if (!looked) "Finding it on this tablet…" else "This note is not on this tablet.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+    else Text(if (!looked) "Finding it on this device…" else "This note is not on this device.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
 }
 
 /** A button's label that keeps the room of the longest of [all], so the button never changes size when its text does. */

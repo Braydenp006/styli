@@ -89,7 +89,7 @@ class AtriumNote(private val root: File, private val folder: () -> File?) { // t
     @Volatile private var id: String? = null
 
     suspend fun <T> ask(op: (SyncCore, String) -> T): T {
-        val core = SyncCore.current?.takeIf { it.status.paired } ?: throw IOException("this tablet is not paired with an atrium")
+        val core = SyncCore.current?.takeIf { it.status.paired } ?: throw IOException("this device is not paired with an atrium")
         val rel = folder()?.let { ConvertState.relPath(root, it) } ?: throw IOException("this notebook could not be found")
         return withContext(Dispatchers.IO) { op(core, id ?: core.idFor(rel)?.also { id = it } ?: throw IOException("this notebook is not synced yet")) }
     }

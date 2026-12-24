@@ -106,4 +106,4 @@
 /* Reduced motion: nothing slides, springs, scales or drifts; changes are instant (DESIGN-SYSTEM.md, motion). */
 :root.calm *,:root.calm ::before,:root.calm ::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important;scroll-behavior:auto!important}:root.calm .sty-btn:active,:root.calm .sty-btn--ghost:active,:root.calm .sty-icon-btn:active,:root.calm .sty-filter:active,:root.calm .sty-fab:active,:root.calm .sty-filter[aria-pressed=true],:root.calm .sty-icon-btn[aria-pressed=true],:root.calm .sty-filter[aria-checked=true]{transform:none}
 
-@supports (corner-shape: squircle){*,::before,::after{corner-shape:squircle}.sty-toggle span,.sty-toggle span::after{corner-shape:round}} /* every rounded box is a squircle; pills stay round */
+@supports (corner-shape: squircle){:root{--radius-sm:8px;--radius-md:13px;--radius-lg:22px}*,::before,::after{corner-shape:squircle}.sty-toggle span,.sty-toggle span::after{corner-shape:round}} /* every rounded box is a squircle, with a larger radius so it looks as round as a plain corner; pills stay round */

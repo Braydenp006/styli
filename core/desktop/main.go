@@ -17,6 +17,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -33,8 +34,11 @@ import (
 
 	"styli/core/internal/app"
 	"styli/core/internal/background"
+	"styli/core/internal/crashlog"
+	"styli/core/internal/notesfolder"
 	"styli/core/internal/notify"
 	"styli/core/internal/settings"
+	"styli/core/internal/update"
 	"styli/core/internal/web"
 	"styli/core/internal/windowlock"
 
@@ -60,17 +64,101 @@ func windowOrigin() string {
 
 func main() {
 	log.SetFlags(0)
-	vault := flag.String("vault", "", "the notes folder (it must exist)")
+	vault := flag.String("vault", "", "the notes folder (it must exist); without it, the one chosen on the first start")
 	hidden := flag.Bool("hidden", false, "start with the window hidden, if Styli keeps running with its window closed (opening at sign-in uses this)")
 	clearPassword := flag.Bool("clear-password", false, "atrium only: remove the web password, for when it is forgotten (this also unlocks the window and turns atrium lock off)")
+	finishUpdate := flag.Bool(update.FinishFlag, false, "used by Styli itself: watch over an update, and put the old version back if the new one doesn't start")
 	flag.Parse()
-	if *vault == "" {
-		fmt.Fprintln(os.Stderr, "usage: styli-desktop --vault DIR [--hidden] [--clear-password]")
-		os.Exit(2)
+	if *finishUpdate {
+		if err := update.Finish(os.Stdin, log.Printf); err != nil {
+			log.Fatalf("styli: update: %v", err)
+		}
+		return
 	}
-	if err := run(*vault, *hidden, *clearPassword); err != nil {
+	// Opened from a menu or with a double click there is no --vault: open the folder chosen before, or ask for one.
+	remembered := *vault == ""
+	if remembered {
+		dir, err := notesfolder.Remembered()
+		if err != nil {
+			log.Printf("styli: %v; asking for the notes folder", err)
+		}
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			if err := chooseFolder(dir); err != nil {
+				log.Fatalf("styli: %v", err)
+			}
+			return
+		}
+		*vault = dir
+	}
+	if err := run(*vault, *hidden, *clearPassword, remembered); err != nil {
 		log.Fatalf("styli: %v", err)
 	}
+}
+
+// chooseFolder is the first start's window: it asks for the notes folder, then opens Styli again on it. A new start and
+// not this one going on, because the window's one-copy lock is the folder's (see run) and is taken before a window opens.
+// missing is the folder chosen before, if it has gone.
+func chooseFolder(missing string) error {
+	suggested, err := notesfolder.Suggested()
+	if err != nil {
+		return err
+	}
+	var wctx atomic.Pointer[context.Context]
+	h := web.NewFolderSetup(web.FolderDeps{Window: windowOrigin(), Suggested: suggested, Missing: missing, Logf: log.Printf,
+		PickFolder: folderDialog(&wctx, "Choose a folder for your notes"),
+		Use: func(dir string) error {
+			if err := notesfolder.Use(dir); err != nil {
+				return err
+			}
+			return startAgain(&wctx)
+		}})
+	return wails.Run(&options.App{
+		Title: "Styli", Width: defaultSize.W, Height: defaultSize.H, MinWidth: 480, MinHeight: 400,
+		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "app.styli.desktop.first",
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) { showWindow(&wctx) }},
+		AssetServer: &assetserver.Options{Handler: h},
+		OnStartup:   func(c context.Context) { wctx.Store(&c) },
+		Linux:       linuxOptions(),
+	})
+}
+
+// startAgain opens Styli anew, without --vault, and closes this window once the new one has had time to open over it.
+func startAgain(wctx *atomic.Pointer[context.Context]) error {
+	cmd := exec.Command(programPath())
+	if err := cmd.Start(); err != nil {
+		log.Printf("styli: opening again: %v", err)
+		return errors.New("Styli couldn't open again. Close this window and open Styli yourself.")
+	}
+	time.AfterFunc(time.Second, func() {
+		if c := wctx.Load(); c != nil {
+			wruntime.Quit(*c)
+		}
+	})
+	return nil
+}
+
+func showWindow(wctx *atomic.Pointer[context.Context]) {
+	if c := wctx.Load(); c != nil {
+		wruntime.WindowShow(*c)
+		wruntime.WindowUnminimise(*c)
+	}
+}
+
+// folderDialog asks for a folder with the system's own dialog.
+func folderDialog(wctx *atomic.Pointer[context.Context], title string) func() (string, error) {
+	return func() (string, error) {
+		c := wctx.Load()
+		if c == nil {
+			return "", errors.New("the window isn't up")
+		}
+		return wruntime.OpenDirectoryDialog(*c, wruntime.OpenDialogOptions{Title: title, CanCreateDirectories: true})
+	}
+}
+
+// Wails turns the GPU off on Linux unless asked, and the editor crawls
+// without it (measured with the spike, 2026-12-10).
+func linuxOptions() *linux.Options {
+	return &linux.Options{WebviewGpuPolicy: linux.WebviewGpuPolicyAlways, Icon: icon, ProgramName: "styli"}
 }
 
 // roleFile, in this computer's settings folder, says the person chose to make
@@ -79,7 +167,8 @@ func main() {
 // nothing). A paired device needs none: its saved atrium says so.
 const roleFile = "desktop-atrium"
 
-func run(vault string, hidden, clearPassword bool) error {
+// run opens the window on vault. remembered says it was chosen in the app, so setup may still change it.
+func run(vault string, hidden, clearPassword, remembered bool) error {
 	if fi, err := os.Stat(vault); err != nil || !fi.IsDir() {
 		return fmt.Errorf("vault folder %q does not exist; create it first", vault)
 	}
@@ -109,13 +198,7 @@ func run(vault string, hidden, clearPassword bool) error {
 			wruntime.BrowserOpenURL(*c, u)
 		}
 	}
-	pickFolder := func() (string, error) {
-		c := wctx.Load()
-		if c == nil {
-			return "", errors.New("the window isn't up")
-		}
-		return wruntime.OpenDirectoryDialog(*c, wruntime.OpenDialogOptions{Title: "Choose a folder of notes"})
-	}
+	pickFolder := folderDialog(&wctx, "Choose a folder of notes")
 	// quitting is set before the app closes on purpose (Quit Styli, or the
 	// core failing), so closing the window then really quits, never hides.
 	var quitting atomic.Bool
@@ -159,6 +242,17 @@ func run(vault string, hidden, clearPassword bool) error {
 		}
 	}
 	go lockOnTimer(ctx, lock)
+	crashes := crashlog.New(configDir, version)
+	var args []string // to open again on the same notes after an update
+	if !remembered {
+		args = []string{"--vault", vault}
+	}
+	updates, err := update.NewApp(version, programPath(), args, quit, log.Printf)
+	if err != nil {
+		log.Printf("styli: updates are off: %v", err)
+	} else {
+		go updates.Run(ctx)
+	}
 	go notifyLoop(ctx, vault, configDir)
 	var appUp atomic.Bool // the notes are on screen, not setup or the error page
 	// The window's handler: the setup screen at first if needed, then the app.
@@ -171,14 +265,20 @@ func run(vault string, hidden, clearPassword bool) error {
 		go func() {
 			cfg := app.Config{Vault: vault, ConfigDir: configDir, Version: version, SyncAddr: app.DefaultSyncAddr, Logf: log.Printf,
 				Window: func(h http.Handler) {
+					if err := crashes.Start(); err != nil { // here the vault is ours: a second copy never gets this far
+						log.Printf("styli: a crash will leave no report: %v", err)
+					}
 					current.Store(&h)
 					appUp.Store(true)
+					if updates != nil {
+						updates.Started()
+					}
 					select { // a start after a handover finds the window up already
 					case ready <- struct{}{}:
 					default:
 					}
 				}, WindowOrigin: windowOrigin(), OpenURL: openURL, PickFolder: pickFolder,
-				Background: bg, WindowLock: lock, SystemLockSupported: systemlock.Supported, ClearPassword: clearPassword,
+				Background: bg, Crashes: crashes, Updates: updates, WindowLock: lock, SystemLockSupported: systemlock.Supported, ClearPassword: clearPassword,
 				// The atrium moved to this computer: it is the atrium from now on.
 				BecameAtrium: func() error { return saveRole("atrium") },
 				// My atrium is gone: this computer replaces it.
@@ -214,7 +314,16 @@ func run(vault string, hidden, clearPassword bool) error {
 			current.Store(&h)
 		}
 	} else {
-		h := web.NewSetup(web.SetupDeps{Window: windowOrigin(), Settings: set, ConfigDir: configDir, Vault: vault, Logf: log.Printf,
+		var changeFolder func() error
+		if remembered {
+			changeFolder = func() error {
+				if err := notesfolder.Forget(); err != nil {
+					return err
+				}
+				return startAgain(&wctx)
+			}
+		}
+		h := web.NewSetup(web.SetupDeps{Window: windowOrigin(), Settings: set, ConfigDir: configDir, Vault: vault, Logf: log.Printf, ChangeFolder: changeFolder,
 			Done: func(role string) {
 				if role == "atrium" || role == "recover" {
 					if err := saveRole(role); err != nil {
@@ -253,19 +362,12 @@ func run(vault string, hidden, clearPassword bool) error {
 		// window, hidden or not, and the second copy leaves before its window
 		// opens (its core has already been refused by the vault lock).
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: "app.styli.desktop." + background.InstanceID(vault),
-			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
-				if c := wctx.Load(); c != nil {
-					wruntime.WindowShow(*c)
-					wruntime.WindowUnminimise(*c)
-				}
-			},
+			UniqueId:               "app.styli.desktop." + background.InstanceID(vault),
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) { showWindow(&wctx) },
 		},
 		AssetServer: &assetserver.Options{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*current.Load()).ServeHTTP(w, r) })},
 		OnStartup:   func(c context.Context) { wctx.Store(&c) },
-		// Wails turns the GPU off on Linux unless asked, and the editor crawls
-		// without it (measured with the spike, 2026-12-10).
-		Linux: &linux.Options{WebviewGpuPolicy: linux.WebviewGpuPolicyAlways, Icon: icon, ProgramName: "styli"},
+		Linux:       linuxOptions(),
 	})
 	cancel() // the window is closed: stop syncing and shut the core down cleanly
 	if started.Load() {
@@ -339,9 +441,11 @@ type windowSize struct{ W, H int }
 
 const sizeFile = "desktop-window.json"
 
-// loadSize is the size the window last had, or 1280 by 800.
+var defaultSize = windowSize{1280, 800}
+
+// loadSize is the size the window last had, or defaultSize.
 func loadSize(configDir string) windowSize {
-	s := windowSize{1280, 800}
+	s := defaultSize
 	b, err := os.ReadFile(filepath.Join(configDir, sizeFile))
 	if err != nil {
 		return s

@@ -1,0 +1,69 @@
+# TEMPORARY: compiles, tests and photographs the android-parity branch. Removed before the branch lands.
+name: Android parity
+on:
+  push:
+    branches: [android-parity]
+permissions:
+  contents: read
+concurrency:
+  group: android-parity
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "ndk;27.3.13750724" "cmake;3.22.1"
+      - id: core
+        uses: actions/cache@v4
+        with:
+          path: out/stylicore-emulator.aar
+          key: emulator-core-${{ hashFiles('core/**', 'proto/**', 'Makefile') }}
+      - if: steps.core.outputs.cache-hit != 'true'
+        run: |
+          (cd core && v=$(go list -m -f '{{.Version}}' golang.org/x/mobile) && go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v && "$(go env GOPATH)/bin/gomobile" init)
+          make android-core-emulator ANDROID_HOME="$ANDROID_HOME"
+      - run: ./gradlew assembleDebug testDebugUnitTest --continue -PstyliCore="$GITHUB_WORKSPACE/out/stylicore-emulator.aar"
+        working-directory: android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 1
+  shots:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: phone, device: pixel_7 }
+          - { name: tablet, device: pixel_tablet }
+          - { name: fold, device: pixel_fold }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: apk
+          path: apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: bash .github/android-parity-shots.sh ${{ matrix.name }} ${{ matrix.device }} "$(ls apk/*.apk | head -1)"

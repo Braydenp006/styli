@@ -94,8 +94,18 @@ The Swift app builds on GitHub's Mac and opens on iPad and iPhone simulators, an
 - [ ] "Lock when this computer locks" on, then lock the computer (GNOME and KDE if you can; logind and the screensaver are both watched).
 - [ ] Quit while locked and open Styli again: it opens locked.
 - [ ] "Let my other devices lock it" on, then Settings, Atrium lock, "Lock the atrium's window" from the device's desktop app.
+- [ ] Double-click the app on each system with no folder chosen yet: it asks where the notes live, opens on the folder, and the next double click opens straight into it.
 - [ ] Forgotten password: `styli-desktop --vault DIR --clear-password` opens unlocked with every switch off.
 - [ ] The iPhone's browser still works while the window is locked.
+
+## Android brought level with iPhone and iPad (built 2026-12-23)
+
+- [ ] Draw with the pen right up to and under the converted text sheet and the page bar, which now lie over the page: no lag, no line where they meet.
+- [ ] Rename an open ink note and an open Markdown note by tapping the name, straight after writing in it: the last words are there under the new name.
+- [ ] Swipe back out of a note and out of a folder, on a phone and with a three-button bar.
+- [ ] Share a note from the message picker into Messages, WhatsApp and Gmail.
+- [ ] The watch: record, pause, discard, and a recording made while the phone is away.
+- [ ] A foldable: open and close it with a note open.
 
 ## Performance
 

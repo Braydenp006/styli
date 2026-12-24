@@ -825,6 +825,8 @@ public final class PageModel: Equatable {
 
     /// The layers after a change that did not name them: what is gone leaves, a new stroke, text box, shape or connector goes on top, a new table or fill at the bottom.
     private func settle(_ old: Shelf<String>, _ to: Snap) -> Shelf<String> {
+        // The usual change, one new stroke, is written out: on a full page the sets below take several milliseconds as the pen lifts.
+        if let new = topStroke(to) { return Shelf(old.list + [new.id]) }
         var have = Set<String>()
         to.items.list.forEach { have.insert($0.id) }; to.texts.list.forEach { have.insert($0.id) }; to.tables.list.forEach { have.insert($0.id) }
         to.shapes.list.forEach { have.insert($0.id) }; to.connectors.list.forEach { have.insert($0.id) }; to.fills.list.forEach { have.insert($0.id) }
@@ -840,6 +842,16 @@ public final class PageModel: Equatable {
         top += to.charts.list.filter { !known.contains($0.id) }.map { $0.id }
         let bottom = to.fills.list.filter { !known.contains($0.id) }.map { $0.id } + to.tables.list.filter { !known.contains($0.id) }.map { $0.id }
         return kept.count == old.list.count && top.isEmpty && bottom.isEmpty ? old : Shelf(bottom + kept + top)
+    }
+
+    /// The stroke [to] has that the page does not, when that is all that changed (and it is the last one), else nil.
+    private func topStroke(_ to: Snap) -> Item? {
+        let was = itemsShelf.list, list = to.items.list
+        guard list.count == was.count + 1, to.texts === textsShelf, to.tables === tablesShelf, to.shapes === shapesShelf, to.connectors === connectorsShelf,
+              to.fills === fillsShelf, to.pictures === picturesShelf, to.charts === chartsShelf,
+              orderShelf.list.count == was.count + texts.count + tables.count + shapes.count + connectors.count + fills.count + pictures.count + charts.count,
+              zip(was, list).allSatisfy({ $0 === $1 }) else { return nil }
+        return list.last
     }
 
     /// Moves [ids] in the layers: to the front or back, or one step forward or backward past the next object that
@@ -885,10 +897,13 @@ public final class PageModel: Equatable {
 
     /// Goes from [from] to [to] and writes what that means to the log.
     private func move(_ from: Snap, _ to: Snap, _ tf: Tf? = nil) {
-        let nowIds = Set(to.items.list.map { $0.id })
-        let was = Set(from.items.list.map { $0.id })
-        from.items.list.filter { !nowIds.contains($0.id) }.forEach { log.append(.erased($0.id)) }
-        to.items.list.filter { !was.contains($0.id) }.forEach { log.append(.added($0)) }
+        // Only the strokes past the ones both lists start with can differ.
+        let same = zip(from.items.list, to.items.list).prefix { $0 === $1 }.count
+        let old = from.items.list[same...], new = to.items.list[same...]
+        let nowIds = Set(new.map { $0.id })
+        let was = Set(old.map { $0.id })
+        old.filter { !nowIds.contains($0.id) }.forEach { log.append(.erased($0.id)) }
+        new.filter { !was.contains($0.id) }.forEach { log.append(.added($0)) }
         if let tf = tf, !tf.ids.isEmpty { log.append(.transformed(ids: tf.ids, map: tf.map)) }
         let textNow = Set(to.texts.list.map { $0.id })
         let textWas = PageModel.byId(from.texts.list) { $0.id }
@@ -943,6 +958,9 @@ public final class PageModel: Equatable {
 
     /// Writes [Ev.ZMoved] for every object whose place the format's plain rules would not give (see ink.proto).
     private func logLayers(_ from: Snap, _ to: Snap) {
+        let same = zip(from.order.list, to.order.list).prefix { $0 == $1 }.count
+        if same == to.order.list.count { return } // nothing moved: at most, the top ones went
+        if same == from.order.list.count && same + 1 == to.order.list.count && to.items.list.last?.id == to.order.list[same] { return } // one stroke on top
         let have = Set(to.order.list)
         let was = Set(from.order.list)
         var plain = from.order.list.filter { have.contains($0) }
@@ -973,6 +991,6 @@ public final class PageModel: Equatable {
 
     static func newId() -> String {
         var g = SystemRandomNumberGenerator()
-        return (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &g)) }.joined()
+        return hexString((0..<16).map { _ in UInt8.random(in: 0...255, using: &g) })
     }
 }

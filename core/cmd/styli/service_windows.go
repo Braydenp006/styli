@@ -148,6 +148,56 @@ func serviceUninstall(stdout, stderr io.Writer) int {
 	return 0
 }
 
+// restartService starts the installed service again, on the program that is in place now, and says whether there is one
+// that was running. It is an error if the service doesn't stay up.
+func restartService() (bool, error) {
+	m, err := mgr.Connect()
+	if err != nil {
+		return false, err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(serviceName)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer s.Close()
+	st, err := s.Query()
+	if err != nil {
+		return true, err
+	}
+	if st.State == svc.Stopped {
+		return false, nil // the person stopped it: it starts on the new program when they start it
+	}
+	if _, err := s.Control(svc.Stop); err != nil {
+		return true, err
+	}
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		if st, err = s.Query(); err != nil {
+			return true, err
+		}
+		if st.State == svc.Stopped {
+			break
+		}
+		if time.Now().After(deadline) {
+			return true, errors.New("the service didn't stop")
+		}
+	}
+	if err := s.Start(); err != nil {
+		return true, err
+	}
+	time.Sleep(10 * time.Second) // long enough for a start that fails
+	if st, err = s.Query(); err != nil {
+		return true, err
+	}
+	if st.State != svc.Running {
+		return true, errors.New("the service didn't stay up")
+	}
+	return true, nil
+}
+
 func serviceStart(stderr io.Writer) int {
 	m, err := mgr.Connect()
 	if err != nil {

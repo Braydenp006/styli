@@ -246,3 +246,34 @@ final class InkLogTest: XCTestCase {
         XCTAssertEqual(String(repeating: "0", count: 64) + ".img", safePictureName("x.jpg", "../x"))
     }
 }
+
+/// The page writes only what changed and the reader takes removed things out in one go, so any run of edits must still read back the same.
+final class InkLogReplayTest: XCTestCase {
+    func testAnyEditsReadBackAsThePageWas() throws {
+        var seed = UInt64(7)
+        func pick(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
+        for _ in 0..<40 {
+            let page = PageModel(), w = InkLogWriter("dev")
+            var log = w.header()
+            for _ in 0..<60 {
+                let x = Float(pick(200) * 100), y = Float(pick(290) * 100)
+                switch pick(12) {
+                case 0...4: page.add(.pen, 0xFF000000, 40, [Pt(x, y, 0, 1), Pt(x + 300, y + 300, 8, 1)])
+                case 5: page.addText(x, y, 3000, 400, "t")
+                case 6: page.addTable(x, y, 4000, 4000, 2, 2)
+                case 7: page.addShape { Shape($0, .rect, x, y, 900, 900) }
+                case 8: page.erase(x, y, 1500, partial: pick(2) == 0); page.endErase()
+                case 9: if !page.order.isEmpty { page.arrange([page.order[pick(page.order.count)]], [Arrange.front, .back, .forward, .backward][pick(4)]) }
+                case 10: for _ in 0...pick(6) { page.undo() }
+                default: for _ in 0...pick(6) { page.redo() }
+                }
+                if pick(4) == 0 { log.append(w.encode(page.log)); page.log.removeAll() }
+            }
+            log.append(w.encode(page.log))
+            let back = try InkLogReader.read(log).page
+            XCTAssertEqual(back.order, page.order)
+            XCTAssertEqual(Set(back.items.map { $0.id }), Set(page.items.map { $0.id }))
+            XCTAssertEqual(Set(back.order), Set(page.items.map { $0.id } + page.texts.map { $0.id } + page.tables.map { $0.id } + page.shapes.map { $0.id }))
+        }
+    }
+}

@@ -16,10 +16,12 @@ const uid = () => `setup-${++nextId}`;
 export async function showSetup(root) {
   let suggested = "";
   let folder = { vault: "", empty: true }; // the notes folder, for "My atrium is gone"
+  let where = null; // the app was opened without a notes folder: that is asked first
   try {
     const got = await api.get("/api/setup");
+    where = got.folder ?? null;
     suggested = got.name || "";
-    folder = { vault: got.vault || "", empty: got.vault_empty !== false };
+    folder = { vault: got.vault || "", empty: got.vault_empty !== false, change: got.change_folder === true };
   } catch { /* the name field starts empty */ }
   const show = (...children) => { frame(root, ...children); document.title = "Set up · Styli"; };
   const btn = (label, kind, onclick, type = "button") => h("button", { class: `sty-btn sty-btn--${kind}`, type, onclick }, label);
@@ -31,9 +33,41 @@ export async function showSetup(root) {
   // What the person typed survives a failed try.
   const form = { addr: "", typed: false, words: "", name: suggested, storage: "default", room: "" };
 
-  choose();
+  if (where) folderForm(); else choose();
+
+  // The app opens again on the folder, so this page only waits for its window to go.
+  const opening = () => show(h("h1", { class: "signin-title" }, "Opening Styli…"));
+
+  function folderForm() {
+    const error = errorLine();
+    const buttons = [];
+    const use = (pick) => async () => {
+      error.hidden = true;
+      for (const b of buttons) b.disabled = true;
+      try {
+        if ((await api.post("/api/setup/folder", { pick })).opening) return opening();
+      } catch (err) { showError(error, err); }
+      for (const b of buttons) b.disabled = false;
+      buttons[pick ? 1 : 0].focus();
+    };
+    buttons.push(btn("Use this folder", "primary", use(false)), btn("Choose a folder…", "secondary", use(true)));
+    show(
+      h("h1", { class: "signin-title" }, "Where should your notes live?"),
+      where.missing
+        ? h("p", { role: "status" }, "Your notes folder isn't there: ", h("code", {}, where.missing), ". If it's on a drive, connect it and open Styli again.")
+        : h("p", {}, "Styli keeps your notes as files in one folder on this computer."),
+      h("h2", {}, "Start a new folder"),
+      h("p", {}, h("code", {}, where.suggested)),
+      h("div", { class: "banner-actions" }, buttons[0]),
+      h("h2", {}, "Use one of your own"),
+      h("p", {}, "Notes already in it show up in Styli. Pick one that iCloud, OneDrive or Dropbox doesn't sync."),
+      h("div", { class: "banner-actions" }, buttons[1]),
+      error);
+    document.title = "Welcome · Styli";
+  }
 
   function choose() {
+    const error = errorLine();
     show(
       h("h1", { class: "signin-title" }, "Set up Styli on this computer"),
       h("h2", {}, "Join your atrium"),
@@ -44,7 +78,10 @@ export async function showSetup(root) {
       h("div", { class: "banner-actions" }, btn("Make this the atrium", "secondary", () => atriumForm())),
       h("h2", {}, "My atrium is gone"),
       h("p", {}, "Your old atrium can't be started again. This computer takes its place, and your devices send back the notes they hold."),
-      h("div", { class: "banner-actions" }, btn("Replace my atrium", "secondary", () => recoverForm())));
+      h("div", { class: "banner-actions" }, btn("Replace my atrium", "secondary", () => recoverForm())),
+      folder.change ? h("p", { class: "hint" }, "Notes folder: ", h("code", {}, folder.vault), " ",
+        h("button", { class: "link-button", type: "button", onclick: () => api.post("/api/setup/change-folder", {}).then(opening, (err) => showError(error, err)) }, "Change folder")) : null,
+      error);
   }
 
   // recoverForm makes this computer the atrium that replaces a lost one, from

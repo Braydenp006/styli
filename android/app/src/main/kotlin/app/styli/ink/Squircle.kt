@@ -20,6 +20,7 @@ object StyShapes {
     val Crumb = SquircleShape(14.dp)
     val Lg = SquircleShape(StySize.radiusLg)
     val Fab = SquircleShape(20.dp)
+    val Quick = SquircleShape(18.dp) // the Tabularium's new note buttons
     val Xl = SquircleShape(28.dp)
     /** The folder tab: square where it meets the screen's left edge (or the open folders' edge), rounded on its free side. */
     val EdgeTab = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = StySize.radiusMd, bottomEnd = StySize.radiusMd)

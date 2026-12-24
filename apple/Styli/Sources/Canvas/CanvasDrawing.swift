@@ -3,13 +3,18 @@ import UIKit
 import StyliKit
 
 /// A finished stroke made ready to draw, in page units: its smooth variable-width ribbon outline (for pen strokes),
-/// its smooth midpoint-quadratic centerline (for highlighters and zoomed-out hairlines), and its bounding box.
-struct Placed {
+/// and its smooth midpoint-quadratic centerline (for highlighters and zoomed-out hairlines), made when first needed.
+final class Placed {
     let item: Item
     let ribbon: CGPath?  // filled smooth variable-width outline (nil for constant-width highlighters)
-    let center: CGPath   // smooth midpoint-quadratic centerline
     let width: CGFloat
-    let l: Float, t: Float, r: Float, b: Float
+    private(set) lazy var center: CGPath = InkCanvasView.smoothCenterPath(InkCanvasView.smoothPoints(item.pts, minSpacing: max(Float(item.width) * 0.04, 0.5)))
+
+    init(_ item: Item) {
+        self.item = item
+        width = CGFloat(item.width)
+        ribbon = item.tool == .highlighter ? nil : InkCanvasView.smoothRibbonPath(item.pts, baseWidth: Float(item.width))
+    }
 }
 
 extension InkCanvasView {
@@ -42,7 +47,8 @@ extension InkCanvasView {
 
     // ---- The page layer (pageLayer.onDraw) ----
 
-    func drawPageLayer(_ ctx: CGContext) {
+    /// [dirty] is the part of the screen to draw again.
+    func drawPageLayer(_ ctx: CGContext, _ dirty: CGRect) {
         activate(work)
         let z = vp.percent(max(1, Int(work.page.width)))
         if z != shownZoom { shownZoom = z; tellZoom() }
@@ -83,7 +89,7 @@ extension InkCanvasView {
                 if shot == nil || shot?.rev != p.revision || shot?.dark != darkPage { waiting = true }
                 continue
             }
-            drawPage(ctx)
+            drawPage(ctx, dirty)
         }
         if waiting { DispatchQueue.main.async { [weak self] in self?.invalidate() } } // some pages still wait for a fresh picture
         activate(work)
@@ -110,7 +116,8 @@ extension InkCanvasView {
         if let f = onDrawn { DispatchQueue.main.async(execute: f) } // the selection bar follows the selection as the page moves
     }
 
-    func drawPage(_ ctx: CGContext) {
+    /// Draws the active page; what is wholly outside [dirty] (screen points) is left out.
+    func drawPage(_ ctx: CGContext, _ dirty: CGRect? = nil) {
         let g = geometry
         let d = inkDark
         let key = ObjectIdentifier(model)
@@ -128,7 +135,10 @@ extension InkCanvasView {
             ctx.clip(to: sheet)
         }
         drawTemplate(ctx)
-        let v = g.visible().map { Float($0) }
+        var v = g.visible().map { Float($0) }
+        if let d = dirty, d != bounds {
+            v = [max(v[0], Float(g.toPageX(Double(d.minX)))), max(v[1], Float(g.toPageY(Double(d.minY)))), min(v[2], Float(g.toPageX(Double(d.maxX)))), min(v[3], Float(g.toPageY(Double(d.maxY))))]
+        }
         ctx.saveGState()
         ctx.concatenate(toScreen())
         for h in model.highlights { drawTextHighlight(ctx, h.color, h.rects) } // above the PDF, below the ink
@@ -146,20 +156,21 @@ extension InkCanvasView {
 
     /// Draws one thing of the active page (in page units: the context already has the page's matrix).
     func drawObject(_ ctx: CGContext, _ id: String, _ vl: Float, _ vt: Float, _ vr: Float, _ vb: Float) {
-        if let table = model.tableOf(id) { drawTable(ctx, linePreview.flatMap { $0.id == table.id ? $0 : nil } ?? table, vl, vt, vr, vb); return }
         if let item = model.itemOf(id) {
             if item.tool == .dotted { drawDotted(ctx, item, vl, vt, vr, vb); return }
+            let moved = selection.contains(item.id) ? dragMap : nil
+            let box = item.box, pad = Float(item.width) // the pen is wider than the path it follows
+            if moved == nil && (box[2] + pad < vl || box[0] - pad > vr || box[3] + pad < vt || box[1] - pad > vb) { return }
             // A transform makes a new Item under the same ID, so an old path is not reused.
             let p: Placed
             if let c = placed[item.id], c.item === item { p = c } else { p = place(item); placed[item.id] = p }
-            let moved = selection.contains(item.id) ? dragMap : nil
-            if moved == nil && (p.r < vl || p.l > vr || p.b < vt || p.t > vb) { return }
             ctx.saveGState()
             if let m = moved { concat(ctx, m) }
             drawStroke(ctx, p)
             ctx.restoreGState()
             return
         }
+        if let table = model.tableOf(id) { drawTable(ctx, linePreview.flatMap { $0.id == table.id ? $0 : nil } ?? table, vl, vt, vr, vb); return }
         if let fill = model.fillOf(id) { drawFill(ctx, fill); return }
         if let shape = model.shapeOf(id) { drawShape(ctx, shape); return }
         if let chart = model.chartOf(id) { drawChart(ctx, chartPreview.flatMap { $0.id == chart.id ? $0 : nil } ?? chart, vl, vt, vr, vb); return }
@@ -354,16 +365,8 @@ extension InkCanvasView {
         return path
     }
 
-    /// A finished stroke's paths and box (place + buildStroke on Android).
-    func place(_ item: Item) -> Placed {
-        var l = Float.greatestFiniteMagnitude, t = Float.greatestFiniteMagnitude, r = -Float.greatestFiniteMagnitude, b = -Float.greatestFiniteMagnitude
-        for p in item.pts { l = min(l, p.x); r = max(r, p.x); t = min(t, p.y); b = max(b, p.y) }
-        let pad = Float(item.width) // the pen is wider than the path it follows
-        let smoothed = Self.smoothPoints(item.pts, minSpacing: max(Float(item.width) * 0.04, 0.5))
-        let center = Self.smoothCenterPath(smoothed)
-        let ribbon: CGPath? = item.tool == .highlighter ? nil : Self.smoothRibbonPath(item.pts, baseWidth: Float(item.width))
-        return Placed(item: item, ribbon: ribbon, center: center, width: CGFloat(item.width), l: l - pad, t: t - pad, r: r + pad, b: b + pad)
-    }
+    /// A finished stroke's paths (place + buildStroke on Android).
+    func place(_ item: Item) -> Placed { Placed(item) }
 
     /// Draws a placed stroke in page units: smooth filled ribbon for pen strokes, smooth quadratic curve for highlighters.
     func drawStroke(_ ctx: CGContext, _ p: Placed) {

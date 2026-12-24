@@ -58,7 +58,7 @@ class SyncCore(private val context: Context, private val root: File, private val
         /** The one in use (made by the library screen), so the editor screen can tell it a file was saved and count itself as in front. */
         @Volatile var current: SyncCore? = null
         /** Why searching by meaning can't run: no atrium and no on-device linking model. */
-        const val MEANING_NEEDS = "Search by meaning on your atrium, or get the on-device linking model in Settings, On-device AI to search on this tablet."
+        const val MEANING_NEEDS = "Search by meaning on your atrium, or get the on-device linking model in Settings, On-device AI to search on this device."
         private var running: SyncCore? = null // only one core at a time may be at the folder (the screen can be made anew before the last one is closed)
         private val one = Any()
     }
@@ -375,7 +375,7 @@ class SyncCore(private val context: Context, private val root: File, private val
             throw java.io.IOException(when {
                 relatedHere() -> e.message ?: "The on-device linking model could not search your notes."
                 e.message.orEmpty().startsWith("no_reader:") -> "Searching by meaning needs a linking reader on the atrium (Settings, AI), or the on-device linking model (Settings, On-device AI)."
-                else -> "Can't reach the atrium to search by meaning right now. Get the on-device linking model in Settings, On-device AI to search on this tablet."
+                else -> "Can't reach the atrium to search by meaning right now. Get the on-device linking model in Settings, On-device AI to search on this device."
             })
         }
     }

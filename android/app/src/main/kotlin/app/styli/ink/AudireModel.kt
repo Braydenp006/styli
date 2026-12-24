@@ -75,9 +75,6 @@ object Audire {
     /** A folder's own name: "Audire/Work" is "Work". */
     fun folderName(f: String): String = f.substringAfterLast("/")
 
-    /** The core's AudireSettingsJSON. */
-    fun parseSettings(json: String): AudireSettings = settings(MiniJson.parse(json))
-
     /** The core's RecordingsJSON for one note. */
     fun parseNote(json: String): AudireNote {
         val o = MiniJson.parse(json)

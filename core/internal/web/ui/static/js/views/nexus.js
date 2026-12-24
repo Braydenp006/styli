@@ -14,6 +14,7 @@ import { tweenView, focusView, FOCUS_MS, LABEL_MS } from "../nexuscamera.js";
 import { drawChart, speckField, CHART_RINGS } from "../nexussky.js";
 import { leanTarget, stepLean } from "../nexuslean.js";
 import { coverText } from "../folders.js";
+import { emptyPage } from "../artcards.js";
 import { mulberry32, initLayout, stepLayout, fitView, findTopics, settleSome, settleSteps } from "../nexuslayout.js";
 import { startPathDialog } from "./pathstart.js";
 import { createPathsPanel } from "./nexuspaths.js";
@@ -125,7 +126,6 @@ export function topicName(texts, index = 0) {
 
 // ---- the view ----
 
-const NO_NOTES = "No notes yet.";
 const NO_EDGES = "No related notes found yet. Turn on Find related notes in Settings, AI, and give it a few minutes.";
 // A device that can't reach its atrium shows the map it kept (GET /api/nexus "saved": when the atrium sent it), or,
 // with none kept yet, an empty chart ("away", and "synced": when this device last synced).
@@ -158,6 +158,7 @@ export const page = {
   get element() { return view(); },
   show(route) {
     view();
+    document.title = "Nexus — Styli";
     built.show(route);
   },
 };
@@ -175,10 +176,12 @@ function create() {
   const stage = h("div", { class: "nexus-stage" }, canvas, said, arranging, label, tip, legend, card, stopFloat);
   const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
-  const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, "Show as list");
+  const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, icon("bullets", 16), "List");
   const pathsBtn = h("button", { class: "sty-btn sty-btn--secondary nexus-paths-btn", type: "button", "aria-pressed": "false" }, icon("route", 16), "Paths");
-  const resetBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button" }, "Reset view");
-  const tools = h("div", { class: "nexus-tools" }, pathsBtn, listBtn, resetBtn);
+  const resetBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Reset view", title: "Reset view" }, icon("restore", 18));
+  const find = h("input", { type: "search", placeholder: "Search notes or folders", "aria-label": "Search notes or folders", autocomplete: "off", spellcheck: "false" });
+  const cluster = h("select", { class: "sty-input nexus-cluster", "aria-label": "Cluster" });
+  const tools = h("div", { class: "nexus-tools" }, h("label", { class: "sty-search" }, icon("search", 18), find), cluster, pathsBtn, listBtn, resetBtn);
   const panel = createPathsPanel({
     selected: (p, opts) => pathSelected(p, opts),
     focusStop: (i) => focusStop(i),
@@ -244,6 +247,7 @@ function create() {
   let fitDue = false; // it settled while off screen: fit it when it shows
   let starReveal = null; // the tour's reveal while it runs: { from, turn (per topic), born (per note), centre (per topic), end }
   let sel = null; // the selected path: { path, at: a node per stop or -1, route, on: Set of its nodes, stopAt: Map node -> stop }
+  let found = null; // the notes the search and the cluster picked leave in front, or null for all
   let adding = false; // tap-to-add: a tap on a note adds it to the selected path
   let nodeOf = new Map(); // note id -> node index
   let pendingPath = null; // a path asked for by the address before the map loaded
@@ -307,11 +311,13 @@ function create() {
     const X = (i) => (R && topics[i] >= 0 ? R.centre[topics[i]][0] + (state.nodes[i].x - R.centre[topics[i]][0]) * drift(i) : state.nodes[i].x) + dx(i);
     const Y = (i) => (R && topics[i] >= 0 ? R.centre[topics[i]][1] + (state.nodes[i].y - R.centre[topics[i]][1]) * drift(i) : state.nodes[i].y) + dy(i);
     // A dense map: smaller dots and fainter links, so the links weave together instead of turning into a blot.
-    // shortcut: every note and link is drawn on every frame; past a few thousand notes skip what is off screen.
+    // What is wholly off screen is left out: the edges of the screen on the map, and a little more for a dot's own size.
+    const x0 = (-w / 2 - panX - 40) / zoom, x1 = (w / 2 - panX + 40) / zoom, y0 = (-hh / 2 - panY - 40) / zoom, y1 = (hh / 2 - panY + 40) / zoom;
+    const off = (i) => { const x = X(i), y = Y(i); return x < x0 || x > x1 || y < y0 || y > y1; };
     const many = Math.min(1, Math.max(0, (meta.length - 150) / 850)); // 0 up to 150 notes, 1 from 1,000
     const dotScale = 1 - 0.55 * many;
-    const near = hoverNode >= 0 ? new Set([hoverNode, ...adj[hoverNode]]) : sel && sel.on.size ? sel.on : null;
-    const pathFade = !(hoverNode >= 0) && Boolean(sel && sel.on.size); // a selected path: the rest fades (Settings, Nexus)
+    const near = hoverNode >= 0 ? new Set([hoverNode, ...adj[hoverNode]]) : found ?? (sel && sel.on.size ? sel.on : null);
+    const pathFade = !(hoverNode >= 0) && !found && Boolean(sel && sel.on.size); // a selected path: the rest fades (Settings, Nexus)
     const offPath = FADES[nexusFade()];
     const faded = pathFade ? offPath : 0.22;
 
@@ -323,14 +329,20 @@ function create() {
     else if (fading) requestDraw();
     const batches = new Map();
     const lit = [];
+    const traced = (e) => (R ? clamp01((rt - Math.max(R.born[e.a], R.born[e.b]) - 0.25) / 0.45) : 1); // how much of the line is drawn
     for (let i = 0; i < state.edges.length; i++) {
       const e = state.edges[i];
       if (hidden && (hidden.has(e.a) || hidden.has(e.b))) continue; // a new note still being placed
+      const ax = X(e.a), bx = X(e.b);
+      if ((ax < x0 && bx < x0) || (ax > x1 && bx > x1)) continue;
+      const ay = Y(e.a), by = Y(e.b);
+      if ((ay < y0 && by < y0) || (ay > y1 && by > y1)) continue;
       let alpha = (0.12 + 0.68 * e.score) * (1 - 0.6 * many) * (fading && (fading.has(e.a) || fading.has(e.b)) ? fadeK : 1);
-      const traced = R ? clamp01((rt - Math.max(R.born[e.a], R.born[e.b]) - 0.25) / 0.45) : 1; // how much of the line is drawn
-      if (alpha <= 0 || traced <= 0) continue;
+      if (alpha <= 0 || traced(e) <= 0) continue;
       if (pathFade) {
         if (!(sel.on.has(e.a) && sel.on.has(e.b))) alpha *= offPath;
+      } else if (near === found && near) {
+        if (!(found.has(e.a) && found.has(e.b))) alpha = 0.05;
       } else if (near) {
         if (e.a === hoverNode || e.b === hoverNode) { lit.push([i, 0.85]); continue; }
         alpha = 0.05;
@@ -339,19 +351,19 @@ function create() {
         continue;
       }
       const key = Math.round(alpha * 20) / 20;
-      (batches.get(key) || batches.set(key, []).get(key)).push([e, traced]);
+      (batches.get(key) || batches.set(key, []).get(key)).push(e);
     }
-    const line = (e, traced = 1) => { // traced from the star that came out first towards the other
+    const line = (e, part = 1) => { // traced from the star that came out first towards the other
       let a = e.a;
       let b = e.b;
       if (R && R.born[b] < R.born[a]) [a, b] = [b, a];
       g.moveTo(X(a), Y(a));
-      g.lineTo(X(a) + (X(b) - X(a)) * traced, Y(a) + (Y(b) - Y(a)) * traced);
+      g.lineTo(X(a) + (X(b) - X(a)) * part, Y(a) + (Y(b) - Y(a)) * part);
     };
     for (const [alpha, list] of batches) {
       g.strokeStyle = rgba(c.ink, alpha);
       g.beginPath();
-      for (const [e, traced] of list) line(e, traced);
+      for (const e of list) line(e, traced(e));
       g.stroke();
     }
     for (const [i, alpha] of lit) {
@@ -371,10 +383,11 @@ function create() {
         arriving.push(i);
         continue;
       }
-      const fade = near && !near.has(i);
-      const key = rgba(nodeColour(c, i), 1) + (fade ? "|f" : "");
-      (fills.get(key) || fills.set(key, []).get(key)).push(i);
-      if ((near && near.has(i) && !pathFade) || i === selected || (pathFade && hereNode(i))) rings.push(i);
+      const key = 2 * topics[i] + (near && !near.has(i) ? 1 : 0); // odd: faded
+      const list = fills.get(key) || fills.set(key, []).get(key); // made for one off screen too, so the colours keep their order as the map moves
+      if (off(i)) continue;
+      list.push(i);
+      if ((near && near.has(i) && !pathFade && (near !== found || find.value.trim())) || i === selected || (pathFade && hereNode(i))) rings.push(i);
     }
     // The picked note grows (eased) and gets a ring, so it is plain which one it is.
     const grown = calm() ? 1 : Math.min(1, (performance.now() - selAt) / SEL_MS);
@@ -383,8 +396,9 @@ function create() {
     const size = (i) => (DOT(adj[i].length) * (i === selected ? selScale : dotScale)) / zoom;
     const dot = (i) => [X(i), Y(i), size(i) * flare(V(i)), meta[i].kind === "notebook"];
     for (const [key, list] of fills) {
-      g.globalAlpha = key.endsWith("|f") ? faded : 1;
-      g.fillStyle = key.replace("|f", "");
+      if (!list.length) continue;
+      g.globalAlpha = key & 1 ? faded : 1;
+      g.fillStyle = rgba(nodeColour(c, list[0]), 1);
       g.beginPath();
       for (const i of list) addShape(g, ...dot(i));
       g.fill();
@@ -544,12 +558,12 @@ function create() {
   }
 
   // The selected path's notes, with room round them.
-  function pathBounds() {
+  function pathBounds(ids = sel.on) {
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
     let y1 = -Infinity;
-    for (const i of sel.on) {
+    for (const i of ids) {
       const nd = state.nodes[i];
       x0 = Math.min(x0, nd.x);
       y0 = Math.min(y0, nd.y);
@@ -1269,6 +1283,10 @@ function create() {
       askNames();
       const empty = !meta.length;
       const away = res?.away === true;
+      found = null;
+      find.value = "";
+      cluster.value = "";
+      element.classList.toggle("is-empty", empty && !away); // the drawn page has the whole screen
       tools.hidden = empty;
       stage.hidden = (empty && !away) || !list.hidden; // an empty map while the atrium is away still shows the chart
       canvas.setAttribute("aria-label", empty ? "No notes yet" : ariaLabel());
@@ -1277,7 +1295,7 @@ function create() {
       const saved = when(res?.saved) ? h("p", { class: "nexus-note nexus-saved", title: fullDate(res.saved), hidden: !list.hidden }, savedNote(res.saved))
         : away ? h("p", { class: "nexus-note nexus-saved", title: when(res.synced) ? fullDate(res.synced) : "", hidden: !list.hidden }, awayNote(when(res.synced))) : null;
       if (saved) setTimeout(() => saved.remove(), 8000); // it goes 8 seconds after the Nexus opens
-      setChildren(msg, saved, empty ? (away ? null : h("p", { class: "nexus-note" }, NO_NOTES)) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
+      setChildren(msg, saved, empty ? (away ? null : emptyPage("nexus")) : edgeMeta.length ? null : h("p", { class: "nexus-note", title: NO_EDGES }, NO_EDGES));
       drawList();
       drawLegend();
       settleFresh(true);
@@ -1338,19 +1356,44 @@ function create() {
   // The list: one folding group per topic, biggest first, each with its icon, name and count, then the notes with no
   // link. A note's row shows it on the map, with its card, as picking it there does.
   function drawList() {
+    drawClusters();
+    const keep = (ids) => (found ? ids.filter((i) => found.has(i)) : ids);
     const row = (i) => h("li", {},
       h("button", { class: "nexus-row", type: "button", onclick: () => showOnMap(i) }, meta[i].title,
         meta[i].folder ? h("span", { class: "nexus-row-folder" }, meta[i].folder) : null));
     const group = (key, label, glyph, ids) => h("details", {
-      class: "nexus-group", open: openGroups.has(key),
+      class: "nexus-group", open: openGroups.has(key) || !!find.value.trim(),
       ontoggle: (e) => { if (e.target.open) openGroups.add(key); else openGroups.delete(key); },
     }, h("summary", {}, glyph, h("span", { class: "nexus-group-name" }, label), h("span", { class: "nexus-group-count" }, String(ids.length))),
     h("ul", {}, ids.map(row)));
-    const groups = members.map((m, t) => [t, m || []]).filter(([, m]) => m.length).sort((a, b) => b[1].length - a[1].length || a[0] - b[0]);
-    const loose = meta.map((_, i) => i).filter((i) => topics[i] < 0);
+    const groups = members.map((m, t) => [t, keep(m || [])]).filter(([, m]) => m.length).sort((a, b) => b[1].length - a[1].length || a[0] - b[0]);
+    const loose = keep(meta.map((_, i) => i).filter((i) => topics[i] < 0));
     setChildren(list,
+      !groups.length && !loose.length ? h("p", { class: "list-empty" }, "No notes match.") : null,
       groups.map(([t, m]) => group(t, topicLabel(t), icons[t] ? pathIcon(icons[t]) : icon("nexus"), m)),
       loose.length ? group(-1, "Not linked yet", icon("more"), loose) : null);
+  }
+
+  // The clusters to choose from, biggest first, by the names the list has.
+  function drawClusters() {
+    const was = cluster.value;
+    const sorted = members.map((m, t) => [t, m?.length || 0]).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]);
+    cluster.hidden = !sorted.length;
+    setChildren(cluster, h("option", { value: "" }, `All clusters (${sorted.length})`), sorted.map(([t, n]) => h("option", { value: String(t), selected: String(t) === was }, `${topicLabel(t)} (${n})`)));
+  }
+
+  // Puts what the search and the chosen cluster leave in front and steps the rest back; a cluster is also brought nearer.
+  function pickOut({ move = false } = {}) {
+    const q = find.value.trim().toLowerCase();
+    const t = cluster.value === "" ? -1 : Number(cluster.value);
+    found = !q && t < 0 ? null : new Set(meta.map((_, i) => i).filter((i) => (t < 0 || topics[i] === t) && (!q || `${meta[i].title}\n${meta[i].folder}`.toLowerCase().includes(q))));
+    if (move && !stage.hidden) {
+      if (focus >= 0) closeCard();
+      const over = found?.size ? fitView(pathBounds(found), stage.clientWidth, stage.clientHeight, 48) : fitView(boundsOf(), stage.clientWidth, stage.clientHeight, 24);
+      moveTo(over);
+    }
+    draw();
+    drawList();
   }
 
   function showOnMap(i) {
@@ -1646,13 +1689,24 @@ function create() {
     if (showList && !panel.element.hidden) closePaths(); // the paths are drawn on the map
     list.hidden = !showList;
     stage.hidden = showList || !meta.length;
+    body.hidden = showList; // the list takes the map's place, not the room under it
     msg.querySelector(".nexus-saved")?.toggleAttribute("hidden", showList); // only with the map
     listBtn.setAttribute("aria-pressed", String(showList));
-    listBtn.textContent = showList ? "Show as map" : "Show as list";
   });
+
+  find.addEventListener("input", () => pickOut());
+  find.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && find.value) { find.value = ""; pickOut(); }
+    if (e.key === "Enter" && found?.size) { e.preventDefault(); showOnMap([...found].sort((a, b) => adj[b].length - adj[a].length)[0]); } // the best linked match
+  });
+  cluster.addEventListener("change", () => pickOut({ move: true }));
 
   resetBtn.addEventListener("click", () => {
     if (!state) return;
+    find.value = "";
+    cluster.value = "";
+    found = null;
+    drawList();
     state = initLayout(meta.length, seeds, 1, topics);
     lean = [];
     hoverNode = -1;

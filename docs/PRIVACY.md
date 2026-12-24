@@ -25,6 +25,10 @@ Styli only asks for system permissions when you use the feature that needs them:
 - **Camera:** Used only when you choose to insert a photo onto a notebook page.
 - **Local Network:** Used only to discover your own self-hosted Styli atrium on your local network (`_styli._tcp`).
 
+## Checking for Updates
+
+Up to twice a day, Styli looks at a public page to see whether a newer version is out: the App Store on iPhone and iPad, and GitHub on Android and computers. It is a plain download that says nothing about you, your device, or your notes. As with any web page, the server sees your internet address. On a computer you can turn it off in Settings, Desktop app.
+
 ## Deleting Your Data
 
 Deleting a note moves it to Styli's Trash first so you can recover it. Emptying the trash or uninstalling the app removes your local data from your device.

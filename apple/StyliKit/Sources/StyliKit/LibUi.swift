@@ -16,7 +16,6 @@ public final class LibUi {
     public var filter: FileKind? = nil // null shows every kind
     public var openFolder: Folder? = nil // null is the top level
     public var expanded: [ObjectIdentifier: Bool] = [:] // folders unfolded in the folder panel
-    public var panelOpen = false // is the folder panel on the left showing?
     public var pinnedOpen = true // the Pinned and Recent sections fold up like an accordion
     public var recentOpen = true
     public var selecting = false // select mode: taps pick notes and folders instead of opening them
