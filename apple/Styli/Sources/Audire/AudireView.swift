@@ -4,6 +4,7 @@ import AVFoundation
 import StyliKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The Audire section on the iPad and iPhone (DESIGN.md, Audire), as android/.../AudireScreen.kt: Record, the recordings in
 /// every note, and one note's recordings with the player, the transcript (a tap plays from that line), the speakers and
@@ -35,6 +36,9 @@ struct AudireView: View {
     @State private var selecting = false // Select: taps pick recordings instead of opening them
     @State private var picked: Set<String> = [] // the notes picked while selecting
     @State private var deletingPicked = false
+    /// What Import audio files offers: every sound, and Ogg by its names, which the system doesn't count as sound everywhere.
+    private static let sounds = [UTType.audio] + ["opus", "ogg", "oga"].compactMap { UTType(filenameExtension: $0) }
+    @State private var importing = false // the file picker of Import audio files shows
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space4) {
@@ -42,7 +46,11 @@ struct AudireView: View {
                 AudireNoteView(id: id, onBack: { showing = nil }, onOpen: open)
             } else if let l = list, l.isEmpty, folders.isEmpty, rec.finishing.isEmpty, tour == nil, error == nil {
                 // Nothing recorded yet: Brayden's empty Audire, its Record Audio starting a recording as Record does.
-                HStack { Spacer(minLength: 0); HelpButton(section: .audire) }
+                HStack {
+                    Spacer(minLength: 0)
+                    Button("Import audio files") { importing = true }.buttonStyle(StyButtonStyle()).disabled(core.api == nil)
+                    HelpButton(section: .audire)
+                }
                 EmptyPage(kind: .audire) { record() }
             } else {
                 header
@@ -54,6 +62,12 @@ struct AudireView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .onAppear { rec.makingForShots() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: Self.sounds, allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): rec.importFiles(urls, into: inFolder, core)
+            case .failure(let e): model.notice = whyText(e, "The files couldn't be opened")
+            }
+        }
         .task(id: "\(rec.changes)-\(core.api != nil)-\(tour != nil)") {
             while !Task.isCancelled { await read(); try? await Task.sleep(for: .seconds(4)) }
         }
@@ -310,7 +324,7 @@ struct AudireView: View {
             .buttonStyle(StyButtonStyle()).disabled(core.api == nil || tour != nil || (list ?? []).isEmpty)
             Menu {
                 Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
-                Button("Import audio files") {}.disabled(true) // shortcut: not built yet, planned for a later pass
+                Button("Import audio files") { importing = true }.disabled(core.api == nil)
             } label: {
                 // A narrow squircle, no wider than the trash that takes its place, so the title keeps its room.
                 StyIcon(ic: .plus, size: 18).frame(width: 40, height: StySize.touch)

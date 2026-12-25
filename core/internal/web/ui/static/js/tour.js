@@ -36,6 +36,11 @@ const STEPS = [
   { id: "nexus", route: "#/nexus", sample: true, light: true, title: "Your Nexus", points: [
     [null, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."],
   ] },
+  { id: "nexus-views", route: "#/nexus", sample: true, title: "Clusters and the list", points: [
+    [".nexus-tools .sty-search", "Search for a note or a folder to find it on the map."],
+    [".nexus-cluster", "Pick one cluster to see that topic on its own, or all of them."],
+    [".nexus-list-btn", "List shows the same notes as a list, grouped by topic."],
+  ] },
   { id: "paths", route: "#/nexus", sample: true, title: "Paths", points: [
     [".nexus-paths-btn", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."],
     open("audire", "Next, open Audire for your recordings."),

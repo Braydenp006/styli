@@ -49,6 +49,7 @@ final class AudireRecorder: ObservableObject {
     private var queued = Set<String>() // the folders waiting for that, so none is saved twice
 
     private static let session = "note.txt", raw = "mic.raw", opus = "audio.opus", added = "added.txt"
+    private nonisolated static let imports = "imports" // copies of the files being imported, each in a folder of its own
 
     private nonisolated static func root() throws -> URL {
         var d = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -254,18 +255,67 @@ final class AudireRecorder: ObservableObject {
 
     /// Takes a recording the watch sent (WatchReceiver) as if it were made here: raw sound in a folder of its own, its note
     /// made, then the sound put in the note. The file in the watch inbox goes once the folder holds raw sound and note.
-    func ingestWatchFile(_ audioURL: URL, _ core: CoreBridge) {
-        guard !queued.contains(audioURL.path) else { return }
-        queued.insert(audioURL.path)
+    func ingestWatchFile(_ audioURL: URL, _ core: CoreBridge) { ingest(audioURL, core) }
+
+    /// Import audio files: each is copied into the app first (the person's own file is only read), then becomes a recording
+    /// named after it, in [folder] inside Audire when one is open. A copy the app was closed on is taken up at the next start.
+    func importFiles(_ urls: [URL], into folder: String?, _ core: CoreBridge) {
+        Task { @MainActor in
+            for url in urls {
+                let name = url.lastPathComponent
+                do {
+                    let copy = try await offMain { () -> URL in
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        let d = try Self.root().appendingPathComponent(Self.imports, isDirectory: true)
+                            .appendingPathComponent("\(Int64(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8))", isDirectory: true)
+                        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+                        let to = d.appendingPathComponent(name)
+                        let part = d.appendingPathComponent(".copying") // renamed once it is whole, so half a file is never taken for a recording
+                        do { try FileManager.default.copyItem(at: url, to: part); try FileManager.default.moveItem(at: part, to: to) } catch { try? FileManager.default.removeItem(at: d); throw error }
+                        return to
+                    }
+                    ingest(copy, core, imported: true, into: folder)
+                } catch { problem = "“\(name)” couldn't be imported: \(whyText(error, "it couldn't be opened"))" }
+            }
+        }
+    }
+
+    /// An import is named after its file, and one that can't be read is let go of (the person has the original); a watch
+    /// recording exists nowhere else, so it stays and is tried again at the next start.
+    private func ingest(_ audio: URL, _ core: CoreBridge, imported: Bool = false, into folder: String? = nil) {
+        guard !queued.contains(audio.path) else { return }
+        queued.insert(audio.path)
+        if imported { finishing.append(audio.path) } // its skeleton row, until its note is made
+        let done = imported ? audio.deletingLastPathComponent() : audio
         queue(core) {
-            defer { self.queued.remove(audioURL.path) }
+            defer { self.queued.remove(audio.path); self.finishing.removeAll { $0 == audio.path } }
             let fm = FileManager.default
             let d = try Self.root().appendingPathComponent("\(Int64(Date().timeIntervalSince1970 * 1000))", isDirectory: true)
-            try fm.createDirectory(at: d, withIntermediateDirectories: true)
-            try await offMain { try WatchReceiver.decodeToRaw(audioURL, toRaw: d.appendingPathComponent(Self.raw)) }
-            let id = try await core.call { try $0.newRecordingNote() }
+            let raw = d.appendingPathComponent(Self.raw)
+            do {
+                try fm.createDirectory(at: d, withIntermediateDirectories: true)
+                try await offMain { try AudireAudio.decodeAny(audio, toRaw: raw) }
+                let size = (try? fm.attributesOfItem(atPath: raw.path)[.size] as? Int64) ?? 0
+                if size < Audire.minRawBytes { throw IOException("there is no sound in it") }
+            } catch {
+                try? fm.removeItem(at: d)
+                guard imported else { throw error }
+                try? fm.removeItem(at: done)
+                throw IOException("“\(audio.lastPathComponent)” couldn't be imported: \((error as? IOException)?.message ?? "this device can't read that kind of audio file")")
+            }
+            let id = try await core.call { c -> String in
+                let id = try c.newRecordingNote()
+                if imported { // named before its sound goes in, which takes the note's name; a name that can't be used keeps the date
+                    let name = audio.deletingPathExtension().lastPathComponent
+                    for n in 1..<20 where (try? c.renameNote(id, name: n == 1 ? name : "\(name) \(n)")) != nil { break }
+                }
+                if let folder, folder != "Audire" { _ = try? c.moveNote(id, folder: folder) }
+                return id
+            }
             try "\(id)\n".write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
-            try? fm.removeItem(at: audioURL) // in the folder now, and finished from it; nothing lost if this fails
+            try? fm.removeItem(at: done) // in the folder now, and finished from it; nothing lost if this fails
+            self.finishing.removeAll { $0 == audio.path }
             try await self.finish(d, core)
         }
     }
@@ -285,9 +335,15 @@ final class AudireRecorder: ObservableObject {
 
     /// Finishes recordings an earlier run left (cut off, or not yet saved). Call once the core is open.
     func leftovers(_ core: CoreBridge) {
-        guard note == nil, let r = try? Self.root() else { return }
+        guard let r = try? Self.root() else { return }
+        let imports = r.appendingPathComponent(Self.imports, isDirectory: true)
+        for d in (try? FileManager.default.contentsOfDirectory(at: imports, includingPropertiesForKeys: nil)) ?? [] {
+            if let f = try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil, options: .skipsHiddenFiles).first { ingest(f, core, imported: true) }
+        }
+        guard note == nil else { return }
         let dirs = ((try? FileManager.default.contentsOfDirectory(at: r, includingPropertiesForKeys: nil)) ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
-        for d in dirs where d != dir && !queued.contains(d.path) {
+        // Only the folders named by their time are recordings: the watch's inbox and the imports wait beside them.
+        for d in dirs where Int64(d.lastPathComponent) != nil && d != dir && !queued.contains(d.path) {
             if !FileManager.default.fileExists(atPath: d.appendingPathComponent(Self.session).path) { try? FileManager.default.removeItem(at: d); continue }
             queued.insert(d.path)
             queue(core) { try await self.finish(d, core) }
@@ -462,6 +518,14 @@ enum AudireAudio {
             if st == .endOfStream || st == .error || (buf.packetCount == 0 && ended) { break }
         }
         try w.finish()
+    }
+
+    /// Any sound file this device can read to raw 16 kHz 16-bit mono. Apple's reader doesn't know Ogg, so Opus goes through ours.
+    static func decodeAny(_ file: URL, toRaw out: URL) throws {
+        let h = try FileHandle(forReadingFrom: file)
+        let ogg = try h.read(upToCount: 4) == Data("OggS".utf8)
+        try? h.close()
+        if ogg { try decode(file, toRaw: out) } else { try WatchReceiver.decodeToRaw(file, toRaw: out) }
     }
 
     /// Ogg Opus (from any device) to raw 16 kHz 16-bit mono, to transcribe or play.

@@ -176,7 +176,7 @@ function create() {
   const stage = h("div", { class: "nexus-stage" }, canvas, said, arranging, label, tip, legend, card, stopFloat);
   const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
-  const listBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false" }, icon("bullets", 16), "List");
+  const listBtn = h("button", { class: "sty-btn sty-btn--secondary nexus-list-btn", type: "button", "aria-pressed": "false" }, icon("bullets", 16), "List");
   const pathsBtn = h("button", { class: "sty-btn sty-btn--secondary nexus-paths-btn", type: "button", "aria-pressed": "false" }, icon("route", 16), "Paths");
   const resetBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Reset view", title: "Reset view" }, icon("restore", 18));
   const find = h("input", { type: "search", placeholder: "Search notes or folders", "aria-label": "Search notes or folders", autocomplete: "off", spellcheck: "false" });

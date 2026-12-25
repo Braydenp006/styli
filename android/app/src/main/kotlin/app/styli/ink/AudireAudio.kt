@@ -1,5 +1,6 @@
 package app.styli.ink
 
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -21,6 +22,8 @@ import java.nio.ByteOrder
 object AudireAudio {
     private const val RATE = 16000
     private const val TIMEOUT_US = 10_000L
+    private const val PCM_24 = 21 // AudioFormat.ENCODING_PCM_24BIT_PACKED and _32BIT, named only from Android 12
+    private const val PCM_32 = 22
 
     /** Encodes the raw recording [raw] as Ogg Opus at [out]. Throws IOException if it can't. */
     fun encode(raw: File, out: File) {
@@ -108,6 +111,7 @@ object AudireAudio {
             var rate = if (inFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) inFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 48000
             var channels = if (inFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) inFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1
             var resampler = Resampler16k(rate)
+            var encoding = AudioFormat.ENCODING_PCM_16BIT // most decoders; an imported WAV or FLAC can come out finer
             val info = MediaCodec.BufferInfo()
             var inDone = false
             BufferedOutputStream(FileOutputStream(out)).use { w ->
@@ -134,16 +138,14 @@ object AudireAudio {
                         rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                         resampler = Resampler16k(rate)
+                        if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) encoding = f.getInteger(MediaFormat.KEY_PCM_ENCODING)
                     } else if (o >= 0) {
                         val b = c.getOutputBuffer(o)!!.order(ByteOrder.LITTLE_ENDIAN)
-                        b.position(info.offset)
-                        b.limit(info.offset + info.size)
-                        val frames = info.size / 2 / channels
+                        val frames = info.size / sampleBytes(encoding) / channels
                         val mono = ShortArray(frames)
-                        val sb = b.asShortBuffer()
                         for (k in 0 until frames) {
                             var sum = 0
-                            for (ch in 0 until channels) sum += sb.get(k * channels + ch)
+                            for (ch in 0 until channels) sum += sampleAt(b, info.offset, k * channels + ch, encoding)
                             mono[k] = (sum / channels).toShort()
                         }
                         c.releaseOutputBuffer(o, false)
@@ -164,6 +166,22 @@ object AudireAudio {
             codec?.let { runCatching { it.stop() }; it.release() }
             ex.release()
         }
+    }
+
+    private fun sampleBytes(encoding: Int) = when (encoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> 1
+        PCM_24 -> 3
+        AudioFormat.ENCODING_PCM_FLOAT, PCM_32 -> 4
+        else -> 2
+    }
+
+    /** Sample [i] of the sound in [b] (little-endian, from [at]) as a 16-bit value, whatever [encoding] it is in. */
+    internal fun sampleAt(b: ByteBuffer, at: Int, i: Int, encoding: Int): Int = when (encoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> ((b.get(at + i).toInt() and 0xff) - 128) shl 8
+        PCM_24 -> b.getShort(at + i * 3 + 1).toInt() // the top two of its three bytes
+        PCM_32 -> b.getInt(at + i * 4) shr 16
+        AudioFormat.ENCODING_PCM_FLOAT -> (b.getFloat(at + i * 4) * 32767f).toInt().coerceIn(-32768, 32767)
+        else -> b.getShort(at + i * 2).toInt()
     }
 
     private fun readFully(input: BufferedInputStream, b: ByteArray, want: Int): Int {

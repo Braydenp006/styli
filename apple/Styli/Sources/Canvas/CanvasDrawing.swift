@@ -8,12 +8,12 @@ final class Placed {
     let item: Item
     let ribbon: CGPath?  // filled smooth variable-width outline (nil for constant-width highlighters)
     let width: CGFloat
-    private(set) lazy var center: CGPath = InkCanvasView.smoothCenterPath(InkCanvasView.smoothPoints(item.pts, minSpacing: max(Float(item.width) * 0.04, 0.5)))
+    private(set) lazy var center: CGPath = InkCanvasView.smoothCenterPath(InkRibbon.smooth(item.pts, width: Float(item.width)))
 
     init(_ item: Item) {
         self.item = item
         width = CGFloat(item.width)
-        ribbon = item.tool == .highlighter ? nil : InkCanvasView.smoothRibbonPath(item.pts, baseWidth: Float(item.width))
+        ribbon = item.tool == .highlighter ? nil : InkCanvasView.ribbonPath(item.pts, width: Float(item.width))
     }
 }
 
@@ -72,11 +72,12 @@ extension InkCanvasView {
             if !drop.sampling && !g.infinite && dragMap == nil && CGFloat(Double(g.pageW) * g.scale) < limit {
                 let sheet = CGRect(x: sx(0), y: sy(0), width: sx(Double(g.pageW)) - sx(0), height: sy(Double(g.pageH)) - sy(0))
                 let old = pageShots[ObjectIdentifier(p)].flatMap { $0.page === p ? $0 : nil }
-                let fresh = old.map { $0.rev == p.revision && $0.dark == darkPage } ?? false
+                let coarse = old.map { $0.image.size.width < 0.9 * sheet.width * traitCollection.displayScale } ?? false // the view has zoomed in since
+                let fresh = old.map { $0.rev == p.revision && $0.dark == darkPage && !coarse } ?? false
                 // Pictures are made until the frame has spent CACHE_S on them (always at least one), so a first overview fills in over a few frames.
                 var shot = fresh ? old : nil
                 if shot == nil {
-                    if made == 0 || CACurrentMediaTime() - t0 < Self.CACHE_S { made += 1; shot = renderShot(p) } else { shot = old } // an out-of-date picture beats none
+                    if made == 0 || CACurrentMediaTime() - t0 < Self.CACHE_S { made += 1; shot = renderShot(p) } else { shot = old; waiting = true } // an out-of-date picture beats none
                 }
                 if let shot {
                     shotTick += 1; pageShots[ObjectIdentifier(p)]?.used = shotTick
@@ -196,38 +197,6 @@ extension InkCanvasView {
 
     // ---- Strokes ----
 
-    /// How wide the pen is at pressure [p] (0 to 1), using a gentle organic curve.
-    static func pressureWidth(_ width: Float, _ p: Float) -> CGFloat {
-        let clamped = min(max(p, 0), 1)
-        return CGFloat(width) * CGFloat(0.45 + 0.55 * pow(Double(clamped), 0.85))
-    }
-
-    /// Filters micro-jitter points and lightly smooths interior positions & pressures so curves flow without kinks.
-    static func smoothPoints(_ pts: [Pt], minSpacing: Float) -> [Pt] {
-        guard pts.count > 2 else { return pts }
-        let minSq = minSpacing * minSpacing
-        var kept: [Pt] = [pts[0]]
-        kept.reserveCapacity(pts.count)
-        for i in 1..<(pts.count - 1) {
-            let p = pts[i], last = kept[kept.count - 1]
-            let dx = p.x - last.x, dy = p.y - last.y
-            if dx * dx + dy * dy >= minSq { kept.append(p) }
-        }
-        kept.append(pts[pts.count - 1])
-        guard kept.count > 2 else { return kept }
-        var out = kept
-        for i in 1..<(kept.count - 1) {
-            let a = kept[i - 1], b = kept[i], c = kept[i + 1]
-            out[i] = Pt(
-                a.x * 0.15 + b.x * 0.70 + c.x * 0.15,
-                a.y * 0.15 + b.y * 0.70 + c.y * 0.15,
-                b.t,
-                a.p * 0.25 + b.p * 0.50 + c.p * 0.25
-            )
-        }
-        return out
-    }
-
     /// Builds a C1-smooth midpoint quadratic Bézier centerline path (for highlighters, dotted strokes, and hairlines).
     static func smoothCenterPath(_ pts: [Pt]) -> CGPath {
         let path = CGMutablePath()
@@ -254,114 +223,10 @@ extension InkCanvasView {
         return path
     }
 
-    /// Builds a single closed, smoothly variable-width filled Bézier ribbon path (eliminates polygonal kinks and width steps).
-    static func smoothRibbonPath(_ rawPts: [Pt], baseWidth: Float, minRadius: CGFloat = 0) -> CGPath {
+    /// The pen stroke's outline, to be filled (see [InkRibbon]).
+    static func ribbonPath(_ pts: [Pt], width: Float, minRadius: CGFloat = 0) -> CGPath {
         let path = CGMutablePath()
-        guard !rawPts.isEmpty else { return path }
-        let pts = smoothPoints(rawPts, minSpacing: max(baseWidth * 0.04, 0.5))
-
-        // Sample along midpoint quadratic Bézier spans with adaptive subdivision so tight curves stay silky.
-        struct Sample { let x, y, r: CGFloat }
-        var samples: [Sample] = []
-        samples.reserveCapacity(pts.count * 3)
-        func radius(_ p: Float) -> CGFloat { max(minRadius, pressureWidth(baseWidth, p) * 0.5) }
-        func appendSample(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
-            if let last = samples.last {
-                let dx = x - last.x, dy = y - last.y
-                if dx * dx + dy * dy < 1e-4 { return }
-            }
-            samples.append(Sample(x: x, y: y, r: r))
-        }
-
-        if pts.count == 1 {
-            let r = radius(pts[0].p)
-            let x = CGFloat(pts[0].x), y = CGFloat(pts[0].y)
-            path.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            return path
-        }
-
-        let stepTarget = max(CGFloat(baseWidth) * 0.35, 3.0)
-        appendSample(CGFloat(pts[0].x), CGFloat(pts[0].y), radius(pts[0].p))
-
-        if pts.count == 2 {
-            appendSample(CGFloat(pts[1].x), CGFloat(pts[1].y), radius(pts[1].p))
-        } else {
-            var ax = CGFloat(pts[0].x), ay = CGFloat(pts[0].y), ap = pts[0].p
-            for i in 1..<(pts.count - 1) {
-                let cx = CGFloat(pts[i].x), cy = CGFloat(pts[i].y), cp = pts[i].p
-                let nx = CGFloat(pts[i + 1].x), ny = CGFloat(pts[i + 1].y), np = pts[i + 1].p
-                let bx = (cx + nx) * 0.5, by = (cy + ny) * 0.5, bp = (cp + np) * 0.5
-                let len = hypot(cx - ax, cy - ay) + hypot(bx - cx, by - cy)
-                let steps = max(2, min(8, Int(ceil(len / stepTarget))))
-                for s in 1...steps {
-                    let t = CGFloat(s) / CGFloat(steps)
-                    let u = 1 - t
-                    let qx = u * u * ax + 2 * u * t * cx + t * t * bx
-                    let qy = u * u * ay + 2 * u * t * cy + t * t * by
-                    let qp = Float(u) * ap + Float(t) * bp
-                    appendSample(qx, qy, radius(qp))
-                }
-                ax = bx; ay = by; ap = bp
-            }
-            let last = pts[pts.count - 1]
-            appendSample(CGFloat(last.x), CGFloat(last.y), radius(last.p))
-        }
-
-        if samples.count < 2 {
-            let s = samples[0]
-            path.addEllipse(in: CGRect(x: s.x - s.r, y: s.y - s.r, width: s.r * 2, height: s.r * 2))
-            return path
-        }
-
-        let n = samples.count
-        var left = [CGPoint](repeating: .zero, count: n)
-        var right = [CGPoint](repeating: .zero, count: n)
-        var startAngleL: CGFloat = 0
-        var endAngleL: CGFloat = 0
-
-        for i in 0..<n {
-            var tx: CGFloat = 0, ty: CGFloat = 0
-            if i == 0 {
-                tx = samples[1].x - samples[0].x
-                ty = samples[1].y - samples[0].y
-            } else if i == n - 1 {
-                tx = samples[n - 1].x - samples[n - 2].x
-                ty = samples[n - 1].y - samples[n - 2].y
-            } else {
-                let d1x = samples[i].x - samples[i - 1].x, d1y = samples[i].y - samples[i - 1].y
-                let l1 = max(hypot(d1x, d1y), 1e-6)
-                let d2x = samples[i + 1].x - samples[i].x, d2y = samples[i + 1].y - samples[i].y
-                let l2 = max(hypot(d2x, d2y), 1e-6)
-                tx = d1x / l1 + d2x / l2
-                ty = d1y / l1 + d2y / l2
-                if hypot(tx, ty) < 1e-4 { tx = d1x / l1; ty = d1y / l1 }
-            }
-            let tl = max(hypot(tx, ty), 1e-6)
-            tx /= tl; ty /= tl
-            let nx = -ty, ny = tx
-            let s = samples[i]
-            left[i] = CGPoint(x: s.x + nx * s.r, y: s.y + ny * s.r)
-            right[i] = CGPoint(x: s.x - nx * s.r, y: s.y - ny * s.r)
-            if i == 0 { startAngleL = atan2(ny, nx) }
-            if i == n - 1 { endAngleL = atan2(ny, nx) }
-        }
-
-        path.move(to: left[0])
-        for i in 1..<n { path.addLine(to: left[i]) }
-        // Semicircular end cap around samples[n - 1], sweeping forward from left to right.
-        let endS = samples[n - 1]
-        for j in 1...6 {
-            let a = endAngleL - .pi * CGFloat(j) / 6
-            path.addLine(to: CGPoint(x: endS.x + cos(a) * endS.r, y: endS.y + sin(a) * endS.r))
-        }
-        for i in stride(from: n - 2, through: 0, by: -1) { path.addLine(to: right[i]) }
-        // Semicircular start cap around samples[0], sweeping backward from right to left.
-        let startS = samples[0]
-        for j in 1...5 {
-            let a = (startAngleL - .pi) - .pi * CGFloat(j) / 6
-            path.addLine(to: CGPoint(x: startS.x + cos(a) * startS.r, y: startS.y + sin(a) * startS.r))
-        }
-        path.closeSubpath()
+        for shape in InkRibbon.outlines(pts, width: width, minRadius: Double(minRadius)) { path.addLines(between: shape); path.closeSubpath() }
         return path
     }
 
@@ -402,7 +267,7 @@ extension InkCanvasView {
         let moved = selection.contains(item.id) ? dragMap : nil
         let cached: (Item, CGPath, CGRect)
         if let c = dottedPaths[item.id], c.0 === item { cached = c } else {
-            let p = Self.smoothCenterPath(Self.smoothPoints(item.pts, minSpacing: max(Float(item.width) * 0.05, 0.5)))
+            let p = Self.smoothCenterPath(InkRibbon.smooth(item.pts, width: Float(item.width)))
             let pad = Dotted.dot(Float(item.width))
             let xs = item.pts.map { $0.x }, ys = item.pts.map { $0.y }
             let box = CGRect(x: CGFloat((xs.min() ?? 0) - pad), y: CGFloat((ys.min() ?? 0) - pad),
@@ -874,11 +739,11 @@ extension InkCanvasView {
             ctx.setLineJoin(.round)
             ctx.setStrokeColor(cgColor(color))
             ctx.setLineWidth(max(CGFloat(liveWidth), hairline))
-            ctx.addPath(Self.smoothCenterPath(Self.smoothPoints(pts, minSpacing: max(Float(liveWidth) * 0.04, 0.5))))
+            ctx.addPath(Self.smoothCenterPath(InkRibbon.smooth(pts, width: Float(liveWidth))))
             ctx.strokePath()
         } else {
             ctx.setFillColor(cgColor(color))
-            ctx.addPath(Self.smoothRibbonPath(pts, baseWidth: Float(liveWidth), minRadius: hairline * 0.5))
+            ctx.addPath(Self.ribbonPath(pts, width: Float(liveWidth), minRadius: hairline * 0.5))
             ctx.fillPath()
         }
         ctx.restoreGState()
@@ -897,10 +762,7 @@ struct PageShot {
 
 extension InkCanvasView {
     static let SMALL_PAGE_PX: CGFloat = 560 // a page narrower than this (Android pixels) on screen is drawn from its picture
-    static let FLY_PAGE_PX: CGFloat = 640 // the same while flying (the picture is 600 wide, so the swap is not seen)
-    static let CACHE_PX = 600 // the width of that picture's sheet, in pixels
-    static let CACHE_PX_LONG = 360 // the same, for a notebook of over 60 pages
-    static let PAGE_PIC_BYTES = 2_200_000 // about what one picture takes (an A4 page at CACHE_PX)
+    static let FLY_PAGE_PX: CGFloat = 640 // the same while flying
     static let PAGE_CACHE_MIN = 80 * 1024 * 1024
     static let PAGE_CACHE_MAX = 160 * 1024 * 1024
     static let CACHE_S = 0.006 // the most time a frame spends making pictures once it has made one
@@ -910,7 +772,9 @@ extension InkCanvasView {
         let ps = p.page
         guard !ps.infinite, ps.width > 0, ps.height > 0 else { return nil }
         let m = Int(PageGeometry.MARGIN)
-        let px = notebook.pages.count > 60 ? Self.CACHE_PX_LONG : Self.CACHE_PX
+        // As many pixels as the page covers on this screen now, and a little over for zooming in: fewer showed as blocky ink.
+        let shown = Double(ps.width) * vp.scale * Double(traitCollection.displayScale)
+        let px = Int(min(max(shown * 1.25, 360), Double(Self.FLY_PAGE_PX * Self.PX * traitCollection.displayScale)).rounded(.up))
         let ph = Int(Int64(px) * Int64(ps.height) / Int64(ps.width))
         let w = px + 2 * m, h = ph + 2 * m
         let tmp = PageGeometry(Int(ps.width), Int(ps.height), false, pxPerUnit)
@@ -926,7 +790,7 @@ extension InkCanvasView {
         let shot = PageShot(page: p, image: UIImage(cgImage: cg), rev: p.revision, dark: darkPage, bytes: px * ph * 4, used: shotTick)
         pageShots[ObjectIdentifier(p)] = shot
         // Room for a picture of every page (a long notebook would otherwise throw pictures out as fast as it made them), within limits.
-        let cap = min(max(notebook.pages.count * Self.PAGE_PIC_BYTES, Self.PAGE_CACHE_MIN), Self.PAGE_CACHE_MAX)
+        let cap = min(max(notebook.pages.count * shot.bytes, Self.PAGE_CACHE_MIN), Self.PAGE_CACHE_MAX)
         var total = pageShots.values.reduce(0) { $0 + $1.bytes }
         while total > cap, let oldest = pageShots.min(by: { $0.value.used < $1.value.used }), oldest.key != ObjectIdentifier(p) {
             total -= oldest.value.bytes

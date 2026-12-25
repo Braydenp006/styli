@@ -717,7 +717,7 @@ internal fun importKind(name: String?): ImportKind = when (name?.substringAfterL
     else -> ImportKind.NOTES
 }
 
-private fun displayName(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
+internal fun displayName(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
     context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
 }.getOrNull()
 

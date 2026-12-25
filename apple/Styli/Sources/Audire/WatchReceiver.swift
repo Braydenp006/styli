@@ -69,7 +69,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         let file = try AVAudioFile(forReading: src)
         let from = file.processingFormat
         let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
-        guard let conv = AVAudioConverter(from: from, to: to) else { throw IOException("The watch's recording couldn't be read.") }
+        guard let conv = AVAudioConverter(from: from, to: to) else { throw IOException("That recording couldn't be read.") }
         FileManager.default.createFile(atPath: dst.path, contents: nil)
         let out = try FileHandle(forWritingTo: dst)
         defer { try? out.close() }
@@ -77,7 +77,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         let capacity = AVAudioFrameCount((Double(frames) * to.sampleRate / from.sampleRate).rounded(.up)) + 64
         guard let inBuf = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: frames),
               let outBuf = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: capacity) else {
-            throw IOException("The watch's recording couldn't be read.")
+            throw IOException("That recording couldn't be read.")
         }
         // One turn of the converter: takes [input], or signals endOfStream when nil, and writes what came out.
         func turn(_ input: AVAudioPCMBuffer?) throws -> AVAudioConverterOutputStatus {
@@ -92,7 +92,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
                 return input
             }
             if let err { throw err }
-            if status == .error { throw IOException("The watch's recording couldn't be read.") }
+            if status == .error { throw IOException("That recording couldn't be read.") }
             if outBuf.frameLength > 0, let p = outBuf.int16ChannelData?[0] {
                 try out.write(contentsOf: Data(bytes: p, count: Int(outBuf.frameLength) * MemoryLayout<Int16>.size))
             }

@@ -31,7 +31,8 @@ class WatchReceiverService : WearableListenerService() {
 
     override fun onInputClosed(channel: ChannelClient.Channel, closeReason: Int, appSpecificErrorCode: Int) {
         if (channel.path != WATCH_PATH) return
-        if (closeReason == ChannelClient.ChannelCallback.CLOSE_REASON_NORMAL) drainInbox(this)
+        // Android may refuse to start the recorder while the app is away: the file then waits in the inbox for the next start.
+        if (closeReason == ChannelClient.ChannelCallback.CLOSE_REASON_NORMAL) runCatching { drainInbox(this) }
     }
 
     companion object {

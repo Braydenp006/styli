@@ -11,9 +11,6 @@ permissions:
   contents: read
   actions: read
 
-env:
-  RELEASE_RUN: "51461536870" # the "Release builds" run whose desktop apps are tried
-
 jobs:
   freebsd:
     runs-on: ubuntu-latest
@@ -120,7 +117,8 @@ jobs:
         run: |
           e=$(go env GOEXE); mkdir -p out app shots
           (cd core && CGO_ENABLED=0 go build -o ../out/styli$e ./cmd/styli && go build -o ../out/systest$e ./cmd/systest)
-          gh run download $RELEASE_RUN -n ${{ matrix.art }} -D app
+          run=$(gh run list -w release.yml -b "$GITHUB_REF_NAME" -s success -L 1 --json databaseId -q '.[0].databaseId') # this branch's newest desktop apps
+          echo "desktop apps from Release builds run $run"; gh run download $run -n ${{ matrix.art }} -D app
           cd app; case $RUNNER_OS in Linux) tar xzf *.tar.gz ;; macOS) ditto -x -k *.zip . ;; Windows) 7z x *.zip >/dev/null; (cd ../core/desktop && CGO_ENABLED=0 go build -tags desktop,production -ldflags "-H windowsgui" -o "$(ls -d $OLDPWD/styli-desktop-*/)styli-desktop.exe" .) ;; esac; find . -maxdepth 4 | head -30
       - name: What the system says of it
         run: |

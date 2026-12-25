@@ -37,6 +37,8 @@ private struct EditorTourPoint { let target: String?; let title: String; let tex
 private let INK_TOUR: [EditorTourPoint] = [
     EditorTourPoint(target: "ink.rail", title: "Your tools",
                     text: "Pens, highlighter, eraser, lasso, shapes, text boxes and more. Tap the tool in use again for its colours and widths. Settings, Toolbar sets which tools sit here."),
+    EditorTourPoint(target: nil, title: "Two pen gestures",
+                    text: "Hold the pen still at the end of a line or shape to draw it clean. Scribble back and forth over ink to erase it. Settings, Penmanship turns either off."),
     EditorTourPoint(target: "ink.add", title: "Add to the page",
                     text: "Bring in a picture, a photo from the camera or a PDF."),
     EditorTourPoint(target: "ink.convert", title: "Your handwriting as text",

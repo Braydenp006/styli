@@ -99,6 +99,11 @@ class AudireService : Service() {
                 if (note != null && audio != null) queue { transcribeAgain(note, audio) }
             }
             INGEST_WATCH -> intent.getStringExtra(WATCH_FILE)?.let { path -> queue { ingestWatch(File(path)) } }
+            IMPORT -> intent.getStringExtra(WATCH_FILE)?.let { path ->
+                val folder = intent.getStringExtra(FOLDER)
+                if (path !in AudireLive.finishing) AudireLive.finishing.add(path) // its skeleton row, until its note is made
+                queue { try { ingestImport(File(path), folder) } finally { AudireLive.onMain { AudireLive.finishing.remove(path) } } }
+            }
         }
         // A start on its way counts as busy: the capture isn't made yet, and the service has to stay for it.
         if (capture == null && pending == 0 && !startingCapture.get()) stopSelf()
@@ -376,6 +381,38 @@ class AudireService : Service() {
         }
     }
 
+    /**
+     * Makes a recording of an imported audio file (a copy, in a folder of its own): its note is named after the file, and
+     * goes into [folder] inside Audire when one was open. A copy that can't be read is let go of; the person has the original.
+     */
+    private fun ingestImport(file: File, folder: String?) {
+        if (!file.isFile) return
+        val sync = SyncCore.current ?: return // the app isn't open: the copy waits for the next start
+        val dir = File(root(this), System.currentTimeMillis().toString()).apply { mkdirs() }
+        val raw = File(dir, RAW)
+        try {
+            AudireAudio.decode(file, raw)
+            if (raw.length() < Audire.MIN_RAW_BYTES) throw java.io.IOException("there is no sound in it")
+        } catch (e: Exception) {
+            dir.deleteRecursively()
+            file.parentFile?.deleteRecursively()
+            throw java.io.IOException("“${file.name}” couldn't be imported: ${e.message}", e)
+        }
+        try {
+            val note = sync.newRecordingNote()
+            // Named before its sound goes in, which takes the note's name; a name that can't be used keeps the date.
+            val name = file.nameWithoutExtension
+            (1..19).firstOrNull { n -> runCatching { sync.renameNote(note, if (n == 1) name else "$name $n") }.isSuccess }
+            if (folder != null) runCatching { sync.moveNote(note, folder) }
+            File(dir, SESSION).writeText(note)
+        } catch (e: Exception) {
+            dir.deleteRecursively() // the copy stays, and is tried again at the next start
+            throw e
+        }
+        file.parentFile?.deleteRecursively()
+        finish(dir)
+    }
+
     /** Transcribes a recording already in a note (made elsewhere, or before a speech model was here). Runs on [worker]. */
     private fun transcribeAgain(note: String, audio: String) {
         val sync = SyncCore.current ?: return
@@ -423,13 +460,14 @@ class AudireService : Service() {
         private const val LIVE_KEEP_BYTES = RATE * 2 * 6 // a live piece is kept for good at six seconds, inside the window
         private const val START = "app.styli.audire.START"; private const val PAUSE = "app.styli.audire.PAUSE"; private const val RESUME = "app.styli.audire.RESUME"
         private const val STOP = "app.styli.audire.STOP"; private const val DISCARD = "app.styli.audire.DISCARD"; private const val FINISH = "app.styli.audire.FINISH"; private const val AGAIN = "app.styli.audire.AGAIN"
-        private const val ATTACH = "app.styli.audire.ATTACH"; private const val INGEST_WATCH = "app.styli.audire.INGEST_WATCH"
-        private const val NOTE = "note"; private const val AUTO_CREATED = "auto_created"; private const val AUDIO = "audio"; private const val DIR = "dir"; private const val WATCH_FILE = "watch_file"
+        private const val ATTACH = "app.styli.audire.ATTACH"; private const val INGEST_WATCH = "app.styli.audire.INGEST_WATCH"; private const val IMPORT = "app.styli.audire.IMPORT"
+        private const val NOTE = "note"; private const val AUTO_CREATED = "auto_created"; private const val AUDIO = "audio"; private const val DIR = "dir"; private const val WATCH_FILE = "watch_file"; private const val FOLDER = "folder"
+        private const val COPYING = ".copying"
         private const val SESSION = "note.txt"; private const val RAW = "mic.raw"; private const val OPUS = "audio.opus"; private const val ADDED = "added.txt"
         private const val CHANNEL = "audire"; private const val NOTIFICATION = 3141
 
         private fun root(c: Context) = File(c.filesDir, "audire").apply { mkdirs() }
-        private val FOREGROUND_ACTIONS = setOf(START, FINISH, AGAIN, INGEST_WATCH)
+        private val FOREGROUND_ACTIONS = setOf(START, FINISH, AGAIN, INGEST_WATCH, IMPORT)
         private fun send(c: Context, i: Intent) {
             i.setClass(c, AudireService::class.java)
             // Pause and Stop reach a service already in front (they come from the app or its notification while recording).
@@ -451,11 +489,38 @@ class AudireService : Service() {
         /** Ingests a recording transferred from Wear OS into a new Audire note and transcribes it. */
         fun ingestWatchFile(c: Context, path: String) = send(c, Intent(INGEST_WATCH).putExtra(WATCH_FILE, path))
 
+        /** Where the files being imported are copied first, each in a folder of its own. */
+        private fun imports(c: Context) = File(root(c), "imports").apply { mkdirs() }
+
+        /** Import audio files: copies each picked file into the app (it is only read), then makes a recording of it. Not on the UI thread. */
+        fun importFiles(c: Context, uris: List<android.net.Uri>, folder: String?) {
+            for (uri in uris) {
+                val name = displayName(c, uri).orEmpty().replace('/', ' ').ifBlank { "Audio" }
+                val dir = File(imports(c), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+                val part = File(dir, COPYING) // renamed once it is whole, so half a file is never taken for a recording
+                val copy = File(dir, name)
+                try {
+                    (c.contentResolver.openInputStream(uri) ?: throw java.io.IOException("it couldn't be opened")).use { i -> part.outputStream().use { i.copyTo(it) } }
+                    if (!part.renameTo(copy)) throw java.io.IOException("it couldn't be copied")
+                    AudireLive.onMain { send(c, Intent(IMPORT).putExtra(WATCH_FILE, copy.path).putExtra(FOLDER, folder)) }
+                } catch (e: Exception) {
+                    dir.deleteRecursively()
+                    AudireLive.onMain { AudireLive.problem = "“$name” couldn't be imported: ${e.message}" }
+                }
+            }
+        }
+
         /** Finishes recordings an earlier run left (cut off by a crash, or saved while the app was closed). Call once the core is open. */
         fun leftovers(c: Context) {
             WatchReceiverService.drainInbox(c)
+            for (d in imports(c).listFiles().orEmpty()) {
+                val f = d.listFiles()?.firstOrNull() ?: continue
+                if (f.name == COPYING) { if (System.currentTimeMillis() - f.lastModified() > 86_400_000L) d.deleteRecursively(); continue } // cut off, or still coming in
+                if (f.path !in AudireLive.finishing) send(c, Intent(IMPORT).putExtra(WATCH_FILE, f.path))
+            }
             if (AudireLive.note != null) return
-            val dirs = root(c).listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }.orEmpty()
+            // Only the folders named by their time are recordings: the watch's inbox and the imports wait beside them.
+            val dirs = root(c).listFiles()?.filter { it.isDirectory && it.name.toLongOrNull() != null }?.sortedBy { it.name }.orEmpty()
             for (d in dirs) {
                 if (!File(d, SESSION).isFile) { d.deleteRecursively(); continue }
                 send(c, Intent(FINISH).putExtra(DIR, d.path))

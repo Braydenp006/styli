@@ -2418,43 +2418,13 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private var lastTapX = 0f
     private var lastTapY = 0f
 
-    /** Detects a tight back-and-forth scribble and erases overlapping strokes on [page] instead of keeping it. */
+    /** Erases what a scribble covers on [page] instead of keeping it as ink; false when [pts] is writing (see [ScribbleGeometry]). */
     private fun eraseByScribble(page: PageModel, pts: List<Pt>): Boolean {
-        if (pts.size < 10) return false
-        var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
-        var totalLen = 0.0
-        var prevDx = 0.0; var prevDy = 0.0; var hasDir = false
-        var reversals = 0
-        var accX = pts[0].x.toDouble(); var accY = pts[0].y.toDouble()
-        for (p in pts) {
-            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
-            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
-            val dx = p.x - accX; val dy = p.y - accY
-            val seg = kotlin.math.hypot(dx, dy)
-            if (seg >= 30.0) {
-                totalLen += seg
-                val ux = dx / seg; val uy = dy / seg
-                if (hasDir && (ux * prevDx + uy * prevDy) < -0.42) reversals++ // > ~115 deg reversal
-                prevDx = ux; prevDy = uy; hasDir = true
-                accX = p.x.toDouble(); accY = p.y.toDouble()
-            }
-        }
-        val diag = kotlin.math.hypot((maxX - minX).toDouble(), (maxY - minY).toDouble())
-        if (diag < 120.0 || reversals < 4 || totalLen < diag * 2.5) return false
-        val hit = page.items.filter { item ->
-            val h = item.width / 2f
-            val l = item.pts.minOf { it.x } - h; val r = item.pts.maxOf { it.x } + h
-            val t = item.pts.minOf { it.y } - h; val b = item.pts.maxOf { it.y } + h
-            l <= maxX && r >= minX && t <= maxY && b >= minY
-        }.map { it.id }.toSet()
-        if (hit.isEmpty()) return false
-        if (page.delete(hit)) {
-            if (page === model) selection.removeAll(hit)
-            changed(true)
-            return true
-        }
-        return false
+        val hit = ScribbleGeometry.hits(pts, page.items)
+        if (hit.isEmpty() || !page.delete(hit)) return false
+        if (page === model) selection.removeAll(hit)
+        changed(true)
+        return true
     }
 
     /** Copies the current selection to the app-wide clipboard; false if nothing is selected. */

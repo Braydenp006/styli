@@ -146,4 +146,14 @@ class AudireModelTest {
         assertEquals("", audireSummary("### Summary\nNot filled out by Audire"))
         assertEquals(listOf("Sam: send the deck"), audireActionItems(text))
     }
+
+    @Test fun importedSoundInAnyDepthBecomesSixteenBit() {
+        val b = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.putFloat(4, -0.5f)
+        assertEquals(-16383, AudireAudio.sampleAt(b, 0, 1, 4)) // AudioFormat.ENCODING_PCM_FLOAT
+        b.put(4, 7); b.putShort(5, -1234) // 24-bit: one low byte, then the two that count
+        assertEquals(-1234, AudireAudio.sampleAt(b, 1, 1, 21))
+        b.putShort(2, 321)
+        assertEquals(321, AudireAudio.sampleAt(b, 0, 1, 2))
+    }
 }

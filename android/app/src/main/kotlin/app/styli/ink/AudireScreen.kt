@@ -101,6 +101,9 @@ private val SAMPLE_AUDIRE_JSON = """{"recordings":[{"note":"Design review","titl
 "names":{"1":"Maya","2":"Sam"}}],"section":null,"filling":false}"""
 private val RECORD_RED = Color(0xFFD64545)
 
+/** What Import audio files offers: every sound, and Ogg by the name some file apps give it. */
+private val AUDIO_TYPES = arrayOf("audio/*", "application/ogg")
+
 /** The Audire tab. [onOpen] opens a note by its path in the notes folder. */
 @Composable
 fun AudireScreen(sync: SyncCore, ui: LibUi? = null, lib: Library? = null, onOpen: (String) -> Unit) {
@@ -333,6 +336,13 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
         if (want.isEmpty()) begin() else ask.launch(want.toTypedArray())
     }
 
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val into = inFolder
+        val appCtx = context.applicationContext
+        // A thread of its own, not the screen's scope: leaving the tab must not cut a copy short.
+        if (uris.isNotEmpty()) Thread({ AudireService.importFiles(appCtx, uris, into) }, "audire-import").start()
+    }
+
     // Asked for by holding Audire in the section bar, once it is known whether the notice was read.
     LaunchedEffect(SectionAsk.record, speech != null) {
         if (!SectionAsk.record || speech == null) return@LaunchedEffect
@@ -368,7 +378,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             Button({ selecting = false; picked = emptySet() }) { SteadyText("Done", listOf("Done", "Record", "Starting")) }
         } else {
             OutlinedButton({ selecting = true; picked = emptySet() }, enabled = tour == null && !list.isNullOrEmpty()) { SteadyText("Select", listOf("Select all", "Select")) }
-            // Beside Record: a new folder, Audire's own settings, and (not built yet) bringing in audio files from elsewhere.
+            // Beside Record: a new folder, Audire's own settings, and bringing in audio files from elsewhere.
             // A narrow squircle, no wider than the trash that takes its place, so the title keeps its room.
             Box {
                 var adding by remember { mutableStateOf(false) }
@@ -380,7 +390,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                 DropdownMenu(adding, { adding = false }) {
                     DropdownMenuItem({ Text(inFolder?.let { "New folder in ${Audire.folderName(it)}" } ?: "New folder") }, { adding = false; naming = inFolder ?: "Audire" }, enabled = list != null)
                     DropdownMenuItem({ Text("Audire settings") }, { adding = false; showSettings = true })
-                    DropdownMenuItem({ Text("Import audio files") }, {}, enabled = false) // shortcut: not built yet, planned for a later pass
+                    DropdownMenuItem({ Text("Import audio files") }, { adding = false; pickAudio.launch(AUDIO_TYPES) }, enabled = list != null)
                 }
             }
             Button({ if (speech?.noticeSeen == false) notice = true else record() }, Modifier.tourTarget("audire.record"), enabled = AudireLive.note == null && !AudireLive.starting) {
@@ -532,7 +542,10 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             }
         }
         bare -> {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpButton(2, "Audire") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.End)) {
+                OutlinedButton({ pickAudio.launch(AUDIO_TYPES) }) { Text("Import audio files") }
+                HelpButton(2, "Audire")
+            }
             EmptyPage(EmptyCards.Kind.AUDIRE, Modifier.aboveBar(), onRecord = { if (speech?.noticeSeen == false) notice = true else record() })
         }
         l.isEmpty() && folders.isEmpty() && AudireLive.finishing.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
