@@ -8,6 +8,22 @@ import StyliKit
 import Stylicore
 import UIKit
 
+/// A recording the person speaks a note into, rather than one of a meeting: kept beside the sound as speak.json, so one cut
+/// off is still written up the next time.
+struct Spoken: Codable {
+    /// The template chosen for a new note, "" to let the AI pick.
+    var template = ""
+    /// Where in the note that is open it goes (the editor's speakHere, JSON), or nil for a note of its own.
+    var place: String?
+}
+
+/// The Markdown editor that is open, which takes what was said into its note itself.
+@MainActor
+protocol SpokenEditor: AnyObject {
+    var noteId: String? { get }
+    func putSpoken(_ json: String, at place: String) async -> Bool
+}
+
 /// Audire's recorder on the iPad and iPhone (DESIGN.md, Audire), as android/.../AudireService.kt: the microphone goes to raw
 /// sound (16 kHz, 16-bit, mono) in the app's own folder first, one folder per recording (Application Support/audire/<time>/).
 /// When it stops, the sound is made into Ogg Opus, put in its note, transcribed on this device by Apple's speech recognizer,
@@ -39,6 +55,9 @@ final class AudireRecorder: ObservableObject {
     /// Notes whose recording has stopped and is being saved: the list shows a skeleton row for each until the note is in it.
     @Published private(set) var finishing: [String] = []
 
+    /// The Markdown editor on screen, if one is.
+    weak var editor: SpokenEditor?
+
     private var engine: AVAudioEngine?
     private var dir: URL?
     /// The note made for this recording at the start (when Record made one), so [attach] can send it to the trash.
@@ -50,7 +69,7 @@ final class AudireRecorder: ObservableObject {
     private var jobs: Task<Void, Never>? // saving and transcribing, one recording at a time
     private var queued = Set<String>() // the folders waiting for that, so none is saved twice
 
-    private static let session = "note.txt", raw = "mic.raw", opus = "audio.opus", added = "added.txt"
+    private static let session = "note.txt", raw = "mic.raw", opus = "audio.opus", added = "added.txt", spoken = "speak.json"
     private nonisolated static let imports = "imports" // copies of the files being imported, each in a folder of its own
 
     private nonisolated static func root() throws -> URL {
@@ -74,7 +93,8 @@ final class AudireRecorder: ObservableObject {
     private var launching = false // start() is under way: a second tap while it comes up would start two recordings
 
     /// Starts recording into an existing note (`noteId`) or a new note in the Audire folder (or `into` inside Audire).
-    func start(_ core: CoreBridge, into: String? = nil, noteId: String? = nil) async {
+    /// With `speak`, what is said is written up as a note (or into that one) instead of kept as a meeting.
+    func start(_ core: CoreBridge, into: String? = nil, noteId: String? = nil, speak: Spoken? = nil) async {
         guard note == nil, !launching else { return }
         launching = true
         defer { launching = false }
@@ -104,6 +124,7 @@ final class AudireRecorder: ObservableObject {
             }
             let d = try Self.root().appendingPathComponent(String(Int64(Date().timeIntervalSince1970 * 1000)), isDirectory: true)
             try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            if let speak { try JSONEncoder().encode(speak).write(to: d.appendingPathComponent(Self.spoken), options: .atomic) }
             try id.write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
             // Turning the session on can take a good part of a second: off the main thread, so the skeleton keeps moving.
             try await Task.detached(priority: .userInitiated) {
@@ -242,8 +263,35 @@ final class AudireRecorder: ObservableObject {
             try? fm.removeItem(at: opus)
             changes += 1 // in the note now: the list reads it, and its row keeps the skeleton while it is transcribed
         }
-        try await transcribe(raw, id, audio, core)
+        if let b = try? Data(contentsOf: d.appendingPathComponent(Self.spoken)), let s = try? JSONDecoder().decode(Spoken.self, from: b) {
+            try await writeUp(s, raw, id, audio, core)
+        } else {
+            try await transcribe(raw, id, audio, core)
+        }
         try? fm.removeItem(at: d)
+    }
+
+    /// Transcribes what the person spoke and has it written up: as the note, or into the one they were in. The words are in
+    /// the note either way, so a reader that fails only says why.
+    private func writeUp(_ s: Spoken, _ raw: URL, _ id: String, _ audio: String, _ core: CoreBridge) async throws {
+        say(id, "Transcribing")
+        defer { say(id, nil) }
+        let cues = try await AudireSpeech.transcribe(raw) { [weak self] p in Task { @MainActor in self?.say(id, "Transcribing \(p)%") } }
+        let json = Audire.cuesJson(cues)
+        try await core.call { try $0.putWords(id, audio: audio, cuesJSON: json) }
+        say(id, "Writing it up")
+        guard let place = s.place else {
+            do { try await core.callSlow { try $0.writeSpoken(id, audio: audio, kind: s.template, replace: false) } } catch { problem = whyText(error, "Your words are in the note, but they couldn't be written up") }
+            return
+        }
+        let add: String
+        do { add = try await core.callSlow { try $0.addSpoken(id, placeJSON: place, audio: audio) } } catch { problem = whyText(error, "What you said couldn't be added; the recording is in the note"); return }
+        if let e = editor, e.noteId == id, await e.putSpoken(add, at: place) { return }
+        // The note is not open any more (or the app was closed meanwhile): it goes at the note's end.
+        struct Added: Decodable { var text: String; var why: String? }
+        let a = try JSONDecoder().decode(Added.self, from: Data(add.utf8))
+        try await core.call { try $0.appendSpoken(id, text: a.text) }
+        if let why = a.why { problem = why }
     }
 
     /// Transcribes a recording already in a note (made elsewhere, or one whose transcribing failed).

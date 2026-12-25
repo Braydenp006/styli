@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"time"
 
 	"styli/core/internal/audire"
 	"styli/core/internal/reader"
@@ -23,18 +24,19 @@ var (
 
 // FillOut has the reader cfg fill out note id from the transcripts of all its recordings, and writes the section
 // into the note. A section the person edited is replaced only with force, and then kept in the note's history first.
-// It answers the made tag the section was written from. It does not check the note's AI lock: the caller does.
-func FillOut(ctx context.Context, v *vault.Vault, client reader.Client, cfg reader.Config, id string, force bool) (string, error) {
+// It answers the made tag the section was written from. It does not check the note's AI lock: the caller does, and gives
+// the notes kept from the AI (nil on a device, where the locks aren't known), so none of them is used as a template.
+func FillOut(ctx context.Context, v *vault.Vault, client reader.Client, cfg reader.Config, id string, force bool, kept map[string]bool) (string, error) {
 	if cfg.Server == "" {
 		return "", ErrNoReader
 	}
 	return FillOutWith(ctx, v, func(ctx context.Context, system, user string) (string, error) {
 		return client.Ask(ctx, cfg, system, user)
-	}, id, force)
+	}, id, force, kept)
 }
 
 // FillOutWith is FillOut using any completion function (such as an on-device localai runner).
-func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Context, system, user string) (string, error), id string, force bool) (string, error) {
+func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Context, system, user string) (string, error), id string, force bool, kept map[string]bool) (string, error) {
 	if askFn == nil {
 		return "", ErrNoReader
 	}
@@ -69,10 +71,26 @@ func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Con
 		}
 		return "", audire.ErrNoTranscript
 	}
-	if s, ok := audire.FindSection(note); ok && s.Edited() && !force {
+	sec, ok := audire.FindSection(note)
+	if ok && sec.Edited() && !force {
 		return "", ErrEdited
 	}
 	made := audire.MadeTag(note, raws...)
+	if ok && sec.Spoken {
+		words, err := SpokenWords(v, id, sec.Of)
+		if err != nil {
+			return "", err
+		}
+		ts, err := SpeakTemplates(v, kept)
+		if err != nil {
+			return "", err
+		}
+		body, used, err := WriteSpoken(ctx, askFn, ts, words, sec.As, time.Now())
+		if err != nil {
+			return "", err
+		}
+		return made, writeSection(v, id, force, func(note []byte) []byte { return audire.PutSpoken(note, made, used, sec.Of, body) })
+	}
 	var answers []string
 	for _, ask := range audire.Asks(note, srcs, 0) {
 		a, err := askFn(ctx, promptFor("audire"), ask)
@@ -83,19 +101,24 @@ func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Con
 	}
 	body := audire.Clean(answers, srcs)
 
-	// Written over the note as it is now: the person may have typed meanwhile, and only the section is ours.
+	return made, writeSection(v, id, force, func(note []byte) []byte { return audire.PutSection(note, made, body) })
+}
+
+// writeSection writes the section over the note as it is now: the person may have typed meanwhile, and only the section
+// is ours. One they edited is replaced only with force, and then kept in the note's history first.
+func writeSection(v *vault.Vault, id string, force bool, put func(note []byte) []byte) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		cur, ver, err := v.ReadNote(id)
 		if err != nil {
-			return "", err
+			return err
 		}
 		old, had := audire.FindSection(cur)
 		if had && old.Edited() && !force {
-			return "", ErrEdited
+			return ErrEdited
 		}
-		next := audire.PutSection(cur, made, body)
+		next := put(cur)
 		if bytes.Equal(next, cur) {
-			return made, nil
+			return nil
 		}
 		if had && old.Edited() {
 			_, err = v.WriteNoteKeepingOld(id, next, ver)
@@ -103,10 +126,10 @@ func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Con
 			_, err = v.WriteNote(id, next, ver)
 		}
 		if !errors.Is(err, vault.ErrConflict) {
-			return made, err
+			return err
 		}
 	}
-	return "", vault.ErrConflict
+	return vault.ErrConflict
 }
 
 // ErrLockedNote: the note is locked, and locked notes are never sent to a reader.
@@ -120,8 +143,12 @@ func (q *Queue) FillOut(ctx context.Context, id string, force bool) (string, err
 	} else if locked {
 		return "", ErrLockedNote
 	}
+	kept, err := q.lockedNotes()
+	if err != nil {
+		return "", err
+	}
 	r := audireReader(q.ai())
-	return FillOut(ctx, q.v, q.client, reader.Config{Server: r.Server, Model: r.Model, APIKey: r.APIKey}, id, force)
+	return FillOut(ctx, q.v, q.client, reader.Config{Server: r.Server, Model: r.Model, APIKey: r.APIKey}, id, force, kept)
 }
 
 // audireReader is the reader Audire fills out with: the conversion reader.

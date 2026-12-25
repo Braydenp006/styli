@@ -212,6 +212,12 @@ final class CoreBridge: ObservableObject {
         return try await withCheckedThrowingContinuation { k in queue.async { k.resume(with: Result { try body(c) }) } }
     }
 
+    /// [call] for work that takes a while (an AI writing a note up): beside the queue, so nothing else waits for it.
+    func callSlow<T>(_ body: @escaping (MobileCore) throws -> T) async throws -> T {
+        guard let c = core else { throw NSError(domain: "styli", code: 2, userInfo: [NSLocalizedDescriptionKey: openError ?? "sync is still starting; try again in a moment"]) }
+        return try await withCheckedThrowingContinuation { k in DispatchQueue.global(qos: .userInitiated).async { k.resume(with: Result { try body(c) }) } }
+    }
+
     // ---- Missing notes (SyncCore.kt's missing, getBack, deleteMissing; see core/mobile/missing.go) ----
 
     /// The notes whose files were all removed from the notes folder outside the app; empty when not paired.

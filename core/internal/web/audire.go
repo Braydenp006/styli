@@ -270,7 +270,7 @@ func (s *server) fillOut(ctx context.Context, id string, force bool) (string, er
 			return "", audire.ErrNotebook // a notebook's lock lives on the atrium: it goes to the atrium's reader
 		}
 		cfg := reader.Config{Server: d.AudireReader.Server, Model: d.AudireReader.Model}
-		return aiqueue.FillOut(ctx, s.Vault, reader.Client{}, cfg, id, force)
+		return aiqueue.FillOut(ctx, s.Vault, reader.Client{}, cfg, id, force, nil)
 	}
 	if s.Sync == nil {
 		return "", aiqueue.ErrNoReader

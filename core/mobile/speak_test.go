@@ -1,0 +1,177 @@
+package mobile
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"styli/core/internal/speak"
+	"styli/core/internal/syncsrv"
+	"styli/core/internal/vault"
+)
+
+// sayer is a reader that gives these answers in turn, and "" after them.
+func sayer(t *testing.T, answers ...string) (string, *int) {
+	n := new(int)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a := ""
+		if *n < len(answers) {
+			a = answers[*n]
+		}
+		*n++
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": a}}}})
+	}))
+	t.Cleanup(s.Close)
+	return s.URL, n
+}
+
+// spoken is a new note with a recording of these words in it.
+func spoken(t *testing.T, c *Core, words string) (id, audio string) {
+	t.Helper()
+	id, err := c.NewRecordingNote()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id, saidIn(t, c, id, words)
+}
+
+func saidIn(t *testing.T, c *Core, id, words string) string {
+	t.Helper()
+	audio, err := c.AddRecordingFile(id, fakeOpus(t, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cues, _ := json.Marshal([]map[string]any{{"start_ms": 0, "end_ms": 4000, "text": words}})
+	if err := c.PutWords(id, audio, string(cues)); err != nil {
+		t.Fatal(err)
+	}
+	return audio
+}
+
+func noteOf(t *testing.T, c *Core, id string) (path, text string) {
+	t.Helper()
+	g, err := c.v.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := c.v.ReadNote(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g.Note.Path, string(b)
+}
+
+func TestASpokenNoteIsWrittenUpNamedAndSwitched(t *testing.T) {
+	c, _ := pathTablet(t, map[string]string{"Templates/Visit.md": "# {{title}}\n\n## Seen\n"})
+	url, n := sayer(t, "Shopping or packing list", "# Groceries\n\n- [ ] Milk", "# Farm visit\n\n## Seen\n- Milk", "# Kept\n\nx")
+	c.SetAudireReader(true, url, "chat")
+	c.SetAudireTapOnly(true) // a spoken note is written up all the same: they asked for it by speaking
+	id, audio := spoken(t, c, "buy milk")
+	if *n != 0 {
+		t.Fatal("filled out as a meeting")
+	}
+	if err := c.WriteSpoken(id, audio, "", false); err != nil {
+		t.Fatal(err)
+	}
+	p, text := noteOf(t, c, id)
+	if p != "Audire/Groceries.md" || !strings.Contains(text, "as=Shopping+or+packing+list") || !strings.HasSuffix(text, "# Groceries\n\n- [ ] Milk\n") {
+		t.Fatalf("%s\n%s", p, text)
+	}
+
+	if js := c.SpeakTemplatesJSON(); !strings.HasPrefix(js, `["Visit",`) {
+		t.Fatal(js)
+	}
+	if err := c.WriteSpoken(id, "", "Visit", false); err != nil { // switched, from the same words
+		t.Fatal(err)
+	}
+	p, text = noteOf(t, c, id)
+	if p != "Audire/Groceries.md" || strings.Contains(text, "[ ] Milk") || !strings.HasSuffix(text, "## Seen\n- Milk\n") || strings.Count(text, "styli:audire") != 1 {
+		t.Fatalf("%s\n%s", p, text)
+	}
+
+	_, ver, _ := c.v.ReadNote(id)
+	if _, err := c.v.WriteNote(id, []byte(text+"- And a goat\n"), ver); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WriteSpoken(id, "", "Idea", false); err == nil || !strings.Contains(err.Error(), "edited") || *n != 3 {
+		t.Fatal("their changes were written over", err, *n)
+	}
+	if err := c.WriteSpoken(id, "", "Idea", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, text = noteOf(t, c, id); !strings.HasSuffix(text, "# Kept\n\nx\n") {
+		t.Fatal(text)
+	}
+}
+
+func TestSpokenWordsAreKeptWithNoReader(t *testing.T) {
+	c, _ := pathTablet(t, nil)
+	c.SetAudireReader(true, "", "")
+	id, audio := spoken(t, c, "buy <b>milk")
+	if err := c.WriteSpoken(id, audio, "Hours", false); err == nil || !strings.Contains(err.Error(), "Settings") {
+		t.Fatal(err)
+	}
+	p, text := noteOf(t, c, id)
+	if !strings.HasPrefix(p, "Audire/") || !strings.HasSuffix(text, "-->\nbuy &lt;b>milk\n") {
+		t.Fatalf("%s\n%s", p, text)
+	}
+	js, err := c.RecordingsJSON(id)
+	if err != nil || !strings.Contains(js, `"spoken":true,"as":"Hours","plain":true`) {
+		t.Fatal(js, err)
+	}
+	url, _ := sayer(t, "# Late\n\nMilk")
+	c.SetAudireReader(true, url, "chat")
+	if err := c.WriteSpoken(id, "", "Hours", false); err != nil { // the words can be written up once there is a reader
+		t.Fatal(err)
+	}
+	if p, text = noteOf(t, c, id); p != "Audire/Late.md" || !strings.HasSuffix(text, "# Late\n\nMilk\n") {
+		t.Fatalf("%s\n%s", p, text)
+	}
+}
+
+func TestSpeakingIntoAnOpenNote(t *testing.T) {
+	c, _ := pathTablet(t, map[string]string{"Work.md": "# Work\n\nMine.\n"})
+	url, _ := sayer(t, "| Date | Start | End | Break | Job |\n|--|--|--|--|--|\n| 2026-01-05 | 8:00 AM | 4:00 PM | 0 | Shop |")
+	c.SetAudireReader(true, url, "chat")
+	id := idOf(t, c, "Work.md")
+	audio := saidIn(t, c, id, "Monday eight to four at the shop")
+	js, err := c.AddSpoken(id, `{"head":"| Date | Start | End | Break | Job | Total |"}`, audio)
+	var add speak.Addition
+	if err != nil || json.Unmarshal([]byte(js), &add) != nil || len(add.Rows) != 1 || !strings.HasSuffix(add.Rows[0], "| Shop | 8 |") || add.Why != "" {
+		t.Fatal(js, err)
+	}
+	if _, text := noteOf(t, c, id); text != "# Work\n\nMine.\n" {
+		t.Fatalf("the note was changed behind the editor:\n%s", text)
+	}
+	if err := c.AppendSpoken(id, add.Text); err != nil {
+		t.Fatal(err)
+	}
+	if _, text := noteOf(t, c, id); !strings.HasPrefix(text, "# Work\n\nMine.\n\n| Date |") {
+		t.Fatal(text)
+	}
+	for _, server := range []bool{true, false} { // no reader here, and the atrium's, which can't do this yet
+		c.SetAudireReader(server, "", "")
+		if js, err = c.AddSpoken(id, `{}`, audio); err != nil || !strings.Contains(js, "Monday eight to four at the shop") || !strings.Contains(js, `"why":"`) {
+			t.Fatal(js, err)
+		}
+	}
+	if got := AddTableRows("| A |\n|---|\n| 1 |", `["| 2 |"]`); got != "| A |\n|---|\n| 1 |\n| 2 |" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestTheAtriumWritesASpokenNoteUp(t *testing.T) {
+	url, _ := sayer(t, "# Groceries\n\n- [ ] Milk")
+	atriumMore = func(d *syncsrv.Deps, v *vault.Vault) { d.Audire = boundFiller{atriumFiller{url}, v} }
+	t.Cleanup(func() { atriumMore = nil })
+	_, c, _ := pairedTablet(t, nil)
+	id, audio := spoken(t, c, "buy milk")
+	if err := c.WriteSpoken(id, audio, "Journal", false); err != nil {
+		t.Fatal(err)
+	}
+	if p, text := noteOf(t, c, id); p != "Audire/Groceries.md" || !strings.HasSuffix(text, "- [ ] Milk\n") {
+		t.Fatalf("%s\n%s", p, text)
+	}
+}

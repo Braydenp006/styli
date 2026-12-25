@@ -69,22 +69,31 @@ func (c *Core) AudireNoticeSeen() error { return c.speech().NoticeSeen() }
 // speaker, where one is given, names every line. With "", the lines are told apart by voice from rawPath, the
 // recording's raw audio (16 kHz, 16-bit, mono), once the voice model is on this device (voiceprint.go).
 func (c *Core) PutTranscriptCues(id, audio, cuesJSON, speaker, rawPath string) (bool, error) {
+	cues, err := readCues(cuesJSON, speaker)
+	if err != nil {
+		return false, err
+	}
+	if speaker == "" {
+		cues = c.labelSpeakers(cues, rawPath)
+	}
+	return c.PutTranscript(id, audio, string(audire.FormatVTT(cues)))
+}
+
+// readCues reads the app's own transcription: [{"start_ms","end_ms","text"}], every line by speaker.
+func readCues(cuesJSON, speaker string) ([]audire.Cue, error) {
 	var in []struct {
 		Start int64  `json:"start_ms"`
 		End   int64  `json:"end_ms"`
 		Text  string `json:"text"`
 	}
 	if err := json.Unmarshal([]byte(cuesJSON), &in); err != nil {
-		return false, errors.New("that transcript could not be read")
+		return nil, errors.New("that transcript could not be read")
 	}
 	cues := make([]audire.Cue, 0, len(in))
 	for _, q := range in {
 		cues = append(cues, audire.Cue{Start: time.Duration(q.Start) * time.Millisecond, End: time.Duration(q.End) * time.Millisecond, Speaker: speaker, Text: q.Text})
 	}
-	if speaker == "" {
-		cues = c.labelSpeakers(cues, rawPath)
-	}
-	return c.PutTranscript(id, audio, string(audire.FormatVTT(cues)))
+	return cues, nil
 }
 
 // RecordingFile is the full path of recording audio of note id on this device, to play or transcribe again. A recording

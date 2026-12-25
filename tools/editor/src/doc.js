@@ -96,6 +96,9 @@ function build(view) {
           for (let p = n.from; p <= n.to;) { const l = state.doc.lineAt(p); add(l.from, l.from, line("cm-quote")); p = l.to + 1; }
         } else if (name === "HorizontalRule") {
           if (!lineTouches(n.from)) add(n.from, n.to, Decoration.replace({ widget: new Rule() }));
+        } else if (name === "CommentBlock") {
+          const l = state.doc.lineAt(n.from); // the app's own mark over a write-up is never for the person to see
+          if (l.text.startsWith("<!-- styli:audire ")) add(l.from, l.to, hide);
         } else if (name === "FencedCode") {
           for (let p = n.from; p <= n.to;) { const l = state.doc.lineAt(p); add(l.from, l.from, line("cm-codeblock")); p = l.to + 1; }
         }

@@ -55,7 +55,9 @@ func PickAsk(ts []Template, words string) string {
 	var kinds, examples strings.Builder
 	for _, t := range ts {
 		fmt.Fprintf(&kinds, "%s: %s\n", t.Name, t.About)
-		fmt.Fprintf(&examples, "%q is %s\n", t.Spoken, t.Name)
+		if t.Spoken != "" {
+			fmt.Fprintf(&examples, "%q is %s\n", t.Spoken, t.Name)
+		}
 	}
 	return "KINDS:\n" + kinds.String() + "\nEXAMPLES:\n" + examples.String() + "\n" + quoted(words) +
 		"\nWhich kind of note is this? Answer with its name only."
@@ -76,8 +78,48 @@ func Picked(ts []Template, answer string) Template {
 	return plain
 }
 
+// Custom is a person's own template: a note of theirs called name. It has no example of what is said, and is told apart
+// by its headings and its tables' columns. An empty or very long note is none.
+func Custom(name, text string) (Template, bool) {
+	text = strings.TrimSpace(commentRe.ReplaceAllString(text, ""))
+	if text == "" || len(text) > 4000 {
+		return Template{}, false
+	}
+	var parts []string
+	for lines := strings.Split(text, "\n"); len(lines) > 0; lines = lines[1:] {
+		l := strings.TrimSpace(lines[0])
+		if h := strings.TrimSpace(strings.TrimLeft(l, "#")); h != l && h != "" && !strings.Contains(h, "{{") {
+			parts = append(parts, h)
+		} else if len(lines) > 1 && isRule(lines[1]) {
+			parts = append(parts, cells(l)...)
+		}
+	}
+	about := "the person's own kind of note"
+	if len(parts) > 0 {
+		about += ", with " + strings.Join(parts, ", ")
+	}
+	if r := []rune(about); len(r) > 200 {
+		about = string(r[:200])
+	}
+	return Template{Name: name, About: about, Text: text}, true
+}
+
+var (
+	commentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
+	ruleRe    = regexp.MustCompile(`^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$`)
+)
+
+// isRule says whether l is the line of dashes under a table's head.
+func isRule(l string) bool {
+	return strings.Contains(l, "|") && ruleRe.MatchString(strings.TrimSpace(l))
+}
+
 // WriteAsk asks for words written as t.
 func WriteAsk(t Template, words string, now time.Time) string {
+	if t.Spoken == "" {
+		text := strings.NewReplacer("{{date}}", now.Format(time.DateOnly), "{{time}}", now.Format("15:04"), "{{title}}", "(a short title)").Replace(t.Text)
+		return "TEMPLATE, " + t.Name + ", an empty form to fill in:\n" + text + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN: the form, filled in."
+	}
 	return "TEMPLATE, " + t.Name + ", for example when this is said:\n<<<\n" + t.Spoken + "\n>>>\nthis is the note:\n" +
 		strings.ReplaceAll(t.Text, "{{date}}", now.Format(time.DateOnly)) + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN."
 }
@@ -92,15 +134,9 @@ var linkRe = regexp.MustCompile(`!?\[([^\]\n]*)\]\([^)\n]*\)`)
 // table's Date column as dates, and the hours or the money added up. An answer with nothing in it gives the words as
 // they were said, so a poor reader never loses them.
 func Finish(answer, words string, now time.Time) string {
-	a := strings.TrimSpace(strings.ReplaceAll(answer, "\r\n", "\n"))
-	if strings.HasPrefix(a, "```") {
-		_, a, _ = strings.Cut(a, "\n")
-		a = strings.TrimSuffix(strings.TrimSpace(a), "```")
-	}
-	a = linkRe.ReplaceAllString(a, "$1")
-	a = strings.TrimSpace(strings.ReplaceAll(a, "<", "&lt;"))
+	a := clean(answer)
 	if a == "" {
-		return strings.TrimSpace(strings.ReplaceAll(words, "<", "&lt;")) + "\n"
+		return clean(words) + "\n"
 	}
 	var out []string
 	lines := strings.Split(a, "\n")
@@ -114,14 +150,26 @@ func Finish(answer, words string, now time.Time) string {
 			i++
 			continue
 		}
-		out = append(out, table(lines[i:j], now)...)
+		out = append(out, table(lines[i:j], words, now)...)
 		i = j
 	}
 	return strings.Join(out, "\n") + "\n"
 }
 
-// table fills in one Markdown table: dates, then the hours, or the money and the miles.
-func table(lines []string, now time.Time) []string {
+// clean is the reader's text with no code fence, links or HTML of its own.
+func clean(answer string) string {
+	a := strings.TrimSpace(strings.ReplaceAll(answer, "\r\n", "\n"))
+	if strings.HasPrefix(a, "```") {
+		_, a, _ = strings.Cut(a, "\n")
+		a = strings.TrimSuffix(strings.TrimSpace(a), "```")
+	}
+	a = linkRe.ReplaceAllString(a, "$1")
+	return strings.TrimSpace(strings.ReplaceAll(a, "<", "&lt;"))
+}
+
+// table fills in one Markdown table: dates, then the hours, or the money and the miles. A start or an end that words
+// don't hold becomes "?".
+func table(lines []string, words string, now time.Time) []string {
 	head := cells(lines[0])
 	col := map[string]int{}
 	for i, h := range head {
@@ -146,7 +194,13 @@ func table(lines []string, now time.Time) []string {
 	if _, there := col["total"]; hasStart && hasEnd && hasPause && !there {
 		head = append(head, "Total")
 		sum, whole := 0.0, true
+		said := timesSaid(words)
 		for i, r := range rows {
+			for _, c := range []int{start, end} {
+				if t, ok := clock(r[c]); ok && said != nil && !said[t%720] {
+					r[c] = "?"
+				}
+			}
 			h, ok := hours(r[start], r[end], r[pause])
 			if whole = whole && ok; !ok {
 				rows[i] = append(r, "?")

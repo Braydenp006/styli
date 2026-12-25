@@ -52,6 +52,30 @@ const foldersBtn = typeof Styli.folders === "function"
 // offers no recording bridge (the tablet keeps its own bar), the mic never shows. Collapsed it is only the icon —
 // red while it hears, muted while paused — and open it adds pause, stop and the attach tap in one row, the words
 // heard wrapped underneath, a handle that makes those words taller and a drag that moves the card anywhere.
+//
+// Speak (where the app offers Styli.speak) records what the person says into this note; the app has it written up and
+// hands it to window.styliSpoken, which puts it where they were. The same mic shows it while they talk.
+const speakBtn = typeof Styli.speak === "function"
+  ? h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Speak into this note", title: "Speak into this note",
+      onclick: () => { if (!save() && !blocked) { setStatus("Not saved yet", true); return; } Styli.speak(JSON.stringify(ed.speakHere())); } },
+      pathIcon("M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3", 20))
+  : null;
+// Puts in what was said ({ text, rows, items, why } from the core) and saves it. True only once it is in the file, so
+// the app keeps the words until then.
+window.styliSpoken = (add, place) => {
+  if (!ed) return false;
+  if (reading) setMode(settings().mode); // back to the text, to show it going in
+  ed.putSpoken(add, place, (block, rows) => Styli.addRows(block, JSON.stringify(rows)));
+  dirty = true;
+  const kept = save();
+  if (add.why && !blocked) say(add.why);
+  return kept;
+};
+// A sentence for the person over the note, until they close it.
+function say(text) {
+  notice.replaceChildren(h("span", { class: "grow", role: "status" }, text), h("button", { type: "button", onclick: () => { notice.hidden = true; } }, "Close"));
+  notice.hidden = false;
+}
 let rec = null; // { starting, paused, live } while a recording runs
 let recOpen = false;
 let recShape = ""; // what the open card holds (starting, attach, attached): the card is rebuilt when it changes
@@ -68,6 +92,8 @@ const recBtn = typeof Styli.recording === "function"
 const recCard = h("div", { class: "rec-card", role: "group", "aria-label": "Recording", hidden: true });
 window.styliRecording = (s) => {
   rec = s && s.on ? s : null;
+  if (s?.busy) setStatus(s.busy); else if (!rec && status.dataset.busy) setStatus("");
+  status.dataset.busy = s?.busy ? "1" : "";
   if (!rec) { recOpen = false; recShape = ""; recPos = null; recLiveH = 0; recFollow = true; }
   drawRec();
 };
@@ -75,6 +101,7 @@ if (recBtn) { recBtn.hidden = true; }
 function drawRec() {
   if (!recBtn) return;
   recBtn.hidden = !rec;
+  if (speakBtn) { speakBtn.hidden = !!rec; speakBtn.disabled = !!status.dataset.busy; }
   recBtn.classList.toggle("is-on", !!rec && !rec.starting && !rec.paused);
   recBtn.setAttribute("aria-expanded", String(recOpen));
   recBtn.setAttribute("aria-label", !rec ? "Recording" : rec.starting ? "Starting a recording"
@@ -199,6 +226,7 @@ if (recBtn) {
   // Into the bar beside the settings menu, now that the append above has put menuBtn there (before() on a
   // detached node does nothing), and the state asked for: a recording already running as the page opened.
   menuBtn.before(recBtn);
+  if (speakBtn) menuBtn.before(speakBtn);
   document.body.append(recCard);
   recCard.addEventListener("pointerdown", startDrag);
   const s = Styli.recording();

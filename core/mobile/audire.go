@@ -12,8 +12,6 @@ import (
 
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/audire"
-	"styli/core/internal/localai"
-	"styli/core/internal/reader"
 	"styli/core/internal/settings"
 	"styli/core/internal/syncdev"
 	"styli/core/internal/vault"
@@ -261,29 +259,17 @@ func (c *Core) fillOut(ctx context.Context, id string, force bool) error {
 	if err := c.settle(); err != nil {
 		return err
 	}
-	// On-device AI override (Settings -> On-device AI -> Audire note fill-out, e.g. Qwen2.5 3B).
-	if localAIShown && c.localStore().Task(localai.TaskFillOut).Enabled {
-		if g, err := c.v.Get(id); err != nil {
-			return err
-		} else if g.Dir != "" {
-			return audire.ErrNotebook
-		}
-		_, err := aiqueue.FillOutWith(ctx, c.v, func(_ context.Context, system, user string) (string, error) {
-			return c.RunLocalFillOut(system, user)
-		}, id, force)
+	ask, here, err := c.ownReader()
+	if err != nil {
 		return err
 	}
-	if d := c.set.Device(); d.AudireHere {
-		if d.AudireReader == nil || d.AudireReader.Server == "" {
-			return aiqueue.ErrNoReader
-		}
+	if here {
 		if g, err := c.v.Get(id); err != nil {
 			return err
 		} else if g.Dir != "" {
 			return audire.ErrNotebook // a notebook's lock lives on the atrium: it goes to the atrium's reader
 		}
-		cfg := reader.Config{Server: d.AudireReader.Server, Model: d.AudireReader.Model}
-		_, err := aiqueue.FillOut(ctx, c.v, reader.Client{}, cfg, id, force)
+		_, err := aiqueue.FillOutWith(ctx, c.v, ask, id, force, nil)
 		return err
 	}
 	if err := c.SyncNow(); err != nil {

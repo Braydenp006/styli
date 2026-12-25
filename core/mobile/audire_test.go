@@ -152,7 +152,7 @@ func TestTabletFillsOutByItselfUnlessTapOnly(t *testing.T) {
 type atriumFiller struct{ url string }
 
 func (f atriumFiller) FillOut(ctx context.Context, v *vault.Vault, id string, force bool) (string, error) {
-	return aiqueue.FillOut(ctx, v, reader.Client{}, reader.Config{Server: f.url, Model: "chat"}, id, force)
+	return aiqueue.FillOut(ctx, v, reader.Client{}, reader.Config{Server: f.url, Model: "chat"}, id, force, nil)
 }
 
 func TestTabletFillsOutOnTheAtriumsReader(t *testing.T) {

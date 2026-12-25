@@ -27,7 +27,11 @@ public struct AudireSettings: Equatable { public var tapOnly: Bool }
 public struct AudireRecording: Equatable { public var listed: AudireListed; public var cues: [AudireCue]; public var names: [String: String] }
 
 /// A note's Audire views: its recordings, and its filled-out section if it has one ([edited] by hand, or [changed] since).
-public struct AudireNote: Equatable { public var recordings: [AudireRecording]; public var filled: Bool, edited: Bool, changed: Bool, filling: Bool }
+/// [spoken]: a note the person spoke, written up in the template [template], or [plain] while it is still only their words.
+public struct AudireNote: Equatable {
+    public var recordings: [AudireRecording]; public var filled: Bool, edited: Bool, changed: Bool, filling: Bool
+    public var spoken = false, plain = false, template = ""
+}
 
 public enum Audire {
     /// The line the recording notice copies, to paste into a call's chat.
@@ -82,8 +86,12 @@ public enum Audire {
             return AudireRecording(listed: listed(r), cues: cues, names: names)
         }
         let sec = o["section"] as? [String: Any]
-        return AudireNote(recordings: recs, filled: sec != nil, edited: CoreJson.bool(sec?["edited"]), changed: CoreJson.bool(sec?["changed"]), filling: CoreJson.bool(o["filling"]))
+        return AudireNote(recordings: recs, filled: sec != nil, edited: CoreJson.bool(sec?["edited"]), changed: CoreJson.bool(sec?["changed"]), filling: CoreJson.bool(o["filling"]),
+                          spoken: CoreJson.bool(sec?["spoken"]), plain: CoreJson.bool(sec?["plain"]), template: CoreJson.string(sec?["as"]))
     }
+
+    /// The core's SpeakTemplatesJSON: the names of the templates a spoken note can be written in.
+    public static func templates(_ json: String) -> [String] { ((try? CoreJson.list(json)) ?? []).compactMap { $0 as? String } }
 
     /// What PutTranscriptCues takes: [{"start_ms","end_ms","text"}].
     public static func cuesJson(_ cues: [AudireCue]) -> String {

@@ -365,6 +365,7 @@ struct AppShell: View {
         .onChange(of: artCards.goHome) { goHome() }
         .onChange(of: section) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false; heldSection = nil } }
         .onChange(of: docked?.slot) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
+        .onChange(of: rec.problem) { _, p in if let p { model.notice = p; rec.problem = nil } } // here, so it shows over an open note too
         .onChange(of: rec.note != nil || rec.starting) { withAnimation(RecordingDock.morph(StyA11y.calm)) { barMinimized = false } }
     }
 

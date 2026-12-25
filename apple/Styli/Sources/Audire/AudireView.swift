@@ -19,6 +19,8 @@ struct AudireView: View {
     @Environment(\.horizontalSizeClass) private var width
     @State private var list: [AudireListed]?
     @State private var tapOnly = false
+    @State private var templates: [String] = [] // what a spoken note can be written as, the person's own first
+    @State private var speakAs = "" // the template the next spoken note is written in; "" lets the AI pick
     @State private var noticeSeen = true
     @State private var notice = false
     @State private var error: String?
@@ -46,6 +48,7 @@ struct AudireView: View {
                 AudireNoteView(id: id, onBack: { showing = nil }, onOpen: open)
             } else if let l = list, l.isEmpty, folders.isEmpty, rec.finishing.isEmpty, tour == nil, error == nil {
                 // Nothing recorded yet: Brayden's empty Audire, its Record Audio starting a recording as Record does.
+                speakRow
                 HStack {
                     Spacer(minLength: 0)
                     Button("Import audio files") { importing = true }.buttonStyle(StyButtonStyle()).disabled(core.api == nil)
@@ -71,7 +74,6 @@ struct AudireView: View {
         .task(id: "\(rec.changes)-\(core.api != nil)-\(tour != nil)") {
             while !Task.isCancelled { await read(); try? await Task.sleep(for: .seconds(4)) }
         }
-        .onChange(of: rec.problem) { _, p in if let p { model.notice = p; rec.problem = nil } }
         .alert("Let people know you're recording", isPresented: $notice) {
             Button("Record") { rec.showStarting(); Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await rec.start(core, into: inFolder) } }
             Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; model.notice = "Copied: \(Audire.chatLine)" }
@@ -113,6 +115,38 @@ struct AudireView: View {
     private func record() {
         guard rec.note == nil, !rec.starting, core.api != nil else { return }
         if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true }
+    }
+
+    /// Speak a note: a new note every time, written up from what is said. No notice about recording people: it is the
+    /// person's own words. The template beside it is for the next one only; Any lets the AI pick.
+    private var speakRow: some View {
+        HStack(spacing: StySize.space2) {
+            Button {
+                let t = speakAs
+                speakAs = ""
+                rec.showStarting()
+                Task { await rec.start(core, into: inFolder, speak: Spoken(template: t)) }
+            } label: { Label("Speak a note", systemImage: "mic").frame(maxWidth: .infinity) }
+                .buttonStyle(StyButtonStyle())
+                .disabled(rec.note != nil || rec.starting || core.api == nil || tour != nil)
+            Menu {
+                Picker("Write it as", selection: $speakAs) {
+                    Text("Any template").tag("")
+                    ForEach(templates, id: \.self) { Text($0).tag($0) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(speakAs.isEmpty ? "Any template" : speakAs).font(StyType.ui).foregroundStyle(Sty.ink).lineLimit(1)
+                    Image(systemName: "arrowtriangle.down.fill").font(.system(size: 8)).foregroundStyle(Sty.inkMuted)
+                }
+                .padding(.horizontal, StySize.space3)
+                .frame(minHeight: StySize.touch)
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                .contentShape(StyShape.md)
+            }
+            .menuStyle(.button).buttonStyle(.plain)
+            .accessibilityLabel("Write it as, \(speakAs.isEmpty ? "any template" : speakAs)")
+        }
     }
 
     /// The recordings showing now (the open folder's), which Select can pick from.
@@ -248,6 +282,7 @@ struct AudireView: View {
             if l != list { withAnimation(styMotion(.easeOut(duration: 0.3))) { list = l } } // a new recording slides in, a finished one settles
             tapOnly = s.tapOnly; error = nil
             folders = (try? Audire.parseFolders(json, l)) ?? []
+            templates = Audire.templates((try? await core.call { $0.speakTemplatesJSON() }) ?? "")
             noticeSeen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
         } catch { self.error = whyText(error, "The recordings couldn't be read") }
     }
@@ -352,7 +387,7 @@ struct AudireView: View {
             }
             .padding(.trailing, statusColumn) // clear of the Duo's status icons
             .animation(styMotion(.snappy(duration: 0.2)), value: selecting)
-            if selecting { selectionNote }
+            if selecting { selectionNote } else { speakRow }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in
                 tapOnly = !on
                 Task { do { try await core.call { try $0.setAudireTapOnly(!on) } } catch { model.notice = whyText(error, "That didn't change") } }
@@ -631,6 +666,8 @@ private struct AudireNoteView: View {
     @State private var error: String?
     @State private var which = 0
     @State private var askReplace = false
+    @State private var templates: [String] = [] // what a spoken note can be written as
+    @State private var writeAs = "" // the template picked for it, while Replace is asked
     @State private var renaming: String?
     @State private var name = ""
     @State private var naming = false // the recording's own name
@@ -694,9 +731,9 @@ private struct AudireNoteView: View {
         }
         .onDisappear { player.release() }
         .alert("Replace the filled-out notes?", isPresented: $askReplace) {
-            Button("Replace", role: .destructive) { fill(true) }
+            Button("Replace", role: .destructive) { if note?.spoken == true { write(writeAs, true) } else { fill(true) } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") }
+        } message: { Text(note?.spoken == true ? "You've changed this note since it was written up. Writing it again replaces that text; your version is kept in the note's history, and the recording stays." : "You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") }
         .alert("Rename recording", isPresented: $naming) {
             TextField("Name", text: $newName)
             Button("Rename") { rename() }
@@ -764,7 +801,9 @@ private struct AudireNoteView: View {
                     Text(audioNote(r)).font(StyType.small).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 speakers(r, wrap: true)
-                if n.recordings.contains(where: { !$0.cues.isEmpty }) {
+                if n.spoken {
+                    writeAsMenu(n)
+                } else if n.recordings.contains(where: { !$0.cues.isEmpty }) {
                     Button { if n.filled && n.edited { askReplace = true } else { fill(false) } } label: {
                         Text(n.filling ? "Filling out…" : n.filled ? "Fill out again" : "Fill out").frame(maxWidth: .infinity)
                     }
@@ -822,7 +861,7 @@ private struct AudireNoteView: View {
     private var dockControls: BottomDockItem? {
         guard bottomBarDocked, let n = note, n.recordings.indices.contains(which) else { return nil }
         let r = n.recordings[which]
-        return BottomDockItem(id: "audire-ctl-\(id)-\(which)-\(n.filling)-\(n.filled)-\(n.edited)-\(r.listed.hasAudio)-\(r.listed.lengthMs)-\(player.ready)-\(player.failed ?? "")", slot: "audire-ctl", tinted: false) { AnyView(controlsContent(n, r)) }
+        return BottomDockItem(id: "audire-ctl-\(id)-\(which)-\(n.filling)-\(n.filled)-\(n.edited)-\(n.template)-\(templates.count)-\(r.listed.hasAudio)-\(r.listed.lengthMs)-\(player.ready)-\(player.failed ?? "")", slot: "audire-ctl", tinted: false) { AnyView(controlsContent(n, r)) }
     }
 
     /// The pill along the bottom, two rows: the player, then Open note and Fill out. Fill out keeps the room of its longest
@@ -848,7 +887,9 @@ private struct AudireNoteView: View {
                 if !todos.isEmpty {
                     Button("Add as to-dos") { addTodos(todos) }.buttonStyle(StyButtonStyle())
                 }
-                if n.recordings.contains(where: { !$0.cues.isEmpty }) {
+                if n.spoken {
+                    writeAsMenu(n)
+                } else if n.recordings.contains(where: { !$0.cues.isEmpty }) {
                     Button { if n.filled && n.edited { askReplace = true } else { fill(false) } } label: {
                         ReservedLabel(n.filling ? "Filling out…" : n.filled ? "Fill out again" : "Fill out", ["Fill out", "Filling out…", "Fill out again"])
                     }
@@ -925,6 +966,33 @@ private struct AudireNoteView: View {
                 player.seek(ms, play: true)
                 return .handled
             })
+        }
+    }
+
+    /// A spoken note's own Fill out: written again from the same words in the template picked.
+    private func writeAsMenu(_ n: AudireNote) -> some View {
+        Menu {
+            Button("Any template") { rewrite(n, "") }
+            Divider()
+            ForEach(templates, id: \.self) { t in
+                Button { rewrite(n, t) } label: { if t == n.template && !n.plain { Label(t, systemImage: "checkmark") } else { Text(t) } }
+            }
+        } label: {
+            Text(n.filling ? "Writing it up…" : n.plain ? "Write it up" : "Write it as…").frame(maxWidth: wide ? .infinity : nil)
+        }
+        .menuStyle(.button).buttonStyle(StyButtonStyle(primary: true)).disabled(n.filling)
+        .task { templates = Audire.templates((try? await core.call { $0.speakTemplatesJSON() }) ?? "") }
+    }
+
+    private func rewrite(_ n: AudireNote, _ template: String) {
+        if n.edited { writeAs = template; askReplace = true } else { write(template, false) }
+    }
+
+    private func write(_ template: String, _ replace: Bool) {
+        note?.filling = true
+        Task {
+            do { try await core.callSlow { try $0.writeSpoken(id, audio: "", kind: template, replace: replace) } } catch { model.notice = whyText(error, "This note couldn't be written up") }
+            rec.noteChanged(); core.coreDidChange()
         }
     }
 

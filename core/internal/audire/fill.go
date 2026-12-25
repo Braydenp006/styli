@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,9 @@ import (
 // made is the tag of the person's notes and the transcripts it was written from (MadeTag), so the screens can say
 // when either changed; sum is the tag of the section as it was written, so "Fill out again" can tell whether the
 // person edited it. The section ends at the speakers lines, a cards block or the end of the note.
+//
+// A note the person spoke (Speak a note) keeps its write-up in the same section, with no heading of its own and two
+// more tags: as, the template it is written in ("" lets the reader pick), and of, the recording it is written from.
 
 const (
 	audireMark = "<!-- styli:audire"
@@ -36,6 +41,8 @@ var audireRe = regexp.MustCompile(`(?m)^<!-- styli:audire([^\n]*?)-->[ \t]*\r?$`
 type Section struct {
 	Start, End int    // byte offsets of the whole section, marker line included
 	Made, Sum  string // from the marker
+	Spoken     bool   // a spoken note's write-up, not a meeting's
+	As, Of     string // its template and its recording
 	Body       string // what follows the marker line
 }
 
@@ -54,6 +61,11 @@ func FindSection(note []byte) (Section, bool) {
 			s.Made = v
 		} else if v, ok := strings.CutPrefix(f, "sum="); ok {
 			s.Sum = v
+		} else if v, ok := strings.CutPrefix(f, "as="); ok {
+			s.Spoken = true
+			s.As, _ = url.QueryUnescape(v)
+		} else if v, ok := strings.CutPrefix(f, "of="); ok {
+			s.Of, _ = url.QueryUnescape(v)
 		}
 	}
 	bodyStart := loc[1]
@@ -131,9 +143,40 @@ func sum(b []byte) string {
 
 // PutSection writes the filled-out section (body, its heading included) into a note: in place of the old one, or
 // after the person's text, before the speakers lines and any cards block.
-func PutSection(note []byte, made, body string) []byte {
+func PutSection(note []byte, made, body string) []byte { return putSection(note, made, "", body) }
+
+// PutSpoken is PutSection for a spoken note: body written from the recording of in the template as.
+func PutSpoken(note []byte, made, as, of, body string) []byte {
+	return putSection(note, made, " as="+url.QueryEscape(as)+" of="+url.QueryEscape(of), body)
+}
+
+// Retemplate marks a spoken note's write-up to be written again in the template as; its text stays until it is.
+func Retemplate(note []byte, as string) []byte {
+	s, ok := FindSection(note)
+	if !ok || !s.Spoken {
+		return note
+	}
+	mark := audireMark + " made=" + s.Made + " sum=" + s.Sum + " as=" + url.QueryEscape(as) + " of=" + url.QueryEscape(s.Of) + " -->\n"
+	return slices.Concat(note[:s.Start], []byte(mark), []byte(s.Body), note[s.End:])
+}
+
+// AppendText adds text at the end of what a note says, before its hidden lines.
+func AppendText(note []byte, text string) []byte {
+	at := tailStart(note)
+	out := append([]byte{}, bytes.TrimRight(note[:at], "\n \t")...)
+	if len(out) > 0 {
+		out = append(out, "\n\n"...)
+	}
+	out = append(out, strings.TrimSpace(text)+"\n"...)
+	if at < len(note) {
+		out = append(append(out, '\n'), note[at:]...)
+	}
+	return out
+}
+
+func putSection(note []byte, made, tags, body string) []byte {
 	body = strings.TrimSpace(body) + "\n"
-	sec := audireMark + " made=" + made + " sum=" + sum([]byte(body)) + " -->\n" + body
+	sec := audireMark + " made=" + made + " sum=" + sum([]byte(body)) + tags + " -->\n" + body
 	if s, ok := FindSection(note); ok {
 		out := append([]byte{}, note[:s.Start]...)
 		out = append(out, sec...)

@@ -163,4 +163,11 @@ final class AudireTest: XCTestCase {
         XCTAssertEqual(Audire.summary("### Summary\nNot filled out by Audire"), "")
         XCTAssertEqual(Audire.actionItems(text), ["Sam: send the deck"])
     }
+
+    func testASpokenNoteAndItsTemplates() throws {
+        let n = try Audire.parseNote(#"{"recordings":[],"section":{"edited":false,"changed":false,"written":"a","spoken":true,"as":"Job log","plain":true},"filling":false}"#)
+        XCTAssertTrue(n.spoken && n.plain && n.filled); XCTAssertEqual(n.template, "Job log")
+        XCTAssertFalse(try Audire.parseNote(#"{"recordings":[],"section":{"edited":true},"filling":false}"#).spoken)
+        XCTAssertEqual(Audire.templates(#"["Visit","Hours"]"#), ["Visit", "Hours"]); XCTAssertEqual(Audire.templates("oops"), [])
+    }
 }

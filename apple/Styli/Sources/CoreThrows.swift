@@ -107,6 +107,12 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func addSpoken(_ v0: String?, placeJSON v1: String?, audio v2: String?) throws -> String {
+        var e: NSError?
+        let r = addSpoken(v0, placeJSON: v1, audio: v2, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func recordingFile(_ v0: String?, audio v1: String?) throws -> String {
         var e: NSError?
         let r = recordingFile(v0, audio: v1, error: &e)

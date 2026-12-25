@@ -13,6 +13,7 @@ import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { vim, Vim } from "@replit/codemirror-vim";
 import { followCaret } from "./followcaret.js";
 import { answers } from "./answer.js";
+import { spot, speakHere, putSpoken } from "./speak.js";
 
 // Colours come from the page's tokens, so they follow light and dark (the stock
 // highlight style is fixed light-mode colours and is hard to read on dark).
@@ -94,6 +95,7 @@ export function createEditor(parent, opts = {}) {
       doc: opts.doc || "",
       extensions: [
         c.vim.of(p.vim), // first, so vim sees keys before the other keymaps
+        spot, // where the person is speaking into the note
         answers, // the answer to a sum, in grey after its "="
         history(), drawSelection(), highlightSelectionMatches(),
         c.hl.of(p.hl),
@@ -125,6 +127,8 @@ export function createEditor(parent, opts = {}) {
     getText: () => view.state.doc.toString(),
     setText: (t) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: t } }),
     focus: () => view.focus(),
+    speakHere: () => speakHere(view),
+    putSpoken: (add, place, addRows) => putSpoken(view, add, place, addRows),
     setSettings(next) {
       s = { ...s, ...next };
       const q = parts(s);
