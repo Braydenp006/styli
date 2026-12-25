@@ -50,7 +50,7 @@ struct RecordingFullView: View {
             Button("Discard", role: .destructive) { withAnimation(RecordingDock.morph(calm)) { rec.discard(core) } }
             Button("Keep recording", role: .cancel) {}
         } message: {
-            Text("The sound is deleted. Its note goes to the trash on this device and, when it syncs, everywhere. You can bring the note back from the trash, but not the sound.")
+            Text(!rec.madeNote ? "The sound is deleted and can't be brought back. The note stays as it is." : "The sound is deleted. Its note goes to the trash on this device and, when it syncs, everywhere. You can bring the note back from the trash, but not the sound.")
         }
     }
 

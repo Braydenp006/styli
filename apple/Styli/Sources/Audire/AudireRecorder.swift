@@ -43,6 +43,8 @@ final class AudireRecorder: ObservableObject {
     private var dir: URL?
     /// The note made for this recording at the start (when Record made one), so [attach] can send it to the trash.
     private var autoCreatedNote: String?
+    /// Whether the note being recorded into was made for it: only then does Discard take the note away too.
+    var madeNote: Bool { autoCreatedNote != nil }
     private let capture = Capture()
     private let live = AudireLiveSpeech()
     private var jobs: Task<Void, Never>? // saving and transcribing, one recording at a time
@@ -145,9 +147,12 @@ final class AudireRecorder: ObservableObject {
 
     /// Stops recording and throws it away, once the person has said so: the sound, never put in the note, is deleted, and
     /// the note made for it at the start goes to the trash (everywhere, like Delete everywhere), where it can be brought back.
+    /// A note that was there before the recording stays.
     func discard(_ core: CoreBridge) {
-        guard let id = note, let d = halt() else { return }
+        let made = autoCreatedNote
+        guard let d = halt() else { return }
         try? FileManager.default.removeItem(at: d) // only this recording's own folder; [leftovers] would otherwise save it
+        guard let id = made else { return }
         queue(core) { try await core.call { try $0.deleteEverywhere(id) } }
     }
 
