@@ -9,6 +9,7 @@ import (
 	"styli/core/internal/audire"
 	"styli/core/internal/reader"
 	"styli/core/internal/settings"
+	"styli/core/internal/speak"
 	"styli/core/internal/vault"
 )
 
@@ -149,6 +150,29 @@ func (q *Queue) FillOut(ctx context.Context, id string, force bool) (string, err
 	}
 	r := audireReader(q.ai())
 	return FillOut(ctx, q.v, q.client, reader.Config{Server: r.Server, Model: r.Model, APIKey: r.APIKey}, id, force, kept)
+}
+
+// AddSpoken writes words spoken into note id with the atrium's conversion reader (see the package's AddSpoken). A note
+// kept from the AI is refused with ErrLockedNote.
+func (q *Queue) AddSpoken(ctx context.Context, id, words string, place speak.Place) (speak.Addition, error) {
+	kept, err := q.lockedNotes()
+	if err != nil {
+		return speak.Addition{}, err
+	}
+	if kept[id] {
+		return speak.Addition{}, ErrLockedNote
+	}
+	ts, err := SpeakTemplates(q.v, kept)
+	if err != nil {
+		return speak.Addition{}, err
+	}
+	r := audireReader(q.ai())
+	if r.Server == "" {
+		return speak.Addition{}, ErrNoReader
+	}
+	return AddSpoken(ctx, func(ctx context.Context, system, user string) (string, error) {
+		return q.client.Ask(ctx, reader.Config{Server: r.Server, Model: r.Model, APIKey: r.APIKey}, system, user)
+	}, ts, words, place, time.Now())
 }
 
 // audireReader is the reader Audire fills out with: the conversion reader.

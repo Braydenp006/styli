@@ -3,6 +3,7 @@ package aiqueue
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -88,5 +89,28 @@ func TestSpeakIntoTablesOnAReader(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("SAID: %s\nROWS %q\nITEMS %q", c.words, a.Rows, a.Items)
+	}
+}
+
+func TestTheAtriumLeavesLockedNotesOutOfWhatIsSpoken(t *testing.T) {
+	w, e, id := audireRig(t)
+	w.put("Templates/Secret.md", "# My secret form\n")
+	secret := w.groupID("Templates/Secret.md")
+	if err := w.q.SetLocked(secret, true); err != nil {
+		t.Fatal(err)
+	}
+	e.says = []string{"Plain note", "# Milk\n\nBuy milk."}
+	add, err := w.q.AddSpoken(context.Background(), id, "buy milk", speak.Place{})
+	if err != nil || add.Text != "Buy milk.\n" {
+		t.Fatalf("%+v %v", add, err)
+	}
+	if _, asked := e.asked(); strings.Contains(asked, "ecret") {
+		t.Fatal("a locked template went to the reader")
+	}
+	if err := w.q.SetLocked(id, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.q.AddSpoken(context.Background(), id, "buy milk", speak.Place{}); !errors.Is(err, ErrLockedNote) {
+		t.Fatal(err)
 	}
 }

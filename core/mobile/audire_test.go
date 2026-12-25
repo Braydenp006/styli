@@ -14,6 +14,7 @@ import (
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/audire/audiretest"
 	"styli/core/internal/reader"
+	"styli/core/internal/speak"
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
 )
@@ -190,6 +191,15 @@ type boundFiller struct {
 
 func (b boundFiller) FillOut(ctx context.Context, id string, force bool) (string, error) {
 	return b.f.FillOut(ctx, b.v, id, force)
+}
+
+func (b boundFiller) AddSpoken(ctx context.Context, id, words string, place speak.Place) (speak.Addition, error) {
+	if words == "locked" {
+		return speak.Addition{}, aiqueue.ErrLockedNote
+	}
+	return aiqueue.AddSpoken(ctx, func(ctx context.Context, system, user string) (string, error) {
+		return reader.Client{}.Ask(ctx, reader.Config{Server: b.f.url, Model: "chat"}, system, user)
+	}, speak.Templates(), words, place, time.Now())
 }
 
 func TestTabletRenamesARecording(t *testing.T) {

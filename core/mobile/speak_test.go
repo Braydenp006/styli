@@ -151,7 +151,7 @@ func TestSpeakingIntoAnOpenNote(t *testing.T) {
 	if _, text := noteOf(t, c, id); !strings.HasPrefix(text, "# Work\n\nMine.\n\n| Date |") {
 		t.Fatal(text)
 	}
-	for _, server := range []bool{true, false} { // no reader here, and the atrium's, which can't do this yet
+	for _, server := range []bool{true, false} { // no reader here, and no atrium
 		c.SetAudireReader(server, "", "")
 		if js, err = c.AddSpoken(id, `{}`, audio); err != nil || !strings.Contains(js, "Monday eight to four at the shop") || !strings.Contains(js, `"why":"`) {
 			t.Fatal(js, err)
@@ -173,5 +173,47 @@ func TestTheAtriumWritesASpokenNoteUp(t *testing.T) {
 	}
 	if p, text := noteOf(t, c, id); p != "Audire/Groceries.md" || !strings.HasSuffix(text, "- [ ] Milk\n") {
 		t.Fatalf("%s\n%s", p, text)
+	}
+}
+
+// Speaking into a note on the atrium's reader: the words go to it and what it writes comes back, and neither copy of the
+// note is touched, even one changed on both sides meanwhile. Refused or out of reach, the words come back as they were.
+func TestTheAtriumWritesWhatIsSpokenIntoANote(t *testing.T) {
+	url, asked := sayer(t, "- Milk\n- Eggs")
+	atriumMore = func(d *syncsrv.Deps, v *vault.Vault) { d.Audire = boundFiller{atriumFiller{url}, v} }
+	t.Cleanup(func() { atriumMore = nil })
+	a, c, _ := pairedTablet(t, map[string]string{"List.md": "- Bread\n"})
+	id := idOf(t, c, "List.md")
+	audio := saidIn(t, c, id, "milk and eggs")
+	_, ver, _ := c.v.ReadNote(id)
+	if _, err := c.v.WriteNote(id, []byte("- Bread\n- Mine here\n"), ver); err != nil {
+		t.Fatal(err)
+	}
+	_, ver, _ = a.v.ReadNote(id)
+	if _, err := a.v.WriteNote(id, []byte("- Bread\n- Theirs there\n"), ver); err != nil {
+		t.Fatal(err)
+	}
+	js, err := c.AddSpoken(id, `{"list":true}`, audio)
+	var add speak.Addition
+	if err != nil || json.Unmarshal([]byte(js), &add) != nil || strings.Join(add.Items, ",") != "Milk,Eggs" || add.Why != "" {
+		t.Fatal(js, err)
+	}
+	theirs, _, _ := a.v.ReadNote(id)
+	if _, mine := noteOf(t, c, id); mine != "- Bread\n- Mine here\n" || string(theirs) != "- Bread\n- Theirs there\n" {
+		t.Fatalf("a note was changed:\n%s\n%s", mine, theirs)
+	}
+
+	n := *asked
+	for _, words := range []string{"locked", strings.Repeat("word ", speak.MaxWords/4)} { // kept from the AI, and too long to write up
+		js, err = c.AddSpoken(id, `{"list":true}`, saidIn(t, c, id, words))
+		add = speak.Addition{}
+		if err != nil || json.Unmarshal([]byte(js), &add) != nil || strings.TrimSpace(add.Text) != strings.TrimSpace(words) || (words == "locked") != strings.Contains(add.Why, "kept from the AI") || *asked != n {
+			t.Fatalf("%.200s %v", js, err)
+		}
+	}
+	a.stop()
+	js, err = c.AddSpoken(id, `{"list":true}`, audio)
+	if err != nil || !strings.Contains(js, `"text":"milk and eggs\n"`) || !strings.Contains(js, "couldn't be reached") {
+		t.Fatal(js, err)
 	}
 }

@@ -1,12 +1,17 @@
 package syncdev
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"styli/core/internal/speak"
+	"styli/core/internal/syncsrv"
 )
 
 // Why the atrium could not be asked to convert a note.
@@ -43,7 +48,16 @@ func (e *Engine) ask(ctx context.Context, method, id, what string, limit int64) 
 
 // askPath sends one call to the atrium and reads at most limit bytes of the answer.
 func (e *Engine) askPath(ctx context.Context, method, p string, limit int64) ([]byte, error) {
-	res, err := e.client().do(ctx, method, p, nil, 0)
+	return e.askWith(ctx, method, p, nil, limit)
+}
+
+// askWith is askPath with a body.
+func (e *Engine) askWith(ctx context.Context, method, p string, body []byte, limit int64) ([]byte, error) {
+	var rd io.Reader // nil without a body, not a reader of nothing
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	res, err := e.client().do(ctx, method, p, rd, int64(len(body)))
 	var ae *apiError
 	switch {
 	case errors.As(err, &ae) && ae.Code == "no_reader":
@@ -138,6 +152,17 @@ func (e *Engine) AudireFill(ctx context.Context, id string, force bool) ([]byte,
 		q.Set("force", "1")
 	}
 	return e.askPath(ctx, http.MethodPost, "/sync/v1/audire/fill?"+q.Encode(), 4<<10)
+}
+
+// AudireSpeak has the atrium's reader write what a person spoke into note id, for the place in it they were at, and
+// answers the speak.Addition as JSON. The atrium keeps and changes nothing: the device puts it in the note. It fails as
+// AudireFill does.
+func (e *Engine) AudireSpeak(ctx context.Context, id, words string, place speak.Place) ([]byte, error) {
+	b, err := json.Marshal(syncsrv.SpeakRequest{Note: id, Words: words, Place: place})
+	if err != nil {
+		return nil, err
+	}
+	return e.askWith(ctx, http.MethodPost, "/sync/v1/audire/speak", b, 1<<20)
 }
 
 // AudireRefusal is the atrium's code when it would not fill out a note ("locked", "edited", "no_transcript",

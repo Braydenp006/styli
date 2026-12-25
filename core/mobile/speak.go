@@ -15,6 +15,7 @@ import (
 	"styli/core/internal/paths"
 	"styli/core/internal/reader"
 	"styli/core/internal/speak"
+	"styli/core/internal/syncdev"
 	"styli/core/internal/vault"
 )
 
@@ -189,17 +190,28 @@ func (c *Core) AddSpoken(id, placeJSON, audio string) (string, error) {
 	switch {
 	case err == nil && here:
 		add, err = aiqueue.AddSpoken(ctx, ask, ts, words, place, time.Now())
-	default:
+	case err == nil && len(words) <= speak.MaxWords: // longer is never written up, so it needn't be sent
+		add, err = c.atriumSpoken(ctx, id, words, place)
+	}
+	if add.Text == "" { // not written up: the words as they were said
 		add, _ = aiqueue.AddSpoken(ctx, nil, ts, words, place, time.Now())
-		if err == nil { // shortcut: the atrium writes up whole notes only; give it a route for this when that is agreed
-			err = errors.New("these are your words as you said them: inside a note, they're written up only by an AI on this device (Settings, On-device AI)")
-		}
 	}
 	if err != nil {
 		add.Why = audirePlain(err).Error()
 	}
 	b, err := json.Marshal(add)
 	return string(b), err
+}
+
+// atriumSpoken has the atrium's reader do AddSpoken's writing.
+func (c *Core) atriumSpoken(ctx context.Context, id, words string, place speak.Place) (add speak.Addition, err error) {
+	b, err := c.asks(func(e *syncdev.Engine, _ context.Context) ([]byte, error) {
+		return e.AudireSpeak(ctx, id, words, place)
+	})
+	if err == nil {
+		err = json.Unmarshal([]byte(b), &add)
+	}
+	return add, err
 }
 
 // AppendSpoken puts text at the end of note id: an addition whose note is no longer open. It must not be called on the
