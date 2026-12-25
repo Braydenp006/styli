@@ -2,8 +2,10 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"net"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -77,6 +79,9 @@ func TestAnnouncedAtriumIsFound(t *testing.T) {
 		t.Skipf("this machine cannot announce: %v", err)
 	}
 	found, err := browseOn(ctx, ifs[:1], 2*time.Second)
+	if errors.Is(err, syscall.EHOSTUNREACH) {
+		t.Skipf("macOS keeps this program off the local network: %v", err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

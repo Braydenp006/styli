@@ -435,7 +435,7 @@ func main() {
 		if strings.Contains(*part, "swap") && *next != "" {
 			check("replace the program in place", func() (string, error) { return upgrade(*bin, *next, filepath.Join(*dir, "swap")) })
 		}
-		if strings.Contains(*part, "older") && *old != "" {
+		if strings.Contains(*part, "older") && *old != "" && runtime.GOOS != "windows" { // 0.1.0 could not open its index on Windows
 			check("take over an older version", func() (string, error) { return upgrade(*old, *bin, filepath.Join(*dir, "older")) })
 		}
 	}
@@ -532,7 +532,11 @@ func all(bin, dir, readerURL, model string) {
 
 	d := newDevice(bin, filepath.Join(dir, "device"))
 	check("found on the network, and paired", func() (string, error) {
-		return "the device found the atrium by itself (mDNS)", pair(a, d, "Laptop", true)
+		err := pair(a, d, "Laptop", true)
+		if err != nil && runtime.GOOS == "darwin" && strings.Contains(err.Error(), "no route to host") {
+			return "macOS keeps this program off the local network here", errSkip
+		}
+		return "the device found the atrium by itself (mDNS)", err
 	})
 	if _, err := os.Stat(filepath.Join(d.config(), "device.json")); err != nil || !paired(d) {
 		if !check("paired by address", func() (string, error) { return "", pair(a, d, "Laptop", false) }) {
@@ -589,12 +593,15 @@ func proxied(a *atrium) (string, error) {
 		r.Body.Close()
 		return r.StatusCode
 	}
-	plain := try(webName, "https://"+webName)
-	rewritten := try(webName+":"+a.webPort, "https://"+webName+":"+a.webPort)
-	if plain == 403 && rewritten == 200 {
-		return "", fmt.Errorf("refused as it comes (%d); works only if the proxy rewrites both Host and Origin to add :%s (%d)", plain, a.webPort, rewritten)
+	// docs/FREEBSD-SERVER.md, section 6: the proxy adds the port to Host, and to the Origin of Styli's own page only.
+	own := webName + ":" + a.webPort
+	if c := try(own, "https://"+own); c != 200 {
+		return "", fmt.Errorf("set up as in the guide, it answers %d", c)
 	}
-	return fmt.Sprintf("as it comes %d, rewritten %d", plain, rewritten), nil
+	if c := try(own, "https://evil.example"); c != 403 {
+		return "", fmt.Errorf("another site's request through the proxy answers %d", c)
+	}
+	return fmt.Sprintf("works as the guide sets it up, and another site is refused (Host and Origin as they come: %d)", try(webName, "https://"+webName)), nil
 }
 
 func syncChecks(a *atrium, d *device) {

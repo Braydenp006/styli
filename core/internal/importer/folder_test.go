@@ -222,7 +222,11 @@ func TestImportFolderLeavesOutLinksAndFixesNames(t *testing.T) {
 		}
 		lower[strings.ToLower(n)] = true
 	}
-	if len(got) != 4 || rep.Renamed != 2 || rep.Skipped["link or special file"] != 2 {
+	files, renamed := 4, 2
+	if _, err := os.Stat(filepath.Join(src, "OK.md")); err == nil { // a.md and A.md were one file on this disk
+		files, renamed = 3, 1
+	}
+	if len(got) != files || rep.Renamed != renamed || rep.Skipped["link or special file"] != 2 {
 		t.Errorf("files %v, report %+v", names, rep)
 	}
 	if ok := got["ok.md"]; !strings.Contains(ok, "](_CON.md)") && !strings.Contains(ok, "](CON") {

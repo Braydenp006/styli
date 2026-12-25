@@ -57,6 +57,9 @@ func TestAtriumRenamesTwins(t *testing.T) {
 	d2.sync(t)
 	appendTo(t, d2.v, twin.ID, "edited on d2\n") // d2 is away from here on
 
+	if _, err := os.Stat(filepath.Join(a.v.Root(), "t1.md")); err == nil {
+		t.Skip("this disk cannot hold names that differ only in case")
+	}
 	if err := os.WriteFile(filepath.Join(a.v.Root(), "t1.md"), []byte("first\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

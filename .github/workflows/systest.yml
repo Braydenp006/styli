@@ -59,7 +59,7 @@ jobs:
           cache-dependency-path: core/go.sum
       - if: matrix.part == 'tests'
         run: |
-          cd core && go test -timeout 45m ./...
+          cd core && TMPDIR=/tmp go test -timeout 45m ./... # macOS's own is too long a path for the pairing socket
       - if: matrix.part == 'checks'
         run: |
           mkdir -p out && o=$PWD/out && e=$(go env GOEXE)
@@ -148,7 +148,7 @@ jobs:
         name: Audire's programs
         run: |
           e=$(go env GOEXE); d=$(dirname $(find $PWD/app -name "styli-audio$e" | head -1)); cd out
-          "$d/styli-audio$e" version; "$d/styli-audio$e" record </dev/null 2>&1 >rec.raw & sleep 4; kill $! 2>/dev/null; ls -l rec.raw
+          "$d/styli-audio$e" version; "$d/styli-audio$e" record </dev/null 2>&1 >rec.raw & sleep 4; kill $! 2>/dev/null || echo "no microphone here"; ls -l rec.raw
           curl -fsSL -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin
           curl -fsSL -o jfk.wav https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav
           "$d/whisper-cli$e" -m tiny.bin -f jfk.wav -nt 2>/dev/null | tr -d '\r'

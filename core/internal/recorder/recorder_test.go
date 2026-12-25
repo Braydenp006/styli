@@ -161,6 +161,12 @@ func TestRecordingACallMarksYouAndTheOthers(t *testing.T) {
 	g := newRig(t, true)
 	r := g.start()
 	id, err := r.Start("", true)
+	if !callAudio() {
+		if !errors.Is(err, ErrNoCallAudio) {
+			t.Fatalf("a call where its sound can't be recorded: %v", err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

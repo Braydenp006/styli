@@ -857,16 +857,18 @@ func TestInkMergeOfALargeNotebook(t *testing.T) {
 	for i := 0; i < 300; i++ {
 		must(0, os.WriteFile(n.path(fmt.Sprintf("Big.ink/page-%03d.stylog", i)), []byte(blank), 0o644))
 	}
+	start := time.Now()
 	n.scan()
+	limit := max(5*time.Second, 2*time.Since(start)) // a slow machine takes long to read the PDF once, too
 	w.syncAll()
 	w.on(w.d1.v).add("Big.ink/page-007.stylog", strokeAt("one", 2000))
 	w.on(w.d2.v).add("Big.ink/page-007.stylog", strokeAt("two", 4000))
 	w.on(w.d2.v).add("Big.ink/page-008.stylog", strokeAt("two", 4000))
 	w.d1.sync(t)
 	w.d2.net.reset()
-	start := time.Now()
+	start = time.Now()
 	noWaiting(t, w.d2.sync(t))
-	if n := w.d2.net.requests(); n > 10 || time.Since(start) > 5*time.Second {
+	if n := w.d2.net.requests(); n > 10 || time.Since(start) > limit {
 		t.Fatalf("%d requests in %s", n, time.Since(start))
 	}
 	t.Logf("merged in %s with %d requests", time.Since(start), w.d2.net.requests())

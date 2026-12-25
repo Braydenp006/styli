@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +76,7 @@ func TestTheWindowRecordsTranscribesAndFillsOut(t *testing.T) {
 	must(0, e.set.SetHub(h))
 
 	st := e.window(t, "GET", "/api/audire/recorder", nil, 200)
-	if st["can_record"] != true || st["can_transcribe"] != true || st["notice_seen"] != false || st["call_audio"] != true {
+	if st["can_record"] != true || st["can_transcribe"] != true || st["notice_seen"] != false || st["call_audio"] != (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
 		t.Fatalf("status %v", st)
 	}
 	e.window(t, "POST", "/api/audire/recorder/notice", nil, 200)
