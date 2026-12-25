@@ -12,6 +12,7 @@ import { tags as t } from "@lezer/highlight";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { vim, Vim } from "@replit/codemirror-vim";
 import { followCaret } from "./followcaret.js";
+import { answers } from "./answer.js";
 
 // Colours come from the page's tokens, so they follow light and dark (the stock
 // highlight style is fixed light-mode colours and is hard to read on dark).
@@ -93,6 +94,7 @@ export function createEditor(parent, opts = {}) {
       doc: opts.doc || "",
       extensions: [
         c.vim.of(p.vim), // first, so vim sees keys before the other keymaps
+        answers, // the answer to a sum, in grey after its "="
         history(), drawSelection(), highlightSelectionMatches(),
         c.hl.of(p.hl),
         markdown({ base: markdownLanguage }),

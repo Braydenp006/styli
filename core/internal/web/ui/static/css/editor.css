@@ -82,3 +82,5 @@
 /* A note too large or too costly to render is shown as written (see mdrender). */
 .prose pre.md-plain { white-space: pre-wrap; overflow-wrap: anywhere; background: none; padding: 0; }
 .prose .dead-link { text-decoration: line-through; text-decoration-color: var(--ink-muted); }
+/* The answer to a sum, after its "=": grey until taken with Tab or a tap (tools/editor/src/answer.js). */
+.cm-answer { color: var(--ink-muted); cursor: pointer; white-space: pre; padding: .4em .6em .4em 0; }
