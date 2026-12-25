@@ -57,7 +57,7 @@ final class CoreBridge: ObservableObject {
     /// The core's trash, for the vault (StyliKit's CoreTrash): set on the vault whatever the core's state, it follows it.
     let trash = CoreTrashBridge()
     private let logger = CoreLogger()
-    private let keeper = CoreKeeper()
+    private var keeper = CoreKeeper(nil) // with the open vault's lock; kept here as pairListener is, and for opening the core again
     private lazy var listener = CoreChangeListener { [weak self] in Task { @MainActor [weak self] in self?.changes += 1 } }
 
     /// The core's version, for Settings, About.
@@ -146,11 +146,13 @@ final class CoreBridge: ObservableObject {
         return dir
     }
 
-    /// Opens the core on `notes` (closing one open on another folder). Only one core may be at a folder at a time.
-    func open(notes: URL) {
+    /// Opens the core on `notes` (closing one open on another folder). Only one core may be at a folder at a time. `lock` is
+    /// the vault's on that folder; nil when the core was only closed for a while, and the vault is still the same.
+    func open(notes: URL, lock: NotebookLock? = nil) {
         if folder == notes { return } // open, or opening, on this folder already
         close()
         folder = notes
+        if let lock { keeper = CoreKeeper(lock) }
         openError = nil
         Notify.rememberNotes(notes)
         let name = String(UIDevice.current.name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.prefix(100))
@@ -236,6 +238,12 @@ final class CoreBridge: ObservableObject {
     func rescan() {
         guard let c = core else { return }
         queue.async { c.rescan() }
+    }
+
+    /// The app let a notebook go: what waited for it can come.
+    func notebookClosed() {
+        guard let c = core else { return }
+        queue.async { c.notebookClosed() }
     }
 
     /// Reads the core's status into `status`.
@@ -432,12 +440,14 @@ final class CoreChangeListener: NSObject, MobileChangeListenerProtocol {
 }
 
 /// The app's side of the lock on the notebooks' folders (NotebookLock.kt). The core is locked while it calls these, so
-/// they must answer at once and never call the core.
-/// TODO: StyliKit's NotebookLock, once the canvas opens notebooks. Until then no notebook is open, so every one is free.
+/// they must answer at once and never call the core. With no lock to ask, no notebook is given. The library follows what
+/// the core did once a second (LibraryModel.autosave), so a release needs no signal of its own.
 final class CoreKeeper: NSObject, MobileNotebookKeeperProtocol {
-    func free(_ dir: String?) -> Bool { true }
-    func hold(_ dir: String?) -> Bool { true }
-    func release(_ from: String?, to: String?) {}
+    private let lock: NotebookLock?
+    init(_ lock: NotebookLock?) { self.lock = lock }
+    func free(_ dir: String?) -> Bool { lock?.free(dir ?? "") ?? false }
+    func hold(_ dir: String?) -> Bool { lock?.hold(dir ?? "") ?? false }
+    func release(_ from: String?, to: String?) { lock?.release(from ?? "", to ?? "") }
 }
 
 /// How a pairing goes: the six emoji to check, then the end (an empty code means paired). Settings, Sync shows it.

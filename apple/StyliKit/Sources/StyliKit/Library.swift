@@ -23,7 +23,7 @@ public final class NoteFile {
     public internal(set) var notebook: Notebook?
 
     /// Why this note's pages could not be read, if they could not. Such a note is never written: its files stay as they are.
-    public internal(set) var loadError: String?
+    public var loadError: String?
     /// True when this note's folder is gone from the disk (found by [Vault.rescan]): it is kept here, never written, until the person puts it back or forgets it.
     public internal(set) var missing = false
     /// True while a page of this note is kept in two versions that a person must choose between (a sync could not merge them).

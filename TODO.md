@@ -48,7 +48,6 @@ Android's note sheet (`ConvertedSheet`) has no iPhone version yet, so all of the
 
 ## Sync, storage and settings
 
-- [ ] **The notebook lock on the core's side.** The app locks a notebook when it opens it, but the core's keeper always answers that every notebook is free (`CoreBridge.swift`, `CoreKeeper`), so sync could write into a notebook while it is open. Wire it to StyliKit's `NotebookLock` as Android does. This is sync code, so per `CLAUDE.md` it needs a plan first and Opus.
 - [ ] **Storage settings once paired:** changing what this device keeps and the room for opened notes after pairing (it can only be set while pairing), and the maid (Android's `StorageStateSettings.kt`).
 - [ ] **Missing notes in Settings, Sync:** the list of notes whose files were removed outside the app. The iPhone only shows a single missing note when you open it (Android's `MissingNotes.kt`).
 - [ ] **Settings in the vault.** The iPhone keeps them in its own preferences; Android keeps them in the vault (`SettingsView.swift`).

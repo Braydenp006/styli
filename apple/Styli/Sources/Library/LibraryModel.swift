@@ -63,6 +63,8 @@ final class LibraryModel: ObservableObject {
     private var stopped = false
     private var copying: [ObjectIdentifier: Bool] = [:] // PDF notes whose PDF is still being copied in: they do not open yet
     var onWritten: () -> Void = {} // something was written: have the core look at the folder
+    var onLetGo: () -> Void = {} // a note was let go of: the core may have been waiting for it
+    private var looking = false // a rescan is on its way
     /// The sync core's trash (CoreBridge's), given to every vault this opens, as MainActivity does.
     var coreTrash: CoreTrash? { didSet { vault?.coreTrash = coreTrash } }
     private var trashBusy = 0 // deletes, restores and purges under way
@@ -83,6 +85,7 @@ final class LibraryModel: ObservableObject {
         self.root = root
         let v = Vault(root)
         v.coreTrash = coreTrash
+        v.onLetGo = { [weak self] in self?.onLetGo() }
         let l = v.load(pages: false) // the ink of each note is read in the background, below
         if let s = v.readSettings() { settings.restore(s) }
         lastSettings = MiniJson.write(settings.snapshot())
@@ -118,7 +121,7 @@ final class LibraryModel: ObservableObject {
 
     /// Saves everything and lets the library go.
     func close() {
-        timer?.invalidate(); timer = nil
+        timer?.invalidate(); timer = nil; looking = false
         if let v = vault, let l = lib { v.save(l); try? v.writeSettings(settings.snapshot()); v.lock.shut() }
         vault = nil; lib = nil; root = nil; open = nil; openPage = nil; markdown = nil; settling = nil; wanted = nil
     }
@@ -222,7 +225,8 @@ final class LibraryModel: ObservableObject {
         if let nb = f.notebook, let d = Self.disk(f) { NotePdfs.remember(nb, d) } // the canvas draws a PDF note's pages from here
         lib.open(f)
         if f.kind == .markdown { markdown = f; changed(); return }
-        if !vault.lock.use(f) { notice = "\"\(f.name)\" is being synced. Try again in a moment."; return }
+        if !vault.lock.use(f) { syncing(f); return }
+        if let was = open, was !== f { vault.lock.leave(was) } // opened from inside another note
         wanted = f
         openPage = page > 0 ? (f, page) : nil
         open = f
@@ -318,8 +322,15 @@ final class LibraryModel: ObservableObject {
     /// What the cover menu needs: the designs, the folder, and a way to open the cover editor on a note.
     func coverControls() -> CoverControls? {
         guard let vault else { return nil }
-        return CoverControls(covers, vault) { [weak self] f in self?.editingCover = f }
+        return CoverControls(covers, vault) { [weak self] f in
+            if vault.lock.use(f) { self?.editingCover = f } else { self?.syncing(f) }
+        }
     }
+
+    /// The cover editor has gone and saved: the core may have the note, unless it is open too.
+    func coverDone(_ f: NoteFile) { if open !== f { vault?.lock.leave(f) } }
+
+    private func syncing(_ f: NoteFile) { notice = "\"\(f.name)\" is being synced. Try again in a moment." }
 
     /// Saves the open note now (Convert now saves it before the reader is asked): what went wrong, empty when it is on disk.
     func saveOpen() -> [String] {
@@ -819,6 +830,7 @@ final class LibraryModel: ObservableObject {
             var made: NoteFile?
             guard self.attempt("add it", { made = try lib.newPdf(folder, base.isEmpty ? "PDF" : base, sizes, preset: preset) }), let file = made else { return }
             self.copying[ObjectIdentifier(file)] = true
+            file.loadError = "it is still being copied" // nothing is written for it, and the core does not get it, until the PDF is in
             let copied = await Task.detached { () -> Result<Void, Error> in
                 guard let input = InputStream(url: url) else { return .failure(ModelError.io("could not open it")) }
                 defer { input.close() }
@@ -831,6 +843,7 @@ final class LibraryModel: ObservableObject {
                 self.notice = "Could not copy the PDF: \(Self.message(e))"
                 return
             }
+            file.loadError = nil
             self.changed()
             PdfInkAsked.mark(file) // its handwriting, if any, was asked about as it came in
             self.notice = "Added \"\(file.name)\" (\(sizes.count == 1 ? "1 page" : "\(sizes.count) pages"))"
@@ -841,6 +854,7 @@ final class LibraryModel: ObservableObject {
 
     private func autosave() {
         guard let vault, let lib else { return }
+        if vault.lock.waiting && !looking { coreChanged() }
         let now = MiniJson.write(settings.snapshot())
         if now != lastSettings { try? vault.writeSettings(settings.snapshot()); lastSettings = now }
         if clips.version != lastClips { try? vault.saveClips(clips); lastClips = clips.version }
@@ -887,6 +901,7 @@ final class LibraryModel: ObservableObject {
     private func rescan(foreground: Bool, tries: Int) {
         guard let vault, let lib else { return }
         let edits = trashEdits
+        looking = true
         DispatchQueue.global(qos: .userInitiated).async {
             let seen = vault.look()
             let trashed = try? vault.coreTrash?.list() // the core's trash, so a delete from another device shows; nil while it is not open
@@ -897,6 +912,7 @@ final class LibraryModel: ObservableObject {
                 guard self.trashBusy == 0, edits == self.trashEdits, self.ui.disk.try() else {
                     try? await Task.sleep(for: .seconds(1)); self.rescan(foreground: foreground, tries: tries); return
                 }
+                self.looking = false
                 if vault.afterCore(lib) { self.changed() } // the ink the core changed
                 let r = vault.rescan(lib, seen, self.open, foreground: foreground)
                 let moved = trashed.map { vault.applyCoreTrash(lib, $0) } == true

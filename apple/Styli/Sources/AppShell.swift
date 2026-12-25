@@ -136,7 +136,10 @@ struct AppShell: View {
                         openNoteId = try? await offMain { try api.idForPath(rel) }
                     }
             }
-            .onChange(of: folder.url, initial: true) { _, url in model.use(url) }
+            .onChange(of: folder.url, initial: true) { _, url in
+                model.use(url) // the vault first: the core asks its lock before it changes a notebook
+                if let url { core.open(notes: url, lock: model.vault?.lock) } else { core.close() }
+            }
             // "Import notes": files from Notability or Samsung Notes become notebooks in the Imported folder (see importNotes).
             // Any type: .note and .sdocx have no type of their own; the core says what it can't read.
             // On a view beside the sections, not around them: on iPad (no TabView between) a picker around them stops theirs
@@ -172,7 +175,7 @@ struct AppShell: View {
             }
             .onAppear {
                 ReviewPrompt.noteLaunch()
-                let c = core; model.onWritten = { [weak c] in c?.rescan() }
+                let c = core; model.onWritten = { [weak c] in c?.rescan() }; model.onLetGo = { [weak c] in c?.notebookClosed() }
                 model.coreTrash = core.trash
                 if UserDefaults.standard.bool(forKey: "styliSample"), sampleFeed == nil {
                     sampleFeed = TourFeed.make()

@@ -70,7 +70,7 @@ public final class NotebookLock {
     // ---- The core's side (any thread) ----
 
     public func free(_ dir: String) -> Bool {
-        synchronized { let d = file(dir); return !isShut && !(opened + saving).contains { $0.disk == d } }
+        synchronized { let d = file(dir).path; return !isShut && !(opened + saving).contains { $0.disk?.path == d } } // as text, so an accent spelled another way on disk still matches
     }
 
     public func hold(_ dir: String) -> Bool {

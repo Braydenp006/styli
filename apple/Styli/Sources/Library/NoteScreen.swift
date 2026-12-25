@@ -701,7 +701,7 @@ struct CoverEditor: View {
                 if page.revision != seen { seen = page.revision; save() }
             }
         }
-        .onDisappear { save() }
+        .onDisappear { save(); model.coverDone(note) }
     }
 
     private func save() {

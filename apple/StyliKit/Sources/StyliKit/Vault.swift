@@ -951,8 +951,8 @@ public final class Vault {
         if !root.isDir { return false }
         lock.catchUp { e in
             let clean = lib.root.allFolders().filter { savedFolder[$0] == folderFingerprint($0) }
-            func at(_ d: URL?) -> (Folder, NoteFile)? { d.flatMap { x in lib.root.allFiles().first { $0.1.disk == x } } }
-            func home(_ d: URL) -> Folder? { d.parentDir == root ? lib.root : lib.root.allFolders().first { $0.disk == d.parentDir } }
+            func at(_ d: URL?) -> (Folder, NoteFile)? { d.flatMap { x in lib.root.allFiles().first { $0.1.disk?.path == x.path } } } // as text: see NotebookLock.free
+            func home(_ d: URL) -> Folder? { d.parentDir == root ? lib.root : lib.root.allFolders().first { $0.disk?.path == d.parentDir.path } }
             let dirs = [e.from, e.to].compactMap { $0 }
             let now = dirs.filter { $0.isDir }
             if now.contains(where: { home($0) == nil }) { return false } // its folder is new too: [rescan] finds that first

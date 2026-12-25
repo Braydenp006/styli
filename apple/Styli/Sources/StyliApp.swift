@@ -25,15 +25,11 @@ struct StyliApp: App {
 }
 
 private struct Root: View {
-    @EnvironmentObject private var folder: NotesFolder
     @EnvironmentObject private var core: CoreBridge
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
         AppShell()
-            .onChange(of: folder.url, initial: true) { _, url in
-                if let url { core.open(notes: url) } else { core.close() }
-            }
             .onChange(of: core.api != nil) { _, open in
                 if open {
                     AudireRecorder.shared.leftovers(core) // recordings an earlier run left unfinished

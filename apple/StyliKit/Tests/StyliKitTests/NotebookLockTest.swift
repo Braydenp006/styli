@@ -57,6 +57,33 @@ final class NotebookLockTest: XCTestCase {
         XCTAssertTrue(v.lock.hold("F/N.ink"))
     }
 
+    func testAnAccentSpelledTheOtherWayIsTheSameNote() throws { // Apple's disk can spell é as e and an accent, and the core reads its names from there
+        let c = try lib.newFile(f, "Caf\u{E9}"); settled()
+        XCTAssertTrue(v.lock.use(c))
+        XCTAssertFalse(v.lock.hold("F/Cafe\u{301}.ink")); XCTAssertFalse(v.lock.free("F/Cafe\u{301}.ink"))
+        v.lock.leave(c); settled()
+        XCTAssertTrue(v.lock.hold("F/Cafe\u{301}.ink")); XCTAssertFalse(v.lock.use(c))
+    }
+
+    // Drawn on while away from the atrium, with another device's page arriving as the note is still open: the core waits, is told
+    // when the note is closed and saved, and then has both.
+    func testAnOfflineStrokeIsOnDiskBeforeAWaitingPullIsLetIn() throws {
+        let page = try file(dir, "F/N.ink").listFiles()!.filter { $0.lastPathComponent.hasPrefix("page-") }.single
+        var pulled: Data?
+        v.onLetGo = { [v] in if v!.lock.hold("F/N.ink") { pulled = page.bytes; v!.lock.release("F/N.ink", "") } } // as CoreBridge.notebookClosed has the core try again
+        XCTAssertTrue(v.lock.use(n))
+        let before = page.bytes
+        ink(n, 9); _ = v.autosave(lib, n); _ = v.flush(); _ = v.autosave(lib, n)
+        XCTAssertFalse(v.lock.hold("F/N.ink")) // the pull arrives: saved, but still open
+        XCTAssertNil(pulled)
+        ink(n, 20)
+        v.lock.leave(n); settled()
+        XCTAssertGreaterThan(try XCTUnwrap(pulled).count, before.count)
+        XCTAssertTrue(v.afterCore(lib))
+        XCTAssertTrue(v.attachPages(n, n.disk!, try v.readPages(n.disk!)))
+        XCTAssertEqual(3, n.notebook!.current.items.count)
+    }
+
     func testANewNoteIsNotGivenBeforeItsPagesAreWritten() throws {
         let gate = CountDownLatch(1)
         v.beforeWrite = { gate.await() }
