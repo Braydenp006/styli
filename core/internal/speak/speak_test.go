@@ -1,6 +1,7 @@
 package speak
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,18 +11,21 @@ var now = time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC) // a Friday
 
 func TestTemplatesAreWhole(t *testing.T) {
 	ts := Templates()
-	if len(ts) != 10 || ts[len(ts)-1].Name != Plain {
+	if len(ts) != 11 || ts[len(ts)-1].Name != Plain {
 		t.Fatal(len(ts))
 	}
 	for _, x := range ts {
-		if x.About == "" || x.Spoken == "" || !strings.HasPrefix(x.Text, "# ") {
+		if x.About == "" || x.Spoken == "" || !strings.HasPrefix(x.Text, "# ") && !x.IsMeeting() {
 			t.Errorf("%+v", x)
 		}
 		if got := Picked(ts, " \""+strings.ToUpper(x.Name)+"\".\n"); got.Name != x.Name {
 			t.Errorf("%s picked as %s", x.Name, got.Name)
 		}
 	}
-	if got := Picked(ts, "I think it is a poem"); got.Name != Plain {
+	if got := Picked(ts, "I think it is a poem"); !got.IsMeeting() {
+		t.Error(got.Name)
+	}
+	if got := Picked(slices.DeleteFunc(slices.Clone(ts), Template.IsMeeting), "a poem"); got.Name != Plain { // into a note
 		t.Error(got.Name)
 	}
 	if ask := WriteAsk(ts[4], "a >>> b", now); !strings.Contains(ask, "# 2026-12-25") || strings.Contains(ask, "a >>>") {

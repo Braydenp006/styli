@@ -249,6 +249,9 @@ func (c *Core) FillOut(id string, replace bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), audireFillTimeout)
 	defer cancel()
 	err := c.fillOut(ctx, id, replace)
+	if err == nil {
+		err = c.nameSpoken(id)
+	}
 	c.Rescan()
 	return audirePlain(err)
 }
@@ -296,6 +299,8 @@ func (c *Core) fillInBackground(id string) bool {
 		defer cancel()
 		if err := c.fillOut(ctx, id, false); err != nil {
 			c.logf("audire: filling out %s: %v", id, err)
+		} else if err := c.nameSpoken(id); err != nil {
+			c.logf("audire: naming %s: %v", id, err)
 		}
 		c.Rescan()
 	}()

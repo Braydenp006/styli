@@ -77,8 +77,15 @@ func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Con
 		return "", ErrEdited
 	}
 	made := audire.MadeTag(note, raws...)
-	if ok && sec.Spoken {
-		words, err := SpokenWords(v, id, sec.Of)
+	best := sec.Best
+	// A spoken note is written in its template. A first write-up of one recording, with nothing typed beside it, is in
+	// whichever template fits what was said, Meeting among them.
+	if ok && sec.Spoken || !ok && len(srcs) == 1 && len(audire.UserNotes(note)) == 0 {
+		of := sec.Of
+		if !ok {
+			of = srcs[0].Audio
+		}
+		words, err := SpokenWords(v, id, of)
 		if err != nil {
 			return "", err
 		}
@@ -86,11 +93,20 @@ func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Con
 		if err != nil {
 			return "", err
 		}
-		body, used, err := WriteSpoken(ctx, askFn, ts, words, sec.As, time.Now())
+		t, picked, err := pickSpoken(ctx, askFn, ts, words, sec.As)
 		if err != nil {
 			return "", err
 		}
-		return made, writeSection(v, id, force, func(note []byte) []byte { return audire.PutSpoken(note, made, used, sec.Of, body) })
+		if picked {
+			best = t.Name
+		}
+		if !t.IsMeeting() {
+			body, used, err := WriteSpoken(ctx, askFn, t, words, time.Now())
+			if err != nil {
+				return "", err
+			}
+			return made, writeSection(v, id, force, func(note []byte) []byte { return audire.PutSpoken(note, made, used, of, best, body) })
+		}
 	}
 	var answers []string
 	for _, ask := range audire.Asks(note, srcs, 0) {
@@ -102,7 +118,7 @@ func FillOutWith(ctx context.Context, v *vault.Vault, askFn func(ctx context.Con
 	}
 	body := audire.Clean(answers, srcs)
 
-	return made, writeSection(v, id, force, func(note []byte) []byte { return audire.PutSection(note, made, body) })
+	return made, writeSection(v, id, force, func(note []byte) []byte { return audire.PutSection(note, made, best, body) })
 }
 
 // writeSection writes the section over the note as it is now: the person may have typed meanwhile, and only the section

@@ -44,7 +44,7 @@ func saidIn(t *testing.T, c *Core, id, words string) string {
 		t.Fatal(err)
 	}
 	cues, _ := json.Marshal([]map[string]any{{"start_ms": 0, "end_ms": 4000, "text": words}})
-	if err := c.PutWords(id, audio, string(cues)); err != nil {
+	if err := c.PutWords(id, audio, string(cues), ""); err != nil {
 		t.Fatal(err)
 	}
 	return audio
@@ -80,7 +80,7 @@ func TestASpokenNoteIsWrittenUpNamedAndSwitched(t *testing.T) {
 		t.Fatalf("%s\n%s", p, text)
 	}
 
-	if js := c.SpeakTemplatesJSON(); !strings.HasPrefix(js, `["Visit",`) {
+	if js := c.SpeakTemplatesJSON(); !strings.HasPrefix(js, `[{"name":"Visit",`) {
 		t.Fatal(js)
 	}
 	if err := c.WriteSpoken(id, "", "Visit", false); err != nil { // switched, from the same words
@@ -106,6 +106,66 @@ func TestASpokenNoteIsWrittenUpNamedAndSwitched(t *testing.T) {
 	}
 }
 
+// A recording made with a plain tap is written up in what fits it, and any recording can be switched, meetings too.
+func TestARecordingIsWrittenUpAsWhatItIs(t *testing.T) {
+	c, _ := pathTablet(t, nil)
+	url, n := sayer(t, "Hours", "# Smith job\n\nx", "### Summary\nBudget.", "# Budget\n\n- y")
+	c.SetAudireReader(true, url, "chat")
+	c.SetAudireTapOnly(true)
+	id, _ := spoken(t, c, "eight to four at Smith")
+	if err := c.FillOut(id, false); err != nil {
+		t.Fatal(err)
+	}
+	section := func(want string) {
+		t.Helper()
+		if js, err := c.RecordingsJSON(id); err != nil || !strings.Contains(js, want) {
+			t.Fatal(js, err)
+		}
+	}
+	if p, text := noteOf(t, c, id); p != "Audire/Smith job.md" || !strings.HasSuffix(text, "# Smith job\n\nx\n") {
+		t.Fatalf("%s\n%s", p, text)
+	}
+	section(`"spoken":true,"as":"Hours","best":"Hours"`)
+	if err := c.WriteSpoken(id, "", "Meeting", false); err != nil {
+		t.Fatal(err)
+	}
+	section(`"spoken":false,"as":"","best":"Hours"`)
+	if err := c.WriteSpoken(id, "", "Idea", false); err != nil {
+		t.Fatal(err)
+	}
+	section(`"spoken":true,"as":"Idea","best":"Hours"`)
+	_, was := noteOf(t, c, id)
+	c.SetAudireReader(true, "", "")
+	if err := c.WriteSpoken(id, "", "Meeting", false); err == nil {
+		t.Fatal("written with no reader")
+	}
+	if _, text := noteOf(t, c, id); text != was || *n != 4 {
+		t.Fatalf("a write-up that failed changed the note (%d asks):\n%s", *n, text)
+	}
+
+	url, n = sayer(t, "### Summary\nBudget.") // typed beside it: notes of a meeting, so nothing is asked but that
+	c.SetAudireReader(true, url, "chat")
+	id, _ = spoken(t, c, "eight to four at Smith")
+	_, ver, _ := c.v.ReadNote(id)
+	if _, err := c.v.WriteNote(id, []byte("Budget?\n"), ver); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.FillOut(id, false); err != nil || *n != 1 {
+		t.Fatal(err, *n)
+	}
+	section(`"spoken":false`)
+
+	var kinds []struct{ Name, Example string }
+	if err := json.Unmarshal([]byte(c.SpeakTemplatesJSON()), &kinds); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range kinds {
+		if k.Example == "" || strings.Contains(k.Example, "{{") || k.Name == "Hours" && !strings.Contains(k.Example, "**Total: 11 hours**") {
+			t.Errorf("%s: %s", k.Name, k.Example)
+		}
+	}
+}
+
 func TestSpokenWordsAreKeptWithNoReader(t *testing.T) {
 	c, _ := pathTablet(t, nil)
 	c.SetAudireReader(true, "", "")
@@ -118,7 +178,7 @@ func TestSpokenWordsAreKeptWithNoReader(t *testing.T) {
 		t.Fatalf("%s\n%s", p, text)
 	}
 	js, err := c.RecordingsJSON(id)
-	if err != nil || !strings.Contains(js, `"spoken":true,"as":"Hours","plain":true`) {
+	if err != nil || !strings.Contains(js, `"spoken":true,"as":"Hours","best":"","plain":true`) {
 		t.Fatal(js, err)
 	}
 	url, _ := sayer(t, "# Late\n\nMilk")

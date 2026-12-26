@@ -12,24 +12,28 @@ import (
 	"styli/core/internal/vault"
 )
 
-// WriteSpoken has a reader write what a person said as a note, and answers it with the name of the template used.
-// ts is the templates to pick from (SpeakTemplates), and template the name of the one the person chose; "" lets the
-// reader pick. Speech too long for the reader comes back
-// as it was said. askFn is a reader or an on-device runner, as in FillOutWith.
-func WriteSpoken(ctx context.Context, askFn func(ctx context.Context, system, user string) (string, error), ts []speak.Template, words, template string, now time.Time) (note, used string, err error) {
-	if askFn == nil {
-		return "", "", ErrNoReader
+// pickSpoken is the template to write words in: the one of ts the person chose, or, when that is "" or gone, the one the
+// reader picks (picked is then true). Speech longer than a spoken note is a meeting, when ts has it.
+func pickSpoken(ctx context.Context, askFn func(ctx context.Context, system, user string) (string, error), ts []speak.Template, words, template string) (t speak.Template, picked bool, err error) {
+	if i := slices.IndexFunc(ts, func(t speak.Template) bool { return t.Name == template }); i >= 0 {
+		return ts[i], false, nil
 	}
+	if len(words) > speak.MaxWords {
+		return speak.Picked(ts, ""), true, nil
+	}
+	answer, err := askFn(ctx, promptFor("speakpick"), speak.PickAsk(ts, words))
+	if err != nil {
+		return speak.Template{}, false, err
+	}
+	return speak.Picked(ts, answer), true, nil
+}
+
+// WriteSpoken has a reader write what a person said as a note in the template t (pickSpoken). Speech too long for the
+// reader comes back as it was said. askFn is a reader or an on-device runner, as in FillOutWith.
+func WriteSpoken(ctx context.Context, askFn func(ctx context.Context, system, user string) (string, error), t speak.Template, words string, now time.Time) (note, used string, err error) {
 	if len(words) > speak.MaxWords { // shortcut: not written up; split it as audire.Asks does if people speak this long
 		return speak.Finish("", words, now), speak.Plain, nil
 	}
-	pick := template
-	if !slices.ContainsFunc(ts, func(t speak.Template) bool { return t.Name == pick }) { // none chosen, or it is gone
-		if pick, err = askFn(ctx, promptFor("speakpick"), speak.PickAsk(ts, words)); err != nil {
-			return "", "", err
-		}
-	}
-	t := speak.Picked(ts, pick)
 	answer, err := askFn(ctx, promptFor("speak"), speak.WriteAsk(t, words, now))
 	if err != nil {
 		return "", "", err
@@ -74,15 +78,30 @@ func SpeakTemplates(v *vault.Vault, kept map[string]bool) ([]speak.Template, err
 	return own, nil
 }
 
-// SpokenWords is what was said in the recording audio of note id, as one text.
+// SpokenWords is what was said in the recording audio of note id, or with audio "" in all of its recordings, as one text.
 func SpokenWords(v *vault.Vault, id, audio string) (string, error) {
-	_, cues, err := audire.ReadTranscript(v, id, audio)
-	if err != nil {
-		return "", err
+	audios := []string{audio}
+	if audio == "" {
+		g, err := v.Get(id)
+		if err != nil {
+			return "", err
+		}
+		audios = nil
+		for _, r := range audire.List(g) {
+			if r.Transcript != "" {
+				audios = append(audios, r.Audio)
+			}
+		}
 	}
 	var said []string
-	for _, c := range cues {
-		said = append(said, c.Text)
+	for _, a := range audios {
+		_, cues, err := audire.ReadTranscript(v, id, a)
+		if err != nil {
+			return "", err
+		}
+		for _, c := range cues {
+			said = append(said, c.Text)
+		}
 	}
 	return strings.TrimSpace(strings.Join(said, " ")), nil
 }
@@ -105,7 +124,11 @@ func AddSpoken(ctx context.Context, askFn func(ctx context.Context, system, user
 		}
 		return plain, nil
 	}
-	note, used, err := WriteSpoken(ctx, askFn, ts, words, "", now)
+	t, _, err := pickSpoken(ctx, askFn, slices.DeleteFunc(slices.Clone(ts), speak.Template.IsMeeting), words, "") // a meeting is a note's own
+	if err != nil {
+		return plain, err
+	}
+	note, used, err := WriteSpoken(ctx, askFn, t, words, now)
 	if err != nil {
 		return plain, err
 	}

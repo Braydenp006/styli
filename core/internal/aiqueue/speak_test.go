@@ -13,6 +13,15 @@ import (
 	"styli/core/internal/speak"
 )
 
+// pickAndWrite is what filling out does with a spoken note.
+func pickAndWrite(ask func(context.Context, string, string) (string, error), ts []speak.Template, words, chosen string, now time.Time) (note, used string, err error) {
+	t, _, err := pickSpoken(context.Background(), ask, ts, words, chosen)
+	if err != nil || t.IsMeeting() {
+		return "", t.Name, err
+	}
+	return WriteSpoken(context.Background(), ask, t, words, now)
+}
+
 func TestWriteSpoken(t *testing.T) {
 	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
 	var asked []string
@@ -23,16 +32,21 @@ func TestWriteSpoken(t *testing.T) {
 			return answers[len(asked)-1], nil
 		}
 	}
-	note, used, err := WriteSpoken(context.Background(), says("To-do list", "# To do\n\n- [ ] Call mom"), speak.Templates(), "call mom", "", now)
+	note, used, err := pickAndWrite(says("To-do list", "# To do\n\n- [ ] Call mom"), speak.Templates(), "call mom", "", now)
 	if err != nil || used != "To-do list" || note != "# To do\n\n- [ ] Call mom\n" || len(asked) != 2 || !strings.Contains(asked[1], "TEMPLATE, To-do list") {
 		t.Fatal(note, used, err, asked)
 	}
-	if _, used, err = WriteSpoken(context.Background(), says("# J"), speak.Templates(), "call mom", "Journal", now); err != nil || used != "Journal" || len(asked) != 1 {
+	if _, used, err = pickAndWrite(says("# J"), speak.Templates(), "call mom", "Journal", now); err != nil || used != "Journal" || len(asked) != 1 {
 		t.Fatal(used, err, len(asked)) // a chosen template is not asked about
 	}
 	long := strings.Repeat("word ", speak.MaxWords)
-	if note, _, err = WriteSpoken(context.Background(), says(), speak.Templates(), long, "", now); err != nil || strings.TrimSpace(note) != strings.TrimSpace(long) {
+	if note, _, err = pickAndWrite(says(), speak.Templates(), long, "Journal", now); err != nil || strings.TrimSpace(note) != strings.TrimSpace(long) {
 		t.Fatal("long speech was lost", err)
+	}
+	for _, c := range []struct{ words, answer string }{{long, ""}, {"hello all", "Meeting"}, {"hello all", "I can't tell"}} {
+		if _, used, err = pickAndWrite(says(c.answer), speak.Templates(), c.words, "", now); err != nil || used != speak.Meeting {
+			t.Fatal(c.answer, used, err)
+		}
 	}
 }
 
@@ -55,7 +69,7 @@ func TestSpeakOnAReader(t *testing.T) {
 	ts := append([]speak.Template{own}, speak.Templates()...)
 	right := 0
 	for _, c := range cases {
-		note, used, err := WriteSpoken(context.Background(), ask, ts, c[1], "", time.Now())
+		note, used, err := pickAndWrite(ask, ts, c[1], "", time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -90,6 +90,7 @@ type SectionState struct {
 	Written string `json:"written"` // changes each time the section is written, so the apps know to show the new text
 	Spoken  bool   `json:"spoken"`  // a spoken note's write-up: As is its template
 	As      string `json:"as"`
+	Best    string `json:"best"`  // the template the reader picked, "" when it never did: the one to recommend
 	Plain   bool   `json:"plain"` // spoken, and still the words as they were said: no reader has written them up
 }
 
@@ -123,7 +124,7 @@ func State(v *vault.Vault, id string, filling bool) (NoteState, error) {
 	}
 	if sec, ok := FindSection(note); ok {
 		out.Section = &SectionState{Edited: sec.Edited(), Changed: !sec.Spoken && sec.Made != MadeTag(note, raws...), Written: sec.Made + " " + sec.Sum,
-			Spoken: sec.Spoken, As: sec.As, Plain: sec.Spoken && sec.Made == ""}
+			Spoken: sec.Spoken, As: sec.As, Best: sec.Best, Plain: sec.Spoken && sec.Made == ""}
 	}
 	return out, nil
 }
