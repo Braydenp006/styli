@@ -33,6 +33,12 @@ extension View {
             .contentShape(StyShape.md)
     }
 
+    /// The honey button at a page's bottom right (a new note, a recording).
+    func styHoneyFab() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return frame(width: 60, height: 60).background(Sty.honey, in: shape).styDepth(.card, in: shape)
+    }
+
     /// Shows `content` as a floating dialog (usually a DialogCard) while `item` is set, centred over a dimmed screen.
     func styDialog<Item: Identifiable, C: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> C) -> some View {
         modifier(DialogHost(item: item, content: content))

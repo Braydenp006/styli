@@ -88,10 +88,11 @@ struct SettingsView: View {
     private var wide: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
+                Text("Settings").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1)
                 Spacer(minLength: 0)
                 HelpButton(section: .settings)
             }
+            .frame(minHeight: StySize.touch)
             .padding(.trailing, statusColumn) // clear of the Duo's status icons
             Text("Changes apply automatically.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
             HStack(alignment: .top, spacing: StySize.space5) {
@@ -110,7 +111,7 @@ struct SettingsView: View {
             }
             .padding(.top, StySize.space4)
         }
-        .padding(StySize.space5)
+        .padding(.horizontal, StySize.space6).padding(.top, StySize.space2).padding(.bottom, StySize.space5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
     }
@@ -121,10 +122,11 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text("Settings").font(StyType.title).foregroundStyle(Sty.ink)
+                        Text("Settings").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1)
                         Spacer(minLength: 0)
                         HelpButton(section: .settings)
                     }
+                    .frame(minHeight: StySize.touch)
                     .padding(.trailing, statusColumn) // clear of the Duo's status icons
                     Text("Changes apply automatically.").font(StyType.body).foregroundStyle(Sty.inkMuted).padding(.top, StySize.space2)
                         .padding(.trailing, statusColumn)
@@ -134,7 +136,7 @@ struct SettingsView: View {
                         .padding(.trailing, statusColumn)
                     if query.isEmpty { ReviewButton().padding(.top, StySize.space6) }
                 }
-                .padding(StySize.space4)
+                .padding(.horizontal, StySize.space3).padding(.top, StySize.space2).padding(.bottom, StySize.space4)
             }
             .contentMargins(.bottom, 110, for: .scrollContent) // the end of the page clears the menu pill
             .styTrackScrollMinimize()
@@ -155,7 +157,7 @@ struct SettingsView: View {
                     .padding(.trailing, statusColumn)
                     page(g).padding(.trailing, statusColumn)
                 }
-                .padding(.horizontal, StySize.space4).padding(.top, StySize.space2)
+                .padding(.horizontal, StySize.space3).padding(.top, StySize.space2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Sty.bg.ignoresSafeArea())
                 .toolbar(.hidden, for: .navigationBar)

@@ -29,6 +29,7 @@ struct NexusView: View {
     @Environment(\.tourFeed) private var tour // the first-run tour's made-up map, shown in place of the atrium's
     @Environment(\.sideBarRoom) private var sideBarRoom
     @Environment(\.statusColumn) private var statusColumn
+    @Environment(\.horizontalSizeClass) private var width
     @EnvironmentObject private var folder: NotesFolder
     var visible = true // false while another section shows over it on iPad, which keeps it so the map is not rebuilt
     var newPath: Binding<Bool> = .constant(false) // the menu bar's Nexus shortcut asks for a new path
@@ -64,9 +65,10 @@ struct NexusView: View {
     private func chrome(_ m: NexusMap) -> some View {
         let topics = m.groups().filter { $0.topic >= 0 }
         return VStack(alignment: .leading, spacing: StySize.space3) {
-            HStack(alignment: .center, spacing: StySize.space2) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: StySize.space2) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text("Nexus").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
+                        .frame(minHeight: StySize.touch)
                     Text("\(m.size.formatted()) connected \(m.size == 1 ? "idea" : "ideas") \u{2022} \(asList ? "List view" : pathsOpen ? "Paths view" : "Graph view")")
                         .font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1)
                 }
@@ -101,7 +103,7 @@ struct NexusView: View {
                 .tourTarget("nexus.search")
             }
         }
-        .padding(.horizontal, StySize.space4).padding(.top, StySize.space3).padding(.bottom, StySize.space3)
+        .padding(.horizontal, width == .compact ? StySize.space3 : StySize.space6).padding(.top, StySize.space2).padding(.bottom, StySize.space3)
         .background(Sty.bg)
     }
 
@@ -1246,11 +1248,13 @@ private struct PathsSheet<Content: View>: View {
 /// While the map is asked for: the page's head and a faint chart that pulse quietly where the real ones will land, so the
 /// screen answers at once instead of showing a line of text.
 private struct NexusSkeleton: View {
+    @Environment(\.horizontalSizeClass) private var width
     @State private var lit = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
-            Text("Nexus").font(StyType.title).foregroundStyle(Sty.ink)
+            Text("Nexus").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1)
+                .frame(minHeight: StySize.touch)
             Capsule().fill(Sty.raise).frame(width: 180, height: 12)
             HStack(spacing: StySize.space2) {
                 ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Sty.raise).frame(width: 84, height: 34) }
@@ -1266,8 +1270,8 @@ private struct NexusSkeleton: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(.horizontal, StySize.space5)
-        .padding(.top, StySize.space4)
+        .padding(.horizontal, width == .compact ? StySize.space3 : StySize.space6)
+        .padding(.top, StySize.space2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(lit ? 0.5 : 0.95)
         .onAppear {

@@ -22,7 +22,9 @@ struct TrashView: View {
         return VStack(alignment: .leading, spacing: 0) {
             if items.isEmpty && !selecting {
                 // Nothing in the trash: Brayden's empty page, the broken column, with only the help button over it.
-                HStack { Spacer(minLength: 0); HelpButton(section: .trash) }.padding(.trailing, statusColumn)
+                HStack { Spacer(minLength: 0); HelpButton(section: .trash) }
+                    .frame(minHeight: StySize.touch)
+                    .padding(.trailing, statusColumn)
                 EmptyPage(kind: .trash)
             } else {
             bar(items, compact)
@@ -41,7 +43,7 @@ struct TrashView: View {
             }
         }
         .padding(.horizontal, compact ? StySize.space3 : StySize.space6)
-        .padding(.top, StySize.space5)
+        .padding(.top, StySize.space2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .styDialog(isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
@@ -63,6 +65,7 @@ struct TrashView: View {
                     Button("Restore") { restore(picked) }.buttonStyle(StyButtonStyle()).disabled(picked.isEmpty)
                     Button("Delete for good") { ask = picked }.buttonStyle(StyButtonStyle()).disabled(picked.isEmpty)
                 }
+                .frame(minHeight: StySize.touch)
             }.scrollClipDisabled()
         } else {
             // Select and Empty trash on the header's line; Trash settings below as an underlined honey link (DESIGN.md, iPhone layout).
@@ -73,6 +76,7 @@ struct TrashView: View {
                     Button("Empty trash") { ask = items }.buttonStyle(StyButtonStyle()).disabled(items.isEmpty)
                     HelpButton(section: .trash)
                 }
+                .frame(minHeight: StySize.touch)
                 .padding(.trailing, statusColumn) // clear of the Duo's status icons
                 Button(action: onSettings) { Text("Trash settings").underline().font(StyType.ui).foregroundStyle(Sty.honeyText) }
                     .buttonStyle(.plain).frame(minHeight: StySize.touch)

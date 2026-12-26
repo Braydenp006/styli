@@ -41,12 +41,24 @@ struct AudireView: View {
     /// What Import audio files offers: every sound, and Ogg by its names, which the system doesn't count as sound everywhere.
     private static let sounds = [UTType.audio] + ["opus", "ogg", "oga"].compactMap { UTType(filenameExtension: $0) }
     @State private var importing = false // the file picker of Import audio files shows
+    @State private var drop: Drop? // the drop-down of the page's own that shows, if any
+
+    /// The three drop-downs the page draws itself, as the Tabularium's: its own card over the page, not the system's menu.
+    private enum Drop: Hashable { case add, sort, template }
+
+    /// Where each drop-down's button is, so its card opens under it.
+    private struct DropAnchor: PreferenceKey {
+        static let defaultValue: [Drop: Anchor<CGRect>] = [:]
+        static func reduce(value: inout [Drop: Anchor<CGRect>], nextValue: () -> [Drop: Anchor<CGRect>]) {
+            value.merge(nextValue()) { _, newer in newer }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space4) {
             if let id = showing {
                 AudireNoteView(id: id, onBack: { showing = nil }, onOpen: open)
-            } else if let l = list, l.isEmpty, folders.isEmpty, rec.finishing.isEmpty, tour == nil, error == nil {
+            } else if nothingYet {
                 // Nothing recorded yet: Brayden's empty Audire, its Record Audio starting a recording as Record does.
                 speakRow
                 HStack {
@@ -60,10 +72,16 @@ struct AudireView: View {
                 listView
             }
         }
-        .padding(.horizontal, width == .compact ? StySize.space4 : StySize.space6)
-        .padding(.top, StySize.space5)
+        .padding(.horizontal, width == .compact ? StySize.space3 : StySize.space6)
+        .padding(.top, StySize.space2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
+        .overlay(alignment: .bottomTrailing) { micButton }
+        .overlayPreferenceValue(DropAnchor.self) { a in
+            GeometryReader { g in
+                if let d = drop, let b = a[d] { dropCard(d, g[b], g.size) }
+            }
+        }
         .onAppear { rec.makingForShots() }
         .fileImporter(isPresented: $importing, allowedContentTypes: Self.sounds, allowsMultipleSelection: true) { result in
             switch result {
@@ -107,6 +125,7 @@ struct AudireView: View {
         } message: {
             Text("The notes, their audio and their transcripts go to the trash on this device and, when they sync, on the atrium and your other devices. You can bring them back from the trash.")
         }
+        .onChange(of: showing) { _, id in if id != nil { drop = nil } } // a note's recordings take the page: the card goes
         .onChange(of: inFolder) { _, _ in picked = [] } // only what shows can be picked
         .opensNote($opening, root: folder.url, core: core)
     }
@@ -115,6 +134,99 @@ struct AudireView: View {
     private func record() {
         guard rec.note == nil, !rec.starting, core.api != nil else { return }
         if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true }
+    }
+
+    /// Nothing recorded yet and nothing to show: the page speaks its own invitation, and Record is not over it.
+    private var nothingYet: Bool {
+        guard let l = list else { return false }
+        return l.isEmpty && folders.isEmpty && rec.finishing.isEmpty && tour == nil && error == nil
+    }
+
+    /// Open a drop-down, or close it when it already shows, as the Tabularium's buttons do.
+    private func toggle(_ d: Drop) {
+        withAnimation(styMotion(.spring(duration: 0.25))) { drop = drop == d ? nil : d }
+    }
+
+    /// One of the page's drop-downs, its card under its button: a row closes the card first, then does its thing.
+    @ViewBuilder private func dropCard(_ d: Drop, _ btn: CGRect, _ size: CGSize) -> some View {
+        let close: () -> Void = { withAnimation(styMotion(.spring(duration: 0.25))) { drop = nil } }
+        StyPopout(btn: btn, size: size, close: close) {
+            switch d {
+            case .add:
+                StyPopoutRow(text: inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))", enabled: core.api != nil) {
+                    close()
+                    naming = inFolder ?? "Audire"
+                }
+                StyPopoutRow(text: "Import audio files", enabled: core.api != nil) {
+                    close()
+                    importing = true
+                }
+            case .sort:
+                ForEach(Self.sorts.indices, id: \.self) { i in
+                    StyPopoutRow(text: Self.sorts[i], on: sortBy == i) {
+                        close()
+                        sortBy = i
+                    }
+                }
+            case .template:
+                StyPopoutRow(text: "Any template", on: speakAs.isEmpty) {
+                    close()
+                    speakAs = ""
+                }
+                ForEach(templates, id: \.self) { t in
+                    StyPopoutRow(text: t, on: speakAs == t) {
+                        close()
+                        speakAs = t
+                    }
+                }
+            }
+        }
+    }
+
+    /// Record, over the list's bottom right corner: the honey button, as the Tabularium's add button.
+    @ViewBuilder private var micButton: some View {
+        if showing == nil, !selecting, !nothingYet, (rec.note == nil && !rec.starting) || tour != nil {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                record()
+            } label: {
+                Image(systemName: "mic.fill").font(.system(size: 24, weight: .medium)).foregroundStyle(Sty.onHoney).styHoneyFab()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Record")
+            .tourTarget("audire.record")
+            .disabled(core.api == nil && tour == nil)
+            .opacity(core.api == nil && tour == nil ? 0.5 : 1)
+            .padding(.trailing, width == .compact ? cornerMargin(statusColumn) : StySize.space6)
+            .padding(.bottom, cornerMargin(statusColumn))
+        }
+    }
+
+    /// The small pill the list's row buttons wear: the sort and Select, and Select all and Done while selecting.
+    private func pill(_ label: some View, doing act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            label
+                .font(StyType.ui)
+                .foregroundStyle(Sty.ink)
+                .lineLimit(1)
+                .padding(.horizontal, StySize.space3)
+                .frame(minHeight: 34)
+                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
+                .contentShape(StyShape.md)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Select needs something to pick: the API, no tour, and a recording on the page.
+    private var canSelect: Bool { core.api != nil && tour == nil && !(list ?? []).isEmpty }
+
+    /// What Select all picks: the recordings showing that can be picked.
+    private var pickableNow: [String] { shownNow.filter(pickable).map(\.note) }
+
+    /// Every pickable recording is picked: Select all then clears them.
+    private var allPicked: Bool {
+        let c = pickableNow
+        return !c.isEmpty && c.allSatisfy(picked.contains)
     }
 
     /// Speak a note: a new note every time, written up from what is said. No notice about recording people: it is the
@@ -129,22 +241,19 @@ struct AudireView: View {
             } label: { Label("Speak a note", systemImage: "mic").frame(maxWidth: .infinity) }
                 .buttonStyle(StyButtonStyle())
                 .disabled(rec.note != nil || rec.starting || core.api == nil || tour != nil)
-            Menu {
-                Picker("Write it as", selection: $speakAs) {
-                    Text("Any template").tag("")
-                    ForEach(templates, id: \.self) { Text($0).tag($0) }
-                }
-            } label: {
+            Button { toggle(.template) } label: {
                 HStack(spacing: 6) {
                     Text(speakAs.isEmpty ? "Any template" : speakAs).font(StyType.ui).foregroundStyle(Sty.ink).lineLimit(1)
                     Image(systemName: "arrowtriangle.down.fill").font(.system(size: 8)).foregroundStyle(Sty.inkMuted)
+                        .rotationEffect(.degrees(drop == .template ? 180 : 0))
                 }
                 .padding(.horizontal, StySize.space3)
                 .frame(minHeight: StySize.touch)
                 .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
                 .contentShape(StyShape.md)
             }
-            .menuStyle(.button).buttonStyle(.plain)
+            .buttonStyle(.plain)
+            .anchorPreference(key: DropAnchor.self, value: .bounds) { [.template: $0] }
             .accessibilityLabel("Write it as, \(speakAs.isEmpty ? "any template" : speakAs)")
         }
     }
@@ -263,6 +372,7 @@ struct AudireView: View {
     }
 
     private func open(_ path: String) {
+        drop = nil
         guard let root = folder.url else { return }
         let url = root.appendingPathComponent(path)
         opening = LocalNote(rel: path, url: url, name: url.deletingPathExtension().lastPathComponent, modified: Date())
@@ -301,47 +411,45 @@ struct AudireView: View {
         }
     }
 
-    /// Under the folders, over the list: the list's name on the left and its order on the right, as a quiet pill menu.
+    /// Under the folders, over the list: the list's name on the left, then its order and Select on the right, in small
+    /// pills. While selecting, Select all takes the sort button's place and Done Select's, so nothing jumps.
     private var sortRow: some View {
         HStack(spacing: StySize.space2) {
             Text(inFolder.map { Audire.folderName($0) } ?? "All recordings").font(StyType.heading).foregroundStyle(Sty.ink).lineLimit(1)
             Spacer(minLength: StySize.space2)
-            Menu {
-                Picker("Sort by", selection: $sortBy) {
-                    ForEach(Self.sorts.indices, id: \.self) { i in Text(Self.sorts[i]).tag(i) }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(Self.sorts[min(max(sortBy, 0), Self.sorts.count - 1)]).font(StyType.ui).foregroundStyle(Sty.ink).lineLimit(1)
+            if selecting {
+                pill(Text("Select all")) { picked = allPicked ? [] : Set(pickableNow) }
+                    .disabled(pickableNow.isEmpty)
+                    .opacity(pickableNow.isEmpty ? 0.5 : 1)
+                    .accessibilityLabel(allPicked ? "Select none" : "Select all")
+                pill(Text("Done")) { endSelecting() }
+            } else {
+                pill(HStack(spacing: 6) {
+                    Text(Self.sorts[min(max(sortBy, 0), Self.sorts.count - 1)])
                     Image(systemName: "arrowtriangle.down.fill").font(.system(size: 8)).foregroundStyle(Sty.inkMuted)
+                        .rotationEffect(.degrees(drop == .sort ? 180 : 0))
+                }) { toggle(.sort) }
+                    .anchorPreference(key: DropAnchor.self, value: .bounds) { [.sort: $0] }
+                    .accessibilityLabel("Sort by, \(Self.sorts[min(max(sortBy, 0), Self.sorts.count - 1)])")
+                pill(Text("Select")) {
+                    withAnimation(styMotion(.snappy(duration: 0.2))) { drop = nil; selecting = true; picked = [] }
                 }
-                .padding(.horizontal, StySize.space3)
-                .frame(minHeight: 34)
-                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
-                .contentShape(StyShape.md)
+                .disabled(!canSelect)
+                .opacity(canSelect ? 1 : 0.5)
             }
-            .menuStyle(.button).buttonStyle(.plain)
-            .accessibilityLabel("Sort by, \(Self.sorts[min(max(sortBy, 0), Self.sorts.count - 1)])")
         }
         .padding(.top, StySize.space2)
         .tourTarget("audire.sort")
     }
 
-    /// One row beside the title, the same four places in both modes: help, Select (Select all while selecting), the plus
-    /// (the trash while selecting) and Record (Done while selecting), so nothing jumps when selecting starts or ends.
+    /// One row beside the title: help, then the plus (the trash while selecting), so nothing jumps when selecting starts
+    /// or ends. Select and Select all show on the list's row, and Record is the button at the bottom right.
     @ViewBuilder private var headerButtons: some View {
-        let can = shownNow.filter(pickable).map(\.note)
-        let all = !can.isEmpty && can.allSatisfy(picked.contains)
         HelpButton(section: .audire, look: .bordered)
         if selecting {
-            Button { picked = all ? [] : Set(can) } label: {
-                SteadyText("Select all", all: ["Select all", "Select"]) // a second tap with all picked clears them
-            }
-            .buttonStyle(StyButtonStyle()).disabled(can.isEmpty)
-            .accessibilityLabel(all ? "Select none" : "Select all")
             Button(role: .destructive) { deletingPicked = true } label: {
                 StyIcon(ic: .trash, color: Sty.danger, size: 18)
-                    .frame(width: 40, height: StySize.touch)
+                    .frame(width: StySize.touch, height: StySize.touch)
                     .background(Sty.danger.opacity(0.14), in: StyShape.md)
                     .overlay { StyShape.md.strokeBorder(Sty.danger.opacity(0.35), lineWidth: 1) }
                     .contentShape(StyShape.md)
@@ -350,41 +458,27 @@ struct AudireView: View {
             .disabled(picked.isEmpty)
             .opacity(picked.isEmpty ? 0.4 : 1)
             .accessibilityLabel("Delete the selected recordings everywhere")
-            Button { endSelecting() } label: { SteadyText("Done", all: ["Done", "Record", "Starting"]) }
-                .buttonStyle(StyButtonStyle(primary: true))
         } else {
-            Button { withAnimation(styMotion(.snappy(duration: 0.2))) { selecting = true; picked = [] } } label: {
-                SteadyText("Select", all: ["Select all", "Select"])
+            Button { toggle(.add) } label: {
+                StyIcon(ic: .plus).rotationEffect(.degrees(drop == .add ? 45 : 0))
+                    .animation(styMotion(.spring(duration: 0.3)), value: drop == .add)
+                    .styThemedButton()
             }
-            .buttonStyle(StyButtonStyle()).disabled(core.api == nil || tour != nil || (list ?? []).isEmpty)
-            Menu {
-                Button(inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))") { naming = inFolder ?? "Audire" }.disabled(core.api == nil)
-                Button("Import audio files") { importing = true }.disabled(core.api == nil)
-            } label: {
-                // A narrow squircle, no wider than the trash that takes its place, so the title keeps its room.
-                StyIcon(ic: .plus, size: 18).frame(width: 40, height: StySize.touch)
-                    .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
-                    .contentShape(StyShape.md)
-            }
-            .menuStyle(.button).buttonStyle(.plain)
-            .accessibilityLabel("Add")
-            Button { record() } label: {
-                SteadyText(rec.starting ? "Starting" : "Record", all: ["Done", "Record", "Starting"])
-            }
-            .buttonStyle(StyButtonStyle(primary: true)).disabled(rec.note != nil || rec.starting || core.api == nil)
-            .tourTarget("audire.record")
+            .buttonStyle(.plain)
+            .anchorPreference(key: DropAnchor.self, value: .bounds) { [.add: $0] }
+            .accessibilityLabel(drop == .add ? "Close the add menu" : "Add")
         }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
-            // One row: on the narrowest phones the title gives a little room (it scales down) before the buttons would wrap.
+            // One row: the title, then the buttons; the title keeps one line and the buttons never wrap.
             HStack(spacing: StySize.space2) {
-                Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).minimumScaleFactor(0.7)
-                    .layoutPriority(-1)
+                Text("Audire").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1)
                 Spacer(minLength: StySize.space1)
                 headerButtons
             }
+            .frame(minHeight: StySize.touch)
             .padding(.trailing, statusColumn) // clear of the Duo's status icons
             .animation(styMotion(.snappy(duration: 0.2)), value: selecting)
             if selecting { selectionNote } else { speakRow }

@@ -251,45 +251,22 @@ struct LibraryView: View {
     /// with the button's. A tap anywhere else closes it.
     private func menuPopout(_ btn: CGRect, _ g: GeometryProxy) -> some View {
         let close = { withAnimation(styMotion(.spring(duration: 0.25))) { menuOpen = false } }
-        return popout(btn, g, close: close) {
-            menuRow("Select") { close(); set { ui.startSelect() } }
-            menuRow("View options") { close(); action = .viewOptions }
+        return StyPopout(btn: btn, size: g.size, close: close) {
+            StyPopoutRow(text: "Select") { close(); set { ui.startSelect() } }
+            StyPopoutRow(text: "View options") { close(); action = .viewOptions }
         }
     }
 
     /// The plus button's pop-out: the same glass card as the menu's, under the plus, its right edge in line with the plus.
     private func addPopout(_ btn: CGRect, _ g: GeometryProxy, _ here: Folder) -> some View {
         let close = { withAnimation(styMotion(.spring(duration: 0.25))) { addOpen = false } }
-        return popout(btn, g, close: close) {
-            if AppSettingsStore.shared.settings.dailyNotes { menuRow("Today's note") { close(); model.openToday(phone: width == .compact) } }
-            menuRow("New folder") { close(); action = .newFolder(here) }
-            menuRow("New Markdown file") { close(); newMarkdown(here) }
-            menuRow("New from template…") { close(); action = .fromTemplate(here) }
-            menuRow("Import files") { close(); importInto = here; pickingFiles = true }
+        return StyPopout(btn: btn, size: g.size, close: close) {
+            if AppSettingsStore.shared.settings.dailyNotes { StyPopoutRow(text: "Today's note") { close(); model.openToday(phone: width == .compact) } }
+            StyPopoutRow(text: "New folder") { close(); action = .newFolder(here) }
+            StyPopoutRow(text: "New Markdown file") { close(); newMarkdown(here) }
+            StyPopoutRow(text: "New from template…") { close(); action = .fromTemplate(here) }
+            StyPopoutRow(text: "Import files") { close(); importInto = here; pickingFiles = true }
         }
-    }
-
-    /// A floating glass card of rows under a button `btn`, its right edge in line with the button's. A tap anywhere else closes it.
-    private func popout<Rows: View>(_ btn: CGRect, _ g: GeometryProxy, close: @escaping () -> Void, @ViewBuilder rows: () -> Rows) -> some View {
-        ZStack(alignment: .topTrailing) {
-            Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) { rows() }
-            .padding(.vertical, StySize.space2)
-            .frame(width: 220, alignment: .leading)
-            .styGlass(in: StyShape.lg)
-            .padding(.top, btn.maxY + StySize.space2)
-            .padding(.trailing, max(0, g.size.width - btn.maxX))
-        }
-        .frame(width: g.size.width, height: g.size.height, alignment: .topTrailing)
-        .transition(.opacity)
-    }
-
-    private func menuRow(_ text: String, enabled: Bool = true, _ go: @escaping () -> Void) -> some View {
-        Button(action: go) {
-            Text(text).font(StyType.body).foregroundStyle(enabled ? Sty.ink : Sty.inkMuted)
-                .padding(.horizontal, StySize.space4).frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(!enabled)
     }
 
     /// Where the plus button is, for placing its pop-out.
@@ -684,7 +661,7 @@ struct LibraryView: View {
                     if held { held = false; return }
                     tapHaptic()
                     openMd()
-                } label: { honey { StyIcon(ic: .lines, color: Sty.onHoney, size: 26) } }
+                } label: { StyIcon(ic: .lines, color: Sty.onHoney, size: 26).styHoneyFab() }
                 .buttonStyle(.plain).accessibilityLabel("New Markdown note")
                 .accessibilityAction(named: "New handwritten note") { openInk() }
                 .tourTarget("tab.quick")
@@ -713,7 +690,7 @@ struct LibraryView: View {
                     if held { held = false; return }
                     tapHaptic()
                     openInk()
-                } label: { honey { StyIcon(ic: .stylus, color: Sty.onHoney, size: 28) } }
+                } label: { StyIcon(ic: .stylus, color: Sty.onHoney, size: 28).styHoneyFab() }
                 .buttonStyle(.plain).accessibilityLabel("New handwritten note")
                 .tourTarget("tab.quick")
                 .simultaneousGesture(holdForToday)
@@ -745,11 +722,6 @@ struct LibraryView: View {
             held = true
             model.openToday(phone: width == .compact)
         }
-    }
-
-    private func honey<C: View>(@ViewBuilder _ icon: () -> C) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return icon().frame(width: 60, height: 60).background(Sty.honey, in: shape).styDepth(.card, in: shape)
     }
 
     /// A floating button of glass with the honey edge.
