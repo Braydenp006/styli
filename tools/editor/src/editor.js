@@ -2,7 +2,7 @@
 // the Wails desktop app and the tablet's web view all load this one module.
 import { EditorState, Compartment } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, placeholder } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { documentLook, documentClass } from "./doc.js";
 import * as cmd from "./commands.js";
@@ -134,16 +134,8 @@ export function createEditor(parent, opts = {}) {
       const q = parts(s);
       view.dispatch({ effects: Object.keys(c).map((k) => c[k].reconfigure(q[k])) });
     },
-    // Toolbar commands: bold, italic, strike, code, link, heading (0 to 3), bullet, number, task, quote, rule, table, codeblock.
-    exec(name, arg) {
-      const run = {
-        bold: (v) => cmd.wrap(v, "**"), italic: (v) => cmd.wrap(v, "*"), strike: (v) => cmd.wrap(v, "~~"), code: (v) => cmd.wrap(v, "`"),
-        link: cmd.link, heading: (v) => cmd.heading(v, arg), bullet: (v) => cmd.list(v, "bullet"), number: (v) => cmd.list(v, "number"),
-        task: (v) => cmd.list(v, "task"), quote: (v) => cmd.list(v, "quote"), rule: cmd.rule, table: cmd.table, codeblock: cmd.codeBlock,
-      }[name];
-      return run ? run(view) : false;
-    },
-    undo: () => undo(view), redo: () => redo(view),
+    // Toolbar and menu commands, by name (commands.js run).
+    exec: (name, arg) => cmd.run(view, name, arg),
     state: () => cmd.stateAt(view.state),
     destroy: () => view.destroy(),
   };

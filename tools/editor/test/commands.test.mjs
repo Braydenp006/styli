@@ -3,14 +3,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
+import { history } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import * as cmd from "../src/commands.js";
 
 // A stand-in for the editor view: it holds a state and applies what is dispatched.
 function viewOf(doc, from = 0, to = from) {
   const v = {
-    state: EditorState.create({ doc, selection: { anchor: from, head: to }, extensions: [markdown({ base: markdownLanguage })] }),
-    dispatch(spec) { v.state = v.state.update(spec).state; },
+    state: EditorState.create({ doc, selection: { anchor: from, head: to }, extensions: [history(), markdown({ base: markdownLanguage })] }),
+    dispatch(tr) { v.state = (tr.state ? tr : v.state.update(tr)).state; },
     focus() {},
   };
   return v;
@@ -95,4 +96,14 @@ test("stateAt says what is on at the cursor", () => {
   assert.equal(cmd.stateAt(viewOf("- [ ] todo", 8).state).task, true);
   assert.equal(cmd.stateAt(viewOf("- item", 4).state).bullet, true);
   assert.equal(cmd.stateAt(viewOf("1. item", 4).state).number, true);
+});
+
+test("the bar's undo and redo take a step back and forward", () => {
+  const v = viewOf("hello world", 2);
+  cmd.run(v, "bold");
+  assert.equal(text(v), "**hello** world");
+  assert.equal(cmd.run(v, "undo"), true);
+  assert.equal(text(v), "hello world");
+  assert.equal(cmd.run(v, "redo"), true);
+  assert.equal(text(v), "**hello** world");
 });

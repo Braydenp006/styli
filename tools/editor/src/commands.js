@@ -1,6 +1,7 @@
 // The formatting commands behind the toolbar and the shortcuts. They only
 // insert or remove Markdown characters, the way you would by hand.
 import { syntaxTree } from "@codemirror/language";
+import { undo, redo } from "@codemirror/commands";
 import { EditorSelection } from "@codemirror/state";
 
 const linesOf = (state) => {
@@ -90,6 +91,16 @@ export function insertBlock(view, text) {
 export const rule = (v) => insertBlock(v, "---");
 export const table = (v) => insertBlock(v, "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |");
 export const codeBlock = (v) => insertBlock(v, "```\n\n```");
+
+const RUN = {
+  undo: (v) => { const did = undo(v); v.focus(); return did; }, redo: (v) => { const did = redo(v); v.focus(); return did; },
+  bold: (v) => wrap(v, "**"), italic: (v) => wrap(v, "*"), strike: (v) => wrap(v, "~~"), code: (v) => wrap(v, "`"),
+  link, heading, bullet: (v) => list(v, "bullet"), number: (v) => list(v, "number"),
+  task: (v) => list(v, "task"), quote: (v) => list(v, "quote"), rule, table, codeblock: codeBlock,
+};
+
+// run does a toolbar or menu command by name (arg: the heading's level). False for a name it does not know.
+export const run = (view, name, arg) => RUN[name]?.(view, arg) ?? false;
 
 // What is true at the cursor, for the toolbar's pressed buttons.
 export function stateAt(state) {
