@@ -87,7 +87,7 @@ import java.text.DateFormat
 import java.util.Date
 
 // The Audire tab on the tablet and phone (DESIGN.md, Audire): record, the recordings in every note, and one note's
-// recordings with the player, the transcript, the speakers and Fill out. Recording itself is AudireService's.
+// recordings with the player, the transcript, the speakers and Write it up. Recording itself is AudireService's.
 
 private const val CHAT_LINE = "Just so you know, I'm recording this to take notes."
 
@@ -284,7 +284,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     val targets = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() } // folder to its box
     val over = dragged?.let { targets.entries.firstOrNull { e -> e.value.contains(dragAt) }?.key }
     androidx.activity.compose.BackHandler(inFolder != null) { inFolder = null }
-    // Read again when a recording was saved, and every few seconds while shown (a transcript or a fill-out from another device).
+    // Read again when a recording was saved, and every few seconds while shown (a transcript or a write-up from another device).
     val tour = TourState.shown // the first-run tour's sample recordings, shown in place of this device's
     LaunchedEffect(AudireLive.changes, reread, tour != null) {
         if (tour != null) {
@@ -304,7 +304,10 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
         }
     }
 
+    var recordKind by remember { mutableStateOf<String?>(null) } // the kind chosen by holding Record, kept through the notice and the permission ask
     fun begin() {
+        val kind = recordKind ?: ""
+        recordKind = null
         AudireLive.starting = true // the pill shows the recording's place at once, before the note is even made
         val into = inFolder
         val appCtx = context.applicationContext
@@ -312,7 +315,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
         // for good and never ask the service to record.
         Thread({
             try {
-                val id = sync.newRecordingNote().also { id -> // the audio is attached by id later, so the note can move now
+                val id = sync.newRecordingNote(kind).also { id -> // the audio is attached by id later, so the note can move now
                     if (into != null) runCatching { sync.moveNote(id, into) }
                 }
                 AudireService.start(appCtx, id)
@@ -328,12 +331,33 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
         if (got[Manifest.permission.RECORD_AUDIO] == true) begin()
         else Toast.makeText(context, "Styli needs the microphone to record.", Toast.LENGTH_LONG).show()
     }
-    fun record() {
+    // The permission, then the note: a kind chosen before the notice was read is still the one begin() writes the note as.
+    fun startRecording() {
         val want = buildList {
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (want.isEmpty()) begin() else ask.launch(want.toTypedArray())
+    }
+    // A kind other than "" and "Meeting" is the person's own voice, and skips the notice. A plain record() clears the kind,
+    // so one left over from an earlier, cancelled choice is never reused.
+    fun record(kind: String = "") {
+        recordKind = kind.ifEmpty { null }
+        if ((recordKind == null || recordKind == "Meeting") && speech?.noticeSeen == false) notice = true else startRecording()
+    }
+    // Hold Record, or the plus menu's Write it as…: the kinds are read on Dispatchers.IO when the dialog is asked for,
+    // and it opens once they are here; a failure says so.
+    var writeAsLine by remember { mutableStateOf<String?>(null) } // the Write it as dialog's line, once its kinds are being read
+    var speakKinds by remember { mutableStateOf<List<SpeakKind>?>(null) }
+    fun askWriteAs() { writeAsLine = "Pick a kind to start recording." }
+    LaunchedEffect(writeAsLine) {
+        if (writeAsLine == null) return@LaunchedEffect
+        withContext(Dispatchers.IO) { runCatching { sync.speakKinds() } }
+            .onSuccess { speakKinds = it }
+            .onFailure {
+                writeAsLine = null
+                Toast.makeText(context, "The kinds to write a recording as couldn't be read. ${it.message ?: ""}".trim(), Toast.LENGTH_LONG).show()
+            }
     }
 
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -347,7 +371,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     LaunchedEffect(SectionAsk.record, speech != null) {
         if (!SectionAsk.record || speech == null) return@LaunchedEffect
         SectionAsk.record = false
-        if (speech?.noticeSeen == false) notice = true else record()
+        record()
     }
 
     // Select: taps pick recordings instead of opening them. Sort: the order the list shows in, kept between visits.
@@ -388,14 +412,24 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                     contentAlignment = Alignment.Center,
                 ) { StyIcon(Ic.PLUS, sty.ink, 18.dp) }
                 DropdownMenu(adding, { adding = false }) {
+                    DropdownMenuItem({ Text("Write it as…") }, { adding = false; askWriteAs() }, enabled = AudireLive.note == null && !AudireLive.starting)
                     DropdownMenuItem({ Text(inFolder?.let { "New folder in ${Audire.folderName(it)}" } ?: "New folder") }, { adding = false; naming = inFolder ?: "Audire" }, enabled = list != null)
                     DropdownMenuItem({ Text("Audire settings") }, { adding = false; showSettings = true })
                     DropdownMenuItem({ Text("Import audio files") }, { adding = false; pickAudio.launch(AUDIO_TYPES) }, enabled = list != null)
                 }
             }
-            Button({ if (speech?.noticeSeen == false) notice = true else record() }, Modifier.tourTarget("audire.record"), enabled = AudireLive.note == null && !AudireLive.starting) {
-                SteadyText(if (AudireLive.starting) "Starting" else "Record", listOf("Done", "Record", "Starting"))
-            }
+            // The mic, the screen's one honey button: tap to record, hold to choose what the recording is written up as.
+            // Faded when a recording can't start, as Record was; the tour's layer over it takes every touch, as for Record.
+            Box(
+                Modifier.size(width = 52.dp, height = 44.dp).alpha(if (AudireLive.note == null && !AudireLive.starting) 1f else 0.4f)
+                    .tourTarget("audire.record").clip(StyShapes.Md).background(sty.honey)
+                    .combinedClickable(
+                        enabled = AudireLive.note == null && !AudireLive.starting, role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = "Record", onLongClickLabel = "Write it as", onLongClick = { askWriteAs() },
+                    ) { record() }
+                    .semantics { contentDescription = if (AudireLive.starting) "Starting" else "Record" },
+                contentAlignment = Alignment.Center,
+            ) { SvgIcon(Icons24.MIC, sty.onHoney, 24.dp) }
         }
     }
     if (selecting) Text(if (picked.isEmpty()) "Tap recordings to select them" else if (picked.size == 1) "1 recording selected" else "${picked.size} recordings selected",
@@ -431,7 +465,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
         confirmButton = {
             Button({
                 notice = false
-                scope.launch { withContext(Dispatchers.IO) { runCatching { sync.audireNoticeSeen() } }; speech = speech?.copy(noticeSeen = true); record() }
+                scope.launch { withContext(Dispatchers.IO) { runCatching { sync.audireNoticeSeen() } }; speech = speech?.copy(noticeSeen = true); startRecording() }
             }) { Text("Record") }
         },
         dismissButton = {
@@ -442,14 +476,21 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             TextButton({ notice = false }) { Text("Cancel") }
         },
     )
+    val writeLine = writeAsLine
+    val kinds = speakKinds
+    if (writeLine != null && kinds != null) WriteItAs(
+        kinds, writeLine,
+        onDismiss = { writeAsLine = null },
+        onPick = { kind -> writeAsLine = null; record(kind) },
+    )
 
     if (showSettings) { AudireSettingsPanel(sync, settings, speech) { s, sp -> settings = s ?: settings; speech = sp ?: speech }; return }
 
-    // Whether notes fill out by themselves, in the page's head as on the iPhone (it was in Audire's settings).
+    // Whether recordings are written up by themselves, in the page's head as on the iPhone (it was in Audire's settings).
     if (!bare && list != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Fill out notes by themselves", color = sty.ink, style = MaterialTheme.typography.labelLarge)
-            Text("When off, a note is filled out only when you tap Fill out. It runs on your atrium, or on this device with the on-device model in Settings, On-device AI.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+            Text("Write recordings up by themselves", color = sty.ink, style = MaterialTheme.typography.labelLarge)
+            Text("When off, a recording is written up only when you tap Write it up. It runs on your atrium, or on this device with the on-device model in Settings, On-device AI.", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
         }
         Switch(settings?.tapOnly == false, { on ->
             settings = settings?.copy(tapOnly = !on) // it moves at once; the reread sets it straight
@@ -457,7 +498,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                 withContext(Dispatchers.IO) { runCatching { sync.setAudireTapOnly(!on) } }.onFailure { Toast.makeText(context, it.message ?: "That didn't change", Toast.LENGTH_LONG).show() }
                 reread++
             }
-        }, Modifier.semantics { contentDescription = "Fill out notes by themselves" }, enabled = settings != null && tour == null, colors = styleSwitchColors())
+        }, Modifier.semantics { contentDescription = "Write recordings up by themselves" }, enabled = settings != null && tour == null, colors = styleSwitchColors())
     }
     if (speech != null && speech?.model.isNullOrEmpty()) Text(
         "Download a speech model in Settings to transcribe here. Recordings are kept until then.",
@@ -546,7 +587,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                 OutlinedButton({ pickAudio.launch(AUDIO_TYPES) }) { Text("Import audio files") }
                 HelpButton(2, "Audire")
             }
-            EmptyPage(EmptyCards.Kind.AUDIRE, Modifier.aboveBar(), onRecord = { if (speech?.noticeSeen == false) notice = true else record() })
+            EmptyPage(EmptyCards.Kind.AUDIRE, Modifier.aboveBar(), onRecord = { record() })
         }
         l.isEmpty() && folders.isEmpty() && AudireLive.finishing.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
         else -> {
@@ -726,7 +767,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
                         ) {
                             if (selecting) SelectHex(r.note in picked, Modifier) else StyIcon(Ic.MIC, sty.inkMuted, 20.dp)
-                            // A note still being made (saved, transcribed or filled out) shows the skeleton in place of its name and
+                            // A note still being made (saved, transcribed or written up) shows the skeleton in place of its name and
                             // details, so the finished row settles in rather than popping in.
                             androidx.compose.animation.Crossfade(AudireLive.working[r.note] != null || r.state == "filling", Modifier.weight(1f), animationSpec = androidx.compose.animation.core.tween(300), label = "row being made") { making ->
                                 if (making) RowSkeleton() else Column {
@@ -834,7 +875,7 @@ private fun AudireSettingsPanel(sync: SyncCore, settings: AudireSettings?, speec
     }
 }
 
-/** One note's recordings: the player, the transcript (a tap plays from that line), its speakers, and Fill out. */
+/** One note's recordings: the player, the transcript (a tap plays from that line), its speakers, and Write it up. */
 @Composable
 private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val sty = LocalSty.current
@@ -843,9 +884,21 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
     var note by remember { mutableStateOf<AudireNote?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var which by remember(id) { mutableIntStateOf(0) }
-    var askReplace by remember { mutableStateOf(false) }
+    var askReplace by remember { mutableStateOf<String?>(null) } // the kind picked, held while the replace ask is answered
     var naming by remember { mutableStateOf(false) } // the recording's own name
     var hasModel by remember { mutableStateOf(true) }
+    // Write it as…: the kinds are read on Dispatchers.IO when the dialog is asked for, and it opens once they are here.
+    var writeAsLine by remember { mutableStateOf<String?>(null) } // the Write it as dialog's line, once its kinds are being read
+    var speakKinds by remember { mutableStateOf<List<SpeakKind>?>(null) }
+    LaunchedEffect(writeAsLine) {
+        if (writeAsLine == null) return@LaunchedEffect
+        withContext(Dispatchers.IO) { runCatching { sync.speakKinds() } }
+            .onSuccess { speakKinds = it }
+            .onFailure {
+                writeAsLine = null
+                Toast.makeText(context, "The kinds to write this recording as couldn't be read. ${it.message ?: ""}".trim(), Toast.LENGTH_LONG).show()
+            }
+    }
     LaunchedEffect(id, AudireLive.changes) {
         // The made-up note of CI's screenshots (Shots.kt) is never asked of the core.
         if (id == SAMPLE_AUDIRE) { note = Audire.parseNote(SAMPLE_AUDIRE_JSON); return@LaunchedEffect }
@@ -881,12 +934,25 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
             contentAlignment = Alignment.Center,
         ) { SvgIcon("M15 18l-6-6 6-6", sty.ink) }
     }
-    if (askReplace) AlertDialog(
-        onDismissRequest = { askReplace = false },
-        title = { Text("Replace the filled-out notes?") },
-        text = { Text("You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") },
-        confirmButton = { Button({ askReplace = false; act { sync.fillOut(id, true) } }) { Text("Replace") } },
-        dismissButton = { TextButton({ askReplace = false }) { Text("Cancel") } },
+    askReplace?.let { kind ->
+        AlertDialog(
+            onDismissRequest = { askReplace = null },
+            title = { Text("Replace the written-up notes?") },
+            text = { Text("You've changed this note since it was written up. Writing it again replaces that text; your version is kept in the note's history, and the recording stays.") },
+            confirmButton = { Button({ askReplace = null; act { sync.writeAs(id, kind, true) } }) { Text("Replace") } },
+            dismissButton = { TextButton({ askReplace = null }) { Text("Cancel") } },
+        )
+    }
+    val writeLine = writeAsLine
+    val kinds = speakKinds
+    if (writeLine != null && kinds != null) WriteItAs(
+        kinds, writeLine, n?.best ?: "", n?.writtenAs ?: "",
+        onDismiss = { writeAsLine = null },
+        onPick = { kind ->
+            writeAsLine = null
+            val nn = n
+            if (nn != null) { if (nn.edited) askReplace = kind else act { sync.writeAs(id, kind, false) } }
+        },
     )
     if (naming && rec != null) {
         var name by remember { mutableStateOf(rec.listed.title) }
@@ -938,11 +1004,12 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
             }
         }, Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier)) { Text("Add as to-dos") }
     }
-    @Composable fun FillOut() {
+    @Composable fun WriteAsButton() {
         if (n != null && n.recordings.any { it.cues.isNotEmpty() }) Button(
-            { if (n.filled && n.edited) askReplace = true else act { sync.fillOut(id, false) } },
+            // CI's made-up note (Shots.kt) is never asked of the core.
+            { if (id != SAMPLE_AUDIRE) writeAsLine = "Written again from the same recording." },
             Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier), enabled = !n.filling,
-        ) { ReservedLabel(if (n.filling) "Filling out…" else if (n.filled) "Fill out again" else "Fill out", listOf("Fill out", "Filling out…", "Fill out again")) }
+        ) { ReservedLabel(if (n.filling) "Writing it up…" else if (n.writtenAs.isEmpty()) "Write it up" else "Write it as…", listOf("Write it up", "Writing it up…", "Write it as…")) }
     }
     if (wide) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space4)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
@@ -959,7 +1026,7 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
         ) {
             player?.let { PlayerBar(it, stacked = true) } ?: Text(audioNote ?: "", Modifier.fillMaxWidth(), color = sty.inkMuted)
             SpeakerChips(sync, id, rec, wrap = true) { f -> act(f) }
-            FillOut()
+            WriteAsButton()
             OutlinedButton({ onOpen(rec.listed.path) }, Modifier.fillMaxWidth()) { Text("Open note") }
             AddTodos()
             if (summary.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
@@ -972,7 +1039,7 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
         else if (rec == null) Text("This note has no recordings now.", color = sty.inkMuted)
         else AudireNoteBody(sync, id, n, rec, player, hasModel, which, { which = it }) { f -> act(f) }
     }
-    // The pill along the bottom, two rows: the player, then Open note and Fill out (Fill out keeps the room of its longest label).
+    // The pill along the bottom, two rows: the player, then Open note and Write it up (Write it up keeps the room of its longest label).
     // In the pill dock these controls go into the app's shared pill, which brings the glass; elsewhere they keep their own.
     val dock = LocalPillDock.current
     if (!wide && n != null && rec != null) {
@@ -985,13 +1052,13 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.CenterHorizontally)) {
                     OutlinedButton({ onOpen(rec.listed.path) }) { Text("Open note") }
                     AddTodos()
-                    FillOut()
+                    WriteAsButton()
                 }
             }
         }
         if (dock != null) {
-            // Re-registered when the controls change face (this recording, filling out, a player), not on every frame.
-            val item = PillDockItem(id = "audire-ctl-$id-$which-${n.filling}-${n.filled}-${player != null}-${todos.size}", slot = "audire-ctl", tinted = false, content = controls)
+            // Re-registered when the controls change face (this recording, being written up, a player), not on every frame.
+            val item = PillDockItem(id = "audire-ctl-$id-$which-${n.filling}-${n.filled}-${n.writtenAs}-${player != null}-${todos.size}", slot = "audire-ctl", tinted = false, content = controls)
             SideEffect { if (dock.item?.id != item.id) dock.item = item }
             DisposableEffect(Unit) { onDispose { if (dock.item?.slot == "audire-ctl") dock.item = null } }
         } else Column(

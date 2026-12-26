@@ -34,7 +34,7 @@ private data class LocalTaskMeta(val id: String, val title: String, val help: St
 
 private val LOCAL_TASKS = listOf(
     LocalTaskMeta("vision", "Handwriting reading", "Convert handwritten pages and diagrams when you tap Convert."),
-    LocalTaskMeta("fillout", "Audire note fill-out", "Fill out meeting notes from transcripts when you tap Fill out. Transcribing already runs on-device."),
+    LocalTaskMeta("fillout", "Audire note write-up", "Write up meeting notes from transcripts when you tap Write it up. Transcribing already runs on-device."),
     LocalTaskMeta("embedding", "Node linking", "Links your notes on this device, with no atrium: the Nexus, related notes and search by meaning. Each note is read once, when you open one of them, never in the background."),
 )
 

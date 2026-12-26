@@ -19,7 +19,31 @@ data class AudireSettings(val tapOnly: Boolean, val here: Boolean, val server: S
 data class AudireRecording(val listed: AudireListed, val cues: List<AudireCue>, val names: Map<String, String>)
 
 /** A note's Audire views: its recordings, and its filled-out section if it has one ([edited] by hand, or [changed] since). */
-data class AudireNote(val recordings: List<AudireRecording>, val filled: Boolean, val edited: Boolean, val changed: Boolean, val filling: Boolean)
+data class AudireNote(
+    val recordings: List<AudireRecording>, val filled: Boolean, val edited: Boolean, val changed: Boolean, val filling: Boolean,
+    val spoken: Boolean = false, val plain: Boolean = false, val template: String = "", val best: String = "",
+) {
+    /** The kind it is written up as now: "Meeting", a template's name, or "" while it isn't written up. */
+    val writtenAs: String
+        get() = when {
+            !filled || plain -> ""
+            spoken -> template
+            else -> "Meeting"
+        }
+}
+
+/** One kind of note a recording can become: [example] is the Markdown of a note written in it, and [own] is a template of the person's. */
+data class SpeakKind(val name: String, val example: String, val own: Boolean)
+
+/** One parsed block of a [SpeakKind.example] preview. */
+sealed interface ExampleBlock {
+    data class Heading(val text: String) : ExampleBlock
+    data class Task(val text: String, val done: Boolean) : ExampleBlock
+    data class Bullet(val text: String) : ExampleBlock
+    data class Numbered(val mark: String, val text: String) : ExampleBlock
+    data class Table(val rows: List<List<String>>) : ExampleBlock
+    data class Plain(val text: String) : ExampleBlock
+}
 
 /** A speech model the core offers ([here] once downloaded), and how its download is going. */
 data class SpeechModel(val key: String, val about: String, val size: Long, val here: Boolean, val inUse: Boolean)
@@ -84,7 +108,70 @@ object Audire {
             AudireRecording(listed(r), cues, names)
         }
         val sec = o["section"] as? Map<String, Any?>
-        return AudireNote(recs, sec != null, sec?.get("edited") == true, sec?.get("changed") == true, o["filling"] == true)
+        return AudireNote(
+            recs, sec != null, sec?.get("edited") == true, sec?.get("changed") == true, o["filling"] == true,
+            sec?.get("spoken") == true, sec?.get("plain") == true, sec?.let { s(it, "as") } ?: "", sec?.let { s(it, "best") } ?: "",
+        )
+    }
+
+    /** The kinds of note a recording can become, from the core's JSON list; skips nameless entries and returns empty on bad JSON. */
+    fun kinds(json: String): List<SpeakKind> = try {
+        val o = MiniJson.parse("""{"kinds":$json}""")
+        objs(o["kinds"]).mapNotNull { m ->
+            val name = s(m, "name")
+            if (name.isEmpty()) null else SpeakKind(name, s(m, "example"), m["own"] == true)
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** Parses a [SpeakKind.example] Markdown string into blocks for the card preview (ExamplePreview.blocks in WriteItAs.swift). */
+    fun exampleBlocks(md: String): List<ExampleBlock> {
+        fun clean(text: String) = text.replace("**", "").replace("`", "")
+        val parsed = ArrayList<ExampleBlock>()
+        val rows = ArrayList<List<String>>()
+        fun closeTable() {
+            val first = rows.firstOrNull() ?: return
+            parsed.add(ExampleBlock.Table(rows.map { r -> if (r.size >= first.size) r else r + List(first.size - r.size) { "" } }))
+            rows.clear()
+        }
+        for (line in md.split('\n')) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) { closeTable(); continue }
+            if (trimmed.startsWith("<!--") && trimmed.endsWith("-->")) continue
+            if (trimmed.startsWith("|")) {
+                val inner = trimmed.removePrefix("|").removeSuffix("|")
+                if (inner.all { it == '-' || it == ':' || it == '|' || it == ' ' }) continue
+                rows.add(inner.split('|').map { clean(it.trim()) })
+                continue
+            }
+            closeTable()
+            val hashes = trimmed.takeWhile { it == '#' }.length
+            if (hashes > 0 && trimmed.drop(hashes).startsWith(" ")) {
+                parsed.add(ExampleBlock.Heading(clean(trimmed.drop(hashes + 1))))
+                continue
+            }
+            if (trimmed.startsWith("- [ ]")) {
+                parsed.add(ExampleBlock.Task(clean(trimmed.drop(5).trim()), false))
+                continue
+            }
+            if (trimmed.startsWith("- [x]") || trimmed.startsWith("- [X]")) {
+                parsed.add(ExampleBlock.Task(clean(trimmed.drop(5).trim()), true))
+                continue
+            }
+            if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+                parsed.add(ExampleBlock.Bullet(clean(trimmed.drop(2))))
+                continue
+            }
+            val digits = trimmed.takeWhile { it.isDigit() }
+            if (digits.isNotEmpty() && trimmed.drop(digits.length).startsWith(". ")) {
+                parsed.add(ExampleBlock.Numbered("$digits.", clean(trimmed.drop(digits.length + 2))))
+                continue
+            }
+            parsed.add(ExampleBlock.Plain(clean(trimmed)))
+        }
+        closeTable()
+        return parsed
     }
 
     /** The core's SpeechJSON. */
@@ -159,9 +246,9 @@ object Audire {
     /** Where a recording stands, in words for the list. */
     fun stateWords(state: String): String = when (state) {
         "transcribing" -> "Not transcribed yet"
-        "filling" -> "Filling out"
+        "filling" -> "Writing it up"
         "transcribed" -> "Transcribed"
-        "filled" -> "Filled out"
+        "filled" -> "Written up"
         else -> state
     }
 

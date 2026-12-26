@@ -156,4 +156,49 @@ class AudireModelTest {
         b.putShort(2, 321)
         assertEquals(321, AudireAudio.sampleAt(b, 0, 1, 2))
     }
+
+    @Test fun speakKindsAreReadAndBrokenOnesSkipped() {
+        val list = Audire.kinds(
+            """[{"name":"Meeting","example":"## Notes","own":false},{"name":"","example":"skip","own":true},{"name":"Chores","example":"- [ ] Wash","own":true}]""",
+        )
+        assertEquals(listOf(SpeakKind("Meeting", "## Notes", false), SpeakKind("Chores", "- [ ] Wash", true)), list)
+        assertEquals(emptyList<SpeakKind>(), Audire.kinds("not json"))
+    }
+
+    @Test fun writtenAsAndBestComeFromTheSection() {
+        assertEquals("", Audire.parseNote("""{"recordings":[],"section":null}""").writtenAs)
+        assertEquals("", Audire.parseNote("""{"recordings":[],"section":{"plain":true,"spoken":true,"as":"Chores"}}""").writtenAs)
+        val spoken = Audire.parseNote("""{"recordings":[],"section":{"spoken":true,"as":"Chores","best":"Chores"}}""")
+        assertEquals("Chores", spoken.writtenAs)
+        assertEquals("Chores", spoken.best)
+        assertEquals("Meeting", Audire.parseNote("""{"recordings":[],"section":{"spoken":false,"plain":false,"best":"Standup"}}""").writtenAs)
+    }
+
+    @Test fun exampleBlocksParseMarkdownPreview() {
+        val md = """
+            <!-- comment -->
+            ## **Today** `now`
+            - [ ] Open `task`
+            - [X] Done **task**
+            - Bullet item
+            1. First **step**
+            | Task | When |
+            | --- | --- |
+            | Honey run | Today |
+            | Tidy |
+            Plain `line`
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                ExampleBlock.Heading("Today now"),
+                ExampleBlock.Task("Open task", false),
+                ExampleBlock.Task("Done task", true),
+                ExampleBlock.Bullet("Bullet item"),
+                ExampleBlock.Numbered("1.", "First step"),
+                ExampleBlock.Table(listOf(listOf("Task", "When"), listOf("Honey run", "Today"), listOf("Tidy", ""))),
+                ExampleBlock.Plain("Plain line"),
+            ),
+            Audire.exampleBlocks(md),
+        )
+    }
 }

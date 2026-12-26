@@ -122,6 +122,7 @@ object Icons24 {
     const val DOWN = "M6 9l6 6 6-6"
     const val DIVIDER = "M4 12h16"
     const val SPACER = "M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4"
+    const val MIC = "M12 2.5l3.5 2v7.5L12 15l-3.5-3V4.5zM5 10.5c0 4 3 7.5 7 7.5s7-3.5 7-7.5M12 18v3.5" // a microphone whose head is a cell of honeycomb
 }
 
 /** The rail icon of each tool. */
