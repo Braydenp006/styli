@@ -9,6 +9,7 @@ const PATHS = {
   nexus: ["M7 16l5-9 5 9z", circle(12, 6, 2.5), circle(6, 17, 2.5), circle(18, 17, 2.5)],
   route: ["M7 18C18 18 6 11 17 6", circle(6, 18, 2), circle(18, 6, 2)],
   audire: ["M3 10v4", "M6 7.5v9", "M9 9v6", "M12 4.5v15", "M15 8v8", "M18 6.5v11", "M21 9.5v5"], // sound waves
+  mic: ["M12 2.5l3.5 2v7.5L12 15l-3.5-3V4.5z", "M5 10.5c0 4 3 7.5 7 7.5s7-3.5 7-7.5", "M12 18v3.5"], // its head is a cell of honeycomb
   newnote: ["M14 4H6v16h12v-9", "M9 9h3", "M9 13h6", "M20 4l-7 7 -.5 1.5 1.5-.5 7-7z"],
   trash: ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13", "M10 11v6", "M14 11v6"],
   settings: ["M4 6h16", "M4 12h16", "M4 18h16", circle(9, 6, 2.5), circle(15, 12, 2.5), circle(8, 18, 2.5)],

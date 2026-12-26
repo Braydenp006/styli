@@ -11,7 +11,7 @@ const BRANCHES = [
   ["folder", "Make your first folder", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", () => runCommand("file.newNoteInNewFolder")],
   ["daily", "Open today's daily note", "M5 5h14v15H5zM5 10h14M9 3v4M15 3v4", () => openToday()],
   ["importNotes", "Import notes from another app", "M12 4v11M7 10l5 5 5-5M5 20h14", () => runCommand("file.importNotes")],
-  ["record", "Record your first meeting", "M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4zM6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3", () => runCommand("audire.record"), () => getCommand("audire.record")?.when()],
+  ["record", "Record your first meeting", "M12 2.5l3.5 2v7.5L12 15l-3.5-3V4.5zM5 10.5c0 4 3 7.5 7 7.5s7-3.5 7-7.5M12 18v3.5", () => runCommand("audire.record"), () => getCommand("audire.record")?.when()],
 ];
 
 function done() {

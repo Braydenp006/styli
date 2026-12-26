@@ -1,6 +1,6 @@
 // Per-device On-device AI settings card for the desktop app (docs/LOCAL-AI.md).
 // Shown only in the desktop window (where /api/local-ai is mounted). Lets each
-// task (Handwriting reading, Audire fill-out, Node linking) override the atrium
+// task (Handwriting reading, Audire write-up, Node linking) override the atrium
 // with either a local OpenAI-compatible server (Ollama, llama.cpp, LM Studio)
 // or a downloaded / custom GGUF model.
 import { api, ApiError } from "./api.js";
@@ -10,7 +10,7 @@ import { showToast } from "./toast.js";
 
 const TASKS = [
   { id: "vision", title: "Handwriting reading", help: "Convert handwritten pages and diagrams locally." },
-  { id: "fillout", title: "Audire note fill-out", help: "Fill out meeting notes locally. Transcribing already runs on-device." },
+  { id: "fillout", title: "Audire note write-up", help: "Write recordings up locally. Transcribing already runs on-device." },
   { id: "embedding", title: "Node linking", help: "Find related notes locally on this computer." },
 ];
 

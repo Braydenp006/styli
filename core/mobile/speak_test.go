@@ -155,6 +155,16 @@ func TestARecordingIsWrittenUpAsWhatItIs(t *testing.T) {
 	}
 	section(`"spoken":false`)
 
+	url, _ = sayer(t, "# Idea\n\nx") // a kind chosen before speaking: written up by itself, though they fill out when they tap
+	c.SetAudireReader(true, url, "chat")
+	if id, err := c.NewRecordingNoteAs("Idea"); err != nil {
+		t.Fatal(err)
+	} else if audio, err := c.AddRecordingFile(id, fakeOpus(t, 5)); err != nil {
+		t.Fatal(err)
+	} else if started, err := c.PutTranscriptCues(id, audio, `[{"start_ms":0,"end_ms":4000,"text":"a boat"}]`, "", ""); err != nil || !started {
+		t.Fatal(started, err)
+	}
+
 	var kinds []struct{ Name, Example string }
 	if err := json.Unmarshal([]byte(c.SpeakTemplatesJSON()), &kinds); err != nil {
 		t.Fatal(err)

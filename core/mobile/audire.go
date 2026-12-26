@@ -124,11 +124,16 @@ func (c *Core) SetAudireReader(here bool, server, model string) error {
 
 // NewRecordingNote makes a note for a new recording in the Audire folder, named for now ("Dec 13 14.02"), and returns
 // its id. It must not be called on the UI thread.
-func (c *Core) NewRecordingNote() (string, error) {
+func (c *Core) NewRecordingNote() (string, error) { return c.NewRecordingNoteAs("") }
+
+// NewRecordingNoteAs is NewRecordingNote for one to be written up as kind (a name from SpeakTemplatesJSON; "" lets the
+// reader pick), which it is once its transcript is in it, also when the person writes up only when they tap. It must not be
+// called on the UI thread.
+func (c *Core) NewRecordingNoteAs(kind string) (string, error) {
 	if err := c.settle(); err != nil {
 		return "", err
 	}
-	g, err := audire.NewNote(c.v, time.Now(), nil)
+	g, err := audire.NewNote(c.v, time.Now(), audire.MarkAs(kind))
 	if err != nil {
 		return "", audirePlain(err)
 	}
@@ -176,12 +181,7 @@ func (c *Core) PutTranscript(id, audio, vtt string) (bool, error) {
 		return false, audirePlain(err)
 	}
 	c.Rescan()
-	if c.set.Hub().AI.AudireTapOnly {
-		return false, nil
-	}
-	if note, _, err := c.v.ReadNote(id); err != nil {
-		return false, nil
-	} else if _, filled := audire.FindSection(note); filled {
+	if note, _, err := c.v.ReadNote(id); err != nil || !audire.WriteUp(note, c.set.Hub().AI.AudireTapOnly) {
 		return false, nil
 	}
 	return c.fillInBackground(id), nil
@@ -250,7 +250,7 @@ func (c *Core) FillOut(id string, replace bool) error {
 	defer cancel()
 	err := c.fillOut(ctx, id, replace)
 	if err == nil {
-		err = c.nameSpoken(id)
+		err = aiqueue.NameSpoken(c.v, id)
 	}
 	c.Rescan()
 	return audirePlain(err)
@@ -299,7 +299,7 @@ func (c *Core) fillInBackground(id string) bool {
 		defer cancel()
 		if err := c.fillOut(ctx, id, false); err != nil {
 			c.logf("audire: filling out %s: %v", id, err)
-		} else if err := c.nameSpoken(id); err != nil {
+		} else if err := aiqueue.NameSpoken(c.v, id); err != nil {
 			c.logf("audire: naming %s: %v", id, err)
 		}
 		c.Rescan()

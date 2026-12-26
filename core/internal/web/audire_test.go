@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -131,5 +132,65 @@ func TestAudireFoldersAndMovingARecording(t *testing.T) {
 	l := e.call(t, "GET", "/api/audire", nil, 200)["recordings"].([]any)[0].(map[string]any)
 	if l["path"] != p || l["audio"] != audio || l["length_ms"] != 5000.0 {
 		t.Fatalf("after move %v", l)
+	}
+}
+
+// A recording is written up as the kind chosen before it was made, even with Only when I tap on, and can be switched after.
+func TestARecordingIsWrittenUpAsTheKindChosen(t *testing.T) {
+	e := newEnv(t)
+	says, broken := "# Smith job\n\n- [ ] Call Sam", false
+	var asked string
+	reader := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if broken {
+			w.WriteHeader(500)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		asked = string(b)
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": says}}}})
+	}))
+	defer reader.Close()
+	h := e.set.Hub()
+	h.AI.Conversion = settings.Reader{Server: reader.URL, Model: "chat"}
+	h.AI.AudireTapOnly = true
+	must(0, e.set.SetHub(h))
+
+	if _, b := e.req(t, "GET", "/api/audire/kinds", nil); !strings.Contains(string(b), `"name":"Meeting"`) || !strings.Contains(string(b), `"name":"Hours"`) {
+		t.Fatalf("kinds: %s", b)
+	}
+	id := e.call(t, "POST", "/api/audire?as="+url.QueryEscape("To-do list"), nil, 201)["id"].(string)
+	audio := e.call(t, "POST", "/api/notes/"+id+"/audire", fakeOpus(60), 201)["audio"].(string)
+	vtt := string(audire.FormatVTT([]audire.Cue{{Start: time.Second, End: 2 * time.Second, Text: "Call Sam at the Smith job."}}))
+	if r := e.call(t, "PUT", "/api/notes/"+id+"/audire/transcript?audio="+url.QueryEscape(audio), vtt, 200); r["filling"] != true {
+		t.Fatalf("a kind was chosen, but it isn't written up: %v", r)
+	}
+	section := func() map[string]any {
+		s, _ := e.call(t, "GET", "/api/notes/"+id+"/audire", nil, 200)["section"].(map[string]any)
+		return s
+	}
+	for deadline := time.Now().Add(5 * time.Second); section()["plain"] != false || e.call(t, "GET", "/api/notes/"+id+"/audire", nil, 200)["filling"] != false; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("never written up")
+		}
+	}
+	if s := section(); s["as"] != "To-do list" || !strings.Contains(asked, "TEMPLATE, To-do list") {
+		t.Fatalf("%v, asked %s", s, asked)
+	}
+	if n := e.call(t, "GET", "/api/notes/"+id, nil, 200); n["path"] != "Audire/Smith job.md" {
+		t.Fatalf("not named by its title: %v", n["path"])
+	}
+
+	was := e.call(t, "GET", "/api/notes/"+id, nil, 200)["text"]
+	broken = true
+	if resp, _ := e.req(t, "POST", "/api/notes/"+id+"/audire/fill", map[string]any{"as": "Meeting"}); resp.StatusCode < 400 {
+		t.Fatal(resp.StatusCode)
+	}
+	if now := e.call(t, "GET", "/api/notes/"+id, nil, 200)["text"]; now != was {
+		t.Fatalf("a switch that failed changed the note:\n%s", now)
+	}
+	broken, says = false, "### Summary\nCall Sam."
+	e.call(t, "POST", "/api/notes/"+id+"/audire/fill", map[string]any{"as": "Meeting"}, 200)
+	if s := section(); s["spoken"] != false {
+		t.Fatalf("%v", s)
 	}
 }

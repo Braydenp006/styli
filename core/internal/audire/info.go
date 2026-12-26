@@ -30,7 +30,8 @@ func Listing(v *vault.Vault, g vault.Group, filling bool) []Listed {
 	}
 	filled := false
 	if b, _, err := v.ReadNote(g.ID); err == nil {
-		_, filled = FindSection(b)
+		sec, ok := FindSection(b)
+		filled = ok && !sec.Waiting()
 	}
 	title := path.Base(g.Note.Path)
 	title = title[:len(title)-len(path.Ext(title))]
@@ -124,7 +125,7 @@ func State(v *vault.Vault, id string, filling bool) (NoteState, error) {
 	}
 	if sec, ok := FindSection(note); ok {
 		out.Section = &SectionState{Edited: sec.Edited(), Changed: !sec.Spoken && sec.Made != MadeTag(note, raws...), Written: sec.Made + " " + sec.Sum,
-			Spoken: sec.Spoken, As: sec.As, Best: sec.Best, Plain: sec.Spoken && sec.Made == ""}
+			Spoken: sec.Spoken, As: sec.As, Best: sec.Best, Plain: sec.Waiting()}
 	}
 	return out, nil
 }

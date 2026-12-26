@@ -1,5 +1,5 @@
-// A note's recordings, above its text: three views (My notes, Filled out, Transcript), a player with speeds, the
-// transcript with its speakers' names, Fill out my notes, and Transcribe again on the computer that recorded.
+// A note's recordings, above its text: three views (My notes, Written up, Transcript), a player with speeds, the
+// transcript with its speakers' names, Write it as, and Transcribe again on the computer that recorded.
 // Every timestamp link in the note plays from its moment here (docs/audire-and-nexus-paths-plan.md, Part 4).
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
@@ -7,18 +7,19 @@ import { renderHtml } from "../rendermd.js";
 import { showToast } from "../toast.js";
 import { openDialog } from "../dialogs.js";
 import { stamp, timeLink, stateText, onRecorder, recorder, refreshRecorder } from "../audire.js";
+import { loadKinds, kindCards, writtenAs } from "../writeitas.js";
 import { cardsChanged, openCount } from "../cardlogic.js";
 
 const SECTION_MARK = "<!-- styli:audire made=";
 const ACTION_HEAD = /^#{1,6}\s+(?:action items?|to-?dos?|next steps?|follow[- ]?ups?)\b/i;
 
-// filledText is the filled-out part of a note's text (from its marker on), or "" if it has none.
+// filledText is the written-up part of a note's text (from its marker on), or "" if it has none.
 export function filledText(text) {
   const i = (text || "").indexOf(SECTION_MARK);
   return i < 0 ? "" : text.slice(i);
 }
 
-// actionItems pulls to-do items from a filled-out Audire section: any Markdown
+// actionItems pulls to-do items from a written-up Audire section: any Markdown
 // task item (- [ ] ...) anywhere in the section, plus plain bullets under an
 // "Action items" / "Next steps" / "To-dos" / "Follow-ups" heading. Trailing
 // timestamp links are stripped so each to-do reads cleanly.
@@ -81,11 +82,11 @@ export function createAudireStrip(host) {
   const speeds = [1, 1.5, 2].map((r) => h("button", { type: "button", "aria-pressed": String(r === 1), onclick: () => setSpeed(r) }, `${r}x`));
   const which = h("select", { class: "audire-which", "aria-label": "Recording", hidden: true, onchange: () => { pick = Number(which.value); drawPlayer(); drawBody(); } });
   const stateEl = h("span", { class: "audire-state", role: "status", "aria-live": "polite" });
-  const fillBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => fill(false) }, "Fill out my notes");
+  const fillBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: chooseKind }, "Write it up");
   const againBtn = h("button", { class: "sty-btn sty-btn--ghost", type: "button", hidden: true, onclick: transcribeAgain }, "Transcribe again");
   const viewBtns = {
     notes: h("button", { type: "button", onclick: () => setView("notes") }, "My notes"),
-    filled: h("button", { type: "button", onclick: () => setView("filled") }, "Filled out"),
+    filled: h("button", { type: "button", onclick: () => setView("filled") }, "Written up"),
     transcript: h("button", { type: "button", onclick: () => setView("transcript") }, "Transcript"),
   };
   const body = h("div", { class: "audire-body", hidden: true });
@@ -145,9 +146,10 @@ export function createAudireStrip(host) {
     fillBtn.hidden = !transcribed;
     fillBtn.disabled = !!st.filling;
     againBtn.hidden = !recorder() || r.audio_file < 0;
-    viewBtns.filled.hidden = !st.section;
+    fillBtn.textContent = st.filling ? "Writing it up…" : writtenAs(st.section) ? "Write it as…" : "Write it up";
+    viewBtns.filled.hidden = !writtenAs(st.section);
     viewBtns.transcript.hidden = !transcribed;
-    if ((view === "filled" && !st.section) || (view === "transcript" && !transcribed)) view = "notes";
+    if ((view === "filled" && !writtenAs(st.section)) || (view === "transcript" && !transcribed)) view = "notes";
     for (const [k, b] of Object.entries(viewBtns)) b.setAttribute("aria-pressed", String(k === view));
     drawPlayer();
     drawBody();
@@ -209,11 +211,11 @@ export function createAudireStrip(host) {
     }
   }
 
-  // ---- the filled-out notes ----
+  // ---- the written-up notes ----
 
   async function drawFilled() {
     const text = filledText(host.draft());
-    if (!text) { setChildren(body, h("p", { class: "hint" }, "Not filled out yet.")); return; }
+    if (!text) { setChildren(body, h("p", { class: "hint" }, "Not written up yet.")); return; }
     const prose = h("div", { class: "prose audire-filled" });
     const todos = actionItems(text);
     const todoBtn = todos.length ? h("button", {
@@ -233,7 +235,7 @@ export function createAudireStrip(host) {
       },
     }, "Add these as to-dos") : null;
     setChildren(body,
-      st?.section?.changed ? h("p", { class: "hint" }, "Your notes or the transcript changed since these were filled out. Fill out again to bring them up to date.") : null,
+      st?.section?.changed ? h("p", { class: "hint" }, "Your notes or the transcript changed since this was written up. Write it up again to bring it up to date.") : null,
       todoBtn ? h("div", { class: "audire-filled-actions" }, todoBtn) : null,
       prose);
     try {
@@ -244,30 +246,50 @@ export function createAudireStrip(host) {
     }
   }
 
-  async function fill(force) {
-    if (!force && st?.section?.edited) {
-      const ok = await openDialog({
-        title: "Fill out again?",
-        description: "You've edited the filled-out notes. Filling out again replaces them; your edited version is kept in the note's history.",
-        submitLabel: "Fill out again",
-        onSubmit: async () => {},
-      });
-      if (!ok) return;
-      force = true;
+  // Write it up, or Write it as… once it is: choose the kind, then write.
+  async function chooseKind() {
+    fillBtn.disabled = true; // a second click while the kinds load would open a second dialog
+    let kinds;
+    try {
+      kinds = await loadKinds();
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : "Couldn't load the kinds.");
+      return;
+    } finally {
+      fillBtn.disabled = !!st?.filling;
     }
+    let as = "";
+    const ok = await openDialog({
+      title: "Write it as",
+      description: "Written from the same recording. You can change it again at any time.",
+      fields: [kindCards(kinds, { best: st?.section?.best || "", current: writtenAs(st?.section) })],
+      submitLabel: "Write it up",
+      onSubmit: async (form) => { as = String(form.get("as") || ""); },
+    });
+    if (ok) write(as, !!st?.section?.edited);
+  }
+
+  async function write(as, edited) {
+    if (edited && !await openDialog({
+      title: "Replace the written-up notes?",
+      description: "You've changed this note since it was written up. Writing it again replaces that text; your version is kept in the note's history, and the recording stays.",
+      submitLabel: "Replace",
+      danger: true,
+      onSubmit: async () => {},
+    })) return;
     fillBtn.disabled = true;
-    stateEl.textContent = "Filling out";
-    const req = api.post(`/api/notes/${encodeURIComponent(host.id)}/audire/fill`, { force });
-    setTimeout(load, 500); // the list shows it filling meanwhile
+    fillBtn.textContent = stateEl.textContent = "Writing it up…";
+    const req = api.post(`/api/notes/${encodeURIComponent(host.id)}/audire/fill`, { force: edited, as });
+    setTimeout(load, 500); // the list shows it being written meanwhile
     try {
       await req;
-      showToast("Your notes are filled out.");
+      showToast("Your recording is written up.");
     } catch (err) {
-      if (err instanceof ApiError && err.code === "edited" && !force && st) { // edited since the strip last looked: ask
-        st.section = { ...st.section, edited: true };
-        return fill(false);
+      if (err instanceof ApiError && err.code === "edited" && !edited) { // edited since the strip last looked: ask
+        load();
+        return write(as, true);
       }
-      showToast(err instanceof ApiError ? err.message : "Couldn't fill them out.");
+      showToast(err instanceof ApiError ? err.message : "Couldn't write it up.");
     }
     load();
   }
@@ -317,7 +339,7 @@ export function createAudireStrip(host) {
   const onChanged = () => load();
   document.addEventListener("audire-changed", onChanged);
 
-  body.addEventListener("click", onClick); // the filled-out notes' links
+  body.addEventListener("click", onClick); // the written-up notes' links
 
   return {
     element,

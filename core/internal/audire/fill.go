@@ -51,6 +51,9 @@ type Section struct {
 // Edited reports whether the section was changed by hand since it was written.
 func (s Section) Edited() bool { return s.Sum != "" && s.Sum != sum([]byte(s.Body)) }
 
+// Waiting reports whether a kind is chosen but no reader has written the section yet: it is empty, or the words as said.
+func (s Section) Waiting() bool { return s.Spoken && s.Made == "" }
+
 // FindSection finds the filled-out section of a note.
 func FindSection(note []byte) (Section, bool) {
 	loc := audireRe.FindSubmatchIndex(note)
@@ -161,6 +164,23 @@ func bestTag(best string) string {
 // PutSpoken is PutSection for a spoken note: body written from the recording of in the template as.
 func PutSpoken(note []byte, made, as, of, best, body string) []byte {
 	return putSection(note, made, " as="+url.QueryEscape(as)+" of="+url.QueryEscape(of)+bestTag(best), body)
+}
+
+// WriteUp reports whether a note whose recording was just transcribed is written up by itself: always when a kind was
+// chosen for it, never when it is written up already, and else unless the person writes up only when they tap.
+func WriteUp(note []byte, tapOnly bool) bool {
+	if s, ok := FindSection(note); ok {
+		return s.Waiting()
+	}
+	return !tapOnly
+}
+
+// MarkAs is what the note of a new recording holds until it is written up, as the kind the person chose before they spoke.
+func MarkAs(as string) []byte {
+	if as == "" {
+		return nil
+	}
+	return PutSpoken(nil, "", as, "", "", "")
 }
 
 // Retemplate marks a write-up to be written again in the template as; its text stays until it is. A meeting's becomes one

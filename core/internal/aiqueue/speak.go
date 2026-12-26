@@ -1,13 +1,17 @@
 package aiqueue
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"styli/core/internal/audire"
+	"styli/core/internal/paths"
 	"styli/core/internal/speak"
 	"styli/core/internal/vault"
 )
@@ -136,4 +140,96 @@ func AddSpoken(ctx context.Context, askFn func(ctx context.Context, system, user
 		note = speak.Inside(note, used)
 	}
 	return speak.Addition{Text: note}, nil
+}
+
+// Kind is what a recording can be written up as, for the apps to show: Example is the Markdown of a note written in it, and
+// Own a template of the person's.
+type Kind struct {
+	Name    string `json:"name"`
+	Example string `json:"example"`
+	Own     bool   `json:"own"`
+}
+
+// Kinds is every kind a recording can be written up as, the person's own templates first.
+func Kinds(v *vault.Vault) []Kind {
+	ts, err := SpeakTemplates(v, nil)
+	if err != nil {
+		ts = speak.Templates()
+	}
+	now := time.Now()
+	out := make([]Kind, len(ts))
+	for i, t := range ts {
+		out[i] = Kind{t.Name, strings.ReplaceAll(t.Text, "{{date}}", now.Format(time.DateOnly)), t.Spoken == ""}
+		if !out[i].Own { // as it comes out, with its dates and totals
+			out[i].Example = speak.Finish(out[i].Example, t.Spoken, now)
+		}
+	}
+	return out
+}
+
+// MarkKind marks note id, which holds recordings, to be written up as kind ("" lets the reader pick) by the next FillOut.
+// One the person edited is refused with ErrEdited unless force. undo puts the note back as it was, for when it can't be
+// written up, unless it changed meanwhile.
+func MarkKind(v *vault.Vault, id, kind string, force bool) (undo func() error, err error) {
+	for attempt := 0; ; attempt++ {
+		was, ver, err := v.ReadNote(id)
+		if err != nil {
+			return nil, err
+		}
+		sec, had := audire.FindSection(was)
+		if had && sec.Edited() && !force {
+			return nil, ErrEdited
+		}
+		next := audire.PutSpoken(was, "", kind, "", "", "")
+		if had {
+			next = audire.Retemplate(was, kind)
+		}
+		if _, err = v.WriteNote(id, next, ver); err == nil {
+			return func() error {
+				note, ver, err := v.ReadNote(id)
+				if err != nil || !bytes.Equal(note, next) {
+					return err
+				}
+				_, err = v.WriteNote(id, was, ver)
+				return err
+			}, nil
+		}
+		if !errors.Is(err, vault.ErrConflict) || attempt == 2 {
+			return nil, err
+		}
+	}
+}
+
+// timeName is the name a recording's note is made with (audire.NewNote).
+var timeName = regexp.MustCompile(`^[A-Z][a-z]{2} \d{1,2} \d{2}\.\d{2}( \d+)?$`)
+
+// NameSpoken names a note still called after its time by the title of its write-up, with the day after it when another
+// note has that name. A note the person named keeps its name, and so does a meeting, whose write-up has no title.
+func NameSpoken(v *vault.Vault, id string) error {
+	g, err := v.Get(id)
+	if err != nil || g.Note == nil || g.Dir != "" {
+		return err
+	}
+	note, _, err := v.ReadNote(id)
+	if err != nil {
+		return err
+	}
+	sec, _ := audire.FindSection(note)
+	was := strings.TrimSuffix(path.Base(g.Note.Path), path.Ext(g.Note.Path))
+	first, _, _ := strings.Cut(strings.TrimSpace(sec.Body), "\n")
+	title, ok := strings.CutPrefix(first, "# ")
+	if !ok || !sec.Spoken || !timeName.MatchString(was) || strings.Trim(title, " ?") == "" {
+		return nil
+	}
+	title = paths.FileName(strings.NewReplacer("*", "", "`", "", "&lt;", "").Replace(title))
+	day, _, _ := strings.Cut(was, ".")
+	for _, name := range []string{title, title + " " + day[:strings.LastIndexByte(day, ' ')], title + " " + was} {
+		if _, err = v.RenameNote(id, name); !errors.Is(err, vault.ErrExists) {
+			break
+		}
+	}
+	if errors.Is(err, vault.ErrExists) || errors.Is(err, vault.ErrBadPath) {
+		return nil // it keeps its time for a name
+	}
+	return err
 }

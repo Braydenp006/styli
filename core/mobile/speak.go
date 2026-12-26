@@ -1,19 +1,14 @@
 package mobile
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"path"
-	"regexp"
-	"strings"
 	"time"
 
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/audire"
 	"styli/core/internal/localai"
-	"styli/core/internal/paths"
 	"styli/core/internal/reader"
 	"styli/core/internal/speak"
 	"styli/core/internal/syncdev"
@@ -26,25 +21,7 @@ import (
 // SpeakTemplatesJSON is what a recording can be written up as, the person's own templates first: [{"name",
 // "own"}] with "example", the Markdown of a note written in it. It must not be called on the UI thread.
 func (c *Core) SpeakTemplatesJSON() string {
-	type kind struct {
-		Name    string `json:"name"`
-		Example string `json:"example"`
-		Own     bool   `json:"own"`
-	}
-	kinds := []kind{}
-	ts, err := aiqueue.SpeakTemplates(c.v, nil)
-	if err != nil {
-		ts = speak.Templates()
-	}
-	for _, t := range ts {
-		now, own := time.Now(), t.Spoken == ""
-		example := strings.ReplaceAll(t.Text, "{{date}}", now.Format(time.DateOnly))
-		if !own { // as it comes out, with its dates and totals
-			example = speak.Finish(example, t.Spoken, now)
-		}
-		kinds = append(kinds, kind{t.Name, example, own})
-	}
-	b, _ := json.Marshal(kinds)
+	b, _ := json.Marshal(aiqueue.Kinds(c.v))
 	return string(b)
 }
 
@@ -85,47 +62,14 @@ func (c *Core) WriteSpoken(id, audio, kind string, replace bool) error {
 	if err := c.settle(); err != nil {
 		return err
 	}
-	words := ""
-	var was, marked []byte // the note before, and as marked for the reader
-	for attempt := 0; ; attempt++ {
-		note, ver, err := c.v.ReadNote(id)
-		if err != nil {
+	undo := func() error { return nil }
+	if audio == "" {
+		var err error
+		if undo, err = aiqueue.MarkKind(c.v, id, kind, replace); err != nil {
 			return audirePlain(err)
 		}
-		sec, had := audire.FindSection(note)
-		if had && sec.Edited() && !replace {
-			return audirePlain(aiqueue.ErrEdited)
-		}
-		var next []byte
-		if had && (audio == "" || sec.Spoken && audio == sec.Of) {
-			next = audire.Retemplate(note, kind)
-		} else {
-			if words, err = aiqueue.SpokenWords(c.v, id, audio); err != nil {
-				return audirePlain(err)
-			}
-			if words == "" {
-				return errors.New("no words were heard in that recording; it is kept in its note")
-			}
-			if had { // a meeting's filled-out notes, or another recording's: they stay, and this goes under them
-				next = audire.AppendText(note, speak.Finish("", words, time.Now()))
-			} else {
-				said := ""
-				if kind != speak.Meeting { // too long to show as it was said: the transcript has it
-					said = speak.Finish("", words, time.Now())
-				}
-				next = audire.PutSpoken(note, "", kind, audio, "", said)
-			}
-		}
-		if _, err = c.v.WriteNote(id, next, ver); err == nil {
-			if had && words != "" { // put under what is there: not a section of its own, so not written up
-				return nil
-			}
-			was, marked = note, next
-			break
-		}
-		if !errors.Is(err, vault.ErrConflict) || attempt == 2 {
-			return audirePlain(err)
-		}
+	} else if done, err := c.putSaid(id, audio, kind, replace); err != nil || done {
+		return audirePlain(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), audireFillTimeout)
 	defer cancel()
@@ -134,12 +78,8 @@ func (c *Core) WriteSpoken(id, audio, kind string, replace bool) error {
 		return audirePlain(err)
 	}
 	if err := c.fillOut(ctx, id, replace); err != nil {
-		if audio == "" { // it was there already, so it goes back, unless it changed meanwhile
-			if note, ver, rerr := c.v.ReadNote(id); rerr == nil && bytes.Equal(note, marked) {
-				if _, werr := c.v.WriteNote(id, was, ver); werr != nil {
-					c.logf("audire: putting back %s: %v", id, werr)
-				}
-			}
+		if uerr := undo(); uerr != nil {
+			c.logf("audire: putting back %s: %v", id, uerr)
 		}
 		return audirePlain(err)
 	}
@@ -154,44 +94,46 @@ func (c *Core) WriteSpoken(id, audio, kind string, replace bool) error {
 		}
 		return errors.New("update Styli on the atrium to have spoken notes written up")
 	}
-	return c.nameSpoken(id)
+	return audirePlain(aiqueue.NameSpoken(c.v, id))
 }
 
-// timeName is the name a recording's note is made with (audire.NewNote).
-var timeName = regexp.MustCompile(`^[A-Z][a-z]{2} \d{1,2} \d{2}\.\d{2}( \d+)?$`)
-
-// nameSpoken names a note still called after its time by the title of its write-up, with the day after it when another
-// note has that name. A note the person named keeps its name.
-func (c *Core) nameSpoken(id string) error {
-	note, _, err := c.v.ReadNote(id)
-	if err != nil {
-		return audirePlain(err)
-	}
-	sec, _ := audire.FindSection(note)
-	if !sec.Spoken { // a meeting's has no title
-		return nil
-	}
-	g, err := c.v.Get(id)
-	if err != nil || g.Note == nil {
-		return audirePlain(err)
-	}
-	was := strings.TrimSuffix(path.Base(g.Note.Path), path.Ext(g.Note.Path))
-	first, _, _ := strings.Cut(strings.TrimSpace(sec.Body), "\n")
-	title, ok := strings.CutPrefix(first, "# ")
-	if !ok || !timeName.MatchString(was) || strings.Trim(title, " ?") == "" {
-		return nil
-	}
-	title = paths.FileName(strings.NewReplacer("*", "", "`", "", "&lt;", "").Replace(title))
-	day, _, _ := strings.Cut(was, ".")
-	for _, name := range []string{title, title + " " + day[:strings.LastIndexByte(day, ' ')], title + " " + was} {
-		if _, err = c.v.RenameNote(id, name); !errors.Is(err, vault.ErrExists) {
-			break
+// putSaid puts what was said in recording audio in note id as it was said, to be written up as kind. done says there is
+// nothing to write up: it went under a write-up that was there already.
+func (c *Core) putSaid(id, audio, kind string, replace bool) (done bool, err error) {
+	for attempt := 0; ; attempt++ {
+		note, ver, err := c.v.ReadNote(id)
+		if err != nil {
+			return false, err
+		}
+		sec, had := audire.FindSection(note)
+		var next []byte
+		if had && sec.Spoken && audio == sec.Of {
+			if sec.Edited() && !replace {
+				return false, aiqueue.ErrEdited
+			}
+			next = audire.Retemplate(note, kind)
+		} else {
+			words, err := aiqueue.SpokenWords(c.v, id, audio)
+			if err != nil {
+				return false, err
+			}
+			if words == "" {
+				return false, errors.New("no words were heard in that recording; it is kept in its note")
+			}
+			said := speak.Finish("", words, time.Now())
+			if had { // a meeting's filled-out notes, or another recording's: they stay, and this goes under them
+				next, done = audire.AppendText(note, said), true
+			} else {
+				if kind == speak.Meeting { // too long to show as it was said: the transcript has it
+					said = ""
+				}
+				next = audire.PutSpoken(note, "", kind, audio, "", said)
+			}
+		}
+		if _, err = c.v.WriteNote(id, next, ver); err == nil || !errors.Is(err, vault.ErrConflict) || attempt == 2 {
+			return done, err
 		}
 	}
-	if errors.Is(err, vault.ErrExists) || errors.Is(err, vault.ErrBadPath) {
-		return nil // it keeps its time for a name
-	}
-	return audirePlain(err)
 }
 
 // AddSpoken is what was said in recording audio of note id, written to go into the note at place (speak.Place as JSON,

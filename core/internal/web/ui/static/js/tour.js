@@ -46,7 +46,7 @@ const STEPS = [
     open("audire", "Next, open Audire for your recordings."),
   ] },
   { id: "audire", route: "#/audire", sample: true, title: "Audire", points: [
-    [".audire-record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."],
+    [".audire-record", "Record a meeting or a voice note. Styli writes the transcript and writes up a note from it."],
     [".audire-list", "Each recording keeps its audio and its transcript, with who said what."],
     open("trash", "Open Trash to see where deleted notes go."),
   ] },

@@ -161,9 +161,9 @@ public enum Audire {
     public static func stateWords(_ state: String) -> String {
         switch state {
         case "transcribing": return "Not transcribed yet"
-        case "filling": return "Filling out"
+        case "filling": return "Writing it up"
         case "transcribed": return "Transcribed"
-        case "filled": return "Filled out"
+        case "filled": return "Written up"
         default: return state
         }
     }

@@ -1066,6 +1066,7 @@ body.is-dragging .sty-cover, .sty-cover:active { transform: none; }
 
 /* Themed select boxes (js/selectmenu.js): the hidden select, and the button in its place. */
 .sty-select-native { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; }
+.sty-select-native[hidden] + .sty-select { display: none; }
 .sty-select { display: inline-flex; align-items: center; justify-content: space-between; gap: var(--space-2); text-align: left; cursor: pointer; }
 .sty-select:disabled { cursor: not-allowed; opacity: .55; }
 .sty-select-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1217,3 +1218,17 @@ a.sty-btn { text-decoration: none; }
 .dialog:focus-visible { outline: none; } /* a dialog with nothing to press yet has the focus itself */
 .update-lines { border-top: 1px solid var(--border); }
 .update-lines .banner-actions { margin: var(--space-2) 0; }
+
+/* ---- Write it as: the kinds a recording can be written up as, each with an example ---- */
+.dialog:has(.kind-cards) { width: min(92vw, 720px); }
+.kind-pick summary { cursor: pointer; padding: 10px 0; color: var(--honey-text); font-weight: 600; }
+.kind-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--space-3); max-height: 55vh; overflow-y: auto; }
+.kind-pick .kind-cards { max-height: 38vh; }
+.kind-text { flex: 1; min-width: 0; }
+.kind-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.kind-best { background: var(--honey-tint); color: var(--honey-text); }
+.kind-example { max-height: 180px; overflow: hidden; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg); font-size: 13px; line-height: 18px; }
+.kind-example :is(h1, h2, h3) { margin: 0 0 var(--space-1); font: 600 14px/20px var(--font-sans); }
+.kind-example :is(p, ul, ol, table) { margin: 0 0 var(--space-2); }
+.kind-example :is(ul, ol) { padding-left: var(--space-4); }
+.kind-example :is(th, td) { padding: 2px var(--space-2) 2px 0; text-align: left; border-bottom: 1px solid var(--border); }

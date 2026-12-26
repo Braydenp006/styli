@@ -1,5 +1,5 @@
 // The Audire tab: every recording, newest first, with where each stands, and the honey Record button on the
-// computer that can record. Below the list, Audire's settings: when notes are filled out, where, and (on the
+// computer that can record. Below the list, Audire's settings: when recordings are written up, where, and (on the
 // desktop app) the speech model and the programs that record and transcribe.
 import { api, ApiError } from "../api.js";
 import { h, setChildren, skeletons } from "../dom.js";
@@ -25,7 +25,7 @@ const status = h("p", { class: "list-status", role: "status", "aria-live": "poli
 const liveRow = h("div", { class: "audire-live", hidden: true });
 const list = h("div", { class: "fv-list audire-list", role: "list", "aria-label": "Recordings" });
 const folderBox = h("nav", { class: "audire-tree", "aria-label": "Audire folders" });
-const recordBtn = h("button", { class: "sty-btn sty-btn--primary audire-record", type: "button", onclick: () => startRecording("", inFolder) }, "Record");
+const recordBtn = h("button", { class: "sty-btn sty-btn--primary audire-record", type: "button", onclick: () => startRecording("", inFolder) }, icon("mic"), "Record");
 const newFolderBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => newFolder() }, "New folder");
 const elsewhere = h("p", { class: "hint", hidden: true }, "Record from the Styli app on your computer, tablet or phone. Recordings made anywhere show here once they sync.");
 const settingsBox = h("section", { class: "audire-settings", "aria-label": "Audire settings" });
@@ -67,7 +67,7 @@ async function load() {
     if (inFolder && !folders.includes(inFolder)) inFolder = "";
     drawList();
     drawSettings();
-    // While anything is being transcribed or filled out, the list is read again now and then.
+    // While anything is being transcribed or written up, the list is read again now and then.
     if (element.isConnected && recs.some((x) => x.state === "transcribing" || x.state === "filling")) timer = setTimeout(load, 4000);
   } catch (err) {
     if (seq !== loadSeq) return;
@@ -332,8 +332,8 @@ function drawSettings() {
   const tap = h("input", { type: "checkbox", checked: settings.tap_only, onchange: () => save({ tap_only: tap.checked }) });
   const parts = [
     h("h2", {}, "Settings"),
-    h("div", {}, h("label", { class: "sty-toggle" }, tap, h("span", {}), "Fill out notes only when I tap"),
-      h("p", { class: "sty-help" }, "Otherwise they're filled out by themselves once the transcript is written.")),
+    h("div", {}, h("label", { class: "sty-toggle" }, tap, h("span", {}), "Write recordings up only when I tap"),
+      h("p", { class: "sty-help" }, "Otherwise each is written up by itself once its transcript is there. One you chose a kind for always is.")),
   ];
   if (settings.device) parts.push(whereBox());
   if (canRecordHere()) parts.push(speechBox);
@@ -348,7 +348,7 @@ function whereBox() {
   const radio = (value, title, text) => h("label", { class: "choice" },
     h("input", { type: "radio", name: "audire-where", value, checked: here === (value === "here"), onchange: () => save({ here: value === "here" }) }),
     h("span", {}, h("strong", {}, title), h("span", { class: "hint" }, text)));
-  return h("fieldset", { class: "choices" }, h("legend", {}, "Fill out notes on"),
+  return h("fieldset", { class: "choices" }, h("legend", {}, "Write recordings up on"),
     radio("reader", "The reader", "The AI the atrium uses to read handwriting. It works while this device is away, once the atrium can be reached."),
     radio("here", "This device", "A reader on this computer, such as Ollama, llama.cpp or LM Studio."),
     here ? h("div", { class: "input-row" }, server, model,
