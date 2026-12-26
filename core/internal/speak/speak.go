@@ -118,10 +118,10 @@ func isRule(l string) bool {
 func WriteAsk(t Template, words string, now time.Time) string {
 	if t.Spoken == "" {
 		text := strings.NewReplacer("{{date}}", now.Format(time.DateOnly), "{{time}}", now.Format("15:04"), "{{title}}", "(a short title)").Replace(t.Text)
-		return "TEMPLATE, " + t.Name + ", an empty form to fill in:\n" + text + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN: the form, filled in."
+		return "TEMPLATE, " + t.Name + ", an empty form to fill in:\n" + text + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN: the form, filled in. Leave out any words that only ask for the note or say its kind, such as \"make a list\"."
 	}
 	return "TEMPLATE, " + t.Name + ", for example when this is said:\n<<<\n" + t.Spoken + "\n>>>\nthis is the note:\n" +
-		strings.ReplaceAll(t.Text, "{{date}}", now.Format(time.DateOnly)) + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN."
+		strings.ReplaceAll(t.Text, "{{date}}", now.Format(time.DateOnly)) + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN. Leave out any words that only ask for the note or say its kind, such as \"make a list\"."
 }
 
 func quoted(words string) string {
