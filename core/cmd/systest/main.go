@@ -945,7 +945,12 @@ func upgrade(from, to, dir string) (string, error) {
 		b, err := os.ReadFile(src)
 		must(err)
 		must(os.WriteFile(prog+".new", b, 0o755))
-		must(os.Rename(prog+".new", prog))
+		err = os.Rename(prog+".new", prog)
+		for i := 0; err != nil && runtime.GOOS == "windows" && i < 50; i++ { // Windows can hold a program for a moment after it ends
+			time.Sleep(100 * time.Millisecond)
+			err = os.Rename(prog+".new", prog)
+		}
+		must(err)
 	}
 	install(from)
 	a, d := newAtrium(prog, filepath.Join(dir, "atrium")), newDevice(from, filepath.Join(dir, "device"))

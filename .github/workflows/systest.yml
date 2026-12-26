@@ -124,7 +124,8 @@ jobs:
         run: |
           case $RUNNER_OS in
           macOS) a=app/Styli.app; codesign -dv $a 2>&1 | grep -E 'Signature|TeamId|Identifier'; xattr -w com.apple.quarantine "0081;00000000;Safari;" $a; spctl -a -vv $a || true; xattr -d com.apple.quarantine $a
-            open $a; sleep 8; pgrep -l styli-desktop && echo "opened from Finder: running" || echo "opened from Finder: nothing is running 8 seconds later" ;;
+            open $a; sleep 8; pgrep -l styli-desktop && echo "opened from Finder: running" || echo "opened from Finder: nothing is running 8 seconds later"
+            pkill styli-desktop || true; sleep 2 ;; # still open, it would take over the next start
           Windows) powershell -NoProfile -Command "Get-AuthenticodeSignature (Get-ChildItem -Recurse app -Filter styli-desktop.exe).FullName | Format-List Status,StatusMessage" ;;
           Linux) ldd app/*/styli-desktop | grep 'not found' || echo "every library is there" ;;
           esac
