@@ -46,6 +46,8 @@ enum MoreIcons {
     static let next = "M9 18l6-6-6-6"
     static let down = "M6 9l6 6 6-6"
     static let plus = "M12 5v14M5 12h14"
+    /// Record: a microphone whose head is a cell of honeycomb.
+    static let mic = "M12 2.5l3.5 2v7.5L12 15l-3.5-3V4.5zM5 10.5c0 4 3 7.5 7 7.5s7-3.5 7-7.5M12 18v3.5"
     static let dottedPen = "M12 20h.01M15 20h.01M18 20h.01M21 20h.01M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"
     static let dottedLine = "M4 20h.01M8 16h.01M12 12h.01M16 8h.01M20 4h.01"
     static let lineHighlighter = "M5 19L19 5M3 15L15 3M9 21L21 9"

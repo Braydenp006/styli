@@ -164,10 +164,21 @@ final class AudireTest: XCTestCase {
         XCTAssertEqual(Audire.actionItems(text), ["Sam: send the deck"])
     }
 
-    func testASpokenNoteAndItsTemplates() throws {
+    func testASpokenNote() throws {
         let n = try Audire.parseNote(#"{"recordings":[],"section":{"edited":false,"changed":false,"written":"a","spoken":true,"as":"Job log","plain":true},"filling":false}"#)
         XCTAssertTrue(n.spoken && n.plain && n.filled); XCTAssertEqual(n.template, "Job log")
         XCTAssertFalse(try Audire.parseNote(#"{"recordings":[],"section":{"edited":true},"filling":false}"#).spoken)
-        XCTAssertEqual(Audire.templates(#"["Visit","Hours"]"#), ["Visit", "Hours"]); XCTAssertEqual(Audire.templates("oops"), [])
+    }
+
+    func testWhatARecordingCanBeWrittenUpAs() throws {
+        XCTAssertEqual(Audire.kinds(##"[{"name":"Visit","example":"# V","own":true},{"name":"Hours","example":"# H","own":false},{"example":"x"}]"##),
+                       [SpeakKind(name: "Visit", example: "# V", own: true), SpeakKind(name: "Hours", example: "# H", own: false)])
+        XCTAssertEqual(Audire.kinds("oops"), [])
+        XCTAssertEqual(try Audire.parseNote(#"{"recordings":[],"section":{"spoken":false,"plain":false},"filling":false}"#).writtenAs, "Meeting")
+        XCTAssertEqual(try Audire.parseNote(#"{"recordings":[],"section":{"spoken":true,"as":"Hours","plain":false},"filling":false}"#).writtenAs, "Hours")
+        XCTAssertEqual(try Audire.parseNote(#"{"recordings":[],"section":{"spoken":true,"as":"Hours","plain":true},"filling":false}"#).writtenAs, "")
+        XCTAssertEqual(try Audire.parseNote(#"{"recordings":[],"section":null,"filling":false}"#).writtenAs, "")
+        XCTAssertEqual(try Audire.parseNote(#"{"recordings":[],"section":{"best":"Idea"},"filling":false}"#).best, "Idea")
+        XCTAssertEqual(try Audire.parseNote(#"{"recordings":[],"section":{},"filling":false}"#).best, "")
     }
 }

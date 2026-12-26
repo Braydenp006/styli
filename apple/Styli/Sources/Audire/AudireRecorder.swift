@@ -277,8 +277,8 @@ final class AudireRecorder: ObservableObject {
         say(id, "Transcribing")
         defer { say(id, nil) }
         let cues = try await AudireSpeech.transcribe(raw) { [weak self] p in Task { @MainActor in self?.say(id, "Transcribing \(p)%") } }
-        let json = Audire.cuesJson(cues)
-        try await core.call { try $0.putWords(id, audio: audio, cuesJSON: json) }
+        let json = Audire.cuesJson(cues), rawPath = s.template == "Meeting" ? raw.path : "" // only a meeting has speakers to tell apart
+        try await core.call { try $0.putWords(id, audio: audio, cuesJSON: json, rawPath: rawPath) }
         say(id, "Writing it up")
         guard let place = s.place else {
             do { try await core.callSlow { try $0.writeSpoken(id, audio: audio, kind: s.template, replace: false) } } catch { problem = whyText(error, "Your words are in the note, but they couldn't be written up") }
