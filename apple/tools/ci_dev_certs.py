@@ -14,7 +14,7 @@ doesn't touch builds already on TestFlight or the App Store.
   ci_dev_certs.py prune HOURS      revoke CI-made development certificates older than HOURS (a run's own is minutes old)
   ci_dev_certs.py revoke ID...     revoke these certificates, if they are CI-made development certificates
 
-Every command first lists all the account's certificates (name, type, expiry) to stderr, so the log shows what was
+Every command first lists all the account's certificates (type, expiry, and the name of CI's own) to stderr, so the log shows what was
 there. Needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 in the environment, and PyJWT and cryptography.
 """
 import datetime
@@ -39,7 +39,8 @@ def certificates():
         path = nxt.split("/v1", 1)[1] if nxt else None
     for c in certs:
         a = c["attributes"]
-        print(f"  {c['id']}  {a.get('certificateType')}  {a.get('name')} / {a.get('displayName')}  expires {a.get('expirationDate')}", file=sys.stderr)
+        name = a.get("name") if is_ci_dev(c) else "(not made by CI)"  # the log is public, and the others carry a person's name
+        print(f"  {c['id']}  {a.get('certificateType')}  {name}  expires {a.get('expirationDate')}", file=sys.stderr)
     return certs
 
 

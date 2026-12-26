@@ -147,10 +147,25 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DIST_P12: ${{ secrets.APPLE_DIST_P12 }}
+          DIST_PASSWORD: ${{ secrets.APPLE_DIST_PASSWORD }}
         run: |
           for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID; do [ -n "${!v}" ] || { echo "::error::the secret for $v is not set"; exit 1; }; done
           key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           printf '%s\n' "$ASC_KEY_P8" > "$key"
+          # Our own distribution certificate, so this Mac signs every part itself. Without it Xcode asks Apple to sign each one, which is slow but works.
+          (
+            chain="$RUNNER_TEMP/dist.keychain-db" pass="$(uuidgen)"
+            trap 'rm -f "$RUNNER_TEMP/dist.p12"' EXIT
+            printf %s "$DIST_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+            security create-keychain -p "$pass" "$chain"
+            security set-keychain-settings -lut 21600 "$chain"
+            security unlock-keychain -p "$pass" "$chain"
+            security import "$RUNNER_TEMP/dist.p12" -P "$DIST_PASSWORD" -A -t cert -f pkcs12 -k "$chain"
+            security set-key-partition-list -S apple-tool:,apple: -k "$pass" "$chain" >/dev/null
+            security list-keychains -d user -s "$chain" login.keychain-db
+            security find-identity -v -p codesigning "$chain" | grep -q "Apple Distribution"
+          ) && echo "signing with our own certificate" || echo "::warning::our distribution certificate didn't load, so Apple signs online"
           # Each runner's keychain is empty, so Xcode makes a new Apple Development certificate for the archive, and Apple
           # caps how many an account holds. Clear ones earlier runs left behind, and revoke this run's own when done
           # (only development certificates the API key made; see apple/tools/ci_dev_certs.py).
