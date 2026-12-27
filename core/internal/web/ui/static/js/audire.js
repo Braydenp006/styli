@@ -5,12 +5,12 @@
 // This module keeps the recorder's state for the screens that show it (the Audire page, a note's recording strip,
 // the floating bar), asks it again while something is going on, and starts, pauses, marks and stops recordings.
 import { api, ApiError } from "./api.js";
-import { h, setChildren } from "./dom.js";
+import { h } from "./dom.js";
 import { href } from "./router.js";
 import { showToast } from "./toast.js";
 import { openDialog } from "./dialogs.js";
 import { inWindow } from "./desktopapp.js";
-import { loadKinds, kindCards } from "./writeitas.js";
+import { loadKinds, kindPicker } from "./writeitas.js";
 
 export const CHAT_LINE = "Just so you know, I'm recording this to take notes.";
 
@@ -123,29 +123,9 @@ export async function startRecording(id = "", folder = "") {
     h("legend", { class: "sr-only" }, "What to record"),
     choice("mic", "Microphone only", "A meeting in the room, a lecture, your own voice.", true),
     st.call_audio ? choice("call", "Microphone and this computer's sound", "A call: you on the microphone, everyone else through this computer.", false) : null);
-  // A new recording can be written up as one of the atrium's kinds. The kinds are fetched the first time this is
-  // opened, so the dialog opens at once.
-  const kindSummary = h("span", {}, "Write it as: Let Styli choose");
-  const kindPick = id ? null : h("details", { class: "kind-pick" }, h("summary", {}, kindSummary),
-    h("div", { class: "kind-pick-body" }, h("p", { class: "hint" }, "Loading the kinds…")));
-  if (kindPick) {
-    let asked = false;
-    kindPick.addEventListener("toggle", async () => {
-      if (!kindPick.open || asked) return;
-      asked = true;
-      const box = kindPick.lastElementChild;
-      try {
-        const cards = kindCards(await loadKinds(), { best: "" });
-        setChildren(box, cards);
-        cards.addEventListener("change", () => {
-          const on = cards.querySelector('input[name="as"]:checked');
-          kindSummary.textContent = `Write it as: ${(on && on.value) || "Let Styli choose"}`;
-        });
-      } catch (err) {
-        setChildren(box, h("p", { class: "dialog-error" }, err instanceof ApiError ? err.message : "Couldn't load them."));
-      }
-    });
-  }
+  // Without the kinds it records as before: a recording never waits for this.
+  const kinds = id ? [] : await loadKinds().catch(() => []);
+  const kindFields = kinds.length ? [h("h3", { class: "kind-sub" }, "Write it as"), kindPicker(kinds)] : [];
   const copied = h("span", { class: "hint", role: "status" });
   const notice = st.notice_seen ? null : h("div", { class: "audire-notice" },
     h("strong", {}, "Let people know you're recording."),
@@ -159,7 +139,7 @@ export async function startRecording(id = "", folder = "") {
   let started = null;
   const ok = await openDialog({
     title: id ? "Record into this note" : "New recording",
-    fields: [sources, kindPick, echo, notice, later],
+    fields: [sources, ...kindFields, echo, notice, later],
     submitLabel: "Start recording",
     onSubmit: async (form) => {
       if (!st.notice_seen) await api.post("/api/audire/recorder/notice");

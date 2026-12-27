@@ -2,7 +2,8 @@
 // one the AI picked, and the one a note is written as now. The Record dialog and a note's
 // recording strip both ask here, so the two offer the same choices in the same order.
 import { api } from "./api.js";
-import { h } from "./dom.js";
+import { h, setChildren } from "./dom.js";
+import { icon } from "./icons.js";
 import { renderHtml } from "./rendermd.js";
 
 export const CHOOSE = "Let Styli choose";
@@ -28,34 +29,79 @@ export function orderKinds(kinds, best) {
   return list;
 }
 
-// kindCards is the choices of what to write a recording up as: Let Styli choose, then the kinds with the recommended
-// one first. Each kind shows its name, whether it is the person's own, its example as Markdown renders it, and which
-// one is in use now. It is a form field named "as": "" is Let Styli choose. The checked one is the recommended one,
-// or Let Styli choose when nothing is recommended.
-export function kindCards(kinds, { best = "", current = "" } = {}) {
-  const cards = orderKinds(kinds, best);
-  const pick = cards.some((k) => k.name === best) ? best : "";
-  const card = (value, name, { hint = "", own = false, example = "" } = {}) => h("label", { class: "choice kind-card" },
-    h("input", { type: "radio", name: "as", value, checked: value === pick }),
-    h("span", { class: "kind-text" },
-      h("span", { class: "kind-head" },
-        h("strong", {}, name),
-        own ? h("span", { class: "sty-chip" }, "Yours") : null,
-        value === pick ? h("span", { class: "sty-chip kind-best" }, "Recommended") : null,
-        current !== "" && value === current ? h("span", { class: "sty-chip" }, "In use now") : null),
-      hint ? h("span", { class: "hint" }, hint) : null,
-      example ? exampleBox(example) : null));
-  return h("fieldset", { class: "choices kind-cards" },
-    h("legend", { class: "sr-only" }, "Write it as"),
-    card("", CHOOSE, { hint: "Listens to what you say and picks the kind that fits." }),
-    ...cards.map((k) => card(k.name, k.name, { own: !!k.own, example: k.example })));
+// startKind is what a picker starts on: the kind the atrium recommended when it is one of the kinds, else Let Styli
+// choose. A recommendation for a kind that is no longer offered is not kept.
+export function startKind(kinds, best = "") {
+  return (kinds || []).some((k) => k.name === best) ? best : "";
 }
 
-// A kind's example, as the atrium renders its Markdown: small and cut short, and neither read out nor tabbed into.
-function exampleBox(markdown) {
-  const box = h("div", { class: "kind-example", inert: true, "aria-hidden": "true" });
-  api.post("/api/render", { text: markdown })
-    .then(({ html }) => { renderHtml(box, html); })
-    .catch(() => { /* the kind's name is enough */ });
-  return box;
+// kindPicker is what to write a recording up as, as one form field named "as", where "" is Let Styli choose. Under
+// Let Styli choose is the list of the kinds, folded away, the recommended one first, each row saying whether it is
+// the person's own, the one recommended, or the one in use now; below the list is the example of the kind picked.
+// The checked one is where startKind says: the recommended kind, or Let Styli choose.
+export function kindPicker(kinds, { best = "", current = "" } = {}) {
+  const list = orderKinds(kinds, best);
+  const pick = startKind(list, best);
+  const chip = (cls, text) => h("span", { class: cls ? `sty-chip ${cls}` : "sty-chip" }, text);
+  const choose = h("label", { class: "choice" },
+    h("input", { type: "radio", name: "as", value: "", checked: pick === "" }),
+    h("span", {},
+      h("span", { class: "kind-head" }, h("strong", {}, CHOOSE), best === "" ? chip("kind-best", "Recommended") : null),
+      h("span", { class: "hint" }, "Listens to what you say and picks the kind that fits.")));
+  const row = (k) => h("label", { class: "kind-row" },
+    h("input", { type: "radio", name: "as", value: k.name, checked: k.name === pick }),
+    h("span", { class: "kind-row-name" }, k.name),
+    k.own ? chip("", "Yours") : null,
+    k.name === best ? chip("kind-best", "Recommended") : null,
+    current !== "" && k.name === current ? chip("", "In use now") : null);
+  const picked = h("span", { class: "kind-summary-name" }, list.find((k) => k.name === pick)?.name || "Choose a kind");
+  const chevron = icon("chevron", 14);
+  chevron.classList.add("kind-chevron");
+  const details = h("details", { class: "kind-list" },
+    h("summary", {}, picked, chevron),
+    h("div", { class: "kind-rows" }, list.map(row)));
+  const example = h("div", { class: "kind-example", inert: true, "aria-hidden": "true", hidden: true });
+  const fieldset = h("fieldset", { class: "choices kind-picker" },
+    h("legend", { class: "sr-only" }, "Write it as"),
+    choose,
+    h("h3", { class: "kind-sub" }, "Pick yourself"),
+    details,
+    example);
+
+  // An example is rendered the first time its kind is picked and kept as html, so going back to that kind asks the
+  // atrium for nothing. Only the answer for the kind still picked may reach the preview.
+  const examples = new Map();
+  let want = 0;
+  function showExample(name) {
+    const asked = ++want;
+    const kind = list.find((k) => k.name === name);
+    example.hidden = !kind;
+    if (!kind) return;
+    if (examples.has(name)) {
+      renderHtml(example, examples.get(name));
+      return;
+    }
+    setChildren(example, h("p", { class: "hint" }, "Loading its example…"));
+    api.post("/api/render", { text: kind.example || "" })
+      .then(({ html }) => {
+        examples.set(name, html);
+        if (asked === want) renderHtml(example, html);
+      })
+      .catch(() => { if (asked === want) setChildren(example); }); // the kind's name is enough
+  }
+
+  function select(value) {
+    picked.textContent = list.find((k) => k.name === value)?.name || "Choose a kind";
+    showExample(value);
+  }
+
+  fieldset.addEventListener("change", (e) => {
+    if (e.target.name === "as") select(e.target.value);
+  });
+  // A row picked with a pointer folds the list away. The arrow keys pick with detail 0, so they leave it open.
+  details.addEventListener("click", (e) => {
+    if (e.detail > 0 && e.target.closest?.("label.kind-row")) details.open = false;
+  });
+  showExample(pick);
+  return fieldset;
 }

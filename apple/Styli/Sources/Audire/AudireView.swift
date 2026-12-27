@@ -106,11 +106,11 @@ struct AudireView: View {
         }
         // Recording starts once the sheet is gone: the notice can't come up while it is still closing.
         .sheet(isPresented: $choosing, onDismiss: { if let k = tapped { tapped = nil; record(k) } }) {
-            WriteItAs(kinds: kinds, note: "Pick a kind to start recording.") { kind in
+            WriteItAs(kinds: kinds, note: "Styli can choose for you, or pick a kind yourself.", action: "Start recording") { kind in
                 tapped = kind
                 choosing = false
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.large]) // room for the preview under the list
             .presentationDragIndicator(.visible)
         }
         .overlay {
@@ -837,11 +837,11 @@ private struct AudireNoteView: View {
         } message: { Text("You've changed this note since it was written up. Writing it again replaces that text; your version is kept in the note's history, and the recording stays.") }
         .sheet(isPresented: $choosing, onDismiss: { if let k = tapped, let n = note { tapped = nil; rewrite(n, k) } }) { // the Replace alert needs it gone
             if let n = note {
-                WriteItAs(kinds: kinds, recommended: n.best, current: n.writtenAs, note: "Written again from the same recording.") { kind in
+                WriteItAs(kinds: kinds, recommended: n.best, current: n.writtenAs, note: "Written again from the same recording.", action: "Write it up") { kind in
                     tapped = kind
                     choosing = false
                 }
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large]) // room for the preview under the list
                 .presentationDragIndicator(.visible)
             }
         }

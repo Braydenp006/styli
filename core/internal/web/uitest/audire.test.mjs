@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 globalThis.location = { protocol: "http:", host: "atrium.local", hash: "" }; // a browser, not the desktop window
 const { stamp, markLink, timeLink, canRecordHere, lastWords } = await import("../ui/static/js/audire.js");
 const { filledText, speakerKey, speakerLabel } = await import("../ui/static/js/views/audirenote.js");
-const { writtenAs, orderKinds } = await import("../ui/static/js/writeitas.js");
+const { writtenAs, orderKinds, startKind } = await import("../ui/static/js/writeitas.js");
 const { parseRoute, href } = await import("../ui/static/js/router.js");
 
 test("times read as minutes and seconds, with hours past an hour", () => {
@@ -97,4 +97,11 @@ test("the recommended kind comes first, and the list given stays as it was", () 
   assert.deepEqual(orderKinds(kinds, "Idea").map((k) => k.name), ["Idea", "Meeting", "Hours"]);
   assert.deepEqual(orderKinds(kinds, "Gone").map((k) => k.name), ["Meeting", "Hours", "Idea"]);
   assert.equal(kinds[0].name, "Meeting");
+});
+
+test("the picker starts on the recommended kind, or on Let Styli choose", () => {
+  const kinds = [{ name: "Meeting" }, { name: "Hours" }];
+  assert.equal(startKind(kinds, "Hours"), "Hours");
+  assert.equal(startKind(kinds, ""), "");
+  assert.equal(startKind(kinds, "Gone"), "");
 });

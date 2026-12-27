@@ -1,104 +1,164 @@
 import StyliKit
 import SwiftUI
 
-/// "Write it as": every kind of note a recording can become, each a card that shows how it is formatted.
+/// "Write it as": let Styli choose, or pick a kind from a list, with a picture of how the picked kind is formatted.
 struct WriteItAs: View {
     let kinds: [SpeakKind]
     var recommended = "" // the kind the AI picked for what was said; "" before anything is
     var current = ""     // the kind it is written as now
     let note: String     // a line under the title
+    let action: String   // the bottom button's words
     let pick: (String) -> Void // a kind's name, or "" to let Styli choose
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var selected: String // the kind picked here: "" is Let Styli choose
+    @State private var open = false     // whether the list of kinds is showing
+    @State private var chosen = false   // the person picked a kind themselves, so the start stops following what arrives
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(kinds: [SpeakKind], recommended: String = "", current: String = "", note: String, action: String, pick: @escaping (String) -> Void) {
+        self.kinds = kinds
+        self.recommended = recommended
+        self.current = current
+        self.note = note
+        self.action = action
+        self.pick = pick
+        _selected = State(initialValue: kinds.contains { $0.name == recommended } ? recommended : "")
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: StySize.space4) {
                 Text("Write it as").font(StyType.title).foregroundStyle(Sty.ink)
                 Text(note).font(StyType.small).foregroundStyle(Sty.inkMuted)
-                cardStack
+                letStyliChoose
+                Text("Pick yourself").font(StyType.heading).foregroundStyle(Sty.ink)
+                    .accessibilityAddTraits(.isHeader)
+                accordion
+                if let kind = orderedKinds.first(where: { $0.name == selected }) {
+                    ExamplePreview(markdown: kind.example)
+                }
             }
             .padding(StySize.space4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Sty.bg)
+        .safeAreaInset(edge: .bottom) {
+            Button { pick(selected) } label: { Text(action).frame(maxWidth: .infinity) }
+                .buttonStyle(StyButtonStyle(primary: true))
+                .padding(StySize.space4)
+                .background(Sty.bg)
+        }
+        .onChange(of: kinds) { _, arrived in startSelection(arrived) }
     }
 
-    @ViewBuilder
-    private var cardStack: some View {
-        if sizeClass == .regular {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: StySize.space4)], spacing: StySize.space4) {
-                cards
+    /// The card that hands the choice back to Styli.
+    private var letStyliChoose: some View {
+        Button { select("") } label: {
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                HStack(spacing: StySize.space2) {
+                    Text("Let Styli choose").font(StyType.ui.weight(.semibold)).foregroundStyle(Sty.ink)
+                    Spacer(minLength: 0)
+                    if recommended.isEmpty {
+                        Text("Recommended").font(StyType.caption).foregroundStyle(Sty.honeyText)
+                            .padding(.horizontal, StySize.space2).padding(.vertical, StySize.space1)
+                            .background(Sty.honeyTint, in: Capsule())
+                    }
+                    if selected.isEmpty { Image(systemName: "checkmark").font(StyType.ui.weight(.semibold)).foregroundStyle(Sty.honeyText) }
+                }
+                Text("Listens to what you say and picks the kind that fits.")
+                    .font(StyType.small).foregroundStyle(Sty.inkMuted)
             }
-        } else {
-            VStack(spacing: StySize.space4) {
-                cards
-            }
+            .padding(StySize.space4)
+            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+            .background(selected.isEmpty ? Sty.honeyTint : Color.clear, in: StyShape.lg)
+            .stySurface(in: StyShape.lg)
+            .overlay { if selected.isEmpty { StyShape.lg.strokeBorder(Sty.honeyText, lineWidth: 1) } }
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected.isEmpty ? .isSelected : [])
     }
 
-    @ViewBuilder
-    private var cards: some View {
-        WriteCard(
-            name: "Let Styli choose",
-            recommended: recommended.isEmpty,
-            under: Text("Listens to what you say and picks the kind that fits.")
-                .font(StyType.small).foregroundStyle(Sty.inkMuted)
-        ) { pick("") }
+    /// One card whose top row opens the kinds inside it.
+    private var accordion: some View {
+        VStack(spacing: 0) {
+            Button(action: toggle) {
+                HStack(spacing: StySize.space2) {
+                    Text(selected.isEmpty ? "Choose a kind" : selected)
+                        .font(StyType.ui.weight(.semibold))
+                        .foregroundStyle(selected.isEmpty ? Sty.inkMuted : Sty.ink)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(StyType.small).foregroundStyle(Sty.inkMuted)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .padding(StySize.space4)
+                .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Pick yourself")
+            .accessibilityValue(selected.isEmpty ? "Choose a kind" : selected)
+            .accessibilityHint(open ? "Closes the list of kinds" : "Opens the list of kinds")
 
-        ForEach(orderedKinds) { kind in
-            WriteCard(
-                name: kind.name,
-                own: kind.own,
-                recommended: kind.name == recommended,
-                inUse: kind.name == current,
-                under: ExamplePreview(markdown: kind.example)
-            ) { pick(kind.name) }
+            if open {
+                ForEach(Array(orderedKinds.enumerated()), id: \.offset) { item in
+                    if item.offset > 0 { Rectangle().fill(Sty.border).frame(height: 0.5) }
+                    row(item.element)
+                }
+            }
         }
+        .stySurface(in: StyShape.lg)
+    }
+
+    private func row(_ kind: SpeakKind) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy) {
+                select(kind.name)
+                open = false
+            }
+        } label: {
+            HStack(spacing: StySize.space2) {
+                Text(kind.name).font(StyType.ui).foregroundStyle(Sty.ink)
+                if kind.own { Text("Yours").font(StyType.caption).foregroundStyle(Sty.inkMuted) }
+                if kind.name == recommended {
+                    Text("Recommended").font(StyType.caption).foregroundStyle(Sty.honeyText)
+                        .padding(.horizontal, StySize.space2).padding(.vertical, StySize.space1)
+                        .background(Sty.honeyTint, in: Capsule())
+                }
+                if kind.name == current { Text("In use now").font(StyType.caption).foregroundStyle(Sty.inkMuted) }
+                Spacer(minLength: 0)
+                if kind.name == selected { Image(systemName: "checkmark").font(StyType.ui.weight(.semibold)).foregroundStyle(Sty.honeyText) }
+            }
+            .padding(.horizontal, StySize.space4)
+            .padding(.vertical, StySize.space3)
+            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(kind.name + (kind.name == recommended ? ", recommended" : "") + (kind.name == current ? ", in use now" : ""))
+        .accessibilityAddTraits(kind.name == selected ? .isSelected : [])
+    }
+
+    private func toggle() {
+        withAnimation(reduceMotion ? nil : .snappy) { open.toggle() }
+    }
+
+    /// A kind picked by hand: the start stops following the kinds that arrive later.
+    private func select(_ name: String) {
+        chosen = true
+        selected = name
+    }
+
+    /// Before anything is picked: `recommended` when it is one of the kinds, else Let Styli choose.
+    private func startSelection(_ arrived: [SpeakKind]) {
+        guard !chosen else { return }
+        selected = arrived.contains { $0.name == recommended } ? recommended : ""
     }
 
     private var orderedKinds: [SpeakKind] {
         guard let first = kinds.first(where: { $0.name == recommended }) else { return kinds }
         return [first] + kinds.filter { $0.name != recommended }
-    }
-}
-
-/// One card of the "Write it as" sheet: a name, its marks, and whatever sits under the row.
-private struct WriteCard<Under: View>: View {
-    let name: String
-    var own = false
-    var recommended = false
-    var inUse = false
-    let under: Under
-    let pick: () -> Void
-
-    private var label: String {
-        name + (recommended ? ", recommended" : "") + (inUse ? ", in use now" : "")
-    }
-
-    var body: some View {
-        Button(action: pick) {
-            VStack(alignment: .leading, spacing: StySize.space2) {
-                HStack(spacing: StySize.space2) {
-                    Text(name).font(StyType.ui.weight(.semibold)).foregroundStyle(Sty.ink)
-                    Spacer(minLength: 0)
-                    if own { Text("Yours").font(StyType.caption).foregroundStyle(Sty.inkMuted) }
-                    if recommended {
-                        Text("Recommended").font(StyType.caption).foregroundStyle(Sty.honeyText)
-                            .padding(.horizontal, StySize.space2).padding(.vertical, StySize.space1)
-                            .background(Sty.honeyTint, in: Capsule())
-                    }
-                    if inUse { Image(systemName: "checkmark").font(StyType.ui.weight(.semibold)).foregroundStyle(Sty.honeyText) }
-                }
-                under.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(StySize.space4)
-            .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
-            .stySurface(in: StyShape.lg)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityInputLabels([name])
     }
 }
 
@@ -165,7 +225,7 @@ private struct ExamplePreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space3) {
-            ForEach(Array(Self.blocks(markdown).prefix(7).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(Self.blocks(markdown).enumerated()), id: \.offset) { _, block in
                 Self.view(block)
             }
         }
@@ -227,6 +287,7 @@ private struct ExamplePreview: View {
         recommended: "Chores",
         current: "To do",
         note: "Say it however you like; Styli writes it up.",
+        action: "Write it up",
         pick: { _ in }
     )
 }

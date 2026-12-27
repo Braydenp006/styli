@@ -349,7 +349,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     // and it opens once they are here; a failure says so.
     var writeAsLine by remember { mutableStateOf<String?>(null) } // the Write it as dialog's line, once its kinds are being read
     var speakKinds by remember { mutableStateOf<List<SpeakKind>?>(null) }
-    fun askWriteAs() { writeAsLine = "Pick a kind to start recording." }
+    fun askWriteAs() { writeAsLine = "Styli can choose for you, or pick a kind yourself." }
     LaunchedEffect(writeAsLine) {
         if (writeAsLine == null) return@LaunchedEffect
         withContext(Dispatchers.IO) { runCatching { sync.speakKinds() } }
@@ -479,7 +479,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     val writeLine = writeAsLine
     val kinds = speakKinds
     if (writeLine != null && kinds != null) WriteItAs(
-        kinds, writeLine,
+        kinds, writeLine, "Start recording",
         onDismiss = { writeAsLine = null },
         onPick = { kind -> writeAsLine = null; record(kind) },
     )
@@ -946,7 +946,8 @@ private fun AudireNoteView(sync: SyncCore, ui: LibUi?, lib: Library?, id: String
     val writeLine = writeAsLine
     val kinds = speakKinds
     if (writeLine != null && kinds != null) WriteItAs(
-        kinds, writeLine, n?.best ?: "", n?.writtenAs ?: "",
+        kinds, writeLine, "Write it up",
+        recommended = n?.best ?: "", current = n?.writtenAs ?: "",
         onDismiss = { writeAsLine = null },
         onPick = { kind ->
             writeAsLine = null

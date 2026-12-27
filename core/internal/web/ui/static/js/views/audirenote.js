@@ -7,7 +7,7 @@ import { renderHtml } from "../rendermd.js";
 import { showToast } from "../toast.js";
 import { openDialog } from "../dialogs.js";
 import { stamp, timeLink, stateText, onRecorder, recorder, refreshRecorder } from "../audire.js";
-import { loadKinds, kindCards, writtenAs } from "../writeitas.js";
+import { loadKinds, kindPicker, writtenAs } from "../writeitas.js";
 import { cardsChanged, openCount } from "../cardlogic.js";
 
 const SECTION_MARK = "<!-- styli:audire made=";
@@ -262,7 +262,7 @@ export function createAudireStrip(host) {
     const ok = await openDialog({
       title: "Write it as",
       description: "Written from the same recording. You can change it again at any time.",
-      fields: [kindCards(kinds, { best: st?.section?.best || "", current: writtenAs(st?.section) })],
+      fields: [kindPicker(kinds, { best: st?.section?.best || "", current: writtenAs(st?.section) })],
       submitLabel: "Write it up",
       onSubmit: async (form) => { as = String(form.get("as") || ""); },
     });

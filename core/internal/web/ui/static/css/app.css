@@ -1220,14 +1220,26 @@ a.sty-btn { text-decoration: none; }
 .update-lines .banner-actions { margin: var(--space-2) 0; }
 
 /* ---- Write it as: the kinds a recording can be written up as, each with an example ---- */
-.dialog:has(.kind-cards) { width: min(92vw, 720px); }
-.kind-pick summary { cursor: pointer; padding: 10px 0; color: var(--honey-text); font-weight: 600; }
-.kind-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--space-3); max-height: 55vh; overflow-y: auto; }
-.kind-pick .kind-cards { max-height: 38vh; }
-.kind-text { flex: 1; min-width: 0; }
+.dialog:has(.kind-picker) { width: min(92vw, 520px); }
+.kind-sub { margin: var(--space-1) 0 0; font: 600 15px/20px var(--font-sans); }
+.kind-list { border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; }
+.kind-list summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); cursor: pointer; font-weight: 600; list-style: none; }
+.kind-list summary::-webkit-details-marker { display: none; }
+.kind-list summary:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; border-radius: var(--radius-md); }
+.kind-list:has(input:checked) { border-color: var(--honey-text); }
+.kind-list:has(input:checked) summary { background: var(--honey-tint); }
+.kind-chevron { transform: rotate(90deg); transition: transform .16s ease-out; }
+.kind-list[open] .kind-chevron { transform: rotate(-90deg); }
+:root.calm .kind-chevron { transform: rotate(90deg); transition: none; }
+@media (prefers-reduced-motion: reduce) { .kind-chevron { transform: rotate(90deg); transition: none; } }
+.kind-rows { max-height: 240px; overflow-y: auto; }
+.kind-row { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border-top: 1px solid var(--border); cursor: pointer; }
+.kind-row:has(input:checked) { background: var(--honey-tint); }
+.kind-row input { accent-color: var(--honey); }
+.kind-row-name { flex: 1; min-width: 0; }
 .kind-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .kind-best { background: var(--honey-tint); color: var(--honey-text); }
-.kind-example { max-height: 180px; overflow: hidden; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg); font-size: 13px; line-height: 18px; }
+.kind-example { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg); font-size: 13px; line-height: 18px; }
 .kind-example :is(h1, h2, h3) { margin: 0 0 var(--space-1); font: 600 14px/20px var(--font-sans); }
 .kind-example :is(p, ul, ol, table) { margin: 0 0 var(--space-2); }
 .kind-example :is(ul, ol) { padding-left: var(--space-4); }
