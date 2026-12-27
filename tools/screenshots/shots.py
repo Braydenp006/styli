@@ -8,10 +8,13 @@ lives in a JSON config (for Styli: tools/screenshots/config.json):
                                                      and a README in each platform's folder
     shots.py compare OLD NEW OUT [--config CONFIG]   compare two folders of pictures; changed ones get a red diff in
                                                      OUT, with OUT/README.md showing before, after and diff
-    shots.py readme SITE --config CONFIG --out DIR [--readme-file README.md]
+    shots.py readme SITE --config CONFIG --out DIR [--readme-file README.md] [--base URL]
                                                      build the framed light-and-dark pictures the main README shows,
                                                      writing a file only when its picture really changed, and refresh
                                                      the README's block between the screenshot-bot markers
+
+With `--base URL` the README links to the pictures at that address instead of a path relative to the README, so they can
+live on another branch or folder.
 
 A picture "really changed" when more than `threshold` of its pixels (default 0.1%) differ by more than `tolerance`
 (default 32 of 255) in any channel, so PNG re-encoding and tiny anti-aliasing noise never count as a change.
@@ -79,7 +82,8 @@ def classify(site: Path, config: dict) -> list[dict]:
     platforms = config.get("platforms", [])
     named = {p["folder"] for p in platforms}
     extra = sorted(d.name for d in site.iterdir() if d.is_dir() and not d.name.startswith(".")
-                   and d.name not in named and d.name not in config.get("skip_folders", ["changes"]) and d.name != THUMBS)
+                   and d.name not in named and d.name not in config.get("skip_folders", ["changes"])
+                   and d.name not in (THUMBS, README_PICTURES))
     platforms = platforms + [{"name": d, "folder": d} for d in extra]
     groups = []
     for plat in platforms:
@@ -146,6 +150,7 @@ class Slugs:
 
 
 THUMBS = "thumbs"
+README_PICTURES = "readme"  # the framed pictures the main README shows: never a platform of the gallery
 
 
 def thumbnail(site: Path, rel: str, size: int) -> str:
@@ -373,9 +378,9 @@ def side_by_side(images: list[Image.Image], height: int, gap_ratio: float = 0.06
 START, END = "<!-- screenshot-bot:start -->", "<!-- screenshot-bot:end -->"
 
 
-def readme_block(entries: list[dict], out: Path, readme_path: Path) -> str:
+def readme_block(entries: list[dict], out: Path, readme_path: Path, base: str | None = None) -> str:
     """The README's pictures: narrow ones (phones) two to a row, wide ones (tablets, desktops) a row each."""
-    base = Path(Path(out).resolve()).relative_to(readme_path.parent.resolve()).as_posix()
+    prefix = base.rstrip("/") if base else Path(Path(out).resolve()).relative_to(readme_path.parent.resolve()).as_posix()
     rows: list[list[dict]] = []
     for e in entries:
         narrow = e.get("frame", "none") in ("phone", "watch")
@@ -386,14 +391,15 @@ def readme_block(entries: list[dict], out: Path, readme_path: Path) -> str:
     lines = [START, "<!-- Made by tools/screenshots/shots.py from CI's pictures: edit the config, not this block. -->", "<table>"]
     for row in rows:
         width = 400 if len(row) == 2 else 820
-        cells = "".join(f'<td align="center" colspan="{2 // len(row)}"><img src="{base}/{e["name"]}.png" width="{width}" alt="{e.get("caption", e["name"])}">'
+        cells = "".join(f'<td align="center" colspan="{2 // len(row)}"><img src="{prefix}/{e["name"]}.png" width="{width}" alt="{e.get("caption", e["name"])}">'
                         f'<br><sub>{e.get("caption", e["name"])}</sub></td>' for e in row)
         lines.append(f"<tr>{cells}</tr>")
     lines += ["</table>", END]
     return "\n".join(lines)
 
 
-def readme(site: Path, config: dict, out: Path, threshold: float, tolerance: int, readme_path: Path | None = None) -> list[str]:
+def readme(site: Path, config: dict, out: Path, threshold: float, tolerance: int, readme_path: Path | None = None,
+           base: str | None = None) -> list[str]:
     spec = config.get("readme", {})
     out.mkdir(parents=True, exist_ok=True)
     written = []
@@ -418,7 +424,7 @@ def readme(site: Path, config: dict, out: Path, threshold: float, tolerance: int
     if readme_path:
         shown = [e for e in spec.get("images", []) if (out / f"{e['name']}.png").is_file()]
         text = readme_path.read_text()
-        block = readme_block(shown, out, readme_path)
+        block = readme_block(shown, out, readme_path, base)
         if START in text and END in text:
             new_text = text[:text.index(START)] + block + text[text.index(END) + len(END):]
             if new_text != text:
@@ -438,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--source", default=""); c.add_argument("--json")
     r = sub.add_parser("readme"); r.add_argument("site"); r.add_argument("--config", required=True); r.add_argument("--out", required=True)
     r.add_argument("--readme-file", help="also refresh the block between the screenshot-bot markers in this README")
+    r.add_argument("--base", help="address the README's pictures are linked from, instead of a path relative to the README")
     for p in (c, r):
         p.add_argument("--threshold", type=float); p.add_argument("--tolerance", type=int)
     a = ap.parse_args(argv)
@@ -451,7 +458,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.json:
             Path(a.json).write_text(json.dumps(res, indent=2))
     else:
-        readme(Path(a.site), config, Path(a.out), threshold, tolerance, Path(a.readme_file) if a.readme_file else None)
+        readme(Path(a.site), config, Path(a.out), threshold, tolerance, Path(a.readme_file) if a.readme_file else None, a.base)
     return 0
 
 

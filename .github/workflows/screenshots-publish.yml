@@ -2,9 +2,9 @@ name: Publish screenshots
 
 # After a picture-taking run (Screenshots, Apple, iMessage pictures, iPhone Duo pictures):
 # - on main, its pictures go to the `screenshots` branch, whose README is a gallery of every picture sorted by platform and
-#   form factor, with a `changes` folder showing before, after and a red diff for every screen that changed. Then the
-#   framed light-and-dark pictures in docs/screenshots (shown in the main README) are rebuilt, and committed to main only
-#   when one really changed.
+#   form factor, with a `changes` folder showing before, after and a red diff for every screen that changed. The
+#   framed light-and-dark pictures go in `readme/` on the same branch, and the main README links to them there, so
+#   nothing is ever committed to main.
 # - on any other branch, its pictures are compared with main's, and the diff is uploaded as the `screenshot-changes`
 #   artifact, with a list in the run's summary.
 # When several of them run for one commit, the pictures go up together once all are done. Sample notes only, never a real
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write # the screenshots branch, and docs/screenshots on main
+      contents: write # the screenshots branch
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
@@ -121,6 +121,18 @@ jobs:
           rm -rf site/changes
           if [ -d changes ]; then cp -R changes site/changes; fi
           python3 tools/screenshots/shots.py gallery site --config tools/screenshots/config.json --source "$SOURCE"
+          # The framed README pictures live on this branch too, and the README links to them, so nothing is committed to main.
+          cp README.md "$RUNNER_TEMP/README.md"
+          python3 tools/screenshots/shots.py readme site --config tools/screenshots/config.json --out site/readme \
+            --readme-file "$RUNNER_TEMP/README.md" --base "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/raw/screenshots/readme"
+          if ! cmp -s README.md "$RUNNER_TEMP/README.md"; then
+            echo "::notice::screenshot-bot: the picture block in README.md is out of date. The new one is in this run's summary."
+            {
+              echo "### Paste this into README.md"; echo; echo '```html'
+              sed -n '/<!-- screenshot-bot:start -->/,/<!-- screenshot-bot:end -->/p' "$RUNNER_TEMP/README.md"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
           cd site
           git add -A
           git diff --cached --quiet && { echo "nothing changed"; exit 0; }
@@ -132,20 +144,3 @@ jobs:
             commit-tree "$tree" -m "latest screenshots")
           git push -q -f origin "$new:refs/heads/screenshots"
           echo "Gallery: https://github.com/$GITHUB_REPOSITORY/tree/screenshots" >> "$GITHUB_STEP_SUMMARY"
-
-      # Main: the README's framed pictures, committed only when one really changed. A push made with this job's token
-      # starts no other workflow, so this never loops.
-      - name: Update the README's pictures on main
-        if: steps.got.outputs.ready && github.event.workflow_run.head_branch == 'main'
-        run: |
-          python3 tools/screenshots/shots.py readme site --config tools/screenshots/config.json --out docs/screenshots --readme-file README.md
-          git add docs/screenshots README.md
-          git diff --cached --quiet && { echo "the README's pictures are unchanged"; exit 0; }
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "README screenshots from ${SHA::7}"
-          for try in 1 2 3; do
-            git push -q origin HEAD:main && exit 0
-            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              pull -q --rebase origin main || exit 1
-          done
-          exit 1
