@@ -67,7 +67,7 @@ The reader also handles links, grouping notes together if they are the same topi
 
 ### Audire
 
-Records meetings, lectures and voice memos, and transcribes them on your own device. Tap a word in the transcript to hear that moment, or have your local AI write the recording up as a note.
+Records meetings, lectures and voice memos, and transcribes them on your own device. Tap a word in the transcript to hear that moment, or have your local AI write the recording up as a note. It picks the format itself, such as a meeting, hours, a to-do list or your own template, and you can change it with **Write it as…**.
 
 ### Other features
 

@@ -18,6 +18,8 @@ services:
     volumes:
       # The volume holds the notes and the atrium's keys: back it up.
       - styli-data:/data
+      # Without the server's time zone, "today" in a write-up is the UTC day.
+      - /etc/localtime:/etc/localtime:ro
 
 volumes:
   styli-data:
