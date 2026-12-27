@@ -232,10 +232,10 @@ private val TOUR = listOf(
         tap(2, "Next, tap Audire for your recordings."),
     )),
     TourStep("audire", 2, true, "Audire", listOf(
-        p("audire.record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."),
+        p("audire.record", "Record a meeting or a voice note. Styli writes the transcript and writes up a note from it."),
         p("audire.list", "Each recording keeps its audio and its transcript, with who said what."),
         p("audire.sort", "Sort the recordings by date, name or length."),
-        p("audire.row", "Tap a recording to open it: play it back, read the transcript, name who spoke and fill out its note."),
+        p("audire.row", "Tap a recording to open it: play it back, read the transcript, name who spoke and write up its note."),
         tap(3, "Tap Trash to see where deleted notes go."),
     )),
     TourStep("trash", 3, true, "Trash", listOf(

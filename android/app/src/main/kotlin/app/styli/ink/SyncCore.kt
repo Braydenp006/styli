@@ -520,8 +520,8 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun deleteRecordingNote(id: String) { asked { theCore().deleteEverywhere(id) }; changes.trySend(Unit) }
     /** A note's recordings, transcripts and filled-out section. */
     fun recordingsOf(id: String): AudireNote = asked { Audire.parseNote(theCore().recordingsJSON(id)) }
-    /** Makes a note for a new recording in the Audire folder and returns its id. */
-    fun newRecordingNote(): String = asked { theCore().newRecordingNote() }.also { changes.trySend(Unit) }
+    /** Makes a note for a new recording in the Audire folder and returns its id. [kind] is what to write it up as; "" lets Styli choose. */
+    fun newRecordingNote(kind: String = ""): String = asked { theCore().newRecordingNoteAs(kind) }.also { changes.trySend(Unit) }
     /** Copies the finished recording [file] (Ogg Opus) into note [id] and returns the recording's name. */
     fun addRecording(id: String, file: java.io.File): String = asked { theCore().addRecordingFile(id, file.path) }.also { changes.trySend(Unit) }
     /** Saves the transcript; returns whether filling out started by itself. */
@@ -536,6 +536,12 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun renameNote(id: String, name: String): String = asked { theCore().renameNote(id, name) }.also { changes.trySend(Unit) }
     /** "Fill out my notes": returns when the section is in the note. [replace] agrees to replace a section edited by hand. */
     fun fillOut(id: String, replace: Boolean) { asked { theCore().fillOut(id, replace) }; changes.trySend(Unit) }
+
+    /** Every kind a recording can be written up as, each with an example. */
+    fun speakKinds(): List<SpeakKind> = asked { Audire.kinds(theCore().speakTemplatesJSON()) }
+
+    /** Writes the note's recordings up as [kind]; "" lets Styli choose. Returns when it's in the note. */
+    fun writeAs(id: String, kind: String, replace: Boolean) { asked { theCore().writeSpoken(id, "", kind, replace) }; changes.trySend(Unit) }
     fun setAudireTapOnly(tapOnly: Boolean) { asked { theCore().setAudireTapOnly(tapOnly) } }
     /** Settings, Atrium (AtriumSettings.kt): each answers {"hub","reader_keys","ask_password","confirmed","offline"}, or {"need_password":true}. Not on the UI thread. */
     fun atriumSettings(): String = asked { theCore().atriumSettingsJSON() }

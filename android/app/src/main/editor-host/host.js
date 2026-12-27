@@ -58,7 +58,7 @@ const foldersBtn = typeof Styli.folders === "function"
 const speakBtn = typeof Styli.speak === "function"
   ? h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Speak into this note", title: "Speak into this note",
       onclick: () => { if (!save() && !blocked) { setStatus("Not saved yet", true); return; } Styli.speak(JSON.stringify(ed.speakHere())); } },
-      pathIcon("M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3", 20))
+      pathIcon("M12 2.5l3.5 2v7.5L12 15l-3.5-3V4.5zM5 10.5c0 4 3 7.5 7 7.5s7-3.5 7-7.5M12 18v3.5", 20))
   : null;
 // Puts in what was said ({ text, rows, items, why } from the core) and saves it. True only once it is in the file, so
 // the app keeps the words until then.

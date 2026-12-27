@@ -11,7 +11,7 @@ private struct LocalTaskMeta: Identifiable {
 
 private let localTasks = [
     LocalTaskMeta(id: "vision", title: "Handwriting reading", help: "Convert handwritten pages and diagrams when you tap Convert."),
-    LocalTaskMeta(id: "fillout", title: "Audire note fill-out", help: "Fill out meeting notes from transcripts when you tap Fill out. Transcribing already runs on-device."),
+    LocalTaskMeta(id: "fillout", title: "Audire note fill-out", help: "Write recordings up from their transcripts: meetings, hours, to-do lists and your own templates. Transcribing already runs on-device."),
     LocalTaskMeta(id: "embedding", title: "Node linking", help: "Links your notes on this device, with no atrium: the Nexus, related notes and search by meaning. Each note is read once, when you open one of them, never in the background."),
 ]
 

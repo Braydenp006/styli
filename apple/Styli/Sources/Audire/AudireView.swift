@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 /// The Audire section on the iPad and iPhone (DESIGN.md, Audire), as android/.../AudireScreen.kt: Record, the recordings in
 /// every note, and one note's recordings with the player, the transcript (a tap plays from that line), the speakers and
-/// Fill out. Apple's speech recognizer comes with the system, so there is no speech model to download here.
+/// Write it up. Apple's speech recognizer comes with the system, so there is no speech model to download here.
 struct AudireView: View {
     @EnvironmentObject private var core: CoreBridge
     @Environment(\.statusColumn) private var statusColumn
@@ -19,8 +19,10 @@ struct AudireView: View {
     @Environment(\.horizontalSizeClass) private var width
     @State private var list: [AudireListed]?
     @State private var tapOnly = false
-    @State private var templates: [String] = [] // what a spoken note can be written as, the person's own first
-    @State private var speakAs = "" // the template the next spoken note is written in; "" lets the AI pick
+    @State private var kinds: [SpeakKind] = [] // what a recording can be written as, the person's own first
+    @State private var choosing = false // the Write it as sheet shows
+    @State private var tapped: String? // the kind tapped in it, until it has closed
+    @State private var chosen = "" // the kind the notice's Record goes on with
     @State private var noticeSeen = true
     @State private var notice = false
     @State private var error: String?
@@ -43,8 +45,8 @@ struct AudireView: View {
     @State private var importing = false // the file picker of Import audio files shows
     @State private var drop: Drop? // the drop-down of the page's own that shows, if any
 
-    /// The three drop-downs the page draws itself, as the Tabularium's: its own card over the page, not the system's menu.
-    private enum Drop: Hashable { case add, sort, template }
+    /// The two drop-downs the page draws itself, as the Tabularium's: its own card over the page, not the system's menu.
+    private enum Drop: Hashable { case add, sort }
 
     /// Where each drop-down's button is, so its card opens under it.
     private struct DropAnchor: PreferenceKey {
@@ -60,9 +62,9 @@ struct AudireView: View {
                 AudireNoteView(id: id, onBack: { showing = nil }, onOpen: open)
             } else if nothingYet {
                 // Nothing recorded yet: Brayden's empty Audire, its Record Audio starting a recording as Record does.
-                speakRow
                 HStack {
                     Spacer(minLength: 0)
+                    Button("Write it as…") { choosing = true }.buttonStyle(StyButtonStyle()).disabled(core.api == nil)
                     Button("Import audio files") { importing = true }.buttonStyle(StyButtonStyle()).disabled(core.api == nil)
                     HelpButton(section: .audire)
                 }
@@ -82,7 +84,10 @@ struct AudireView: View {
                 if let d = drop, let b = a[d] { dropCard(d, g[b], g.size) }
             }
         }
-        .onAppear { rec.makingForShots() }
+        .onAppear {
+            rec.makingForShots()
+            if UserDefaults.standard.bool(forKey: "styliWriteAs") { choosing = true } // CI's screenshot of the sheet
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: Self.sounds, allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): rec.importFiles(urls, into: inFolder, core)
@@ -93,11 +98,20 @@ struct AudireView: View {
             while !Task.isCancelled { await read(); try? await Task.sleep(for: .seconds(4)) }
         }
         .alert("Let people know you're recording", isPresented: $notice) {
-            Button("Record") { rec.showStarting(); Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await rec.start(core, into: inFolder) } }
+            Button("Record") { rec.showStarting(); Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await begin(chosen) } }
             Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; model.notice = "Copied: \(Audire.chatLine)" }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Recording people may need their permission, and the rules differ by place: in some, everyone in the conversation has to agree. Styli keeps your recordings on your own devices.")
+        }
+        // Recording starts once the sheet is gone: the notice can't come up while it is still closing.
+        .sheet(isPresented: $choosing, onDismiss: { if let k = tapped { tapped = nil; record(k) } }) {
+            WriteItAs(kinds: kinds, note: "Styli can choose for you, or pick a kind yourself.", action: "Start recording") { kind in
+                tapped = kind
+                choosing = false
+            }
+            .presentationDetents([.large]) // room for the preview under the list
+            .presentationDragIndicator(.visible)
         }
         .overlay {
             if let r = moving {
@@ -130,10 +144,25 @@ struct AudireView: View {
         .opensNote($opening, root: folder.url, core: core)
     }
 
-    /// Record, from the header or the empty page: the one-time notice first, then the recording.
-    private func record() {
+    /// Record, from the mic, the empty page or a kind picked: a kind of the person's own is their own words and needs no
+    /// notice; the others ask once, then record.
+    private func record(_ kind: String = "") {
         guard rec.note == nil, !rec.starting, core.api != nil else { return }
-        if noticeSeen { rec.showStarting(); Task { await rec.start(core, into: inFolder) } } else { notice = true }
+        if !kind.isEmpty, kind != "Meeting" {
+            rec.showStarting()
+            Task { await rec.start(core, into: inFolder, speak: Spoken(template: kind)) }
+        } else if noticeSeen {
+            rec.showStarting()
+            Task { await begin(kind) }
+        } else {
+            chosen = kind
+            notice = true
+        }
+    }
+
+    /// Start the recording the notice was for: in the kind picked, or in whichever kind the AI picks.
+    private func begin(_ kind: String) async {
+        await rec.start(core, into: inFolder, speak: kind.isEmpty ? nil : Spoken(template: kind))
     }
 
     /// Nothing recorded yet and nothing to show: the page speaks its own invitation, and Record is not over it.
@@ -153,6 +182,10 @@ struct AudireView: View {
         StyPopout(btn: btn, size: size, close: close) {
             switch d {
             case .add:
+                StyPopoutRow(text: "Record and write it as…", enabled: core.api != nil && tour == nil && rec.note == nil && !rec.starting) {
+                    close()
+                    choosing = true
+                }
                 StyPopoutRow(text: inFolder == nil ? "New folder" : "New folder in \(Audire.folderName(inFolder!))", enabled: core.api != nil) {
                     close()
                     naming = inFolder ?? "Audire"
@@ -168,37 +201,38 @@ struct AudireView: View {
                         sortBy = i
                     }
                 }
-            case .template:
-                StyPopoutRow(text: "Any template", on: speakAs.isEmpty) {
-                    close()
-                    speakAs = ""
-                }
-                ForEach(templates, id: \.self) { t in
-                    StyPopoutRow(text: t, on: speakAs == t) {
-                        close()
-                        speakAs = t
-                    }
-                }
             }
         }
     }
 
-    /// Record, over the list's bottom right corner: the honey button, as the Tabularium's add button.
+    /// Record, over the list's bottom right corner: the honey button, as the Tabularium's add button. A tap records; a hold
+    /// opens Write it as. A Button would fire its tap after a hold too, so the icon itself carries both gestures.
     @ViewBuilder private var micButton: some View {
         if showing == nil, !selecting, !nothingYet, (rec.note == nil && !rec.starting) || tour != nil {
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                record()
-            } label: {
-                Image(systemName: "mic.fill").font(.system(size: 24, weight: .medium)).foregroundStyle(Sty.onHoney).styHoneyFab()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Record")
-            .tourTarget("audire.record")
-            .disabled(core.api == nil && tour == nil)
-            .opacity(core.api == nil && tour == nil ? 0.5 : 1)
-            .padding(.trailing, width == .compact ? cornerMargin(statusColumn) : StySize.space6)
-            .padding(.bottom, cornerMargin(statusColumn))
+            SvgIcon(d: MoreIcons.mic, color: Sty.onHoney, size: 30)
+                .styHoneyFab()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    record()
+                }
+                .onLongPressGesture(minimumDuration: 0.35) {
+                    guard tour == nil else { return } // the tour's sample recordings aren't this device's to write
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    drop = nil
+                    choosing = true
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("Record")
+                .accessibilityHint("Hold to choose what to write it as")
+                .accessibilityAction { record() }
+                .accessibilityAction(named: "Write it as") { if tour == nil { choosing = true } }
+                .tourTarget("audire.record")
+                .disabled(core.api == nil && tour == nil)
+                .opacity(core.api == nil && tour == nil ? 0.5 : 1)
+                .padding(.trailing, width == .compact ? cornerMargin(statusColumn) : StySize.space6)
+                .padding(.bottom, cornerMargin(statusColumn))
         }
     }
 
@@ -227,35 +261,6 @@ struct AudireView: View {
     private var allPicked: Bool {
         let c = pickableNow
         return !c.isEmpty && c.allSatisfy(picked.contains)
-    }
-
-    /// Speak a note: a new note every time, written up from what is said. No notice about recording people: it is the
-    /// person's own words. The template beside it is for the next one only; Any lets the AI pick.
-    private var speakRow: some View {
-        HStack(spacing: StySize.space2) {
-            Button {
-                let t = speakAs
-                speakAs = ""
-                rec.showStarting()
-                Task { await rec.start(core, into: inFolder, speak: Spoken(template: t)) }
-            } label: { Label("Speak a note", systemImage: "mic").frame(maxWidth: .infinity) }
-                .buttonStyle(StyButtonStyle())
-                .disabled(rec.note != nil || rec.starting || core.api == nil || tour != nil)
-            Button { toggle(.template) } label: {
-                HStack(spacing: 6) {
-                    Text(speakAs.isEmpty ? "Any template" : speakAs).font(StyType.ui).foregroundStyle(Sty.ink).lineLimit(1)
-                    Image(systemName: "arrowtriangle.down.fill").font(.system(size: 8)).foregroundStyle(Sty.inkMuted)
-                        .rotationEffect(.degrees(drop == .template ? 180 : 0))
-                }
-                .padding(.horizontal, StySize.space3)
-                .frame(minHeight: StySize.touch)
-                .stySoft(in: StyShape.md, fill: Sty.raise, edge: Sty.borderStrong, sunk: false)
-                .contentShape(StyShape.md)
-            }
-            .buttonStyle(.plain)
-            .anchorPreference(key: DropAnchor.self, value: .bounds) { [.template: $0] }
-            .accessibilityLabel("Write it as, \(speakAs.isEmpty ? "any template" : speakAs)")
-        }
     }
 
     /// The recordings showing now (the open folder's), which Select can pick from.
@@ -381,6 +386,7 @@ struct AudireView: View {
     private func read() async {
         // CI's screenshot of one note's recordings (-styliAudireOpen YES): a made-up note, as AudireNoteView.sampleNote makes.
         if UserDefaults.standard.bool(forKey: "styliAudireOpen"), showing == nil { showing = "__sample__" }
+        if core.api != nil { kinds = Audire.kinds((try? await core.call { $0.speakTemplatesJSON() }) ?? "") }
         if let tour, let got = try? Audire.parseList(tour.audire) {
             list = got.0; tapOnly = got.1.tapOnly; folders = []; inFolder = nil; error = nil; noticeSeen = true
             return
@@ -392,7 +398,6 @@ struct AudireView: View {
             if l != list { withAnimation(styMotion(.easeOut(duration: 0.3))) { list = l } } // a new recording slides in, a finished one settles
             tapOnly = s.tapOnly; error = nil
             folders = (try? Audire.parseFolders(json, l)) ?? []
-            templates = Audire.templates((try? await core.call { $0.speakTemplatesJSON() }) ?? "")
             noticeSeen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
         } catch { self.error = whyText(error, "The recordings couldn't be read") }
     }
@@ -481,14 +486,14 @@ struct AudireView: View {
             .frame(minHeight: StySize.touch)
             .padding(.trailing, statusColumn) // clear of the Duo's status icons
             .animation(styMotion(.snappy(duration: 0.2)), value: selecting)
-            if selecting { selectionNote } else { speakRow }
+            if selecting { selectionNote }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in
                 tapOnly = !on
                 Task { do { try await core.call { try $0.setAudireTapOnly(!on) } } catch { model.notice = whyText(error, "That didn't change") } }
             })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Fill out notes by themselves").font(StyType.ui).foregroundStyle(Sty.ink)
-                    Text("When off, a note is filled out only when you tap Fill out. It runs on your atrium, or on this device with the on-device model in Settings, On-device AI.").font(StyType.small).foregroundStyle(Sty.inkMuted)
+                    Text("Write recordings up by themselves").font(StyType.ui).foregroundStyle(Sty.ink)
+                    Text("When off, a recording is written up only when you tap Write it up. It runs on your atrium, or on this device with the on-device model in Settings, On-device AI.").font(StyType.small).foregroundStyle(Sty.inkMuted)
                 }
             }
             .tint(Sty.honey)
@@ -746,7 +751,7 @@ struct AudireView: View {
     }
 }
 
-/// One note's recordings: the player, the transcript, its speakers, and Fill out.
+/// One note's recordings: the player, the transcript, its speakers, and Write it up.
 private struct AudireNoteView: View {
     let id: String
     let onBack: () -> Void
@@ -760,7 +765,9 @@ private struct AudireNoteView: View {
     @State private var error: String?
     @State private var which = 0
     @State private var askReplace = false
-    @State private var templates: [String] = [] // what a spoken note can be written as
+    @State private var kinds: [SpeakKind] = [] // what the recording can be written as
+    @State private var choosing = false // the Write it as sheet shows
+    @State private var tapped: String? // the kind tapped in it, until it has closed
     @State private var writeAs = "" // the template picked for it, while Replace is asked
     @State private var renaming: String?
     @State private var name = ""
@@ -824,10 +831,20 @@ private struct AudireNoteView: View {
             if id != Self.sampleId, let r { await player.load(core, id, r.listed) } // the sample has no audio on disk
         }
         .onDisappear { player.release() }
-        .alert("Replace the filled-out notes?", isPresented: $askReplace) {
-            Button("Replace", role: .destructive) { if note?.spoken == true { write(writeAs, true) } else { fill(true) } }
+        .alert("Replace the written-up notes?", isPresented: $askReplace) {
+            Button("Replace", role: .destructive) { write(writeAs, true) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text(note?.spoken == true ? "You've changed this note since it was written up. Writing it again replaces that text; your version is kept in the note's history, and the recording stays." : "You've changed the filled-out section of this note. Filling out again replaces it; the transcript and the audio stay.") }
+        } message: { Text("You've changed this note since it was written up. Writing it again replaces that text; your version is kept in the note's history, and the recording stays.") }
+        .sheet(isPresented: $choosing, onDismiss: { if let k = tapped, let n = note { tapped = nil; rewrite(n, k) } }) { // the Replace alert needs it gone
+            if let n = note {
+                WriteItAs(kinds: kinds, recommended: n.best, current: n.writtenAs, note: "Written again from the same recording.", action: "Write it up") { kind in
+                    tapped = kind
+                    choosing = false
+                }
+                .presentationDetents([.large]) // room for the preview under the list
+                .presentationDragIndicator(.visible)
+            }
+        }
         .alert("Rename recording", isPresented: $naming) {
             TextField("Name", text: $newName)
             Button("Rename") { rename() }
@@ -883,7 +900,7 @@ private struct AudireNoteView: View {
         }
     }
 
-    /// The wide layout's panel: the player, the speakers, Fill out, Open note, Add as to-dos and the filled-out summary.
+    /// The wide layout's panel: the player, the speakers, Write it up, Open note, Add as to-dos and the summary.
     private func sidePanel(_ n: AudireNote, _ r: AudireRecording) -> some View {
         let todos = actionItems(n, r)
         let summary = n.filled ? noteText(r).map(Audire.summary) ?? "" : ""
@@ -895,13 +912,8 @@ private struct AudireNoteView: View {
                     Text(audioNote(r)).font(StyType.small).foregroundStyle(Sty.inkMuted).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 speakers(r, wrap: true)
-                if n.spoken {
-                    writeAsMenu(n)
-                } else if n.recordings.contains(where: { !$0.cues.isEmpty }) {
-                    Button { if n.filled && n.edited { askReplace = true } else { fill(false) } } label: {
-                        Text(n.filling ? "Filling out…" : n.filled ? "Fill out again" : "Fill out").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(StyButtonStyle(primary: true)).disabled(n.filling)
+                if n.spoken || n.recordings.contains(where: { !$0.cues.isEmpty }) {
+                    writeAsButton(n)
                 }
                 Button { onOpen(r.listed.path) } label: { Text("Open note").frame(maxWidth: .infinity) }.buttonStyle(StyButtonStyle())
                 if !todos.isEmpty {
@@ -955,11 +967,11 @@ private struct AudireNoteView: View {
     private var dockControls: BottomDockItem? {
         guard bottomBarDocked, let n = note, n.recordings.indices.contains(which) else { return nil }
         let r = n.recordings[which]
-        return BottomDockItem(id: "audire-ctl-\(id)-\(which)-\(n.filling)-\(n.filled)-\(n.edited)-\(n.template)-\(templates.count)-\(r.listed.hasAudio)-\(r.listed.lengthMs)-\(player.ready)-\(player.failed ?? "")", slot: "audire-ctl", tinted: false) { AnyView(controlsContent(n, r)) }
+        return BottomDockItem(id: "audire-ctl-\(id)-\(which)-\(n.filling)-\(n.filled)-\(n.edited)-\(n.writtenAs)-\(n.plain)-\(kinds.count)-\(r.listed.hasAudio)-\(r.listed.lengthMs)-\(player.ready)-\(player.failed ?? "")", slot: "audire-ctl", tinted: false) { AnyView(controlsContent(n, r)) }
     }
 
-    /// The pill along the bottom, two rows: the player, then Open note and Fill out. Fill out keeps the room of its longest
-    /// label, so it never changes size. It floats only when the section bar is not along the bottom; otherwise the bottom bar
+    /// The pill along the bottom, two rows: the player, then Open note and Write it up. Write it up keeps the room of its
+    /// longest label, so it never changes size. It floats only when the section bar is not along the bottom; otherwise the bottom bar
     /// docks it.
     private func controls(_ n: AudireNote, _ r: AudireRecording) -> some View {
         controlsContent(n, r)
@@ -981,13 +993,8 @@ private struct AudireNoteView: View {
                 if !todos.isEmpty {
                     Button("Add as to-dos") { addTodos(todos) }.buttonStyle(StyButtonStyle())
                 }
-                if n.spoken {
-                    writeAsMenu(n)
-                } else if n.recordings.contains(where: { !$0.cues.isEmpty }) {
-                    Button { if n.filled && n.edited { askReplace = true } else { fill(false) } } label: {
-                        ReservedLabel(n.filling ? "Filling out…" : n.filled ? "Fill out again" : "Fill out", ["Fill out", "Filling out…", "Fill out again"])
-                    }
-                    .buttonStyle(StyButtonStyle(primary: true)).disabled(n.filling)
+                if n.spoken || n.recordings.contains(where: { !$0.cues.isEmpty }) {
+                    writeAsButton(n)
                 }
             }
         }
@@ -1063,19 +1070,15 @@ private struct AudireNoteView: View {
         }
     }
 
-    /// A spoken note's own Fill out: written again from the same words in the template picked.
-    private func writeAsMenu(_ n: AudireNote) -> some View {
-        Menu {
-            Button("Any template") { rewrite(n, "") }
-            Divider()
-            ForEach(templates, id: \.self) { t in
-                Button { rewrite(n, t) } label: { if t == n.template && !n.plain { Label(t, systemImage: "checkmark") } else { Text(t) } }
-            }
-        } label: {
-            Text(n.filling ? "Writing it up…" : n.plain ? "Write it up" : "Write it as…").frame(maxWidth: wide ? .infinity : nil)
+    /// Every recording with a transcript, spoken or a meeting: Write it up the first time, Write it as… afterwards, which
+    /// opens the sheet for another kind.
+    private func writeAsButton(_ n: AudireNote) -> some View {
+        Button { choosing = true } label: {
+            ReservedLabel(n.filling ? "Writing it up…" : n.writtenAs.isEmpty ? "Write it up" : "Write it as…", ["Writing it up…", "Write it up", "Write it as…"])
+                .frame(maxWidth: wide ? .infinity : nil)
         }
-        .menuStyle(.button).buttonStyle(StyButtonStyle(primary: true)).disabled(n.filling)
-        .task { templates = Audire.templates((try? await core.call { $0.speakTemplatesJSON() }) ?? "") }
+        .buttonStyle(StyButtonStyle(primary: true)).disabled(n.filling)
+        .task { kinds = Audire.kinds((try? await core.call { $0.speakTemplatesJSON() }) ?? "") }
     }
 
     private func rewrite(_ n: AudireNote, _ template: String) {
@@ -1087,12 +1090,6 @@ private struct AudireNoteView: View {
         Task {
             do { try await core.callSlow { try $0.writeSpoken(id, audio: "", kind: template, replace: replace) } } catch { model.notice = whyText(error, "This note couldn't be written up") }
             rec.noteChanged(); core.coreDidChange()
-        }
-    }
-
-    private func fill(_ replace: Bool) {
-        Task {
-            do { try await core.call { try $0.fillOut(id, replace: replace) } } catch { self.error = whyText(error, "Filling out couldn't start") }
         }
     }
 

@@ -1,6 +1,6 @@
 // Audire: recording into notes (docs/audire-and-nexus-paths-plan.md, Part 4). The desktop window records: its
 // recorder routes exist there only, so a browser on the atrium can never turn the microphone on. Browsers list and
-// play the recordings and fill out the notes, as every app does.
+// play the recordings and write the notes up, as every app does.
 //
 // This module keeps the recorder's state for the screens that show it (the Audire page, a note's recording strip,
 // the floating bar), asks it again while something is going on, and starts, pauses, marks and stops recordings.
@@ -10,6 +10,7 @@ import { href } from "./router.js";
 import { showToast } from "./toast.js";
 import { openDialog } from "./dialogs.js";
 import { inWindow } from "./desktopapp.js";
+import { loadKinds, kindPicker } from "./writeitas.js";
 
 export const CHAT_LINE = "Just so you know, I'm recording this to take notes.";
 
@@ -122,6 +123,9 @@ export async function startRecording(id = "", folder = "") {
     h("legend", { class: "sr-only" }, "What to record"),
     choice("mic", "Microphone only", "A meeting in the room, a lecture, your own voice.", true),
     st.call_audio ? choice("call", "Microphone and this computer's sound", "A call: you on the microphone, everyone else through this computer.", false) : null);
+  // Without the kinds it records as before: a recording never waits for this.
+  const kinds = id ? [] : await loadKinds().catch(() => []);
+  const kindFields = kinds.length ? [h("h3", { class: "kind-sub" }, "Write it as"), kindPicker(kinds)] : [];
   const copied = h("span", { class: "hint", role: "status" });
   const notice = st.notice_seen ? null : h("div", { class: "audire-notice" },
     h("strong", {}, "Let people know you're recording."),
@@ -135,14 +139,18 @@ export async function startRecording(id = "", folder = "") {
   let started = null;
   const ok = await openDialog({
     title: id ? "Record into this note" : "New recording",
-    fields: [sources, echo, notice, later],
+    fields: [sources, ...kindFields, echo, notice, later],
     submitLabel: "Start recording",
     onSubmit: async (form) => {
       if (!st.notice_seen) await api.post("/api/audire/recorder/notice");
+      const as = String(form.get("as") || "");
       let note = id;
-      if (!note && folder && folder !== "Audire") { // a new note, put in the open folder before recording into it
-        note = (await api.post("/api/audire", {})).id;
-        try { await api.post(`/api/notes/${encodeURIComponent(note)}/move`, { folder }); } catch { /* it stays in Audire */ }
+      // A new note, written up as the kind chosen (if one was), put in the open folder before recording into it.
+      if (!note && (as || (folder && folder !== "Audire"))) {
+        note = (await api.post(as ? `/api/audire?as=${encodeURIComponent(as)}` : "/api/audire", {})).id;
+        if (folder && folder !== "Audire") {
+          try { await api.post(`/api/notes/${encodeURIComponent(note)}/move`, { folder }); } catch { /* it stays in Audire */ }
+        }
       }
       started = await api.post("/api/audire/recorder/start", { note, call: form.get("source") === "call" });
     },
@@ -245,8 +253,8 @@ export function stateText(rec, live) {
       if (job?.error) return "Not transcribed";
       if (job) return job.running ? `Transcribing ${job.progress}%` : "Waiting to transcribe";
       return "Waiting for its transcript";
-    case "filling": return "Filling out";
-    case "filled": return "Filled out";
+    case "filling": return "Writing it up";
+    case "filled": return "Written up";
     default: return "Transcribed";
   }
 }

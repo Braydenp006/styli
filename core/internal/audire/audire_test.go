@@ -107,7 +107,7 @@ func TestSpeakers(t *testing.T) {
 func TestSectionKeepsTheirLines(t *testing.T) {
 	note := []byte("# Standup\n- budget\n\n<!-- styli:speakers rec=N.opus 1=Dana -->\n<!-- styli:cards -->\n- [ ] to do\n")
 	made := MadeTag(note, []byte("WEBVTT"))
-	out := PutSection(note, made, Heading+"\n\n### Budget\n- Q1 due Friday.")
+	out := PutSection(note, made, "", Heading+"\n\n### Budget\n- Q1 due Friday.")
 	s, ok := FindSection(out)
 	if !ok || s.Made != made || s.Edited() {
 		t.Fatalf("%+v\n%s", s, out)
@@ -128,12 +128,12 @@ func TestSectionKeepsTheirLines(t *testing.T) {
 	if s, _ := FindSection(edited); !s.Edited() {
 		t.Fatal("edit not seen")
 	}
-	again := PutSection(edited, "new", Heading+"\n\nfresh")
+	again := PutSection(edited, "new", "", Heading+"\n\nfresh")
 	if bytes.Count(again, []byte("styli:audire")) != 1 || !bytes.Contains(again, []byte("fresh\n\n<!-- styli:speakers")) || bytes.Contains(again, []byte("Thursday")) {
 		t.Fatalf("%s", again)
 	}
 	// A speakers line added later goes after the section.
-	plain := PutSection([]byte("notes"), "m", Heading+"\n\nx")
+	plain := PutSection([]byte("notes"), "m", "", Heading+"\n\nx")
 	withNames := SetNames(plain, "N.opus", Names{"1": "Dana"})
 	if !strings.HasSuffix(string(withNames), "x\n\n<!-- styli:speakers rec=N.opus 1=Dana -->\n") {
 		t.Fatalf("%q", withNames)

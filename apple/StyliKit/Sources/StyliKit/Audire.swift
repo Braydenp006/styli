@@ -26,11 +26,21 @@ public struct AudireSettings: Equatable { public var tapOnly: Bool }
 /// One of a note's recordings with its transcript and its speakers' names ("you", "1", "2"... to a name).
 public struct AudireRecording: Equatable { public var listed: AudireListed; public var cues: [AudireCue]; public var names: [String: String] }
 
+/// What a recording can be written up as: [example] is the Markdown of a note written in it, [own] a template of the person's.
+public struct SpeakKind: Equatable, Identifiable, Sendable {
+    public var name: String, example: String, own: Bool
+    public var id: String { name }
+    public init(name: String, example: String, own: Bool) { self.name = name; self.example = example; self.own = own }
+}
+
 /// A note's Audire views: its recordings, and its filled-out section if it has one ([edited] by hand, or [changed] since).
 /// [spoken]: a note the person spoke, written up in the template [template], or [plain] while it is still only their words.
+/// [best]: the template the AI picked, "" when it never did.
 public struct AudireNote: Equatable {
     public var recordings: [AudireRecording]; public var filled: Bool, edited: Bool, changed: Bool, filling: Bool
-    public var spoken = false, plain = false, template = ""
+    public var spoken = false, plain = false, template = "", best = ""
+    /// The kind it is written up as now: "Meeting", a template's name, or "" while it isn't written up.
+    public var writtenAs: String { !filled || plain ? "" : spoken ? template : "Meeting" }
 }
 
 public enum Audire {
@@ -87,11 +97,17 @@ public enum Audire {
         }
         let sec = o["section"] as? [String: Any]
         return AudireNote(recordings: recs, filled: sec != nil, edited: CoreJson.bool(sec?["edited"]), changed: CoreJson.bool(sec?["changed"]), filling: CoreJson.bool(o["filling"]),
-                          spoken: CoreJson.bool(sec?["spoken"]), plain: CoreJson.bool(sec?["plain"]), template: CoreJson.string(sec?["as"]))
+                          spoken: CoreJson.bool(sec?["spoken"]), plain: CoreJson.bool(sec?["plain"]), template: CoreJson.string(sec?["as"]),
+                          best: CoreJson.string(sec?["best"]))
     }
 
-    /// The core's SpeakTemplatesJSON: the names of the templates a spoken note can be written in.
-    public static func templates(_ json: String) -> [String] { ((try? CoreJson.list(json)) ?? []).compactMap { $0 as? String } }
+    /// The core's SpeakTemplatesJSON: what a recording can be written up as, the person's own first.
+    public static func kinds(_ json: String) -> [SpeakKind] {
+        ((try? CoreJson.list(json)) ?? []).compactMap { e in
+            guard let o = e as? [String: Any], !CoreJson.string(o["name"]).isEmpty else { return nil }
+            return SpeakKind(name: CoreJson.string(o["name"]), example: CoreJson.string(o["example"]), own: CoreJson.bool(o["own"]))
+        }
+    }
 
     /// What PutTranscriptCues takes: [{"start_ms","end_ms","text"}].
     public static func cuesJson(_ cues: [AudireCue]) -> String {
@@ -145,9 +161,9 @@ public enum Audire {
     public static func stateWords(_ state: String) -> String {
         switch state {
         case "transcribing": return "Not transcribed yet"
-        case "filling": return "Filling out"
+        case "filling": return "Writing it up"
         case "transcribed": return "Transcribed"
-        case "filled": return "Filled out"
+        case "filled": return "Written up"
         default: return state
         }
     }

@@ -24,7 +24,8 @@ import (
 // person edited it. The section ends at the speakers lines, a cards block or the end of the note.
 //
 // A note the person spoke (Speak a note) keeps its write-up in the same section, with no heading of its own and two
-// more tags: as, the template it is written in ("" lets the reader pick), and of, the recording it is written from.
+// more tags: as, the template it is written in ("" lets the reader pick), and of, the recording it is written from (""
+// is all of them). Either kind has best, the template the reader picked, if it was let.
 
 const (
 	audireMark = "<!-- styli:audire"
@@ -43,11 +44,15 @@ type Section struct {
 	Made, Sum  string // from the marker
 	Spoken     bool   // a spoken note's write-up, not a meeting's
 	As, Of     string // its template and its recording
+	Best       string // the template the reader picked for what was said, "" when it never did
 	Body       string // what follows the marker line
 }
 
 // Edited reports whether the section was changed by hand since it was written.
 func (s Section) Edited() bool { return s.Sum != "" && s.Sum != sum([]byte(s.Body)) }
+
+// Waiting reports whether a kind is chosen but no reader has written the section yet: it is empty, or the words as said.
+func (s Section) Waiting() bool { return s.Spoken && s.Made == "" }
 
 // FindSection finds the filled-out section of a note.
 func FindSection(note []byte) (Section, bool) {
@@ -66,6 +71,8 @@ func FindSection(note []byte) (Section, bool) {
 			s.As, _ = url.QueryUnescape(v)
 		} else if v, ok := strings.CutPrefix(f, "of="); ok {
 			s.Of, _ = url.QueryUnescape(v)
+		} else if v, ok := strings.CutPrefix(f, "best="); ok {
+			s.Best, _ = url.QueryUnescape(v)
 		}
 	}
 	bodyStart := loc[1]
@@ -143,20 +150,47 @@ func sum(b []byte) string {
 
 // PutSection writes the filled-out section (body, its heading included) into a note: in place of the old one, or
 // after the person's text, before the speakers lines and any cards block.
-func PutSection(note []byte, made, body string) []byte { return putSection(note, made, "", body) }
-
-// PutSpoken is PutSection for a spoken note: body written from the recording of in the template as.
-func PutSpoken(note []byte, made, as, of, body string) []byte {
-	return putSection(note, made, " as="+url.QueryEscape(as)+" of="+url.QueryEscape(of), body)
+func PutSection(note []byte, made, best, body string) []byte {
+	return putSection(note, made, bestTag(best), body)
 }
 
-// Retemplate marks a spoken note's write-up to be written again in the template as; its text stays until it is.
+func bestTag(best string) string {
+	if best == "" {
+		return ""
+	}
+	return " best=" + url.QueryEscape(best)
+}
+
+// PutSpoken is PutSection for a spoken note: body written from the recording of in the template as.
+func PutSpoken(note []byte, made, as, of, best, body string) []byte {
+	return putSection(note, made, " as="+url.QueryEscape(as)+" of="+url.QueryEscape(of)+bestTag(best), body)
+}
+
+// WriteUp reports whether a note whose recording was just transcribed is written up by itself: always when a kind was
+// chosen for it, never when it is written up already, and else unless the person writes up only when they tap.
+func WriteUp(note []byte, tapOnly bool) bool {
+	if s, ok := FindSection(note); ok {
+		return s.Waiting()
+	}
+	return !tapOnly
+}
+
+// MarkAs is what the note of a new recording holds until it is written up, as the kind the person chose before they spoke.
+func MarkAs(as string) []byte {
+	if as == "" {
+		return nil
+	}
+	return PutSpoken(nil, "", as, "", "", "")
+}
+
+// Retemplate marks a write-up to be written again in the template as; its text stays until it is. A meeting's becomes one
+// of all the note's recordings.
 func Retemplate(note []byte, as string) []byte {
 	s, ok := FindSection(note)
-	if !ok || !s.Spoken {
+	if !ok {
 		return note
 	}
-	mark := audireMark + " made=" + s.Made + " sum=" + s.Sum + " as=" + url.QueryEscape(as) + " of=" + url.QueryEscape(s.Of) + " -->\n"
+	mark := audireMark + " made=" + s.Made + " sum=" + s.Sum + " as=" + url.QueryEscape(as) + " of=" + url.QueryEscape(s.Of) + bestTag(s.Best) + " -->\n"
 	return slices.Concat(note[:s.Start], []byte(mark), []byte(s.Body), note[s.End:])
 }
 

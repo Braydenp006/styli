@@ -25,7 +25,14 @@ type Template struct {
 }
 
 // names is every template, in the order the reader is shown them. Plain, the last, is for what fits no other.
-var names = []string{"To-do list", "Shopping or packing list", "Hours", "Expenses", "Journal", "Idea", "Study notes", "Job log", "Steps or recipe", Plain}
+var names = []string{"To-do list", "Shopping or packing list", "Hours", "Expenses", "Journal", "Idea", "Study notes", "Job log", "Steps or recipe", Meeting, Plain}
+
+// Meeting is a recording of people talking: Audire writes it with its own prompt (aiqueue), and the text here only shows
+// what comes out.
+const Meeting = "Meeting"
+
+// IsMeeting says whether t is Styli's Meeting, not a person's own template of that name.
+func (t Template) IsMeeting() bool { return t.Name == Meeting && t.Spoken != "" }
 
 // Plain is the template used when no other fits.
 const Plain = "Plain note"
@@ -63,7 +70,8 @@ func PickAsk(ts []Template, words string) string {
 		"\nWhich kind of note is this? Answer with its name only."
 }
 
-// Picked is the template the reader's answer names, or the plain one.
+// Picked is the template the reader's answer names. An answer that names none is a meeting when ts has it, since that
+// leaves nothing out, and otherwise the plain one.
 func Picked(ts []Template, answer string) Template {
 	a := strings.ToLower(strings.Trim(strings.TrimSpace(answer), "\"'*`"))
 	var plain Template
@@ -71,7 +79,7 @@ func Picked(ts []Template, answer string) Template {
 		if strings.HasPrefix(a, strings.ToLower(t.Name)) {
 			return t
 		}
-		if t.Name == Plain {
+		if t.IsMeeting() || t.Name == Plain && plain.Name == "" {
 			plain = t
 		}
 	}
@@ -118,10 +126,10 @@ func isRule(l string) bool {
 func WriteAsk(t Template, words string, now time.Time) string {
 	if t.Spoken == "" {
 		text := strings.NewReplacer("{{date}}", now.Format(time.DateOnly), "{{time}}", now.Format("15:04"), "{{title}}", "(a short title)").Replace(t.Text)
-		return "TEMPLATE, " + t.Name + ", an empty form to fill in:\n" + text + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN: the form, filled in."
+		return "TEMPLATE, " + t.Name + ", an empty form to fill in:\n" + text + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN: the form, filled in. Leave out any words that only ask for the note or say its kind, such as \"make a list\"."
 	}
 	return "TEMPLATE, " + t.Name + ", for example when this is said:\n<<<\n" + t.Spoken + "\n>>>\nthis is the note:\n" +
-		strings.ReplaceAll(t.Text, "{{date}}", now.Format(time.DateOnly)) + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN."
+		strings.ReplaceAll(t.Text, "{{date}}", now.Format(time.DateOnly)) + "\n\n" + quoted(words) + "\nWrite the note for SPOKEN. Leave out any words that only ask for the note or say its kind, such as \"make a list\"."
 }
 
 func quoted(words string) string {

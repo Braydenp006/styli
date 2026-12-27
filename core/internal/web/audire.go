@@ -23,13 +23,14 @@ import (
 // attached files, so they sync like any other.
 //
 //	GET  /api/audire                          every recording, newest first, and the Audire settings
-//	POST /api/audire                          a new recording's note in the Audire folder
+//	GET  /api/audire/kinds                    what a recording can be written up as: [{"name","example","own"}]
+//	POST /api/audire                          ?as=KIND, a new recording's note in the Audire folder, written up as KIND if given
 //	POST /api/audire/folders                  {"name", "parent"}: a folder inside the Audire folder (or parent, one of its folders); recordings move with POST /api/notes/{id}/move
 //	GET  /api/notes/{id}/audire               the note's recordings: transcripts, speakers, the filled-out section
 //	POST /api/notes/{id}/audire               body: an .opus; attaches it as a new recording
 //	PUT  /api/notes/{id}/audire/transcript    ?audio=NAME, body: WebVTT; fills out by itself unless "Only when I tap"
 //	PUT  /api/notes/{id}/audire/speakers      {"audio","names":{"1":"Dana","you":"…"}}
-//	POST /api/notes/{id}/audire/fill          {"force":bool} fills out the notes now
+//	POST /api/notes/{id}/audire/fill          {"force":bool,"as":KIND} writes it up now; with as ("" lets the reader pick), as that kind
 //	PUT  /api/audire/settings                 {"tap_only":bool,"here":bool,"reader":{"server","model"}}
 
 // fillTimeout bounds one filling out: a long meeting on a local model is slow, but not forever.
@@ -37,6 +38,9 @@ const fillTimeout = 20 * time.Minute
 
 func (s *server) audireRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/audire", s.listRecordings)
+	mux.HandleFunc("GET /api/audire/kinds", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, aiqueue.Kinds(s.Vault))
+	})
 	mux.HandleFunc("POST /api/audire", s.newRecordingNote)
 	mux.HandleFunc("POST /api/audire/folders", s.newAudireFolder)
 	mux.HandleFunc("PUT /api/audire/settings", s.audireSettings)
@@ -93,7 +97,7 @@ func (s *server) newAudireFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) newRecordingNote(w http.ResponseWriter, r *http.Request) {
-	g, err := audire.NewNote(s.Vault, time.Now(), nil)
+	g, err := audire.NewNote(s.Vault, time.Now(), audire.MarkAs(r.URL.Query().Get("as")))
 	if err != nil {
 		s.failErr(w, err)
 		return
@@ -189,16 +193,10 @@ func (s *server) putTranscript(w http.ResponseWriter, r *http.Request) {
 }
 
 // transcribed fills out note id in the background once a transcript is in it, unless the person fills out only when
-// they tap or it was filled out already. It says whether that started.
+// they tap or it was filled out already (audire.WriteUp). It says whether that started.
 func (s *server) transcribed(id string) bool {
-	if s.Settings.Hub().AI.AudireTapOnly {
-		return false
-	}
 	note, _, err := s.Vault.ReadNote(id)
-	if err != nil {
-		return false
-	}
-	if _, had := audire.FindSection(note); had {
+	if err != nil || !audire.WriteUp(note, s.Settings.Hub().AI.AudireTapOnly) {
 		return false
 	}
 	return s.fillInBackground(id)
@@ -227,7 +225,8 @@ func (s *server) putSpeakers(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) fillNow(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Force bool `json:"force"`
+		Force bool    `json:"force"`
+		As    *string `json:"as"`
 	}
 	if err := readJSON(w, r, &req); err != nil {
 		s.failErr(w, err)
@@ -241,11 +240,24 @@ func (s *server) fillNow(w http.ResponseWriter, r *http.Request) {
 	defer s.doneFilling(id)
 	ctx, stop := context.WithTimeout(r.Context(), fillTimeout)
 	defer stop()
+	undo := func() error { return nil }
+	if req.As != nil {
+		var err error
+		if undo, err = aiqueue.MarkKind(s.Vault, id, *req.As, req.Force); err != nil {
+			s.audireFailed(w, err)
+			return
+		}
+	}
 	made, err := s.fillOut(ctx, id, req.Force)
 	if err != nil {
+		if uerr := undo(); uerr != nil {
+			s.Logf("web: audire: putting back %s: %v", id, uerr)
+		}
+		s.reindex(id)
 		s.audireFailed(w, err)
 		return
 	}
+	s.nameSpoken(id)
 	s.reindex(id)
 	writeJSON(w, http.StatusOK, map[string]string{"made": made})
 }
@@ -292,6 +304,13 @@ func (s *server) fillOut(ctx context.Context, id string, force bool) (string, er
 	return ans.Made, nil
 }
 
+// nameSpoken names a note just written up by its title; one that can't be named is still written up.
+func (s *server) nameSpoken(id string) {
+	if err := aiqueue.NameSpoken(s.Vault, id); err != nil {
+		s.Logf("web: audire: naming %s: %v", id, err)
+	}
+}
+
 // The notes being filled out now, so one note is never filled out twice at once and the screens can say so.
 func (s *server) startFilling(id string) bool {
 	_, busy := s.filling.LoadOrStore(id, true)
@@ -319,6 +338,7 @@ func (s *server) fillInBackground(id string) bool {
 			s.Logf("web: audire: filling out %s: %v", id, err)
 			return
 		}
+		s.nameSpoken(id)
 		s.reindex(id)
 	}()
 	return true
