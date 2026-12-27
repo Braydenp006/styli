@@ -558,17 +558,22 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     val scrollMinimize = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             var accum = 0f // how far the scroll has run one way since it last turned round
-            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
                 val locked = pillDock.item != null || (AudireLive.note != null || AudireLive.starting) && !AudireLive.expanded
                 if (locked) {
                     accum = 0f
                     if (barMinimized) barMinimized = false
-                } else {
-                    // A turn of direction starts the count again, and the two distances keep a small wobble at the end of a
-                    // scroll from flipping the pill back and forth: it only comes back once the reader really scrolls back.
-                    if ((available.y > 0f) != (accum > 0f)) accum = 0f
-                    accum += available.y
+                } else if (consumed.y != 0f) {
+                    // Only real scroll motion moves the pill (ignoring overscroll at the bottom or a short page that
+                    // cannot scroll). A turn of direction starts the count again, and the two distances keep a small
+                    // wobble from flipping it back and forth.
+                    if ((consumed.y > 0f) != (accum > 0f)) accum = 0f
+                    accum += consumed.y
                     if (accum < -28f) barMinimized = true else if (accum > 24f) barMinimized = false
+                } else if (available.y > 0f) {
+                    // Pulling down when already at the top brings the pill back if a filter or delete shrank the page.
+                    accum = 0f
+                    if (barMinimized) barMinimized = false
                 }
                 return Offset.Zero
             }

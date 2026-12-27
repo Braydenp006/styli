@@ -349,8 +349,12 @@ struct AppShell: View {
                         Spacer(minLength: 0)
                         sectionBar(vertical: false)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                                guard barMeasured else { barH = h; barMeasured = true; return }
-                                withAnimation(h < barH ? RecordingDock.fold(StyA11y.calm) : RecordingDock.morph(StyA11y.calm)) { barH = h }
+                                // Floor at the resting bar height so scroll-minimizing never shrinks the bottom
+                                // safe-area inset and pushes a ScrollView sitting at the bottom back up.
+                                let next = max(h, 64)
+                                guard barMeasured else { barH = next; barMeasured = true; return }
+                                guard next != barH else { return }
+                                withAnimation(next < barH ? RecordingDock.fold(StyA11y.calm) : RecordingDock.morph(StyA11y.calm)) { barH = next }
                             }
                             .padding(.bottom, max(home - 14, 10) + lift)
                     }

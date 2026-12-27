@@ -184,7 +184,13 @@ private struct ScrollMinimizeTracker: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            content.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y + $0.contentInsets.top }) { oldY, newY in
+            content.onScrollGeometryChange(for: CGFloat.self, of: { geo in
+                guard geo.containerSize.height > 0 else { return 0 }
+                // Clamp to the scrollable range so rubber-band bounce at the bottom (or pulling on a short page)
+                // never looks like scrolling down and then bouncing back up.
+                let maxY = max(0, geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom - geo.containerSize.height)
+                return min(max(geo.contentOffset.y + geo.contentInsets.top, 0), maxY)
+            }) { oldY, newY in
                 if newY <= 8 {
                     anchorY = newY; onMinimize(false)
                 } else if newY - anchorY > 28 {
