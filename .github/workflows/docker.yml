@@ -1,0 +1,21 @@
+name: Docker image
+
+# Builds the atrium's image and runs it (docker/test.sh) on both processors it is meant for. Nothing is published.
+on:
+  push:
+    paths: ["core/**", "docker/**", ".github/workflows/docker.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: docker compose -f docker/compose.yaml config -q
+      - run: sh docker/test.sh

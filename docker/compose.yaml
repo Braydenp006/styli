@@ -1,0 +1,23 @@
+# Host networking: devices find the atrium by mDNS, which does not cross
+# Docker's bridge; see docs/DOCKER.md.
+name: styli
+
+services:
+  atrium:
+    build:
+      context: ../core
+      dockerfile: ../docker/Dockerfile
+    image: styli:local
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      # The volume holds the notes and the atrium's keys: back it up.
+      - styli-data:/data
+
+volumes:
+  styli-data:

@@ -7,6 +7,8 @@ I wanted an AI to help organize my notes via topic, instead of having to make th
 
 I couldn't find the right tool, and didnt want to jerry-rig a bunch of systems together, thats why I am building Styli.
 
+**Where it is now:** the app is basically built, and is being tested on real devices before the first release. Some of what is below was written as a plan, so an **Update** line says what has happened since.
+
 ## Core Values
 
 ### Fully Local - nothing happens off your devices (other than an optional time check)
@@ -31,6 +33,8 @@ Styli is being built with a handwriting-first approach on Android devices.
 
 Drawing tablet support will come later, along with support for iOS devices.
 
+**Update:** there are now native iPhone and iPad apps too, with Apple Pencil handwriting on the iPad.
+
 ### The Hub (name is a work in progress) 
 
 The core node of the system, most likely the only node that holds every version of every file, the nodes report back to the hub, and the hub sends the required updates to the other nodes if needed
@@ -40,6 +44,8 @@ merge conflicts, zombie files (files that come back after being deleted due to e
 
 The hub also has a rebuilding protocol, let's say the hub dies, the PC running it exploded maybe, you can appoint a new hub, and ask all nodes to merge their locally stored files onto it (with no dupes of course), hopefully you had copies of everything but if not that's not on me.
 
+**Update:** the hub has a name now, the **atrium**. You can also move it to another machine while the old one still works, not only rebuild it after a disaster.
+
 ### The maid
 
 A programmable script that cleans your trash and version history based on parameters you set, its basically just like 4 settings
@@ -48,12 +54,20 @@ A programmable script that cleans your trash and version history based on parame
 
 Very similar to obsidian graph with their link system or whatever it is, but now this graph is automated, with the linked being generated automatically by the reader, also I may not present this in a graph like layout I have some ideas flowing
 
+**Update:** it became a star chart of your notes and topics, with a searchable list if you don't want the map. You can also make **paths**, which lead through your notes in the order you choose.
+
 ### The Reader
 
 A configurable, locally hosted AI that reads your PDF's you hand write and converts them to markdown, using mermaid code (who the hell named that by the way) for the graphs, implementing HTML that will be hidden in the markdown previews 
 to indicate page breaks, and layout changes
 
 The reader also handles links, grouping notes together if they are the same topic, although you are able to mark notes as do not group by pinning.
+
+**Update:** the reader works with any OpenAI-compatible vision server on your own network, such as llama.cpp, Ollama or LM Studio. Phones and tablets can also run a small model themselves.
+
+### Audire
+
+Records meetings, lectures and voice memos, and transcribes them on your own device. Tap a word in the transcript to hear that moment, or have your local AI write the recording up as a note.
 
 ### Other features
 
@@ -73,11 +87,24 @@ Mac users can still reach the web app as well obviously, just cannot be the hub.
 
 I do not plan on adding mobile hub support, but I will add standalone mobile support (no hub, don't know about adding AI to that yet)
 
+**Update:** this is where it stands now.
+
+| Device | What it runs |
+| --- | --- |
+| Linux, Windows, macOS | The desktop app, or the atrium as a server |
+| FreeBSD | The atrium as a server, in a jail if you like ([guide](docs/FREEBSD-SERVER.md)) |
+| Docker | The atrium as a server ([guide](docs/DOCKER.md)) |
+| Android phones and tablets | The native app, on its own or synced. It can be the atrium too, but a computer or server is a better home for it |
+| iPhone and iPad | The native app, on its own or synced |
+| Anything with a browser | The atrium's web app |
+
 ## Development Status
 
 Phase 1 (the Go core on one machine) is complete! There is a hub server with a JSON API, and the web interface is being built screen by screen (the tabularium view with search and notes, and the editor with autosave, move and trash, and the Trash screen, version history, the hub dashboard and the Settings screen are in, which completes the screens planned for phase 1).
 
 The design is in `docs/DESIGN.md`.
+
+**Update:** that was phase 1. Since then came sync and pairing, the Android, iPhone, iPad and desktop apps, the AI reader, the Nexus, Audire, importing from other apps, and moving or rebuilding the atrium. What is left is mostly testing on real devices, polish and the first public release. The open items are in [TODO.md](TODO.md).
 
 ## Screenshots
 
@@ -102,7 +129,7 @@ make build
 
 - `--vault` is the notes folder. It must already exist.
 - `styli update` brings a released `styli` up to date ([docs/RELEASING.md](docs/RELEASING.md)).
-- The hub listens on `http://127.0.0.1:7878` and **refuses any other address**, because there is no login yet. Nothing on your network can reach it.
+- The hub listens on `http://127.0.0.1:7878`, for this machine only. To reach it from your other devices, add `--addr 0.0.0.0:7878`: it then uses HTTPS and asks browsers to sign in with a one-time link.
 - `--data` (search index) and `--config` (this device's settings) default to your cache and config folders.
 - Stop it with Ctrl-C. It shuts down cleanly.
 
