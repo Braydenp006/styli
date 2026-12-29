@@ -19,9 +19,13 @@ import (
 // Runner executes a single on-click local AI request (either via an in-app
 // native llama.cpp callback or a local OpenAI-compatible HTTP server).
 type Runner interface {
-	Complete(ctx context.Context, modelPath, mmprojPath, systemPrompt, userPrompt string, imagesPNG [][]byte) (string, error)
+	// Complete also says whether the answer was cut off at the model's limit.
+	Complete(ctx context.Context, modelPath, mmprojPath, systemPrompt, userPrompt string, imagesPNG [][]byte) (answer string, cut bool, err error)
 	Embed(ctx context.Context, modelPath, text string) ([]float32, error)
 }
+
+// CutOff takes off the mark native/llama puts at the end of an answer that ran into its limit, and says if it was there.
+func CutOff(answer string) (string, bool) { return strings.CutSuffix(answer, "\x03") }
 
 // HTTPRunner talks to a local OpenAI-compatible server (Ollama, llama-server, LM Studio).
 type HTTPRunner struct {
@@ -38,9 +42,9 @@ func (h *HTTPRunner) client() *http.Client {
 }
 
 // Complete sends a chat completion (with optional PNG images) to the local server.
-func (h *HTTPRunner) Complete(ctx context.Context, _, _, systemPrompt, userPrompt string, imagesPNG [][]byte) (string, error) {
+func (h *HTTPRunner) Complete(ctx context.Context, _, _, systemPrompt, userPrompt string, imagesPNG [][]byte) (string, bool, error) {
 	if strings.TrimSpace(h.BaseURL) == "" || strings.TrimSpace(h.Model) == "" {
-		return "", errors.New("set the local server address and model name first")
+		return "", false, errors.New("set the local server address and model name first")
 	}
 	var content any = userPrompt
 	if len(imagesPNG) > 0 {
@@ -61,31 +65,32 @@ func (h *HTTPRunner) Complete(ctx context.Context, _, _, systemPrompt, userPromp
 	body, _ := json.Marshal(map[string]any{"model": h.Model, "messages": msgs})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(h.BaseURL, "/")+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := h.client().Do(req)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("local AI server returned HTTP %d", resp.StatusCode)
+		return "", false, fmt.Errorf("local AI server returned HTTP %d", resp.StatusCode)
 	}
 	var out struct {
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if len(out.Choices) == 0 {
-		return "", errors.New("local AI server returned no response")
+		return "", false, errors.New("local AI server returned no response")
 	}
-	return strings.TrimSpace(out.Choices[0].Message.Content), nil
+	return strings.TrimSpace(out.Choices[0].Message.Content), out.Choices[0].FinishReason == "length", nil
 }
 
 // Embed requests an embedding vector from the local OpenAI-compatible server.

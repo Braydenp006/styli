@@ -14,7 +14,7 @@ What it doesn't protect from: a build that was already bad when you signed it. L
 
 ## Once: your keys
 
-You need `gh` (signed in), `jq` and `ssh-keygen` on your computer.
+You need `gh` (signed in, and new enough to have `gh attestation verify --source-digest`), `jq` and `ssh-keygen` on your computer.
 
 1. Make the release key, and give it a passphrase when asked:
 
@@ -57,7 +57,7 @@ Until step 3 is in a build, that build says it doesn't update itself. So the fir
    tools/release/publish.sh 0.2.1
    ```
 
-   It downloads the draft, measures each file against the list, shows you what will be signed, and asks you to type the version. Then it asks for your key's passphrase.
+   It downloads the draft, measures each file against the list, checks GitHub's build proof that the release workflow made each one from the commit your own tag names, shows you what will be signed, and asks you to type the version. Then it asks for your key's passphrase.
 
 Update your atrium before your other computers. A computer won't take an update that syncs in a newer way until the atrium has it.
 

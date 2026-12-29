@@ -183,7 +183,7 @@ func Open(dir string, v *vault.Vault, set *settings.Store, log func(kind, text s
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(initLinking + ";" + initSuggesting); err != nil {
+	if _, err := db.Exec(initLinking + ";" + initSuggesting + ";" + initFolderAsks); err != nil {
 		db.Close()
 		return nil, err
 	}

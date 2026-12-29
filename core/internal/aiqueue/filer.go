@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -218,6 +219,9 @@ func (q *Queue) fileNote(ctx context.Context, cfg settings.Reader, fn filerNote,
 		q.log("ai", "Left “"+fn.title+"” where it is: the reader gave no folder")
 		return nil
 	}
+	if !slices.Contains(folders, folder) {
+		return q.askFolder(fn.id, fn.title, folder)
+	}
 	if err := q.Put(fn.id, folder); errors.Is(err, ErrKept) {
 		return nil // pinned or locked since it was chosen: dropped silently, as Put refused it
 	} else if err != nil {
@@ -244,8 +248,8 @@ func filingFolders(groups []vault.Group) []string {
 }
 
 // filingFolder is the folder the reader chose, or "" for none: one line that is either a folder from the list, or NEW
-// with one new name of one path segment. Anything else means leave the note where it is; a folder that does not exist
-// is made by Put's move.
+// with one new name of one path segment, which the person is asked about first (askFolder). Anything else means leave the
+// note where it is.
 func filingFolder(answer string, folders []string) string {
 	line := strings.TrimSpace(answer)
 	if strings.ContainsAny(line, "\r\n") { // one line, as the prompt asks, or nothing

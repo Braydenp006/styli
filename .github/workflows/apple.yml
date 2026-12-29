@@ -187,7 +187,8 @@ jobs:
           }
           trap cleanup EXIT
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
-          xcodebuild archive -project Styli.xcodeproj -scheme Styli -configuration Release -destination "generic/platform=iOS" \
+          # The archive runs the project's own build steps: they don't get the keys in their environment.
+          env -u ASC_KEY_P8 -u DIST_P12 -u DIST_PASSWORD xcodebuild archive -project Styli.xcodeproj -scheme Styli -configuration Release -destination "generic/platform=iOS" \
             -archivePath build/Styli.xcarchive -derivedDataPath build/ar -skipPackagePluginValidation -skipMacroValidation "${auth[@]}" \
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=${{ github.run_number }}
           cat > "$RUNNER_TEMP/export.plist" <<PLIST

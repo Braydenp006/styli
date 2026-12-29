@@ -7,7 +7,9 @@ import org.junit.Test
 
 class PalmGuardTest {
     private val px = PalmGuard.palmPx(254f) // 10 pixels a millimetre: a palm is over 150 px
+    private val slide = PalmGuard.slidePx(254f) // 10 pixels a millimetre: a slide of 100 px
     private fun guard() = PalmGuard(px)
+    private fun slidingGuard() = PalmGuard(px, slide)
 
     @Test
     fun aFingerWithNoPenAroundMovesThePage() {
@@ -61,6 +63,37 @@ class PalmGuardTest {
     }
 
     @Test
+    fun aWideTouchJoiningTheFingersRestsAndAFingertipDoesNot() {
+        val g = guard()
+        assertTrue(g.rest(1, 400f))
+        assertTrue(g.rests(1))
+        assertTrue(g.anyRests())
+        assertFalse(g.rest(2, 60f))
+        assertFalse(g.rests(2))
+    }
+
+    @Test
+    fun aLiftedPalmStopsResting() {
+        val g = guard()
+        g.rest(1, 400f)
+        g.rest(2, 400f)
+        g.lifted(1)
+        assertFalse(g.rests(1))
+        assertTrue(g.anyRests())
+        g.lifted(2)
+        assertFalse(g.anyRests())
+    }
+
+    @Test
+    fun everyFingerLiftingStopsTheRestingToo() {
+        val g = guard()
+        g.rest(1, 400f)
+        g.fingersUp()
+        assertFalse(g.anyRests())
+        assertFalse(g.rests(1))
+    }
+
+    @Test
     fun aPenLandingSoonAfterAFingerUndoesWhatTheFingerMoved() {
         val g = guard()
         g.fingerDown(1_000)
@@ -87,5 +120,37 @@ class PalmGuardTest {
     @Test
     fun aPenWithNoFingerBeforeItUndoesNothing() {
         assertFalse(guard().penDown(1_000))
+    }
+
+    @Test
+    fun aPenLanding300msAfterAFingerThatBarelyMovedUndoesIt() {
+        val g = slidingGuard()
+        assertEquals(100f, slide, 0.01f)
+        g.fingerDown(1_000)
+        assertTrue(g.penDown(1_300, 4f)) // a touch that went nowhere was the hand holding the pen
+        g.penUp(2_000)
+        g.fingerDown(2_500)
+        assertTrue(g.penDown(2_800, slide)) // right up to the slide it still means the palm
+    }
+
+    @Test
+    fun aFingerThatMovedThePageFurtherThanTheSlideIsNotUndone() {
+        val g = slidingGuard()
+        g.fingerDown(1_000)
+        assertFalse(g.penDown(1_300, slide + 1f)) // it meant to scroll: leave the page where it is
+        g.penUp(2_000)
+        g.fingerDown(2_500)
+        assertFalse(g.penDown(2_800, 900f))
+    }
+
+    @Test
+    fun withTheDefaultSlideAFingerThatMovedAnywhereIsStillUndone() {
+        val g = guard() // no slide given: the old rule, undoing what the finger moved
+        g.fingerDown(1_000)
+        assertTrue(g.penDown(1_300, 0f))
+        g.penUp(2_000)
+        g.fingerDown(2_500)
+        assertTrue(g.penDown(2_800, 5_000f))
+        assertFalse(g.penDown(3_000, 5_000f)) // and still once only
     }
 }

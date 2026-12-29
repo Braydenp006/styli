@@ -1173,7 +1173,10 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     // The pen draws and fingers move the page. A finger that lands while the pen is near, or that is as wide as a
     // palm, is ignored until every finger lifts; see [PalmGuard] for the rules.
     private var gestureActive = false
-    private val palm = PalmGuard(PalmGuard.palmPx(resources.displayMetrics.xdpi))
+    private val palm = PalmGuard(
+        PalmGuard.palmPx(resources.displayMetrics.xdpi),
+        PalmGuard.slidePx(resources.displayMetrics.xdpi),
+    )
     private var palmLifted = false // Android cancelled one of the gesture's fingers as a palm: no tap, no glide
     // Where the view was when the finger gesture began, so a palm's slide can be put back.
     private var palmView: PageGeometry? = null
@@ -1197,7 +1200,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun trackPen(event: MotionEvent): Boolean {
         val t = event.eventTime
         return when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> isPen(event.getToolType(event.actionIndex)) && palm.penDown(t)
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> isPen(event.getToolType(event.actionIndex)) && palm.penDown(t, moveTotal.toFloat())
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 if (isPen(event.getToolType(event.actionIndex))) palm.penUp(t)
                 if (event.actionMasked == MotionEvent.ACTION_UP) palm.fingersUp() // nothing is left on the glass
@@ -1381,6 +1384,12 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
                 removeCallbacks(holdCheck)
                 if (autoStraighten && liveTool == StrokeTool.TOOL_PEN) postDelayed(holdCheck, penmanship.holdMs)
                 return true
+            }
+            if (action == MotionEvent.ACTION_POINTER_DOWN && gestureActive && carryPage == null && !isPen(event.getToolType(i)) &&
+                palm.rest(event.getPointerId(i), event.getTouchMajor(i))) { // a palm joins the fingers: they go on without it
+                val stop = MotionEvent.obtain(event).apply { setAction(MotionEvent.ACTION_CANCEL) }
+                scaleDetector.onTouchEvent(stop)
+                stop.recycle()
             }
             if (!isPen(event.getToolType(i)) && strokeId == null && (action == MotionEvent.ACTION_DOWN || gestureActive) &&
                 !(action == MotionEvent.ACTION_DOWN && palm.isPalm(event.getTouchMajor(i), event.eventTime))) { // a palm moves nothing
@@ -3457,7 +3466,7 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
     private fun moving(event: MotionEvent): Boolean {
         if (!gestureActive || viewLocked) return true
         if (carryPage != null) return carry(event)
-        scaleDetector.onTouchEvent(event)
+        if (!palm.anyRests()) scaleDetector.onTouchEvent(event)
         velocity?.addMovement(event)
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_POINTER_UP && cancelledAsPalm(event)) palmLifted = true
@@ -3466,9 +3475,10 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         var cy = 0f
         var n = 0
         for (i in 0 until event.pointerCount) {
-            if (i == skip) continue
+            if (i == skip || palm.rests(event.getPointerId(i))) continue
             cx += event.getX(i); cy += event.getY(i); n++
         }
+        if (action == MotionEvent.ACTION_POINTER_UP) palm.lifted(event.getPointerId(event.actionIndex))
         if (n > 0) { cx /= n; cy /= n }
         if (action == MotionEvent.ACTION_MOVE) {
             var dx = (cx - lastX).toDouble()

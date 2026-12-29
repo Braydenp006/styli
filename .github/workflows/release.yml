@@ -18,6 +18,10 @@ jobs:
   server:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions: # to say, signed by GitHub, which workflow and commit made these files (publish.sh checks it)
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -35,6 +39,9 @@ jobs:
               -o ../out/server/styli-$v-$os-$arch$ext ./cmd/styli
           done
           ls -l ../out/server
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/server/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: styli-server
@@ -43,6 +50,10 @@ jobs:
   desktop-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions: # to say, signed by GitHub, which workflow and commit made these files (publish.sh checks it)
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -59,6 +70,9 @@ jobs:
           cp out/styli-desktop out/styli-audio out/whisper-cli out/THIRD-PARTY-NOTICES.txt core/desktop/icon.png $d/
           tar -C out -czf $d.tar.gz $(basename $d)
           echo "PKG=$d.tar.gz" >> $GITHUB_ENV
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.PKG }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: styli-desktop-linux
@@ -67,6 +81,10 @@ jobs:
   desktop-macos:
     runs-on: macos-26
     timeout-minutes: 40
+    permissions: # to say, signed by GitHub, which workflow and commit made these files (publish.sh checks it)
+      contents: read
+      id-token: write
+      attestations: write
     strategy:
       matrix:
         include:
@@ -118,6 +136,9 @@ jobs:
           codesign --force --deep --sign - out/Styli.app # ad hoc: Apple silicon runs nothing unsigned at all
           ditto -c -k --keepParent out/Styli.app out/styli-desktop-$v-macos-${{ matrix.goarch }}.zip
           echo "PKG=out/styli-desktop-$v-macos-${{ matrix.goarch }}.zip" >> $GITHUB_ENV
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.PKG }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: styli-desktop-macos-${{ matrix.goarch }}
@@ -126,6 +147,10 @@ jobs:
   desktop-windows:
     runs-on: windows-latest
     timeout-minutes: 50
+    permissions: # to say, signed by GitHub, which workflow and commit made these files (publish.sh checks it)
+      contents: read
+      id-token: write
+      attestations: write
     defaults:
       run:
         shell: bash
@@ -151,6 +176,9 @@ jobs:
           ls -l $d
           (cd out && 7z a -tzip $(basename $d).zip $(basename $d) >/dev/null)
           echo "PKG=$d.zip" >> $GITHUB_ENV
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.PKG }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: styli-desktop-windows

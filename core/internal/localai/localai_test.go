@@ -150,7 +150,7 @@ func TestEveryCatalogFileHasAChecksum(t *testing.T) {
 
 func TestHTTPRunnerStaysOnTheOwnNetwork(t *testing.T) {
 	r := &HTTPRunner{BaseURL: "http://203.0.113.7:9/v1", Model: "m"}
-	if _, err := r.Complete(context.Background(), "", "", "", "note text", nil); !errors.Is(err, localnet.ErrNotLocal) {
+	if _, _, err := r.Complete(context.Background(), "", "", "", "note text", nil); !errors.Is(err, localnet.ErrNotLocal) {
 		t.Fatalf("%v, want ErrNotLocal", err)
 	}
 }

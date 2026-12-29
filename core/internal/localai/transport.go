@@ -94,11 +94,15 @@ func (t Transport) chat(req *http.Request, body []byte) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	answer, err := r.Complete(req.Context(), model, mmproj, strings.Join(system, "\n\n"), strings.Join(user, "\n\n"), images)
+	answer, cut, err := r.Complete(req.Context(), model, mmproj, strings.Join(system, "\n\n"), strings.Join(user, "\n\n"), images)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": answer}}}}, nil
+	finish := "stop"
+	if cut {
+		finish = "length" // the reader flags the page, and it doesn't replace a longer reading
+	}
+	return map[string]any{"choices": []any{map[string]any{"finish_reason": finish, "message": map[string]string{"role": "assistant", "content": answer}}}}, nil
 }
 
 func (t Transport) embed(req *http.Request, body []byte) (any, error) {

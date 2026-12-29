@@ -16,6 +16,7 @@ import { leanTarget, stepLean } from "../nexuslean.js";
 import { coverText } from "../folders.js";
 import { emptyPage } from "../artcards.js";
 import { mulberry32, initLayout, stepLayout, fitView, findTopics, settleSome, settleSteps } from "../nexuslayout.js";
+import { topicsOff } from "../topicsoff.js";
 import { startPathDialog } from "./pathstart.js";
 import { createPathsPanel } from "./nexuspaths.js";
 import { createNoteCards } from "./notecards.js";
@@ -1240,34 +1241,41 @@ function create() {
     try {
       const res = await api.get("/api/nexus");
       if (mine !== seq) return;
-      skeleton.hidden = true;
-      canvas.hidden = false;
       const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
       const edges = Array.isArray(res?.edges) ? res.edges : [];
       const index = new Map();
-      meta = [];
+      const newMeta = [];
       for (const nd of nodes) {
         if (!nd || nd.id == null || index.has(nd.id)) continue;
-        index.set(nd.id, meta.length);
+        index.set(nd.id, newMeta.length);
         const at = Number.isFinite(nd.x) && Number.isFinite(nd.y) ? [nd.x, nd.y] : null; // where it settled last time
         const tone = Number.isFinite(nd.tone) ? nd.tone : null; // and its topic's colour then
-        meta.push({ id: String(nd.id), title: nd.title || "Untitled", folder: nd.folder || "", kind: nd.kind === "notebook" ? "notebook" : "note", at, tone });
+        newMeta.push({ id: String(nd.id), title: nd.title || "Untitled", folder: nd.folder || "", kind: nd.kind === "notebook" ? "notebook" : "note", at, tone });
       }
-      adj = meta.map(() => []);
-      seeds = [];
-      edgeMeta = [];
+      const newAdj = newMeta.map(() => []);
+      const newSeeds = [];
+      const newEdgeMeta = [];
       for (const e of edges) {
         const a = index.get(e?.a);
         const b = index.get(e?.b);
         if (a == null || b == null || a === b) continue;
         const score = Math.min(Math.max(Number(e.score) || 0, 0), 1);
-        seeds.push({ a, b, score });
-        edgeMeta.push({ reason: String(e.reason || "") });
-        adj[a].push(b);
-        adj[b].push(a);
+        newSeeds.push({ a, b, score });
+        newEdgeMeta.push({ reason: String(e.reason || "") });
+        newAdj[a].push(b);
+        newAdj[b].push(a);
       }
+      // The map on screen is still drawn while the topics are worked out, so nothing it is drawn from changes yet.
+      const found_ = await topicsOff(newMeta, newSeeds);
+      if (mine !== seq) return;
+      skeleton.hidden = true;
+      canvas.hidden = false;
+      meta = newMeta;
+      adj = newAdj;
+      seeds = newSeeds;
+      edgeMeta = newEdgeMeta;
       nodeOf = index;
-      topics = findTopics(meta, seeds, 1);
+      topics = found_;
       members = [];
       topics.forEach((t, i) => { if (t >= 0) (members[t] || (members[t] = [])).push(i); });
       tones = keepTones(topics, meta.map((m) => m.tone), orderTopics(topics, seeds));

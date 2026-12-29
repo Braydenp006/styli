@@ -12,11 +12,12 @@ import (
 type fakeRunner struct {
 	model, mmproj, user string
 	images              [][]byte
+	cut                 bool
 }
 
-func (f *fakeRunner) Complete(_ context.Context, model, mmproj, _, user string, images [][]byte) (string, error) {
+func (f *fakeRunner) Complete(_ context.Context, model, mmproj, _, user string, images [][]byte) (string, bool, error) {
 	f.model, f.mmproj, f.user, f.images = model, mmproj, user, images
-	return "# Read here", nil
+	return "# Read here", f.cut, nil
 }
 
 func (f *fakeRunner) Embed(_ context.Context, model, _ string) ([]float32, error) {
@@ -43,6 +44,16 @@ func TestTheReaderRunsOnThisDevice(t *testing.T) {
 	}
 	if f.model != "vision.gguf" || f.mmproj != "mmproj.gguf" || f.user != "Read this page" || len(f.images) != 1 || string(f.images[0]) != "PNG" {
 		t.Fatalf("the runner was given %+v", f)
+	}
+	f.cut = true
+	if _, cut, err := c.Read(context.Background(), reader.Config{Server: Server, Model: TaskVision}, "Read this page", []byte("PNG")); err != nil || !cut {
+		t.Fatalf("an answer that ran into the limit was not flagged: %v %v", cut, err)
+	}
+	if s, cut := CutOff("half a page\x03"); s != "half a page" || !cut {
+		t.Fatalf("CutOff: %q %v", s, cut)
+	}
+	if s, cut := CutOff("a page"); s != "a page" || cut {
+		t.Fatalf("CutOff: %q %v", s, cut)
 	}
 	vec, err := c.Embed(context.Background(), reader.Config{Server: Server, Model: TaskEmbedding}, "a note")
 	if err != nil || len(vec) != 2 || f.model != "embed.gguf" {

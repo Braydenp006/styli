@@ -162,9 +162,10 @@ extern "C" char *styli_llama_complete(const char *model_path, const char *mmproj
     llama_sampler_chain_add(smpl.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string answer;
+    bool ended = false;
     for (int i = 0; i < kMaxAnswer; i++) {
         llama_token t = llama_sampler_sample(smpl.get(), ctx.get(), -1);
-        if (llama_vocab_is_eog(vocab, t)) break;
+        if (llama_vocab_is_eog(vocab, t)) { ended = true; break; }
         char piece[256];
         int n = llama_token_to_piece(vocab, t, piece, sizeof piece, 0, false);
         if (n > 0) answer.append(piece, n);
@@ -172,6 +173,7 @@ extern "C" char *styli_llama_complete(const char *model_path, const char *mmproj
         if (llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0)
             return static_cast<char *>(fail(err, "The model stopped partway through its answer."));
     }
+    if (!ended) answer += '\x03'; // cut off: the core (localai.CutOff) takes this off again and flags the reading
     return dup(answer);
 }
 

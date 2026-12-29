@@ -1,9 +1,14 @@
 // Settles a Nexus map off the page's thread, so the app stays smooth and the map is ready when opened.
 // In: { id, count, seeds, topics, start, fixed, steps }: start (x, y of each note in turn) and fixed (1 for a
 // pinned note) are null for a whole new layout. Out: { id, xy }, the settled x, y of each note in turn.
-import { initLayout, settleSome, settleSteps } from "./nexuslayout.js";
+// In: { find, nodes, seeds }: Out: { topics }, the topic of each note in turn, for a map big enough to work out here.
+import { initLayout, settleSome, settleSteps, findTopics } from "./nexuslayout.js";
 
 self.onmessage = ({ data }) => {
+  if (data.find) {
+    self.postMessage({ topics: findTopics(data.nodes, data.seeds, 1) });
+    return;
+  }
   const { id, count, seeds, topics, start, fixed, steps } = data;
   const state = initLayout(count, seeds, 1, topics);
   if (start) {

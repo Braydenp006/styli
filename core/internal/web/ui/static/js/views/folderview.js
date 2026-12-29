@@ -22,6 +22,8 @@ import { openQuickNote } from "../quicknote.js";
 import { openToday } from "../daily.js";
 import { sumUp } from "../sumup.js";
 import { newFromTemplate } from "../templates.js";
+import { notePages } from "../notepages.js";
+import { createFolderAsks } from "../folderasks.js";
 
 const MATCH_START = "\u0001"; // the server marks search matches with these two control characters
 const MATCH_END = "\u0002";
@@ -82,7 +84,8 @@ export function createFolderView(host) {
   const elsewhere = h("section", { class: "fv-elsewhere", "aria-label": "Not on this device", hidden: true });
   let notHere = [];
   let atriumHits = null; // ids, while searching
-  const body = h("div", { class: "fv-body" }, coverBox, elsewhere, drawer);
+  const asks = createFolderAsks(() => load());
+  const body = h("div", { class: "fv-body" }, asks.element, coverBox, elsewhere, drawer);
   const element = h("section", { class: "folderview", "aria-label": "Tabularium" }, head, filters, status, body, actions);
 
   // The name list slides out from the right over the covers; search opens it, for the snippets.
@@ -109,7 +112,7 @@ export function createFolderView(host) {
       menuBtn.replaceChildren(icon("menu", 24));
     } });
   });
-  document.addEventListener("folders-changed", () => { if (state.loaded && element.isConnected) draw(); });
+  document.addEventListener("folders-changed", () => { if ((state.loaded || all.length) && element.isConnected) draw(); });
 
   function listMenu() {
     const p = prefs.get();
@@ -154,15 +157,20 @@ export function createFolderView(host) {
       if (q && meaning) { // best first, from the atrium; only this folder's
         const { notes } = await api.get("/api/search/meaning?" + new URLSearchParams({ q }));
         out = folder ? notes.filter((n) => n.path.startsWith(folder + "/")) : notes;
-      } else for (let offset = 0; offset < MAX_NOTES; offset += PAGE) {
-        const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+      } else out = await notePages(async (limit, offset) => {
+        const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
         if (q) params.set("q", q);
         if (folder) params.set("folder", folder);
-        const { notes } = await api.get("/api/notes?" + params);
-        if (my !== seq) return; // a newer request has taken over
-        out = out.concat(notes);
-        if (notes.length < PAGE) break;
-      }
+        return (await api.get("/api/notes?" + params)).notes;
+      }, PAGE, MAX_NOTES, (notes) => {
+        if (my !== seq) return false;
+        if (search || state.loaded && all.length > notes.length) return true; // what is there stays until all of it is here
+        all = notes;
+        state = { loading: false, error: null, loaded: false, truncated: false };
+        draw();
+        return true;
+      });
+      if (!out || my !== seq) return; // a newer request has taken over
       all = out;
       prefs.seen(out);
       notHere = (await api.get("/api/nothere").catch(() => ({ notes: [] }))).notes;
@@ -186,8 +194,11 @@ export function createFolderView(host) {
       searchInput.value = "";
       picked.clear();
       anchor = -1;
+      all = []; // the notes of the folder before must not stay on screen
+      state = { loading: false, error: null, loaded: false, truncated: false };
     }
     load();
+    asks.load();
     drawChrome();
   }
 
@@ -257,13 +268,14 @@ export function createFolderView(host) {
         h("span", { class: "grow" }, state.error instanceof ApiError ? state.error.message : "Something went wrong."),
         h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: load }, "Try again")));
     }
-    if (!state.loaded) { setChildren(coverBox, h("div", { class: "fv-covers" }, skeletons(12, "sty-cover"))); return setChildren(listEl); }
+    // The first page is here but the rest is still on its way: show what there is.
+    if (!state.loaded && !(all.length && !state.loading)) { setChildren(coverBox, h("div", { class: "fv-covers" }, skeletons(12, "sty-cover"))); return setChildren(listEl); }
     items = buildItems();
     for (const k of [...picked]) if (!itemByKey(k)) picked.delete(k);
-    if (items.length + extras.length) drawCovers(); else setChildren(coverBox, nothing());
+    if (items.length + extras.length) drawCovers(); else if (state.loaded) setChildren(coverBox, nothing());
     if (q) status.textContent = `${all.length}${state.truncated ? "+" : ""} ${all.length === 1 ? "note" : "notes"}`;
     if (!items.length) {
-      setChildren(listEl, nothing());
+      setChildren(listEl, state.loaded ? nothing() : null);
     } else {
       setChildren(listEl, listHeader(), items.map(rowFor));
     }

@@ -19,12 +19,14 @@ type NativeAIRunner interface {
 
 type nativeBridge struct{ r NativeAIRunner }
 
-func (b nativeBridge) Complete(_ context.Context, modelPath, mmprojPath, systemPrompt, userPrompt string, imagesPNG [][]byte) (string, error) {
+func (b nativeBridge) Complete(_ context.Context, modelPath, mmprojPath, systemPrompt, userPrompt string, imagesPNG [][]byte) (string, bool, error) {
 	imgB64 := ""
 	if len(imagesPNG) > 0 {
 		imgB64 = base64.StdEncoding.EncodeToString(imagesPNG[0])
 	}
-	return b.r.Complete(modelPath, mmprojPath, systemPrompt, userPrompt, imgB64)
+	answer, err := b.r.Complete(modelPath, mmprojPath, systemPrompt, userPrompt, imgB64)
+	answer, cut := localai.CutOff(answer)
+	return answer, cut, err
 }
 
 func (b nativeBridge) Embed(_ context.Context, modelPath, text string) ([]float32, error) {
@@ -166,7 +168,8 @@ func (c *Core) RunLocalVision(systemPrompt, userPrompt, imageBase64 string) (str
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	return runner.Complete(ctx, mp, vp, systemPrompt, userPrompt, imgs)
+	answer, _, err := runner.Complete(ctx, mp, vp, systemPrompt, userPrompt, imgs)
+	return answer, err
 }
 
 // RunLocalFillOut runs on-click local Audire note fill-out.
@@ -177,5 +180,6 @@ func (c *Core) RunLocalFillOut(systemPrompt, userPrompt string) (string, error) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	return runner.Complete(ctx, mp, "", systemPrompt, userPrompt, nil)
+	answer, _, err := runner.Complete(ctx, mp, "", systemPrompt, userPrompt, nil)
+	return answer, err
 }
