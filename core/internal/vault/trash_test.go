@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"styli/core/internal/atomicfile"
 )
 
 func exists(root, rel string) bool {
@@ -328,7 +326,7 @@ func TestDeleteForeverRefusesAnEntryThatIsAlsoLive(t *testing.T) {
 	}
 }
 
-// A crash at any write of a restore is finished on open: the note comes back
+// A crash at any step of a restore is finished on open: the note comes back
 // once, under its own ID, and the scan never takes its files for a new note.
 func TestInterruptedRestoreIsFinishedOnOpen(t *testing.T) {
 	for _, folder := range []string{"", "b"} {
@@ -336,18 +334,7 @@ func TestInterruptedRestoreIsFinishedOnOpen(t *testing.T) {
 			v, root := open(t)
 			g := group(t, v)
 			must(0, v.Trash(g.ID))
-			n := 0
-			atomicfile.SetBeforeWrite(func(string) {
-				if n++; n == crashAt {
-					panic("crash")
-				}
-			})
-			crashed := func() (c bool) {
-				defer func() { c = recover() != nil }()
-				v.Restore(g.ID, folder)
-				return false
-			}()
-			atomicfile.SetBeforeWrite(nil)
+			crashed := attempt(crashAt, func() { v.Restore(g.ID, folder) })
 			v2 := must(Open(root))
 			if _, _, err := v2.Rescan(); err != nil {
 				t.Fatal(err)
@@ -362,15 +349,15 @@ func TestInterruptedRestoreIsFinishedOnOpen(t *testing.T) {
 			}
 			if tr := must(v2.ListTrash()); len(tr) == 1 && len(gs) == 0 {
 				if exists(root, dir+"/n.md") || exists(root, dir+"/src.pdf") {
-					t.Fatalf("folder %q, crash at write %d: half restored", folder, crashAt)
+					t.Fatalf("folder %q, crash at step %d: half restored", folder, crashAt)
 				}
 				continue // crashed before anything moved: still in the trash
 			}
 			if len(gs) != 1 || gs[0].ID != g.ID || gs[0].Note.Path != dir+"/n.md" || len(must(v2.ListTrash())) != 0 {
-				t.Fatalf("folder %q, crash at write %d: %+v", folder, crashAt, gs)
+				t.Fatalf("folder %q, crash at step %d: %+v", folder, crashAt, gs)
 			}
 			if !exists(root, dir+"/n.md") || !exists(root, dir+"/src.pdf") {
-				t.Fatalf("folder %q, crash at write %d: files missing", folder, crashAt)
+				t.Fatalf("folder %q, crash at step %d: files missing", folder, crashAt)
 			}
 		}
 	}
@@ -438,5 +425,100 @@ func TestTrashIfNoticesAnEditNotScannedYet(t *testing.T) {
 	}
 	if _, err := v.TrashIf(g.ID, g.Rev); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A crash at any step of a delete leaves the note whole on one side after the next open: live with its files, or in
+// the trash, never both.
+func TestInterruptedTrashIsSettledOnOpen(t *testing.T) {
+	for crashAt := 1; ; crashAt++ {
+		v, root := open(t)
+		g := group(t, v)
+		before := v.Seq()
+		crashed := attempt(crashAt, func() { v.Trash(g.ID) })
+		read := must(Open(root)).Seq() // what a device may have read up to
+		v2 := must(Open(root))
+		if _, _, err := v2.Rescan(); err != nil {
+			t.Fatal(err)
+		}
+		gs, tr := must(v2.List()), must(v2.ListTrash())
+		here := exists(root, "a/n.md") && exists(root, "a/src.pdf")
+		if len(gs)+len(tr) != 1 || here != (len(gs) == 1) || len(must(v2.Missing())) != 0 {
+			t.Fatalf("crash at step %d: live %+v, trash %+v, files in place %v", crashAt, gs, tr, here)
+		}
+		if len(tr) == 1 {
+			if tr[0].DeletedRev <= before || tr[0].DeletedRev > read {
+				t.Fatalf("crash at step %d: the delete is number %d, after %d", crashAt, tr[0].DeletedRev, before)
+			}
+			if err := v2.Restore(g.ID, ""); err != nil || !exists(root, "a/n.md") || !exists(root, "a/src.pdf") {
+				t.Fatalf("crash at step %d: restore: %v", crashAt, err)
+			}
+		}
+		if !crashed {
+			return
+		}
+	}
+}
+
+// halfTrashed is a note whose delete stopped before its live record went.
+func halfTrashed(t *testing.T) (*Vault, string, Group) {
+	v, root := open(t)
+	g := group(t, v)
+	rec := filepath.Join(root, idsDir, g.ID)
+	b := must(os.ReadFile(rec))
+	must(0, v.Trash(g.ID))
+	must(0, os.WriteFile(rec, b, 0o600))
+	return v, root, g
+}
+
+// The delete a crash cut short gets a number of its own when it is finished: a device that read past the old one must
+// still hear of it.
+func TestFinishedTrashIsNewToDevices(t *testing.T) {
+	v, root, g := halfTrashed(t)
+	other := must(v.CreateNote("other.md", nil))
+	v2 := must(Open(root))
+	if tr := must(v2.Trashed(g.ID)); tr.DeletedRev <= other.Rev {
+		t.Fatalf("the delete is number %d, not after %d", tr.DeletedRev, other.Rev)
+	}
+}
+
+// Something new at a deleted file's name is never written over, nor is the deleted file dropped.
+func TestInterruptedTrashWithANewFileAtItsName(t *testing.T) {
+	_, root, g := halfTrashed(t)
+	must(0, os.WriteFile(filepath.Join(root, "a/n.md"), []byte("new"), 0o600))
+	v := must(Open(root))
+	if _, err := v.Get(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	old := must(os.ReadFile(filepath.Join(v.trashPath(g.ID), "files", "n.md")))
+	if s := must(os.ReadFile(filepath.Join(root, "a/n.md"))); string(s) != "new" || string(old) != "# Note\nsample" {
+		t.Fatalf("in place %q, in the trash %q", s, old)
+	}
+}
+
+// A restore to other names, stopped before any step: after the next open the note is whole, there or in the trash.
+func TestInterruptedRestoreAs(t *testing.T) {
+	for crashAt := 1; ; crashAt++ {
+		v, root := open(t)
+		g := group(t, v)
+		must(0, v.Trash(g.ID))
+		must(v.CreateNote("a/n.md", []byte("another")))
+		want := g
+		want.Note = &File{"b/m.md", g.Note.Version}
+		want.Files = []File{{"b/two.pdf", g.Files[0].Version}}
+		crashed := attempt(crashAt, func() { must(0, v.RestoreAs(g.ID, want)) })
+		v2 := must(Open(root))
+		rescan(t, v2)
+		if len(must(v2.List())) == 1 { // still in the trash
+			must(0, v2.RestoreAs(g.ID, want))
+		}
+		got := must(v2.Get(g.ID))
+		if got.Note.Path != "b/m.md" || got.Files[0].Path != "b/two.pdf" || !exists(root, "b/m.md") || !exists(root, "b/two.pdf") ||
+			len(must(v2.List())) != 2 || len(must(v2.ListTrash())) != 0 {
+			t.Fatalf("step %d: %+v", crashAt, got)
+		}
+		if !crashed {
+			return
+		}
 	}
 }

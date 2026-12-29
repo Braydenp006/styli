@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -41,6 +42,28 @@ type trashRecord struct {
 	// a restore moves any file, so one a crash interrupted is finished on open
 	// rather than its moved files being scanned in as a new note.
 	Restoring *string `json:"restoring,omitempty"`
+	// RestoringAs is set with it for a restore to other names (RestoreAs): the path of each file, or a notebook's folder.
+	RestoringAs []string `json:"restoring_as,omitempty"`
+}
+
+// targets is where a restore into folder ("" for where it was) puts each file, or a notebook's folder.
+func (r *trashRecord) targets(folder string) []string {
+	if len(r.RestoringAs) > 0 {
+		return r.RestoringAs
+	}
+	was := []string{r.Dir}
+	if r.Dir == "" {
+		was = nil
+		for _, f := range r.Group.all() {
+			was = append(was, f.Path)
+		}
+	}
+	if folder != "" {
+		for i, p := range was {
+			was[i] = path.Join(folder, path.Base(p))
+		}
+	}
+	return was
 }
 
 func (v *Vault) trashPath(id string) string {
@@ -260,16 +283,7 @@ func (v *Vault) trash(g Group, localOnly bool) error {
 			return err
 		}
 	}
-	if err := v.fsRemove(filepath.Join(v.root, idsDir, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	delete(v.missing, id)
-	delete(v.revs, id)
-	delete(v.shapes, id)
-	v.dels[id] = rev
-	v.noteChange(id, rev)
-	v.signal()
-	return nil
+	return v.dropLive(id, rev)
 }
 
 // ListTrash returns the trash, ordered by ID. An entry that cannot be read is
@@ -350,6 +364,107 @@ func (v *Vault) openRestores() error {
 	return nil
 }
 
+// openTrashes settles deletes a crash interrupted: the note then has both a live record and a trash entry. With its
+// files in the trash the delete is finished; with some still in place the others go back and the entry is dropped. A
+// name that has a file on both sides is left as it is, as either may be the one the user wants.
+func (v *Vault) openTrashes() error {
+	ids, err := v.trashIDs()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		r, err := v.readTrash(id)
+		if err != nil || r.Restoring != nil {
+			continue
+		}
+		g, err := v.load(id)
+		if err != nil {
+			continue
+		}
+		if err := v.settleTrash(g, r); errors.Is(err, ErrInUse) {
+			v.refused = true
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (v *Vault) settleTrash(g Group, r trashRecord) error {
+	release, err := v.take(g.Dir, "")
+	if err != nil {
+		return err
+	}
+	defer release()
+	paths := []string{g.Dir}
+	if g.Dir == "" {
+		paths = nil
+		for _, f := range g.all() {
+			paths = append(paths, f.Path)
+		}
+	}
+	type mv struct{ src, dst string }
+	var back []mv
+	inPlace := false
+	for _, p := range paths {
+		dst, err := v.abs(p)
+		if err != nil {
+			return nil // not a path to touch
+		}
+		src := filepath.Join(v.trashPath(g.ID), "files", path.Base(p))
+		_, serr := os.Lstat(src)
+		_, derr := os.Lstat(dst)
+		for _, err := range []error{serr, derr} {
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+		inPlace = inPlace || derr == nil
+		if serr != nil {
+			continue
+		}
+		if derr == nil || noTwin(dst, "") != nil {
+			return nil
+		}
+		back = append(back, mv{src, dst})
+	}
+	if len(back) > 0 && !inPlace {
+		// A new number first: a device may have read past the old one, and would never hear of the delete.
+		if r.DeletedRev, err = v.nextRev(); err != nil {
+			return err
+		}
+		if err := v.writeTrashRecord(g.ID, r); err != nil {
+			return err
+		}
+		return v.dropLive(g.ID, r.DeletedRev)
+	}
+	for _, m := range back {
+		if err := v.mkdirs(filepath.Dir(m.dst)); err != nil {
+			return err
+		}
+		if err := v.fsRename(m.src, m.dst); err != nil {
+			return err
+		}
+	}
+	delete(v.dels, g.ID)
+	v.dropTrash(g.ID)
+	return nil
+}
+
+// dropLive removes the live record of a group that is in the trash: the last step of a delete, numbered rev.
+func (v *Vault) dropLive(id string, rev uint64) error {
+	if err := v.fsRemove(filepath.Join(v.root, idsDir, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	delete(v.missing, id)
+	delete(v.revs, id)
+	delete(v.shapes, id)
+	v.dels[id] = rev
+	v.noteChange(id, rev)
+	v.signal()
+	return nil
+}
+
 // restoringPaths returns where interrupted restores put their files.
 func (v *Vault) restoringPaths(out map[string]bool) {
 	ids, _ := v.trashIDs()
@@ -358,19 +473,8 @@ func (v *Vault) restoringPaths(out map[string]bool) {
 		if err != nil || r.Restoring == nil {
 			continue
 		}
-		if r.Dir != "" {
-			if *r.Restoring != "" {
-				r.setDir(path.Join(*r.Restoring, path.Base(r.Dir)))
-			}
-			out[r.Dir] = true
-			continue
-		}
-		for _, f := range r.Group.all() {
-			if *r.Restoring != "" {
-				out[path.Join(*r.Restoring, path.Base(f.Path))] = true
-			} else {
-				out[f.Path] = true
-			}
+		for _, p := range r.targets(*r.Restoring) {
+			out[p] = true
 		}
 	}
 }
@@ -382,6 +486,42 @@ func (v *Vault) Restore(id, folder string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.restore(id, folder)
+}
+
+// RestoreAs is Restore to the places the same group has in want, which another copy of it moved or renamed meanwhile.
+// ErrBadGroup, and nothing moves, if want has no place for each of its files.
+func (v *Vault) RestoreAs(id string, want Group) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.restoreAs(id, want)
+}
+
+func (v *Vault) restoreAs(id string, want Group) error {
+	rec, err := v.readTrash(id)
+	if err != nil {
+		return err
+	}
+	as := []string{want.Dir}
+	if rec.Dir != "" { // only its folder matters here: its files may differ, for a merge to settle
+		if !isInk(path.Base(want.Dir)) {
+			return ErrBadGroup
+		}
+	} else {
+		if err := v.checkShape(rec.Group, want); err != nil {
+			return err
+		}
+		as = nil
+		if rec.Note != nil {
+			as = append(as, want.Note.Path)
+		}
+		for i := range rec.Files {
+			as = append(as, want.Files[i].Path)
+		}
+	}
+	if slices.Equal(as, rec.targets("")) {
+		as = nil
+	}
+	return v.restore(id, "", as...)
 }
 
 // TrashedDir is where a trashed notebook's folder is, inside the vault's. It is
@@ -430,7 +570,7 @@ func (v *Vault) TrashedText(id string, max int) ([]byte, error) {
 	return buf[:n], nil
 }
 
-func (v *Vault) restore(id, folder string) error {
+func (v *Vault) restore(id, folder string, as ...string) error {
 	rec, err := v.readTrash(id)
 	if err != nil {
 		return err
@@ -438,8 +578,15 @@ func (v *Vault) restore(id, folder string) error {
 	resuming := rec.Restoring != nil
 	if resuming {
 		folder = *rec.Restoring // some files may be there already
+	} else {
+		rec.RestoringAs = as
 	}
-	release, err := v.takeRestore(rec, folder)
+	to := rec.targets(folder)
+	at := ""
+	if rec.Dir != "" {
+		at = to[0]
+	}
+	release, err := v.take("", at)
 	if err != nil {
 		return err
 	}
@@ -467,17 +614,14 @@ func (v *Vault) restore(id, folder string) error {
 	}
 	var mvs []mv
 	taken := map[string]bool{}
-	for _, f := range g.all() {
+	for i, f := range g.all() {
 		base := path.Base(f.Path)
-		to := f.Path
-		if folder != "" {
-			to = path.Join(folder, base)
-		}
+		to := to[i]
 		dst, err := v.abs(to)
 		if err != nil {
 			return err
 		}
-		if folder != "" && v.strays(to) {
+		if to != f.Path && v.strays(to) {
 			return ErrBadPath
 		}
 		if taken[to] {
@@ -530,15 +674,14 @@ func (v *Vault) restore(id, folder string) error {
 				v.fsRename(d.dst, d.src)
 			}
 			if !resuming { // all back in the trash: not a restore to finish on open
+				rec.RestoringAs = nil
 				v.writeTrashRecord(id, rec)
 			}
 			return err
 		}
 	}
-	for _, f := range g.all() {
-		if folder != "" {
-			f.Path = path.Join(folder, path.Base(f.Path))
-		}
+	for i, f := range g.all() {
+		f.Path = to[i]
 	}
 	if err := v.save(&g); err != nil {
 		return err

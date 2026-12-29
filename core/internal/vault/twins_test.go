@@ -132,3 +132,38 @@ func foldsCase(t *testing.T, dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, ".CASE-PROBE"))
 	return err == nil
 }
+
+// A push that only changes the case of a name goes through on a disk that takes both names for one file (a Mac's,
+// Windows'), and never where they are two.
+func TestApplyChangesOnlyTheCase(t *testing.T) {
+	v, root := open(t)
+	g := must(v.CreateNote("plan.md", []byte("x")))
+	want := g
+	want.Note = &File{"Plan.md", g.Note.Version}
+	_, err := os.Lstat(filepath.Join(root, "PLAN.md"))
+	oneName := err == nil
+	if !oneName { // a second name for the same file is still another name here
+		must(0, os.Link(filepath.Join(root, "plan.md"), filepath.Join(root, "Plan.md")))
+		if _, err := v.Apply(g.ID, g.Rev, want); !errors.Is(err, ErrExists) {
+			t.Fatalf("took a name in use: %v", err)
+		}
+		must(0, os.Remove(filepath.Join(root, "Plan.md")))
+	}
+	got, err := v.Apply(g.ID, g.Rev, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	es := must(os.ReadDir(root))
+	var names []string
+	for _, e := range es {
+		if e.Name() != idsDir {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) != 1 || names[0] != "Plan.md" || got.Note.Path != "Plan.md" {
+		t.Fatalf("one name for both %v: %v, record %+v", oneName, names, got.Note)
+	}
+	if ch := rescan(t, v); len(ch) != 0 {
+		t.Fatalf("the scan found %+v", ch)
+	}
+}

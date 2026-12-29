@@ -267,18 +267,25 @@ func (c *cutBody) Read(p []byte) (int, error) {
 
 type crashed struct{}
 
-// writes counts this device's file writes, and if crashAt > 0 stops the
+func noStops() {
+	atomicfile.SetBeforeWrite(nil)
+	atomicfile.SetBeforeChange(nil)
+}
+
+// writes counts this device's file writes, moves and removals, and if crashAt > 0 stops the
 // device with a panic just before write number crashAt, as if the process
 // had died there. Writes by the atrium (same process) are not counted.
 func (d *device) writes(crashAt int) *atomic.Int64 {
 	var n atomic.Int64
 	prefix := d.root + string(filepath.Separator)
-	atomicfile.SetBeforeWrite(func(dst string) {
+	stop := func(dst string) {
 		if strings.HasPrefix(dst, prefix) && int(n.Add(1)) == crashAt {
 			panic(crashed{})
 		}
-	})
-	d.t.Cleanup(func() { atomicfile.SetBeforeWrite(nil) })
+	}
+	atomicfile.SetBeforeWrite(stop)
+	atomicfile.SetBeforeChange(stop)
+	d.t.Cleanup(noStops)
 	return &n
 }
 
@@ -287,7 +294,7 @@ func (d *device) writes(crashAt int) *atomic.Int64 {
 // faults stay for the caller to read (see faultNet.reset).
 func (d *device) trySync() (crashedNow bool, err error) {
 	defer func() {
-		atomicfile.SetBeforeWrite(nil)
+		noStops()
 		if r := recover(); r != nil {
 			if _, ok := r.(crashed); !ok {
 				panic(r)
@@ -303,7 +310,7 @@ func (d *device) trySync() (crashedNow bool, err error) {
 // or crash, and after a crash the device restarts.
 func (d *device) tryClear(id string) (crashedNow bool, err error) {
 	defer func() {
-		atomicfile.SetBeforeWrite(nil)
+		noStops()
 		if r := recover(); r != nil {
 			if _, ok := r.(crashed); !ok {
 				panic(r)

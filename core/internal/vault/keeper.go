@@ -2,7 +2,6 @@ package vault
 
 import (
 	"errors"
-	"path"
 )
 
 // Keeper is the app, which writes in the notebooks' folders too. The vault asks
@@ -73,15 +72,6 @@ func (v *Vault) takeFor(p pendingApply) (func(), error) {
 	return v.take(p.DirFrom, p.Group.Dir)
 }
 
-// takeRestore takes the folder a trashed notebook goes back to.
-func (v *Vault) takeRestore(rec trashRecord, folder string) (func(), error) {
-	dir := rec.Dir
-	if dir != "" && folder != "" {
-		dir = path.Join(folder, path.Base(dir))
-	}
-	return v.take("", dir)
-}
-
 // finishRefused finishes what a crash interrupted and the app would not let
 // Open finish.
 func (v *Vault) finishRefused() error {
@@ -92,7 +82,10 @@ func (v *Vault) finishRefused() error {
 	if err := v.resumeApplies(); err != nil {
 		return err
 	}
-	return v.openRestores()
+	if err := v.openRestores(); err != nil {
+		return err
+	}
+	return v.openTrashes()
 }
 
 // unscanned returns ErrConflict if a file in the notebook's folder is not what

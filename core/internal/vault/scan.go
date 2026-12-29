@@ -50,7 +50,7 @@ var emptyHash = hashBytes(nil)
 // Rescan compares the folder with the records and fixes the records to match:
 //   - changed content updates the record's version
 //   - a file that vanished and reappeared elsewhere with the same content is a
-//     move; the group keeps its ID (works for whole renamed folders too)
+//     move; the group keeps its ID and stays in one folder (see follower)
 //   - every other new file becomes its own group
 //   - a file that is gone for good is never deleted from the records; the
 //     group is reported once as WentMissing and listed by Missing until the
@@ -143,6 +143,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 	changed := map[int]Kind{}
 	var cands []entry // new files not in any record
 	candHash := map[string]string{}
+	fresh := map[string]bool{}
 	inCommit := v.pendingPaths()
 	changes, pending, err = v.scanNotebooks(groups, inkDirs, loose, inCommit, now, seen)
 	if err != nil {
@@ -161,6 +162,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 		}
 		if d := now.Sub(e.mod); d >= 0 && d < Settle {
 			pending = true
+			fresh[e.rel] = true
 			continue
 		}
 		h, ok := "", false
@@ -212,30 +214,24 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 	}
 
 	// Recorded files that are gone: look for the same content somewhere new.
-	paths := make([]string, 0, len(owner))
-	for p := range owner {
-		paths = append(paths, p)
+	s := follower{v: v, owner: owner, byHash: map[string][]string{}, hashes: candHash, fresh: fresh, used: map[string]bool{}, apart: map[string]time.Time{}, exact: exactNames{}}
+	for _, c := range cands {
+		s.byHash[candHash[c.rel]] = append(s.byHash[candHash[c.rel]], c.rel)
 	}
-	sort.Strings(paths)
-	used := map[string]bool{}
-	exact := exactNames{}
-	for _, p := range paths {
-		f := owner[p]
-		if !exact.gone(filepath.Join(v.root, filepath.FromSlash(p))) {
+	for i := range groups {
+		if groups[i].Dir != "" {
 			continue
 		}
-		if f.Version == emptyHash { // every empty file looks alike; never guess
-			continue
+		moved, wait, err := s.follow(&groups[i])
+		if err != nil {
+			return nil, false, err
 		}
-		for _, c := range cands {
-			if !used[c.rel] && candHash[c.rel] == f.Version {
-				used[c.rel] = true
-				f.Path = c.rel
-				changed[groupOf[p]] = Moved
-				break
-			}
+		if moved {
+			changed[i] = Moved
 		}
+		pending = pending || wait
 	}
+	v.apart = s.apart
 
 	idx := make([]int, 0, len(changed))
 	for i := range changed {
@@ -249,7 +245,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 		changes = append(changes, Change{changed[i], groups[i].ID})
 	}
 	for _, c := range cands {
-		if used[c.rel] {
+		if s.used[c.rel] {
 			continue
 		}
 		g := Group{ID: newID(), Files: []File{}}
@@ -281,6 +277,9 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 
 	now2 := map[string]bool{}
 	for _, m := range v.missingIn(groups) {
+		if _, wait := v.apart[m.ID]; wait {
+			continue // on its way
+		}
 		now2[m.ID] = true
 		if !v.missing[m.ID] {
 			changes = append(changes, Change{WentMissing, m.ID})

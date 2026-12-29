@@ -158,7 +158,8 @@ func (e *Engine) rollBack(ctx context.Context, p *pass, id string, base *Base, l
 	e.logf("sync: %s is newer than what the atrium was rolled back to; moved to the trash here", firstPath(local))
 	e.unindex(id)
 	nb := *base
-	nb.Rev, nb.Parked, nb.Deleted, nb.TrashRev, nb.Epoch = 0, nil, forgottenDelete, e.trashRev(id), e.epoch
+	nb.Rev = 0
+	e.forgotten(id, &nb)
 	if remote != nil {
 		nb.Deleted = r.Rev
 	}

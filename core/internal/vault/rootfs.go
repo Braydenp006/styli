@@ -78,6 +78,7 @@ func (v *Vault) fsReadDir(p string) ([]os.DirEntry, error) {
 }
 
 func (v *Vault) fsRemove(p string) error {
+	atomicfile.BeforeChange(p)
 	if rel, ok := v.inRoot(p); ok {
 		return v.dir.Remove(rel)
 	}
@@ -85,6 +86,7 @@ func (v *Vault) fsRemove(p string) error {
 }
 
 func (v *Vault) fsRemoveAll(p string) error {
+	atomicfile.BeforeChange(p)
 	if rel, ok := v.inRoot(p); ok {
 		if rel == "." {
 			return &os.PathError{Op: "removeall", Path: p, Err: fs.ErrInvalid}
@@ -106,6 +108,7 @@ func (v *Vault) fsMkdirAll(p string, perm fs.FileMode) error {
 
 // fsRename moves within the vault folder through the root; a move with either end outside it uses os.Rename.
 func (v *Vault) fsRename(from, to string) error {
+	atomicfile.BeforeChange(from)
 	a, ok1 := v.inRoot(from)
 	b, ok2 := v.inRoot(to)
 	if ok1 && ok2 {

@@ -139,8 +139,24 @@ func (e *Engine) want(id string) error {
 // Otherwise the atrium's version is pulled whole; the base stays cleared until
 // the pull writes the new one, so an interrupted download is tried again.
 func (e *Engine) downloadWanted(ctx context.Context, p *pass, id string, base *Base) error {
-	if t, err := e.v.Trashed(id); err == nil && t.LocalOnly {
-		if err := e.v.Restore(id, ""); err != nil {
+	t, err := e.v.Trashed(id)
+	if err != nil && !errors.Is(err, vault.ErrNotFound) {
+		return err
+	}
+	now, gerr := e.c.group(ctx, id)
+	if gerr != nil {
+		var ae *apiError
+		switch {
+		case errors.As(gerr, &ae) && ae.Code == "not_found":
+			now = goneThere(id, base)
+		case errors.As(gerr, &ae) && ae.Code == "changed":
+			return held("the atrium is catching up on an edit made there; trying again soon")
+		default:
+			return groupErr(gerr, "downloading a note failed")
+		}
+	}
+	if err == nil && t.LocalOnly && !now.Deleted {
+		if err := e.putBack(id, base, now); err != nil {
 			return groupErr(err, "putting this device's copy back from its trash failed")
 		}
 		local, err := e.v.Get(id)
@@ -149,20 +165,6 @@ func (e *Engine) downloadWanted(ctx context.Context, p *pass, id string, base *B
 		}
 		e.refresh(id)
 		return e.cleared(ctx, p, id, base, local)
-	} else if err != nil && !errors.Is(err, vault.ErrNotFound) {
-		return err
-	}
-	now, err := e.c.group(ctx, id)
-	if err != nil {
-		var ae *apiError
-		switch {
-		case errors.As(err, &ae) && ae.Code == "not_found":
-			now = goneThere(id, base)
-		case errors.As(err, &ae) && ae.Code == "changed":
-			return held("the atrium is catching up on an edit made there; trying again soon")
-		default:
-			return groupErr(err, "downloading a note failed")
-		}
 	}
 	if now.Deleted {
 		nb := *base

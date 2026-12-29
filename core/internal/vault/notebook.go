@@ -849,10 +849,7 @@ func (v *Vault) trashNotebook(g Group, fdir string) error {
 // where it was), and returns the group as it is then. See restore.
 func (v *Vault) restoreNotebook(rec trashRecord, folder string) (Group, error) {
 	g := rec.Group
-	dir := g.Dir
-	if folder != "" {
-		dir = path.Join(folder, path.Base(dir))
-	}
+	dir := rec.targets(folder)[0]
 	dst, err := v.abs(dir)
 	if err != nil {
 		return g, err
@@ -900,6 +897,7 @@ func (v *Vault) restoreNotebook(rec trashRecord, folder string) (Group, error) {
 		}
 		if err != nil {
 			if rec.Restoring == nil {
+				rec.RestoringAs = nil
 				v.writeTrashRecord(g.ID, rec)
 			}
 			return g, err

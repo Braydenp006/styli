@@ -27,6 +27,22 @@ jobs:
       - run: make test-full
       - run: make cross
 
+  # A rename that only changes capitals, on real disks that take both names for one file.
+  case-only-names:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: go test -count=1 -run "OnlyTheCase|Twin" ./internal/vault
+        working-directory: core
+
   # The web UI's accessibility check: axe-core on the main pages of a throwaway atrium (tools/a11y).
   web-a11y:
     runs-on: ubuntu-latest

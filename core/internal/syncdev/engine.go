@@ -571,7 +571,10 @@ func (e *Engine) doubts(b *Base) bool {
 		return b.Epoch != "" && b.Epoch != e.epoch
 	}
 	n := b.Rev
-	if b.Deleted != 0 && b.Deleted != forgottenDelete {
+	switch {
+	case b.Deleted == forgottenDelete && b.SeenAt != 0:
+		n = b.SeenAt
+	case b.Deleted != 0 && b.Deleted != forgottenDelete:
 		n = b.Deleted
 	}
 	if n == 0 { // never numbered
@@ -677,7 +680,7 @@ func (e *Engine) gone(p *pass, locals []vault.Group, seen map[string]bool, resto
 			}
 			e.logf("sync: %s was deleted everywhere while this device was away; moved to the trash here", firstPath(l))
 			e.unindex(l.ID)
-			b.Deleted, b.Parked, b.TrashRev = forgottenDelete, nil, e.trashRev(l.ID)
+			e.forgotten(l.ID, b)
 			if err := e.rec.saveBase(l.ID, *b); err != nil {
 				return err
 			}
@@ -710,6 +713,14 @@ func goneThere(id string, b *Base) syncsrv.Group {
 // forgottenDelete marks a base whose delete the atrium has emptied from its
 // trash: no rev to restore against, so a restore here is sent as new.
 const forgottenDelete = ^uint64(0)
+
+// forgotten makes b the base of a group whose delete the atrium has forgotten, noticed now.
+func (e *Engine) forgotten(id string, b *Base) {
+	b.Deleted, b.Parked, b.TrashRev, b.Epoch, b.SeenAt = forgottenDelete, nil, e.trashRev(id), e.epoch, 0
+	if e.asks() {
+		b.SeenAt = e.ranges[len(e.ranges)-1].To
+	}
+}
 
 // unknownRev is the base sent with a delete when this device doesn't know
 // which version it deleted: the atrium then keeps its own as a candidate.
@@ -819,7 +830,8 @@ func (e *Engine) decide(ctx context.Context, p *pass, id string, base *Base, loc
 		case there || hasLocal:
 			return p.asking(id, how(there, hasLocal))
 		case remote == nil:
-			base.Rev, base.Deleted, base.Parked, base.TrashRev, base.Epoch = 0, forgottenDelete, nil, e.trashRev(id), e.epoch
+			base.Rev = 0
+			e.forgotten(id, base)
 			return e.rec.saveBase(id, *base)
 		}
 	}
@@ -984,7 +996,7 @@ func (e *Engine) pushDelete(ctx context.Context, p *pass, id string, base *Base,
 	switch ae.Code {
 	case "not_found":
 		// Already emptied from the atrium's trash.
-		base.Deleted, base.Parked, base.TrashRev, base.Epoch = forgottenDelete, nil, e.trashRev(id), e.epoch
+		e.forgotten(id, base)
 		return e.rec.saveBase(id, *base)
 	case "changed":
 		return held("the atrium is catching up on an edit made there; trying again soon")
@@ -1031,7 +1043,7 @@ func (e *Engine) keepAsCandidate(ctx context.Context, p *pass, id string, local 
 	}
 	nb.Deleted, nb.TrashRev, nb.Epoch = deletedRev, e.trashRev(id), e.epoch
 	if deletedRev == 0 {
-		nb.Deleted = forgottenDelete
+		e.forgotten(id, &nb)
 	}
 	return e.rec.saveBase(id, nb)
 }

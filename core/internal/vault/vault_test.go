@@ -171,27 +171,36 @@ func TestIDsRecoverFromFolderAlone(t *testing.T) {
 	}
 }
 
-func TestRescanRepairsSplitGroup(t *testing.T) {
-	v, root := open(t)
-	g := must(v.CreateNote("a/n.md", []byte("note")))
-	must(v.AddFile(g.ID, "src.pdf", strings.NewReader("pdf")))
-	// Simulate a crash mid-move: the PDF moved, the record did not.
-	if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(root, "a/src.pdf"), filepath.Join(root, "b/src.pdf")); err != nil {
-		t.Fatal(err)
-	}
-	v2, err := Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := v2.Rescan(); err != nil {
-		t.Fatal(err)
-	}
-	got := must(v2.Get(g.ID))
-	if got.Files[0].Path != "b/src.pdf" || got.Note.Path != "a/n.md" {
-		t.Fatalf("not repaired: %+v", got)
+// A move stopped before any step is finished, or never happened, after the next scan.
+func TestInterruptedMoveKeepsTheGroupTogether(t *testing.T) {
+	for _, note := range []bool{true, false} {
+		for k := 1; ; k++ {
+			v, root := open(t)
+			g := must(v.ImportFile("a/one.pdf", strings.NewReader("one")))
+			g = must(v.AddFile(g.ID, "two.png", strings.NewReader("two")))
+			if note {
+				g = must(v.SetNote(g.ID, "n.md", []byte("note")))
+			}
+			crashed := attempt(k, func() { v.Move(g.ID, "b") })
+			v2 := must(Open(root))
+			rescan(t, v2)
+			got := must(v2.Get(g.ID))
+			dir := filepath.Dir(got.Files[0].Path)
+			for _, p := range paths(got) {
+				if filepath.Dir(p) != dir || !exists(root, p) {
+					t.Fatalf("step %d: %v", k, paths(got))
+				}
+			}
+			if gs := must(v2.List()); len(gs) != 1 {
+				t.Fatalf("step %d: %+v", k, gs)
+			}
+			if !crashed {
+				if dir != "b" {
+					t.Fatal(dir)
+				}
+				break
+			}
+		}
 	}
 }
 

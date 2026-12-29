@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-
-	"styli/core/internal/atomicfile"
 )
 
 // Engine.Download: bringing a note that is not on this device here.
@@ -131,7 +129,7 @@ func TestDownloadCrashes(t *testing.T) {
 		var crashedNow bool
 		func() {
 			defer func() {
-				atomicfile.SetBeforeWrite(nil)
+				noStops()
 				if r := recover(); r != nil {
 					if _, ok := r.(crashed); !ok {
 						panic(r)

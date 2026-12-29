@@ -385,8 +385,13 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 			}
 			defer release()
 			// The device saw this delete (its base is the delete's number) and
-			// restored the note there: restore it here, then apply its push.
-			if err := v.restore(id, ""); err != nil {
+			// restored the note there: restore it here, where the push has it (its old name may be another note's by
+			// now), then apply the push.
+			err = v.restoreAs(id, want)
+			if errors.Is(err, ErrBadGroup) {
+				err = v.restore(id, "")
+			}
+			if err != nil {
 				return Group{}, err
 			}
 			if cur, err = v.load(id); err != nil {
@@ -444,14 +449,14 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 		if s.Src != s.Dst {
 			// Never overwrite: a new name must be free (this also refuses
 			// swapping two names inside the group).
-			if _, err := os.Lstat(dst); err == nil {
-				return Group{}, ErrExists
-			} else if !errors.Is(err, fs.ErrNotExist) {
-				return Group{}, err
-			}
 			except := ""
 			if s.Src != "" {
 				except, _ = v.abs(s.Src)
+			}
+			if _, err := os.Lstat(dst); err == nil && !recased(except, dst) {
+				return Group{}, ErrExists
+			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return Group{}, err
 			}
 			if err := noTwin(dst, except); err != nil {
 				return Group{}, err
@@ -714,7 +719,7 @@ func (v *Vault) runApply(p pendingApply) error {
 			}
 			_, serr := os.Lstat(src)
 			_, derr := os.Lstat(dst)
-			if serr == nil && errors.Is(derr, fs.ErrNotExist) {
+			if serr == nil && (errors.Is(derr, fs.ErrNotExist) || recased(src, dst)) {
 				if err := v.fsRename(src, dst); err != nil {
 					return err
 				}
@@ -810,7 +815,7 @@ func (v *Vault) changedSince(p pendingApply) error {
 			_, serr := os.Lstat(src)
 			_, derr := os.Lstat(at)
 			switch {
-			case serr == nil && derr == nil:
+			case serr == nil && derr == nil && !recased(src, at):
 				return ErrConflict // two files: one is not ours
 			case serr == nil:
 				at = src // not moved yet

@@ -65,6 +65,10 @@ type Base struct {
 	// restores everywhere. The rest of the base is the last live state.
 	Deleted uint64 `json:"deleted,omitempty"`
 
+	// SeenAt is the atrium's newest number when a delete it had already forgotten (forgottenDelete) was noticed here:
+	// the number to check after a rollback. 0 in a base from before this was kept.
+	SeenAt uint64 `json:"seen_at,omitempty"`
+
 	// TrashRev is this device's own number for its trash entry of the group
 	// when the delete was agreed. A different entry means someone restored
 	// it here and trashed it again since.

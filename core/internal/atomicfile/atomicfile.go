@@ -37,6 +37,25 @@ func SetBeforeWrite(f func(dst string)) {
 	beforeWrite.Store(&f)
 }
 
+var beforeChange atomic.Pointer[func(p string)]
+
+// SetBeforeChange sets f (nil clears it) to be called by BeforeChange. It is
+// SetBeforeWrite for the vault's moves and removals.
+func SetBeforeChange(f func(p string)) {
+	if f == nil {
+		beforeChange.Store(nil)
+		return
+	}
+	beforeChange.Store(&f)
+}
+
+// BeforeChange is called with the path about to be moved or removed.
+func BeforeChange(p string) {
+	if f := beforeChange.Load(); f != nil {
+		(*f)(p)
+	}
+}
+
 // Append adds r to the end of dst, which must be exactly offset bytes long
 // (offset 0 starts it afresh), and returns its length afterwards. Unlike Write
 // it is not atomic: a copy that fails part way keeps what arrived, so dst is

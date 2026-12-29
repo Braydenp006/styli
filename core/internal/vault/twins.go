@@ -52,6 +52,30 @@ func noTwin(abs, except string) error {
 	return nil
 }
 
+// recased says whether from and to are one file whose name only changes case, on a disk that takes both names for it:
+// then to is not in use by another file. Where the folder lists both names, they are two (or two links).
+func recased(from, to string) bool {
+	if from == to || !strings.EqualFold(from, to) || filepath.Dir(from) != filepath.Dir(to) {
+		return false
+	}
+	a, err := os.Lstat(from)
+	if err != nil {
+		return false
+	}
+	b, err := os.Lstat(to)
+	if err != nil || !os.SameFile(a, b) {
+		return false
+	}
+	es, err := os.ReadDir(filepath.Dir(to))
+	n := 0
+	for _, e := range es {
+		if strings.EqualFold(e.Name(), filepath.Base(to)) {
+			n++
+		}
+	}
+	return err == nil && n == 1
+}
+
 // exactNames caches each folder's exact entry names for one scan, so checking every
 // recorded file reads each folder once.
 type exactNames map[string]map[string]bool

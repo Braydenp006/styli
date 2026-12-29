@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"styli/core/internal/atomicfile"
 	"styli/core/internal/vault"
 )
 
@@ -250,7 +249,7 @@ func TestCrashThenOpened(t *testing.T) {
 
 		w.d1.writes(k)
 		done := func() (done bool) {
-			defer func() { atomicfile.SetBeforeWrite(nil); recover() }()
+			defer func() { noStops(); recover() }()
 			w.d1.e.Sync(context.Background())
 			return true
 		}()

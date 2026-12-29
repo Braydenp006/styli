@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -249,5 +250,146 @@ func TestRescanStillFollowsRecordedFilesInsideAnInkFolder(t *testing.T) {
 	rescan(t, v)
 	if m, _ := v.Missing(); len(m) != 1 {
 		t.Fatalf("a recorded file that vanished must still be reported, got %+v", m)
+	}
+}
+
+// movedOutside moves files as another program does: from, to pairs.
+func movedOutside(t *testing.T, root string, pairs ...string) {
+	t.Helper()
+	for i := 0; i < len(pairs); i += 2 {
+		to := filepath.Join(root, pairs[i+1])
+		must(0, os.MkdirAll(filepath.Dir(to), 0o755))
+		must(0, os.Rename(filepath.Join(root, pairs[i]), to))
+	}
+}
+
+func paths(g Group) (out []string) {
+	for _, f := range g.all() {
+		out = append(out, f.Path)
+	}
+	return out
+}
+
+func TestMovedNoteKeepsItsFiles(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		moves  []string
+		put    map[string]string // files another program made
+		want   []string          // the note's paths afterwards
+		notes  int
+		absent []string
+	}{
+		{"the picture left behind", []string{"a/n.md", "b/n.md"}, nil, []string{"b/n.md", "b/src.pdf"}, 1, []string{"a/src.pdf"}},
+		{"both moved", []string{"a/n.md", "b/n.md", "a/src.pdf", "b/src.pdf"}, nil, []string{"b/n.md", "b/src.pdf"}, 1, nil},
+		{"both moved and renamed", []string{"a/n.md", "b/m.md", "a/src.pdf", "b/other.pdf"}, nil, []string{"b/m.md", "b/other.pdf"}, 1, nil},
+		{"the picture moved alone", []string{"a/src.pdf", "b/src.pdf"}, nil, []string{"a/n.md", "a/src.pdf"}, 2, nil},
+		{"the name taken there", []string{"a/n.md", "b/n.md"}, map[string]string{"b/src.pdf": "another"}, []string{"a/n.md", "a/src.pdf"}, 3, nil},
+		{"copied, the first picture still there", []string{"a/n.md", "b/n.md"}, map[string]string{"b/src.pdf": "%PDF-sample"}, []string{"b/n.md", "b/src.pdf"}, 1, nil},
+		{"into different folders", []string{"a/n.md", "b/n.md", "a/src.pdf", "c/src.pdf"}, nil, []string{"b/n.md", "b/src.pdf"}, 2, nil},
+		{"renamed in its folder", []string{"a/n.md", "a/m.md"}, nil, []string{"a/m.md", "a/src.pdf"}, 1, nil},
+		{"the text as another kind of file", []string{"a/n.md", "a/n.txt"}, nil, []string{"a/n.md", "a/src.pdf"}, 2, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v, root := open(t)
+			g := group(t, v)
+			movedOutside(t, root, c.moves...)
+			for p, s := range c.put {
+				must(0, os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755))
+				must(0, os.WriteFile(filepath.Join(root, p), []byte(s), 0o600))
+			}
+			total := len(c.put) + 2
+			rescan(t, v)
+			got := must(v.Get(g.ID))
+			if fmt.Sprint(paths(got)) != fmt.Sprint(c.want) || len(must(v.List())) != c.notes {
+				t.Fatalf("%v, want %v; notes %+v", paths(got), c.want, must(v.List()))
+			}
+			for _, p := range c.absent {
+				if exists(root, p) {
+					t.Fatalf("%s is still there", p)
+				}
+			}
+			n := 0
+			for _, d := range []string{"a", "b", "c"} {
+				es, _ := os.ReadDir(filepath.Join(root, d))
+				n += len(es)
+			}
+			if n != total {
+				t.Fatalf("%d files, had %d", n, total)
+			}
+			if err := v.checkShape(got, got); err != nil {
+				t.Fatalf("sync refuses it: %v", err)
+			}
+			rescan(t, v)
+			if ch := rescan(t, v); len(ch) != 0 {
+				t.Fatalf("not settled: %+v", ch)
+			}
+		})
+	}
+}
+
+// A file manager moves one file at a time: a scan in between waits for the rest.
+func TestMovedNoteWaitsForItsFiles(t *testing.T) {
+	v, root := open(t)
+	g := group(t, v)
+	for _, p := range []string{"a/n.md", "a/src.pdf"} {
+		old := time.Now().Add(-time.Hour)
+		must(0, os.Chtimes(filepath.Join(root, p), old, old))
+	}
+	was := Settle
+	Settle = 300 * time.Millisecond
+	defer func() { Settle = was }()
+	movedOutside(t, root, "a/n.md", "b/n.md")
+	ch, pending, err := v.Rescan()
+	if err != nil || len(ch) != 0 || !pending || !exists(root, "a/src.pdf") || len(must(v.List())) != 1 {
+		t.Fatalf("%+v, pending %v, %v", ch, pending, err)
+	}
+	movedOutside(t, root, "a/src.pdf", "b/src.pdf")
+	if ch := rescan(t, v); len(ch) != 1 || ch[0] != (Change{Moved, g.ID}) {
+		t.Fatalf("%+v", ch)
+	}
+	movedOutside(t, root, "b/n.md", "c/n.md")
+	rescan(t, v)
+	time.Sleep(Settle)
+	rescan(t, v)
+	if p := fmt.Sprint(paths(must(v.Get(g.ID)))); p != "[c/n.md c/src.pdf]" || !exists(root, "c/src.pdf") {
+		t.Fatal(p)
+	}
+}
+
+// A record an older version left with its files in two folders is put together again.
+func TestSplitRecordIsRepaired(t *testing.T) {
+	for _, taken := range []bool{false, true} {
+		v, root := open(t)
+		g := group(t, v)
+		movedOutside(t, root, "a/n.md", "b/n.md")
+		g.Note.Path = "b/n.md"
+		must(0, v.save(&g))
+		want := "b/src.pdf"
+		if taken {
+			must(0, os.WriteFile(filepath.Join(root, want), []byte("another"), 0o600))
+			want = "b/src 2.pdf"
+		}
+		rescan(t, v)
+		if b, err := os.ReadFile(filepath.Join(root, want)); err != nil || string(b) != "%PDF-sample" || must(v.Get(g.ID)).Files[0].Path != want {
+			t.Fatalf("%v %v", paths(must(v.Get(g.ID))), err)
+		}
+	}
+}
+
+// Stopped before any step of bringing the picture along, the next scan ends in the same place.
+func TestMovedNoteCrashes(t *testing.T) {
+	for k := 1; ; k++ {
+		v, root := open(t)
+		g := group(t, v)
+		movedOutside(t, root, "a/n.md", "b/n.md")
+		crashed := attempt(k, func() { v.Rescan() })
+		v2 := must(Open(root))
+		rescan(t, v2)
+		if p := fmt.Sprint(paths(must(v2.Get(g.ID)))); p != "[b/n.md b/src.pdf]" || !exists(root, "b/src.pdf") || len(must(v2.List())) != 1 {
+			t.Fatalf("step %d: %s", k, p)
+		}
+		if !crashed {
+			return
+		}
 	}
 }

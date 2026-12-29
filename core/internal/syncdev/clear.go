@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"styli/core/internal/syncsrv"
 	"styli/core/internal/vault"
@@ -113,10 +115,27 @@ func (e *Engine) clearedInDoubt(ctx context.Context, p *pass, id string, base *B
 		base.Rev, base.Epoch = remote.Rev, e.epoch
 		return e.rec.saveBase(id, *base)
 	}
+	there := remote != nil && !remote.Deleted
 	if _, err := e.v.Trashed(id); errors.Is(err, vault.ErrNotFound) {
-		return nil // emptied from the trash here: there is nothing to bring back
+		// No copy here at all: this device has no version to defend, and takes over what the atrium has now.
+		nb := *base
+		if there {
+			nb = e.baseOf(fromWire(*remote), nil)
+			nb.Cleared, nb.OnlineOnly, nb.Wanted = true, true, base.Wanted
+		} else {
+			gone := goneThere(id, base)
+			nb.There, nb.Rev, nb.Epoch = &gone, 0, e.epoch
+		}
+		if err := e.rec.saveBase(id, nb); err != nil || !nb.Wanted {
+			return err
+		}
+		return e.downloadWanted(ctx, p, id, &nb)
 	}
-	if err := e.v.Restore(id, ""); err != nil {
+	err := e.v.Restore(id, "") // this copy's own place first, as the atrium's may be from the backup
+	if errors.Is(err, vault.ErrExists) && there {
+		err = e.putBack(id, base, *remote)
+	}
+	if err != nil {
 		return groupErr(err, "putting back a note the restored atrium does not hold failed")
 	}
 	local, err := e.v.Get(id)
@@ -126,6 +145,37 @@ func (e *Engine) clearedInDoubt(ctx context.Context, p *pass, id string, base *B
 	e.logf("sync: the restored atrium does not hold %s as it was when it was removed from this device; putting it back", firstPath(local))
 	e.refresh(id)
 	return e.cleared(ctx, p, id, base, local)
+}
+
+// putBack takes this device's copy of a cleared group out of its trash, to where the atrium has the group now: its old
+// name may be another note's. That place then counts as agreed, so it is never sent as a rename made here. A stop
+// between the two leaves a copy where the atrium has it, which is no rename either.
+func (e *Engine) putBack(id string, base *Base, remote syncsrv.Group) error {
+	r := fromWire(remote)
+	if err := e.v.RestoreAs(id, r); errors.Is(err, vault.ErrBadGroup) {
+		return e.v.Restore(id, "") // not the same files there: the merge sorts it out
+	} else if err != nil {
+		return err
+	}
+	b := base.Group(id)
+	if b.Dir != "" {
+		at := func(fs []vault.File) (out []vault.File) {
+			for _, f := range fs {
+				out = append(out, vault.File{Path: r.Dir + strings.TrimPrefix(f.Path, b.Dir), Version: f.Version})
+			}
+			return out
+		}
+		base.Dir, base.Files, base.Gone = r.Dir, at(b.Files), at(b.Gone)
+		return e.rec.saveBase(id, *base)
+	}
+	if b.Note != nil {
+		base.Note = &vault.File{Path: r.Note.Path, Version: b.Note.Version}
+	}
+	base.Files = slices.Clone(b.Files)
+	for i := range base.Files {
+		base.Files[i].Path = r.Files[i].Path
+	}
+	return e.rec.saveBase(id, *base)
 }
 
 // cleared handles a group cleared from this device whose copy is here again:
@@ -169,7 +219,7 @@ func (e *Engine) cleared(ctx context.Context, p *pass, id string, base *Base, lo
 				}
 				e.logf("sync: %s was deleted everywhere while removed from this device; moved to the trash here", firstPath(local))
 				e.unindex(id)
-				nb.Deleted, nb.Parked, nb.TrashRev = forgottenDelete, nil, e.trashRev(id)
+				e.forgotten(id, &nb)
 				return e.rec.saveBase(id, nb)
 			}
 			// Changed here: the push finds it gone and keeps it as a candidate.

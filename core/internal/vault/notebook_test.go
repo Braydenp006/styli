@@ -976,9 +976,10 @@ func (n *nb) keeps(content string) bool {
 	return found
 }
 
-// attempt runs f, stopping it just before its crashAt-th write as if the process had died there.
+// attempt runs f, stopping it just before its crashAt-th write, move or removal as if the process had died there.
 func attempt(crashAt int, f func()) (crashed bool) {
 	defer atomicfile.SetBeforeWrite(nil)
+	defer atomicfile.SetBeforeChange(nil)
 	defer func() {
 		if r := recover(); r != nil {
 			if r != "crash" {
@@ -988,11 +989,13 @@ func attempt(crashAt int, f func()) (crashed bool) {
 		}
 	}()
 	k := 0
-	atomicfile.SetBeforeWrite(func(string) {
+	stop := func(string) {
 		if k++; k == crashAt {
 			panic("crash")
 		}
-	})
+	}
+	atomicfile.SetBeforeWrite(stop)
+	atomicfile.SetBeforeChange(stop)
 	f()
 	return false
 }

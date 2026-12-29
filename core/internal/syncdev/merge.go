@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -102,59 +103,85 @@ func (e *Engine) mergeGroup(ctx context.Context, id string, base *Base, local, r
 		want.Note = &vault.File{Path: place(basePath(b.Note), local.Note.Path, local.Note.Path), Version: local.Note.Version}
 	}
 
+	// Attached files keep their place in the list for good, so the ones both sides know are compared by place. What is
+	// new since is not: two devices may each have added something there. The atrium's new files come first, as it has
+	// them, then this device's.
 	fileConflict := false
 	var extra []vault.File // this device's version of a file changed on both sides
+	known := min(len(b.Files), len(local.Files), len(remote.Files))
+	theirName := map[string]int{} // the atrium's names, which a name chosen here gives way to
+	for i, f := range remote.Files {
+		theirName[fold(path.Base(f.Path))] = i
+	}
 	taken := map[string]bool{}
-	for i := 0; i < max(len(local.Files), len(remote.Files)); i++ {
-		var bf *vault.File
-		if i < len(b.Files) {
-			bf = &b.Files[i]
+	if want.Note != nil {
+		taken[fold(want.Note.Path)] = true
+	}
+	add := func(p, version string) {
+		// The atrium refuses a name another of its files in this note still has.
+		if k, ok := theirName[fold(path.Base(p))]; taken[fold(p)] || ok && k != len(want.Files) {
+			p = e.freeName(p, taken)
 		}
-		switch {
-		case i >= len(remote.Files): // only here
-			lf := local.Files[i]
-			want.Files = append(want.Files, vault.File{Path: place(basePath(bf), lf.Path, lf.Path), Version: lf.Version})
-		case i >= len(local.Files): // only on the atrium
-			rf := remote.Files[i]
+		taken[fold(p)] = true
+		want.Files = append(want.Files, vault.File{Path: p, Version: version})
+	}
+	for i := range known {
+		bf, lf, rf := b.Files[i], local.Files[i], remote.Files[i]
+		p := place(bf.Path, lf.Path, rf.Path)
+		if lf.Version == rf.Version || rf.Version == bf.Version {
+			add(p, lf.Version)
+			continue
+		}
+		if _, err := e.fetch(ctx, id, i, rf.Version); err != nil {
+			return err
+		}
+		add(p, rf.Version)
+		if lf.Version != bf.Version { // changed on both sides: keep both
+			fileConflict = true
+			if err := e.stageLocal(id, i, lf.Version); err != nil {
+				return err
+			}
+			extra = append(extra, vault.File{Path: e.keptName(path.Join(dir, path.Base(lf.Path)), taken), Version: lf.Version})
+		}
+	}
+	for i := known; i < len(remote.Files); i++ {
+		rf := remote.Files[i]
+		if i >= len(local.Files) || local.Files[i].Version != rf.Version {
 			if _, err := e.fetch(ctx, id, i, rf.Version); err != nil {
 				return err
 			}
-			want.Files = append(want.Files, vault.File{Path: place(basePath(bf), rf.Path, rf.Path), Version: rf.Version})
-		default:
-			lf, rf := local.Files[i], remote.Files[i]
-			p := place(basePath(bf), lf.Path, rf.Path)
-			lChanged := bf == nil || lf.Version != bf.Version
-			rChanged := bf == nil || rf.Version != bf.Version
-			switch {
-			case lf.Version == rf.Version || !rChanged:
-				want.Files = append(want.Files, vault.File{Path: p, Version: lf.Version})
-			default:
-				if _, err := e.fetch(ctx, id, i, rf.Version); err != nil {
-					return err
-				}
-				want.Files = append(want.Files, vault.File{Path: p, Version: rf.Version})
-				if lChanged { // changed on both sides: keep both
-					if err := e.stageLocal(id, i, lf.Version); err != nil {
-						return err
-					}
-					fileConflict = true
-					// Unless another device that had it too has kept it there.
-					if !slices.ContainsFunc(remote.Files, func(f vault.File) bool { return f.Version == lf.Version }) {
-						extra = append(extra, vault.File{Path: lf.Path, Version: lf.Version})
-					}
-				}
+		}
+		add(path.Join(dir, path.Base(rf.Path)), rf.Version)
+	}
+	for i := known; i < len(local.Files); i++ {
+		lf := local.Files[i]
+		p := path.Join(dir, path.Base(lf.Path))
+		if slices.ContainsFunc(want.Files[known:], func(f vault.File) bool {
+			return f.Version == lf.Version && (fold(f.Path) == fold(p) || fold(unnumbered(f.Path)) == fold(p))
+		}) {
+			continue // the same file, already there, maybe under the name another device's merge gave it
+		}
+		if len(want.Files) >= len(local.Files) || local.Files[len(want.Files)].Version != lf.Version { // it changes place
+			if err := e.stageLocal(id, i, lf.Version); err != nil {
+				return err
 			}
 		}
-		taken[fold(want.Files[len(want.Files)-1].Path)] = true
+		fileConflict = fileConflict || taken[fold(p)] // a link to that name now shows the atrium's file
+		add(p, lf.Version)
 	}
 	for _, f := range extra {
-		f.Path = e.keptName(path.Join(dir, path.Base(f.Path)), taken)
-		taken[fold(f.Path)] = true
-		want.Files = append(want.Files, f)
+		// Unless another device that had it too has kept it there. The finished list says so: the atrium's own may
+		// hold that content in a place this merge replaces.
+		if !slices.ContainsFunc(want.Files, func(w vault.File) bool { return w.Version == f.Version }) {
+			add(f.Path, f.Version)
+		}
 	}
 
 	want.Conflict = pick(b.Conflict, local.Conflict, remote.Conflict, eq) || textConflict || fileConflict
 	if !vault.SameState(local, want) {
+		if err := e.makeRoom(id, &local, want); err != nil {
+			return err
+		}
 		if _, err := e.v.Apply(id, local.Rev, want); err != nil {
 			return err
 		}
@@ -166,6 +193,35 @@ func (e *Engine) mergeGroup(ctx context.Context, id string, base *Base, local, r
 		}
 		e.refresh(id)
 	}
+	return nil
+}
+
+// makeRoom renames each attached file whose name another one is about to take, as a vault never writes over a name in
+// use. It is a step of its own: a stop right after it leaves nothing but a renamed file.
+func (e *Engine) makeRoom(id string, local *vault.Group, want vault.Group) error {
+	taken := map[string]bool{}
+	for _, f := range slices.Concat(local.Files, want.Files) {
+		taken[fold(f.Path)] = true
+	}
+	next := *local
+	next.Files = slices.Clone(local.Files)
+	moved := false
+	for i, f := range local.Files {
+		if at := slices.IndexFunc(want.Files, func(w vault.File) bool { return fold(w.Path) == fold(f.Path) }); at < 0 || at == i {
+			continue
+		}
+		next.Files[i].Path = e.freeName(f.Path, taken)
+		taken[fold(next.Files[i].Path)] = true
+		moved = true
+	}
+	if !moved {
+		return nil
+	}
+	g, err := e.v.Apply(id, local.Rev, next)
+	if err != nil {
+		return err
+	}
+	*local = g
 	return nil
 }
 
@@ -205,6 +261,23 @@ func (e *Engine) keptName(p string, taken map[string]bool) string {
 	}
 	return cand
 }
+
+// freeName turns "dir/Name.png" into "dir/Name 2.png", or the next number not taken in the group or on disk.
+func (e *Engine) freeName(p string, taken map[string]bool) string {
+	for n := 2; ; n++ {
+		if c := numbered(p, n); !taken[fold(c)] && !exists(e.v.Root(), c) {
+			return c
+		}
+	}
+}
+
+// unnumbered is p without the number freeName adds.
+func unnumbered(p string) string {
+	ext := path.Ext(p)
+	return trailingNumber.ReplaceAllString(strings.TrimSuffix(p, ext), "") + ext
+}
+
+var trailingNumber = regexp.MustCompile(` [0-9]+$`)
 
 // merge3 is a line-based three-way merge. Lines both sides changed in
 // different ways are written between conflict markers, this device's first.

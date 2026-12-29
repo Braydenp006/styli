@@ -124,8 +124,9 @@ type Vault struct {
 	revs    map[string]uint64
 	changed chan struct{}
 
-	dels      map[string]uint64 // trashed group ID -> the delete's number
-	forgotten uint64            // see Forgotten
+	apart     map[string]time.Time // notes a scan found moved without all their files, and when first (see follower)
+	dels      map[string]uint64    // trashed group ID -> the delete's number
+	forgotten uint64               // see Forgotten
 
 	jumps    *jumps  // an atrium's ranges (see ranges.go); nil on a device
 	openedAt *uint64 // the counter as it was before Open jumped
@@ -194,6 +195,9 @@ func OpenWith(root string, k Keeper) (*Vault, error) {
 		return nil, err
 	}
 	if err := v.openRestores(); err != nil {
+		return nil, err
+	}
+	if err := v.openTrashes(); err != nil {
 		return nil, err
 	}
 	if err := v.openRecovery(); err != nil {
