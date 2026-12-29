@@ -173,7 +173,8 @@ function create() {
   const stopFloat = h("div", { class: "nexus-stop-float", hidden: true, "aria-hidden": "true" });
   const said = h("p", { class: "sr-only", role: "status" }); // the picked note, for a screen reader
   const arranging = h("p", { class: "nexus-arranging", hidden: true, role: "status" });
-  const stage = h("div", { class: "nexus-stage" }, canvas, said, arranging, label, tip, legend, card, stopFloat);
+  const skeleton = h("div", { class: "nexus-skeleton is-skeleton", hidden: true, "aria-hidden": "true" }, h("span", { class: "nexus-sk-ring" }), h("span", { class: "nexus-sk-ring nexus-sk-ring--mid" }), h("span", { class: "nexus-sk-ring nexus-sk-ring--in" }));
+  const stage = h("div", { class: "nexus-stage" }, canvas, skeleton, said, arranging, label, tip, legend, card, stopFloat);
   const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
   const listBtn = h("button", { class: "sty-btn sty-btn--secondary nexus-list-btn", type: "button", "aria-pressed": "false" }, icon("bullets", 16), "List");
@@ -1228,11 +1229,19 @@ function create() {
 
   async function load() {
     const mine = ++seq;
+    if ((!state || stage.hidden) && list.hidden) {
+      tools.hidden = true;
+      stage.hidden = false;
+      canvas.hidden = true;
+      skeleton.hidden = false;
+    }
     status.textContent = "Loading…";
     setChildren(msg);
     try {
       const res = await api.get("/api/nexus");
       if (mine !== seq) return;
+      skeleton.hidden = true;
+      canvas.hidden = false;
       const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
       const edges = Array.isArray(res?.edges) ? res.edges : [];
       const index = new Map();
@@ -1310,6 +1319,8 @@ function create() {
       }
     } catch (err) {
       if (mine !== seq) return;
+      skeleton.hidden = true;
+      canvas.hidden = false;
       status.textContent = "";
       tools.hidden = true;
       stage.hidden = true;

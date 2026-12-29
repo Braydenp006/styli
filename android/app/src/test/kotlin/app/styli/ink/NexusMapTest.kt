@@ -45,4 +45,14 @@ class NexusMapTest {
     @Test fun dotsGrowWithLinksUpToTwelve() {
         assertEquals(6f, NexusMap.dot(0)); assertEquals(12f, NexusMap.dot(12)); assertEquals(12f, NexusMap.dot(40))
     }
+
+    @Test fun readinessStaysLoadingWhileCoreStarts() {
+        // A core that has not failed yet and has a folder keeps the skeleton, however long opening takes.
+        assertEquals(NexusMap.Readiness.Loading, NexusMap.readiness(false, null, true, false, false))
+        assertEquals(NexusMap.Readiness.Off("failed", offer = false), NexusMap.readiness(false, "failed", true, false, false))
+        assertEquals(NexusMap.Readiness.Off(NEXUS_NEEDS, offer = true), NexusMap.readiness(false, null, false, false, false))
+        assertEquals(NexusMap.Readiness.Off(NEXUS_NEEDS, offer = true), NexusMap.readiness(true, null, true, false, false))
+        assertEquals(NexusMap.Readiness.Fetch, NexusMap.readiness(true, null, true, false, true))
+        assertEquals(NexusMap.Readiness.Fetch, NexusMap.readiness(true, null, true, true, false))
+    }
 }

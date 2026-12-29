@@ -167,7 +167,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onImport: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, copyInk: ((NoteFile, Folder, String) -> NoteFile)? = null, onOpen: (NoteFile, Int) -> Unit) {
+fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onImport: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, copyInk: ((NoteFile, Folder, String) -> NoteFile)? = null, coreOpen: Boolean = true, onOpen: (NoteFile, Int) -> Unit) {
     // While a tour step shows the sample (TourOverlay.kt), every tab is given it in place of the notes folder.
     val tour = TourState.shown
     @Suppress("NAME_SHADOWING") val lib = tour?.library ?: lib
@@ -616,7 +616,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // The Nexus too, once opened, so the view stays where it was (2026-12-15).
                 var nexusKept by remember { mutableStateOf(false) }
                 if (tab == 1 && !nexusKept) nexusKept = true
-                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = railW).shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1, onSettings = { settings.section = it; tab = 4 }) }
+                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = railW).shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1, onSettings = { settings.section = it; tab = 4 }, coreOpen = coreOpen) }
                 // The glass section pill is a floating overlay, and the page runs behind it: the page keeps no clearance of
                 // its own (the glass is see-through), only the scrolling lists pad their ends so their last row still comes
                 // to rest clear of the pill and the floating buttons.

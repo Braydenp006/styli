@@ -160,6 +160,7 @@ struct NexusView: View {
             switch load {
             case .loading:
                 NexusSkeleton()
+                    .padding(.leading, sideBarRoom).padding(.trailing, statusColumn)
                     .overlay(alignment: .topLeading) {
                         // Linking on this device reads each note once; how far it is shows while it runs.
                         if let r = reading {
@@ -172,10 +173,10 @@ struct NexusView: View {
                                 .transition(.opacity)
                         }
                     }
-                    .task {
-                        let api = core.api
+                    .task(id: core.api != nil) {
+                        guard let api = core.api else { reading = nil; return }
                         while !Task.isCancelled {
-                            let now = (try? await offMain { api?.linkingProgress() }) ?? nil
+                            let now = (try? await offMain { api.linkingProgress() }) ?? nil
                             withAnimation(styMotion(.easeOut(duration: 0.2))) { reading = now }
                             try? await Task.sleep(for: .milliseconds(500))
                         }
@@ -214,8 +215,10 @@ struct NexusView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
-        .task(id: "\(core.api != nil)-\(tour != nil)") {
+        .task(id: "\(visible)-\(core.api != nil)-\(core.openError ?? "")-\(folder.url != nil)-\(tour != nil)") {
             paths.core = core; paths.root = folder.url
+            if tour == nil && fromTour { fromTour = false; load = .loading }
+            guard visible || tour != nil else { return }
             await read()
             // A first ask can fail while the core is still finding out that the atrium is out of reach; asked again a
             // moment later it knows, and the empty chart shows without a tap.
@@ -241,11 +244,22 @@ struct NexusView: View {
     private func read() async {
         if let tour { load = .ready(tour.map); lastMap = nil; loads += 1; fromTour = true; return }
         if fromTour { fromTour = false; load = .loading } // not a moment of the sample map once the tour is over
-        let needs = "Run the Nexus on your atrium, or get the on-device linking model to link your notes on this device."
-        guard let api = core.api else { load = .off(needs, offer: true); return }
+        guard let api = core.api else {
+            switch NexusMap.readiness(hasCore: false, openError: core.openError, hasFolder: folder.url != nil,
+                                      folderProblem: folder.problem, paired: false, relatedHere: false) {
+            case .off(let why, let offer): load = .off(why, offer: offer)
+            case .loading, .fetch: if case .ready = load {} else { load = .loading }
+            }
+            return
+        }
         // The on-device linking model makes the map when there is no atrium, or it can't be reached.
         let (paired, here) = (try? await offMain { (api.paired(), api.relatedHere()) }) ?? (false, false)
-        guard paired || here else { load = .off(needs, offer: true); return }
+        switch NexusMap.readiness(hasCore: true, openError: nil, hasFolder: folder.url != nil, folderProblem: folder.problem,
+                                  paired: paired, relatedHere: here) {
+        case .off(let why, let offer): load = .off(why, offer: offer); return
+        case .loading: if case .ready = load {} else { load = .loading }; return
+        case .fetch: if case .ready = load {} else { load = .loading }
+        }
         do {
             let json = try await offMain { try api.nexus() }
             // The tab is read again each time it shows; an unchanged map keeps the chart, and with it where the view was.

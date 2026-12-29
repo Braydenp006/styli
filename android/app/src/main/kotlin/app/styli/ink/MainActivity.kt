@@ -187,10 +187,13 @@ private fun Root() {
     // Sync with the atrium, through the Go core: opened in the background, running while the app is in front.
     var editingMarkdown by remember { mutableStateOf<NoteFile?>(null) } // the Markdown note handed to MarkdownActivity
     val sync = remember(vault) { SyncCore(context, root, vault.lock).also { s -> vault.onLetGo = s::notebookClosed } }
+    // The core is opened in the background: until it is, the Nexus shows its skeleton rather than saying it is needed.
+    var coreOpen by remember(sync) { mutableStateOf(false) }
     LaunchedEffect(sync, library) {
         SyncCore.current = sync
         vault.coreTrash = sync // synced Markdown files are deleted through the core (refused while it is still opening)
         val opened = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync.open().also { if (it) sync.start() } }
+        coreOpen = opened
         if (opened) runCatching { AudireService.leftovers(context) } // recordings an earlier run did not finish saving
         if (opened) ui.disk.withLock { // its trash shows beside the app's own
             val entries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.list() }.getOrNull() }
@@ -450,6 +453,7 @@ private fun Root() {
             { settling = it },
             root = root,
             copyInk = { t, f, n -> vault.copyInk(library, t, f, n) },
+            coreOpen = coreOpen,
         ) { f, page -> if (f.kind == FileKind.MARKDOWN) f.disk?.let { editingMarkdown = f; context.startActivity(MarkdownActivity.intent(context, it)) } else if (vault.lock.use(f)) { wanted = f; openPage = if (page > 0) f to page else null; open = f } else syncing(context, f) }
         }
         var renamed by remember { mutableStateOf(0) } // counts renames of the open note

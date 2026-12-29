@@ -147,6 +147,13 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
         return out
     }
 
+    /** What the Nexus can do now: wait, read the map, or say what is missing (see [readiness]). */
+    sealed interface Readiness {
+        data object Loading : Readiness
+        data object Fetch : Readiness
+        data class Off(val why: String, val offer: Boolean = false) : Readiness
+    }
+
     companion object {
         const val LINKED_HERE = "Linked on this device with the on-device linking model."
 
@@ -180,6 +187,16 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
         }
 
         fun dot(links: Int) = 6f + min(links, 12) * 0.5f // 6 to 12 dp by how connected a note is (nexus.js DOT)
+
+        /** [Loading] while the core is still opening, so the chart's skeleton shows instead of saying the atrium is needed. */
+        fun readiness(hasCore: Boolean, openError: String?, hasFolder: Boolean, paired: Boolean, relatedHere: Boolean): Readiness {
+            if (!hasCore) return when {
+                openError != null -> Readiness.Off(openError, offer = false)
+                !hasFolder -> Readiness.Off(NEXUS_NEEDS, offer = true)
+                else -> Readiness.Loading
+            }
+            return if (paired || relatedHere) Readiness.Fetch else Readiness.Off(NEXUS_NEEDS, offer = true)
+        }
     }
 }
 
@@ -208,7 +225,7 @@ private const val PATH_PANEL = 340.0 // the Paths panel's width on a wide screen
  */
 @Composable
 fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit, ui: LibUi? = null, shown: Boolean = true,
-                onSettings: (SettingsSection) -> Unit = {}) {
+                onSettings: (SettingsSection) -> Unit = {}, coreOpen: Boolean = true) {
     val tour = TourState.shown ?: Shots.sample // the first-run tour's made-up map, shown in place of the atrium's (and in CI's pictures)
     var load by remember { mutableStateOf<NexusLoad>(NexusLoad.Loading) }
     var lastMap by remember { mutableStateOf<String?>(null) } // the map as last read: a read with nothing new keeps the chart and where the view was
@@ -228,14 +245,25 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     var savedGone by remember { mutableStateOf(false) } // the "Saved map from…" line goes 8 seconds after the Nexus opens
     LaunchedEffect(shown) { savedGone = false; if (shown) { delay(8000); savedGone = true } }
     var fromTour by remember { mutableStateOf(false) } // the tour's map is showing: it goes as soon as the tour ends
-    LaunchedEffect(shown, tour != null) {
+    val core = SyncCore.current
+    LaunchedEffect(shown, coreOpen, core?.openError, root != null, tour != null) {
+        if (tour == null && fromTour) { fromTour = false; load = NexusLoad.Loading } // not a moment of the sample map once the tour is over
         if (!shown) return@LaunchedEffect
         if (tour != null) { load = NexusLoad.Ready(tour.map); lastMap = null; local = emptyMap(); fromTour = true; return@LaunchedEffect }
-        if (fromTour) { fromTour = false; load = NexusLoad.Loading } // not a moment of the sample map once the tour is over
-        val core = SyncCore.current
-        if (core == null) { load = NexusLoad.Off(NEXUS_NEEDS, offer = true); return@LaunchedEffect }
+        // A core that is still opening, or one that just opened, shows the chart's skeleton rather than saying the atrium is needed.
+        if (core == null || !coreOpen) {
+            when (val r = NexusMap.readiness(false, core?.openError, root != null, false, false)) {
+                is NexusMap.Readiness.Off -> load = NexusLoad.Off(r.why, offer = r.offer)
+                NexusMap.Readiness.Loading, NexusMap.Readiness.Fetch -> if (load !is NexusLoad.Ready) load = NexusLoad.Loading
+            }
+            return@LaunchedEffect
+        }
         val here = withContext(Dispatchers.IO) { core.relatedHere() } // the on-device linking model makes the map when the atrium can't
-        if (!core.status.paired && !here) { load = NexusLoad.Off(NEXUS_NEEDS, offer = true); return@LaunchedEffect }
+        when (val r = NexusMap.readiness(true, null, root != null, core.status.paired, here)) {
+            is NexusMap.Readiness.Off -> { load = NexusLoad.Off(r.why, offer = r.offer); return@LaunchedEffect }
+            NexusMap.Readiness.Loading -> { if (load !is NexusLoad.Ready) load = NexusLoad.Loading; return@LaunchedEffect }
+            NexusMap.Readiness.Fetch -> if (load !is NexusLoad.Ready) load = NexusLoad.Loading // the skeleton stays until the map is read
+        }
         suspend fun read(): NexusLoad = try {
             val json = withContext(Dispatchers.IO) { core.nexus() }
             val now = load

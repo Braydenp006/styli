@@ -1215,6 +1215,11 @@ a.sty-btn { text-decoration: none; }
 .sk-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
 @keyframes sk-pulse { 50% { opacity: .45; } }
 :root.calm .is-skeleton { animation: none; }
+.nexus-skeleton.is-skeleton { position: absolute; inset: 0; display: grid; place-items: center; background: transparent; }
+.nexus-skeleton[hidden] { display: none; }
+.nexus-sk-ring { grid-area: 1 / 1; width: min(72%, 420px); aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--hover); }
+.nexus-sk-ring--mid { width: min(45%, 260px); border-width: 1px; }
+.nexus-sk-ring--in { width: min(22%, 126px); border-width: 1px; }
 .dialog:focus-visible { outline: none; } /* a dialog with nothing to press yet has the focus itself */
 .update-lines { border-top: 1px solid var(--border); }
 .update-lines .banner-actions { margin: var(--space-2) 0; }

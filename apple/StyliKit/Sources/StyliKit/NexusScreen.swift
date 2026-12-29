@@ -45,6 +45,26 @@ public struct NexusMap {
 
     public var size: Int { ids.count }
 
+    /// What the Nexus has to show: the skeleton while the core starts or the map loads, the map itself, or why it can't.
+    public enum Readiness: Equatable {
+        case loading
+        case fetch
+        case off(String, offer: Bool)
+    }
+
+    public static let needsSource = "Run the Nexus on your atrium, or get the on-device linking model to link your notes on this device."
+
+    /// The skeleton stands in while the core opens and while the map loads; the prompt only once there is nothing to wait for.
+    public static func readiness(hasCore: Bool, openError: String?, hasFolder: Bool, folderProblem: String?,
+                                 paired: Bool, relatedHere: Bool) -> Readiness {
+        guard hasCore else {
+            if let openError { return .off(openError, offer: false) }
+            if !hasFolder { return .off(folderProblem ?? needsSource, offer: folderProblem == nil) }
+            return .loading
+        }
+        return paired || relatedHere ? .fetch : .off(needsSource, offer: true)
+    }
+
     /// The line a map shows while the atrium is away ("Saved map from 3 h ago. …", or why it is empty), or nil for a live map.
     public var savedLine: String? {
         if here { return "Linked on this device with the on-device linking model." }

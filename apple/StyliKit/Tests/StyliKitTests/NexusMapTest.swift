@@ -44,6 +44,16 @@ final class NexusMapTest: XCTestCase {
         XCTAssertEqual("Last synced with the atrium 2 h ago. The atrium can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here.", synced.savedLine)
     }
 
+    func testReadinessStaysLoadingWhileCoreStarts() {
+        // The core opens a moment after launch: until then the map's skeleton shows, not the linking prompt.
+        XCTAssertEqual(.loading, NexusMap.readiness(hasCore: false, openError: nil, hasFolder: true, folderProblem: nil, paired: false, relatedHere: false))
+        XCTAssertEqual(.off("failed", offer: false), NexusMap.readiness(hasCore: false, openError: "failed", hasFolder: true, folderProblem: nil, paired: false, relatedHere: false))
+        XCTAssertEqual(.off("missing folder", offer: false), NexusMap.readiness(hasCore: false, openError: nil, hasFolder: false, folderProblem: "missing folder", paired: false, relatedHere: false))
+        XCTAssertEqual(.off(NexusMap.needsSource, offer: true), NexusMap.readiness(hasCore: true, openError: nil, hasFolder: true, folderProblem: nil, paired: false, relatedHere: false))
+        XCTAssertEqual(.fetch, NexusMap.readiness(hasCore: true, openError: nil, hasFolder: true, folderProblem: nil, paired: false, relatedHere: true))
+        XCTAssertEqual(.fetch, NexusMap.readiness(hasCore: true, openError: nil, hasFolder: true, folderProblem: nil, paired: true, relatedHere: false))
+    }
+
     func testDotsGrowWithLinksUpToTwelve() {
         XCTAssertEqual(6, NexusMap.dot(0)); XCTAssertEqual(12, NexusMap.dot(12)); XCTAssertEqual(12, NexusMap.dot(40))
     }
