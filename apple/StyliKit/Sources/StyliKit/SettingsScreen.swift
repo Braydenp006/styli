@@ -18,18 +18,27 @@ public enum SettingsSection: CaseIterable {
     case lookAndFeel, penmanship, pages, tabularium, sidebar, trash, `import`, storage, sync, atrium, localAI, notifications, nexus, accessibility, help, about, later, developers // selection is in penmanship (2026-12-13)
 
     /// Settings' groups, in order, as Brayden drew them (2026-12-19): each a card under its gold heading. Help and About
-    /// sit together at the end, and For developers is a row of its own after them.
-    public static let groups: [(title: String, sections: [SettingsSection])] = [
-        ("Appearance & Writing", [.lookAndFeel, .penmanship, .pages, .sidebar]),
-        ("Workspace", [.tabularium, .nexus, .atrium, .trash]),
-        ("Data & Storage", [.import, .storage, .sync]),
-        ("System & AI", [.localAI, .notifications, .accessibility]),
-        ("Help & About", [.help, .about, .later]),
-        ("", [.developers]),
-    ]
+    /// sit together at the end, and For developers is a row of its own after them, shown only to developers.
+    public static func groups(developer: Bool) -> [(title: String, sections: [SettingsSection])] {
+        var groups: [(title: String, sections: [SettingsSection])] = [
+            ("Appearance & Writing", [.lookAndFeel, .penmanship, .pages, .sidebar]),
+            ("Workspace", [.tabularium, .nexus, .atrium, .trash]),
+            ("Data & Storage", [.import, .storage, .sync]),
+            ("System & AI", [.localAI, .notifications, .accessibility]),
+            ("Help & About", [.help, .about]),
+        ]
+        if developer { groups.append(("", [.developers])) }
+        return groups
+    }
+
+    /// The groups everyone sees: Coming later is hidden until it ships, and For developers only in a debug or TestFlight build.
+    public static var groups: [(title: String, sections: [SettingsSection])] { groups(developer: false) }
 
     /// The sections shown, in the groups' order (On-device AI came back on 2026-12-15, once llama.cpp was in the app).
-    public static var shown: [SettingsSection] { groups.flatMap(\.sections) }
+    public static func shown(developer: Bool) -> [SettingsSection] { groups(developer: developer).flatMap(\.sections) }
+
+    /// The sections everyone sees, in the same order.
+    public static var shown: [SettingsSection] { shown(developer: false) }
 
     /// Words a search in Settings finds this section by, beyond its name: the settings on its page.
     public var keywords: String {

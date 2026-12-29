@@ -25,6 +25,9 @@ import jwt
 API = "https://api.appstoreconnect.apple.com/v1"
 BUNDLE = "app.styli.ink"
 LOCALE = "en-US"
+SUPPORT_URL = "https://styli.ink/support.html"
+MARKETING_URL = "https://styli.ink"
+PRIVACY_URL = "https://styli.ink/privacy.html"
 
 APP_NAME = "Styli: Private Ink & Notes"
 SUBTITLE = "Handwriting, Markdown & Audio"
@@ -443,7 +446,13 @@ def main() -> int:
             status, out = call(
                 "PATCH",
                 f"/appInfoLocalizations/{loc['id']}",
-                {"data": {"type": "appInfoLocalizations", "id": loc["id"], "attributes": {"name": APP_NAME, "subtitle": SUBTITLE}}},
+                {
+                    "data": {
+                        "type": "appInfoLocalizations",
+                        "id": loc["id"],
+                        "attributes": {"name": APP_NAME, "subtitle": SUBTITLE, "privacyPolicyUrl": PRIVACY_URL},
+                    }
+                },
             )
             if status < 300:
                 print(f"updated appInfoLocalization ({LOCALE}): name + subtitle")
@@ -494,6 +503,8 @@ def main() -> int:
                     "description": DESCRIPTION,
                     "keywords": KEYWORDS,
                     "promotionalText": PROMO_TEXT,
+                    "supportUrl": SUPPORT_URL,
+                    "marketingUrl": MARKETING_URL,
                 },
             }
         },

@@ -13,8 +13,12 @@ struct LocalNote: Identifiable, Hashable {
     let name: String
     let modified: Date
     var id: String { rel }
-    /// shortcut: only Markdown opens on iOS so far (MarkdownEditorView); open notebooks here once the canvas opens them from a file.
-    var canOpen: Bool { url.pathExtension.lowercased() == "md" }
+    var isMarkdown: Bool { url.pathExtension.lowercased() == "md" }
+    /// Markdown files and handwritten notebooks open on iOS: the first in the editor, the second in the canvas.
+    var canOpen: Bool {
+        let ext = url.pathExtension.lowercased()
+        return ext == "md" || ext == "ink"
+    }
 }
 
 enum LocalNotes {
@@ -102,11 +106,34 @@ extension View {
 
     /// Opens a note full screen: a Markdown file in the editor. The core looks at the folder again after a save.
     func opensNote(_ note: Binding<LocalNote?>, root: URL?, core: CoreBridge) -> some View {
-        fullScreenCover(item: note) { n in
-            if let root {
-                MarkdownEditorView(file: n.url, root: root, core: core, onSaved: { core.rescan() }, onClose: { note.wrappedValue = nil })
+        modifier(OpensNoteModifier(note: note, root: root, core: core))
+    }
+}
+
+/// Opens whichever note was picked: a Markdown file full screen in the editor, a notebook in the library's own viewer.
+private struct OpensNoteModifier: ViewModifier {
+    @Binding var note: LocalNote?
+    let root: URL?
+    let core: CoreBridge
+    @EnvironmentObject private var model: LibraryModel
+
+    /// The note only while it is a Markdown file, so the editor is not asked to open a notebook's folder.
+    private var markdownNote: Binding<LocalNote?> {
+        Binding(get: { note?.isMarkdown == true ? note : nil }, set: { note = $0 })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: markdownNote) { n in
+                if let root {
+                    MarkdownEditorView(file: n.url, root: root, core: core, onSaved: { core.rescan() }, onClose: { note = nil })
+                }
             }
-        }
+            .onChange(of: note) { _, next in
+                guard let n = next, !n.isMarkdown else { return }
+                note = nil
+                if let nf = NotePreview.libraryFile(n, model) { model.show(nf) }
+            }
     }
 }
 

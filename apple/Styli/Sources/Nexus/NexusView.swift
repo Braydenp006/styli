@@ -1195,7 +1195,7 @@ struct NotePreview: View {
     var body: some View {
         if let nf = Self.libraryFile(file, model) {
             CardFace(color: nil, file: nf, width: 120, sub: "", refresh: model.version).padding(.vertical, StySize.space1)
-        } else if file.canOpen, let text = Self.firstLines(file.url) {
+        } else if file.isMarkdown, let text = Self.firstLines(file.url) {
             Text(text).font(StyType.small).foregroundStyle(Sty.ink).lineLimit(6)
                 .padding(StySize.space3).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Sty.bg, in: StyShape.md).overlay { StyShape.md.strokeBorder(Sty.edge, lineWidth: 1) }

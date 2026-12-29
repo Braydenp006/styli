@@ -53,12 +53,21 @@ struct SettingsView: View {
         if width == .regular { wide } else { phone }
     }
 
+    /// For developers shows in a debug build, and in a TestFlight one (whose receipt is the sandbox one).
+    private var showDevelopers: Bool {
+        #if DEBUG
+        return true
+        #else
+        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        #endif
+    }
+
     /// The sections a search finds: by name, or by the settings on their page.
     private var found: [SettingsSection] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return SettingsSection.shown }
+        guard !q.isEmpty else { return SettingsSection.shown(developer: showDevelopers) }
         let words = q.split(separator: " ").map(String.init)
-        return SettingsSection.shown.filter { g in
+        return SettingsSection.shown(developer: showDevelopers).filter { g in
             let hay = (g.label + " " + g.keywords).lowercased()
             return words.allSatisfy { hay.contains($0) }
         }
@@ -176,10 +185,11 @@ struct SettingsView: View {
     /// its name, what it is set to and a chevron. On a phone a row opens its page; beside the page on a wide screen it
     /// picks it, and the row picked is tinted.
     private func groupedList(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: compact ? StySize.space3 : StySize.space4) {
+        let groups = SettingsSection.groups(developer: showDevelopers)
+        return VStack(alignment: .leading, spacing: compact ? StySize.space3 : StySize.space4) {
             if found.isEmpty { nothingFound.frame(maxWidth: .infinity, alignment: .leading) }
-            ForEach(SettingsSection.groups.indices, id: \.self) { i in
-                let group = SettingsSection.groups[i]
+            ForEach(groups.indices, id: \.self) { i in
+                let group = groups[i]
                 let rows = group.sections.filter { found.contains($0) }
                 if !rows.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
@@ -810,6 +820,24 @@ private struct AboutCard: View {
                         .frame(minHeight: StySize.touch).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                }
+                Rectangle().fill(Sty.border).frame(height: 1)
+                Link(destination: URL(string: "https://styli.ink/support.html")!) {
+                    HStack {
+                        Text("Support").font(StyType.body).foregroundStyle(Sty.ink)
+                        Spacer(minLength: 0)
+                        StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18)
+                    }
+                    .frame(minHeight: StySize.touch).contentShape(Rectangle())
+                }
+                Rectangle().fill(Sty.border).frame(height: 1)
+                Link(destination: URL(string: "mailto:support@styli.ink")!) {
+                    HStack {
+                        Text("support@styli.ink").font(StyType.body).foregroundStyle(Sty.ink)
+                        Spacer(minLength: 0)
+                        StyIcon(ic: .chevron, color: Sty.inkMuted, size: 18)
+                    }
+                    .frame(minHeight: StySize.touch).contentShape(Rectangle())
                 }
             }
         }

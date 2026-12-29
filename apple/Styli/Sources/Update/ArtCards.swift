@@ -213,7 +213,7 @@ private struct CrashMail: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> MFMailComposeViewController {
         let m = MFMailComposeViewController()
         m.mailComposeDelegate = context.coordinator
-        m.setToRecipients(["brayden@styli.ink"])
+        m.setToRecipients(["support@styli.ink"])
         m.setSubject("Styli crash report")
         m.setMessageBody("Styli closed unexpectedly. The report is attached; it holds no notes.\n\nWhat I was doing (optional):\n", isHTML: false)
         if let file, let data = try? Data(contentsOf: file) {
