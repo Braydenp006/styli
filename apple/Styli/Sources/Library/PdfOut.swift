@@ -30,10 +30,10 @@ enum PdfOut {
         let info = UIGraphicsPDFRendererFormat()
         info.documentInfo = [kCGPDFContextTitle as String: file.name, kCGPDFContextCreator as String: "Styli"]
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842), format: info)
-        let dir = LibraryModel.disk(file)
+        let noteDir = LibraryModel.disk(file)
         try renderer.writePDF(to: url) { pdf in
             for p in pages {
-                _ = PagePicture.withStage(p, width: 1024, pictures: nb.pictureFiles, pdfDir: dir) { v, rect in
+                _ = PagePicture.withStage(p, width: 1024, pictures: nb.pictureFiles, pdfDir: noteDir) { v, rect in
                     let (w, h) = PdfExport.sizeOf(p, Int(rect.width.rounded()), Int(rect.height.rounded()))
                     let box = CGRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h))
                     pdf.beginPage(withBounds: box, pageInfo: [:])
