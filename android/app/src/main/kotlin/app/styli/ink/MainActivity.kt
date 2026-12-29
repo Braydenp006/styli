@@ -135,9 +135,12 @@ class MainActivity : ComponentActivity() {
 private fun Root() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    // Where the notes live: Styli's own folder (Storage), with a copy kept in a folder the person picks. At the first start, and
-    // when an older Styli kept the notes in Documents/Tabularium, the notes are brought over from the folder picked here.
-    var rootDir by remember { mutableStateOf(Storage.saved(context) ?: if (Shots.on) Storage.default(context).also { Storage.save(context, it) } else null) }
+    // Where the notes live: Styli's own folder (Storage), with a copy kept in a folder the person picks. A first start goes
+    // straight in and asks about the copy after the tour; when an older Styli kept the notes in Documents/Tabularium, they are
+    // brought over from the folder picked here first.
+    var rootDir by remember {
+        mutableStateOf(Storage.saved(context) ?: if (Shots.on || Storage.before(context) == null) Storage.default(context).also { Storage.save(context, it); Storage.setAskCopy(context, !Shots.on) } else null)
+    }
     var reload by remember { mutableStateOf(0) } // notes brought in from a folder in Settings: the Tabularium reads its folder again
     var bringing by remember { mutableStateOf(false) }
     val io = androidx.compose.runtime.rememberCoroutineScope()
@@ -164,7 +167,7 @@ private fun Root() {
         if (uri != null) bringIn(uri) { Storage.default(context).also { Storage.save(context, it); rootDir = it } }
     }
     val root = rootDir ?: run {
-        StartScreen(before = Storage.before(context) != null, bringing = bringing,
+        StartScreen(bringing = bringing,
             onDefault = { Storage.default(context).also { Storage.save(context, it); rootDir = it } }, onChoose = { pickStart.launch(null) })
         return
     }
@@ -172,8 +175,8 @@ private fun Root() {
     val library = remember(vault) {
         val fresh = !root.exists()
         vault.load(pages = false).also { // the ink of each note is read in the background, below
-            // The very first vault, in the default place, gets some made-up folders and notes to try things with (throwaway, like SampleLibrary).
-            if (fresh && root == Storage.default(context) && Storage.copyTree(context) == null && it.root.folders.isEmpty() && it.root.files.isEmpty() && it.trash.isEmpty() && vault.problems.isEmpty()) { it.addSamples(); vault.save(it) }
+            // CI's screenshots show made-up folders and notes (SampleLibrary); a real first start is empty, and the tour begins.
+            if (Shots.on && fresh && it.root.folders.isEmpty() && it.root.files.isEmpty() && it.trash.isEmpty() && vault.problems.isEmpty()) { it.addSamples(); vault.save(it) }
         }
     }
     val ui = remember { LibUi() }
@@ -361,7 +364,10 @@ private fun Root() {
     fun chooseNotes() = pickNotes.launch(arrayOf("*/*")) // .note and .sdocx have no MIME type of their own; the core says what it can't read
     // The first start (or the first since importing came in): offer it once, once the notes folder is chosen.
     var offerImport by remember { mutableStateOf(!Storage.importOffered(context) && !Shots.on) }
-    if (offerImport) {
+    // A first start has the tour, whose list offers it.
+    LaunchedEffect(TourState.active) { if (TourState.active && !TourState.trial) { Storage.markImportOffered(context); offerImport = false } }
+    val empty = library.root.files.isEmpty() && library.root.folders.isEmpty()
+    if (offerImport && !TourState.active && (TourState.isDone(context) || !empty)) {
         AlertDialog(
             onDismissRequest = { Storage.markImportOffered(context); offerImport = false },
             title = { Text("Bring notes over from another app?") },
@@ -429,6 +435,18 @@ private fun Root() {
     }
     val pickBringIn = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); bringIn(uri) { reload++ } }
+    }
+    // The first start's question, once the tour is over and nothing else is open.
+    var askCopy by remember { mutableStateOf(Storage.askCopy(context)) }
+    if (askCopy && !TourState.active && TourState.isDone(context) && !GettingStarted.showing && open == null && editingMarkdown == null) {
+        fun answered() { Storage.setAskCopy(context, false); askCopy = false }
+        AlertDialog(
+            onDismissRequest = ::answered,
+            title = { Text("Where should a copy of your notes go?") },
+            text = { Text("Styli keeps your notes in its own folder on this device. Choose a folder, like Documents, and Styli keeps a copy of your notes there as ordinary files, so other apps can open them and they stay if Styli is removed. Notes already in it are brought in.") },
+            confirmButton = { Button({ answered(); pickBringIn.launch(null) }) { Text("Choose a folder") } },
+            dismissButton = { TextButton(::answered) { Text("Not now") } },
+        )
     }
     // The Tabularium stays built under an open note, only hidden (neither drawn nor touched), so going back shows it at once instead
     // of building every card again in the middle of the closing animation. Its grid is lazy, so this holds only the cards on screen.
@@ -801,24 +819,23 @@ internal fun copyNow(context: android.content.Context, vault: Vault, library: Li
 }
 
 /**
- * The first start, and the first start after an update moved the notes into Styli's own folder: the notes are brought over
- * from a folder the person picks (Documents/Tabularium, where an older Styli kept them), and a copy of them is kept there.
+ * The first start after an update moved the notes into Styli's own folder: the notes are brought over from a folder the
+ * person picks (Documents/Tabularium, where an older Styli kept them), and a copy of them is kept there.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun StartScreen(before: Boolean, bringing: Boolean, onDefault: () -> Unit, onChoose: () -> Unit) {
+private fun StartScreen(bringing: Boolean, onDefault: () -> Unit, onChoose: () -> Unit) {
     val sty = LocalSty.current
     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(sty.bg).padding(StySize.space6), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-        Text(if (before) "Bring your notes over" else "Where should a copy of your notes go?", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
+        Text("Bring your notes over", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
         Text(
-            if (before) "Styli now keeps your notes in its own folder on this device. Choose your Tabularium folder (in Documents) and Styli copies your notes in, then keeps a copy of them there as you write. Nothing in that folder is deleted."
-            else "Styli keeps your notes in its own folder on this device. Choose a folder, like Documents, and Styli keeps a copy of your notes there as ordinary files, so other apps can open them and they stay if Styli is removed. Notes already in it are brought in.",
+            "Styli now keeps your notes in its own folder on this device. Choose your Tabularium folder (in Documents) and Styli copies your notes in, then keeps a copy of them there as you write. Nothing in that folder is deleted.",
             Modifier.padding(vertical = StySize.space4), color = sty.inkMuted,
         )
         if (bringing) Text("Bringing your notes over…", color = sty.honeyText)
         else androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space3), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(StySize.space2)) {
-            Button(onChoose) { Text(if (before) "Choose your Tabularium folder" else "Choose a folder") }
-            OutlinedButton(onDefault) { Text(if (before) "Start without them" else "Not now") }
+            Button(onChoose) { Text("Choose your Tabularium folder") }
+            OutlinedButton(onDefault) { Text("Start without them") }
         }
     }
 }

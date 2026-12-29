@@ -42,17 +42,22 @@ class NexusMapTest {
         assertEquals("Last synced with the atrium 2 h ago. The atrium can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here.", empty(twoHoursAgo).savedLine)
     }
 
+    @Test fun aMapWithNoLinksSaysHowToGetThem() {
+        fun plain(vararg ids: String) = NexusMap(arrayOf(*ids), arrayOf(*ids), Array(ids.size) { "." }, BooleanArray(ids.size), DoubleArray(ids.size), DoubleArray(ids.size), IntArray(ids.size) { -1 },
+            IntArray(0), IntArray(0), DoubleArray(0), arrayOf(), arrayOf(), DoubleArray(0), here = true, plain = true)
+        assertEquals("These are your notes as they are. To link related ones, get the on-device linking model in Settings, On-device AI, or pair with an atrium.", plain("a").savedLine)
+        assertEquals(null, plain().savedLine) // the empty page says it
+    }
+
     @Test fun dotsGrowWithLinksUpToTwelve() {
         assertEquals(6f, NexusMap.dot(0)); assertEquals(12f, NexusMap.dot(12)); assertEquals(12f, NexusMap.dot(40))
     }
 
     @Test fun readinessStaysLoadingWhileCoreStarts() {
         // A core that has not failed yet and has a folder keeps the skeleton, however long opening takes.
-        assertEquals(NexusMap.Readiness.Loading, NexusMap.readiness(false, null, true, false, false))
-        assertEquals(NexusMap.Readiness.Off("failed", offer = false), NexusMap.readiness(false, "failed", true, false, false))
-        assertEquals(NexusMap.Readiness.Off(NEXUS_NEEDS, offer = true), NexusMap.readiness(false, null, false, false, false))
-        assertEquals(NexusMap.Readiness.Off(NEXUS_NEEDS, offer = true), NexusMap.readiness(true, null, true, false, false))
-        assertEquals(NexusMap.Readiness.Fetch, NexusMap.readiness(true, null, true, false, true))
-        assertEquals(NexusMap.Readiness.Fetch, NexusMap.readiness(true, null, true, true, false))
+        assertEquals(NexusMap.Readiness.Loading, NexusMap.readiness(false, null, true))
+        assertEquals(NexusMap.Readiness.Off("failed", offer = false), NexusMap.readiness(false, "failed", true))
+        assertEquals(NexusMap.Readiness.Off(NEXUS_NEEDS, offer = true), NexusMap.readiness(false, null, false))
+        assertEquals(NexusMap.Readiness.Fetch, NexusMap.readiness(true, null, true))
     }
 }

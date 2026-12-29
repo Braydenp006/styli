@@ -71,9 +71,8 @@ extension CoreAPI {
         return id.isEmpty ? nil : id
     }
 
-    /// SyncCore.idsByPath: the ID of every note on this tablet, by its path in the notes folder. Empty when not paired.
+    /// SyncCore.idsByPath: the ID of every note on this tablet, by its path in the notes folder.
     public func idsByPath() throws -> [String: String] {
-        if !paired() && !relatedHere() { return [:] } // linked on this device, the ids are this device's own
         let o = try CoreJson.object(try noteIDsJSON())
         var out: [String: String] = [:]
         for (k, v) in o { out[k] = CoreJson.string(v) }

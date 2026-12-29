@@ -16,7 +16,7 @@ import { defineEditorCommands } from "./editorkeys.js";
 import { createMenuBar, commandItem } from "./views/menubar.js";
 import { openPalette } from "./views/quickopen.js";
 import { openQuickNote } from "./quicknote.js";
-import { importDialog, offerImportOnce } from "./importnotes.js";
+import { importDialog } from "./importnotes.js";
 import { mountToasts } from "./toasts.js";
 import { countNotes, offerCrashReport } from "./artcards.js";
 import { startCard } from "./startcard.js";
@@ -290,7 +290,6 @@ refreshAttention();
 if (inWindow) offerCrashReport();
 mountToasts(); // the notification stack in the top right, mounted once
 mountRecordingBar(); // the desktop app's recording bar, on every screen while recording
-offerImportOnce(); // the first time this device opens the app: bring notes over from another app?
 // For someone who uses the Nexus, it loads and settles its map in the background once the app is idle, so it is
 // ready when opened. Building it costs a pass over every note, so a browser that never opened it does not.
 if (prefs.get().nexusUsed) (window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => nexus.view());

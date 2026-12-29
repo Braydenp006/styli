@@ -837,8 +837,9 @@ private fun ComingFromCard() {
 private fun DevelopersCard() {
     val context = androidx.compose.ui.platform.LocalContext.current
     SettingsCard {
-        Note("Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page, Getting started and the empty Trash, Audire and Nexus pages. Nothing is checked, sent or kept.")
+        Note("Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page, Getting started and the empty Trash, Audire and Nexus pages. Try the welcome runs the first start as a new person sees it, on a made-up library: your notes and settings are left alone. Nothing is checked, sent or kept.")
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space2), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+            OutlinedButton({ TourState.start(fromIntro = true, firstStart = true, trial = true) }) { Text("Try the welcome") }
             OutlinedButton({ UpdateChecker.preview(context) }) { Text("View update screen") }
             OutlinedButton({ ReviewCard.preview() }) { Text("View review screen") }
             OutlinedButton({ ArtCards.preview(ArtCards.Kind.MILESTONE_113) }) { Text("View 113 notes screen") }

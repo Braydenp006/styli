@@ -1,6 +1,7 @@
 // The "Devices" card on the Settings screen: pair a new device with four magic
 // words, then check the emoji match on both screens. The device side runs
 // `styli join`. Nothing is saved until the person approves on both devices.
+import { startDone } from "../startcard.js";
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
 import { describeAddresses, describePairing } from "../pairingtext.js";
@@ -166,6 +167,7 @@ export function pairingCard() {
         return;
       default: // idle, or a pairing that has ended
         clearInterval(timer);
+        if (st.phase === "paired") startDone("pair");
         loadDevices();
         setChildren(body,
           text.headline ? h("p", { class: st.phase === "paired" ? "" : "field-error", role: st.phase === "paired" ? "status" : "alert" }, text.headline) : null,

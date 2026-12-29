@@ -4,6 +4,7 @@
 //
 // This module keeps the recorder's state for the screens that show it (the Audire page, a note's recording strip,
 // the floating bar), asks it again while something is going on, and starts, pauses, marks and stops recordings.
+import { startDone } from "./startcard.js";
 import { api, ApiError } from "./api.js";
 import { h } from "./dom.js";
 import { href } from "./router.js";
@@ -157,6 +158,7 @@ export async function startRecording(id = "", folder = "") {
   });
   await refreshRecorder();
   if (ok && started) {
+    startDone("record");
     document.dispatchEvent(new CustomEvent("audire-changed"));
     if (location.hash !== href.note(started.note)) location.hash = href.note(started.note);
   }

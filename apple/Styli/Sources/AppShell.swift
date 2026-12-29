@@ -76,6 +76,8 @@ struct AppShell: View {
     /// Sample data feed for CI screenshots (-styliSample YES), without showing the tour overlay.
     @State private var sampleFeed: TourFeed?
 
+    private var libraryEmpty: Bool { model.lib.map { $0.root.files.isEmpty && $0.root.folders.isEmpty } ?? true }
+
     var body: some View {
         let activeFeed = tour.shown ?? sampleFeed
         shell.id("\(outlines)-\(lightTheme)-\(darkTheme)-\(customThemeRev)")
@@ -85,7 +87,14 @@ struct AppShell: View {
                 TourOverlay(
                     section: section,
                     onSelectSection: { section = $0 },
-                    onStartPairing: { AppSettingsStore.shared.open(.sync); section = .settings }
+                    onStartPairing: { AppSettingsStore.shared.open(.sync); section = .settings },
+                    onMakeFirst: { try model.makeFirst($0) },
+                    onJoin: { mine, order in
+                        let at = String(decoding: try JSONEncoder().encode(order.map { mine.notes[$0].path }), as: UTF8.self)
+                        try await core.call { try $0.joinFirstNotes(mine.subject, pathsJSON: at) }
+                    },
+                    onOpenMine: { model.ui.openFolder = $0; model.changed() },
+                    onTrialOver: { AppSettingsStore.shared.open(.developers); section = .settings; model.notice = "That was a trial. Nothing in it was kept." }
                 )
             }
             .styDialog(isPresented: $start.showing) { GettingStartedCard() }
@@ -152,8 +161,9 @@ struct AppShell: View {
                     }
                 }
             }
-            // Offered once the notes folder is open.
-            .alert("Bring notes over from another app?", isPresented: Binding(get: { offerImport && folder.url != nil }, set: { if !$0 { Storage.markImportOffered(); offerImport = false } })) {
+            // Offered once the notes folder is open, to someone whose notes are there already: a first start has the tour, whose
+            // list offers it.
+            .alert("Bring notes over from another app?", isPresented: Binding(get: { offerImport && !tour.active && (tour.isDone || !libraryEmpty) && folder.url != nil }, set: { if !$0 { Storage.markImportOffered(); offerImport = false } })) {
                 Button("Choose files") { Storage.markImportOffered(); offerImport = false; model.pickingNotes = true }
                 Button("Not now", role: .cancel) { Storage.markImportOffered(); offerImport = false }
             } message: {
@@ -197,6 +207,7 @@ struct AppShell: View {
                 // -styliMarkdown YES: the sample library's first Markdown note, open in the editor with its folder tab.
                 if UserDefaults.standard.bool(forKey: "styliMarkdown") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { markdownForShots() } }
                 if UserDefaults.standard.bool(forKey: "styliDark") { darkForShots() }
+                if let step = UserDefaults.standard.string(forKey: "styliTour") { TourState.shared.showForShots(step) } // CI's screenshots of the tour
                 // CI App Preview recording (-styliPreview YES): starts the tour on step 1 (real UI) and auto-advances.
                 if UserDefaults.standard.bool(forKey: "styliPreview") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { TourState.shared.start(fromIntro: false) } }
                 if let root = model.lib?.root {
@@ -236,7 +247,7 @@ struct AppShell: View {
                 }
             }
             .onChange(of: tour.active) { _, on in
-                if on { model.ui.openFolder = nil; model.changed() }
+                if on { model.ui.openFolder = nil; model.changed(); if !tour.trial { Storage.markImportOffered(); offerImport = false } }
             }
             .onChange(of: core.changes) { model.coreChanged() } // the core changed notes (a pull): look at the folder again
             .onChange(of: core.api != nil) { _, open in if open { model.coreChanged() } } // the core's trash shows once it opens
@@ -258,6 +269,7 @@ struct AppShell: View {
         case .folder: if let here { section = .tabularium; model.request = .newFolder(here) }
         case .daily: section = .tabularium; model.openToday(phone: width == .compact)
         case .importNotes: section = .tabularium; model.pickingNotes = true
+        case .pair: AppSettingsStore.shared.open(.sync); section = .settings
         case .record: section = .audire; model.notice = "Tap Record to record your first meeting. Styli writes the transcript and fills out a note from it."
         }
     }

@@ -66,7 +66,10 @@ if (inSetup) {
     window.addEventListener("styli:signed-out", () => showSignedOut(root), { once: true });
     onConfirmPassword(confirmPassword);
     await import("./shell.js");
-    import("./tour.js").then((m) => m.maybeOfferTour()).catch(() => {});
+    // The first time this device opens the app: the tour on an empty notes folder (its last step offers importing), or
+    // else bringing notes over from another app.
+    import("./tour.js").then((m) => m.maybeOfferTour()).catch(() => false)
+      .then(async (toured) => (await import("./importnotes.js")).offerImportOnce(toured));
   } else {
     showSignedOut(root);
   }

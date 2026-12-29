@@ -19,6 +19,8 @@ object Shots {
         private set
     var audireOpen = false // on the made-up Audire note (`--ez styliAudireOpen true`)
         private set
+    var tour: String? = null // one step of the first-run tour (`--es styliTour first`)
+        private set
     var settingsSection: String? = null // "localAI" for Settings' On-device AI (`--es styliSettingsSection localAI`)
         private set
 
@@ -32,6 +34,7 @@ object Shots {
         note = on && a.intent.getBooleanExtra("styliNote", false)
         panel = on && a.intent.getBooleanExtra("styliPanel", false)
         audireOpen = on && a.intent.getBooleanExtra("styliAudireOpen", false)
+        tour = if (on) a.intent.getStringExtra("styliTour") else null
         settingsSection = if (on) a.intent.getStringExtra("styliSettingsSection") else null
     }
 }

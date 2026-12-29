@@ -144,6 +144,7 @@ final class AudireRecorder: ObservableObject {
             e.prepare()
             try e.start()
             engine = e; dir = d; note = id; autoCreatedNote = made; elapsedMs = 0; level = 0; paused = false; starting = false // liveText stays: it holds the reason when live words can't be
+            GettingStarted.shared.complete(.record)
         } catch {
             starting = false
             problem = "Recording couldn't start: \(whyText(error, "the microphone couldn't be opened"))"

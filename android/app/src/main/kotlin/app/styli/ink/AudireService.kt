@@ -173,6 +173,7 @@ class AudireService : Service() {
             pausedFlag.set(false)
             unheard.set(0)
             AudireLive.starting = false
+            GettingStarted.complete(this, StartBranch.RECORD)
             AudireLive.note = note; AudireLive.elapsedMs = 0; AudireLive.paused = false; AudireLive.level = 0f; AudireLive.liveText = ""
             autoCreatedNote = if (autoCreated) note else null
             currentDir = dir

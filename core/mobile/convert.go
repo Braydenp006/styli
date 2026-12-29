@@ -85,7 +85,7 @@ func (c *Core) Related(id string) (string, error) {
 // With the on-device linking model (Settings, On-device AI, Linking) the map is made here whenever the atrium's live map
 // can't be had: with no atrium paired, or while it can't be reached. It has "here" set and no "saved".
 func (c *Core) Nexus() (string, error) {
-	if !c.Paired() && c.linksOn() {
+	if !c.Paired() {
 		return c.nexusHere()
 	}
 	s, err := c.asks(func(e *syncdev.Engine, ctx context.Context) ([]byte, error) { return e.NexusHere(ctx) })

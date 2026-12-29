@@ -87,6 +87,8 @@ private val INK_TOUR = listOf(
         "Pens, highlighter, eraser, lasso, shapes, text boxes and more. Tap the tool in use again for its colours and widths. Hold the bar and drag it to another edge to move it."),
     EditorTourPoint(null, "Two pen gestures",
         "Hold the pen still at the end of a line or shape to draw it clean. Scribble back and forth over ink to erase it. Settings, Penmanship turns either off."),
+    EditorTourPoint("ink.rail", "Pick up what you wrote",
+        "Choose the lasso and draw a loop round some ink. Drag it to move it, or copy, duplicate or delete it from the bar that comes up."),
     EditorTourPoint("ink.add", "Add to the page", "Bring in a picture, a photo from the camera or a PDF."),
     EditorTourPoint("ink.convert", "Your handwriting as text", "Convert reads what you wrote into Markdown, on your atrium or on this device."),
     EditorTourPoint("ink.pages", "Pages", "Step through the pages, or see them all at once to move between them."),

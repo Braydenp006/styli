@@ -7,8 +7,8 @@ import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,16 +19,22 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,6 +42,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -56,23 +64,32 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -80,12 +97,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 // The first-run tour (docs/TOUR.md), as the iPhone's TourOverlay.swift. Each step shows the real screen, filled with the
 // core's sample (Mobile.tourSample: a small library, its trash, two recordings and a large made-up Nexus map) in place of
-// the notes folder, so nothing the tour shows is read from or written to the vault. The screens take no touches while it
-// runs: the tour's layer is over them. What a step explains is marked in the screen's own code with Modifier.tourTarget,
-// and the tour spotlights it.
+// the notes folder, so nothing the tour shows is read from or written to the vault. At the first start it opens on something
+// of the person's own: a few notes about one thing, made for real, which the steps after it then show in the Tabularium and
+// the Nexus. The screens take no touches while it runs: the tour's layer is over them. What a step explains is marked in the
+// screen's own code with Modifier.tourTarget, and the tour spotlights it.
 
 /** The tour's state, and where the marked parts of the screens are. */
 object TourState {
@@ -99,6 +120,16 @@ object TourState {
     var sectionFilter by mutableStateOf<Int?>(null) // non-null when replaying the tour for just one tab
     var hideHelp by mutableStateOf(false)
         private set
+    var mine by mutableStateOf<TourMine?>(null) // the notes made at the first step
+    var order by mutableStateOf(listOf<Int>()) // the order they are being joined in
+    var joined by mutableStateOf(false) // and they are a path now
+    var joinFailed by mutableStateOf(false)
+    var firstStart by mutableStateOf(false) // the first start, not a replay
+        private set
+    /** For developers' run of a first start on a device with notes: the same steps on a made-up library, and nothing kept. */
+    var trial by mutableStateOf(false)
+        private set
+    private var own by mutableStateOf<TourFeed?>(null) // the trial's library: empty, then with the notes made
     private var helpLoaded = false
     private var feed by mutableStateOf<TourFeed?>(null)
     /** Where each part marked with tourTarget is, in the window's root. */
@@ -115,32 +146,59 @@ object TourState {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_HIDE_HELP, hide).apply()
     }
 
-    fun start(fromIntro: Boolean = false) {
+    fun start(fromIntro: Boolean = false, firstStart: Boolean = false, trial: Boolean = false) {
         if (feed == null) feed = runCatching { TourFeed.make(app.styli.core.mobile.Mobile.tourSample()) }.getOrNull()
-        sectionFilter = null
-        step = if (fromIntro) 0 else 1; sub = 0
+        sectionFilter = null; mine = null; order = emptyList(); joined = false; joinFailed = false
+        this.firstStart = firstStart; this.trial = trial
+        own = if (trial) feed?.copy(library = Library(), ui = LibUi()) else null
+        step = if (fromIntro) 0 else after(0); sub = 0
         active = true
+    }
+
+    // The steps this tour has: a replay makes no notes, and the step that joins them needs two.
+    fun has(i: Int): Boolean = TOUR[i].on() && (sectionFilter == null || (i > 0 && TOUR[i].tab == sectionFilter))
+    fun after(i: Int): Int = (i + 1..TOUR.lastIndex).firstOrNull(::has) ?: TOUR.size
+    fun before(i: Int): Int? = (i - 1 downTo 0).firstOrNull(::has)
+
+    /** The first step's notes in a trial: as LibraryScreen's makeFirst makes them, but only in the made-up library. */
+    fun makeTrial(first: FirstNotes): TourMine {
+        val made = first.made()
+        val lib = Library()
+        val folder = lib.newFolder(made.folder)
+        for ((title, _) in made.notes) lib.addFile(folder, title, FileKind.MARKDOWN)
+        own = own?.copy(library = lib, ui = LibUi())
+        return TourMine(first.name, folder, made.notes.map { it.first to "" })
+    }
+
+    /** CI's picture of one step, with made-up notes where the step shows the person's own (`--es styliTour <step>`). */
+    fun showForShots(id: String) {
+        val i = TOUR.indexOfFirst { it.id == id }
+        if (i < 0) return
+        start(fromIntro = true, firstStart = true)
+        if (id == "join") { mine = TourMine("Lisbon trip", null, listOf("What I know", "What to do", "What I wonder").map { it to "" }); order = listOf(0, 1) }
+        step = i
     }
 
     /** Replays only the tour steps belonging to [tab] (invoked from the screen's `?` help button). */
     fun startTab(tab: Int) {
-        val first = TOUR.indexOfFirst { it.tab == tab && it.id != "welcome" }
-        if (first < 0) return
         if (feed == null) feed = runCatching { TourFeed.make(app.styli.core.mobile.Mobile.tourSample()) }.getOrNull()
-        sectionFilter = tab
-        step = first; sub = 0
-        active = true
+        sectionFilter = tab; mine = null; firstStart = false; trial = false; own = null
+        step = after(0); sub = 0
+        active = step < TOUR.size
     }
 
     /** The first start, on an empty notes folder: offer the tour once. */
     fun maybeOffer(context: Context, isEmpty: Boolean) {
         loadHelpPref(context)
-        if (!Shots.on && !active && isEmpty && !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)) start(fromIntro = true)
+        if (!Shots.on && !active && isEmpty && !isDone(context)) start(fromIntro = true, firstStart = true)
     }
 
+    /** The tour was taken, or turned down. */
+    fun isDone(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)
+
     fun dismiss(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DONE, true).apply()
-        active = false; sectionFilter = null; feed = null
+        if (!trial) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DONE, true).apply()
+        active = false; sectionFilter = null; feed = null; mine = null; firstStart = false; trial = false; own = null
     }
 
     /** What the screens are given in place of the notes folder at this step, or null for the real one. */
@@ -148,10 +206,14 @@ object TourState {
         get() {
             val f = feed ?: return null
             val s = TOUR.getOrNull(step) ?: return null
-            if (!active || !s.sample) return null
+            if (!active) return null
+            if (!s.sample()) return own?.takeIf { s.tab == 0 } // a trial's own steps show its made-up library, never the notes folder
             return f.copy(reveal = s.id == "nexus", showPath = s.id == "paths")
         }
 }
+
+/** The notes made at the first step: their folder, and each one's title and path from the top of the notes folder. */
+class TourMine(val subject: String, val folder: Folder?, val notes: List<Pair<String, String>>)
 
 /** The sample, as the screens take it. */
 data class TourFeed(
@@ -200,59 +262,86 @@ fun Modifier.tourTarget(id: String): Modifier = onGloballyPositioned { TourState
 
 /** A point of a step: what it spotlights and says. A point with [tap] asks the person to tap that tab, and the tour goes on
  *  when they do: they learn the way round as they go. */
-private class TourPoint(val target: String?, val text: String, val tap: Int? = null)
-private class TourStep(val id: String, val tab: Int, val sample: Boolean, val title: String, val points: List<TourPoint>)
-private fun p(target: String?, text: String) = TourPoint(target, text)
-private fun tap(tab: Int, text: String) = TourPoint("bar.$tab", text, tab)
+private class TourPoint(val target: String?, val tap: Int? = null, val text: () -> String)
+/** [sample]: the screen shows the sample, not the notes folder. [on]: this tour has the step. */
+private class TourStep(val id: String, val tab: Int, val title: String, val points: List<TourPoint>, val sample: () -> Boolean = { false }, val on: () -> Boolean = { true })
+private fun p(target: String?, text: String) = TourPoint(target) { text }
+private fun tap(tab: Int, text: String) = TourPoint("bar.$tab", tab) { text }
+
+/** Where the other apps are. The site's front page, with no link: its downloads open with the first release. */
+private const val SITE = "styli.ink"
 
 // Tabs as LibraryScreen numbers them: 0 Tabularium, 1 Nexus, 2 Audire, 3 Trash, 4 Settings.
 private val TOUR = listOf(
-    TourStep("welcome", 0, false, "Welcome to Styli", listOf(
-        p(null, "A short tour of your notes, the Nexus, Audire and Trash. It uses sample notes, so nothing of yours changes."),
+    TourStep("welcome", 0, "Welcome to Styli", listOf(
+        p(null, "Write by hand, type or record. Styli keeps it all as plain files on your own devices, and shows you how your notes connect."),
     )),
-    TourStep("tabularium", 0, true, "Your Tabularium", listOf(
-        p("tab.search", "Every notebook, Markdown note and PDF lives here. Search them by name."),
+    TourStep("first", 0, "Start with something of yours", on = { TourState.firstStart && TourState.mine == null }, points = listOf(
+        p(null, "Name one thing you're working on or thinking about, and put down what comes to mind. Each part becomes a note."),
+    )),
+    TourStep("tabularium", 0, "The Tabularium", sample = { TourState.mine == null }, points = listOf(
+        TourPoint("tab.recent") {
+            if (TourState.mine == null) "Everything you write is kept here, newest first. Tap a note to read it or carry on writing. These ones are samples."
+            else "Everything you write is kept here, newest first. These are the notes you just made. Tap one to read it or carry on writing."
+        },
+        TourPoint("tab.folders") {
+            TourState.mine?.folder?.let { "Folders keep related notes together. Yours are in ${it.name}. Swipe right to see all your folders, or to go back out of one." }
+                ?: "Folders keep related notes together, with folders inside them as deep as you like. Swipe right to see them all, or to go back out of one."
+        },
+        p("tab.search", "Search your notes here."),
         p("tab.kinds", "Show only handwritten notes, Markdown or PDFs."),
-        p("tab.recent", "The notes you opened last stay at hand."),
-        p("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like. Swipe right to see them all, or to go back out of one."),
         p("tab.add", "Make a new folder or note here, or bring in a PDF."),
         p("tab.quick", "Tap Quick note to jot something down fast, or hold it for a handwritten note or today's daily note."),
         tap(1, "Now tap Nexus to see how your notes link together."),
     )),
-    TourStep("nexus", 1, true, "Your Nexus", listOf(
-        p(null, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."),
+    TourStep("join", 1, "The Nexus", on = { (TourState.mine?.notes?.size ?: 0) > 1 }, points = listOf(
+        TourPoint(null) {
+            if (TourState.joined) "That's a path now, called ${TourState.mine?.subject}. A path leads through your notes in the order you choose. You'll find it here, under Paths."
+            else if (TourState.joinFailed) "The path couldn't be saved. Draw it again, or go on without it."
+            else "The Nexus is a map of your notes, and these are yours so far. Draw a line from one to the next, in the order you'd read them."
+        },
     )),
-    TourStep("nexus-views", 1, true, "Clusters and the list", listOf(
+    TourStep("nexus", 1, "As it grows", sample = { true }, points = listOf(
+        p(null, "With an AI of your own set up, Styli links related notes for you and gathers them into topics. This map is made up, to show what a few hundred notes come to."),
+    )),
+    TourStep("nexus-views", 1, "Finding your way on the map", sample = { true }, points = listOf(
         p("nexus.clusters", "Clusters shows the map by topic. Each topic's name sits over its notes, and the notes are named as you zoom in."),
         p("nexus.search", "Search for a note to find it on the map, or pick one cluster from All clusters to see it on its own."),
-        p("nexus.list", "List shows the same notes as a list, grouped by topic, biggest first. Tap a note there to find it on the map."),
+        p("nexus.list", "List shows the same notes as a list, grouped by topic. Tap a note there to find it on the map."),
     )),
-    TourStep("paths", 1, true, "Paths", listOf(
+    TourStep("paths", 1, "Paths", sample = { true }, points = listOf(
         p("nexus.paths", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."),
         tap(2, "Next, tap Audire for your recordings."),
     )),
-    TourStep("audire", 2, true, "Audire", listOf(
-        p("audire.record", "Record a meeting or a voice note. Styli writes the transcript and writes up a note from it."),
+    TourStep("audire", 2, "Audire", sample = { true }, points = listOf(
+        p("audire.record", "Audire is for what's said out loud: a meeting, a lecture, a thought. Record it here, and Styli writes the transcript and a note from it."),
         p("audire.list", "Each recording keeps its audio and its transcript, with who said what."),
-        p("audire.sort", "Sort the recordings by date, name or length."),
-        p("audire.row", "Tap a recording to open it: play it back, read the transcript, name who spoke and write up its note."),
+        p("audire.row", "Tap a recording to open it: play it back, read the transcript, name who spoke and fill out its note."),
+        p("bar.2", "While a recording runs, it sits in this bar at the bottom of every screen. Tap it there for the live note, pause and stop."),
         tap(3, "Tap Trash to see where deleted notes go."),
     )),
-    TourStep("trash", 3, true, "Trash", listOf(
+    TourStep("trash", 3, "Trash", sample = { true }, points = listOf(
         p("trash.items", "Deleted notes wait here first, so nothing is lost by accident. Restore them, or delete them for good from this device or everywhere."),
-        tap(4, "Last, tap Settings: your other devices."),
+        tap(4, "Last, tap Settings, to see how your devices work together."),
     )),
-    TourStep("mesh", 4, false, "Beyond one device", listOf(
-        p(null, "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between."),
+    // How devices keep in step, said over the mesh chart. Each device syncs with the atrium, never with another device.
+    TourStep("mesh", 4, "Keeping your devices in step", listOf(
+        p(null, "Styli works on one device, with nothing else to set up. Your notes are files in a folder on it. Add more devices and they stay in step, with no account and no cloud."),
+        p(null, "One of them is the atrium: it holds every note, and the others sync with it. Pick a computer or a small server that stays on, and back up its notes folder."),
+        p(null, "At home your devices find the atrium over Wi-Fi. Away, they reach it through your own VPN. With neither, keep writing: changes catch up later, and if two devices changed the same words, Styli keeps both and asks you."),
+        p(null, "To add a device, type the four magic words the atrium shows, then check that both screens show the same symbols. After that they sync by themselves."),
     )),
-    TourStep("ai", 4, false, "What your AI does", listOf(
+    TourStep("ai", 4, "What your AI does", listOf(
         p(null, "An AI you run yourself, on your atrium or on your phone or tablet, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server."),
     )),
-    TourStep("pair", 4, false, "Link your first device", listOf(
-        p(null, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, Help."),
+    TourStep("devices", 4, "Styli on your other devices", listOf(
+        p(null, "Styli has an app for your phone, tablet and computer, and a server for the machine that stays on. You'll find them all at $SITE. Install one, then pair it here in Settings, under Sync."),
     )),
-    TourStep("next", 0, false, "Where to next?", listOf(
-        p(null, "Pick one to try now. The ink and Markdown editors each have a short tour of their own. Each help button keeps this list until you have tried them all."),
+    TourStep("ready", 0, "That's the whole of it", sample = { TourState.mine == null }, on = { TourState.sectionFilter == null }, points = listOf(
+        TourPoint(null) {
+            (TourState.mine?.let { "${it.subject} is in your Tabularium whenever you want it." } ?: "Your Tabularium is ready for your first note.") +
+                " When you have a minute, these are worth a try. Each help button keeps the list."
+        },
     )),
 )
 
@@ -260,24 +349,35 @@ private fun isReducedMotion(context: Context): Boolean = StyA11y.calm(context)
 
 // The tour's layer
 
-/** [onSelectTab] shows a tab; [onSettingsSync] shows Settings, Sync (for the last two steps, and Pair a device). */
+/**
+ * [onSelectTab] shows a tab; [onSettingsSync] shows Settings, Sync. [onMakeFirst] makes the first step's notes for real,
+ * [onJoin] keeps them as a path in that order and says if it could, and [onOpenMine] shows their folder.
+ */
 @Composable
-fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
+fun TourOverlay(
+    onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit, onMakeFirst: suspend (FirstNotes) -> TourMine = { error("no notes folder") },
+    onJoin: (TourMine, List<Int>, (Boolean) -> Unit) -> Unit = { _, _, _ -> }, onOpenMine: (Folder) -> Unit = {},
+    onTrialOver: () -> Unit = {},
+) {
     if (!TourState.active) return
     val context = LocalContext.current
     val sty = LocalSty.current
     val d = LocalDensity.current.density
+    val focus = LocalFocusManager.current
     val reduced = remember(context) { isReducedMotion(context) }
     val index = TourState.step.coerceIn(0, TOUR.lastIndex)
     val step = TOUR[index]
     val scoped = TourState.sectionFilter != null
-    val visiblePts = if (scoped) step.points.filter { it.tap == null }.ifEmpty { step.points } else step.points
+    fun visible(s: TourStep) = if (scoped) s.points.filter { it.tap == null }.ifEmpty { s.points } else s.points
+    val visiblePts = visible(step)
     val point = visiblePts[TourState.sub.coerceIn(0, visiblePts.lastIndex)]
+    val last = TourState.after(index) == TOUR.size
     var origin by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(Rect.Zero) }
     var card by remember { mutableStateOf(Rect.Zero) }
     var lastTarget by remember { mutableStateOf<Rect?>(null) } // kept while the next part is not measured yet, so the spotlight never blinks off
     val drawn = remember { Animatable(0f) } // how much of the trail is drawn
+    var first by remember { mutableStateOf(FirstNotes()) } // what is typed at the first step, kept if they go back
 
     LaunchedEffect(index) {
         lastTarget = null
@@ -291,65 +391,60 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
     val found = point.target?.let { TourState.frames[it] }?.translate(-origin)?.inflate(6 * d)?.takeIf { it.overlaps(size) }
     if (found != null) lastTarget = found
     val target = found ?: lastTarget?.takeIf { point.target != null && step.id !in CHART_STEPS }
+    fun finish(offerList: Boolean = true) {
+        val folder = TourState.mine?.folder; val trial = TourState.trial
+        TourState.dismiss(context)
+        if (trial) { onTrialOver(); return }
+        if (!scoped) onSelectTab(0)
+        folder?.let(onOpenMine)
+        // A full tour left early still offers the list of what to try first; at its last step it was shown.
+        if (offerList && !scoped && step.id != "ready" && GettingStarted.open.isNotEmpty()) GettingStarted.showing = true
+    }
+    fun forward() { TourState.sub = 0; TourState.step = TourState.after(index) }
     val goOn: () -> Unit = { // the next point, or the next step
-        val filter = TourState.sectionFilter
-        when {
-            TourState.sub < visiblePts.lastIndex -> TourState.sub += 1
-            filter != null -> {
-                val nextIdx = TOUR.indices.firstOrNull { it > index && TOUR[it].tab == filter && TOUR[it].id != "next" }
-                if (nextIdx != null) { TourState.sub = 0; TourState.step = nextIdx } else TourState.dismiss(context)
-            }
-            index == TOUR.lastIndex -> { TourState.dismiss(context); onSelectTab(0) }
-            else -> { TourState.sub = 0; TourState.step = index + 1 }
-        }
+        if (TourState.sub < visiblePts.lastIndex) TourState.sub += 1 else if (last) finish() else forward()
     }
     val goBack: () -> Unit = { // the previous point, or the last non-tap point of the previous step
-        val filter = TourState.sectionFilter
-        when {
-            TourState.sub > 0 -> TourState.sub -= 1
-            filter != null -> {
-                val prev = TOUR.indices.lastOrNull { it > 0 && it < index && TOUR[it].tab == filter }
-                if (prev != null) {
-                    val pts = TOUR[prev].points.filter { it.tap == null }.ifEmpty { TOUR[prev].points }
-                    TourState.sub = pts.lastIndex.coerceAtLeast(0)
-                    TourState.step = prev
-                }
-            }
-            index > 0 -> {
-                val prev = index - 1
-                val pts = TOUR[prev].points
-                TourState.sub = pts.indexOfLast { it.tap == null }.coerceAtLeast(0)
-                TourState.step = prev
-            }
-        }
+        val prev = TourState.before(index)
+        if (TourState.sub > 0) TourState.sub -= 1
+        else if (prev != null) { TourState.sub = visible(TOUR[prev]).indexOfLast { it.tap == null }.coerceAtLeast(0); TourState.step = prev }
     }
     val hole by animateRectAsState(target ?: Rect.Zero, tween(if (reduced) 0 else 350), label = "the tour's spotlight")
     val cardOnTop = target != null && target.center.y > size.height * 0.55f
 
-    Box(
-        Modifier.fillMaxSize()
-            .onGloballyPositioned { val b = it.boundsInRoot(); origin = b.topLeft; size = Rect(Offset.Zero, b.size) }
-            // Every touch stops here, so the screen under the tour can't be changed; but a tap on the tab a point asks for
-            // opens that tab, and the tour goes on.
-            .pointerInput(point, target) {
-                awaitEachGesture {
-                    var at: Offset? = null
-                    while (true) {
-                        val e = awaitPointerEvent()
-                        e.changes.forEach { if (at == null && it.pressed) at = it.position; it.consume() }
-                        if (e.changes.all { !it.pressed }) {
-                            val down = at; val up = e.changes.firstOrNull()?.position; val t = point.tap
-                            if (t != null && target != null && down != null && up != null && target.contains(down) && target.contains(up)) { onSelectTab(t); goOn() }
-                            break
-                        }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { val b = it.boundsInRoot(); origin = b.topLeft; size = Rect(Offset.Zero, b.size) }) {
+        // Every touch beside the card stops here, so the screen under the tour can't be changed; but a tap on the tab a point
+        // asks for opens that tab, and the tour goes on.
+        Box(Modifier.fillMaxSize().pointerInput(point, target) {
+            awaitEachGesture {
+                var at: Offset? = null
+                while (true) {
+                    val e = awaitPointerEvent()
+                    e.changes.forEach { if (at == null && it.pressed) at = it.position; it.consume() }
+                    if (e.changes.all { !it.pressed }) {
+                        val down = at; val up = e.changes.firstOrNull()?.position; val t = point.tap
+                        if (t != null && target != null && down != null && up != null && target.contains(down) && target.contains(up)) { onSelectTab(t); goOn() }
+                        focus.clearFocus()
+                        break
                     }
                 }
-            },
-    ) {
+            }
+        })
+        val mine = TourState.mine
         if (step.id in CHART_STEPS) {
             Box(Modifier.fillMaxSize().background(sty.bg))
-            val at = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = StySize.space6, start = StySize.space5, end = StySize.space5).widthIn(max = 420.dp).fillMaxWidth()
-            if (step.id == "ai") AiTablet(at) else MeshChart(at)
+            // As tall as leaves the caption clear.
+            val room = (LocalConfiguration.current.screenHeightDp - 340).coerceAtLeast(200).dp
+            Box(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = StySize.space6, start = StySize.space5, end = StySize.space5).widthIn(max = 420.dp).fillMaxWidth().heightIn(max = room),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                if (step.id == "ai") AiTablet(Modifier) else if (step.id == "join" && mine != null) JoinChart(mine) {
+                    // The line stands at once; if the path can't be saved, it comes off and can be drawn again.
+                    TourState.joined = true; TourState.joinFailed = false
+                    if (!TourState.trial) onJoin(mine, TourState.order) { ok -> if (!ok && TourState.mine === mine) { TourState.joined = false; TourState.joinFailed = true; TourState.order = emptyList() } }
+                } else MeshChart(Modifier)
+            }
         } else {
             val dim = Color.Black.copy(alpha = if (step.id == "nexus") 0.15f else 0.5f)
             Canvas(Modifier.fillMaxSize()) {
@@ -371,38 +466,183 @@ fun TourOverlay(onSelectTab: (Int) -> Unit, onSettingsSync: () -> Unit) {
                 }
             }
         }
-        val last = index == TOUR.lastIndex
-        val count = TOUR.size - 1 // the welcome is not counted
+        val middle = step.id in setOf("welcome", "first", "devices", "ready")
         Column(
-            Modifier.align(if (index == 0) Alignment.Center else if (cardOnTop) Alignment.TopCenter else Alignment.BottomCenter)
-                .statusBarsPadding().navigationBarsPadding().padding(StySize.space4).widthIn(max = 480.dp).fillMaxWidth()
+            Modifier.align(if (middle) Alignment.Center else if (cardOnTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .statusBarsPadding().navigationBarsPadding().imePadding().padding(StySize.space4).widthIn(max = 480.dp).fillMaxWidth()
                 .onGloballyPositioned { card = it.boundsInRoot().translate(-origin) }
                 .shadow(8.dp, StyShapes.Lg).clip(StyShapes.Lg).background(sty.surface).border(1.dp, sty.border, StyShapes.Lg)
+                .pointerInput(Unit) {} // a touch on the card is the card's
                 .padding(StySize.space5),
             verticalArrangement = Arrangement.spacedBy(StySize.space2),
         ) {
-            if (index > 0) Text("${PathRules.roman(index)} of ${PathRules.roman(count)}", color = sty.inkMuted, style = MaterialTheme.typography.labelSmall)
-            Text(step.title, Modifier.semantics { heading() }, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
-            Text(point.text, color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
-            if (step.id == "welcome") Box(Modifier.padding(top = StySize.space2)) { ComingFromPicker() }
-            if (step.id == "next") GettingStartedList(showDone = false)
-            Row(Modifier.padding(top = StySize.space2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (index > 0) for (i in 1..count) {
-                    Box(Modifier.width(if (i == index) 18.dp else 6.dp).height(6.dp).clip(RoundedCornerShape(3.dp))
+            // What is said scrolls when there is less room than it needs (the keyboard is up); the buttons stay in sight.
+            val form = rememberFirstForm(first, { first = it }, { if (TourState.trial) TourState.makeTrial(it) else onMakeFirst(it) }, onMade = { TourState.mine = it; first = FirstNotes(); focus.clearFocus(); forward() })
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+                Text(step.title, Modifier.semantics { heading() }, color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge)
+                Text(point.text(), color = sty.inkMuted, style = MaterialTheme.typography.bodyMedium)
+                when (step.id) {
+                    "welcome" -> {
+                        Box(Modifier.padding(top = StySize.space2)) { ComingFromPicker(TourState.trial) }
+                        TextButton({ val trial = TourState.trial; finish(offerList = false); if (!trial) onSettingsSync() }) { Text("I already use Styli on another device") }
+                    }
+                    "first" -> {
+                        form.Fields()
+                        TextButton({ focus.clearFocus(); forward() }) { Text("Look round with sample notes instead") }
+                    }
+                    "ready" -> GettingStartedList(showDone = false, trial = if (TourState.trial) ({ finish() }) else null)
+                }
+            }
+            Row(Modifier.padding(top = StySize.space2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space1)) {
+                val wide = LocalConfiguration.current.screenWidthDp // the dots go where they and the buttons don't fit
+                if (!scoped && index > 0 && step.id != "ready" && wide >= (if (step.id == "first") 480 else 400)) for (i in 1..TOUR.lastIndex) { // the welcome has no dot
+                    if (!TourState.has(i) && i >= index) continue
+                    Box(Modifier.width(if (i == index) 14.dp else 5.dp).height(5.dp).clip(RoundedCornerShape(3.dp))
                         .background(if (i == index) sty.honey else if (i < index) sty.borderStrong else sty.border))
                 }
                 Spacer(Modifier.weight(1f))
-                if (!last) TextButton({
-                    val full = TourState.sectionFilter == null
-                    TourState.dismiss(context)
-                    onSelectTab(0)
-                    // A full tour left early still offers the list of what to try first.
-                    if (full && index > 0 && GettingStarted.open.isNotEmpty()) GettingStarted.showing = true
-                }) { Text(if (index == 0) "Not now" else "Skip", color = sty.inkMuted) }
-                if (index > 0) TextButton(goBack) { Text("Back", color = sty.ink) }
-                if (step.id == "pair" && TourState.sectionFilter == null) TextButton({ TourState.dismiss(context); onSettingsSync() }) { Text("Pair now", color = sty.ink) }
-                if (point.tap == null) Button(goOn) { Text(if (index == 0) "Take the tour" else if (last) "Done" else "Next") }
+                if (!last || scoped) TextButton({ finish(offerList = index > 0) }) { Text(if (index == 0) "Not now" else "Skip", color = sty.inkMuted) }
+                if (TourState.before(index) != null || TourState.sub > 0) TextButton(goBack) { Text("Back", color = sty.ink) }
+                when {
+                    step.id == "first" -> Button(form.make, enabled = !form.making) { Text("Make my notes") }
+                    step.id == "ready" -> {
+                        val open = mine?.let { "Open ${it.subject}" } ?: "Start writing"
+                        if (mine != null && !isPhone()) { // a tablet's first page by hand goes with the notes just made
+                            OutlinedButton({ finish() }) { Text(open, Modifier.widthIn(max = 200.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Button({ val trial = TourState.trial; finish(); if (!trial) GettingStarted.go(StartBranch.INK) }) { Text("Write a page by hand") }
+                        } else Button({ finish() }) { Text(open, Modifier.widthIn(max = 200.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                    point.tap == null -> Button(goOn) { Text(if (index == 0) "Show me round" else if (last && TourState.sub == visiblePts.lastIndex) "Done" else "Next") }
+                }
             }
+        }
+    }
+}
+
+/** What is typed at the first step. */
+data class FirstNotes(val subject: String = "", val know: String = "", val todo: String = "", val wonder: String = "") {
+    /** No name, or nothing about it (the core's tour.ErrBlank). */
+    val isBlank get() = subject.isBlank() || (know.isBlank() && todo.isBlank() && wonder.isBlank())
+    val name get() = subject.trim()
+
+    /** A folder and its notes, each a title and its text. */
+    class Made(val folder: String, val notes: List<Pair<String, String>>)
+
+    /** The folder and notes these become (the core's tourFirstNotes). */
+    fun made(): Made {
+        val o = JSONObject(app.styli.core.mobile.Mobile.tourFirstNotes(JSONObject().put("subject", subject).put("know", know).put("do", todo).put("wonder", wonder).toString()))
+        val a = o.getJSONArray("notes")
+        return Made(o.getString("folder"), List(a.length()) { a.getJSONObject(it).run { getString("title") to getString("text") } })
+    }
+}
+
+/** The first step's form: a name, and up to three things about it (the core's tour.First says what notes they become). */
+private class FirstForm(val making: Boolean, val make: () -> Unit, val Fields: @Composable () -> Unit)
+
+@Composable
+private fun rememberFirstForm(first: FirstNotes, onChange: (FirstNotes) -> Unit, onMakeFirst: suspend (FirstNotes) -> TourMine, onMade: (TourMine) -> Unit): FirstForm {
+    val scope = rememberCoroutineScope()
+    val sty = LocalSty.current
+    var error by remember { mutableStateOf<String?>(null) }
+    var making by remember { mutableStateOf(false) }
+    fun make() {
+        if (first.isBlank) { error = "Give it a name and write something in at least one part."; return }
+        making = true
+        scope.launch {
+            val got = runCatching { onMakeFirst(first) }
+            making = false
+            got.onSuccess(onMade).onFailure { error = "Your notes couldn't be made. Try again." }
+        }
+    }
+    return FirstForm(making, ::make) {
+        // The keyboard makes room rather than pushing the whole screen up.
+        val window = (LocalContext.current as? android.app.Activity)?.window
+        DisposableEffect(window) {
+            val was = window?.attributes?.softInputMode ?: 0
+            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            onDispose { window?.setSoftInputMode(was) }
+        }
+        val words = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+        Column(Modifier.padding(top = StySize.space1), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
+            fun type(f: FirstNotes) { error = null; onChange(f) }
+            OutlinedTextField(first.subject, { type(first.copy(subject = it)) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+                placeholder = { Text("A course, a trip, a project") }, keyboardOptions = words.copy(imeAction = ImeAction.Next))
+            OutlinedTextField(first.know, { type(first.copy(know = it)) }, Modifier.fillMaxWidth(), label = { Text("What you know so far") }, placeholder = { Text("The trams are old and steep") }, keyboardOptions = words)
+            OutlinedTextField(first.todo, { type(first.copy(todo = it)) }, Modifier.fillMaxWidth(), label = { Text("What needs doing") }, placeholder = { Text("One thing on each line") }, keyboardOptions = words)
+            OutlinedTextField(first.wonder, { type(first.copy(wonder = it)) }, Modifier.fillMaxWidth(), label = { Text("What you want to find out") }, placeholder = { Text("Is it warm in May?") }, keyboardOptions = words)
+            error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = sty.danger, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+// The join chart
+
+private val SPOTS = listOf(Offset(74f, 214f), Offset(168f, 84f), Offset(270f, 190f))
+
+/**
+ * The Nexus step's chart: the notes just made, joined by drawing a line through them (or by tapping each in turn).
+ * Drawn on a 342 by 300 grid, scaled to fit.
+ */
+@Composable
+private fun JoinChart(mine: TourMine, onJoin: () -> Unit) {
+    val sty = LocalSty.current
+    val measurer = rememberTextMeasurer()
+    val haptic = LocalHapticFeedback.current
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    val spots = SPOTS.take(mine.notes.size)
+    val joinNow by rememberUpdatedState(onJoin)
+    fun add(i: Int) {
+        if (TourState.joined || i in TourState.order) return
+        TourState.order += i
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (TourState.order.size == mine.notes.size) { finger = null; joinNow() }
+    }
+    Canvas(
+        Modifier.aspectRatio(342f / 300f)
+            .semantics {
+                contentDescription = "Your notes: " + mine.notes.joinToString { it.first }
+                customActions = mine.notes.mapIndexedNotNull { i, n -> if (i in TourState.order) null else CustomAccessibilityAction("Join ${n.first}") { add(i); true } }
+            }
+            .pointerInput(mine) {
+                awaitEachGesture {
+                    val s = size.width / 342f
+                    do {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.first()
+                        if (c.pressed) {
+                            val at = c.position / s
+                            finger = at
+                            spots.indexOfFirst { (it - at).getDistance() < 34 }.takeIf { it >= 0 }?.let(::add) // a finger's width round it
+                        }
+                        e.changes.forEach { it.consume() }
+                    } while (e.changes.any { it.pressed })
+                    finger = null
+                }
+            },
+    ) {
+        scale(size.width / 342f, size.width / 342f, pivot = Offset.Zero) {
+            val pen = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            TourState.order.zipWithNext { a, b -> drawPath(handTrail(spots[a], spots[b], 1f), sty.honey, style = pen) }
+            val f = finger; val from = TourState.order.lastOrNull()
+            if (f != null && from != null && !TourState.joined) drawLine(sty.honey.copy(alpha = 0.5f), spots[from], f, 2.2f, StrokeCap.Round)
+            // The grid is in dp-free units scaled up, so the type is sized in grid units too.
+            fun text(str: String, font: FontFamily, sz: Int, colour: Color, x: Float, y: Float) {
+                val t = measurer.measure(str, TextStyle(fontFamily = font, fontSize = (sz / density / fontScale).sp, color = colour), maxLines = 1)
+                drawText(t, topLeft = Offset(x - t.size.width / 2f, y - t.size.height / 2f))
+            }
+            spots.forEachIndexed { i, p ->
+                val star = Path().apply {
+                    for (k in 0 until 8) {
+                        val r = if (k % 2 == 1) 5f else 14f; val a = k * PI.toFloat() / 4
+                        val q = Offset(p.x + r * sin(a), p.y - r * cos(a))
+                        if (k == 0) moveTo(q.x, q.y) else lineTo(q.x, q.y)
+                    }
+                    close()
+                }
+                drawPath(star, if (i in TourState.order) sty.honey else sty.ink)
+                text(mine.notes[i].first, Hand, 22, sty.ink, p.x, if (p.y < 100) p.y - 28 else p.y + 32)
+            }
+            if (TourState.joined) text(mine.subject, DisplayFont, 22, sty.honeyText, 171f, 278f)
         }
     }
 }
@@ -434,7 +674,7 @@ private val Hand = FontFamily(Font(R.font.caveat_semibold))
 private class Stroke2(val pts: List<Offset>, val at: Float, val honey: Boolean)
 
 /** The steps drawn as a chart on a plain page, with no spotlight. */
-private val CHART_STEPS = setOf("mesh", "ai")
+private val CHART_STEPS = setOf("mesh", "ai", "join")
 
 private fun rrectPts(x: Float, y: Float, w: Float, h: Float, r: Float): List<Offset> {
     val pts = mutableListOf<Offset>()
@@ -552,7 +792,7 @@ private fun sketch(pts: List<Offset>, seed: Int): Path = Path().apply {
     }
 }
 
-/** Step VII's chart: the phone, tablet and computer, each joined to the atrium at home, drawn in like a pen sketch (docs/TOUR.md, mockup A). */
+/** The mesh step's chart: the phone, tablet and computer, each joined to the atrium at home, drawn in like a pen sketch (docs/TOUR.md, mockup A). */
 @Composable
 private fun MeshChart(modifier: Modifier) {
     val sty = LocalSty.current

@@ -183,7 +183,7 @@ class SyncCore(private val context: Context, private val root: File, private val
         try {
             c.pair(addr, words, typed, object : PairListener {
                 override fun onEmoji(chars: String, names: String) { pairing = PairState.Emoji(chars, names) }
-                override fun onFinished(code: String, message: String) { pairing = if (code.isEmpty()) PairState.Idle else PairState.Failed(code, message); refresh(); if (code.isEmpty()) start() }
+                override fun onFinished(code: String, message: String) { pairing = if (code.isEmpty()) PairState.Idle else PairState.Failed(code, message); refresh(); if (code.isEmpty()) { GettingStarted.complete(null, StartBranch.PAIR); start() } }
             })
         } catch (e: Exception) { pairing = PairState.Failed("error", e.message ?: "could not start pairing") }
     }
@@ -217,6 +217,9 @@ class SyncCore(private val context: Context, private val root: File, private val
     // ---- Settling conflicts (see ClashScreen and core/mobile/clash.go). Not on the UI thread. ----
 
     private fun theCore() = core ?: throw java.io.IOException(openError ?: "sync is still starting; try again in a moment")
+
+    /** Keeps the tour's first notes, at these paths in the notes folder, as a path called [title]. Not on the UI thread: it waits for them to be written. */
+    fun joinFirstNotes(title: String, paths: List<String>) { asked { theCore().joinFirstNotes(title, org.json.JSONArray(paths).toString()) } }
 
     /** What is left to settle in the notebook at [rel] (a path inside the notes folder, with slashes). */
     fun clashes(rel: String): Clashes = asked { Clashes.parse(theCore().clashesJSON(rel)) }
@@ -284,10 +287,9 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** A note on the atrium that is not on this tablet: [path] is a notebook's folder (Folder/Name.ink) or the file's path, with slashes; [kind] is "markdown", "ink" or "pdf"; [downloading] says it was asked for and is not here yet. */
     data class NotHere(val id: String, val path: String, val kind: String, val downloading: Boolean)
     /** The notes not on this tablet (none while unpaired). */
-    /** The ID of every note on this tablet, by its path in the notes folder (a notebook's by its folder): [idFor] for many files at once. Empty when not paired. Not for the UI thread. */
+    /** The ID of every note on this tablet, by its path in the notes folder (a notebook's by its folder): [idFor] for many files at once. Not for the UI thread. */
     fun idsByPath(): Map<String, String> {
         val c = core ?: return emptyMap()
-        if (!c.paired() && !relatedHere()) return emptyMap() // linked on this tablet, the ids are this tablet's own
         return asked { val o = JSONObject(c.noteIDsJSON()); o.keys().asSequence().associateWith { o.getString(it) } }
     }
 

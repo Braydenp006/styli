@@ -791,7 +791,7 @@ struct LibraryView: View {
         case let .newFolder(parent):
             NewFolderDialog(onDismiss: close) { name, color in
                 if clash(name, parent.folders.map(\.name)) { return }
-                close(); model.attempt("make the folder") { try lib.newFolder(name, color, parent: parent) }
+                close(); if model.attempt("make the folder", { try lib.newFolder(name, color, parent: parent) }) { GettingStarted.shared.complete(.folder) }
             }
         case let .fromTemplate(here):
             TemplateDialog(templates: model.templates(), onDismiss: close) { t, name in

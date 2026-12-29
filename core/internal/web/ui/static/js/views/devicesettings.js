@@ -10,6 +10,7 @@ import { inWindow, lockWindow } from "../desktopapp.js";
 import { SCHEMES, SLOTS, CUSTOM, palette, resetCustom, setCustom, setTheme, themes } from "../themes.js";
 import { emptyPage, showArtCard } from "../artcards.js";
 import { startCard } from "../startcard.js";
+import { startTour } from "../tour.js";
 import { updateLines } from "../updates.js";
 import { allCommands, bindingOf, comboFromEvent, formatCombo, conflictWith, setBinding, resetBinding, resetAll, isCustom, captureKeys, onBindingsChange } from "../keys.js";
 
@@ -63,6 +64,9 @@ export function developersCard() {
     dlg.showModal();
   };
   return card("For developers", "Shows each of Styli's drawn pages as it looks, without waiting for its moment.",
+    h("h3", {}, "First start"),
+    h("p", { class: "sty-help" }, "The welcome as a new person sees it, on a made-up library. Your notes are left alone and nothing is kept."),
+    h("div", { class: "banner-actions" }, btn("Try the welcome", () => startTour({ fromIntro: true, asTrial: true }))),
     h("h3", {}, "Cards"),
     h("div", { class: "banner-actions" }, btn("113 notes", () => showArtCard("milestone113")), btn("1,000 notes", () => showArtCard("milestone1000")),
       btn("Crash", () => showArtCard("crash")), btn("Update", () => showArtCard("update")), btn("Where to next?", () => startCard({ all: true }))),

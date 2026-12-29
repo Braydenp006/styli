@@ -4,6 +4,7 @@
 // keys extend the selection, Delete moves the selection to the trash, and the
 // right-click or menu key opens a menu. Notes drag onto folders (in the list or
 // the tree), onto a breadcrumb or onto the Trash tab.
+import { startDone } from "../startcard.js";
 import { api, ApiError } from "../api.js";
 import { h, setChildren, skeletons } from "../dom.js";
 import { icon, folderIcon, sealIcon } from "../icons.js";
@@ -791,6 +792,7 @@ export function createFolderView(host) {
       },
     });
     if (!ok || !created) return;
+    if (newFolder) startDone("folder");
     host.createdNote(created.id);
     host.refreshFolders();
   }

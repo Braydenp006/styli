@@ -68,4 +68,4 @@ isn't on already.
 The Play build is signed with Google's key, so it won't install over a build you installed yourself (debug, or the local
 release build signed with the debug key). Uninstall that first: Styli's own folder goes with it, so let it bring the copy
 of your notes up to date first (it does each time you leave the app), or check the copy folder in Settings, Storage. After
-installing from Play, choose that copy folder at the first start and the notes are brought back in.
+installing from Play, choose that copy folder when Styli asks after the tour (or in Settings, Storage) and the notes are brought back in.

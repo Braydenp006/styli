@@ -499,6 +499,7 @@ final class LibraryModel: ObservableObject {
             }.value
             if dest != nil, let folder { got.into = folder.name }
             if !got.titles.isEmpty {
+                GettingStarted.shared.complete(.importNotes)
                 wrote() // the core looks at the folder too
                 var tries = 0
                 while true { // the files were just written: they count as settled only after a moment (see Vault.settleMs)
@@ -637,6 +638,23 @@ final class LibraryModel: ObservableObject {
         guard let made else { return }
         changed()
         show(made)
+    }
+
+    /// The tour's first notes: a folder named for the subject, and a Markdown note for each part written (the core's
+    /// TourFirstNotes says what goes in them). Any that were made before an error stay.
+    func makeFirst(_ first: FirstNotes) throws -> TourMine {
+        guard let lib else { throw ModelError.io("the notes folder isn't open yet") }
+        let made = try first.made()
+        let folder = try lib.newFolder(made.folder)
+        defer { changed() }
+        var notes: [(title: String, path: String)] = []
+        for n in made.notes {
+            guard let f = makeFrom(nil, folder, n.title, text: { _, _ in n.text }) else { throw ModelError.io("a note could not be written") }
+            notes.append((f.name, "\(folder.name)/\(f.name).md"))
+        }
+        onWritten() // the core looks at the folder too
+        GettingStarted.shared.complete(.folder)
+        return TourMine(subject: first.name, folder: folder, notes: notes)
     }
 
     /// A copy of [t] (or, with no template, an empty Markdown note) called [name] in [folder]; Markdown text goes

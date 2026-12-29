@@ -173,19 +173,30 @@ type Linked struct {
 // Progress is told how many notes are read so far, of how many.
 type Progress func(done, total int)
 
-// ReadAll reads every note here into a vector, the kept ones first, and keeps the cache to the notes that are here.
-func ReadAll(ctx context.Context, v *vault.Vault, runner Runner, modelPath string, cache *EmbedCache, progress Progress) ([]Linked, error) {
+// Unread is every note here, none read yet.
+func Unread(v *vault.Vault) ([]Linked, error) {
 	groups, err := v.List()
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Linked, 0, len(groups))
-	here := map[string]bool{}
 	for _, g := range groups {
 		if _, _, _, ok := Title(g); ok {
 			out = append(out, Linked{Group: g})
-			here[g.ID] = true
 		}
+	}
+	return out, nil
+}
+
+// ReadAll reads every note here into a vector, the kept ones first, and keeps the cache to the notes that are here.
+func ReadAll(ctx context.Context, v *vault.Vault, runner Runner, modelPath string, cache *EmbedCache, progress Progress) ([]Linked, error) {
+	out, err := Unread(v)
+	if err != nil {
+		return nil, err
+	}
+	here := map[string]bool{}
+	for _, l := range out {
+		here[l.Group.ID] = true
 	}
 	for i := range out {
 		if progress != nil {

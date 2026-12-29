@@ -3,6 +3,7 @@
 // becomes a handwritten notebook or a Markdown note in the Imported folder.
 // Offered once when this device first opens Styli, and kept in Settings and the
 // File menu after that.
+import { startDone } from "./startcard.js";
 import { api, ApiError } from "./api.js";
 import { inWindow } from "./desktopapp.js";
 import { h, setChildren } from "./dom.js";
@@ -57,6 +58,7 @@ export async function importFiles(files, onProgress) {
       lines.push(`${f.name}: ${err instanceof ApiError ? err.message : "it couldn't be read."}`);
     }
   }
+  if (notes.length || folders.length) startDone("importNotes");
   if (notes.length || folders.length) document.dispatchEvent(new CustomEvent("styli:notes-imported", { detail: notes.map((n) => n.id) }));
   return { notes, lines, folders };
 }
@@ -93,6 +95,7 @@ function folderTools(status) {
         try {
           const res = await api.post("/api/import/folder", { path: f.path });
           status.textContent = folderSummary(res);
+          startDone("importNotes");
           document.dispatchEvent(new CustomEvent("styli:notes-imported", { detail: [] }));
           bring.textContent = "Brought in";
         } catch (err) {
@@ -185,10 +188,11 @@ export function importDialog({ first = false } = {}) {
   });
 }
 
-// offerImportOnce shows the offer the first time this device opens the app.
-export function offerImportOnce() {
+// offerImportOnce shows the offer the first time this device opens the app, unless the tour runs: it offers the same.
+export function offerImportOnce(toured) {
   if (prefs.get().importOffered) return;
   prefs.set({ importOffered: true });
+  if (toured) return;
   // Where nothing can be remembered (a private window) the offer would come back every time: Settings has it instead.
   try { if (!JSON.parse(localStorage.getItem("styli.tabularium") || "{}").importOffered) return; } catch { return; }
   importDialog({ first: true }).then((made) => { if (made.length) showToast(summary(made)); });

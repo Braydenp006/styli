@@ -14,6 +14,7 @@ object Storage {
     private const val KEY = "root"
     private const val COPY = "copyTree"
     private const val IMPORT_OFFERED = "importOffered"
+    private const val ASK_COPY = "askCopy"
 
     /** Styli's own folder for the notes. */
     fun default(context: android.content.Context): File = File(context.getExternalFilesDir(null) ?: context.filesDir, "Tabularium")
@@ -56,6 +57,14 @@ object Storage {
 
     fun markImportOffered(context: android.content.Context) {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(IMPORT_OFFERED, true).apply()
+    }
+
+    /** From the first start until it is answered: where a copy of the notes should go is asked once the tour is over. */
+    fun askCopy(context: android.content.Context): Boolean =
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getBoolean(ASK_COPY, false)
+
+    fun setAskCopy(context: android.content.Context, ask: Boolean) {
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(ASK_COPY, ask).apply()
     }
 
     /** "primary:Documents/Notes" is Documents/Notes on the phone's storage; "1A2B-3C4D:Notes" is Notes on that card. Anything else (a cloud drive) is null. */

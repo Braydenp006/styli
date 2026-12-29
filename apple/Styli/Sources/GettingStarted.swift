@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The first things to try, offered after the tour and under every help button until each is done.
 enum StartBranch: String, CaseIterable, Identifiable {
-    case markdown, ink, folder, daily, importNotes, record
+    case markdown, ink, folder, daily, importNotes, record, pair
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum StartBranch: String, CaseIterable, Identifiable {
         case .daily: return "Open today's daily note"
         case .importNotes: return "Import notes from another app"
         case .record: return "Record your first meeting"
+        case .pair: return "Link another device"
         }
     }
 
@@ -23,6 +24,7 @@ enum StartBranch: String, CaseIterable, Identifiable {
         switch self {
         case .markdown: return "text.alignleft"; case .ink: return "pencil.tip"; case .folder: return "folder"
         case .daily: return "calendar"; case .importNotes: return "square.and.arrow.down"; case .record: return "mic"
+        case .pair: return "link"
         }
     }
 }
@@ -41,11 +43,13 @@ final class GettingStarted: ObservableObject {
 
     func go(_ b: StartBranch) {
         showing = false
-        // The editors count as seen once their own tour has run (EditorTour.end); the rest once they are opened.
+        // Each is ticked where the thing itself is done: the editors once their own tour has run (EditorTour.end). Today's
+        // note is there as soon as it is asked for.
         switch b {
         case .ink: EditorTour.shared.expect(.ink)
         case .markdown: EditorTour.shared.expect(.markdown)
-        default: complete(b)
+        case .daily: complete(b)
+        default: break
         }
         request = b
     }
@@ -109,13 +113,14 @@ enum ComingFrom: String, CaseIterable, Identifiable {
 struct GettingStartedList: View {
     @ObservedObject private var start = GettingStarted.shared
     var showDone = true
+    var trial: (() -> Void)? = nil // For developers' trial of the tour: every row, none done, and a tap only does this
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(StartBranch.allCases.filter { showDone || !start.done.contains($0.rawValue) }.enumerated()), id: \.element) { i, b in
+            ForEach(Array(StartBranch.allCases.filter { showDone || trial != nil || !start.done.contains($0.rawValue) }.enumerated()), id: \.element) { i, b in
                 if i > 0 { Rectangle().fill(Sty.border).frame(height: 1) }
-                let isDone = start.done.contains(b.rawValue)
-                Button { start.go(b) } label: {
+                let isDone = trial == nil && start.done.contains(b.rawValue)
+                Button { if let trial { trial() } else { start.go(b) } } label: {
                     HStack(spacing: StySize.space3) {
                         Image(systemName: isDone ? "checkmark.circle.fill" : b.icon)
                             .font(.system(size: 17, weight: .medium))
@@ -150,7 +155,13 @@ struct GettingStartedCard: View {
 
 /// The welcome step's question: which app they used before.
 struct ComingFromPicker: View {
-    @State private var picked: ComingFrom? = ComingFrom.chosen
+    var trial = false // For developers' trial of the tour: picking one changes no setting
+    @State private var picked: ComingFrom?
+
+    init(trial: Bool = false) {
+        self.trial = trial
+        _picked = State(initialValue: trial ? nil : ComingFrom.chosen)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
@@ -158,7 +169,7 @@ struct ComingFromPicker: View {
             FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space2) {
                 ForEach(ComingFrom.allCases) { c in
                     let on = picked == c
-                    Button { picked = c; c.apply() } label: {
+                    Button { picked = c; if !trial { c.apply() } } label: {
                         Text(c.label).font(StyType.ui).foregroundStyle(on ? Sty.honeyText : Sty.ink)
                             .padding(.horizontal, StySize.space3).frame(minHeight: 36)
                             .background(on ? Sty.honeyTint : Sty.raise, in: Capsule())

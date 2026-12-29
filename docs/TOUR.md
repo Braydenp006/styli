@@ -75,3 +75,25 @@ Reduced motion: no drawing-in or travelling trail; the ring and the card simply 
 - **Back button (all three):** from step I onward, Back returns to the previous point and skips trailing tab-tap prompts so the previous screen opens directly with no tab tap needed.
 - **Polish (2026-12-15):** on iOS, the card and mesh chart use the key window's real `safeAreaInsets` so the Dynamic Island never overlaps them; replaying the tour resets scroll position and `openFolder` to the top of Tabularium, Audire, and Trash; tab-switch prompts highlight the tab icon itself with a bordered honey squircle (tracking the exact icon above each tab label on iOS); and stale spotlight targets clear on every step change so the final "Link your first device" step never points back to Settings.
 - **What your AI does (2026-12-15):** a chart step after "Beyond one device": a carved tablet, I Handwriting (read into Markdown), II Sketches (turned into diagrams), III Links (found between your notes), IV Recordings (written up as notes), each row fading in with a small honey sketch drawing beside it. Mockup IV of the AI tour options. The card says the AI runs on the person's atrium or on their phone or tablet.
+
+## The welcome, and something of your own (2026-12-29)
+
+A first start now opens on the person's own notes before the sample, and the walk round explains more. The steps, on every platform:
+
+| Step | What happens |
+| --- | --- |
+| Welcome | What Styli is, in one line. The apps ask which app you come from. "I already use Styli on another device" goes to pairing. |
+| Start with something of yours | A name, what you know, what needs doing, what you want to find out. Each part written becomes a Markdown note in a folder of that name, kept in the vault. "Look round with sample notes instead" passes it by. First start only: a replay makes nothing. |
+| The Tabularium | Their notes and folder, or the sample; then search, New note and Quick note. |
+| The Nexus | Their notes as a small chart. Drawing a line through them keeps them as a path. Needs two notes. |
+| As it grows, the map's views, Paths, Audire, Trash | The real screens with the sample, as before. |
+| Keeping your devices in step | Four points over the mesh chart: one device is enough; one of them is the atrium and the others sync with it, never with each other; at home over Wi-Fi, away over their own VPN, and offline changes catch up later; the magic words. |
+| What your AI does, Styli on your other devices | The second says where the apps are: styli.ink, as plain words, not a link, until its downloads are up. |
+| That's the whole of it | Opens their folder, and lists what is left to try. On a tablet it offers a page written by hand in that folder. |
+
+- **The list of things to try** ticks a row when the thing itself is done (a folder made, notes brought in, a recording started, a device paired), not when it is opened. "Link another device" joined it.
+- **One set of words for the notes:** `core/internal/tour/first.go` says what the four answers become; the web's server makes them (`POST /api/tour/first`), the apps make them with their own library (`Mobile.tourFirstNotes`), so they show at once. `POST /api/tour/join` and `JoinFirstNotes` keep the path.
+- **Trying it on a device with notes:** Settings, For developers, **Try the welcome** runs a first start on a made-up library. It opens empty, the notes made live only in memory, the path is not saved, and no setting, tick or "tour done" mark changes. The iPhone and iPad app shows For developers in TestFlight and debug builds only, never in an App Store one.
+- **The Nexus with nothing set up** shows the notes as they are, with a line on how to link them, in place of "Run the Nexus on your atrium".
+- **Nothing comes up over the tour:** the import offer shows only to someone whose notes folder already has notes. On Android the folder for a copy of the notes is asked after the tour, and a new vault no longer starts with made-up notes.
+- **CI pictures:** `-styliTour <step>` (iPhone, iPad) and `--es styliTour <step>` (Android) open the tour at one step.

@@ -747,8 +747,9 @@ private struct ComingFromCard: View {
 private struct DevelopersCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: StySize.space2) {
-            Note(text: "Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page, Getting started and the empty Trash, Audire and Nexus pages. Nothing is checked, sent or kept.")
+            Note(text: "Shows each card as it looks when it comes up: a new version, the review page, the 113 and 1,000 notes milestones, the crash page, Getting started and the empty Trash, Audire and Nexus pages. Try the welcome runs the first start as a new person sees it, on a made-up library: your notes and settings are left alone. Nothing is checked, sent or kept.")
             FlowLayout(spacing: StySize.space2, lineSpacing: StySize.space2) {
+                Button("Try the welcome") { TourState.shared.start(fromIntro: true, firstStart: true, trial: true) }.buttonStyle(StyButtonStyle())
                 Button("View update screen") { UpdateChecker.shared.preview() }.buttonStyle(StyButtonStyle())
                 Button("View review screen") { ReviewCard.shared.preview() }.buttonStyle(StyButtonStyle())
                 Button("View 113 notes screen") { ArtCards.shared.preview(.milestone113) }.buttonStyle(StyButtonStyle())

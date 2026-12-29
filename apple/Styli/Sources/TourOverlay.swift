@@ -5,7 +5,8 @@ import UIKit
 
 // The first-run tour (docs/TOUR.md). Each step shows the real screen, filled with the core's sample (MobileTourSample: a
 // small library, its trash, two recordings and a large made-up Nexus map) in place of the notes folder, so nothing the
-// tour shows is read from or written to the vault. The screens take no touches while it runs: the tour's own layer is
+// tour shows is read from or written to the vault. At the first start it opens on something of the person's own: a few
+// notes about one thing, made for real, which the steps after it then show in the Tabularium and the Nexus. The screens take no touches while it runs: the tour's own layer is
 // over them. What a step explains is marked in the screen's own code with .tourTarget, and the tour spotlights it.
 
 /// The tour's state, and where the marked parts of the screens are.
@@ -20,7 +21,15 @@ final class TourState: ObservableObject {
     @Published var sub = 0 // which of the step's points is shown
     @Published var sectionFilter: AppSection? = nil // non-nil when replaying the tour for just one section
     @Published var hideHelp: Bool = UserDefaults.standard.bool(forKey: hideHelpKey)
+    @Published var mine: TourMine? = nil // the notes made at the first step
+    @Published var order: [Int] = [] // the order they are being joined in
+    @Published var joined = false // and they are a path now
+    @Published var joinFailed = false
+    private(set) var firstStart = false // the first start, not a replay
+    /// For developers' run of a first start on a device with notes: the same steps on a made-up library, and nothing kept.
+    private(set) var trial = false
     private(set) var feed: TourFeed?
+    private var own: LibraryModel? // the trial's library: empty, then with the notes made
     /// Where each part marked with .tourTarget is, in the window. Kept even while no tour runs, as a screen measures its
     /// parts when it first shows; the tour draws again only while it runs.
     var frames: [String: CGRect] = [:] { didSet { if (active || EditorTour.shared.running != nil) && frames != oldValue { objectWillChange.send() } } }
@@ -32,45 +41,80 @@ final class TourState: ObservableObject {
         UserDefaults.standard.set(hide, forKey: Self.hideHelpKey)
     }
 
-    func start(fromIntro: Bool = false) {
+    func start(fromIntro: Bool = false, firstStart: Bool = false, trial: Bool = false) {
         if feed == nil { feed = TourFeed.make() }
-        sectionFilter = nil
-        step = fromIntro ? 0 : 1; sub = 0
+        sectionFilter = nil; mine = nil; order = []; joined = false; joinFailed = false
+        self.firstStart = firstStart; self.trial = trial
+        own = trial ? LibraryModel.tourSample([], []) : nil
+        step = fromIntro ? 0 : after(0); sub = 0
         active = true
+    }
+
+    // The steps this tour has: a replay makes no notes, and the step that joins them needs two.
+    func has(_ i: Int) -> Bool { TOUR[i].when(self) && (sectionFilter == nil || (i > 0 && TOUR[i].section == sectionFilter)) }
+    func after(_ i: Int) -> Int { TOUR.indices.first { $0 > i && has($0) } ?? TOUR.count }
+    func before(_ i: Int) -> Int? { TOUR.indices.last { $0 < i && has($0) } }
+
+    /// The first step's notes in a trial: as LibraryModel.makeFirst makes them, but only in the made-up library.
+    func makeTrial(_ first: FirstNotes) throws -> TourMine {
+        let made = try first.made()
+        let l = LibraryModel.tourSample([(made.folder, made.notes.map { ($0.title, FileKind.markdown) })], [])
+        own = l
+        return TourMine(subject: first.name, folder: l.lib?.root.folders.first, notes: made.notes.map { ($0.title, "") })
+    }
+
+    /// CI's picture of one step, with made-up notes where the step shows the person's own (-styliTour <step>).
+    func showForShots(_ id: String) {
+        guard let i = TOUR.firstIndex(where: { $0.id == id }) else { return }
+        start(fromIntro: true, firstStart: true)
+        if id == "join" { mine = TourMine(subject: "Lisbon trip", folder: nil, notes: ["What I know", "What to do", "What I wonder"].map { ($0, "") }); order = [0, 1] }
+        step = i
     }
 
     /// Replays only the tour steps belonging to `section` (invoked from the screen's `?` help button).
     func start(section: AppSection) {
-        guard let first = TOUR.indices.first(where: { $0 > 0 && TOUR[$0].section == section }) else { return }
         if feed == nil { feed = TourFeed.make() }
-        sectionFilter = section
-        step = first; sub = 0
-        active = true
+        sectionFilter = section; mine = nil; firstStart = false; trial = false; own = nil
+        step = after(0); sub = 0
+        active = step < TOUR.count
     }
 
     /// The first start, on an empty notes folder: offer the tour once.
     func maybeOffer(isEmpty: Bool) {
         guard !UserDefaults.standard.bool(forKey: "styliShots") else { return }
-        if !active && isEmpty && !isDone { start(fromIntro: true) }
+        if !active && isEmpty && !isDone { start(fromIntro: true, firstStart: true) }
     }
 
     func dismiss() {
-        UserDefaults.standard.set(true, forKey: Self.doneKey)
-        active = false; sectionFilter = nil; feed = nil
+        if !trial { UserDefaults.standard.set(true, forKey: Self.doneKey) }
+        active = false; sectionFilter = nil; feed = nil; mine = nil; firstStart = false; trial = false; own = nil
     }
 
     /// What the screens are given in place of the notes folder at this step, or nil for the real one.
     var shown: TourFeed? {
-        guard active, var f = feed, TOUR.indices.contains(step), TOUR[step].sample else { return nil }
+        guard active, var f = feed, TOUR.indices.contains(step) else { return nil }
+        if !TOUR[step].sample(self) {
+            // A trial's own steps show its made-up library, never the notes folder.
+            guard let own, TOUR[step].section == .tabularium else { return nil }
+            f.library = own
+            return f
+        }
         f.reveal = TOUR[step].id == "nexus"
         f.showPath = TOUR[step].id == "paths"
         return f
     }
 }
 
+/// The notes made at the first step: their folder, and each one's title and path from the top of the notes folder.
+struct TourMine {
+    let subject: String
+    let folder: Folder?
+    let notes: [(title: String, path: String)]
+}
+
 /// The sample, as the screens take it.
 struct TourFeed {
-    let library: LibraryModel
+    var library: LibraryModel
     let map: NexusMap
     let path: [Int]
     let audire: String // as the core's AudireJSON
@@ -121,72 +165,119 @@ extension View {
 
 // MARK: The steps
 
+/// What a point says, which can depend on what was made at the first step.
+private typealias Say = @MainActor (TourState) -> String
+
 /// A point of a step: what it spotlights and says. A point with `tap` asks the person to tap that section in the tab bar
 /// (or the rail), and the tour goes on when they do: they learn the way round as they go.
-private struct TourPoint { let target: String?; let text: String; var tap: AppSection? = nil }
+private struct TourPoint { let target: String?; let text: Say; var tap: AppSection? = nil }
 
 private struct TourStep {
     let id: String
     let section: AppSection
-    let sample: Bool // the screen shows the sample, not the notes folder
+    let sample: @MainActor (TourState) -> Bool // the screen shows the sample, not the notes folder
     let title: String
+    let when: @MainActor (TourState) -> Bool
     let points: [TourPoint]
+
+    init(_ id: String, _ section: AppSection, sample: @escaping @MainActor (TourState) -> Bool = { _ in false }, _ title: String,
+         when: @escaping @MainActor (TourState) -> Bool = { _ in true }, _ points: [TourPoint]) {
+        self.id = id; self.section = section; self.sample = sample; self.title = title; self.when = when; self.points = points
+    }
 }
 
-private func P(_ target: String?, _ text: String) -> TourPoint { TourPoint(target: target, text: text) }
-private func Tap(_ s: AppSection, _ text: String) -> TourPoint { TourPoint(target: "bar.\(s.rawValue)", text: text, tap: s) }
+private func P(_ target: String?, _ text: String) -> TourPoint { TourPoint(target: target, text: { _ in text }) }
+private func Ask(_ target: String?, _ text: @escaping Say) -> TourPoint { TourPoint(target: target, text: text) }
+private func Tap(_ s: AppSection, _ text: String) -> TourPoint { TourPoint(target: "bar.\(s.rawValue)", text: { _ in text }, tap: s) }
 
-private let MESH_TEXT = "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between."
+/// How devices keep in step, said over the mesh chart. Each device syncs with the atrium, never with another device.
+private let MESH_POINTS = [
+    "Styli works on one device, with nothing else to set up. Your notes are files in a folder on it. Add more devices and they stay in step, with no account and no cloud.",
+    "One of them is the atrium: it holds every note, and the others sync with it. Pick a computer or a small server that stays on, and back up its notes folder.",
+    "At home your devices find the atrium over Wi-Fi. Away, they reach it through your own VPN. With neither, keep writing: changes catch up later, and if two devices changed the same words, Styli keeps both and asks you.",
+    "To add a device, type the four magic words the atrium shows, then check that both screens show the same symbols. After that they sync by themselves.",
+]
+
+/// Where the other apps are. The site's front page, with no link: its downloads open with the first release.
+private let SITE = "styli.ink"
 
 private let AI_TEXT = "An AI you run yourself, on your atrium or on your phone or tablet, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server."
 
 /// The steps drawn as a chart on a plain page, with no spotlight.
-private let CHART_STEPS: Set<String> = ["mesh", "ai"]
+private let CHART_STEPS: Set<String> = ["mesh", "ai", "join"]
 
-private let TOUR: [TourStep] = [
-    TourStep(id: "welcome", section: .tabularium, sample: false, title: "Welcome to Styli", points: [
-        P(nil, "A short tour of your notes, the Nexus, Audire and Trash. It uses sample notes, so nothing of yours changes."),
+@MainActor private func sayRecent(_ t: TourState) -> String {
+    if t.mine == nil { return "Everything you write is kept here, newest first. Tap a note to read it or carry on writing. These ones are samples." }
+    return "Everything you write is kept here, newest first. These are the notes you just made. Tap one to read it or carry on writing."
+}
+
+@MainActor private func sayFolders(_ t: TourState) -> String {
+    guard let folder = t.mine?.folder else {
+        return "Folders keep related notes together, with folders inside them as deep as you like. Swipe right to see them all, or to go back out of one."
+    }
+    return "Folders keep related notes together. Yours are in \(folder.name). Swipe right to see all your folders, or to go back out of one."
+}
+
+@MainActor private func sayJoin(_ t: TourState) -> String {
+    if t.joined { return "That's a path now, called \(t.mine?.subject ?? ""). A path leads through your notes in the order you choose. You'll find it here, under Paths." }
+    if t.joinFailed { return "The path couldn't be saved. Draw it again, or go on without it." }
+    return "The Nexus is a map of your notes, and these are yours so far. Draw a line from one to the next, in the order you'd read them."
+}
+
+@MainActor private func sayReady(_ t: TourState) -> String {
+    let yours = t.mine.map { "\($0.subject) is in your Tabularium whenever you want it." } ?? "Your Tabularium is ready for your first note."
+    return yours + " When you have a minute, these are worth a try. Each help button keeps the list."
+}
+
+@MainActor private let TOUR: [TourStep] = [
+    TourStep("welcome", .tabularium, "Welcome to Styli", [
+        P(nil, "Write by hand, type or record. Styli keeps it all as plain files on your own devices, and shows you how your notes connect."),
     ]),
-    TourStep(id: "tabularium", section: .tabularium, sample: true, title: "Your Tabularium", points: [
-        P("tab.search", "Every notebook, Markdown note and PDF lives here. Search them by name."),
+    TourStep("first", .tabularium, "Start with something of yours", when: { $0.firstStart && $0.mine == nil }, [
+        P(nil, "Name one thing you're working on or thinking about, and put down what comes to mind. Each part becomes a note."),
+    ]),
+    TourStep("tabularium", .tabularium, sample: { $0.mine == nil }, "The Tabularium", [
+        Ask("tab.recent", sayRecent),
+        Ask("tab.folders", sayFolders),
+        P("tab.search", "Search your notes here."),
         P("tab.kinds", "Show only handwritten notes, Markdown or PDFs."),
-        P("tab.recent", "The notes you opened last stay at hand."),
-        P("tab.folders", "Folders keep related notes together, with folders inside them as deep as you like. Swipe right to see them all, or to go back out of one."),
         P("tab.add", "Make a new folder or note here."),
         P("tab.quick", "Tap Quick note to jot something down fast, or hold it for a handwritten note or today's daily note."),
         Tap(.nexus, "Now tap Nexus to see how your notes link together."),
     ]),
-    TourStep(id: "nexus", section: .nexus, sample: true, title: "Your Nexus", points: [
-        P(nil, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."),
+    TourStep("join", .nexus, "The Nexus", when: { ($0.mine?.notes.count ?? 0) > 1 }, [
+        Ask(nil, sayJoin),
     ]),
-    TourStep(id: "nexus-views", section: .nexus, sample: true, title: "Clusters and the list", points: [
+    TourStep("nexus", .nexus, sample: { _ in true }, "As it grows", [
+        P(nil, "With an AI of your own set up, Styli links related notes for you and gathers them into topics. This map is made up, to show what a few hundred notes come to."),
+    ]),
+    TourStep("nexus-views", .nexus, sample: { _ in true }, "Finding your way on the map", [
         P("nexus.clusters", "Clusters shows the map by topic. Each topic's name sits over its notes, and the notes are named as you zoom in."),
         P("nexus.search", "Search for a note to find it on the map, or pick one cluster from All clusters to see it on its own."),
-        P("nexus.list", "List shows the same notes as a list, grouped by topic, biggest first. Tap a note there to find it on the map."),
+        P("nexus.list", "List shows the same notes as a list, grouped by topic. Tap a note there to find it on the map."),
     ]),
-    TourStep(id: "paths", section: .nexus, sample: true, title: "Paths", points: [
+    TourStep("paths", .nexus, sample: { _ in true }, "Paths", [
         P("nexus.paths", "A path is a route through your notes: a course, a project, a reading list. On the map it runs stop by stop, each one numbered."),
         Tap(.audire, "Next, tap Audire for your recordings."),
     ]),
-    TourStep(id: "audire", section: .audire, sample: true, title: "Audire", points: [
-        P("audire.record", "Record a meeting or a voice note. Styli writes the transcript and fills out a note from it."),
+    TourStep("audire", .audire, sample: { _ in true }, "Audire", [
+        P("audire.record", "Audire is for what's said out loud: a meeting, a lecture, a thought. Record it here, and Styli writes the transcript and a note from it."),
         P("audire.list", "Each recording keeps its audio and its transcript, with who said what."),
-        P("audire.sort", "Sort the recordings by date, name or length."),
         P("audire.row", "Tap a recording to open it: play it back, read the transcript, name who spoke and fill out its note."),
-        P("bar.audire", "While a recording runs, it sits in this bar at the bottom of every screen. Tap it there to open the full recording view, with the live note, pause and stop."),
+        P("bar.audire", "While a recording runs, it sits in this bar at the bottom of every screen. Tap it there for the live note, pause and stop."),
         Tap(.trash, "Tap Trash to see where deleted notes go."),
     ]),
-    TourStep(id: "trash", section: .trash, sample: true, title: "Trash", points: [
+    TourStep("trash", .trash, sample: { _ in true }, "Trash", [
         P("trash.items", "Deleted notes wait here first, so nothing is lost by accident. Restore them, or delete them for good from this device or everywhere."),
-        Tap(.settings, "Last, tap Settings: your other devices."),
+        Tap(.settings, "Last, tap Settings, to see how your devices work together."),
     ]),
-    TourStep(id: "mesh", section: .settings, sample: false, title: "Beyond one device", points: [P(nil, MESH_TEXT)]),
-    TourStep(id: "ai", section: .settings, sample: false, title: "What your AI does", points: [P(nil, AI_TEXT)]),
-    TourStep(id: "pair", section: .settings, sample: false, title: "Link your first device", points: [
-        P(nil, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, Help."),
+    TourStep("mesh", .settings, "Keeping your devices in step", MESH_POINTS.map { P(nil, $0) }),
+    TourStep("ai", .settings, "What your AI does", [P(nil, AI_TEXT)]),
+    TourStep("devices", .settings, "Styli on your other devices", [
+        P(nil, "Styli has an app for your phone, tablet and computer, and a server for the machine that stays on. You'll find them all at \(SITE). Install one, then pair it here in Settings, under Sync."),
     ]),
-    TourStep(id: "next", section: .tabularium, sample: false, title: "Where to next?", points: [
-        P(nil, "Pick one to try now. The ink and Markdown editors each have a short tour of their own. Each help button keeps this list until you have tried them all."),
+    TourStep("ready", .tabularium, sample: { $0.mine == nil }, "That's the whole of it", when: { $0.sectionFilter == nil }, [
+        Ask(nil, sayReady),
     ]),
 ]
 
@@ -198,8 +289,18 @@ struct TourOverlay: View {
     let section: AppSection // the section shown: a tap on the one a point asks for moves the tour on
     let onSelectSection: (AppSection) -> Void
     var onStartPairing: () -> Void = {}
+    var onMakeFirst: (FirstNotes) throws -> TourMine = { _ in throw CancellationError() } // the first step's notes, made for real
+    var onJoin: (TourMine, [Int]) async throws -> Void = { _, _ in } // and kept as a path, in this order
+    var onOpenMine: (Folder) -> Void = { _ in }
+    var onTrialOver: () -> Void = {}
     @State private var card = CGRect.zero
     @State private var drawn: CGFloat = 0 // how much of the trail is drawn
+    @ObservedObject private var keyboard = KeyboardWatch.shared
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var first = FirstNotes() // what is typed at the first step, kept if they go back
+    @State private var firstError: String?
+    @State private var formH: CGFloat = 0 // the form's own height, so it scrolls only when the keyboard leaves it less
+    @FocusState private var typing: FirstNotes.Field?
     @State private var lastHole: CGRect? // kept while the next part is not measured yet, so the spotlight never blinks off
 
     private var reduced: Bool { StyA11y.calm }
@@ -209,6 +310,7 @@ struct TourOverlay: View {
             let step = TOUR[tour.step]
             let pts = visiblePoints(step)
             let point = pts[min(tour.sub, pts.count - 1)]
+            let middle = step.id == "welcome" || step.id == "first" || step.id == "ready" || step.id == "devices"
             GeometryReader { g in
                 let origin = g.frame(in: .global).origin
                 let safe = TabBarSpots.safeInsets()
@@ -222,8 +324,11 @@ struct TourOverlay: View {
                 ZStack {
                     if CHART_STEPS.contains(step.id) {
                         Sty.bg
-                        Group { if step.id == "ai" { AiTablet() } else { MeshChart() } }.padding(.horizontal, StySize.space5)
-                            .frame(maxWidth: 420).frame(maxHeight: .infinity, alignment: .top)
+                        Group {
+                            if step.id == "ai" { AiTablet() } else if step.id == "join", let mine = tour.mine { JoinChart(mine: mine, onJoin: join) } else { MeshChart() }
+                        }.padding(.horizontal, StySize.space5)
+                            .frame(maxWidth: 420).frame(maxHeight: max(200, g.size.height - topInset - bottomInset - 320), alignment: .top) // clear of the caption
+                            .frame(maxHeight: .infinity, alignment: .top)
                             .padding(.top, topInset + StySize.space5)
                     } else {
                         // The dim, with a hole round what this point is about. It takes every touch, so the screen under
@@ -249,13 +354,13 @@ struct TourOverlay: View {
                                 .stroke(Sty.honey, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                         }
                     }
-                    caption(step, point)
+                    caption(step, point, room: g.size.height - topInset - max(bottomInset, keyboard.height) - StySize.space3 - StySize.space4)
                         .background(GeometryReader { c in Color.clear.onAppear { card = c.frame(in: .named("tour")) }
                             .onChange(of: c.frame(in: .named("tour"))) { _, f in card = f } })
                         .padding(.horizontal, StySize.space4)
                         .padding(.top, topInset + StySize.space3)
-                        .padding(.bottom, bottomInset + StySize.space4)
-                        .frame(maxHeight: .infinity, alignment: step.id == "welcome" ? .center : (cardOnTop ? .top : .bottom))
+                        .padding(.bottom, max(bottomInset, keyboard.height) + StySize.space4)
+                        .frame(maxHeight: .infinity, alignment: middle ? .center : (cardOnTop ? .top : .bottom))
                 }
                 .coordinateSpace(name: "tour")
                 .animation(styMotion(.spring(duration: 0.4)), value: cardOnTop)
@@ -264,7 +369,7 @@ struct TourOverlay: View {
                     p.addRect(CGRect(origin: .zero, size: g.size))
                     if point.tap != nil, let hole { p.addRect(hole.insetBy(dx: -18, dy: -18)) }
                 }, eoFill: true)
-                .onTapGesture {}
+                .onTapGesture { typing = nil }
                 .onChange(of: found) { _, f in if let f { lastHole = f } }
                 .onAppear { if let found { lastHole = found } }
             }
@@ -273,13 +378,13 @@ struct TourOverlay: View {
             .onChange(of: tour.step, initial: true) { _, s in enter(s) }
             .onChange(of: tour.sub) { _, _ in drawTrail() }
             .onChange(of: start.request) { _, b in
-                guard b != nil, TOUR.indices.contains(tour.step), TOUR[tour.step].id == "next" else { return }
+                guard b != nil, TOUR.indices.contains(tour.step), TOUR[tour.step].id == "ready" else { return }
                 tour.dismiss()
             }
             .onChange(of: section) { _, s in
                 guard TOUR.indices.contains(tour.step) else { return }
                 let st = TOUR[tour.step]
-                if st.points[min(tour.sub, st.points.count - 1)].tap == s { withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step += 1 } }
+                if st.points[min(tour.sub, st.points.count - 1)].tap == s { withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step = tour.after(tour.step) } }
             }
             // CI App Preview recording (-styliPreview YES): auto-plays the tour in ~26s (Apple's 15–30s preview window).
             .task(id: "\(tour.step)-\(tour.sub)") {
@@ -287,7 +392,7 @@ struct TourOverlay: View {
                 try? await Task.sleep(for: .seconds(Self.previewDwell(step: tour.step, sub: tour.sub)))
                 guard !Task.isCancelled, tour.active, TOUR.indices.contains(tour.step) else { return }
                 let st = TOUR[tour.step]
-                if tour.step == TOUR.count - 1 && tour.sub >= st.points.count - 1 {
+                if tour.after(tour.step) == TOUR.count && tour.sub >= st.points.count - 1 {
                     finish()
                 } else {
                     next(st)
@@ -297,14 +402,15 @@ struct TourOverlay: View {
     }
 
     /// Scales each tour point's dwell time so the full tour always fits Apple's 15–30s App Preview window (~26s).
-    private static func previewDwell(step: Int, sub: Int) -> Double {
+    @MainActor private static func previewDwell(step: Int, sub: Int) -> Double {
         func weight(_ s: TourStep, _ p: TourPoint) -> Double {
             if p.tap != nil { return 0.65 }
             if s.id == "nexus" { return 2.8 }
-            if s.id == "paths" || CHART_STEPS.contains(s.id) || s.id == "pair" { return 1.5 }
+            if s.id == "paths" || s.id == "ai" { return 1.5 }
             return 1.0
         }
-        let total = TOUR.dropFirst().reduce(0.0) { acc, s in acc + s.points.reduce(0.0) { $0 + weight(s, $1) } }
+        let shown = TOUR.indices.filter { $0 > 0 && TourState.shared.has($0) }.map { TOUR[$0] }
+        let total = shown.reduce(0.0) { acc, s in acc + s.points.reduce(0.0) { $0 + weight(s, $1) } }
         guard total > 0, TOUR.indices.contains(step) else { return 1.5 }
         let s = TOUR[step]
         let p = s.points[min(sub, s.points.count - 1)]
@@ -340,100 +446,182 @@ struct TourOverlay: View {
         return kept.isEmpty ? step.points : kept
     }
 
-    private func isLastStep() -> Bool {
-        guard let filter = tour.sectionFilter else { return tour.step == TOUR.count - 1 }
-        return !TOUR.indices.contains { $0 > tour.step && TOUR[$0].section == filter }
-    }
+    private var isLastStep: Bool { tour.after(tour.step) == TOUR.count }
 
-    private func isFirstStep() -> Bool {
-        guard let filter = tour.sectionFilter else { return tour.step == 0 }
-        return !TOUR.indices.contains { $0 > 0 && $0 < tour.step && TOUR[$0].section == filter }
-    }
-
-    private func caption(_ step: TourStep, _ point: TourPoint) -> some View {
-        let pts = visiblePoints(step)
-        let lastPoint = tour.sub >= pts.count - 1
-        let last = isLastStep()
-        let scoped = tour.sectionFilter != nil
-        let count = TOUR.count - 1 // the welcome is not counted
-        return VStack(alignment: .leading, spacing: StySize.space2) {
-            if !scoped && tour.step > 0 {
-                Text("\(PathRules.roman(tour.step)) of \(PathRules.roman(count))").font(StyType.caption).foregroundStyle(Sty.inkMuted)
+    @ViewBuilder private func caption(_ step: TourStep, _ point: TourPoint, room: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: StySize.space2) {
+            if step.id == "first" {
+                // The form scrolls when the keyboard leaves it less room than it needs; its buttons stay in sight.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: StySize.space2) { words(step, point); form }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { formH = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
+                .frame(height: min(formH, max(120, room - StySize.touch - StySize.space5 * 2 - StySize.space4)))
+            } else {
+                words(step, point)
+                if step.id == "welcome" {
+                    ComingFromPicker(trial: tour.trial).padding(.top, StySize.space2)
+                    link("I already use Styli on another device") { let trial = tour.trial; finish(offerList: false); if !trial { onStartPairing() } }
+                }
+                if step.id == "ready" { GettingStartedList(showDone: false, trial: tour.trial ? { finish() } : nil).multilineTextAlignment(.leading) }
             }
-            Text(step.title).font(StyType.heading).foregroundStyle(Sty.ink).accessibilityAddTraits(.isHeader)
-            Text(point.text).font(StyType.body).foregroundStyle(Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
-            if step.id == "welcome" { ComingFromPicker().padding(.top, StySize.space2) }
-            if step.id == "next" { GettingStartedList(showDone: false).multilineTextAlignment(.leading) }
-            HStack(spacing: 6) {
-                if !scoped && tour.step > 0 {
-                    ForEach(1...count, id: \.self) { i in
-                        Capsule().fill(i == tour.step ? Sty.honey : (i < tour.step ? Sty.borderStrong : Sty.border))
-                            .frame(width: i == tour.step ? 18 : 6, height: 6)
-                    }
-                }
-                Spacer(minLength: StySize.space2)
-                Button(tour.step == 0 ? "Not now" : (last && !scoped ? "Do it later" : "Skip")) { finish() }
-                    .font(StyType.ui).foregroundStyle(Sty.inkMuted).frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
-                if !isFirstStep() || tour.sub > 0 {
-                    Button("Back") { back() }
-                        .font(StyType.ui).foregroundStyle(Sty.ink).frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
-                }
-                if step.id == "next" && !scoped {
-                    Button("Pair a device") { finish(); onStartPairing() }.buttonStyle(StyButtonStyle())
-                }
-                if point.tap == nil {
-                    Button(tour.step == 0 ? "Take the tour" : (last && lastPoint ? "Done" : "Next")) { next(step) }
-                        .buttonStyle(StyButtonStyle(primary: true))
-                }
-            }
-            .padding(.top, StySize.space2)
-            .animation(styMotion(.spring(duration: 0.3)), value: tour.step)
+            // The dots go where they and the buttons don't fit on a phone.
+            ViewThatFits(in: .horizontal) { actions(step, point, dots: true); actions(step, point, dots: false) }
         }
         .padding(StySize.space5)
         .frame(maxWidth: 480, alignment: .leading)
         .stySurface(in: StyShape.lg, depth: .card)
-        .animation(styMotion(.easeInOut(duration: 0.2)), value: "\(tour.step)-\(tour.sub)")
+        .animation(styMotion(.easeInOut(duration: 0.2)), value: "\(tour.step)-\(tour.sub)-\(tour.joined)")
         .accessibilityElement(children: .contain)
     }
 
-    private func next(_ step: TourStep) {
-        let pts = visiblePoints(step)
-        if tour.sub < pts.count - 1 { tour.sub += 1; return }
-        if let filter = tour.sectionFilter {
-            if let nextIdx = TOUR.indices.first(where: { $0 > tour.step && TOUR[$0].section == filter }) {
-                withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step = nextIdx }
-            } else {
-                tour.dismiss()
+    @ViewBuilder private func words(_ step: TourStep, _ point: TourPoint) -> some View {
+        Text(step.title).font(StyType.heading).foregroundStyle(Sty.ink).accessibilityAddTraits(.isHeader)
+        Text(point.text(tour)).font(StyType.body).foregroundStyle(Sty.inkMuted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func actions(_ step: TourStep, _ point: TourPoint, dots shown: Bool) -> some View {
+        let lastPoint = tour.sub >= visiblePoints(step).count - 1
+        let last = isLastStep
+        let scoped = tour.sectionFilter != nil
+        let dots = TOUR.indices.filter { $0 > 0 && (tour.has($0) || $0 < tour.step) } // the welcome has none
+        return HStack(spacing: StySize.space1) {
+            if shown && !scoped && tour.step > 0 && step.id != "ready" {
+                ForEach(dots, id: \.self) { i in
+                    Capsule().fill(i == tour.step ? Sty.honey : (i < tour.step ? Sty.borderStrong : Sty.border))
+                        .frame(width: i == tour.step ? 14 : 5, height: 5)
+                }
             }
-            return
+            Spacer(minLength: StySize.space2)
+            if !last || scoped { plain(tour.step == 0 ? "Not now" : "Skip", Sty.inkMuted) { finish() } }
+            if tour.before(tour.step) != nil || tour.sub > 0 { plain("Back", Sty.ink) { back() } }
+            if step.id == "first" {
+                Button("Make my notes") { makeFirst() }.buttonStyle(StyButtonStyle(primary: true)).fixedSize()
+            } else if step.id == "ready" {
+                let ink = tour.mine != nil && width == .regular // a tablet's first page by hand goes with the notes just made
+                Button(tour.mine.map { "Open \($0.subject)" } ?? "Start writing") { finish() }.buttonStyle(StyButtonStyle(primary: !ink)).lineLimit(1)
+                if ink { Button("Write a page by hand") { let trial = tour.trial; finish(); if !trial { GettingStarted.shared.go(.ink) } }.buttonStyle(StyButtonStyle(primary: true)) }
+            } else if point.tap == nil {
+                Button(tour.step == 0 ? "Show me round" : (last && lastPoint ? "Done" : "Next")) { next(step) }
+                    .buttonStyle(StyButtonStyle(primary: true))
+            }
         }
-        if tour.step == TOUR.count - 1 { finish(); return }
-        withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step += 1 }
+        .padding(.top, StySize.space2)
+        .animation(styMotion(.spring(duration: 0.3)), value: tour.step)
+    }
+
+    private func plain(_ text: String, _ colour: Color, _ act: @escaping () -> Void) -> some View {
+        Button(text, action: act).font(StyType.ui).foregroundStyle(colour).lineLimit(1).fixedSize()
+            .frame(minHeight: StySize.touch).padding(.horizontal, StySize.space2)
+    }
+
+    private func link(_ text: String, _ act: @escaping () -> Void) -> some View {
+        Button(text, action: act).font(StyType.ui).foregroundStyle(Sty.honeyText).frame(minHeight: StySize.touch).buttonStyle(.plain)
+    }
+
+    // The first step's form: a name, and up to three things about it (the core's tour.First says what notes they become).
+    private var form: some View {
+        VStack(alignment: .leading, spacing: StySize.space3) {
+            field(.subject, $first.subject, "Name", "A course, a trip, a project")
+            field(.know, $first.know, "What you know so far", "The trams are old and steep")
+            field(.todo, $first.todo, "What needs doing", "One thing on each line")
+            field(.wonder, $first.wonder, "What you want to find out", "Is it warm in May?")
+            if let firstError { Text(firstError).font(StyType.small).foregroundStyle(Sty.danger) }
+            link("Look round with sample notes instead") { typing = nil; forward() }
+        }
+        .padding(.top, StySize.space1)
+        .onChange(of: first) { firstError = nil }
+    }
+
+    private func field(_ f: FirstNotes.Field, _ text: Binding<String>, _ label: String, _ example: String) -> some View {
+        VStack(alignment: .leading, spacing: StySize.space1) {
+            Text(label).font(StyType.caption).foregroundStyle(Sty.inkMuted).accessibilityHidden(true)
+            Group {
+                if f == .subject { TextField(label, text: text, prompt: Text(example).foregroundColor(Sty.inkMuted)).submitLabel(.next).onSubmit { typing = .know } }
+                else { TextField(label, text: text, prompt: Text(example).foregroundColor(Sty.inkMuted), axis: .vertical).lineLimit(1...4) }
+            }
+            .textFieldStyle(.plain).font(StyType.body).foregroundStyle(Sty.ink)
+            .focused($typing, equals: f)
+            .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2).frame(minHeight: StySize.touch)
+            .stySurface(in: StyShape.md, border: Sty.borderStrong)
+        }
+    }
+
+    private func makeFirst() {
+        guard !first.isBlank else { firstError = "Give it a name and write something in at least one part."; return }
+        do {
+            tour.mine = try tour.trial ? tour.makeTrial(first) : onMakeFirst(first)
+            first = FirstNotes()
+            typing = nil
+            forward()
+        } catch { firstError = "Your notes couldn't be made. Try again." }
+    }
+
+    /// The last note joined: kept as a path. The line stands at once; if it can't be saved, it comes off and can be drawn again.
+    private func join() {
+        guard let mine = tour.mine else { return }
+        let order = tour.order
+        withAnimation(styMotion(.easeInOut(duration: 0.3))) { tour.joined = true; tour.joinFailed = false }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if tour.trial { return } // nothing is kept
+        Task {
+            do { try await onJoin(mine, order) } catch {
+                guard tour.mine != nil else { return }
+                withAnimation(styMotion(.easeInOut(duration: 0.3))) { tour.joined = false; tour.joinFailed = true; tour.order = [] }
+            }
+        }
+    }
+
+    private func forward() { withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step = tour.after(tour.step) } }
+
+    private func next(_ step: TourStep) {
+        if tour.sub < visiblePoints(step).count - 1 { tour.sub += 1; return }
+        if isLastStep { finish() } else { forward() }
     }
 
     private func back() {
         if tour.sub > 0 { tour.sub -= 1; return }
-        if let filter = tour.sectionFilter {
-            guard let prev = TOUR.indices.last(where: { $0 > 0 && $0 < tour.step && TOUR[$0].section == filter }) else { return }
-            let pts = visiblePoints(TOUR[prev])
-            withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = max(0, pts.count - 1); tour.step = prev }
-            return
-        }
-        guard tour.step > 0 else { return }
-        let prev = tour.step - 1
-        let pts = TOUR[prev].points
+        guard let prev = tour.before(tour.step) else { return }
         // Skip trailing tap-tab prompts when going backwards so the previous screen opens directly.
-        let targetSub = pts.lastIndex(where: { $0.tap == nil }) ?? 0
+        let targetSub = visiblePoints(TOUR[prev]).lastIndex(where: { $0.tap == nil }) ?? 0
         withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = targetSub; tour.step = prev }
     }
 
-    private func finish() {
+    private func finish(offerList: Bool = true) {
         let scoped = tour.sectionFilter != nil
-        let atList = TOUR.indices.contains(tour.step) && TOUR[tour.step].id == "next"
+        let atList = TOUR.indices.contains(tour.step) && TOUR[tour.step].id == "ready"
+        let folder = tour.mine?.folder
+        let trial = tour.trial
+        typing = nil
         tour.dismiss()
+        if trial { onTrialOver(); return }
         if !scoped { onSelectSection(.tabularium) }
+        if let folder { onOpenMine(folder) }
         // A full tour left before its last step still offers the list of what to try first; at that step it was shown.
-        if !scoped && !atList && !GettingStarted.shared.open.isEmpty { GettingStarted.shared.showing = true }
+        if offerList && !scoped && !atList && !GettingStarted.shared.open.isEmpty { GettingStarted.shared.showing = true }
+    }
+}
+
+/// What is typed at the first step.
+struct FirstNotes: Equatable {
+    enum Field { case subject, know, todo, wonder }
+    var subject = "", know = "", todo = "", wonder = ""
+
+    /// No name, or nothing about it (the core's tour.ErrBlank).
+    var isBlank: Bool {
+        func none(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return none(subject) || [know, todo, wonder].allSatisfy(none)
+    }
+
+    var name: String { subject.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    struct Made: Decodable { struct Note: Decodable { let title: String, text: String }; let folder: String, notes: [Note] }
+
+    /// The folder and notes these become (the core's TourFirstNotes).
+    func made() throws -> Made {
+        let o = try JSONEncoder().encode(["subject": subject, "know": know, "do": todo, "wonder": wonder])
+        return try JSONDecoder().decode(Made.self, from: Data(try CoreBridge.tourFirstNotes(String(decoding: o, as: UTF8.self)).utf8))
     }
 }
 
@@ -512,9 +700,75 @@ private struct HandTrail: SwiftUI.Shape {
     }
 }
 
+// MARK: The join chart
+
+/// The Nexus step's chart: the notes just made, joined by drawing a line through them (or by tapping each in turn).
+/// Drawn on a 342 by 300 grid, scaled to fit.
+private struct JoinChart: View {
+    let mine: TourMine
+    let onJoin: () -> Void
+    @ObservedObject private var tour = TourState.shared
+    @State private var finger: CGPoint?
+
+    private static let spots = [CGPoint(x: 74, y: 214), CGPoint(x: 168, y: 84), CGPoint(x: 270, y: 190)]
+    private var spots: [CGPoint] { Array(Self.spots.prefix(mine.notes.count)) }
+
+    var body: some View {
+        GeometryReader { geo in
+            let s = geo.size.width / 342
+            Canvas { g, _ in
+                g.scaleBy(x: s, y: s)
+                let pen = StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
+                for (a, b) in zip(tour.order, tour.order.dropFirst()) {
+                    g.stroke(HandTrail(from: spots[a], to: spots[b]).path(in: .zero), with: .color(Sty.honey), style: pen)
+                }
+                if let finger, let last = tour.order.last, !tour.joined {
+                    g.stroke(Path { $0.move(to: spots[last]); $0.addLine(to: finger) }, with: .color(Sty.honey.opacity(0.5)), style: pen)
+                }
+                for (i, p) in spots.enumerated() {
+                    let on = tour.order.contains(i)
+                    let star = Path { q in
+                        q.addLines((0..<8).map { k in
+                            let r: CGFloat = k % 2 == 1 ? 5 : 14, a = CGFloat(k) * .pi / 4
+                            return CGPoint(x: p.x + r * sin(a), y: p.y - r * cos(a))
+                        })
+                        q.closeSubpath()
+                    }
+                    g.fill(star, with: .color(on ? Sty.honey : Sty.ink))
+                    g.draw(Text(mine.notes[i].title).font(.custom("Caveat-SemiBold", size: 22)).foregroundColor(Sty.ink),
+                           at: CGPoint(x: p.x, y: p.y < 100 ? p.y - 28 : p.y + 32))
+                }
+                if tour.joined {
+                    g.draw(Text(mine.subject).font(.custom("Marcellus", size: 22)).foregroundColor(Sty.honeyText), at: CGPoint(x: 171, y: 278))
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                let p = CGPoint(x: v.location.x / s, y: v.location.y / s)
+                finger = p
+                if let i = spots.firstIndex(where: { hypot($0.x - p.x, $0.y - p.y) < 34 }) { add(i) } // a finger's width round it
+            }.onEnded { _ in finger = nil })
+        }
+        .aspectRatio(342 / 300, contentMode: .fit)
+        .accessibilityLabel("Your notes")
+        .accessibilityChildren {
+            ForEach(mine.notes.indices, id: \.self) { i in
+                Button(mine.notes[i].title) { add(i) }.accessibilityAddTraits(tour.order.contains(i) ? .isSelected : [])
+            }
+        }
+    }
+
+    private func add(_ i: Int) {
+        guard !tour.joined, !tour.order.contains(i) else { return }
+        tour.order.append(i)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if tour.order.count == mine.notes.count { finger = nil; onJoin() }
+    }
+}
+
 // MARK: The mesh chart
 
-/// Step VII's chart: the phone, tablet and computer, each joined to the atrium at home, drawn in like a pen sketch
+/// The mesh step's chart: the phone, tablet and computer, each joined to the atrium at home, drawn in like a pen sketch
 /// (docs/TOUR.md, mockup A). Drawn on a 342 by 452 grid, scaled to fit.
 struct MeshChart: View {
     @Environment(\.colorScheme) private var scheme

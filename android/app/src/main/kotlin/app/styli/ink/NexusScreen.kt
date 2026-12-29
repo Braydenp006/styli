@@ -115,11 +115,14 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                /** Each topic's icon, the SVG path the atrium's AI picked for it; "" where it picked none. */
                val topicIcon: Array<String> = emptyArray(),
                /** The map was made on this tablet by the on-device linking model, not sent by the atrium. */
-               val here: Boolean = false) {
+               val here: Boolean = false,
+               /** Made here with no linking model yet: the notes as they are, with no links between them. */
+               val plain: Boolean = false) {
     val size get() = ids.size
 
     /** The line a map shows while the atrium is away ("Saved map from 3 h ago. …", or why it is empty), or null for a live map. */
     val savedLine: String? get() = when {
+        plain -> if (size == 0) null else "These are your notes as they are. To link related ones, get the on-device linking model in Settings, On-device AI, or pair with an atrium."
         here -> LINKED_HERE
         saved.isNotEmpty() -> "Saved map from ${relativeTimeText(saved)}. The atrium can't be reached. New links show once it's back, or get the on-device linking model in Settings, On-device AI."
         away && synced.isNotEmpty() -> "Last synced with the atrium ${relativeTimeText(synced)}. The atrium can't be reached. Get the on-device linking model in Settings, On-device AI to link your notes here."
@@ -174,7 +177,7 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
                 Array(t.length()) { t.getJSONObject(it).optString("name") }, DoubleArray(t.length()) { t.getJSONObject(it).optDouble("tone", 0.0) },
                 o.optString("saved"), o.optBoolean("away"), o.optString("synced"),
                 topicIcon = Array(t.length()) { t.getJSONObject(it).optString("icon") },
-                here = o.optBoolean("here"),
+                here = o.optBoolean("here"), plain = o.optBoolean("plain"),
             )
         }
 
@@ -188,14 +191,17 @@ class NexusMap(val ids: Array<String>, val titles: Array<String>, val folders: A
 
         fun dot(links: Int) = 6f + min(links, 12) * 0.5f // 6 to 12 dp by how connected a note is (nexus.js DOT)
 
-        /** [Loading] while the core is still opening, so the chart's skeleton shows instead of saying the atrium is needed. */
-        fun readiness(hasCore: Boolean, openError: String?, hasFolder: Boolean, paired: Boolean, relatedHere: Boolean): Readiness {
+        /**
+         * [Loading] while the core is still opening, so the chart's skeleton shows instead of saying the atrium is needed. An
+         * open core always has a map: the atrium's, one linked here, or the notes as they are.
+         */
+        fun readiness(hasCore: Boolean, openError: String?, hasFolder: Boolean): Readiness {
             if (!hasCore) return when {
                 openError != null -> Readiness.Off(openError, offer = false)
                 !hasFolder -> Readiness.Off(NEXUS_NEEDS, offer = true)
                 else -> Readiness.Loading
             }
-            return if (paired || relatedHere) Readiness.Fetch else Readiness.Off(NEXUS_NEEDS, offer = true)
+            return Readiness.Fetch
         }
     }
 }
@@ -252,14 +258,14 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
         if (tour != null) { load = NexusLoad.Ready(tour.map); lastMap = null; local = emptyMap(); fromTour = true; return@LaunchedEffect }
         // A core that is still opening, or one that just opened, shows the chart's skeleton rather than saying the atrium is needed.
         if (core == null || !coreOpen) {
-            when (val r = NexusMap.readiness(false, core?.openError, root != null, false, false)) {
+            when (val r = NexusMap.readiness(false, core?.openError, root != null)) {
                 is NexusMap.Readiness.Off -> load = NexusLoad.Off(r.why, offer = r.offer)
                 NexusMap.Readiness.Loading, NexusMap.Readiness.Fetch -> if (load !is NexusLoad.Ready) load = NexusLoad.Loading
             }
             return@LaunchedEffect
         }
         val here = withContext(Dispatchers.IO) { core.relatedHere() } // the on-device linking model makes the map when the atrium can't
-        when (val r = NexusMap.readiness(true, null, root != null, core.status.paired, here)) {
+        when (val r = NexusMap.readiness(true, null, root != null)) {
             is NexusMap.Readiness.Off -> { load = NexusLoad.Off(r.why, offer = r.offer); return@LaunchedEffect }
             NexusMap.Readiness.Loading -> { if (load !is NexusLoad.Ready) load = NexusLoad.Loading; return@LaunchedEffect }
             NexusMap.Readiness.Fetch -> if (load !is NexusLoad.Ready) load = NexusLoad.Loading // the skeleton stays until the map is read

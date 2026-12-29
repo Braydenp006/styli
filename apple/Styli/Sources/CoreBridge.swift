@@ -125,6 +125,14 @@ final class CoreBridge: ObservableObject {
         return json
     }
 
+    /// The core's Mobile.tourFirstNotes: the folder and notes the tour's first step becomes, as JSON. Needs no open core.
+    nonisolated static func tourFirstNotes(_ typed: String) throws -> String {
+        var err: NSError?
+        let json = MobileTourFirstNotes(typed, &err) // a C function: the error comes back through the pointer
+        if let err { throw err }
+        return json
+    }
+
     /// The core's Mobile.importNoteFolder (ImportNotes.kt): brings in `src`, a note folder found by findNoteFolders inside
     /// the folder picked in Files, as notebooks in `notesDir`/Imported, and answers JSON. Apps cannot see each other's
     /// folders on iOS, so the person picks one in Files. Needs no open core. Blocks. Throws the core's sentence to show.
@@ -297,7 +305,7 @@ final class CoreBridge: ObservableObject {
                     guard let self else { return }
                     self.pairing = code.isEmpty ? .idle : .failed(code: code, message: message)
                     self.refresh()
-                    if code.isEmpty { self.start() }
+                    if code.isEmpty { GettingStarted.shared.complete(.pair); self.start() }
                 }
             })
         pairListener = listener

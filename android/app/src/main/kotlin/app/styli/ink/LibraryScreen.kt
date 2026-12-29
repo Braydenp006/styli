@@ -170,6 +170,7 @@ internal fun folderChoices(lib: Library, exclude: Folder? = null): List<Pair<Fol
 fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: StorageControls, onImport: (Folder) -> Unit, onExport: (NoteFile) -> Unit, onExportChosen: (NoteFile) -> Unit, onExportMany: (List<Any>) -> Unit, covers: CoverControls, sync: SyncCore, onConflict: (NoteFile) -> Unit, root: java.io.File? = null, copyInk: ((NoteFile, Folder, String) -> NoteFile)? = null, coreOpen: Boolean = true, onOpen: (NoteFile, Int) -> Unit) {
     // While a tour step shows the sample (TourOverlay.kt), every tab is given it in place of the notes folder.
     val tour = TourState.shown
+    val ownLib = lib; val ownUi = ui // the notes folder's own, whatever the tour shows
     @Suppress("NAME_SHADOWING") val lib = tour?.library ?: lib
     @Suppress("NAME_SHADOWING") val ui = tour?.ui ?: ui
     val sty = LocalSty.current
@@ -310,6 +311,18 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 ui.say(e.message ?: "Something went wrong.")
             }
         }
+    }
+    /** The tour's first notes: a folder named for the subject, and a Markdown note for each part written (the core's tourFirstNotes says what goes in them). Any that were made before an error stay. */
+    suspend fun makeFirst(first: FirstNotes): TourMine {
+        val made = first.made()
+        val folder = ownLib.newFolder(made.folder)
+        try {
+            return TourMine(first.name, folder, made.notes.map { (title, text) ->
+                val f = ownLib.addFile(folder, title, FileKind.MARKDOWN)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MarkdownDoc(f.disk!!).also { it.load() }.save(text) }
+                f.name to "${folder.name}/${f.name}.md"
+            }).also { GettingStarted.complete(context, StartBranch.FOLDER) }
+        } finally { ownUi.changed(); sync.rescan() }
     }
     /** Opens today's note in the Daily folder, making it (from the Daily template if there is one) when it is not there yet. */
     fun openToday() {
@@ -1314,11 +1327,20 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         RecordingFullView(recordingBar)
         // The first-run tour, offered once on an empty notes folder (TourOverlay.kt).
         androidx.compose.runtime.LaunchedEffect(lib.root) {
+            Shots.tour?.let(TourState::showForShots)
             TourState.maybeOffer(context, lib.root.files.isEmpty() && lib.root.folders.isEmpty())
         }
         TourOverlay(
             onSelectTab = { tab = it },
             onSettingsSync = { settings.section = SettingsSection.SYNC; tab = 4 },
+            onMakeFirst = { makeFirst(it) },
+            onJoin = { mine, order, done ->
+                cscope.launch {
+                    done(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.joinFirstNotes(mine.subject, order.map { mine.notes[it].second }) } }.isSuccess)
+                }
+            },
+            onOpenMine = { ownUi.openFolder = it },
+            onTrialOver = { settings.section = SettingsSection.DEVELOPERS; tab = 4; ownUi.say("That was a trial. Nothing in it was kept.") },
         )
         // A getting-started branch (the help buttons, Settings' Help, the card after the tour), carried out here.
         androidx.compose.runtime.LaunchedEffect(Unit) { GettingStarted.attach(context) }
@@ -1331,6 +1353,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 StartBranch.FOLDER -> { tab = 0; action = Action.NewFolder(here) }
                 StartBranch.DAILY -> { tab = 0; openToday() }
                 StartBranch.IMPORT -> { settings.section = SettingsSection.IMPORT; tab = 4 }
+                StartBranch.PAIR -> { settings.section = SettingsSection.SYNC; tab = 4 }
                 StartBranch.RECORD -> { tab = 2; ui.say("Tap Record to record your first meeting. Styli writes the transcript and fills out a note from it.") }
             }
         }
@@ -1470,7 +1493,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         )
         is Action.NewFolder -> NewFolderDialog({ action = null }) { name, color ->
             if (clash(name, a.parent.folders.map { it.name })) return@NewFolderDialog
-            action = null; ui.attempt(context, "make the folder") { lib.newFolder(name, color, a.parent) }
+            action = null
+            if (ui.attempt(context, "make the folder") { lib.newFolder(name, color, a.parent) }) GettingStarted.complete(context, StartBranch.FOLDER)
         }
         Action.ViewOptions -> ViewOptionsDialog(ui) { action = null }
         Action.MoveSelected -> MoveDialog(lib, null, { action = null }) { to ->

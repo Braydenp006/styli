@@ -34,6 +34,13 @@ final class NexusMapTest: XCTestCase {
         XCTAssertEqual("Saved map from 3 h ago. The atrium can't be reached. New links show once it's back, or get the on-device linking model in Settings, On-device AI.", kept.savedLine)
     }
 
+    func testAMapWithNoLinksSaysHowToGetThem() throws {
+        let node = #"{"id":"a","title":"A","folder":".","kind":"note","x":0,"y":0,"topic":-1}"#
+        func plain(_ nodes: String) throws -> NexusMap { try NexusMap.parse(#"{"nodes":["# + nodes + #"],"edges":[],"topics":[],"here":true,"plain":true}"#) }
+        XCTAssertEqual("These are your notes as they are. To link related ones, get the on-device linking model in Settings, On-device AI, or pair with an atrium.", try plain(node).savedLine)
+        XCTAssertNil(try plain("").savedLine) // the empty page says it
+    }
+
     func testAnEmptyMapWhileTheAtriumIsAwaySaysWhy() throws {
         let empty = #"{"nodes":[],"edges":[],"topics":[],"away":true"#
         let none = try NexusMap.parse(empty + "}")
@@ -46,12 +53,10 @@ final class NexusMapTest: XCTestCase {
 
     func testReadinessStaysLoadingWhileCoreStarts() {
         // The core opens a moment after launch: until then the map's skeleton shows, not the linking prompt.
-        XCTAssertEqual(.loading, NexusMap.readiness(hasCore: false, openError: nil, hasFolder: true, folderProblem: nil, paired: false, relatedHere: false))
-        XCTAssertEqual(.off("failed", offer: false), NexusMap.readiness(hasCore: false, openError: "failed", hasFolder: true, folderProblem: nil, paired: false, relatedHere: false))
-        XCTAssertEqual(.off("missing folder", offer: false), NexusMap.readiness(hasCore: false, openError: nil, hasFolder: false, folderProblem: "missing folder", paired: false, relatedHere: false))
-        XCTAssertEqual(.off(NexusMap.needsSource, offer: true), NexusMap.readiness(hasCore: true, openError: nil, hasFolder: true, folderProblem: nil, paired: false, relatedHere: false))
-        XCTAssertEqual(.fetch, NexusMap.readiness(hasCore: true, openError: nil, hasFolder: true, folderProblem: nil, paired: false, relatedHere: true))
-        XCTAssertEqual(.fetch, NexusMap.readiness(hasCore: true, openError: nil, hasFolder: true, folderProblem: nil, paired: true, relatedHere: false))
+        XCTAssertEqual(.loading, NexusMap.readiness(hasCore: false, openError: nil, hasFolder: true, folderProblem: nil))
+        XCTAssertEqual(.off("failed", offer: false), NexusMap.readiness(hasCore: false, openError: "failed", hasFolder: true, folderProblem: nil))
+        XCTAssertEqual(.off("missing folder", offer: false), NexusMap.readiness(hasCore: false, openError: nil, hasFolder: false, folderProblem: "missing folder"))
+        XCTAssertEqual(.fetch, NexusMap.readiness(hasCore: true, openError: nil, hasFolder: true, folderProblem: nil))
     }
 
     func testDotsGrowWithLinksUpToTwelve() {

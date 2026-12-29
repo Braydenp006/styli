@@ -137,3 +137,22 @@ func TestSavingAPath(t *testing.T) {
 	}
 	e.call(t, "PUT", "/api/paths/"+e.create(t, "x.md", "plain"), body, 404)
 }
+
+func TestFirstNotesAndTheirPath(t *testing.T) {
+	e := newEnv(t)
+	e.call(t, "POST", "/api/tour/first", map[string]string{"subject": "Lisbon"}, 400)
+	e.call(t, "POST", "/api/tour/first", map[string]any{"subject": "Lisbon", "know": "trams", "trial": true}, 201)
+	if groups, err := e.v.List(); err != nil || len(groups) != 0 { // a trial writes nothing
+		t.Fatalf("%v %v", groups, err)
+	}
+	made := e.call(t, "POST", "/api/tour/first", map[string]string{"subject": "Lisbon", "know": "trams", "wonder": "is it warm?"}, 201)
+	notes := made["notes"].([]any)
+	if made["folder"] != "Lisbon" || len(notes) != 2 {
+		t.Fatalf("%v", made)
+	}
+	at := []any{notes[1].(map[string]any)["path"], notes[0].(map[string]any)["path"]}
+	got := entries(e.openPath(t, e.call(t, "POST", "/api/tour/join", map[string]any{"title": "Lisbon", "notes": at}, 201)["id"].(string)))
+	if len(got) != 2 || got[0]["title"] != "What I wonder" || got[0]["state"] != entryHere {
+		t.Fatalf("%v", got)
+	}
+}

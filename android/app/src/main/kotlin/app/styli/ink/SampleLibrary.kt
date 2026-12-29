@@ -3,8 +3,7 @@ package app.styli.ink
 import app.styli.ink.proto.Template
 
 /**
- * Throwaway: fills a new library with made-up folders and notes so the Tabularium can be tried by hand.
- * Nothing is saved to disk yet, so this runs at every start. Remove it when saving exists.
+ * Fills a new library with made-up folders and notes, for CI's screenshots (Shots.kt).
  */
 fun Library.addSamples() {
     val lined = NewFileLook(template = Template.TEMPLATE_LINED)

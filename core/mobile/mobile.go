@@ -5,6 +5,7 @@
 package mobile
 
 import (
+	"encoding/json"
 	"runtime"
 	"time"
 
@@ -24,6 +25,38 @@ func Version() string {
 func TourSample() string {
 	b, _ := tour.Sample(time.Now()) // only fixed data: it cannot fail
 	return string(b)
+}
+
+// TourFirstNotes is what {"subject","know","do","wonder"} from the first start becomes: {"folder","notes":[{"title",
+// "text"}]} (see internal/tour.First). The app makes them with its own library.
+func TourFirstNotes(js string) (string, error) {
+	var in tour.First
+	if err := json.Unmarshal([]byte(js), &in); err != nil {
+		return "", err
+	}
+	folder, notes, err := in.Notes()
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(map[string]any{"folder": folder, "notes": notes})
+	return string(b), err
+}
+
+// JoinFirstNotes keeps the notes at these paths in the notes folder (a JSON list) as a path called title, in that
+// order. It must not be called on the UI thread: it waits for the notes to be written.
+func (c *Core) JoinFirstNotes(title, pathsJSON string) error {
+	var at []string
+	if err := json.Unmarshal([]byte(pathsJSON), &at); err != nil {
+		return err
+	}
+	if err := c.settle(); err != nil {
+		return err
+	}
+	if _, err := tour.Join(c.v, title, at); err != nil {
+		return pathPlain(err)
+	}
+	c.Rescan()
+	return nil
 }
 
 // PageDescription is what a screen reader says for page n (1 = the first, in grid order) of count pages of a

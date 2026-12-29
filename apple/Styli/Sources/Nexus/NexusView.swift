@@ -246,16 +246,14 @@ struct NexusView: View {
         if fromTour { fromTour = false; load = .loading } // not a moment of the sample map once the tour is over
         guard let api = core.api else {
             switch NexusMap.readiness(hasCore: false, openError: core.openError, hasFolder: folder.url != nil,
-                                      folderProblem: folder.problem, paired: false, relatedHere: false) {
+                                      folderProblem: folder.problem) {
             case .off(let why, let offer): load = .off(why, offer: offer)
             case .loading, .fetch: if case .ready = load {} else { load = .loading }
             }
             return
         }
-        // The on-device linking model makes the map when there is no atrium, or it can't be reached.
-        let (paired, here) = (try? await offMain { (api.paired(), api.relatedHere()) }) ?? (false, false)
-        switch NexusMap.readiness(hasCore: true, openError: nil, hasFolder: folder.url != nil, folderProblem: folder.problem,
-                                  paired: paired, relatedHere: here) {
+        let here = (try? await offMain { api.relatedHere() }) ?? false
+        switch NexusMap.readiness(hasCore: true, openError: nil, hasFolder: folder.url != nil, folderProblem: folder.problem) {
         case .off(let why, let offer): load = .off(why, offer: offer); return
         case .loading: if case .ready = load {} else { load = .loading }; return
         case .fetch: if case .ready = load {} else { load = .loading }

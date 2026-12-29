@@ -34,7 +34,7 @@ export const SECTIONS = [
   ] },
   { group: "Help & About", items: [
     s("About", "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM12 11v6M12 7.5h.01", "help tour replay getting started licences privacy legal"),
-    s("For developers", "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16", "preview cards update milestone crash empty"),
+    s("For developers", "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16", "preview cards update milestone crash empty welcome tour first start"),
   ] },
 ];
 

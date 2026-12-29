@@ -176,6 +176,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.audireRoutes(mux)
 	mux.HandleFunc("GET /api/legal/{name}", getLegal)
 	mux.HandleFunc("GET /api/tour/sample", getTourSample)
+	mux.HandleFunc("POST /api/tour/first", s.firstNotes)
+	mux.HandleFunc("POST /api/tour/join", s.joinFirstNotes)
 	mux.HandleFunc("GET /api/notes", s.listNotes)
 	mux.HandleFunc("GET /api/search/meaning", s.searchMeaning)
 	mux.HandleFunc("GET /api/paths", s.listPaths)
@@ -572,6 +574,60 @@ func getTourSample(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(b)
+}
+
+// firstNotes makes the first start's own notes (tour.MakeFirst). A trial, from Settings, For developers, is only told
+// what they would be.
+func (s *server) firstNotes(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		tour.First
+		Trial bool `json:"trial"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	var folder string
+	var notes []tour.FirstNote
+	var err error
+	if req.Trial {
+		folder, notes, err = req.Notes()
+	} else {
+		folder, notes, err = tour.MakeFirst(s.Vault, req.First)
+	}
+	for _, n := range notes { // those made before an error too
+		if n.ID != "" {
+			s.reindex(n.ID)
+		}
+	}
+	if errors.Is(err, tour.ErrBlank) {
+		fail(w, http.StatusBadRequest, "blank", err.Error())
+		return
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"folder": folder, "notes": notes})
+}
+
+// joinFirstNotes keeps them as a path (tour.Join).
+func (s *server) joinFirstNotes(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Title string   `json:"title"`
+		Notes []string `json:"notes"` // their paths from the vault root
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	g, err := tour.Join(s.Vault, req.Title, req.Notes)
+	if err != nil {
+		s.pathFail(w, err)
+		return
+	}
+	s.reindex(g.ID)
+	writeJSON(w, http.StatusCreated, map[string]string{"id": g.ID})
 }
 
 func getLegal(w http.ResponseWriter, r *http.Request) {

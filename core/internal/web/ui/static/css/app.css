@@ -149,15 +149,32 @@ body.is-dragging .ftree-row { cursor: copy; }
 .tour-card.at-top { top: var(--space-4); }
 .tour-card.at-bottom { bottom: var(--space-4); }
 .tour-card.at-middle { top: 50%; transform: translate(-50%, -50%); }
-.tour-count { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+.tour-card { max-height: calc(100vh - 2 * var(--space-4)); overflow-y: auto; }
 .tour-title { margin: 0; font: 400 22px/28px var(--font-display); color: var(--ink); }
 .tour-body { margin: 0; font: 400 15px/24px var(--font-sans); color: var(--ink-muted); }
 .tour-actions { display: flex; align-items: center; gap: 6px; margin-top: var(--space-2); }
 .tour-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--border); }
 .tour-dot.is-done { background: var(--border-strong); }
 .tour-dot.is-on { width: 18px; background: var(--honey); }
+@media (max-width: 480px) { .tour-dot { display: none; } } /* no room beside the buttons */
 .tour-actions .tour-skip { margin-left: auto; }
-:root.calm .sty-accordion,:root.calm .sty-accordion.is-open{transition: none;} :root.calm .tour-mesh .d,:root.calm .tour-mesh .f,:root.calm .tour-trail.is-drawing{animation: none; stroke-dashoffset: 0; opacity: 1;}
+.tour-dot:last-of-type + .sty-btn:not(.tour-skip) { margin-left: auto; }
+.tour-link { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; font: 500 15px/20px var(--font-sans); color: var(--honey-text); cursor: pointer; }
+.tour-link:hover { text-decoration: underline; }
+.tour-form { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-2); }
+.tour-field { display: flex; flex-direction: column; gap: var(--space-1); }
+.tour-field label { font: 500 14px/20px var(--font-sans); color: var(--ink); }
+.tour-field textarea { resize: none; field-sizing: content; max-height: 120px; }
+/* Their first notes, to join by drawing a line through them. */
+.tour-join { width: min(560px, 100%); height: auto; max-height: calc(100vh - 260px); align-self: flex-start; touch-action: none; user-select: none; cursor: crosshair; }
+.join-hit { fill: transparent; }
+.join-star path { fill: var(--surface); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; transition: fill .2s ease-out; }
+.join-star.is-on path { fill: var(--honey); }
+.join-star text { font: 500 13px var(--font-sans); fill: var(--ink); }
+.join-star { outline: none; } .join-star:focus-visible .join-hit { stroke: var(--honey-text); stroke-width: 2; }
+.join-line { fill: none; stroke: var(--honey); stroke-width: 2.2; stroke-linecap: round; } .join-line.is-loose { stroke-dasharray: 1 6; }
+.join-name { font-family: var(--font-display); fill: var(--ink); opacity: 0; transition: opacity .6s ease-out .2s; } .tour-join.is-joined .join-name { opacity: 1; }
+:root.calm .sty-accordion,:root.calm .sty-accordion.is-open,:root.calm .join-star path,:root.calm .join-name{transition: none;} :root.calm .tour-mesh .d,:root.calm .tour-mesh .f,:root.calm .tour-trail.is-drawing{animation: none; stroke-dashoffset: 0; opacity: 1;}
 
 .folderview { flex: 1 1 auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; overflow-x: clip; } /* the closed drawer waits past the edge */
 @media (min-width: 900px) { .folderview { padding: var(--space-5) var(--space-6); } }

@@ -164,13 +164,21 @@ type hereMap struct {
 	Edges  []hereEdge  `json:"edges"`
 	Topics []hereTopic `json:"topics"`
 	Here   bool        `json:"here"`
+	Plain  bool        `json:"plain,omitempty"` // no linking model yet: the notes, with no links between them
 }
 
-// nexusHere builds the Nexus from the notes on this device.
+// nexusHere builds the Nexus from the notes on this device: with no linking model, the notes as they are.
 func (c *Core) nexusHere() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	all, _, _, err := c.readHere(ctx)
+	plainMap := !c.linksOn()
+	var all []localai.Linked
+	var err error
+	if plainMap {
+		all, err = localai.Unread(c.v)
+	} else {
+		all, _, _, err = c.readHere(ctx)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -227,7 +235,7 @@ func (c *Core) nexusHere() (string, error) {
 		name := topicName(members[t])
 		topics[t] = hereTopic{Name: name, Tone: m.Tones[t], Icon: aiqueue.TopicIconPath(aiqueue.TopicIconDefault)}
 	}
-	b, err := json.Marshal(hereMap{Nodes: nodes, Edges: edges, Topics: topics, Here: true})
+	b, err := json.Marshal(hereMap{Nodes: nodes, Edges: edges, Topics: topics, Here: true, Plain: plainMap})
 	return string(b), err
 }
 

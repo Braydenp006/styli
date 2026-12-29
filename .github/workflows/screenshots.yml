@@ -155,6 +155,11 @@ jobs:
               capture "out/android-shots/$1-canvas.png" app.styli.ink/.MainActivity --ez styliShots true --ez styliNote true
               capture "out/android-shots/$1-panel.png" app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 0 --ez styliPanel true
               capture "out/android-shots/$1-audire-open.png" app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 2 --ez styliAudireOpen true
+              case "$1" in phone-light|tablet-light)
+                for st in welcome first join mesh devices ready; do # steps of the first-run tour
+                  capture "out/android-shots/$1-tour-$st.png" app.styli.ink/.MainActivity --ez styliShots true --es styliTour "$st"
+                done ;;
+              esac
               capture "out/android-shots/$1-local-ai.png" app.styli.ink/.MainActivity --ez styliShots true --ei styliTab 4 --es styliSettingsSection localAI
             fi
           }
@@ -227,9 +232,9 @@ jobs:
             adb emu fold || true
             sleep 4
             shoot "fold-outer-light" || true
-            # The fold pictures in the log too, small, so they can be looked at without downloading the artifact.
+            # The fold and tour pictures in the log too, small, so they can be looked at without downloading the artifact.
             ( python3 -m pip install --quiet --break-system-packages pillow >/dev/null 2>&1 || python3 -m pip install --quiet pillow >/dev/null 2>&1
-              for f in out/android-shots/fold-*.png; do
+              for f in out/android-shots/fold-*.png out/android-shots/*-tour-*.png; do
                 [ -f "$f" ] || continue
                 n=$(basename "$f" .png)
                 python3 -c 'import sys; from PIL import Image; i = Image.open(sys.argv[1]).convert("RGB"); i.thumbnail((1000, 1000)); i.save(sys.argv[2], quality=60)' "$f" "/tmp/$n.jpg" || continue

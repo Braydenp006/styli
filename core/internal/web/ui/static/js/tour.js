@@ -1,42 +1,61 @@
 // The first-run tour (docs/TOUR.md), as the apps' TourOverlay. Each step shows the real screen, filled with the atrium's
 // sample (GET /api/tour/sample: a small library, its trash, two recordings and a large made-up Nexus map): while a step
 // shows it, api.js answers the screens' reads from it, so they draw the sample and never the vault, and nothing is
-// written. The tour's layer covers the screen, so it takes no clicks; it dims all but the part a step explains, rings it
+// written. At the first start it opens on something of the person's own: a few notes about one thing, made for real,
+// which the steps after it then show in the Tabularium and the Nexus. The tour's layer covers the screen, so it takes no clicks; it dims all but the part a step explains, rings it
 // in honey and draws a hand-drawn trail to it from the caption.
 
 import { calm } from "./a11y.js";
 import { api, answerFromTour } from "./api.js";
 import { h } from "./dom.js";
+import { href } from "./router.js";
+import { startDone, startRows } from "./startcard.js";
 
 const DONE = "styli.tour.done";
 
 const SVG = "http://www.w3.org/2000/svg";
 
-const MESH_TEXT = "Styli works on its own. Link your phone, tablet and computer through an atrium at home to keep every note in step, hand heavy AI jobs to the strongest machine, and keep backups, with no cloud in between.";
+// How devices keep in step, said over the mesh chart. Each device syncs with the atrium, never with another device.
+const MESH_POINTS = [
+  "Styli works on one device, with nothing else to set up. Your notes are files in a folder on it. Add more devices and they stay in step, with no account and no cloud.",
+  "One of them is the atrium: it holds every note, and the others sync with it. Pick a computer or a small server that stays on, and back up its notes folder.",
+  "At home your devices find the atrium over Wi-Fi. Away, they reach it through your own VPN. With neither, keep writing: changes catch up later, and if two devices changed the same words, Styli keeps both and asks you.",
+  "To add a device, type the four magic words the atrium shows, then check that both screens show the same symbols. After that they sync by themselves.",
+];
+// Where the other apps are. The site's front page, with no link: its downloads open with the first release.
+const SITE = "styli.ink";
 
 // A point's target is a CSS selector; a point whose target isn't on the page is left out. A point with a third part asks
 // the person to open that section from the rail themselves (the tour goes on when they do), so they learn the way round.
 const open = (tab, text) => [`.sty-tab[data-tab='${tab}']`, text, tab];
 const AI_TEXT = "An AI you run yourself, on your atrium or on your phone or tablet, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server.";
 // The steps drawn as a chart on a plain page, with no spotlight.
-const CHART_STEPS = new Set(["mesh", "ai"]);
+const CHART_STEPS = new Set(["mesh", "ai", "join"]);
 
 const STEPS = [
   { id: "welcome", route: "#/", sample: false, title: "Welcome to Styli", points: [
-    [null, "A short tour of your notes, the Nexus, Audire and Trash. It uses sample notes, so nothing of yours changes."],
+    [null, "Write by hand, type or record. Styli keeps it all as plain files on your own devices, and shows you how your notes connect."],
   ] },
-  { id: "tabularium", route: "#/", sample: true, title: "Your Tabularium", points: [
-    ["main .fv-tools .sty-search", "Every notebook, Markdown note and PDF lives here. Search them by name."],
-    [".ftree", "Folders keep related notes together, with folders inside them as deep as you like."],
-    [".fv-list, .fv-grid", "Your notes, newest first. Open one to read or write in it."],
-    ["main .sty-btn--primary", "Make a new note here."],
-    [".fv-quick", "Tap Quick note to jot something down fast, or hold it to open today's daily note."],
+  { id: "first", route: "#/", sample: false, title: "Start with something of yours", when: () => intro && !mine, points: [
+    [null, "Name one thing you're working on or thinking about, and put down what comes to mind. Each part becomes a note."],
+  ] },
+  { id: "tabularium", route: () => mine ? href.folder(mine.folder) : "#/", sample: () => !mine, title: "The Tabularium", points: [
+    [".fv-covers", () => mine ? "Everything you write is kept here, newest first. These are the notes you just made. Open one to read it or carry on writing."
+      : "Everything you write is kept here, newest first. Open a note to read it or carry on writing. These ones are samples."],
+    [".ftree", () => mine ? `Folders keep related notes together, as deep as you like. Yours are in ${mine.folder}.` : "Folders keep related notes together, with folders inside them as deep as you like."],
+    ["main .fv-tools .sty-search", "Search your notes by name or by what they say."],
+    ["main .sty-btn--primary", "Make a new note here, from a template if you have one."],
+    [".fv-quick, .menubar-quick", "Quick note is for jotting something down fast."],
     open("nexus", "Now open Nexus to see how your notes link together."),
   ] },
-  { id: "nexus", route: "#/nexus", sample: true, light: true, title: "Your Nexus", points: [
-    [null, "As you write, Styli links related notes and gathers them into topics, until your notes form a map of what you know. This one is made up; yours grows with your notes."],
+  { id: "join", route: "#/nexus", sample: false, title: "The Nexus", when: () => mine?.notes.length > 1, points: [
+    [null, () => joined ? `That's a path now, called ${mine.subject}. A path leads through your notes in the order you choose. You'll find it here, under Paths.`
+      : "The Nexus is a map of your notes, and these are yours so far. Draw a line from one to the next, in the order you'd read them."],
   ] },
-  { id: "nexus-views", route: "#/nexus", sample: true, title: "Clusters and the list", points: [
+  { id: "nexus", route: "#/nexus", sample: true, light: true, title: "As it grows", points: [
+    [null, "With an AI of your own set up, Styli links related notes for you and gathers them into topics. This map is made up, to show what a few hundred notes come to."],
+  ] },
+  { id: "nexus-views", route: "#/nexus", sample: true, title: "Finding your way on the map", points: [
     [".nexus-tools .sty-search", "Search for a note or a folder to find it on the map."],
     [".nexus-cluster", "Pick one cluster to see that topic on its own, or all of them."],
     [".nexus-list-btn", "List shows the same notes as a list, grouped by topic."],
@@ -46,29 +65,38 @@ const STEPS = [
     open("audire", "Next, open Audire for your recordings."),
   ] },
   { id: "audire", route: "#/audire", sample: true, title: "Audire", points: [
-    [".audire-record", "Record a meeting or a voice note. Styli writes the transcript and writes up a note from it."],
+    [".audire-record, .audire-list", "Audire is for what's said out loud: a meeting, a lecture, a thought. Record it here, and Styli writes the transcript and a note from it."],
     [".audire-list", "Each recording keeps its audio and its transcript, with who said what."],
     open("trash", "Open Trash to see where deleted notes go."),
   ] },
   { id: "trash", route: "#/trash", sample: true, title: "Trash", points: [
     [".trash-list", "Deleted notes wait here first, so nothing is lost by accident. Restore them, or delete them for good from this device or everywhere."],
-    open("settings", "Last, open Settings: your other devices."),
+    open("settings", "Last, open Settings, to see how your devices work together."),
   ] },
-  { id: "mesh", route: "#/settings", sample: false, title: "Beyond one device", points: [[null, MESH_TEXT]] },
+  { id: "mesh", route: "#/settings", sample: false, title: "Keeping your devices in step", points: MESH_POINTS.map((text) => [null, text]) },
   { id: "ai", route: "#/settings", sample: false, title: "What your AI does", points: [[null, AI_TEXT]] },
-  { id: "pair", route: "#/settings", sample: false, title: "Link your first device", points: [
-    [null, "Pick one device as your atrium, an always-on computer or tablet at home, then pair the others with four magic words over your Wi-Fi or VPN. Replay this tour any time from Settings, About."],
+  { id: "devices", route: "#/settings", sample: false, title: "Styli on your other devices", points: [
+    [null, `Styli has an app for your phone, tablet and computer, and a server for the machine that stays on. You'll find them all at ${SITE}. Install one, then pair it here in Settings, under Devices.`],
+  ] },
+  { id: "ready", route: () => mine ? href.folder(mine.folder) : "#/", sample: () => !mine, title: "That's the whole of it", points: [
+    [null, () => (mine ? `${mine.subject} is in your Tabularium whenever you want it.` : "Your Tabularium is ready for your first note.") + " When you have a minute, these are worth a try. The Help menu keeps the list."],
   ] },
 ];
 
 let active = false;
 let step = 0;
 let sub = 0;
+let intro = false; // the first start, not a replay
+let trial = false; // For developers' run of a first start on an atrium with notes: a made-up library, and nothing kept
+let own = null; // the trial's library, in the API's shapes: empty, then with the notes made
+let mine = null; // the notes made at the first step: {subject, folder, notes:[{title, path}]}
+let joined = false; // and they were joined into a path
 let sample = null; // the atrium's sample, as the screens' reads are answered from it
 let shim = false; // the screens are reading the sample
 let layer = null;
 let ticker = 0;
 let drawnFor = ""; // the point the trail was last drawn in for
+let point = null; // the point shown, whatever else has loaded since
 let lastHole = null; // kept while the next part is not on screen yet, so the spotlight never blinks off
 
 /** What the Nexus shows for the tour now: its map building itself, or the sample path (by note ids); null for nothing. */
@@ -80,17 +108,19 @@ export function tourNexus() {
   return null;
 }
 
-/** The first start, on an empty notes folder: offer the tour once. */
+/** The first start, on an empty notes folder: offer the tour once. Whether it did. */
 export async function maybeOfferTour() {
-  if (active || localStorage.getItem(DONE) === "1") return;
+  if (active || localStorage.getItem(DONE) === "1") return false;
   try {
     const res = await api.get("/api/notes?limit=1");
-    if (Array.isArray(res?.notes) && res.notes.length === 0) startTour({ fromIntro: true });
-  } catch { /* offline or signed out: not now */ }
+    if (!Array.isArray(res?.notes) || res.notes.length) return false;
+    await startTour({ fromIntro: true });
+    return active;
+  } catch { return false; /* offline or signed out: not now */ }
 }
 
-/** Starts the tour: at the welcome, or (Settings, About, Replay tour) at its first step. */
-export async function startTour({ fromIntro = false } = {}) {
+/** Starts the tour: at the welcome, or (Settings, About, Replay tour) at its first step. [asTrial]: a first start, with nothing kept. */
+export async function startTour({ fromIntro = false, asTrial = false } = {}) {
   if (active) return;
   try {
     sample = await api.get("/api/tour/sample");
@@ -98,38 +128,51 @@ export async function startTour({ fromIntro = false } = {}) {
     return; // shortcut: an atrium too old to have the sample shows no tour; it is the same build as this page, so only a stale tab
   }
   active = true;
+  intro = fromIntro;
+  trial = asTrial;
+  own = trial ? ownShapes("", []) : null;
+  made = null;
+  mine = null;
+  joined = false;
+  point = null;
   layer = h("div", { class: "tour-layer", role: "dialog", "aria-modal": "true", "aria-labelledby": "tour-title" });
   layer.addEventListener("click", (e) => { // a click on the section a point asks for opens it, and the tour goes on
-    const [sel, , tab] = points()[sub];
+    const [sel, , tab] = point || [];
     const r = tab && find(sel)?.getBoundingClientRect();
-    if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) go(step + 1);
+    if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) go(after(step));
   });
   document.body.append(layer);
   document.addEventListener("keydown", onKey, true);
   ticker = setInterval(place, 250); // the screens load and lay out under the tour: follow them
   window.addEventListener("resize", place);
-  go(fromIntro ? 0 : 1);
+  go(fromIntro ? 0 : after(0));
 }
+
+// The steps this tour has: a replay makes no notes, and the step that joins them needs two.
+const has = (st) => !st.when || st.when();
+const after = (i) => { do i++; while (STEPS[i] && !has(STEPS[i])); return i; };
+const before = (i) => { do i--; while (i > 0 && !has(STEPS[i])); return i; };
+const say = (text) => (typeof text === "function" ? text() : text);
 
 function end(next = "#/") {
   active = false;
-  localStorage.setItem(DONE, "1");
+  if (!trial) localStorage.setItem(DONE, "1");
   clearInterval(ticker);
   window.removeEventListener("resize", place);
   document.removeEventListener("keydown", onKey, true);
   layer?.remove();
   layer = null;
   setShim(false);
-  location.hash = next;
-  if (next === "#/") import("./startcard.js").then((m) => m.startCard()); // not over the pairing just asked for
+  location.hash = trial ? "#/settings" : next;
 }
 
-function setShim(on) {
-  if (on === shim) {
+function setShim(on, from = null) {
+  if (on === shim && from === made) {
     document.dispatchEvent(new CustomEvent("styli:tour", { detail: { reload: false } }));
     return;
   }
   shim = on;
+  made = from;
   answerFromTour(on ? answer : null);
   document.dispatchEvent(new CustomEvent("styli:tour", { detail: { reload: true } }));
 }
@@ -139,17 +182,19 @@ function go(i, atEnd = false) {
   sub = 0;
   lastHole = null;
   const st = STEPS[i];
-  setShim(st.sample);
-  if (location.hash !== st.route) location.hash = st.route;
+  const sampled = typeof st.sample === "function" ? st.sample() : st.sample;
+  // A trial's own steps read its made-up library, never the vault.
+  setShim(sampled || trial, sampled ? (theSample ??= shapes(sample)) : own);
+  if (location.hash !== say(st.route)) location.hash = say(st.route);
   window.scrollTo(0, 0);
   document.querySelectorAll(".page, .folderview, .audire-page, .trash-view").forEach((el) => { el.scrollTop = 0; });
   // The card changes once the new screen has drawn the parts it points at (or after a moment, for a part that is not
   // there), so it doesn't flash a stand-in first.
-  const until = performance.now() + 700;
+  const until = performance.now() + 1500;
   const wanted = st.points.filter(([sel, , tab]) => sel && !tab);
   const ready = () => {
     if (!layer || step !== i) return;
-    if (performance.now() < until && wanted.length && !wanted.some(([sel]) => find(sel))) { requestAnimationFrame(ready); return; }
+    if (performance.now() < until && wanted.length && !find(wanted[0][0])) { requestAnimationFrame(ready); return; }
     if (atEnd) {
       const pts = points();
       let lastNonTap = pts.length - 1;
@@ -163,7 +208,10 @@ function go(i, atEnd = false) {
 
 // The first element a selector names that is on screen now (a page may keep hidden copies).
 function find(sel) {
-  return [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length && e.getBoundingClientRect().width > 0) || null;
+  return [...document.querySelectorAll(sel)].find((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.left < window.innerWidth && r.right > 0; // a closed drawer waits past the edge
+  }) || null;
 }
 
 function points() {
@@ -174,13 +222,13 @@ function points() {
 
 function next() {
   if (sub < points().length - 1) { sub++; render(); return; }
-  if (step === STEPS.length - 1) { end("#/settings/pair"); return; }
-  go(step + 1);
+  if (step === STEPS.length - 1) { end(mine ? href.folder(mine.folder) : "#/"); return; }
+  go(after(step));
 }
 
 function back() {
   if (sub > 0) { sub--; render(); return; }
-  if (step > 0) go(step - 1, true);
+  if (step > 0) go(before(step), true);
 }
 
 function onKey(e) {
@@ -196,33 +244,46 @@ function render() {
   const st = STEPS[step];
   const pts = points();
   sub = Math.min(sub, pts.length - 1);
-  const [, text] = pts[sub];
+  point = pts[sub];
+  const text = say(point[1]);
   const last = step === STEPS.length - 1;
-  const count = STEPS.length - 1; // the welcome is not counted
-  const skip = h("button", { class: "sty-btn sty-btn--ghost tour-skip", type: "button", onclick: () => end() }, step === 0 ? "Not now" : last ? "Do it later" : "Skip");
-  const prev = step > 0 ? h("button", { class: "sty-btn sty-btn--ghost", type: "button", onclick: back }, "Back") : null;
-  const goBtn = pts[sub][2] ? null : h("button", { class: "sty-btn sty-btn--primary", type: "button", onclick: next }, step === 0 ? "Take the tour" : last ? "Pair a device" : "Next");
+  const inTour = STEPS.map((_, i) => i).filter((i) => i > 0 && (has(STEPS[i]) || i < step)); // the welcome has no dot
+  const button = (label, look, onclick) => h("button", { class: `sty-btn sty-btn--${look}`, type: "button", onclick }, label);
+  const skip = last ? null : button(step === 0 ? "Not now" : "Skip", "ghost", () => end());
+  skip?.classList.add("tour-skip");
+  const prev = step > 0 ? button("Back", "ghost", back) : null;
+  let goBtn = null, body = null;
+  if (st.id === "first") {
+    ({ form: body, submit: goBtn } = firstForm());
+  } else if (!pts[sub][2]) {
+    goBtn = button(step === 0 ? "Show me round" : last ? (mine ? `Open ${mine.subject}` : "Start writing") : "Next", "primary", next);
+  }
+  if (step === 0) body = h("button", { class: "tour-link", type: "button", onclick: () => end("#/settings/pair") }, "I already use Styli on another device");
+  if (last) body = h("ul", { class: "start-list" }, startRows({ before: () => end(), trial }));
   const card = h("div", { class: "tour-card" },
-    step > 0 ? h("div", { class: "tour-count" }, `${roman(step)} of ${roman(count)}`) : null,
     h("h2", { class: "tour-title", id: "tour-title" }, st.title),
-    h("p", { class: "tour-body" }, text),
+    h("p", { class: "tour-body", "aria-live": "polite" }, text),
+    body,
     h("div", { class: "tour-actions" },
-      ...(step > 0 ? STEPS.slice(1).map((_, k) => h("span", { class: "tour-dot" + (k + 1 === step ? " is-on" : k + 1 < step ? " is-done" : "") })) : []),
+      ...(step > 0 ? inTour.map((i) => h("span", { class: "tour-dot" + (i === step ? " is-on" : i < step ? " is-done" : "") })) : []),
       skip, prev, goBtn));
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "tour-svg");
   svg.setAttribute("aria-hidden", "true");
   layer.classList.toggle("is-light", Boolean(st.light));
-  layer.replaceChildren(...(st.id === "mesh" ? [meshPage()] : st.id === "ai" ? [aiPage()] : [svg]), card);
-  (goBtn || prev || skip).focus({ preventScroll: true });
+  const chart = CHART_STEPS.has(st.id) && layer.dataset.step === st.id && layer.querySelector(".tour-mesh-page"); // drawn once for all the step's points
+  layer.dataset.step = st.id;
+  if (chart) layer.querySelector(".tour-card").replaceWith(card);
+  else layer.replaceChildren(...(st.id === "mesh" ? [meshPage()] : st.id === "ai" ? [aiPage()] : st.id === "join" ? [joinPage()] : [svg]), card);
+  (st.id === "first" ? body.querySelector("input") : goBtn || prev || skip).focus({ preventScroll: true });
   place();
 }
 
 // Puts the spotlight, ring, trail and caption where the part this point explains is now.
 function place() {
-  if (!layer) return;
+  if (!layer || !point) return;
   const st = STEPS[step];
-  const [sel, , isTab] = points()[sub];
+  const [sel, , isTab] = point;
   const card = layer.querySelector(".tour-card");
   const svg = layer.querySelector(".tour-svg");
   const W = window.innerWidth, H = window.innerHeight;
@@ -258,6 +319,120 @@ function place() {
     }
   }
   svg.innerHTML = parts.join("");
+}
+
+// The first step's form: a name, and up to three things about it. The server makes the notes (tour.MakeFirst).
+const typed = { subject: "", know: "", do: "", wonder: "" }; // kept if they go back
+function firstForm() {
+  const error = h("p", { class: "field-error", role: "alert", hidden: true });
+  const field = (key, label, el) => {
+    el.id = `tour-${key}`;
+    el.value = typed[key];
+    el.addEventListener("input", () => { typed[key] = el.value; error.hidden = true; });
+    return h("div", { class: "tour-field" }, h("label", { for: el.id }, label), el);
+  };
+  const line = (placeholder) => h("textarea", { class: "sty-input", rows: "1", placeholder });
+  const submit = h("button", { class: "sty-btn sty-btn--primary", type: "submit", form: "tour-first" }, "Make my notes");
+  const form = h("form", { id: "tour-first", class: "tour-form", novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    try {
+      if (trial) answerFromTour(null); // for this one request, which only asks what the notes would be
+      const asked = api.post("/api/tour/first", { ...typed, trial });
+      if (trial) answerFromTour(answer);
+      mine = { subject: typed.subject.trim(), ...await asked };
+      Object.keys(typed).forEach((k) => { typed[k] = ""; });
+      if (trial) own = ownShapes(mine.folder, mine.notes);
+      else {
+        startDone("folder");
+        document.dispatchEvent(new CustomEvent("styli:notes-imported", { detail: mine.notes.map((n) => n.id) })); // the lists read again
+      }
+      go(after(step));
+    } catch (err) {
+      error.textContent = err?.code === "blank" ? "Give it a name and write something in at least one part." : "Your notes couldn't be made. Try again.";
+      error.hidden = false;
+      submit.disabled = false;
+    }
+  } },
+  field("subject", "Name", h("input", { class: "sty-input", type: "text", maxlength: "100", autocomplete: "off", placeholder: "A course, a trip, a project" })),
+  field("know", "What you know so far", line("The trams are old and steep")),
+  field("do", "What needs doing", line("One thing on each line")),
+  field("wonder", "What you want to find out", line("Is it warm in May?")),
+  error,
+  h("button", { class: "tour-link", type: "button", onclick: () => go(after(step)) }, "Look round with sample notes instead"));
+  return { form, submit };
+}
+
+// Where the notes sit on the join step's chart, a 342 by 300 grid.
+const SPOTS = [[74, 214], [168, 84], [270, 190]];
+
+/** Which note a point on the chart is on, or -1: a finger's width round it. */
+export const spotAt = (x, y, n) => SPOTS.slice(0, n).findIndex(([a, b]) => Math.hypot(a - x, b - y) < 34);
+
+// The join step's chart: their notes, to be joined by drawing a line through them (or by clicking each in turn, or from
+// the keyboard). Joining the last keeps them as a path.
+let order = [];
+function joinPage() {
+  const notes = mine.notes;
+  if (!joined) order = [];
+  const el = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const pt = (i) => ({ x: SPOTS[i][0], y: SPOTS[i][1] });
+  const line = el("path", { class: "join-line" });
+  const loose = el("path", { class: "join-line is-loose" });
+  const name = el("text", { class: "carved join-name", x: 171, y: 280, "text-anchor": "middle", "font-size": 22 });
+  name.textContent = mine.subject;
+  const svg = el("svg", { class: "tour-join", viewBox: "0 0 342 300", role: "group", "aria-label": "Your notes" });
+  svg.append(line, loose);
+  const stars = notes.map((n, i) => {
+    const { x, y } = pt(i);
+    const g = el("g", { class: "join-star", tabindex: "0", role: "button", "aria-pressed": "false" });
+    const star = [...Array(8)].map((_, k) => { const r = k % 2 ? 5 : 14, a = (k * Math.PI) / 4; return `${(x + r * Math.sin(a)).toFixed(1)} ${(y - r * Math.cos(a)).toFixed(1)}`; });
+    const label = el("text", { x, y: y < 100 ? y - 24 : y + 36, "text-anchor": "middle" });
+    label.textContent = n.title;
+    g.append(el("circle", { cx: x, cy: y, r: 30, class: "join-hit" }), el("path", { d: `M${star.join("L")}Z` }), label);
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); add(i); } });
+    return g;
+  });
+  svg.append(...stars, name);
+  const draw = () => {
+    line.setAttribute("d", order.slice(1).map((b, k) => handTrail(pt(order[k]), pt(b))).join(""));
+    stars.forEach((g, i) => { const on = order.includes(i); g.classList.toggle("is-on", on); g.setAttribute("aria-pressed", String(on)); });
+    svg.classList.toggle("is-joined", joined);
+  };
+  const add = (i) => {
+    if (joined || i < 0 || order.includes(i)) return;
+    order.push(i);
+    if (order.length === notes.length) { loose.setAttribute("d", ""); keep(); }
+    draw();
+  };
+  const keep = async () => {
+    joined = true;
+    const text = layer.querySelector(".tour-body");
+    try {
+      if (!trial) await api.post("/api/tour/join", { title: mine.subject, notes: order.map((i) => notes[i].path) });
+      text.textContent = say(STEPS[step].points[0][1]);
+    } catch {
+      joined = false;
+      order = [];
+      draw();
+      text.textContent = "The path couldn't be saved. Draw it again, or go on without it.";
+    }
+  };
+  const where = (e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; };
+  svg.addEventListener("pointerdown", (e) => { const [x, y] = where(e); add(spotAt(x, y, notes.length)); svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener("pointermove", (e) => {
+    if (!svg.hasPointerCapture(e.pointerId) || joined) return;
+    const [x, y] = where(e);
+    add(spotAt(x, y, notes.length));
+    if (order.length && !joined) { const from = pt(order.at(-1)); loose.setAttribute("d", `M${from.x} ${from.y}L${x.toFixed(1)} ${y.toFixed(1)}`); }
+  });
+  const drop = () => loose.setAttribute("d", "");
+  svg.addEventListener("pointerup", drop);
+  svg.addEventListener("pointercancel", drop);
+  draw();
+  const page = h("div", { class: "tour-mesh-page" });
+  page.append(svg);
+  return page;
 }
 
 // A trail that looks drawn by hand: a gentle curve with a slight, steady wobble, as the mesh chart.
@@ -331,16 +506,13 @@ ${d("M262 384 L262 372", row(3))}${d("M274 390 L274 366", row(3) + 0.06)}${d("M2
   return page;
 }
 
-function roman(n) {
-  return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][n] || String(n);
-}
-
 // ---- the sample, as the screens read it ----
 
-let made = null; // the sample's notes, folders and trash in the shapes the atrium's API gives them
+let theSample = null; // the sample's notes, folders and trash in the shapes the atrium's API gives them
+let made = null; // the shapes answered from now: the sample's, or a trial's own
+const ownShapes = (folder, notes) => ({ ...shapes({ library: notes.length ? [{ folder, notes: notes.map((n) => ({ name: n.title, kind: "markdown" })) }] : [], trash: [], nexus: { nodes: [], edges: [] } }), audire: { recordings: [] } });
 
 function answer(path) {
-  if (!made) made = shapes(sample);
   const u = new URL(path, location.origin);
   const p = u.searchParams;
   switch (u.pathname) {
@@ -353,7 +525,7 @@ function answer(path) {
     }
     case "/api/folders": return { folders: made.folders };
     case "/api/trash": return p.has("count") ? { count: made.trash.length } : { trash: made.trash };
-    case "/api/audire": return sample.audire;
+    case "/api/audire": return made.audire;
     case "/api/nexus": return made.nexus;
     case "/api/nothere": return { notes: [] };
     case "/api/paths": return { paths: [] };
@@ -378,5 +550,5 @@ function shapes(s) {
   // The apps' map names a link's ends by place; the atrium's API by note id.
   const nodes = s.nexus.nodes;
   const nexus = { nodes, edges: s.nexus.edges.map((e) => ({ ...e, a: nodes[e.a].id, b: nodes[e.b].id })) };
-  return { notes, folders, trash, nexus };
+  return { notes, folders, trash, nexus, audire: s.audire };
 }

@@ -109,6 +109,7 @@ internal suspend fun importNotes(context: android.content.Context, vault: Vault,
         }.onFailure { failed.add(NoteImport.errorText(name, it.message)) }
     }
     if (titles.isNotEmpty()) {
+        GettingStarted.complete(context, StartBranch.IMPORT)
         SyncCore.current?.let { s -> Thread { runCatching { s.rescan() } }.start() } // the core looks at the folder too
         var tries = 0
         while (true) { // the files were just written: they count as settled only after a moment (see Vault.settleMs)
