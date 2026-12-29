@@ -13,6 +13,9 @@ enum NotePdfs {
 
     static func remember(_ nb: Notebook, _ dir: URL) { dirs[ObjectIdentifier(nb)] = dir }
 
+    /// Forgets where a notebook's PDFs are, for a notebook made to draw one page and then thrown away.
+    static func forget(_ nb: Notebook) { dirs.removeValue(forKey: ObjectIdentifier(nb)) }
+
     /// PDF `source` of the note that `nb` belongs to, or nil if it has none or it will not open.
     static func doc(_ nb: Notebook, _ source: Int) -> CGPDFDocument? {
         guard let dir = dirs[ObjectIdentifier(nb)] else { return nil }

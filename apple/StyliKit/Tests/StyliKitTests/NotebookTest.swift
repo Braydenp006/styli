@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import StyliKit
 
@@ -208,6 +209,19 @@ final class NotebookTest: XCTestCase {
         XCTAssertTrue(nb.trash.isEmpty)
         XCTAssertTrue(nb.redoPage())
         XCTAssertFalse(nb.pages.contains(b))
+    }
+
+    func testANotebookKeepsThePictureStoreItIsGivenAndStartsEmptyWithoutOne() {
+        let page = PageModel()
+        let store = PictureStore()
+        let shared = Notebook(page, pictureFiles: store)
+        XCTAssertTrue(shared.pictureFiles === store)
+        let sha = store.put(Data([1, 2, 3]))
+        XCTAssertEqual(store.get(sha), shared.pictureFiles.get(sha)) // the same bytes, not a copy
+        let own = Notebook(page)
+        XCTAssertFalse(own.pictureFiles === store)
+        XCTAssertNil(own.pictureFiles.get(sha))
+        XCTAssertEqual(0, own.pictureFiles.size)
     }
 
     func testTheLastPageCannotBeDeleted() {

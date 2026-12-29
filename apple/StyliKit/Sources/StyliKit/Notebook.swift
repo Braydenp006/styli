@@ -28,13 +28,14 @@ public final class Notebook {
     private var shifted: [ObjectIdentifier: Cells] = [:] // for a page made by [insertAfter]: the pages it pushed down, and where they were
 
     /// The bytes of every picture on any page of this notebook, by hash (pictures move between pages by their hash).
-    public let pictureFiles = PictureStore()
+    public let pictureFiles: PictureStore
 
     public private(set) var current: PageModel
 
     public var pages: [PageModel] { all }
 
-    public init(_ first: PageModel = PageModel()) {
+    public init(_ first: PageModel = PageModel(), pictureFiles: PictureStore = PictureStore()) {
+        self.pictureFiles = pictureFiles
         all = [first]
         current = first
     }
