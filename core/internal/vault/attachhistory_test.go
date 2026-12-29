@@ -80,3 +80,20 @@ func TestReplacedAttachmentWithHistoryOff(t *testing.T) {
 		t.Fatalf("%d copies with history off", len(cs))
 	}
 }
+
+// Only the prune, which checks the clock first, removes copies for their age:
+// a jump of the clock during a sync must not.
+func TestSyncDoesNotRemoveCopiesForTheirAge(t *testing.T) {
+	v, _ := open(t)
+	if err := v.SetHistoryPolicy(HistoryPolicy{MaxAge: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	g := must(v.CreateNote("a.md", []byte("note")))
+	g = must(v.AddFile(g.ID, "doc.pdf", strings.NewReader("pdf 0")))
+	g = must(v.Apply(g.ID, g.Rev, Group{Note: g.Note, Files: []File{{"doc.pdf", stage(t, v, "pdf 1")}}}))
+	v.now = func() time.Time { return time.Now().Add(1000 * time.Hour) }
+	must(v.Apply(g.ID, g.Rev, Group{Note: g.Note, Files: []File{{"doc.pdf", stage(t, v, "pdf 2")}}}))
+	if got := len(must(v.ListCandidates())); got != 2 {
+		t.Fatalf("%d copies kept, want 2", got)
+	}
+}

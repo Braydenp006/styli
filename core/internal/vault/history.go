@@ -210,7 +210,8 @@ func (v *Vault) saveVersion(g Group, content []byte, seed *historySeed, force bo
 			return nil
 		}
 		last := vs[len(vs)-1]
-		if !force && v.historyWindow > 0 && now.Sub(last.Time) < v.historyWindow {
+		// A version from the future means the clock was set back: folding into it would lose it.
+		if d := now.Sub(last.Time); !force && d >= 0 && d < v.historyWindow {
 			return writeGz(filepath.Join(dir, last.ID+".gz"), content, true)
 		}
 	}
@@ -409,7 +410,7 @@ func (v *Vault) PruneHistory(now time.Time, dryRun bool) (deleted, total int, er
 		}
 	}
 	if !dryRun {
-		v.trimAttachmentCopies("", now)
+		v.trimAttachmentCopies("", v.historyPolicy.MaxAge, now)
 	}
 	return deleted, total, errors.Join(errs...)
 }

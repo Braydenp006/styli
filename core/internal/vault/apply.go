@@ -541,7 +541,7 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 				if err := v.keepCandidate(cur, "", AttachmentReplaced); err != nil {
 					return Group{}, err
 				}
-				v.trimAttachmentCopies(id, v.now())
+				v.trimAttachmentCopies(id, 0, time.Time{}) // their age only counts in PruneHistory, which checks the clock
 				break
 			}
 		}

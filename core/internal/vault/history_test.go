@@ -616,3 +616,17 @@ func TestNewestVersionMemoFollowsRewrites(t *testing.T) {
 	write2(t, v, g.ID, "zz")
 	eq(t, versions(t, v, g.ID), "zz", "aa", "zz")
 }
+
+// A clock set back leaves the newest version in the future. Saves must not
+// keep overwriting it until the clock has caught up.
+func TestClockSetBackKeepsVersions(t *testing.T) {
+	v, _ := open(t)
+	clock := fakeClock(v)
+	g := must(v.CreateNote("n.md", []byte("v1")))
+	*clock = clock.Add(-48 * time.Hour)
+	write2(t, v, g.ID, "v2")
+	vs := versions(t, v, g.ID)
+	if len(vs) != 2 {
+		t.Fatalf("the version from before the clock change is gone: %q", vs)
+	}
+}

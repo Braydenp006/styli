@@ -420,6 +420,17 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	if !holding {
 		done = max(done, pos)
 	}
+	// A delete emptied from the atrium's trash while the pages were read is in
+	// none of them. The cursor then stays where it was, and the next pass does
+	// a full check.
+	missed := false
+	if pos != since {
+		now, err := e.c.hello(ctx)
+		if err != nil {
+			return fmt.Errorf("cannot reach the atrium: %w", err)
+		}
+		missed = now.Forgotten != h.Forgotten
+	}
 	locals, err := e.v.List()
 	if err != nil {
 		return err
@@ -439,7 +450,9 @@ func (e *Engine) sync(ctx context.Context, p *pass) error {
 	for _, r := range e.ranges {
 		known = append(known, r.From)
 	}
-	if (full && !p.unfinished) || !full && (done != cur.Since || !slices.Equal(cur.Known, known) || max(cur.Protocol, 1) != e.protocol()) {
+	if missed {
+		e.logf("sync: the atrium emptied its trash meanwhile; checking everything on the next pass")
+	} else if (full && !p.unfinished) || !full && (done != cur.Since || !slices.Equal(cur.Known, known) || max(cur.Protocol, 1) != e.protocol()) {
 		if err := e.rec.saveCursor(Cursor{Epoch: h.Epoch, Since: done, Protocol: e.protocol(), Until: cur.Until, Known: known}); err != nil {
 			return err
 		}

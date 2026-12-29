@@ -720,3 +720,71 @@ func TestTrashedWithLostBaseSendsDelete(t *testing.T) {
 		t.Fatal("not deleted on the atrium")
 	}
 }
+
+// The delete arrives between an edit outside the app and the scan that finds
+// it: the edit must reach the atrium as a recovery candidate, not vanish into
+// this device's trash.
+func TestDeleteMeetsAnEditNotScannedYet(t *testing.T) {
+	a := newAtrium(t)
+	d := a.device(t)
+	g := must(d.v.CreateNote("n.md", []byte("n")))
+	d.sync(t)
+	if err := os.WriteFile(filepath.Join(d.root, "n.md"), []byte("edited outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.v.Trash(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.sync(t)
+	if !live(d.v, g.ID) {
+		t.Fatal("an edit not scanned yet went to the trash")
+	}
+	if _, _, err := d.v.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	noWaiting(t, d.sync(t))
+	if txt, _ := candidate(t, a); txt != "edited outside" || live(d.v, g.ID) {
+		t.Fatalf("%q", txt)
+	}
+}
+
+// A note is deleted forever on the atrium while a device is reading its
+// changes, so the delete is in no page it reads. A later change must not
+// carry its cursor past that delete.
+func TestDeleteForgottenDuringAPass(t *testing.T) {
+	for _, way := range []string{"some changes", "everything"} {
+		t.Run(way, func(t *testing.T) {
+			a := newAtrium(t)
+			d := a.device(t)
+			gone := must(d.v.CreateNote("gone.md", []byte("g")))
+			other := must(d.v.CreateNote("other.md", []byte("o")))
+			older := must(d.v.CreateNote("older.md", []byte("p")))
+			d.sync(t)
+			if way == "everything" { // an earlier delete, forgotten too, that this device is behind on
+				must(0, a.v.Trash(older.ID))
+				must(0, a.v.DeleteForever(older.ID))
+			}
+			if err := a.v.Trash(gone.ID); err != nil {
+				t.Fatal(err)
+			}
+			write(t, a.v, other.ID, "changed later")
+			n := 0
+			d.net.onRequest = func() {
+				if n++; n == 2 { // after hello, before the changes
+					if err := a.v.DeleteForever(gone.ID); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			d.sync(t)
+			d.net.onRequest = nil
+			noWaiting(t, d.sync(t))
+			if live(d.v, gone.ID) || !inTrash(t, d.v, gone.ID) {
+				t.Fatal("the delete never arrived")
+			}
+			if text(t, d.v, other.ID) != "changed later" {
+				t.Fatal("the other change is missing")
+			}
+		})
+	}
+}

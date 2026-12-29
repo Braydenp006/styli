@@ -414,3 +414,29 @@ func TestTrashedTextReadsTheStartOfTheNote(t *testing.T) {
 		t.Fatalf("bad id: %v", err)
 	}
 }
+
+// An edit made outside the app and not scanned yet must not go to the trash
+// under the old version's name: the delete it meets was of other content.
+func TestTrashIfNoticesAnEditNotScannedYet(t *testing.T) {
+	v, root := open(t)
+	g := must(v.CreateNote("a.md", []byte("old")))
+	g = must(v.AddFile(g.ID, "doc.pdf", strings.NewReader("old pdf")))
+	for _, name := range []string{"a.md", "doc.pdf"} {
+		was := read(t, root, name)
+		if err := os.WriteFile(filepath.Join(root, name), []byte("edited outside"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := v.TrashIf(g.ID, g.Rev); !errors.Is(err, ErrConflict) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if read(t, root, name) != "edited outside" {
+			t.Fatal("moved")
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(was), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := v.TrashIf(g.ID, g.Rev); err != nil {
+		t.Fatal(err)
+	}
+}

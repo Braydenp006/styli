@@ -40,9 +40,9 @@ const (
 const keptAttachmentCopies = 5
 
 // trimAttachmentCopies removes the oldest AttachmentReplaced candidates of id
-// beyond keptAttachmentCopies, and any older than the history policy allows
-// (id "" checks every note). Best effort: a leftover copy is only disk space.
-func (v *Vault) trimAttachmentCopies(id string, now time.Time) {
+// beyond keptAttachmentCopies, and any older than maxAge (0: whatever their
+// age; id "" checks every note). Best effort: a leftover copy is only disk space.
+func (v *Vault) trimAttachmentCopies(id string, maxAge time.Duration, now time.Time) {
 	cs, _ := v.listCandidates() // oldest first
 	seen := map[string]int{}
 	for i := len(cs) - 1; i >= 0; i-- {
@@ -51,7 +51,7 @@ func (v *Vault) trimAttachmentCopies(id string, now time.Time) {
 			continue
 		}
 		seen[c.Group.ID]++
-		old := v.historyPolicy.MaxAge > 0 && now.Sub(c.AddedAt) > v.historyPolicy.MaxAge
+		old := maxAge > 0 && now.Sub(c.AddedAt) > maxAge
 		if seen[c.Group.ID] > keptAttachmentCopies || old {
 			v.removeCandidate(c.Key)
 		}

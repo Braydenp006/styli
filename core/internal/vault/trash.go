@@ -102,8 +102,8 @@ func (v *Vault) TrashIf(id string, base uint64) (Group, error) {
 		return g, err
 	}
 	defer release()
-	if base != 0 {
-		if err := v.unscanned(g); err != nil {
+	if base != 0 { // an edit not scanned yet is not the version the caller deletes
+		if err := v.editedHere(g); err != nil {
 			return g, err
 		}
 	}
