@@ -150,6 +150,9 @@ func cueTimes(line string) (time.Duration, time.Duration, bool) {
 	return s, e, ok1 && ok2
 }
 
+// maxClock is far past any recording, in seconds: more would overflow a Duration.
+const maxClock = 1e8
+
 // parseVTTTime reads hh:mm:ss.ttt or mm:ss.ttt.
 func parseVTTTime(s string) (time.Duration, bool) {
 	sec, frac, _ := strings.Cut(s, ".")
@@ -163,7 +166,9 @@ func parseVTTTime(s string) (time.Duration, bool) {
 		if err != nil || n < 0 {
 			return 0, false
 		}
-		total = total*60 + n
+		if total = total*60 + n; n > maxClock || total > maxClock {
+			return 0, false
+		}
 	}
 	ms := int64(0)
 	if frac != "" {

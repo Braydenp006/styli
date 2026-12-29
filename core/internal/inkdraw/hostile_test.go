@@ -122,3 +122,61 @@ func TestPictureWithABadNameIsNotLookedUp(t *testing.T) {
 		t.Fatal("the bad name was looked up")
 	}
 }
+
+func within(t *testing.T, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s did not end", what)
+	}
+}
+
+func TestHugePaperIsNotDrawnLineByLine(t *testing.T) {
+	for _, tpl := range []inkpb.Template{inkpb.Template_TEMPLATE_LINED, inkpb.Template_TEMPLATE_GRID, inkpb.Template_TEMPLATE_DOTS, inkpb.Template_TEMPLATE_ISO_DOTS} {
+		for _, at := range []float64{0, 1e19} {
+			within(t, tpl.String(), func() {
+				var s SVG
+				drawPaper(&s, tpl, 2e9, 2e9, true, at, at, at+2e9, at+2e9, false)
+				if s.b.Len() > 50<<20 {
+					t.Errorf("%s: %d bytes of paper", tpl, s.b.Len())
+				}
+			})
+		}
+	}
+	if n := len(lines(0, 29700, 500, 0)); n != 60 {
+		t.Fatalf("a normal page has %d lines", n)
+	}
+}
+
+func TestTextWithAnUnknownAlignment(t *testing.T) {
+	for _, align := range []int{-1, 0, 2, 3, 1 << 40} {
+		var s SVG
+		s.Text(0, 0, "x", 10, Color{A: 255}, false, align)
+	}
+}
+
+func TestChartOfTooManyCellsIsLeftOut(t *testing.T) {
+	c := &cht{categories: make([]string, 20000), series: make([]series, 20000)}
+	within(t, "a chart of 400 million cells", func() {
+		for _, row := range barsOf(c, bx{}, scale{}, scale{}) {
+			if len(row) > 0 {
+				t.Error("drawn")
+				return
+			}
+		}
+		linePoints(c, bx{}, scale{}, scale{})
+		errorBarsOf(c, bx{}, scale{}, scale{})
+	})
+}
+
+func TestFarAwayPointsStayFarAway(t *testing.T) {
+	if fx(1e12) <= 0 || fx(-1e12) >= 0 {
+		t.Fatal("wrapped to the other side")
+	}
+	if fx(1.5) != 96 {
+		t.Fatal("a normal point moved")
+	}
+}

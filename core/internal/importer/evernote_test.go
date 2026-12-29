@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
+
+	"golang.org/x/net/html"
 )
 
 // exTestNote builds one <note> of an export: what goes before the body
@@ -325,4 +328,31 @@ func FuzzEnexBody(f *testing.F) {
 		e := &enex{links: map[string]string{}, resNames: map[string]bool{}, skips: map[string]int{}, fsys: fstest.MapFS{}}
 		e.body(s, map[string]enexFile{})
 	})
+}
+
+func TestEnexCutOffSaysSo(t *testing.T) {
+	whole := `<en-export><note><title>One</title><content>&lt;en-note&gt;a&lt;/en-note&gt;</content></note>`
+	for name, data := range map[string]string{"cut in a note": whole + `<note><title>Two</title><content>`, "whole": whole + `</en-export>`} {
+		fsys, skips, err := enexFS("x.enex", []byte(data))
+		if err != nil || len(fsys) != 1 {
+			t.Fatalf("%s: %v %v", name, err, fsys)
+		}
+		if (len(skips) > 0) != (name != "whole") {
+			t.Fatalf("%s: %v", name, skips)
+		}
+	}
+}
+
+func TestLongEvernoteCodeBlock(t *testing.T) {
+	n, err := html.Parse(strings.NewReader("<pre>" + strings.Repeat("<div>"+strings.Repeat("x", 100)+"</div>", 100000) + "a<br>b</pre>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if got := codeText(n); !strings.HasSuffix(got, "x\na\nb") || len(got) != 101*100000+3 {
+		t.Fatalf("%d", len(got))
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatal("took", d)
+	}
 }

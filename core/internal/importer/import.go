@@ -83,7 +83,7 @@ func importFile(name string, data []byte, outer bool) ([]*Notebook, error) {
 	// A zip of notes, such as a whole Notability or Samsung Notes export.
 	var out []*Notebook
 	var firstErr error
-	bad := 0
+	bad, over := 0, 0
 	for _, f := range z.File {
 		inner := strings.ToLower(path.Ext(f.Name))
 		if strings.HasPrefix(path.Base(f.Name), "._") || strings.Contains(f.Name, "__MACOSX/") {
@@ -93,7 +93,8 @@ func importFile(name string, data []byte, outer bool) ([]*Notebook, error) {
 			continue
 		}
 		if len(out) >= maxInZip {
-			break
+			over++
+			continue
 		}
 		b, err := readMember(f)
 		if err == nil {
@@ -113,6 +114,9 @@ func importFile(name string, data []byte, outer bool) ([]*Notebook, error) {
 			return nil, firstErr
 		}
 		return nil, fmt.Errorf("%w: no Notability, Samsung Notes or GoodNotes files in %s", ErrNotRecognised, name)
+	}
+	if over > 0 {
+		out[0].Skipped = addSkip(out[0].Skipped, "note file past the most one zip can bring in", over)
 	}
 	if bad > 0 {
 		out[0].Skipped = addSkip(out[0].Skipped, "note file that couldn't be read", bad)

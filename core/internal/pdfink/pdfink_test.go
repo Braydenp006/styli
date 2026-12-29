@@ -273,3 +273,34 @@ func TestLiftRefusesImpossiblePageCount(t *testing.T) {
 		t.Fatalf("err = %v, want ErrTooManyPages", err)
 	}
 }
+
+// Annotations may stand in the page's list as they are, without a number of
+// their own.
+func TestLiftInkAnnotationWithoutAReference(t *testing.T) {
+	r, err := Lift(makePDF("BT /F1 12 Tf (Hello) Tj ET",
+		"<< /Type /Annot /Subtype /Ink /Rect [0 0 200 300] /C [0 0 1] /InkList [[10 10 20 20]] >> << /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (a note) >>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, kinds := pageOf(t, r.Clean); len(r.Pages[0].Strokes) != 1 || strings.Join(kinds, ",") != "Text" {
+		t.Fatalf("%d strokes, left %v", len(r.Pages[0].Strokes), kinds)
+	}
+}
+
+func TestLiftPageWithoutASize(t *testing.T) {
+	pdf := bytes.Replace(makePDF("", ""), []byte("[0 0 200 300]"), []byte("[0 0 000 000]"), 1)
+	r, err := Lift(pdf)
+	if err != nil {
+		t.Skip("the PDF library refuses it:", err)
+	}
+	if p := r.Pages[0]; p.Width != 0 || p.Height != 0 {
+		t.Fatalf("%d by %d, want unknown", p.Width, p.Height)
+	}
+}
+
+func TestLiftNumbersTooBigToMeasure(t *testing.T) {
+	ring := []pt{{0, 0}, {math.Inf(1), 0}, {math.Inf(1), math.Inf(-1)}, {0, 5}}
+	if got := resample(ring, 0); got != nil {
+		t.Fatalf("%d points", len(got))
+	}
+}

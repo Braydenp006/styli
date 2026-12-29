@@ -121,8 +121,8 @@ func lift(pdf []byte, write bool) (*Result, error) {
 		if box == nil {
 			box = inh.MediaBox
 		}
-		if box == nil {
-			continue
+		if box == nil || !(box.Width() > 0 && box.Height() > 0) {
+			continue // the page stays without a size, and whoever draws it picks one
 		}
 		pg := &res.Pages[nr-1]
 		turn := ((inh.Rotate % 360) + 360) % 360
@@ -181,8 +181,9 @@ func liftAnnots(ctx *model.Context, d types.Dict, pg *Page, toUnits func(x, y fl
 	if err != nil || len(arr) == 0 {
 		return false
 	}
-	gone := map[types.Object]bool{} // the annotations taken out, as the page lists them (usually by reference)
-	for _, a := range arr {
+	gone := map[int]bool{} // the annotations taken out, by their place in the list
+	refs := map[types.IndirectRef]bool{}
+	for i, a := range arr {
 		ad, err := ctx.DereferenceDict(a)
 		if err != nil || ad == nil || name(ad, "Subtype") != "Ink" {
 			continue
@@ -236,18 +237,21 @@ func liftAnnots(ctx *model.Context, d types.Dict, pg *Page, toUnits func(x, y fl
 			continue
 		}
 		pg.Strokes = append(pg.Strokes, strokes...)
-		gone[a] = true
+		gone[i] = true
+		if r, ok := a.(types.IndirectRef); ok {
+			refs[r] = true
+		}
 	}
 	if len(gone) == 0 {
 		return false
 	}
 	var keep types.Array
-	for _, a := range arr {
-		if gone[a] {
+	for i, a := range arr {
+		if gone[i] {
 			continue
 		}
 		if ad, err := ctx.DereferenceDict(a); err == nil && ad != nil && name(ad, "Subtype") == "Popup" {
-			if p, ok := ad["Parent"]; ok && gone[p] {
+			if p, ok := ad["Parent"].(types.IndirectRef); ok && refs[p] {
 				continue // the note window of an annotation taken out
 			}
 		}

@@ -107,7 +107,7 @@ func ImportEnex(name string, data []byte, destParent string, notebooks bool) (st
 // device can hold (so the links between them need no fixing), and what was
 // left out.
 func enexFS(name string, data []byte) (fstest.MapFS, map[string]int, error) {
-	notes, err := parseEnex(name, data)
+	notes, cut, err := parseEnex(name, data)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -116,6 +116,9 @@ func enexFS(name string, data []byte) (fstest.MapFS, map[string]int, error) {
 		resNames: map[string]bool{},
 		skips:    map[string]int{},
 		fsys:     fstest.MapFS{},
+	}
+	if cut {
+		e.skip("rest of the export: it is damaged after the last note here", 1)
 	}
 	taken := map[string]bool{}
 	titles := make([]string, len(notes))
@@ -139,13 +142,13 @@ func enexFS(name string, data []byte) (fstest.MapFS, map[string]int, error) {
 	return e.fsys, e.skips, nil
 }
 
-// parseEnex reads the notes out of an export, one at a time.
-func parseEnex(name string, data []byte) ([]enexNote, error) {
+// parseEnex reads the notes out of an export, one at a time. cut
+// says the export is damaged partway: the notes from there on are missing.
+func parseEnex(name string, data []byte) (notes []enexNote, cut bool, err error) {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = false
 	d.Entity = xml.HTMLEntity
 	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
-	var notes []enexNote
 	notEnough := fmt.Errorf("%w: %s", ErrNotRecognised, name)
 	for {
 		tok, err := d.Token()
@@ -154,9 +157,9 @@ func parseEnex(name string, data []byte) ([]enexNote, error) {
 		}
 		if err != nil {
 			if len(notes) == 0 {
-				return nil, notEnough
+				return nil, false, notEnough
 			}
-			break // a broken end of the export keeps the notes read so far
+			return notes, true, nil // a broken end of the export keeps the notes read so far
 		}
 		start, ok := tok.(xml.StartElement)
 		if !ok || start.Name.Local != "note" {
@@ -165,16 +168,16 @@ func parseEnex(name string, data []byte) ([]enexNote, error) {
 		var n enexNote
 		if err := d.DecodeElement(&n, &start); err != nil {
 			if len(notes) == 0 {
-				return nil, notEnough
+				return nil, false, notEnough
 			}
-			break
+			return notes, true, nil
 		}
 		notes = append(notes, n)
 	}
 	if len(notes) == 0 {
-		return nil, notEnough
+		return nil, false, notEnough
 	}
-	return notes, nil
+	return notes, false, nil
 }
 
 // exTitle is a note's name as a file: trimmed, no slashes.
@@ -494,19 +497,19 @@ func exEmpty(n *html.Node) bool {
 // codeText is a code block's text: each line Evernote keeps in a div of its
 // own, its spaces as they are.
 func codeText(n *html.Node) string {
-	var b strings.Builder
+	var b []byte
 	var walk func(*html.Node)
 	walk = func(x *html.Node) {
 		for c := x.FirstChild; c != nil; c = c.NextSibling {
 			switch {
 			case c.Type == html.TextNode:
-				b.WriteString(c.Data)
+				b = append(b, c.Data...)
 			case c.Type == html.ElementNode && c.Data == "br":
-				b.WriteString("\n")
+				b = append(b, '\n')
 			case c.Type == html.ElementNode && (c.Data == "div" || c.Data == "p"):
 				walk(c)
-				if s := b.String(); s != "" && !strings.HasSuffix(s, "\n") {
-					b.WriteString("\n")
+				if len(b) > 0 && b[len(b)-1] != '\n' {
+					b = append(b, '\n')
 				}
 			case c.Type == html.ElementNode:
 				walk(c)
@@ -514,7 +517,7 @@ func codeText(n *html.Node) string {
 		}
 	}
 	walk(n)
-	return b.String()
+	return string(b)
 }
 
 // syntaxLang is a code block's language in its style.

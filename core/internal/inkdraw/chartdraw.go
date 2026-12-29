@@ -809,8 +809,9 @@ func (g *gfx) heatmap(c *cht, p bx) {
 		}
 	}
 	rows, cols := len(c.categories), len(c.series)
+	room := sideRoom(c) - f*0.5
 	for r := range rows {
-		g.label(fitted(c.categories[r], sideRoom(c)-f*0.5, f*0.8), p.l-f*0.4, p.t+(p.b-p.t)/float64(rows)*(float64(r)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
+		g.label(fitted(c.categories[r], room, f*0.8), p.l-f*0.4, p.t+(p.b-p.t)/float64(rows)*(float64(r)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
 	}
 	for k := range cols {
 		g.label(fitted(c.series[k].name, (p.r-p.l)/float64(cols)*0.95, f*0.8), p.l+(p.r-p.l)/float64(cols)*(float64(k)+0.5), p.b+f*1.2, f*0.8, 1, g.ink, false)
@@ -860,8 +861,9 @@ func (g *gfx) gantt(c *cht, p bx) {
 	g.xAxis(c, p, sc, c.dateAxis)
 	n := len(c.categories)
 	slot := (p.b - p.t) / float64(max(1, n))
+	room := sideRoom(c) - f*0.5
 	for i := range n {
-		g.label(fitted(c.categories[i], sideRoom(c)-f*0.5, f*0.8), p.l-f*0.4, p.t+slot*(float64(i)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
+		g.label(fitted(c.categories[i], room, f*0.8), p.l-f*0.4, p.t+slot*(float64(i)+0.5)+f*0.3, f*0.8, 2, g.ink, false)
 	}
 	colour := uint32(colourFor(0))
 	if len(c.series) > 0 {

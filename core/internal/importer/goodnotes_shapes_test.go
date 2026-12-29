@@ -124,3 +124,23 @@ func FuzzGoodNotesPage(f *testing.F) {
 		_ = gnPageObjects(b, &pg, &Notebook{}, func(string) []byte { return nil })
 	})
 }
+
+// A few bytes can hold points a million units apart: such a line is left out,
+// not filled in with hundreds of millions of points.
+func TestGoodNotesEndlessLineIsLeftOut(t *testing.T) {
+	var pts []gnF
+	for i := range 1000 {
+		pts = append(pts, gnF{1, gnPt(float32(i%2)*9e5, float32(i%2)*9e5)})
+	}
+	pts = append(pts, gnF{1, gnPt(5, 77)})
+	page := gnShapeRec("L", gnMsg(gnF{1, gnMsg(pts...)}, gnF{15, float32(1.559)}), nil)
+	nbs, err := Import("s.goodnotes", makeGoodNotesPage(t, page, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range nbs[0].Pages[0].Strokes {
+		if len(s.X) > 100000 {
+			t.Fatalf("%d points", len(s.X))
+		}
+	}
+}

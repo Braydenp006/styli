@@ -570,6 +570,9 @@ func xOf(p bx, s scale, v float64) float64 { return p.l + s.fraction(v)*(p.r-p.l
 func barsOf(c0 *cht, p bx, sc, sc2 scale) [][]*bx {
 	c := effective(c0)
 	n, m := len(c.categories), len(c.series)
+	if n*m > maxChartCells { // as in heatCells: sizes from the page
+		n = 0
+	}
 	out := make([][]*bx, m)
 	for i := range out {
 		out[i] = make([]*bx, n)
@@ -690,6 +693,9 @@ type ptn struct {
 func linePoints(c0 *cht, p bx, sc, sc2 scale) [][]ptn {
 	c := effective(c0)
 	n := len(c.categories)
+	if n*len(c.series) > maxChartCells {
+		n = 0
+	}
 	slot := 0.0
 	if n > 0 {
 		slot = (p.r - p.l) / float64(n)
@@ -1566,7 +1572,7 @@ func errorBarsOf(c0 *cht, p bx, sc, sc2 scale) [][]*errSpan {
 	c := effective(c0)
 	n := len(c.categories)
 	out := make([][]*errSpan, len(c.series))
-	if c.stacked || c.horizontal {
+	if c.stacked || c.horizontal || n*len(c.series) > maxChartCells {
 		return out
 	}
 	bars := barsOf(c, p, sc, sc2)
@@ -1697,6 +1703,9 @@ func functionY(c *cht) (float64, float64) {
 	lo, hi := all[int(float64(len(all))*0.02)], all[min(len(all)-1, int(float64(len(all))*0.98))]
 	if hi-lo < 1e-9 {
 		return lo - 1, hi + 1
+	}
+	if !finite((hi - lo) * 2) { // more than a number can hold: every point would turn into NaN
+		lo, hi = lo/4, hi/4
 	}
 	return lo - (hi-lo)*0.1, hi + (hi-lo)*0.1
 }

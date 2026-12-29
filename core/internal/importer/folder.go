@@ -42,6 +42,8 @@ const (
 	// picked by mistake (a whole disk) is refused instead of copied.
 	maxTreeFiles = 20000
 	maxTreeBytes = 4 << 30
+	// maxParts caps the unpacked zips of an export that comes in parts.
+	maxParts = 1 << 30
 	// maxScanDirs caps the folders one Detect looks into.
 	maxScanDirs = 30000
 	// minLooseMD is how many .md files a folder with no app marker needs
@@ -437,10 +439,14 @@ func zipParts(z *zip.Reader) (fs.FS, error) {
 		return nil, nil
 	}
 	u := unionFS{tree: fstest.MapFS{}, from: map[string]fs.FS{}}
+	var size int64
 	for _, f := range parts {
 		data, err := readCapped(z, f.Name)
 		if err != nil {
 			return nil, err
+		}
+		if size += int64(len(data)); size > maxParts { // they are all in memory together
+			return nil, ErrTooBig
 		}
 		inner, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if err != nil {

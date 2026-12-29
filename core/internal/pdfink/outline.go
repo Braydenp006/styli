@@ -86,6 +86,9 @@ func resample(ring []pt, n int) []pt {
 		return nil
 	}
 	closed := append(append([]pt(nil), ring...), ring[0])
+	if l := length(closed); math.IsNaN(l) || math.IsInf(l, 0) {
+		return nil // numbers too big to measure
+	}
 	if n == 0 {
 		n = int(math.Max(48, math.Min(480, length(closed)*2)))
 	}

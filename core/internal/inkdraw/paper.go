@@ -53,9 +53,13 @@ func dotColor(dark bool) Color {
 	return ARGB(0xFFB0B0B0)
 }
 
+// maxLines is the most lines of paper one direction gets. A page's size comes
+// from its log, and a few damaged bytes could ask for billions.
+const maxLines = 20000
+
 // lines are the multiples of step (counted from offset) from from to to.
 func lines(from, to, step, offset float64) []float64 {
-	if step <= 0 || to < from {
+	if step <= 0 || to < from || !((to-from)/step <= maxLines) || math.Abs(from) > 1e12 { // so far out, i++ no longer changes i
 		return nil
 	}
 	var out []float64
@@ -106,17 +110,22 @@ func drawPaper(c Canvas, t inkpb.Template, pageW, pageH float64, infinite bool, 
 		}
 		stroke(gridColor(dark))
 	case inkpb.Template_TEMPLATE_DOTS, inkpb.Template_TEMPLATE_DOTS_SMALL:
+		ys, xs := lines(top, bottom, st, 0), lines(left, right, st, 0)
+		if len(ys)*len(xs) > 20000 {
+			break
+		}
 		var pts []pt
-		for _, y := range lines(top, bottom, st, 0) {
-			for _, x := range lines(left, right, st, 0) {
+		for _, y := range ys {
+			for _, x := range xs {
 				pts = append(pts, pt{x, y})
 			}
 		}
-		if len(pts) <= 20000 {
-			dots(pts)
-		}
+		dots(pts)
 	case inkpb.Template_TEMPLATE_ISO_DOTS:
 		rowH := st * 0.8660254
+		if !((bottom-top)/rowH*((right-left)/st) <= 40000) || math.Abs(top) > 1e12 { // the exact count is checked below
+			break
+		}
 		var pts []pt
 		for r := math.Ceil(top / rowH); r <= math.Floor(bottom/rowH); r++ {
 			for _, x := range lines(left-st, right, st, 0) {

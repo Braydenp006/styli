@@ -110,6 +110,9 @@ func gnShape(f9 []pbField, color uint32, dx, dy float64, pg *Page) bool {
 		var lx, ly []float64
 		for i := 0; i+1 < n; i++ {
 			steps := max(1, int(math.Hypot(xs[i+1]-xs[i], ys[i+1]-ys[i])/4))
+			if len(lx)+steps > 100000 {
+				return false // far longer than any line a person drew: a damaged or crafted file
+			}
 			for k := 0; k < steps; k++ {
 				t := float64(k) / float64(steps)
 				lx, ly = append(lx, xs[i]+t*(xs[i+1]-xs[i])), append(ly, ys[i]+t*(ys[i+1]-ys[i]))

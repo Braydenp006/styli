@@ -126,7 +126,7 @@ func (s *SVG) Path(p Path, st Style) {
 }
 
 func (s *SVG) Text(x, y float64, t string, size float64, c Color, bold bool, align int) {
-	anchor := [3]string{"start", "middle", "end"}[align]
+	anchor := [3]string{"start", "middle", "end"}[min(max(align, 0), 2)] // a page can carry a number this build doesn't know
 	fmt.Fprintf(&s.b, `<text x="%s" y="%s" font-size="%s" fill="%s"`, f(x), f(y), f(size), c.hex())
 	if c.A != 255 {
 		fmt.Fprintf(&s.b, ` fill-opacity="%s"`, f(c.opacity()))
