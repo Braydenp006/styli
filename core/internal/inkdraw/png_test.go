@@ -74,6 +74,66 @@ func TestPNGOfEverythingHasInkAndText(t *testing.T) {
 	}
 }
 
+func TestPNGOfEvenOddFillHasHole(t *testing.T) {
+	pg := page(t, log(t,
+		ev("", &inkpb.PageSet{Width: 21000, Height: 29700, Template: inkpb.Template_TEMPLATE_BLANK}),
+		ev("f", &inkpb.FillSet{Color: 0xFF000000, Rings: []*inkpb.Ring{
+			{X0: 2000, Y0: 2000, Dx: []int32{6000, 0, -6000}, Dy: []int32{0, 6000, 0}}, // the outer square, clockwise
+			{X0: 4000, Y0: 4000, Dx: []int32{2000, 0, -2000}, Dy: []int32{0, 2000, 0}}, // the hole, the same way round
+		}}),
+	))
+	b, err := PNGOf(pg, Options{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := decode(t, b)
+	px := func(x, y float64) color.Color { return img.At(int(x*unitPixels), int(y*unitPixels)) }
+	if !dark(px(3000, 3000)) {
+		t.Error("no ink in the fill")
+	}
+	if dark(px(5000, 5000)) {
+		t.Error("the hole in the fill is inked")
+	}
+}
+
+func TestPNGOfPressureStrokeVariesWidth(t *testing.T) {
+	dx := make([]int32, 10)
+	for i := range dx {
+		dx[i] = 1000 // 2000, 3000, ... 12000 across the page
+	}
+	press := append(bytes.Repeat([]byte{10}, 6), bytes.Repeat([]byte{255}, 5)...)
+	pg := page(t, log(t,
+		ev("", &inkpb.PageSet{Width: 21000, Height: 29700, Template: inkpb.Template_TEMPLATE_BLANK}),
+		ev("s", &inkpb.StrokeAdded{Color: 0xFF000000, Width: 1000, X0: 2000, Y0: 5000, Dx: dx, Dy: make([]int32, len(dx)), Pressure: press}),
+	))
+	b, err := PNGOf(pg, Options{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := decode(t, b)
+	thick := func(x float64) int { // the dark pixels down a column through the stroke
+		n := 0
+		y0, y1 := 4000.0, 6000.0
+		for y := int(y0 * unitPixels); y < int(y1*unitPixels); y++ {
+			if dark(img.At(int(x*unitPixels), y)) {
+				n++
+			}
+		}
+		return n
+	}
+	light, hard := thick(4000), thick(10000)
+	if light == 0 || hard == 0 {
+		t.Fatalf("no ink on the stroke: %d pixels at x=4000, %d at x=10000", light, hard)
+	}
+	if float64(hard) <= 1.5*float64(light) {
+		t.Errorf("a hard press should be wider than a light one: %d pixels at x=10000, %d at x=4000", hard, light)
+	}
+	if svg := SVGOf(pg, Options{}); len(svg) == 0 {
+		t.Error("no SVG for a pressure stroke")
+	}
+	NewPDF().AddPage(pg, Options{})
+}
+
 func TestPNGOfACanvasIsCapped(t *testing.T) {
 	pg := page(t, log(t,
 		ev("", &inkpb.PageSet{Width: 21000, Height: 29700, Infinite: true}),

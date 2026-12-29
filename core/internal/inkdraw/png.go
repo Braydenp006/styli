@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/srwiley/rasterx"
@@ -33,8 +34,6 @@ const (
 
 // PNGOf is the page as a PNG for the reader, always in the light colours. maxEdge (0 means DefaultMaxEdge) caps the
 // longer side in pixels, which is what limits a canvas with no edges.
-// shortcut: the pen's pressure is not drawn (nor is it by SVGOf), and an even-odd fill is drawn non-zero; upgrade if a reader
-// misses thin strokes or fills with holes.
 func PNGOf(pg *ink.Page, o Options, maxEdge int) ([]byte, error) {
 	o.Dark = false
 	if maxEdge <= 0 {
@@ -135,10 +134,20 @@ func (p *PNG) Path(path Path, st Style) {
 	}
 	p.scan.SetClip(p.cur.clip)
 	if !st.Fill.None() {
-		p.paint(st.Fill, st.Blend)
-		p.feed(p.fill, path, true)
-		p.fill.Draw()
-		p.fill.Clear()
+		if st.EvenOdd {
+			// rasterx.ScannerGV ignores SetWinding (golang.org/x/image/vector is non-zero only),
+			// so even-odd fills use a scanline scanner fed by rasterx.Filler for curve flattening.
+			eo := &evenOddScanner{img: p.img, clip: p.cur.clip, col: st.Fill, blend: st.Blend}
+			b := p.img.Bounds()
+			f := rasterx.NewFiller(b.Dx(), b.Dy(), eo)
+			p.feed(f, path, true)
+			f.Draw()
+		} else {
+			p.paint(st.Fill, st.Blend)
+			p.feed(p.fill, path, true)
+			p.fill.Draw()
+			p.fill.Clear()
+		}
 	}
 	if !st.Stroke.None() {
 		s := math.Sqrt(math.Abs(p.cur.m.A*p.cur.m.D - p.cur.m.B*p.cur.m.C)) // how far a page unit goes in pixels
@@ -388,4 +397,104 @@ func over(dst color.RGBA, s color.NRGBA) color.RGBA {
 	a := float64(s.A) / 255
 	mix := func(d, c uint8) uint8 { return uint8(math.Round(float64(d)*(1-a) + float64(c)*a)) }
 	return color.RGBA{mix(dst.R, s.R), mix(dst.G, s.G), mix(dst.B, s.B), 255}
+}
+
+type eoEdge struct{ x0, y0, x1, y1 float64 }
+
+// evenOddScanner implements rasterx.Scanner with the even-odd winding rule and 4x vertical supersampling.
+type evenOddScanner struct {
+	img   *image.RGBA
+	clip  image.Rectangle
+	col   Color
+	blend string
+	cur   fixed.Point26_6
+	edges []eoEdge
+}
+
+func (s *evenOddScanner) Start(a fixed.Point26_6)          { s.cur = a }
+func (s *evenOddScanner) SetBounds(w, h int)               {}
+func (s *evenOddScanner) SetColor(any)                     {}
+func (s *evenOddScanner) SetWinding(bool)                  {}
+func (s *evenOddScanner) SetClip(r image.Rectangle)        { s.clip = r }
+func (s *evenOddScanner) Clear()                           { s.edges = s.edges[:0] }
+func (s *evenOddScanner) GetPathExtent() fixed.Rectangle26_6 { return fixed.Rectangle26_6{} }
+
+func (s *evenOddScanner) Line(b fixed.Point26_6) {
+	a := s.cur
+	s.cur = b
+	if a.Y == b.Y {
+		return
+	}
+	x0, y0, x1, y1 := float64(a.X)/64, float64(a.Y)/64, float64(b.X)/64, float64(b.Y)/64
+	if y0 > y1 {
+		x0, y0, x1, y1 = x1, y1, x0, y0
+	}
+	s.edges = append(s.edges, eoEdge{x0, y0, x1, y1})
+}
+
+func (s *evenOddScanner) Draw() {
+	if len(s.edges) == 0 || s.clip.Empty() {
+		return
+	}
+	minY, maxY := s.edges[0].y0, s.edges[0].y1
+	for _, e := range s.edges[1:] {
+		minY, maxY = math.Min(minY, e.y0), math.Max(maxY, e.y1)
+	}
+	yStart := max(s.clip.Min.Y, int(math.Floor(minY)))
+	yEnd := min(s.clip.Max.Y, int(math.Ceil(maxY)))
+	if yStart >= yEnd {
+		return
+	}
+	minX, maxX := s.clip.Min.X, s.clip.Max.X
+	cov := make([]float64, maxX-minX)
+	var xs []float64
+	for y := yStart; y < yEnd; y++ {
+		clear(cov)
+		for sub := range 4 {
+			sy := float64(y) + (float64(sub)+0.5)/4
+			xs = xs[:0]
+			for _, e := range s.edges {
+				if e.y0 <= sy && sy < e.y1 {
+					xs = append(xs, e.x0+(sy-e.y0)*(e.x1-e.x0)/(e.y1-e.y0))
+				}
+			}
+			slices.Sort(xs)
+			for i := 0; i+1 < len(xs); i += 2 {
+				x0, x1 := math.Max(xs[i], float64(minX)), math.Min(xs[i+1], float64(maxX))
+				if x0 >= x1 {
+					continue
+				}
+				lx, rx := int(math.Floor(x0)), int(math.Floor(x1))
+				if lx == rx {
+					if lx < maxX {
+						cov[lx-minX] += x1 - x0
+					}
+					continue
+				}
+				cov[lx-minX] += float64(lx+1) - x0
+				for x := lx + 1; x < rx; x++ {
+					cov[x-minX] += 1
+				}
+				if rx < maxX && x1 > float64(rx) {
+					cov[rx-minX] += x1 - float64(rx)
+				}
+			}
+		}
+		for i, v := range cov {
+			if v <= 0 {
+				continue
+			}
+			a := uint8(math.Round(float64(s.col.A) * math.Min(v/4, 1)))
+			if a == 0 {
+				continue
+			}
+			x := minX + i
+			d := s.img.RGBAAt(x, y)
+			sr, sg, sb := s.col.R, s.col.G, s.col.B
+			if s.blend == "darken" {
+				sr, sg, sb = min(d.R, sr), min(d.G, sg), min(d.B, sb)
+			}
+			s.img.SetRGBA(x, y, over(d, color.NRGBA{sr, sg, sb, a}))
+		}
+	}
 }

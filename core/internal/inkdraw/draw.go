@@ -232,6 +232,17 @@ func stroke(c Canvas, m *inkpb.StrokeAdded, moves []*inkpb.Transformed, dark boo
 	case inkpb.Tool_TOOL_HIGHLIGHTER:
 		w *= 1
 	default:
+		if len(m.Pressure) > 0 { // the pen was pressed, so the line is as wide as the pressure says
+			press := make([]float64, len(pts))
+			for i := range press {
+				press[i] = 1 // a point the device did not give a pressure for
+				if i < len(m.Pressure) {
+					press[i] = float64(m.Pressure[i]) / 255
+				}
+			}
+			c.Path(ribbonOutlines(pts, press, w), Style{Fill: col})
+			return
+		}
 		w *= penScale
 	}
 	if len(pts) == 1 { // a tap makes a dot
