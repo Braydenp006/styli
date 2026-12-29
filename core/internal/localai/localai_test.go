@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"styli/core/internal/localnet"
 	"styli/core/internal/vault"
 )
 
@@ -144,5 +145,12 @@ func TestEveryCatalogFileHasAChecksum(t *testing.T) {
 		if len(m.SHA256) != 64 || (m.MmprojURL != "" && len(m.MmprojSHA) != 64) || strings.Contains(m.URL+m.MmprojURL, "/resolve/main/") {
 			t.Errorf("%s: every file needs a SHA-256 and a pinned revision", m.ID)
 		}
+	}
+}
+
+func TestHTTPRunnerStaysOnTheOwnNetwork(t *testing.T) {
+	r := &HTTPRunner{BaseURL: "http://203.0.113.7:9/v1", Model: "m"}
+	if _, err := r.Complete(context.Background(), "", "", "", "note text", nil); !errors.Is(err, localnet.ErrNotLocal) {
+		t.Fatalf("%v, want ErrNotLocal", err)
 	}
 }

@@ -419,7 +419,10 @@ func (q *Queue) confirmLinks(ctx context.Context, cfg settings.Reader, force boo
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	for _, c := range cs {
+	for i, c := range cs {
+		if force && i >= maxLinkConfirm && !q.Forced() {
+			return nil // the time asked for is up: the rest waits for the next passes
+		}
 		text, ok, err := q.linkText(c.a, c.b)
 		if err != nil {
 			return err

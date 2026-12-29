@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"styli/core/internal/localnet"
 	"styli/core/internal/vault"
 )
 
@@ -33,7 +34,7 @@ func (h *HTTPRunner) client() *http.Client {
 	if h.Client != nil {
 		return h.Client
 	}
-	return &http.Client{Timeout: 5 * time.Minute}
+	return localnet.Client(5 * time.Minute) // own network only, like the atrium's reader
 }
 
 // Complete sends a chat completion (with optional PNG images) to the local server.

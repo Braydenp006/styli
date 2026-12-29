@@ -224,7 +224,7 @@ func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
 			md = i
 		}
 	}
-	note := s.noteText(g.ID, md)
+	texts := aiqueue.PageTexts(s.noteText(g.ID, md))
 	for n, p := range pages {
 		d := nbPageDTO{Index: p.index, Name: p.name, Width: p.width, Height: p.height, Version: g.Files[p.index].Version, PdfPage: p.pdfPage, Source: p.source}
 		if p.source >= 0 && p.source < len(g.Files) {
@@ -233,7 +233,7 @@ func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
 		if p.err != nil {
 			d.Error = "This page could not be read."
 		}
-		d.Text = aiqueue.PageText(note, n+1) // the pages are listed in grid order, as the reader numbers them
+		d.Text = texts[n+1] // the pages are listed in grid order, as the reader numbers them
 		out = append(out, d)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"pages": out, "pdf": pdf, "cover": cover, "conflict": g.Conflict})

@@ -203,19 +203,24 @@ var myers = diff3.MergeOptions{Algorithm: diff3.DiffAlgorithmMyers, ExcludeFalse
 
 // PageText is page n's text (1 = the first page, in grid order) in a notebook's Markdown: what follows its marker, up to
 // the next, with any other styli markers taken out. "" when the page has no text, or the note has no marker for it.
-func PageText(note string, n int) string {
+func PageText(note string, n int) string { return PageTexts(note)[n] }
+
+// PageTexts is every page's PageText in one pass over the note.
+func PageTexts(note string) map[int]string {
 	at := markerRe.FindAllStringSubmatchIndex(note, -1)
+	out := make(map[int]string, len(at))
 	for i, m := range at {
-		if num, _ := strconv.Atoi(note[m[2]:m[3]]); num != n {
-			continue
+		num, _ := strconv.Atoi(note[m[2]:m[3]])
+		if _, twice := out[num]; twice {
+			continue // the first marker of a page counts
 		}
 		end := len(note)
 		if i+1 < len(at) {
 			end = at[i+1][0]
 		}
-		return strings.TrimSpace(otherMarkerRe.ReplaceAllString(note[m[1]:end], ""))
+		out[num] = strings.TrimSpace(otherMarkerRe.ReplaceAllString(note[m[1]:end], ""))
 	}
-	return ""
+	return out
 }
 
 var otherMarkerRe = regexp.MustCompile(`(?m)^[ \t]*<!-- styli:[^>]*-->[ \t]*(?:\n|$)`)
