@@ -868,6 +868,7 @@ final class LibraryModel: ObservableObject {
     /// The app went to the background: everything is saved, and the folder is noted so changes made elsewhere are found on return.
     func leave() {
         guard let vault, let lib else { return }
+        NotificationCenter.default.post(name: InkCanvasView.leaving, object: nil) // text being typed goes on its page first
         vault.save(lib)
         try? vault.writeSettings(settings.snapshot())
         if clips.version != lastClips { try? vault.saveClips(clips); lastClips = clips.version }

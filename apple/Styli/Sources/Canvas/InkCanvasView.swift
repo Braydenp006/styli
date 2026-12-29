@@ -122,7 +122,11 @@ final class InkCanvasView: UIView {
     var cellLayouts: [String: TextRender.Layout] = [:]
     var fillPaths: [String: (Fill, CGPath)] = [:]
     var dottedPaths: [String: (Item, CGPath, CGRect)] = [:]
-    var pictureImages: [String: UIImage] = [:]
+    let pictureImages: NSCache<NSString, UIImage> = { // decoded, a photo is tens of MB: the oldest go first, and iOS empties it when memory is short
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 256 << 20
+        return c
+    }()
     var toneSeen: [ObjectIdentifier: Bool] = [:] // how each page was last drawn: the caches above hold colours made for that
     var pageShots: [ObjectIdentifier: PageShot] = [:] // a small picture of each page seen from afar (CanvasDrawing.swift)
     var shotTick = 0 // counts uses of those pictures, so the least recently used goes first
@@ -353,8 +357,13 @@ final class InkCanvasView: UIView {
         hover.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)] // not a mouse or trackpad pointer
         hover.cancelsTouchesInView = false
         addGestureRecognizer(hover)
+        NotificationCenter.default.addObserver(self, selector: #selector(appLeaves), name: Self.leaving, object: nil)
         rebuildLayout(true)
     }
+
+    /// Posted just before everything is saved because the app goes to the background.
+    static let leaving = Notification.Name("styli.leaving")
+    @objc private func appLeaves() { finishText() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -591,11 +600,14 @@ final class InkCanvasView: UIView {
 
     /// The drawable picture for a file; decoded again if it is not cached. Nil if the file is gone or unreadable.
     func pictureImage(_ sha: String) -> UIImage? {
-        if let i = pictureImages[sha] { return i }
+        if let i = pictureImages.object(forKey: sha as NSString) { return i }
         guard let data = notebook.pictureFiles.get(sha), let img = UIImage(data: data) else { return nil }
-        // shortcut: no size cap or LRU (Android keeps at most 64 MB, 2048 px across).
-        pictureImages[sha] = img
+        keepPicture(sha, img)
         return img
+    }
+
+    private func keepPicture(_ sha: String, _ img: UIImage) {
+        pictureImages.setObject(img, forKey: sha as NSString, cost: (img.cgImage?.width ?? 0) * (img.cgImage?.height ?? 0) * 4)
     }
 
     /// Puts a picture on the working page from the bytes of a picked file ([ext] names its kind): 60% of the page's
@@ -606,7 +618,7 @@ final class InkCanvasView: UIView {
         guard let img = UIImage(data: data), let cg = img.cgImage else { return false }
         finishText()
         let sha = notebook.pictureFiles.put(data)
-        pictureImages[sha] = img
+        keepPicture(sha, img)
         let pw = Float(work.page.width), ph = Float(work.page.height)
         // The middle of the screen, kept on the page: where the picture lands when the page is only partly in view.
         let cx = min(max(Float(geometry.toPageX(Double(bounds.width) / 2)), 0), pw)

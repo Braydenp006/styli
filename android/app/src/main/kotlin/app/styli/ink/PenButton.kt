@@ -33,7 +33,7 @@ object PenButton {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private fun pressedState(e: MotionEvent): Boolean? {
-        if (e.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS) return null
+        if ((0 until e.pointerCount).none { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }) return null // the hand may have landed first
         // The pen's own announcements are the surest word: the button went down, or came up.
         if (e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && e.actionButton and BUTTONS != 0) return true
         if (e.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE && e.actionButton and BUTTONS != 0) return false

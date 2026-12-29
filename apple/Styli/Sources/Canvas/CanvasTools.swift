@@ -73,6 +73,7 @@ extension InkCanvasView {
 
     /// A finger landing on the ruler takes hold of it (instead of scrolling the page). True if it did.
     func rulerGrab(_ t: UITouch) -> Bool {
+        if rulerFingers.contains(where: { $0 === t }) { return true } // asked twice about one touch
         guard let r = ruler, !isPen(t), !gestureActive, rulerFingers.count < 2 else { return false }
         let p = t.location(in: self)
         if !r.contains(Float(p.x), Float(p.y)) { return false }

@@ -165,6 +165,8 @@ extension InkCanvasView {
     func penDown(_ t: UITouch, _ event: UIEvent?) {
         gestureActive = false // a pen landing after a palm takes over
         fingers.removeAll()
+        if pullDrawX != 0 || pullDrawY != 0 { invalidate() } // the page goes back under the pen, or the ink would land beside it
+        pullX = 0; pullY = 0; pullDrawX = 0; pullDrawY = 0; pullReachedAt = 0
         penSeenAt = t.timestamp
         penTouch = t
         let at = t.location(in: self)
