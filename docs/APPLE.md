@@ -29,7 +29,7 @@ apple/
 
 ## Installing on an iPhone or iPad from Linux
 
-The Apple workflow on GitHub builds an unsigned `Styli.ipa` for devices and keeps it for 14 days as the run's `Styli-ipa` artifact. [xtool](https://github.com/xtool-org/xtool) signs it with your Apple ID as it installs; it needs `usbmuxd`, but not Swift or Xcode, since nothing is built here.
+The Apple workflow on GitHub builds an unsigned `Styli.ipa` for devices and keeps it for 14 days as the run's `Styli-ipa` artifact, except on runs that go to TestFlight, which compile the device app only once. Start the workflow by hand, without the TestFlight box, to get one from `main`. [xtool](https://github.com/xtool-org/xtool) signs it with your Apple ID as it installs; it needs `usbmuxd`, but not Swift or Xcode, since nothing is built here.
 
 1. Once: put xtool on your PATH, `xtool auth login` (not `xtool setup`, which also wants Xcode for building), turn on Developer Mode on the device, connect it by USB and tap Trust.
 2. Each build: `gh run download -n Styli-ipa`, then `xtool install Styli.ipa` (`--network` once the device is paired, to install over Wi-Fi).

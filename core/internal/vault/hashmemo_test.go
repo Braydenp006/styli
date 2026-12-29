@@ -51,6 +51,7 @@ func TestHashMemoNeverHidesAChange(t *testing.T) {
 		check("eeee")
 		write("ffff", time.Now().Add(-time.Hour))
 		m.m[p] = memoEntry{must(os.Stat(p)), "stale"}
+		time.Sleep(20 * time.Millisecond) // the change time moves in ticks, up to 10 ms apart on some kernels
 		os.WriteFile(p, []byte("gggg"), 0o600)
 		fi := m.m[p].fi
 		os.Chtimes(p, fi.ModTime(), fi.ModTime())

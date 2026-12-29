@@ -120,16 +120,23 @@ jobs:
           xcodebuild build -project Styli.xcodeproj -target StyliWatch -destination "generic/platform=watchOS Simulator" \
             -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO || true
 
+      # The simulator build above generated the project without StyliLlama.
+      - name: Generate the project for a device
+        working-directory: apple/Styli
+        run: xcodegen
+
       # Unsigned: `xtool install Styli.ipa` on Linux signs it with your Apple ID as it installs. See docs/APPLE.md.
+      # Not for a TestFlight run, whose archive below compiles the same device app.
       - name: Build the app for a device (Styli.ipa)
+        if: ${{ !(inputs.testflight || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
         working-directory: apple/Styli
         run: |
-          xcodegen
           xcodebuild build -project Styli.xcodeproj -scheme Styli -configuration Release -destination "generic/platform=iOS" \
             -derivedDataPath build/dev -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO
           mkdir -p Payload && cp -R build/dev/Build/Products/Release-iphoneos/Styli.app Payload/
           zip -qry Styli.ipa Payload
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !(inputs.testflight || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
         with:
           name: Styli-ipa
           path: apple/Styli/Styli.ipa
