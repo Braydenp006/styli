@@ -18,13 +18,16 @@ final class ToursUITests: XCTestCase {
         launch(["-styliSlowNexus", "30"])
         makeNotes()
         XCTAssertTrue(shows("The Nexus"))
-        // Several taps in one touch event: the test does not wait for the screen in between. Those on a step already left do nothing.
-        for _ in 0..<12 where !title("Paths").exists { advance(taps: 6) }
-        XCTAssertTrue(shows("Paths"))
-        sleep(32) // the slow read, begun at the join step, comes back in here: the Paths step is on screen
+        // One tap after another to the Paths step, which holds the tour until Audire is tapped: the slow read, begun at the
+        // join step, comes back there, with the sample path on screen.
+        let path = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'A path is a route'")).firstMatch
+        for _ in 0..<12 where !path.exists { advance(taps: 1) }
+        XCTAssertTrue(found(path, "the Paths step"))
+        sleep(32)
         alive("fast taps from the join step to Paths")
         shoot("fast-paths")
-        // Back and forth, then on to the end, always several taps at a time.
+        // Back and forth, then on to the end, always several taps in one touch event: the test does not wait for the screen in
+        // between. Those on a step already left do nothing.
         for _ in 0..<3 {
             own("Back").tap(withNumberOfTaps: 4, numberOfTouches: 1)
             alive("fast taps on Back")
