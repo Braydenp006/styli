@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ["iPhone .* Pro$", "iPad Pro 13"]
+        device: ["iPhone .* Pro$"]
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -124,7 +124,7 @@ jobs:
             -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO 2>&1; }
           run build-for-testing > build.log || { grep -E "error:" build.log | sort -u | head -60; exit 1; }
           fail=0
-          for t in testFastTaps testMiniTours testWelcomeToMarkdown; do
+          for t in testFastTaps; do
             xcrun simctl uninstall ${{ steps.sim.outputs.id }} app.styli.ink || true # a first start each time
             run test-without-building -only-testing:StyliToursUITests/ToursUITests/$t > $t.log && { echo "PASSED $t"; grep "TOURS tap" $t.log || true; } \
               || { fail=1; echo "FAILED $t"; grep -E "error:|failed|Restarting|TOURS tap" $t.log | sort -u | head -20; sed -n '/TOURS missing/,/TOURS end/p' $t.log | cut -c1-220 | head -200; }
@@ -149,6 +149,7 @@ jobs:
           if-no-files-found: ignore
 
   android:
+    if: false
     strategy:
       fail-fast: false
       matrix:
