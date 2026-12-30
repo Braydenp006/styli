@@ -39,9 +39,10 @@ type MissingGroup struct {
 	Paths []string
 }
 
+// cached is a file's hash, good while the file is still the same one (see same): two files of one size and time that
+// swap names are each hashed again.
 type cached struct {
-	size int64
-	mod  time.Time
+	fi   fs.FileInfo
 	hash string
 }
 
@@ -84,9 +85,8 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 	}
 
 	type entry struct {
-		rel  string
-		size int64
-		mod  time.Time
+		rel string
+		fi  fs.FileInfo
 	}
 	var found []entry
 	err = filepath.WalkDir(v.root, func(p string, d fs.DirEntry, err error) error {
@@ -131,7 +131,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 		if nb := notebookOf(relSlash); nb != "" {
 			loose[nb] = true
 		}
-		found = append(found, entry{relSlash, fi.Size(), fi.ModTime()})
+		found = append(found, entry{relSlash, fi})
 		return nil
 	})
 	if err != nil {
@@ -160,13 +160,13 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 		if inCommit[e.rel] && owner[e.rel] == nil {
 			continue // written by a sync commit that has not finished yet
 		}
-		if d := now.Sub(e.mod); d >= 0 && d < Settle {
+		if d := now.Sub(e.fi.ModTime()); d >= 0 && d < Settle {
 			pending = true
 			fresh[e.rel] = true
 			continue
 		}
 		h, ok := "", false
-		if c, hit := v.seen[e.rel]; hit && c.size == e.size && c.mod.Equal(e.mod) {
+		if c, hit := v.seen[e.rel]; hit && same(c.fi, e.fi) {
 			h, ok = c.hash, true
 		}
 		if !ok {
@@ -178,7 +178,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 				return nil, false, err
 			}
 		}
-		seen[e.rel] = cached{e.size, e.mod, h}
+		seen[e.rel] = cached{e.fi, h}
 		if f, claimed := owner[e.rel]; claimed {
 			gi := groupOf[e.rel]
 			if h != f.Version && groups[gi].Note == f {
@@ -193,7 +193,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 					return nil, false, err
 				default:
 					h = hashBytes(b) // what we read, not what we hashed a moment ago
-					seen[e.rel] = cached{e.size, e.mod, h}
+					seen[e.rel] = cached{e.fi, h}
 					if h != f.Version {
 						if err := v.snapshot(groups[gi], b, nil, false); err != nil {
 							return nil, false, err

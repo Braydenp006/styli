@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"styli/core/internal/vault"
 	"testing"
 )
 
@@ -172,8 +173,6 @@ func TestAttachmentsRandom(t *testing.T) {
 			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 7))
 			a, d1, d2, id := attached(t)
-			replaced(t, d1, "b.png", "B, of another length") // as with each one below
-			settle(t, a, d1, d2)
 			next := 0
 			for round := range 12 {
 				keep := map[string]int{} // content now in the note: how many devices still hold it after their changes
@@ -181,24 +180,21 @@ func TestAttachmentsRandom(t *testing.T) {
 				for _, d := range []*device{d1, d2} {
 					for range 1 + r.IntN(3) {
 						next++
-						s := fmt.Sprintf("content %d%s", next, strings.Repeat(".", next)) // each its own length: the hash cache goes by size and time
+						s := fmt.Sprintf("content %d%s", next, strings.Repeat(".", next)) // each its own length: a write within one clock tick shows in nothing else
 						fs := must(d.v.Get(id)).Files
 						f := fs[r.IntN(len(fs))]
 						switch r.IntN(3) {
 						case 0:
 							name := []string{"p.png", "q.png", "P.png", "r.png"}[r.IntN(4)]
-							if exists(d.root, name) {
-								continue // also in another case, which an atrium refuses
-							}
 							if _, err := d.v.AddFile(id, name, strings.NewReader(s)); err != nil {
 								continue // the name is taken
 							}
 						case 1:
 							replaced(t, d, f.Path, s)
 						case 2: // renamed by another app
-							to := fmt.Sprintf("%s %d.png", []string{"p", "q", "s"}[r.IntN(3)], r.IntN(2))
-							if exists(d.root, to) {
-								continue
+							to := fmt.Sprintf("%s %d.png", []string{"p", "q", "P"}[r.IntN(3)], r.IntN(2))
+							if _, err := os.Lstat(filepath.Join(d.root, to)); err == nil {
+								continue // but beside one in another case, which the sync moves apart
 							}
 							must(0, os.Rename(filepath.Join(d.root, f.Path), filepath.Join(d.root, to)))
 							must2(d.v.Rescan())
@@ -311,5 +307,62 @@ func TestAttachmentNamesHandedOver(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// Two attached files whose names differ only in case, made by another app: the atrium has one, or neither, or the note
+// itself is new. The sync numbers one and carries on, wherever it is stopped.
+func TestAttachmentTwinsMovedApart(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		make func(t *testing.T, a *atrium, d1, d2 *device, id string) string
+	}{
+		{"one renamed beside the other", func(t *testing.T, a *atrium, d1, d2 *device, id string) string {
+			must(0, os.Rename(filepath.Join(d1.root, "a.png"), filepath.Join(d1.root, "B.png")))
+			return id
+		}},
+		{"both new", func(t *testing.T, a *atrium, d1, d2 *device, id string) string {
+			attach(t, d1, id, "c.png", "C")
+			attach(t, d1, id, "d.png", "D")
+			must(0, os.Rename(filepath.Join(d1.root, "d.png"), filepath.Join(d1.root, "C.png")))
+			return id
+		}},
+		{"a new note", func(t *testing.T, a *atrium, d1, d2 *device, id string) string {
+			g := must(d1.v.CreateNote("new.md", []byte("new")))
+			attach(t, d1, g.ID, "c.png", "C")
+			attach(t, d1, g.ID, "d.png", "D")
+			must(0, os.Rename(filepath.Join(d1.root, "d.png"), filepath.Join(d1.root, "C.png")))
+			return g.ID
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, d1, d2, id := attached(t)
+			must(0, os.WriteFile(filepath.Join(d1.root, "Case"), nil, 0o600))
+			if _, err := os.Lstat(filepath.Join(d1.root, "case")); err == nil {
+				t.Skip("this disk takes both names for one file")
+			}
+			must(0, os.Remove(filepath.Join(d1.root, "Case")))
+			id = c.make(t, a, d1, d2, id)
+			must2(d1.v.Rescan())
+			if g := must(d1.v.Get(id)); !g.HasTwins() {
+				t.Fatalf("no twins to begin with: %+v", g.Files)
+			}
+			settle(t, a, d1, d2)
+			for w, v := range map[string]*vault.Vault{"the atrium": a.v, "d1": d1.v, "d2": d2.v} {
+				g := must(v.Get(id))
+				if g.HasTwins() {
+					t.Errorf("%s still has twins: %+v", w, g.Files)
+				}
+			}
+			for w, root := range map[string]string{"the atrium": a.v.Root(), "d1": d1.root, "d2": d2.root} {
+				holdsAll(t, w, root, "A", "B")
+				if c.name != "one renamed beside the other" {
+					holdsAll(t, w, root, "C", "D")
+				}
+			}
+			if _, ok := tree(t, a.v.Root())["b.png"]; !ok {
+				t.Error("the file that had its name lost it")
+			}
+		})
 	}
 }

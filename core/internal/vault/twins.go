@@ -106,6 +106,19 @@ func (c exactNames) gone(abs string) bool {
 	return !m[name]
 }
 
+// HasTwins says whether two files of a note have names that differ only in case.
+func (g Group) HasTwins() bool {
+	seen := map[string]bool{}
+	for _, f := range g.all() {
+		k := strings.ToLower(f.Path)
+		if g.Dir == "" && seen[k] {
+			return true
+		}
+		seen[k] = true
+	}
+	return false
+}
+
 // Twin is one rename RenameTwins made.
 type Twin struct {
 	ID       string
@@ -113,7 +126,7 @@ type Twin struct {
 }
 
 // RenameTwins repairs twins made before the vault refused them (or copied in
-// from outside): of the notes in a folder whose names differ only in case, the
+// from outside): of the notes in a folder (or the files of one note) whose names differ only in case, the
 // one changed least recently keeps its name and each other one is renamed to
 // the first free "Name-1.md", "Name-2.md" (a notebook "Name-1.ink"). Nothing
 // else about a note changes: each rename is an Apply, so devices pull it as a
@@ -134,15 +147,17 @@ func (v *Vault) RenameTwins() ([]Twin, error) {
 		}
 		return out
 	}
-	byName := map[string][]int{} // folded name → the groups that have it
-	taken := map[string]bool{}   // folded names in use
+	type place struct {
+		group int
+		path  string
+	}
+	byName := map[string][]place{} // folded name → the groups that have it
+	taken := map[string]bool{}     // folded names in use
 	for i, g := range gs {
 		for _, p := range places(g) {
 			k := strings.ToLower(p)
 			taken[k] = true
-			if !slices.Contains(byName[k], i) {
-				byName[k] = append(byName[k], i)
-			}
+			byName[k] = append(byName[k], place{i, p})
 		}
 	}
 	keys := make([]string, 0, len(byName))
@@ -155,44 +170,39 @@ func (v *Vault) RenameTwins() ([]Twin, error) {
 	var done []Twin
 	for _, k := range keys {
 		is := byName[k]
-		slices.SortFunc(is, func(a, b int) int {
-			return cmp.Or(cmp.Compare(gs[a].Rev, gs[b].Rev), strings.Compare(gs[a].ID, gs[b].ID))
+		slices.SortStableFunc(is, func(a, b place) int {
+			return cmp.Or(cmp.Compare(gs[a.group].Rev, gs[b.group].Rev), strings.Compare(gs[a.group].ID, gs[b.group].ID))
 		})
-		for _, i := range is[1:] {
+		for _, at := range is[1:] {
+			i, from := at.group, at.path
 			g := gs[i]
-			for _, from := range places(g) {
-				if strings.ToLower(from) != k {
-					continue
-				}
-				to, err := v.freeTwinName(from, taken)
-				if err != nil {
-					return done, err
-				}
-				var want Group
-				if g.Dir != "" {
-					want = g.InDir(to)
-				} else {
-					want = g
-					want.Files = slices.Clone(g.Files)
-					if g.Note != nil {
-						n := *g.Note
-						want.Note = &n
-					}
-					for _, f := range want.all() {
-						if f.Path == from {
-							f.Path = to
-						}
-					}
-				}
-				saved, err := v.Apply(g.ID, g.Rev, want)
-				if err != nil {
-					return done, fmt.Errorf("renaming %s to %s: %w", from, to, err)
-				}
-				taken[strings.ToLower(to)] = true
-				gs[i] = saved
-				g = saved
-				done = append(done, Twin{g.ID, from, to})
+			to, err := v.freeTwinName(from, taken)
+			if err != nil {
+				return done, err
 			}
+			var want Group
+			if g.Dir != "" {
+				want = g.InDir(to)
+			} else {
+				want = g
+				want.Files = slices.Clone(g.Files)
+				if g.Note != nil {
+					n := *g.Note
+					want.Note = &n
+				}
+				for _, f := range want.all() {
+					if f.Path == from {
+						f.Path = to
+					}
+				}
+			}
+			saved, err := v.Apply(g.ID, g.Rev, want)
+			if err != nil {
+				return done, fmt.Errorf("renaming %s to %s: %w", from, to, err)
+			}
+			taken[strings.ToLower(to)] = true
+			gs[i] = saved
+			done = append(done, Twin{g.ID, from, to})
 		}
 	}
 	return done, nil

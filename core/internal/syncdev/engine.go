@@ -1168,6 +1168,14 @@ func (e *Engine) push(ctx context.Context, p *pass, id string, local vault.Group
 		case ae.Code == "not_found" && base != nil:
 			// Deleted while this device was away and emptied since, but changed here.
 			return e.keepAsCandidate(ctx, p, id, local, base)
+		case (ae.Code == "path_taken" || ae.Code == "twin_names") && local.HasTwins():
+			saved, err := e.v.Apply(id, local.Rev, e.twinsApart(local, remote))
+			if err != nil {
+				return groupErr(err, "renaming one of two files whose names differ only in capitals failed")
+			}
+			e.moved(p, local, saved)
+			local = saved
+			continue
 		case ae.Code == "path_taken" && remote.Rev != 0 && p.keep:
 			if sameContent(local, remote) { // the atrium's name, then
 				return e.pull(ctx, p, id, &local, remote)

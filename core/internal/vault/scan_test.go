@@ -393,3 +393,41 @@ func TestMovedNoteCrashes(t *testing.T) {
 		}
 	}
 }
+
+// Two files of the same size and time that swap names, as another app can do.
+func TestRescanSeesLookAlikesSwap(t *testing.T) {
+	v, root := open(t)
+	g := must(v.CreateNote("n.md", []byte("x")))
+	must(v.AddFile(g.ID, "p.png", strings.NewReader("one")))
+	must(v.AddFile(g.ID, "q.png", strings.NewReader("two")))
+	at := time.Now().Add(-time.Hour)
+	p, q := filepath.Join(root, "p.png"), filepath.Join(root, "q.png")
+	for _, f := range []string{p, q} {
+		if err := os.Chtimes(f, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rescan := func() []Change {
+		v.WarmScan()
+		cs, _, err := v.Rescan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cs
+	}
+	rescan()
+	for _, r := range [][2]string{{p, p + "x"}, {q, p}, {p + "x", q}} {
+		if err := os.Rename(r[0], r[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cs := rescan(); len(cs) != 1 || cs[0] != (Change{Modified, g.ID}) {
+		t.Fatalf("got %v", cs)
+	}
+	if fs := must(v.Get(g.ID)).Files; fs[0].Version != hashBytes([]byte("two")) || fs[1].Version != hashBytes([]byte("one")) {
+		t.Fatalf("%+v", fs)
+	}
+	if cs := rescan(); len(cs) != 0 {
+		t.Fatalf("again: %v", cs)
+	}
+}

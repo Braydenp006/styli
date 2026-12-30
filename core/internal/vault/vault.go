@@ -345,7 +345,12 @@ func (v *Vault) inGroupFolder(id, name string) (Group, string, error) {
 	if g.Dir != "" {
 		return Group{}, "", ErrBadPath // a notebook's files are the app's
 	}
-	return g, path.Join(path.Dir(g.all()[0].Path), name), nil
+	p := path.Join(path.Dir(g.all()[0].Path), name)
+	abs, err := v.abs(p)
+	if err != nil {
+		return Group{}, "", err
+	}
+	return g, p, noTwin(abs, "")
 }
 
 // Get returns one group.

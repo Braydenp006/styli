@@ -862,10 +862,32 @@ func TestApplyRenamesOneOfTwoTwins(t *testing.T) {
 	if exists(root, "P.png") {
 		t.Skip("this disk takes both names for one file")
 	}
-	g = must(v.AddFile(g.ID, "P.png", strings.NewReader("two")))
+	must(v.AddFile(g.ID, "o.png", strings.NewReader("two, longer")))
+	if err := os.Rename(filepath.Join(root, "o.png"), filepath.Join(root, "P.png")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := v.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	g = must(v.Get(g.ID))
 	want := g
 	want.Files = []File{{"q.png", g.Files[0].Version}, g.Files[1]}
 	if got := must(v.Apply(g.ID, g.Rev, want)); got.Files[0].Path != "q.png" || !exists(root, "q.png") || !exists(root, "P.png") {
 		t.Fatalf("%+v", got.Files)
+	}
+}
+
+func TestAddFileRefusesATwin(t *testing.T) {
+	v, root := open(t)
+	g := must(v.CreateNote("n.md", []byte("x")))
+	must(v.AddFile(g.ID, "p.png", strings.NewReader("one")))
+	if _, err := v.AddFile(g.ID, "P.png", strings.NewReader("two")); !errors.Is(err, ErrExists) {
+		t.Fatalf("got %v", err)
+	}
+	if n := len(must(v.Get(g.ID)).Files); n != 1 {
+		t.Fatalf("%d files", n)
+	}
+	if b := must(os.ReadFile(filepath.Join(root, "p.png"))); string(b) != "one" {
+		t.Fatalf("p.png is %q", b)
 	}
 }

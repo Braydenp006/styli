@@ -502,7 +502,7 @@ func (v *Vault) readNotebook(g *Group, now time.Time, seen map[string]cached) (s
 		}
 		rel := g.onDisk(g.Dir + "/" + name)
 		c, hit := v.seen[rel]
-		if !hit || c.size != fi.Size() || !c.mod.Equal(fi.ModTime()) {
+		if !hit || !same(c.fi, fi) {
 			h, err := hashFile(filepath.Join(v.root, filepath.FromSlash(rel)))
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
@@ -510,10 +510,10 @@ func (v *Vault) readNotebook(g *Group, now time.Time, seen map[string]cached) (s
 			if err != nil {
 				return s, err
 			}
-			c = cached{fi.Size(), fi.ModTime(), h}
+			c = cached{fi, h}
 		}
 		seen[rel] = c
-		s.files[name], s.sizes[name] = c.hash, c.size
+		s.files[name], s.sizes[name] = c.hash, c.fi.Size()
 	}
 	return s, nil
 }

@@ -92,6 +92,30 @@ func TestRenameTwins(t *testing.T) {
 	}
 }
 
+// Two files of one note, as an older atrium let them in.
+func TestRenameTwinsInOneNote(t *testing.T) {
+	v, root := open(t)
+	if foldsCase(t, root) {
+		t.Skip("twins cannot be made on a disk that ignores case")
+	}
+	g := must(v.CreateNote("n.md", []byte("x")))
+	must(v.AddFile(g.ID, "p.png", strings.NewReader("one")))
+	must(v.AddFile(g.ID, "q.png", strings.NewReader("two, longer")))
+	if err := os.Rename(filepath.Join(root, "q.png"), filepath.Join(root, "P.png")); err != nil {
+		t.Fatal(err)
+	}
+	must2(v.Rescan())
+	if !must(v.Get(g.ID)).HasTwins() {
+		t.Fatal("no twins to begin with")
+	}
+	if done, err := v.RenameTwins(); err != nil || len(done) != 1 || done[0] != (Twin{g.ID, "P.png", "P-1.png"}) {
+		t.Fatalf("%v %+v", err, done)
+	}
+	if g := must(v.Get(g.ID)); g.HasTwins() || g.Files[0].Path != "p.png" || string(must(os.ReadFile(filepath.Join(root, "P-1.png")))) != "two, longer" {
+		t.Fatalf("%+v", g.Files)
+	}
+}
+
 func must2[A, B any](a A, b B, err error) {
 	if err != nil {
 		panic(err)

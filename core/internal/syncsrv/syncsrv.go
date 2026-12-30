@@ -545,6 +545,11 @@ func (s *server) commit(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "not_portable", "This note's name can't be used on Windows")
 		return
 	}
+	// A new pair is refused: Android, Windows and macOS can't hold one. One that is here already may still be edited.
+	if cur, _ := s.Vault.Get(id); want.HasTwins() && !cur.HasTwins() {
+		fail(w, http.StatusConflict, "twin_names", "two of its files have names that differ only in capitals")
+		return
+	}
 	apply := s.Vault.Apply
 	if r.URL.Query().Has("keep") { // chosen after a rollback: what it replaces is kept
 		apply = s.Vault.ApplyKeeping

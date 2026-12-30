@@ -93,7 +93,7 @@ func (v *Vault) warmID(id string) {
 }
 
 // WarmScan hashes, outside the vault's lock, the files a Rescan would have to
-// read (new, or changed in size or time since the last scan), so the Rescan
+// read (new, or changed since the last scan), so the Rescan
 // that follows finds most of them remembered and holds the lock briefly.
 // Best effort; it changes nothing.
 func (v *Vault) WarmScan() {
@@ -124,7 +124,7 @@ func (v *Vault) WarmScan() {
 		if err != nil {
 			return nil
 		}
-		if c, ok := known[filepath.ToSlash(rel)]; ok && c.size == fi.Size() && c.mod.Equal(fi.ModTime()) {
+		if c, ok := known[filepath.ToSlash(rel)]; ok && same(c.fi, fi) {
 			return nil
 		}
 		v.hashes.hash(p)

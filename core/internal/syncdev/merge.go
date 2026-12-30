@@ -239,6 +239,32 @@ func (e *Engine) freeName(p string, taken map[string]bool) string {
 	}
 }
 
+// twinsApart is g with one of each two files whose names differ only in case numbered (see vault.Group.HasTwins). One
+// that has its name on the atrium keeps it.
+func (e *Engine) twinsApart(g, remote vault.Group) vault.Group {
+	want := g
+	want.Files = slices.Clone(g.Files)
+	taken, keeper := map[string]bool{}, map[string]int{}
+	for i, f := range g.Files {
+		k := fold(f.Path)
+		taken[k] = true
+		if _, ok := keeper[k]; !ok && i < len(remote.Files) && remote.Files[i].Path == f.Path {
+			keeper[k] = i
+		}
+	}
+	for i := range want.Files {
+		f := &want.Files[i]
+		k := fold(f.Path)
+		if j, ok := keeper[k]; !ok {
+			keeper[k] = i
+		} else if j != i {
+			f.Path = e.freeName(f.Path, taken)
+			taken[fold(f.Path)] = true
+		}
+	}
+	return want
+}
+
 // unnumbered is p without the number freeName adds.
 func unnumbered(p string) string {
 	ext := path.Ext(p)
