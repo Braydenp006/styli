@@ -45,6 +45,7 @@ func (n nb) put(rel, content string) {
 	n.t.Helper()
 	must(0, os.MkdirAll(filepath.Dir(n.path(rel)), 0o755))
 	must(0, os.WriteFile(n.path(rel), []byte(content), 0o644))
+	must(0, os.Chtimes(n.path(rel), time.Time{}, time.Now())) // the disk's own clock is coarse: a file of the same size written twice in 4 ms looks unchanged (vault.Settle, 0 here, is what covers that)
 	n.scan()
 }
 
