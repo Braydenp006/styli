@@ -15,13 +15,13 @@ final class ToursUITests: XCTestCase {
     /// Taps through quickly while the device's own map is still being read. On Dec 29 that map landed on top of the
     /// sample one, and the sample path was drawn on it: the app closed.
     func testFastTaps() {
-        launch(["-styliSlowNexus", "YES"])
+        launch(["-styliSlowNexus", "30"])
         makeNotes()
         XCTAssertTrue(shows("The Nexus"))
         // Several taps in one touch event: the test does not wait for the screen in between. Those on a step already left do nothing.
         for _ in 0..<12 where !title("Paths").exists { advance(taps: 6) }
         XCTAssertTrue(shows("Paths"))
-        sleep(5) // the slow read comes back about now
+        sleep(32) // the slow read, begun at the join step, comes back in here: the Paths step is on screen
         alive("fast taps from the join step to Paths")
         shoot("fast-paths")
         // Back and forth, then on to the end, always several taps at a time.
