@@ -275,3 +275,25 @@ func TestSettleSteps(t *testing.T) {
 		}
 	}
 }
+
+// What pushes a note does not depend on whether the others can move: a pinned note only gets no force itself.
+func TestStepLayoutPinnedNotesStillPush(t *testing.T) {
+	for _, n := range []int{40, 700} { // every pair, and through the grid
+		edges, topics := ringEdges(n, 0), make([]int, n)
+		for i := range topics {
+			topics[i] = i % 4
+		}
+		free := InitLayout(n, edges, 5, topics)
+		StepLayout(free, 1.0/60)
+		for _, only := range []int{0, n / 2, n - 1} {
+			s := InitLayout(n, edges, 5, topics)
+			for i := range s.Nodes {
+				s.Nodes[i].Fixed = i != only
+			}
+			StepLayout(s, 1.0/60)
+			if s.Nodes[only] != free.Nodes[only] {
+				t.Fatalf("%d notes: note %d went to %+v among pinned ones, %+v among free ones", n, only, s.Nodes[only], free.Nodes[only])
+			}
+		}
+	}
+}

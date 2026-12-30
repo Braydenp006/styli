@@ -16,11 +16,13 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -122,6 +124,7 @@ type Vault struct {
 	// For the change feed (see apply.go): each live group's Rev, and a channel
 	// closed (then replaced) whenever a record is saved.
 	revs    map[string]uint64
+	records map[string]record // what list read, by ID (see loadListed)
 	changed chan struct{}
 
 	apart     map[string]time.Time // notes a scan found moved without all their files, and when first (see follower)
@@ -182,7 +185,7 @@ func OpenWith(root string, k Keeper) (*Vault, error) {
 	v := &Vault{windows: runtime.GOOS == "windows",
 		root: root, dirMode: fi.Mode().Perm(), seen: map[string]cached{}, missing: map[string]bool{},
 		historyOn: true, historyWindow: 30 * time.Minute, loc: time.Local, now: time.Now,
-		parts: map[string]*partLock{}, revs: map[string]uint64{}, shapes: map[string]shape{}, changed: make(chan struct{}), dels: map[string]uint64{},
+		parts: map[string]*partLock{}, revs: map[string]uint64{}, records: map[string]record{}, shapes: map[string]shape{}, changed: make(chan struct{}), dels: map[string]uint64{},
 		keeper: k, held: map[string]bool{},
 	}
 	if err := v.openRoot(); err != nil {
@@ -694,6 +697,53 @@ func (v *Vault) save(g *Group) error {
 	return nil
 }
 
+// record is a group's record as list read it, good while the file is still the same one.
+type record struct {
+	fi fs.FileInfo
+	g  Group
+}
+
+// loadListed is load for an entry of the records' folder. Reading and decoding every record takes most of a second at
+// 10,000 notes, under the lock, so a record that has been still for a while (see hashMemo) is kept.
+func (v *Vault) loadListed(e os.DirEntry) (Group, error) {
+	id := e.Name()
+	fi, err := os.Lstat(filepath.Join(v.root, idsDir, id))
+	if err != nil {
+		return v.load(id)
+	}
+	if r, ok := v.records[id]; ok && same(r.fi, fi) {
+		return r.g.clone(), nil
+	}
+	g, err := v.load(id)
+	delete(v.records, id)
+	if err == nil && fi.Mode().IsRegular() && time.Since(fi.ModTime()) > quietFor {
+		v.records[id] = record{fi, g.clone()}
+	}
+	return g, err
+}
+
+// clone is g with nothing shared: callers change the files of the groups they are given.
+func (g Group) clone() Group {
+	if g.Note != nil {
+		n := *g.Note
+		g.Note = &n
+	}
+	if g.History != nil {
+		h := *g.History
+		g.History = &h
+	}
+	g.Files, g.Gone = slices.Clone(g.Files), slices.Clone(g.Gone)
+	return g
+}
+
+// Has says whether id is a live note or notebook, without reading its record.
+func (v *Vault) Has(id string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	_, ok := v.revs[id]
+	return ok
+}
+
 func (v *Vault) list() ([]Group, error) {
 	ents, err := v.fsReadDir(filepath.Join(v.root, idsDir))
 	if err != nil {
@@ -704,11 +754,14 @@ func (v *Vault) list() ([]Group, error) {
 		if !idRe.MatchString(e.Name()) { // skips leftover temp files
 			continue
 		}
-		g, err := v.load(e.Name())
+		g, err := v.loadListed(e)
 		if err != nil {
 			return nil, err
 		}
 		gs = append(gs, g)
+	}
+	if len(v.records) > len(gs) { // some are of notes since deleted
+		maps.DeleteFunc(v.records, func(id string, _ record) bool { _, live := v.revs[id]; return !live })
 	}
 	return gs, nil
 }

@@ -445,18 +445,9 @@ func (s *server) nexusLayout(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	groups, err := s.Vault.List()
-	if err != nil {
-		s.failErr(w, err)
-		return
-	}
-	known := make(map[string]bool, len(groups))
-	for _, g := range groups {
-		known[g.ID] = true
-	}
 	pos := make(map[string][3]float64, len(req.Positions))
 	for id, p := range req.Positions {
-		if !known[id] {
+		if !s.Vault.Has(id) {
 			continue
 		}
 		if len(p) == 2 {

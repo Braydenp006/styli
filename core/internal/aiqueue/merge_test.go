@@ -148,3 +148,23 @@ func TestTame(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestPageAtMarkers(t *testing.T) {
+	const p3, p9 = "<!-- styli:page 3 portrait -->\n", "<!-- styli:page 9 landscape -->\n"
+	for _, c := range []struct {
+		note, words string
+		want        int
+	}{
+		{p3 + "apple\n" + p9 + "pear\n", "PEAR", 9},
+		{p3 + "apple\n" + p9 + "pear\n", "pear apple", 3},
+		{p3 + "x\n" + p9 + "y\n", "landscape", 9},                   // the word is in a marker
+		{p3 + "a <!-- styli:page 9 portrait --> pear\n", "pear", 3}, // not at the start of its line
+		{p3 + "<!-- styli:page x portrait -->\npear", "pear", 3},    // not a marker
+		{"pear\n" + p3, "pear", 0},
+		{p3, "kiwi", 0},
+	} {
+		if got := PageAt(c.note, c.words); got != c.want {
+			t.Errorf("%q, %q: page %d, want %d", c.note, c.words, got, c.want)
+		}
+	}
+}

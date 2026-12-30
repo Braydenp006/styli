@@ -238,6 +238,14 @@ func PageDescription(note string, n, count int) string {
 	return head + ", not turned into text yet"
 }
 
+// line is s up to and with its first line break.
+func line(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i+1]
+	}
+	return s
+}
+
 // PageAt is the page of a notebook's Markdown note where the first of words is found (any case), from the page marker
 // before it, so a search can open the notebook there. 0 when no word is found or the note has no page markers.
 func PageAt(note, words string) int {
@@ -251,12 +259,18 @@ func PageAt(note, words string) int {
 	if at < 0 {
 		return 0
 	}
-	page := 0
-	for _, m := range markerRe.FindAllStringSubmatchIndex(note, -1) {
-		if m[0] > at {
-			break
+	const marker = "<!-- styli:page "
+	for end := min(at+len(marker), len(note)); ; { // back from the word, a line that looks like a marker at a time: the whole note is slow to go through for every hit
+		i := strings.LastIndex(note[:end], marker)
+		if i < 0 {
+			return 0
 		}
-		page, _ = strconv.Atoi(note[m[2]:m[3]])
+		if i == 0 || note[i-1] == '\n' {
+			if m := markerRe.FindStringSubmatch(line(note[i:])); m != nil {
+				page, _ := strconv.Atoi(m[1])
+				return page
+			}
+		}
+		end = i
 	}
-	return page
 }

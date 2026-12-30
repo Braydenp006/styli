@@ -238,7 +238,7 @@ func RepelExact(nodes []Node, strength float64, fx, fy []float64) {
 }
 
 // RepelQuad is the Barnes-Hut approximation: far cells act as one point of
-// their total weight.
+// their total weight. A fixed node pushes but gets no force: it does not move.
 func RepelQuad(nodes []Node, strength, theta float64, fx, fy []float64) {
 	n := len(nodes)
 	if n == 0 {
@@ -277,6 +277,9 @@ func RepelQuad(nodes []Node, strength, theta float64, fx, fy []float64) {
 	theta2 := theta * theta
 	acc := point{}
 	for i := 0; i < n; i++ {
+		if nodes[i].Fixed {
+			continue
+		}
 		acc.x = 0
 		acc.y = 0
 		visit(root, i, xs[i], ys[i], strength, theta2, xs, ys, &acc)

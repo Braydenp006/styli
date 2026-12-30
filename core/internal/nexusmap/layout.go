@@ -2,6 +2,7 @@ package nexusmap
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -99,7 +100,8 @@ func InitLayout(count int, edges []Edge, seed uint32, topics []int) *State {
 // centre, damping. For big graphs the exact O(n*n) repulsion is too slow, so
 // above gridFrom nodes it goes through a uniform grid: each node is pushed
 // only by the nodes in nearby cells (about a 3x3 block). Anything tied down
-// (fixed) does not move, but still pulls on others.
+// (fixed) does not move, but still pulls on others; the pushes on it are not
+// worked out, which is most of the work when a few new notes join a big map.
 func StepLayout(s *State, dt float64) {
 	nodes := s.Nodes
 	n := len(nodes)
@@ -147,19 +149,39 @@ func StepLayout(s *State, dt float64) {
 	if n <= gridFrom {
 		for i := 0; i < n; i++ {
 			for j := i + 1; j < n; j++ {
-				push(i, j)
+				if !nodes[i].Fixed || !nodes[j].Fixed {
+					push(i, j)
+				}
 			}
 		}
 	} else {
 		cell := repelCut
 		grid := make(map[cellKey][]int, n)
+		pinned := slices.ContainsFunc(nodes, func(nd Node) bool { return nd.Fixed })
+		free := map[cellKey][]int{} // the nodes that can move in and around each cell
 		for i := 0; i < n; i++ {
 			k := keyOf(math.Floor(nodes[i].X/cell), math.Floor(nodes[i].Y/cell))
 			grid[k] = append(grid[k], i)
+			if pinned && !nodes[i].Fixed {
+				for gx := k.gx - 1; gx <= k.gx+1; gx++ {
+					for gy := k.gy - 1; gy <= k.gy+1; gy++ {
+						c := cellKey{gx, gy}
+						free[c] = append(free[c], i)
+					}
+				}
+			}
 		}
 		for i := 0; i < n; i++ {
 			cx := math.Floor(nodes[i].X / cell)
 			cy := math.Floor(nodes[i].Y / cell)
+			if nodes[i].Fixed {
+				for _, j := range free[keyOf(cx, cy)] {
+					if j > i {
+						push(i, j)
+					}
+				}
+				continue
+			}
 			for gx := cx - 1; gx <= cx+1; gx++ {
 				for gy := cy - 1; gy <= cy+1; gy++ {
 					for _, j := range grid[keyOf(gx, gy)] {
