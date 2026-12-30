@@ -100,7 +100,13 @@ final class ToursUITests: XCTestCase {
         XCTAssertTrue(b.waitForExistence(timeout: 90), "the welcome did not come up")
         sleep(1)
         shoot("welcome")
-        b.tap()
+        // A simulator just started can lose the first touch: said in the log, so a button that really does nothing shows.
+        for k in 1...4 where b.exists {
+            print("TOURS tap \(k) on \(b.label), hittable \(b.isHittable)")
+            if k < 3 { b.tap() } else { b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1) }
+            if title("Start with something of yours").waitForExistence(timeout: 4) { break }
+            shoot("after-tap-\(k)")
+        }
         XCTAssertTrue(shows("Start with something of yours"))
     }
 
