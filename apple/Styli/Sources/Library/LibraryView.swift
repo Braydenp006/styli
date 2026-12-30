@@ -504,7 +504,10 @@ struct LibraryView: View {
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: StySize.space2) {
                 section("Not on this device").padding(.top, StySize.space5)
-                ForEach(list, id: \.id) { n in notHereRow(n, showFolder: showFolder) }
+                // Lazy: there can be thousands, and a plain stack built every one again at each change of the page.
+                LazyVStack(alignment: .leading, spacing: StySize.space2) {
+                    ForEach(list, id: \.id) { n in notHereRow(n, showFolder: showFolder) }
+                }
             }
         }
     }
