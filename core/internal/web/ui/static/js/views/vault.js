@@ -12,6 +12,7 @@ import { showMenu } from "../menu.js";
 import { href } from "../router.js";
 import { fullDate } from "../time.js";
 import { showToast } from "../toast.js";
+import { PRACTICE } from "../tour.js";
 import { prefs } from "../prefs.js";
 import { dirname } from "../folders.js";
 import { createNotePane } from "./note.js";
@@ -365,7 +366,9 @@ setInterval(() => {
 }, 800);
 
 function addTab(id) {
-  if (!tabs.includes(id)) { tabs.push(id); prefs.set({ tabs }); }
+  if (tabs.includes(id)) return;
+  tabs.push(id);
+  if (id !== PRACTICE) prefs.set({ tabs }); // the tour's practice note is closed with it (below), and never remembered
 }
 
 // Saves, then closes. Resolves false (and stays on the tab) if the note couldn't be saved.
@@ -473,6 +476,8 @@ export function init(callbacks) {
   app = callbacks;
 }
 
+document.addEventListener("styli:practice-over", () => dropTab(PRACTICE, { stay: true }));
+
 // Settling a note on the Conflicts screen changes its "Disputed" chip.
 document.addEventListener("conflicts-changed", () => { if (view === "list") tab.reload(); });
 
@@ -521,7 +526,7 @@ export function show(route) {
     activeId = route.id;
     if (sideId === route.id) sideId = null;
     addTab(route.id);
-    prefs.opened(route.id);
+    if (route.id !== PRACTICE) prefs.opened(route.id);
     tree.draw();
     ensureOpen(route.id, edit);
     if (route.page) entry(route.id).inst.goToPage?.(route.page); // from a search hit inside a notebook

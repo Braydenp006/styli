@@ -201,12 +201,15 @@ object TourState {
         active = false; sectionFilter = null; feed = null; mine = null; firstStart = false; trial = false; own = null
     }
 
-    /** What the screens are given in place of the notes folder at this step, or null for the real one. */
+    /** The syncing step's pictures, after the first. */
+    val charts: List<TourChart> get() = feed?.charts.orEmpty()
+
+    /** What the screens are given in place of the notes folder at this step (or in a mini tour's trial), or null for the real one. */
     val shown: TourFeed?
         get() {
+            if (!active) return MiniTour.feed
             val f = feed ?: return null
             val s = TOUR.getOrNull(step) ?: return null
-            if (!active) return null
             if (!s.sample()) return own?.takeIf { s.tab == 0 } // a trial's own steps show its made-up library, never the notes folder
             return f.copy(reveal = s.id == "nexus", showPath = s.id == "paths")
         }
@@ -222,6 +225,7 @@ data class TourFeed(
     val map: NexusMap,
     val path: List<Int>,
     val audire: String, // as the core's AudireJSON
+    val charts: List<TourChart> = emptyList(),
     val reveal: Boolean = false, // the Nexus builds itself, topic by topic
     val showPath: Boolean = false, // the Nexus shows the sample path
 ) {
@@ -250,7 +254,24 @@ data class TourFeed(
                 lib.trash.add(Trashed(NoteFile(t.getString("name"), k, if (k == FileKind.INK) Notebook() else null, at, at), listOf(t.getString("from")), at))
             }
             val path = o.getJSONArray("path").let { a -> List(a.length()) { a.getInt(it) } }
-            return TourFeed(lib, LibUi(), NexusMap.parse(o.getJSONObject("nexus").toString()), path, o.getJSONObject("audire").toString())
+            return TourFeed(lib, LibUi(), NexusMap.parse(o.getJSONObject("nexus").toString()), path, o.getJSONObject("audire").toString(),
+                o.optJSONArray("charts")?.let { a -> List(a.length()) { TourChart.parse(a.getJSONObject(it)) } }.orEmpty())
+        }
+    }
+}
+
+/** One of the sample's pictures for the syncing step (the core's tour.Chart), on the mesh chart's 342 by 452 grid. */
+class TourChart(val alt: String, val strokes: List<Stroke2>, val labels: List<Word>) {
+    /** A word on a chart, by its middle; [strong], [honey] or, with neither, muted. */
+    class Word(val text: String, val x: Float, val y: Float, val size: Int, val strong: Boolean, val honey: Boolean)
+
+    companion object {
+        fun parse(o: JSONObject): TourChart {
+            fun <T> list(key: String, f: (JSONObject) -> T) = o.getJSONArray(key).let { a -> List(a.length()) { f(a.getJSONObject(it)) } }
+            return TourChart(o.getString("alt"),
+                list("strokes") { s -> Stroke2(s.getJSONArray("pts").let { p -> List(p.length() / 2) { Offset(p.getDouble(it * 2).toFloat(), p.getDouble(it * 2 + 1).toFloat()) } }, s.getDouble("at").toFloat(), s.getBoolean("honey")) },
+                // The core gives a word's baseline.
+                list("labels") { l -> val size = l.getDouble("size").toFloat(); Word(l.getString("text"), l.getDouble("x").toFloat(), l.getDouble("y").toFloat() - size * 0.25f, size.toInt(), l.getString("look") == "strong", l.getString("look") == "honey") })
         }
     }
 }
@@ -326,10 +347,11 @@ private val TOUR = listOf(
     )),
     // How devices keep in step, said over the mesh chart. Each device syncs with the atrium, never with another device.
     TourStep("mesh", 4, "Keeping your devices in step", listOf(
-        p(null, "Styli works on one device, with nothing else to set up. Your notes are files in a folder on it. Add more devices and they stay in step, with no account and no cloud."),
-        p(null, "One of them is the atrium: it holds every note, and the others sync with it. Pick a computer or a small server that stays on, and back up its notes folder."),
+        // Each under its own picture: the mesh chart, then the sample's three (core/internal/tour/charts.go).
+        p(null, "Styli works on one device, with nothing else to set up. Add more and they stay in step through one of them, the atrium, which holds every note. There's no account and no cloud."),
+        p(null, "The atrium is a computer or a small server of yours that stays on. Open Styli there, choose Make this the atrium when it asks, and back up its notes folder."),
+        p(null, "To add this device, open File on the atrium, then Pair new device. Type the four magic words it shows here, in Settings under Sync, and check that both screens show the same six symbols."),
         p(null, "At home your devices find the atrium over Wi-Fi. Away, they reach it through your own VPN. With neither, keep writing: changes catch up later, and if two devices changed the same words, Styli keeps both and asks you."),
-        p(null, "To add a device, type the four magic words the atrium shows, then check that both screens show the same symbols. After that they sync by themselves."),
     )),
     TourStep("ai", 4, "What your AI does", listOf(
         p(null, "An AI you run yourself, on your atrium or on your phone or tablet, reads your handwriting into Markdown, turns sketches into diagrams, links related notes and writes up your recordings. Your notes never go to anyone else's server."),
@@ -392,6 +414,7 @@ fun TourOverlay(
     if (found != null) lastTarget = found
     val target = found ?: lastTarget?.takeIf { point.target != null && step.id !in CHART_STEPS }
     fun finish(offerList: Boolean = true) {
+        if (!TourState.active) return // a second tap before the card has gone
         val folder = TourState.mine?.folder; val trial = TourState.trial
         TourState.dismiss(context)
         if (trial) { onTrialOver(); return }
@@ -401,8 +424,9 @@ fun TourOverlay(
         if (offerList && !scoped && step.id != "ready" && GettingStarted.open.isNotEmpty()) GettingStarted.showing = true
     }
     fun forward() { TourState.sub = 0; TourState.step = TourState.after(index) }
-    val goOn: () -> Unit = { // the next point, or the next step
-        if (TourState.sub < visiblePts.lastIndex) TourState.sub += 1 else if (last) finish() else forward()
+    val goOn: () -> Unit = { // the next point, or the next step; not for a fast second tap on a step already left
+        if (!TourState.active || TourState.step != index) Unit
+        else if (TourState.sub < visiblePts.lastIndex) TourState.sub += 1 else if (last) finish() else forward()
     }
     val goBack: () -> Unit = { // the previous point, or the last non-tap point of the previous step
         val prev = TourState.before(index)
@@ -443,7 +467,7 @@ fun TourOverlay(
                     // The line stands at once; if the path can't be saved, it comes off and can be drawn again.
                     TourState.joined = true; TourState.joinFailed = false
                     if (!TourState.trial) onJoin(mine, TourState.order) { ok -> if (!ok && TourState.mine === mine) { TourState.joined = false; TourState.joinFailed = true; TourState.order = emptyList() } }
-                } else MeshChart(Modifier)
+                } else androidx.compose.runtime.key(TourState.sub) { MeshChart(Modifier, TourState.charts.getOrNull(TourState.sub - 1)) }
             }
         } else {
             val dim = Color.Black.copy(alpha = if (step.id == "nexus") 0.15f else 0.5f)
@@ -488,9 +512,9 @@ fun TourOverlay(
                     }
                     "first" -> {
                         form.Fields()
-                        TextButton({ focus.clearFocus(); forward() }) { Text("Look round with sample notes instead") }
+                        TextButton({ focus.clearFocus(); forward() }) { Text("Look around with sample notes instead") }
                     }
-                    "ready" -> GettingStartedList(showDone = false, trial = if (TourState.trial) ({ finish() }) else null)
+                    "ready" -> GettingStartedList(showDone = false, trial = TourState.trial, before = { TourState.dismiss(context) })
                 }
             }
             Row(Modifier.padding(top = StySize.space2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space1)) {
@@ -509,10 +533,10 @@ fun TourOverlay(
                         val open = mine?.let { "Open ${it.subject}" } ?: "Start writing"
                         if (mine != null && !isPhone()) { // a tablet's first page by hand goes with the notes just made
                             OutlinedButton({ finish() }) { Text(open, Modifier.widthIn(max = 200.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            Button({ val trial = TourState.trial; finish(); if (!trial) GettingStarted.go(StartBranch.INK) }) { Text("Write a page by hand") }
+                            Button({ val trial = TourState.trial; finish(); if (!trial) GettingStarted.request = StartBranch.INK }) { Text("Write a page by hand") }
                         } else Button({ finish() }) { Text(open, Modifier.widthIn(max = 200.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
-                    point.tap == null -> Button(goOn) { Text(if (index == 0) "Show me round" else if (last && TourState.sub == visiblePts.lastIndex) "Done" else "Next") }
+                    point.tap == null -> Button(goOn) { Text(if (index == 0) "Show me around" else if (last && TourState.sub == visiblePts.lastIndex) "Done" else "Next") }
                 }
             }
         }
@@ -671,7 +695,7 @@ private fun handTrail(from: Offset, to: Offset, d: Float): Path {
 private val Hand = FontFamily(Font(R.font.caveat_semibold))
 
 /** One pen stroke of the chart: its points on the 342 by 452 grid, when it starts drawing (seconds), and if it is a honey link. */
-private class Stroke2(val pts: List<Offset>, val at: Float, val honey: Boolean)
+class Stroke2(val pts: List<Offset>, val at: Float, val honey: Boolean)
 
 /** The steps drawn as a chart on a plain page, with no spotlight. */
 private val CHART_STEPS = setOf("mesh", "ai", "join")
@@ -794,30 +818,31 @@ private fun sketch(pts: List<Offset>, seed: Int): Path = Path().apply {
 
 /** The mesh step's chart: the phone, tablet and computer, each joined to the atrium at home, drawn in like a pen sketch (docs/TOUR.md, mockup A). */
 @Composable
-private fun MeshChart(modifier: Modifier) {
+private fun MeshChart(modifier: Modifier, chart: TourChart? = null) { // the same pen and paper, with one of the sample's own pictures on it
     val sty = LocalSty.current
     val context = LocalContext.current
     val reduced = remember(context) { isReducedMotion(context) }
     val measurer = rememberTextMeasurer()
-    val paths = remember { STROKES.mapIndexed { i, s -> sketch(s.pts, if (s.honey) 40 + i else i) } }
+    val strokes = chart?.strokes ?: STROKES
+    val paths = remember { strokes.mapIndexed { i, s -> sketch(s.pts, if (s.honey) 40 + i else i) } }
     var t by remember { mutableFloatStateOf(if (reduced) 10f else 0f) }
     LaunchedEffect(Unit) {
         if (reduced) return@LaunchedEffect
         val start = withFrameMillis { it }
-        while (t < 3.2f) t = withFrameMillis { (it - start) / 1000f }
+        while (t < 6f) t = withFrameMillis { (it - start) / 1000f }
     }
     // text, x, y, size, strong, honey; x 104 is a right edge, the rest centres
-    val labels = listOf(
+    val labels = chart?.labels?.map { Triple(it.text, Offset(it.x, it.y), Triple(it.size, it.strong, it.honey)) } ?: listOf(
         Triple("your atrium", Offset(104f, 210f), Triple(24, true, true)), Triple("at home", Offset(104f, 232f), Triple(19, false, false)),
         Triple("phone", Offset(71f, 156f), Triple(24, true, false)), Triple("voice, reading", Offset(71f, 176f), Triple(19, false, false)),
         Triple("tablet", Offset(279f, 180f), Triple(24, true, false)), Triple("ink, handwriting", Offset(279f, 200f), Triple(19, false, false)),
         Triple("computer", Offset(171f, 412f), Triple(24, true, false)), Triple("typing, heavy AI jobs", Offset(171f, 434f), Triple(19, false, false)),
     )
-    Canvas(modifier.aspectRatio(342f / 452f).semantics { contentDescription = "A sketch: your phone, tablet and computer, each joined by a line to your atrium at home in the middle" }) {
+    Canvas(modifier.aspectRatio(342f / 452f).semantics { contentDescription = chart?.alt ?: "A sketch: your phone, tablet and computer, each joined by a line to your atrium at home in the middle" }) {
         val s = min(size.width / 342f, size.height / 452f)
         translate(left = (size.width - 342f * s) / 2) {
             scale(s, s, pivot = Offset.Zero) {
-                STROKES.forEachIndexed { i, st ->
+                strokes.forEachIndexed { i, st ->
                     val p = ((t - st.at) / 0.8f).coerceIn(0f, 1f)
                     if (p <= 0f) return@forEachIndexed
                     val pm = PathMeasure().apply { setPath(paths[i], false) }
@@ -845,7 +870,7 @@ private fun MeshChart(modifier: Modifier) {
  */
 @Composable
 fun HelpButton(tab: Int, name: String) {
-    if (TourState.active || TourState.hideHelp || Shots.on) return
+    if (TourState.active || MiniTour.running != null || TourState.hideHelp || Shots.on) return
     val context = androidx.compose.ui.platform.LocalContext.current
     val sty = LocalSty.current
     var open by remember { mutableStateOf(false) }

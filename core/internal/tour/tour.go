@@ -19,7 +19,8 @@ import (
 //	 "trash":[{"name","kind","from","at"}],                     from is the folder it was in, at is Unix ms
 //	 "audire":{"recordings":[...],"settings":{...},"folders":[]}, as mobile.Core.AudireJSON
 //	 "nexus":{...},                                             as syncdev's nexusWire: nodes, edges, topics
-//	 "path":[3,17,...]}                                         the sample path's stops, as indices into nexus.nodes
+//	 "path":[3,17,...],                                         the sample path's stops, as indices into nexus.nodes
+//	 "charts":[{"alt","strokes","labels"}]}                     the syncing step's pictures (charts.go)
 func Sample(now time.Time) ([]byte, error) {
 	ms := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
 	day := 24 * time.Hour
@@ -62,7 +63,7 @@ func Sample(now time.Time) ([]byte, error) {
 		"folders":  []string{},
 	}
 	m, path := Nexus(7)
-	return json.Marshal(map[string]any{"library": library, "trash": trash, "audire": recordings, "nexus": m, "path": path})
+	return json.Marshal(map[string]any{"library": library, "trash": trash, "audire": recordings, "nexus": m, "path": path, "charts": Charts()})
 }
 
 // The map's wire shapes, as syncdev's nexusWire (GET /sync/v1/nexus).
@@ -110,11 +111,12 @@ type shape struct {
 }
 
 // Grouped by colour family so similar topics look related on the map:
-//   0.00–0.15 Study & writing (Thesis, Reading, History, Languages)
-//   0.25–0.33 Work & planning (Meetings, Finance)
-//   0.48–0.60 Home & daily life (Home, Recipes, Garden)
-//   0.74–0.82 Outdoors & health (Fitness, Travel)
-//   0.90–1.00 Science & arts (Biology, Astronomy, Music)
+//
+//	0.00–0.15 Study & writing (Thesis, Reading, History, Languages)
+//	0.25–0.33 Work & planning (Meetings, Finance)
+//	0.48–0.60 Home & daily life (Home, Recipes, Garden)
+//	0.74–0.82 Outdoors & health (Fitness, Travel)
+//	0.90–1.00 Science & arts (Biology, Astronomy, Music)
 var shapes = []shape{
 	{name: "Thesis", tone: 0.00, words: []string{"Chapter draft", "Argument", "Sources", "Outline", "Feedback"}, kind: "disc", cx: 50, cy: -20, n: 220, r: 68},
 	{name: "Biology", tone: 0.90, words: []string{"Cell membranes", "Enzymes", "Lab report", "Genetics", "Lecture"}, kind: "arc", cx: 40, cy: -40, n: 150, r: 200, a0: 3.4, a1: 6.5, width: 14},

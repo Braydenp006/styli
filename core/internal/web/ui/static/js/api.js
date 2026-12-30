@@ -25,8 +25,7 @@ export function answerFromTour(fn) { tourAnswer = fn; }
 
 async function request(method, path, body, retried = false) {
   if (tourAnswer) {
-    if (method !== "GET") return null;
-    const a = tourAnswer(path);
+    const a = tourAnswer(path, method);
     if (a !== undefined) return structuredClone(a);
   }
   let res;

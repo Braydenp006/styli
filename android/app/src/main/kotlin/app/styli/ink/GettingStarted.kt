@@ -43,7 +43,7 @@ enum class StartBranch(val key: String, val title: String, val icon: String) {
     PAIR("pair", "Link another device", "M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8"),
 }
 
-/** Which branches are done (kept on this device), and the one asked for now: the Tabularium carries it out. */
+/** Which branches are done (kept on this device; each is ticked where the thing itself is done), and the one asked for now: the Tabularium carries it out. */
 object GettingStarted {
     private const val PREFS = "styli_start"
     private const val KEY_DONE = "done"
@@ -62,17 +62,10 @@ object GettingStarted {
         done = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_DONE, emptySet())?.toSet() ?: emptySet()
     }
 
-    fun go(b: StartBranch) {
+    /** A row was tapped: its mini tour, which offers the thing itself at the end. */
+    fun go(b: StartBranch, trial: Boolean = false) {
         showing = false
-        // Each is ticked where the thing itself is done: the editors once their own tour has run (EditorTour.end). Today's note
-        // is there as soon as it is asked for.
-        when (b) {
-            StartBranch.INK -> EditorTour.expect(EditorTourKind.INK)
-            StartBranch.MARKDOWN -> EditorTour.expect(EditorTourKind.MARKDOWN)
-            StartBranch.DAILY -> complete(null, b)
-            else -> {}
-        }
-        request = b
+        MiniTour.start(b, trial)
     }
 
     fun complete(context: Context?, b: StartBranch) {
@@ -151,19 +144,19 @@ enum class ComingFrom(val key: String, val label: String) {
     }
 }
 
-/** The getting-started list: each branch a row, done ones ticked. In For developers' [trial] of the tour every row shows, none done, and a tap only does that. */
+/** The getting-started list: each branch a row, done ones ticked. For developers' [trial] shows every row, none done, and its mini tours keep nothing. [before]: the tour closes itself first. */
 @Composable
-fun GettingStartedList(showDone: Boolean = true, trial: (() -> Unit)? = null) {
+fun GettingStartedList(showDone: Boolean = true, trial: Boolean = false, before: () -> Unit = {}) {
     val sty = LocalSty.current
     val context = LocalContext.current
     GettingStarted.load(context)
-    val rows = StartBranch.entries.filter { showDone || trial != null || it.key !in GettingStarted.done }
+    val rows = StartBranch.entries.filter { showDone || trial || it.key !in GettingStarted.done }
     Column {
         rows.forEachIndexed { i, b ->
             if (i > 0) HorizontalDivider(color = sty.border)
-            val isDone = trial == null && b.key in GettingStarted.done
+            val isDone = !trial && b.key in GettingStarted.done
             Row(
-                Modifier.fillMaxWidth().heightIn(min = StySize.touch).clickable(role = Role.Button) { if (trial != null) trial() else GettingStarted.go(b) }.semantics { if (isDone) stateDescription = "Done" },
+                Modifier.fillMaxWidth().heightIn(min = StySize.touch).clickable(role = Role.Button) { before(); GettingStarted.go(b, trial) }.semantics { if (isDone) stateDescription = "Done" },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
             ) {
                 SvgIcon(if (isDone) "M5 12.5l4.5 4.5L19 7.5" else b.icon, if (isDone) sty.honeyText else sty.ink, 20.dp)
