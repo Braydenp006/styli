@@ -28,6 +28,7 @@ import { createFolderAsks } from "../folderasks.js";
 
 const MATCH_START = "\u0001"; // the server marks search matches with these two control characters
 const MATCH_END = "\u0002";
+const KIND_LABEL = { ink: "ink", markdown: "Markdown", pdf: "PDF" }; // a chip's name in the empty folder's words
 const PAGE = 200;
 const MAX_NOTES = 5000;
 export const DRAG_TYPE = "application/x-styli-notes";
@@ -42,7 +43,10 @@ export function createFolderView(host) {
   let seq = 0;
   let items = []; // what the list shows, in order
   let extras = []; // pinned items from other folders: covers on the first screen, not rows of the list
-  let kind = "all"; // the filter chips: "all", "ink" or "markdown"
+  let kind = "all"; // the filter chips: "all", "ink", "markdown" or "pdf"
+  // A note's kind as the atrium keeps it: "ink", "markdown" or "pdf". A list from an atrium that sends none has
+  // only the notebook flag, which still tells ink from Markdown.
+  const noteKind = (n) => n.kind || (n.notebook ? "ink" : "markdown");
   const picked = new Set();
   let anchor = -1;
   let focusKey = null;
@@ -75,7 +79,7 @@ export function createFolderView(host) {
     h("div", { class: "fv-tools" }, h("label", { class: "sty-search" }, icon("search", 18), searchInput), quickBtn, newBtn, listBtn, menuBtn));
   const actions = h("div", { class: "fv-actions", hidden: true, role: "toolbar", "aria-label": "Selected items" });
   const status = h("p", { class: "list-status", role: "status", "aria-live": "polite" });
-  const chips = h("div", { class: "fv-chips", role: "group", "aria-label": "Show" }, [["all", "All"], ["ink", "Ink"], ["markdown", "Markdown"]].map(([id, label]) =>
+  const chips = h("div", { class: "fv-chips", role: "group", "aria-label": "Show" }, [["all", "All"], ["ink", "Ink"], ["markdown", "Markdown"], ["pdf", "PDF"]].map(([id, label]) =>
     h("button", { class: "sty-chip", type: "button", "aria-pressed": String(id === kind), "data-id": id, onclick: () => { kind = id; draw(); } }, label)));
   const filters = h("div", { class: "fv-filters" }, chips, meaningToggle);
   const coverBox = h("div", { class: "fv-sections" });
@@ -121,6 +125,7 @@ export function createFolderView(host) {
       p.daily ? { label: "Today's note", icon: "edit", onSelect: () => openToday() } : null,
       { label: "New note", icon: "newnote", onSelect: () => newNoteDialog() },
       { label: "New note in a new folder", icon: "folder", onSelect: () => newNoteDialog({ newFolder: true }) },
+      { label: "New folder", icon: "folder", onSelect: () => newFolderDialog() },
       { label: "New from template…", icon: "newnote", onSelect: () => newFromTemplate(folder) },
     ];
     if (folder) items.push({ label: "Sum up this folder", icon: "newnote", onSelect: () => sumUpFolder() });
@@ -229,7 +234,7 @@ export function createFolderView(host) {
   }
 
   function buildItems() {
-    const shown = kind === "all" ? all : all.filter((n) => !!n.notebook === (kind === "ink"));
+    const shown = kind === "all" ? all : all.filter((n) => noteKind(n) === kind);
     extras = [];
     if (q) return (meaning ? shown : sorted(shown)).map((n) => noteItem(n)); // by meaning keeps the closest first
     const subs = childFolders(host.folders(), folder).map((p) => ({ key: "f:" + p, kind: "folder", path: p, name: basename(p),
@@ -291,7 +296,7 @@ export function createFolderView(host) {
 
   const nothing = () => h("div", { class: "list-empty" }, q
     ? [h("strong", {}, "No notes match"), h("span", {}, ` “${q}”.`), h("span", { class: "view-sub" }, "Try fewer or different words.")]
-    : kind !== "all" ? h("strong", {}, `No ${kind === "ink" ? "ink" : "Markdown"} notes here`)
+    : kind !== "all" ? h("strong", {}, `No ${KIND_LABEL[kind]} notes here`)
     : [h("strong", {}, folder ? "Nothing in this folder yet" : "Your tabularium is empty"),
       h("span", { class: "view-sub" }, "Press New note to write one, or drop Markdown files into your vault folder and they will appear here.")]);
 
@@ -795,6 +800,25 @@ export function createFolderView(host) {
     if (newFolder) startDone("folder");
     host.createdNote(created.id);
     host.refreshFolders();
+  }
+
+  // A folder with nothing in it yet: the place for notes to come. It is this device's until one is moved into it.
+  async function newFolderDialog() {
+    let made = "";
+    const ok = await openDialog({
+      title: "New folder",
+      fields: [textField({ label: "Name", name: "name", required: true, placeholder: "Maths", value: folder ? folder + "/" : "",
+        suggestions: host.folders(), help: "Type a name, or a path such as Maths/2026, to make every folder on it." })],
+      submitLabel: "Make folder",
+      onSubmit: async (data) => {
+        const into = folderPath(String(data.get("name")));
+        if (!into) throw new UserError("Folder names can't start with a dot or contain a colon.");
+        made = (await api.post("/api/folders", { path: into })).path;
+      },
+    });
+    if (!ok || !made) return;
+    await host.refreshFolders();
+    showToast(`Made “${basename(made)}”.`);
   }
 
   return { element, show, reload: load, newNote: newNoteDialog, focusList: () => focusRow(0), searchFocus: () => searchInput.focus() };

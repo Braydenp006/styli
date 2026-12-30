@@ -72,7 +72,7 @@ func (s *server) meaningHit(id, title, path string) hitDTO {
 		h.Modified = mine[0].Modified
 	}
 	if g, err := s.Vault.Get(id); err == nil {
-		h.Conflict, h.Notebook = g.Conflict, g.Dir != ""
+		h.Conflict, h.Notebook, h.Kind = g.Conflict, g.Dir != "", syncdev.Kind(g)
 	}
 	return h
 }

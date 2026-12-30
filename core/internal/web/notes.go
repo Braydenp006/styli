@@ -6,6 +6,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type hitDTO struct {
 	Modified time.Time `json:"modified"`
 	Conflict bool      `json:"conflict"` // a sync merge left both versions to settle
 	Notebook bool      `json:"notebook"`
+	Kind     string    `json:"kind"`           // "ink", "markdown" or "pdf": the library's chips pick by this
 	Page     int       `json:"page,omitempty"` // a notebook's page the searched words are on, to open it there
 }
 
@@ -62,7 +64,7 @@ func (s *server) listNotes(w http.ResponseWriter, r *http.Request) {
 				page = aiqueue.PageAt(string(md), q.Text)
 			}
 		}
-		out = append(out, hitDTO{h.ID, h.Title, h.Path, h.Snippet, h.Modified, g.Conflict, g.Dir != "", page})
+		out = append(out, hitDTO{h.ID, h.Title, h.Path, h.Snippet, h.Modified, g.Conflict, g.Dir != "", syncdev.Kind(g), page})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"notes": out})
 }
@@ -470,16 +472,46 @@ func (s *server) clearConflict(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"conflict": false})
 }
 
+// listFolders is every folder a note can be put in: the ones with notes in them, and the empty ones, which are on
+// disk but not in the index until a note is in them.
 func (s *server) listFolders(w http.ResponseWriter, r *http.Request) {
 	fs, err := s.Store.Folders()
 	if err != nil {
 		s.failErr(w, err)
 		return
 	}
-	if fs == nil {
-		fs = []string{}
+	disk, err := s.Vault.Folders()
+	if err != nil {
+		s.failErr(w, err)
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"folders": fs})
+	set := make(map[string]bool, len(fs)+len(disk))
+	for _, f := range append(fs, disk...) {
+		set[f] = true
+	}
+	out := make([]string, 0, len(set))
+	for f := range set {
+		out = append(out, f)
+	}
+	slices.Sort(out)
+	writeJSON(w, http.StatusOK, map[string]any{"folders": out})
+}
+
+// createFolder makes an empty folder: {"path": "Maths/2026"}. It is this device's until a note is moved into it.
+func (s *server) createFolder(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	p, err := s.Vault.CreateFolder(req.Path)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"path": p})
 }
 
 func (s *server) listTags(w http.ResponseWriter, r *http.Request) {

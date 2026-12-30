@@ -239,6 +239,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/render", s.render)
 
 	mux.HandleFunc("GET /api/folders", s.listFolders)
+	mux.HandleFunc("POST /api/folders", s.createFolder)
 	mux.HandleFunc("GET /api/tags", s.listTags)
 
 	mux.HandleFunc("GET /api/trash", s.listTrash)

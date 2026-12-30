@@ -144,9 +144,9 @@ From your tablet notes:
 
 From your web UI notes (some may have changed since):
 
-- No All, Ink, Markdown and PDF chips.
+- ~~No All, Ink, Markdown and PDF chips.~~ Built 2026-12-29: the four chips, and the list says which kind each note is.
 - Pins, recents and folder colours are kept on one device only.
-- No way to make an empty folder through the API.
+- ~~No way to make an empty folder through the API.~~ Built 2026-12-29: `POST /api/folders`, New folder in the library's menu, and the folder list shows empty folders.
 - Delete in Select mode asks once for each note.
 - The note screen is a stopgap and isn't redesigned yet.
 
