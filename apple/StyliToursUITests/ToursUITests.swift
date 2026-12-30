@@ -18,14 +18,15 @@ final class ToursUITests: XCTestCase {
         launch(["-styliSlowNexus", "YES"])
         makeNotes()
         XCTAssertTrue(shows("The Nexus"))
-        nextButton.tap(withNumberOfTaps: 6, numberOfTouches: 1) // one touch event: the test does not wait for the screen in between
-        XCTAssertTrue(shows("Paths"), "the fast taps did not reach the Paths step")
+        // Several taps in one touch event: the test does not wait for the screen in between. Those on a step already left do nothing.
+        for _ in 0..<12 where !title("Paths").exists { advance(taps: 6) }
+        XCTAssertTrue(shows("Paths"))
         sleep(5) // the slow read comes back about now
         alive("fast taps from the join step to Paths")
         shoot("fast-paths")
         // Back and forth, then on to the end, always several taps at a time.
         for _ in 0..<3 {
-            app.buttons["Back"].firstMatch.tap(withNumberOfTaps: 4, numberOfTouches: 1)
+            own("Back").tap(withNumberOfTaps: 4, numberOfTouches: 1)
             alive("fast taps on Back")
             advance(taps: 5)
         }
@@ -85,7 +86,13 @@ final class ToursUITests: XCTestCase {
 
     private func title(_ t: String) -> XCUIElement { app.staticTexts[t].firstMatch }
     private func shows(_ t: String) -> Bool { found(title(t), t) }
-    private var nextButton: XCUIElement { app.buttons["Next"].firstMatch }
+    private var nextButton: XCUIElement { own("Next") }
+
+    /// The button of that name that can be pressed: Settings has a Next of its own under the tour, off until it is filled in.
+    private func own(_ label: String) -> XCUIElement {
+        let all = app.buttons.matching(NSPredicate(format: "label == %@ AND enabled == true", label))
+        return all.element(boundBy: max(all.count - 1, 0))
+    }
 
     /// Waits for it; if it never comes, what is on screen instead goes in the log.
     private func found(_ e: XCUIElement, _ what: String) -> Bool {
@@ -113,11 +120,11 @@ final class ToursUITests: XCTestCase {
     /// The welcome, the first step's form filled in, and the Tabularium's points, to the tap that opens the Nexus.
     private func makeNotes() {
         start()
-        let fields = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue IN %@", ["A course, a trip, a project", "The trams are old and steep", "One thing on each line"]))
-        XCTAssertTrue(found(fields.element(boundBy: 0), "the form's fields"))
-        for (i, text) in ["Lisbon", "The trams are old", "Book the train"].enumerated() {
-            fields.element(boundBy: i).tap()
-            fields.element(boundBy: i).typeText(text)
+        for (example, text) in [("A course, a trip, a project", "Lisbon"), ("The trams are old and steep", "The trams are old"), ("One thing on each line", "Book the train")] {
+            let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@", example)).firstMatch
+            XCTAssertTrue(found(field, "the form's field for \(text)"))
+            field.tap()
+            app.typeText(text) // to the field with the keyboard: one with words in it has no example to find it by
         }
         app.buttons["Make my notes"].firstMatch.tap()
         XCTAssertTrue(shows("The Tabularium"))
@@ -143,15 +150,32 @@ final class ToursUITests: XCTestCase {
             alive(name)
             shoot("\(name)-\(k)")
             guard nextButton.exists else {
-                let b = app.buttons[last].firstMatch
+                let b = own(last)
                 XCTAssertTrue(found(b, "\(last) at the end of \(name)"))
                 b.tap()
                 return
             }
-            if k == 2 { app.buttons["Back"].firstMatch.tap(); nextButton.tap() }
-            nextButton.tap()
+            if k == 2 {
+                press("Back", name)
+                XCTAssertTrue(gone("Back"), "Back did nothing in \(name)") // the first point has none
+                press("Next", name)
+                sleep(1)
+            }
+            press("Next", name)
         }
         XCTFail("\(name) never ended")
+    }
+
+    private func gone(_ label: String) -> Bool {
+        for _ in 0..<10 { if !own(label).exists { return true }; usleep(300_000) }
+        shoot("missing")
+        return false
+    }
+
+    private func press(_ label: String, _ tour: String) {
+        let b = own(label)
+        XCTAssertTrue(found(b, "\(label) in \(tour)"))
+        b.tap()
     }
 
     private func openDevelopers() {

@@ -210,14 +210,10 @@ struct AppShell: View {
                 if let step = UserDefaults.standard.string(forKey: "styliTour") { TourState.shared.showForShots(step) } // CI's screenshots of the tour
                 // CI App Preview recording (-styliPreview YES): starts the tour on step 1 (real UI) and auto-advances.
                 if UserDefaults.standard.bool(forKey: "styliPreview") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { TourState.shared.start(fromIntro: false) } }
-                if let root = model.lib?.root {
-                    TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
-                }
+                offerTour()
             }
             .onChange(of: model.version) {
-                if let root = model.lib?.root {
-                    TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
-                }
+                offerTour()
             }
             // The home screen's widgets and iMessage app stay in step with the folder. They look through the whole of it, so they
             // wait until the changes stop for a second: at the start one comes with every few notes read.
@@ -254,7 +250,7 @@ struct AppShell: View {
             .onChange(of: phase) { _, p in
                 switch p {
                 case .background: model.leave() // everything saved, so the core may sync it while the app is away
-                case .active: model.back()
+                case .active: model.back(); offerTour()
                 default: break
                 }
             }
@@ -435,6 +431,11 @@ struct AppShell: View {
     }
 
     /// What shows over the sections: the conflict screen, the Markdown editor, or the open note.
+    private func offerTour() {
+        guard phase == .active, let root = model.lib?.root else { return }
+        TourState.shared.maybeOffer(isEmpty: root.files.isEmpty && root.folders.isEmpty)
+    }
+
     @ViewBuilder private var cover: some View {
         if let f = model.editingCover {
             CoverEditor(note: f).id(ObjectIdentifier(f))

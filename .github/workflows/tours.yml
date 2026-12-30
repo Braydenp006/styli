@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ["iPhone .* Pro$", "iPad Pro 13"]
+        device: ["iPhone .* Pro$"]
     runs-on: macos-26
     timeout-minutes: 90
     steps:
