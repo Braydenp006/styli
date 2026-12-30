@@ -402,7 +402,10 @@ func TestDeviceFindsTheAtriumOnTheNetwork(t *testing.T) {
 
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		if b, _ := os.ReadFile(filepath.Join(atriumDir, "Found.md")); string(b) == "hello\n" {
+		// The device writes down its base once the atrium has answered: stopped before that, the atrium is still at
+		// work on the note while the test's folders are being removed.
+		base, _ := filepath.Glob(filepath.Join(devDir, ".ids", "sync", "state", "*"))
+		if b, _ := os.ReadFile(filepath.Join(atriumDir, "Found.md")); string(b) == "hello\n" && len(base) > 0 {
 			break
 		}
 		if time.Now().After(deadline) {

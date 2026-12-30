@@ -83,11 +83,11 @@ A first start now opens on the person's own notes before the sample, and the wal
 | Step | What happens |
 | --- | --- |
 | Welcome | What Styli is, in one line. The apps ask which app you come from. "I already use Styli on another device" goes to pairing. |
-| Start with something of yours | A name, what you know, what needs doing, what you want to find out. Each part written becomes a Markdown note in a folder of that name, kept in the vault. "Look round with sample notes instead" passes it by. First start only: a replay makes nothing. |
+| Start with something of yours | A name, what you know, what needs doing, what you want to find out. Each part written becomes a Markdown note in a folder of that name, kept in the vault. "Look around with sample notes instead" passes it by. First start only: a replay makes nothing. |
 | The Tabularium | Their notes and folder, or the sample; then search, New note and Quick note. |
 | The Nexus | Their notes as a small chart. Drawing a line through them keeps them as a path. Needs two notes. |
 | As it grows, the map's views, Paths, Audire, Trash | The real screens with the sample, as before. |
-| Keeping your devices in step | Four points over the mesh chart: one device is enough; one of them is the atrium and the others sync with it, never with each other; at home over Wi-Fi, away over their own VPN, and offline changes catch up later; the magic words. |
+| Keeping your devices in step | Four points, each under a picture of its own: one device is enough, and more stay in step through the atrium (the mesh chart); where the atrium runs and how to turn it on; how to pair a device, from the four magic words to the six symbols; at home, away over a VPN, and with no signal. |
 | What your AI does, Styli on your other devices | The second says where the apps are: styli.ink, as plain words, not a link, until its downloads are up. |
 | That's the whole of it | Opens their folder, and lists what is left to try. On a tablet it offers a page written by hand in that folder. |
 
@@ -97,3 +97,14 @@ A first start now opens on the person's own notes before the sample, and the wal
 - **The Nexus with nothing set up** shows the notes as they are, with a line on how to link them, in place of "Run the Nexus on your atrium".
 - **Nothing comes up over the tour:** the import offer shows only to someone whose notes folder already has notes. On Android the folder for a copy of the notes is asked after the tour, and a new vault no longer starts with made-up notes.
 - **CI pictures:** `-styliTour <step>` (iPhone, iPad) and `--es styliTour <step>` (Android) open the tour at one step.
+
+## Mini tours and the syncing pictures (2026-12-30)
+
+- **Every row of "Where to next?" opens a mini tour**: three or four short points on the real screen (the ink editor has seven or eight), with Skip, Back and Next. The last card offers the thing itself (New note, Make a folder, Today's note, Choose files), or Done. The desktop's list leaves out the ink editor. The steps are in `MiniTour.swift`, `MiniTour.kt` and `MINI` in `tour.js`.
+- **The editors open on a practice note** that is in no library: a file in the app's temporary folder, an ink page in memory, and on the web a note the page answers for itself (`tour-practice`). It goes when the tour ends. The Markdown page says where its own parts are (`window.styliSpots` in `host.js`), so the spotlight can sit on them.
+- **Trying them:** Settings, For developers, **Mini tours** lists every one, and the list at the end of Try the welcome opens them too. In a trial they run over the sample, end back at For developers, and tick nothing, record nothing, import nothing and pair nothing.
+- **The syncing step's pictures** after the first are drawn once, in `core/internal/tour/charts.go`, and sent with the sample. Each app draws them with the pen it draws the mesh chart with.
+- **Tapping through fast** closed the iPhone app on Dec 29: the read of the person's own map, started at the join step, finished after the sample map was up and took its place, and the sample path was then drawn on a map that didn't have those notes. A read that has been overtaken now changes nothing, and the sample path is only ever drawn on the sample map, on every platform. A second tap on a step already left does nothing.
+- **A first start on iPhone and iPad** offers the tour only once the app is active. Put up while the app was still launching, its layer never drew again, and a new person stayed on the first card. A trial starts long after that, so it never showed there.
+- **Android phones:** a screen that asks Settings for one page (the tour's Sync, Trash settings) now gets that page, not the list.
+- **CI:** the Tours workflow taps through the welcome (fast, and in the ordinary way) and through every mini tour on an iPhone, an iPad, an Android phone and an Android tablet, and keeps a picture of each point (`apple/StyliToursUITests`, `android/tools/tours.py`).

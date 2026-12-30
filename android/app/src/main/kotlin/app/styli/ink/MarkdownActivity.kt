@@ -63,6 +63,7 @@ class MarkdownActivity : ComponentActivity() {
     private val tick = object : Runnable { // how often the page hears where the recording stands
         override fun run() {
             pushRecording()
+            if (MiniTour.running == StartBranch.MARKDOWN) markSpots()
             web?.postDelayed(this, REC_EVERY_MS)
         }
     }
@@ -87,6 +88,20 @@ class MarkdownActivity : ComponentActivity() {
         if (!force && state == pushed) return
         pushed = state
         web?.evaluateJavascript("window.styliRecording && window.styliRecording($state)", null)
+    }
+
+    /** Where the page's own parts are (host.js), for the mini tour's spotlight, whose layer lies over the page. */
+    private fun markSpots() {
+        web?.evaluateJavascript("window.styliSpots ? window.styliSpots() : ''") { quoted ->
+            val d = resources.displayMetrics.density
+            runCatching {
+                val o = JSONObject(org.json.JSONTokener(quoted).nextValue() as String)
+                for (id in o.keys()) o.getJSONArray(id).let { r ->
+                    fun px(i: Int) = r.getDouble(i).toFloat() * d
+                    TourState.frames[id] = androidx.compose.ui.geometry.Rect(px(0), px(1), px(0) + px(2), px(1) + px(3))
+                }
+            } // the page is still loading: asked again in a moment
+        }
     }
 
     private inner class Bridge(private val doc: MarkdownDoc, private val first: String) {
@@ -179,7 +194,10 @@ class MarkdownActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = Storage.saved(this) ?: Storage.default(this)
+        // The mini tour's practice note is outside the notes folder, and goes with the tour.
+        val practice = intent.getBooleanExtra(PRACTICE, false)
+        if (practice && MiniTour.running != StartBranch.MARKDOWN) { finish(); return }
+        val root = if (practice) practiceDir(this) else Storage.saved(this) ?: Storage.default(this)
         val file = openable(intent.getStringExtra(PATH), root)
         if (file == null) { Toast.makeText(this, "That file cannot be opened here.", Toast.LENGTH_LONG).show(); finish(); return }
         val doc = MarkdownDoc(file)
@@ -239,11 +257,12 @@ class MarkdownActivity : ComponentActivity() {
         frame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             tab.translationY = (v.height - v.paddingTop - v.paddingBottom) * 0.74f - tab.height / 2f // inside the frame's padding, as the child is
         }
-        // The Markdown editor's own tour, when "See the Markdown editor" opened this note (EditorTour.kt).
-        EditorTour.startIfExpected(EditorTourKind.MARKDOWN)
-        if (EditorTour.running == EditorTourKind.MARKDOWN) frame.addView(androidx.compose.ui.platform.ComposeView(this).apply {
+        if (practice) frame.addView(androidx.compose.ui.platform.ComposeView(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            setContent { StyliTheme { EditorTourOverlay(EditorTourKind.MARKDOWN) } }
+            setContent {
+                StyliTheme { MiniTourOverlay { it == StartBranch.MARKDOWN } }
+                LaunchedEffect(MiniTour.running) { if (MiniTour.running == null) finish() }
+            }
         })
         hideSystemNav()
         ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
@@ -289,6 +308,16 @@ class MarkdownActivity : ComponentActivity() {
         /** The new name asked for the note that just closed; the Tabularium takes it when it is back in front. */
         internal var renameTo: String? = null
         private const val PATH = "path"
+        private const val PRACTICE = "practice"
+
+        private fun practiceDir(context: Context) = File(context.cacheDir, "practice")
+
+        /** The editor on the mini tour's practice note, written afresh. */
+        fun practice(context: Context): Intent {
+            val f = File(practiceDir(context).apply { mkdirs() }, "Practice note.md").apply { writeText(PRACTICE_NOTE) }
+            return intent(context, f).putExtra(PRACTICE, true)
+        }
+
         private const val REC_EVERY_MS = 800L // how often the page is told where the recording stands, at most
 
         fun intent(context: Context, file: File) = Intent(context, MarkdownActivity::class.java).putExtra(PATH, file.path)

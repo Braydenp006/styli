@@ -174,7 +174,7 @@ fun ImportFolderSection(storage: StorageControls) {
     Text("Folders from other apps", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = StySize.space3))
     Note("Obsidian and Logseq vaults, Markdown exports and folders of Notability, Samsung Notes, GoodNotes or Evernote files, with the folders inside them kept as they are. Your folders are only read: nothing in them is changed.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space2), itemVerticalAlignment = Alignment.CenterVertically) {
-        Button({ pick.launch(null) }) { Text("Choose a folder") }
+        Button({ pick.launch(null) }, Modifier.tourTarget("import.folder")) { Text("Choose a folder") }
         if (looking) Text("Looking…", color = sty.inkMuted)
     }
     if (problem.isNotEmpty()) Note(problem)

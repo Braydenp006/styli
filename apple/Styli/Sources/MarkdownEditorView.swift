@@ -68,8 +68,7 @@ struct MarkdownEditorView: View {
                     }
                 }
                 .onDisappear { player.release() }
-                .overlay { EditorTourOverlay(kind: .markdown) } // "See the Markdown editor": its tour, over the real page
-                .task { try? await Task.sleep(for: .milliseconds(600)); EditorTour.shared.startIfExpected(.markdown) }
+                .overlay { MiniTourOverlay(branches: [.markdown]) } // "See the Markdown editor": its tour, over the real page
         case .failure(let e):
             VStack(spacing: StySize.space4) {
                 Text(e.message).font(StyType.body).foregroundStyle(Sty.ink).multilineTextAlignment(.center)
@@ -172,6 +171,7 @@ private struct EditorWebView: UIViewRepresentable {
         web.uiDelegate = c
         c.web = web
         rec.editor = c
+        if MiniTour.shared.running == .markdown { Task { await c.markSpots() } }
         // Anything that is not the app's own page gets nothing, never a trip to the network: the app's own scheme is answered
         // by `EditorFiles` (an empty 404 for what it does not have), and this list blocks every web address (an image or a
         // script in a note's Markdown included). The page loads only once the list is in place.
@@ -254,6 +254,20 @@ private struct EditorWebView: UIViewRepresentable {
         func putSpoken(_ json: String, at place: String) async -> Bool {
             guard let web else { return false }
             return (try? await web.evaluateJavaScript("window.styliSpoken ? window.styliSpoken(\(json), \(place)) : false")) as? Bool ?? false
+        }
+
+        /// While the editor's mini tour runs: where the page's own parts are (host.js), in the window, for its spotlight.
+        func markSpots() async {
+            while MiniTour.shared.running == .markdown {
+                if let web, let json = (try? await web.evaluateJavaScript("window.styliSpots ? window.styliSpots() : ''")) as? String,
+                   let spots = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: [Double]] {
+                    let at = web.convert(CGPoint.zero, to: nil), inset = web.scrollView.adjustedContentInset
+                    for (id, r) in spots where r.count == 4 {
+                        TourState.shared.frames[id] = CGRect(x: at.x + inset.left + r[0], y: at.y + inset.top + r[1], width: r[2], height: r[3])
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(400)) // the page may still be loading, or turn with the device
+            }
         }
 
         deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }

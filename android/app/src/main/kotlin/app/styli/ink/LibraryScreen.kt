@@ -186,6 +186,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     var coverFor by remember { mutableStateOf<NoteFile?>(null) } // the note whose cover menu is open
     var action by remember { mutableStateOf<Action?>(null) }
     var tab by remember { mutableIntStateOf(Shots.tab) } // 0 Tabularium, 1 Nexus (paths are in it), 2 Audire, 3 Trash, 4 Settings
+    /** Settings, open at [g]: a phone opens its page too (SettingsScreen takes the ask). */
+    fun settingsPage(g: SettingsSection) { settings.section = g; SectionAsk.settings = g; tab = 4 }
     // The Markdown editor's folder tab (FolderAsk): back in the Tabularium, with its folders out.
     LaunchedEffect(FolderAsk.open) { if (FolderAsk.open) { FolderAsk.open = false; tab = 0; ui.panelOpen = true } }
     var menuOpen by remember { mutableStateOf(false) }
@@ -332,7 +334,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 val now = System.currentTimeMillis()
                 val name = isoDate(now)
                 val folder = lib.folderAtPath(DAILY_FOLDER)
-                folder.files.firstOrNull { it.name == name && it.kind == kind }?.let { open(it); return@launch }
+                folder.files.firstOrNull { it.name == name && it.kind == kind }?.let { open(it); GettingStarted.complete(context, StartBranch.DAILY); return@launch }
                 val template = lib.root.folders.firstOrNull { it.name == TEMPLATES_FOLDER }?.files?.firstOrNull { it.name == "Daily" && it.kind == kind && !it.missing }
                 val f = when {
                     kind == FileKind.INK && template != null && copyInk != null ->
@@ -347,6 +349,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 }
                 ui.changed()
                 open(f)
+                GettingStarted.complete(context, StartBranch.DAILY)
             } catch (e: Exception) {
                 ui.say(e.message ?: "Something went wrong.")
             }
@@ -414,7 +417,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
         onDismissRequest = { fullSyncUnfinished = false },
         title = { Text("Full sync incomplete") },
         text = { Text("Some notes are not on this device yet. Return to Settings to continue.") },
-        confirmButton = { Button({ fullSyncUnfinished = false; settings.section = SettingsSection.STORAGE; tab = 4 }) { Text("Go to Settings") } },
+        confirmButton = { Button({ fullSyncUnfinished = false; settingsPage(SettingsSection.STORAGE) }) { Text("Go to Settings") } },
         dismissButton = { TextButton({ fullSyncUnfinished = false }) { Text("Later") } },
     )
     AtriumMovedPrompt(sync) // a new atrium that replaces a lost one: follow it?
@@ -629,7 +632,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 // The Nexus too, once opened, so the view stays where it was (2026-12-15).
                 var nexusKept by remember { mutableStateOf(false) }
                 if (tab == 1 && !nexusKept) nexusKept = true
-                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = railW).shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1, onSettings = { settings.section = it; tab = 4 }, coreOpen = coreOpen) }
+                if (nexusKept) Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = railW).shownOnlyIf(tab == 1)) { NexusScreen(lib, root, settings, { onOpen(it, 0) }, ui, shown = tab == 1, onSettings = ::settingsPage, coreOpen = coreOpen) }
                 // The glass section pill is a floating overlay, and the page runs behind it: the page keeps no clearance of
                 // its own (the glass is see-through), only the scrolling lists pad their ends so their last row still comes
                 // to rest clear of the pill and the floating buttons.
@@ -646,7 +649,7 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                     if (settingsKept) Column(Modifier.fillMaxSize().shownOnlyIf(tab == 4)) { SettingsScreen(settings, lib, ui, storage, sync, shown = tab == 4) }
                     if (tab == 2) Column(Modifier.fillMaxSize()) { AudireScreen(sync, ui, lib, onOpen = { path -> openWhenHere = path to 0; tab = 0 }) }
                     if (tab == 3) Column(Modifier.fillMaxSize()) {
-                        TrashScreen(lib, ui) { settings.section = SettingsSection.TRASH; tab = 4 }
+                        TrashScreen(lib, ui) { settingsPage(SettingsSection.TRASH) }
                     }
                     val folderSwipeScope = androidx.compose.runtime.rememberCoroutineScope()
                     val pageLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
@@ -767,8 +770,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             gridState.requestScrollToItem(i, off)
                             shownFolder = nowFolder
                         }
-                        LaunchedEffect(TourState.active, TourState.step) {
-                            if (TourState.active) {
+                        LaunchedEffect(TourState.active, TourState.step, MiniTour.running) {
+                            if (TourState.active || MiniTour.running != null) {
                                 ui.openFolder = null
                                 gridState.scrollToItem(0)
                             }
@@ -1330,9 +1333,10 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
             Shots.tour?.let(TourState::showForShots)
             TourState.maybeOffer(context, lib.root.files.isEmpty() && lib.root.folders.isEmpty())
         }
+        fun trialOver() { settingsPage(SettingsSection.DEVELOPERS); ownUi.say("That was a trial. Nothing in it was kept.") }
         TourOverlay(
             onSelectTab = { tab = it },
-            onSettingsSync = { settings.section = SettingsSection.SYNC; tab = 4 },
+            onSettingsSync = { settingsPage(SettingsSection.SYNC) },
             onMakeFirst = { makeFirst(it) },
             onJoin = { mine, order, done ->
                 cscope.launch {
@@ -1340,9 +1344,18 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 }
             },
             onOpenMine = { ownUi.openFolder = it },
-            onTrialOver = { settings.section = SettingsSection.DEVELOPERS; tab = 4; ownUi.say("That was a trial. Nothing in it was kept.") },
+            onTrialOver = ::trialOver,
         )
-        // A getting-started branch (the help buttons, Settings' Help, the card after the tour), carried out here.
+        MiniTourOverlay { it.tab != null }
+        androidx.compose.runtime.LaunchedEffect(MiniTour.running) {
+            val b = MiniTour.running ?: return@LaunchedEffect
+            if (b == StartBranch.MARKDOWN) context.startActivity(MarkdownActivity.practice(context))
+            b.tab?.let { tab = it; ownUi.openFolder = null }
+            if (b == StartBranch.IMPORT) settingsPage(SettingsSection.IMPORT)
+            if (b == StartBranch.PAIR) settingsPage(SettingsSection.SYNC)
+        }
+        androidx.compose.runtime.LaunchedEffect(MiniTour.trialOver) { if (MiniTour.trialOver) { MiniTour.trialOver = false; trialOver() } }
+        // A getting-started branch, asked for at the end of its mini tour, carried out here.
         androidx.compose.runtime.LaunchedEffect(Unit) { GettingStarted.attach(context) }
         androidx.compose.runtime.LaunchedEffect(GettingStarted.request) {
             val b = GettingStarted.request ?: return@LaunchedEffect
@@ -1352,9 +1365,9 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                 StartBranch.INK -> { tab = 0; creating = true }
                 StartBranch.FOLDER -> { tab = 0; action = Action.NewFolder(here) }
                 StartBranch.DAILY -> { tab = 0; openToday() }
-                StartBranch.IMPORT -> { settings.section = SettingsSection.IMPORT; tab = 4 }
-                StartBranch.PAIR -> { settings.section = SettingsSection.SYNC; tab = 4 }
-                StartBranch.RECORD -> { tab = 2; ui.say("Tap Record to record your first meeting. Styli writes the transcript and fills out a note from it.") }
+                StartBranch.IMPORT -> storage.onImport()
+                StartBranch.PAIR -> settingsPage(SettingsSection.SYNC)
+                StartBranch.RECORD -> tab = 2
             }
         }
         GettingStartedCard()
@@ -2014,6 +2027,7 @@ internal object SectionAsk {
     var newPath by mutableStateOf(false)
     var record by mutableStateOf(false)
     var clearTrash by mutableStateOf(false)
+    var settings by mutableStateOf<SettingsSection?>(null)
 }
 
 /** How far out the folder drawer is, in pixels from the screen's left edge, at `slide` (0 shut, 1 open). */

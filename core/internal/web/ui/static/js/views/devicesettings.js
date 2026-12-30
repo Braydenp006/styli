@@ -9,8 +9,8 @@ import { NEXUS_PALETTES, nexusPalette, setNexusPalette, stopVars, FADE_NAMES, ne
 import { inWindow, lockWindow } from "../desktopapp.js";
 import { SCHEMES, SLOTS, CUSTOM, palette, resetCustom, setCustom, setTheme, themes } from "../themes.js";
 import { emptyPage, showArtCard } from "../artcards.js";
-import { startCard } from "../startcard.js";
-import { startTour } from "../tour.js";
+import { startCard, startRows } from "../startcard.js";
+import { startMini, startTour } from "../tour.js";
 import { updateLines } from "../updates.js";
 import { allCommands, bindingOf, comboFromEvent, formatCombo, conflictWith, setBinding, resetBinding, resetAll, isCustom, captureKeys, onBindingsChange } from "../keys.js";
 
@@ -67,6 +67,9 @@ export function developersCard() {
     h("h3", {}, "First start"),
     h("p", { class: "sty-help" }, "The welcome as a new person sees it, on a made-up library. Your notes are left alone and nothing is kept."),
     h("div", { class: "banner-actions" }, btn("Try the welcome", () => startTour({ fromIntro: true, asTrial: true }))),
+    h("h3", {}, "Mini tours"),
+    h("p", { class: "sty-help" }, "One for each row of Where to next. They run over sample notes, and nothing is recorded, imported or paired."),
+    h("ul", { class: "start-list" }, startRows({ run: (id) => startMini(id, { asTrial: true }), trial: true })),
     h("h3", {}, "Cards"),
     h("div", { class: "banner-actions" }, btn("113 notes", () => showArtCard("milestone113")), btn("1,000 notes", () => showArtCard("milestone1000")),
       btn("Crash", () => showArtCard("crash")), btn("Update", () => showArtCard("update")), btn("Where to next?", () => startCard({ all: true }))),
