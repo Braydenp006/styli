@@ -23,6 +23,13 @@ class NotebookLock(private val root: File) {
     private val done = ArrayList<Done>() // it is finished with these, and the app has not caught up
     private var shut = false
 
+    companion object {
+        @Volatile private var last: NotebookLock? = null
+
+        /** Call before reading the notes: waits (up to three seconds) until the core of the screen before this one is out of the folders it was in. */
+        fun settleLast() { last?.settle(); last = null }
+    }
+
     private fun file(dir: String) = File(root, dir)
 
     // ---- The core's side (any thread) ----
@@ -38,9 +45,10 @@ class NotebookLock(private val root: File) {
         (this as Object).notifyAll()
     }
 
-    /** The screen is going away: the core gets no more folders, and what it is doing now is waited for (it needs nothing from the app). */
-    @Synchronized fun shut() {
-        shut = true
+    /** The screen is going away: the core gets no more folders. What it is doing now is waited for by the next screen, if one comes ([settleLast]). */
+    @Synchronized fun shut() { shut = true; if (core.isNotEmpty()) last = this }
+
+    @Synchronized private fun settle() {
         val end = System.currentTimeMillis() + 3000
         while (core.isNotEmpty() && System.currentTimeMillis() < end) (this as Object).wait(100)
     }

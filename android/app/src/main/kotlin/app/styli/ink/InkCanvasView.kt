@@ -3400,6 +3400,17 @@ class InkCanvasView(context: Context, val notebook: Notebook = Notebook()) : Fra
         postOnAnimation { keepDrawing(frames - 1) }
     }
 
+    /**
+     * The app is being left: a stroke still in the pen's layer goes onto its page now ([InProgressStrokesFinishedListener] is
+     * called in here). Frames stop once the app is off the screen, and the save that follows writes only what is on a page.
+     */
+    fun keepStroke() {
+        if (strokeId == null && !handoffPending) return
+        removeCallbacks(holdCheck)
+        strokeId = null
+        liveLayer.flush(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
     private fun screenToPage(): Matrix {
         val g = geometry
         return Matrix().apply {

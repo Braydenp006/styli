@@ -206,6 +206,35 @@ class VaultTest {
         assertEquals(emptyList<String>(), File(dir, ".styli/clips").list { _, n -> n.startsWith("clip-") }!!.toList())
     }
 
+    @Test fun clipsThatDidNotChangeAreNotWrittenAgain() {
+        val m = PageModel(); val a = m.add(Tool.TOOL_PEN, 0xFF000000.toInt(), 40, pts(100, 100, 200, 220))
+        val clip = Clip.of("One", m, setOf(a.id)) { Box(0.0, 0.0, 1000.0, 800.0) }!!
+        vault().saveClips(ClipShelf().also { it.add(clip); it.add(clip) })
+        val broken = File(dir, ".styli/clips/clip-001.stylog").apply { writeText("not a clip") }
+        val v = vault(); val shelf = v.loadClips()
+        assertEquals(1, shelf.clips.size)
+        v.saveClips(shelf)
+        assertEquals("not a clip", broken.readText()) // left on disk, as [Vault.loadClips] says
+        shelf.rename(shelf.clips.single(), "Two"); v.saveClips(shelf)
+        assertEquals("Two", vault().loadClips().clips.single().name)
+    }
+
+    @Test fun leavingTheAppDoesNotWaitForASlowDiskAndTheInkStillArrives() {
+        val v = vault(); val l = v.load()
+        val a = l.newFile(l.root, "A"); v.save(l)
+        val gate = java.util.concurrent.CountDownLatch(1)
+        v.beforeWrite = { gate.await() }
+        a.notebook!!.current.add(Tool.TOOL_PEN, 0xFF000000.toInt(), 40, pts(1, 1, 5, 5))
+        val at = System.nanoTime()
+        assertTrue(v.save(l, 50).isEmpty())
+        assertTrue((System.nanoTime() - at) / 1_000_000 < 5000)
+        assertEquals(1, a.notebook!!.current.log.size) // not on disk yet, so still held
+        gate.countDown(); v.awaitWrites()
+        assertEquals(1, reload().root.files.single().notebook!!.current.items.size)
+        assertTrue(v.save(l).isEmpty()) // and it is not written twice
+        assertEquals(1, reload().root.files.single().notebook!!.current.items.size)
+    }
+
     @Test fun penSettingsAreKept() {
         val s = AppSettings(); s.penColor = 0xFFAA0000.toInt(); s.penWidth = 80; s.highlighterColor = 0x66112233; s.highlighterWidth = 600
         vault().writeSettings(s.snapshot())

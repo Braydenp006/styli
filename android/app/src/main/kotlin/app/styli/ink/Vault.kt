@@ -45,10 +45,13 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     internal var beforeWrite: (() -> Unit)? = null // for tests: runs on the writer thread before each write
 
     /** Waits for the background writes to finish, then settles them. Returns what went wrong, in plain words. */
-    fun flush(): List<String> {
-        writer.submit {}.get()
+    fun flush(waitMs: Long = Long.MAX_VALUE): List<String> {
+        try { writer.submit {}.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { } // they go on, and their events stay in the log until then
         return drain()
     }
+
+    /** Waits for the writes handed over so far, and settles nothing: for any thread. */
+    fun awaitWrites() { writer.submit {}.get() }
 
     private fun drain(): List<String> {
         while (true) done.poll()?.invoke() ?: break
@@ -58,6 +61,8 @@ class Vault(val root: File, private val device: String = newWriter(), private va
     // [autosave] saves only what changed: each folder (its list of children) and each note has its own fingerprint, remembered here.
     private val savedFolder = java.util.IdentityHashMap<Folder, Int>()
     private val savedNote = java.util.IdentityHashMap<NoteFile, Int>()
+    private var savedClips: Pair<ClipShelf, Int>? = null
+    private var savedCovers: Pair<CoverShelf, Int>? = null
     private var retryAll = false // after a failed write: look at every note again
 
     /** Things that went wrong on the last [load] or [save], in plain words. */
@@ -323,14 +328,15 @@ class Vault(val root: File, private val device: String = newWriter(), private va
 
     /**
      * Saves everything not saved yet, scroll positions included, and waits until it is on disk: for leaving the app, and
-     * before anything that copies the files. Anything that fails is listed in [problems] and tried again next time.
+     * before anything that copies the files. Anything that fails is listed in [problems] and tried again next time. With [waitMs]
+     * it waits at most that long, twice; what is left is written after it.
      */
-    fun save(lib: Library): List<String> {
-        flush() // a write that failed earlier is sent again by the autosave below
+    fun save(lib: Library, waitMs: Long = Long.MAX_VALUE): List<String> {
+        flush(waitMs) // a write that failed earlier is sent again by the autosave below
         val found = ArrayList(autosave(lib, null) ?: emptyList())
-        found.addAll(flush())
+        found.addAll(flush(waitMs))
         problems = found
-        if (found.isEmpty()) { if (!skipped) remember(lib, null); letGo() } // the writes are confirmed: their pages' logs are empty now
+        if (found.isEmpty()) { if (!skipped) remember(lib, null); letGo() } // a page whose write is confirmed has an empty log now
         return found
     }
 
@@ -965,11 +971,13 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             val m = readMeta(File(coverDir, log.name.removeSuffix(".stylog") + ".json")) ?: continue
             try { out.add(CoverTemplate(m["name"] as? String ?: "Cover", CoverPage.decode(log.readBytes()))) } catch (_: Exception) { }
         }
-        return CoverShelf(out)
+        return CoverShelf(out).also { savedCovers = it to it.version }
     }
 
     /** Writes the designs, numbered in order; files left from deleted designs are removed. */
     fun saveCovers(shelf: CoverShelf) {
+        val now = shelf to shelf.version
+        if (now == savedCovers) return // nothing changed: this runs each time the app is left
         flush()
         coverDir.mkdirs()
         val w = InkLogWriter(device, seq, clock)
@@ -984,6 +992,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             if (!File(coverDir, "$base.stylog").delete() && !File(coverDir, "$base.json").exists()) break
             File(coverDir, "$base.json").delete(); written.remove(File(coverDir, "$base.json"))
         }
+        savedCovers = now
     }
 
     // ---- The clip shelf ----
@@ -1000,11 +1009,13 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             try { out.add(ClipFile.decode(m["name"] as? String ?: "Clip", (m["width"] as? Long ?: 0L).toFloat(), (m["height"] as? Long ?: 0L).toFloat(), log.readBytes())) }
             catch (_: Exception) { /* a clip that will not read is left on disk and left out */ }
         }
-        return ClipShelf(out).also { shelf -> pics.pictures.let { p -> out.flatMap { it.pictures }.forEach { pic -> p.get(pic.sha)?.let { shelf.pictures.put(it) } } } }
+        return ClipShelf(out).also { shelf -> pics.pictures.let { p -> out.flatMap { it.pictures }.forEach { pic -> p.get(pic.sha)?.let { shelf.pictures.put(it) } } }; savedClips = shelf to shelf.version }
     }
 
     /** Writes the shelf: one log and one small info file per clip, numbered in order; files left over from deleted clips are removed. */
     fun saveClips(shelf: ClipShelf) {
+        val now = shelf to shelf.version
+        if (now == savedClips) return
         flush()
         clipDir.mkdirs()
         val w = InkLogWriter(device, seq, clock)
@@ -1023,6 +1034,7 @@ class Vault(val root: File, private val device: String = newWriter(), private va
             if (!File(clipDir, "$base.stylog").delete() && !File(clipDir, "$base.json").exists()) break
             File(clipDir, "$base.json").delete(); written.remove(File(clipDir, "$base.json"))
         }
+        savedClips = now
     }
 
     // ---- Moving to another folder ----

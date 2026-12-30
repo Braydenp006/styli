@@ -63,7 +63,7 @@ class SyncCore(private val context: Context, private val root: File, private val
         private val one = Any()
     }
 
-    private var core: Core? = null
+    @Volatile private var core: Core? = null // read on many threads
     private var multicast: WifiManager.MulticastLock? = null
     /** The core's log lines name notes, folders and the atrium's address, so only a debuggable build sends them to logcat (and so to bug reports). */
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -199,10 +199,10 @@ class SyncCore(private val context: Context, private val root: File, private val
     private fun <T> asked(what: () -> T): T = try { what() } catch (e: java.io.IOException) { throw e } catch (e: Exception) { throw java.io.IOException(e.message ?: "the sync core refused") }
 
     override fun idFor(rel: String): String? { val c = core ?: if (openError != null) return null else throw java.io.IOException("sync is still starting; try again in a moment"); return if (!c.paired()) null else asked { c.idForPath(rel) }.ifEmpty { null } }
-    override fun deleteEverywhere(id: String) { asked { core!!.deleteEverywhere(id) } }
-    override fun clearHere(id: String) { asked { core!!.clearHere(id) } }
-    override fun restore(id: String): String = asked { core!!.restoreTrashed(id) }
-    override fun forever(id: String) { asked { core!!.deleteForever(id) } }
+    override fun deleteEverywhere(id: String) { asked { theCore().deleteEverywhere(id) } }
+    override fun clearHere(id: String) { asked { theCore().clearHere(id) } }
+    override fun restore(id: String): String = asked { theCore().restoreTrashed(id) }
+    override fun forever(id: String) { asked { theCore().deleteForever(id) } }
     override fun list(): List<CoreTrashed> {
         val c = core ?: return emptyList()
         return asked {
@@ -652,5 +652,6 @@ class SyncCore(private val context: Context, private val root: File, private val
         c.deleteVoiceprint()
     }.exceptionOrNull()?.message
 
-    @Synchronized fun close() { closed = true; stop(); core?.close(); core = null; if (current === this) current = null }
+    /** No call may reach the core from here on: one that did while it closes could start its readers again. A call already in it finishes. */
+    @Synchronized fun close() { closed = true; val c = core; core = null; stop(); c?.close(); if (current === this) current = null }
 }

@@ -175,11 +175,13 @@ class NotebookLockTest {
         assertNull(v.autosave(lib, null))
     }
 
-    @Test fun aClosingScreenWaitsForTheCoreAndThenRefusesIt() {
+    @Test fun aClosingScreenRefusesTheCoreAndTheNextOneWaitsForIt() {
         assertTrue(v.lock.hold("F/N.ink"))
         val done = AtomicBoolean(false)
         val t = thread { Thread.sleep(150); done.set(true); v.lock.release("F/N.ink", "") }
         v.lock.shut()
+        assertFalse(done.get()) // closing does not wait
+        NotebookLock.settleLast()
         assertTrue(done.get()); t.join()
         assertFalse(v.lock.hold("G/Other.ink"))
     }

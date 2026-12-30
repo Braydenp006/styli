@@ -171,7 +171,7 @@ private fun Root() {
             onDefault = { Storage.default(context).also { Storage.save(context, it); rootDir = it } }, onChoose = { pickStart.launch(null) })
         return
     }
-    val vault = remember(root, reload) { Vault(root) }
+    val vault = remember(root, reload) { NotebookLock.settleLast(); Vault(root) }
     val library = remember(vault) { vault.load(pages = false) } // the ink of each note is read in the background, below
     val ui = remember { LibUi() }
     val settings = remember(vault) {
@@ -218,7 +218,7 @@ private fun Root() {
                 else -> {}
             }
         }
-        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs); vault.lock.shut(); Thread { sync.close() }.start() }
+        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs); vault.lock.shut(); Thread { sync.close() }.start() } // see [NotebookLock.settleLast]
     }
     var open by remember(vault) { mutableStateOf<NoteFile?>(null) }
     var editingCover by remember(vault) { mutableStateOf<NoteFile?>(null) } // the note whose cover is being drawn
@@ -245,7 +245,7 @@ private fun Root() {
     }
     var stopped by remember(vault) { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(owner, library) {
-        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); vault.saveCovers(covers.shelf); stopped = true; vault.baseline = null; Thread { vault.mark() }.apply { isDaemon = true }.start() } }
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vault.save(library, STOP_WAIT_MS); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf); vault.saveCovers(covers.shelf); stopped = true; vault.baseline = null; Thread { vault.mark() }.apply { isDaemon = true }.start() } }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
     // "Import files" (the plus button): the folder the person was in; each picked file goes to the reader its type needs.
@@ -798,13 +798,17 @@ private fun NoteMessage(text: String) {
     Box(Modifier.fillMaxSize().background(sty.surface).padding(StySize.space6), contentAlignment = Alignment.Center) { Text(text, color = sty.inkMuted) }
 }
 
+/** The longest leaving the app waits for writes in the background: a slow disk finishes them after it, rather than stopping the screen. */
+private const val STOP_WAIT_MS = 1000L
+
 /** Moves to [dest]: everything is saved first, the notes are copied if asked (the old folder stays as it was), then the app opens the new folder. */
 /** Saves, then brings the copy of the notes in the picked folder up to date, in the background; says so if part failed. */
 internal fun copyNow(context: android.content.Context, vault: Vault, library: Library, settings: AppSettings, shelf: ClipShelf, root: File, quiet: Boolean = false) {
-    vault.save(library); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf)
+    vault.save(library, if (quiet) STOP_WAIT_MS else Long.MAX_VALUE); vault.writeSettings(settings.snapshot()); vault.saveClips(shelf)
     val tree = Storage.copyTree(context) ?: return
     val app = context.applicationContext
     Thread({
+        vault.awaitWrites()
         val r = runCatching { FolderCopy.copyOut(app, root, tree) }
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         r.onSuccess { got ->
@@ -934,6 +938,11 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
     // "Convert now": the reader's progress, polled while this note is open and the app is in front. It never writes into the note's folder.
     val convert = remember(file) { ConvertController(pdfScope, vault.root, { file.disk }, convertSave) { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     val lifeOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    // Before the save when the app stops (see Root): the stroke just drawn is on its page by then.
+    androidx.compose.runtime.DisposableEffect(lifeOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) canvas?.keepStroke() }
+        lifeOwner.lifecycle.addObserver(obs); onDispose { lifeOwner.lifecycle.removeObserver(obs) }
+    }
     if (cover == null) LaunchedEffect(convert, lifeOwner) {
         lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { convert.poll { SyncCore.current?.let { it.status.paired || it.convertsHere() } == true } }
     }
