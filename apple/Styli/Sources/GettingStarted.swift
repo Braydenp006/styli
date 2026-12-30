@@ -29,7 +29,8 @@ enum StartBranch: String, CaseIterable, Identifiable {
     }
 }
 
-/// Which branches are done (kept on this device), and the one asked for now: AppShell carries it out.
+/// Which branches are done (kept on this device; each is ticked where the thing itself is done), and the one asked for now:
+/// AppShell carries it out.
 @MainActor
 final class GettingStarted: ObservableObject {
     static let shared = GettingStarted()
@@ -41,17 +42,10 @@ final class GettingStarted: ObservableObject {
 
     var open: [StartBranch] { StartBranch.allCases.filter { !done.contains($0.rawValue) } }
 
-    func go(_ b: StartBranch) {
+    /// A row was tapped: its mini tour, which offers the thing itself at the end.
+    func go(_ b: StartBranch, trial: Bool = false) {
         showing = false
-        // Each is ticked where the thing itself is done: the editors once their own tour has run (EditorTour.end). Today's
-        // note is there as soon as it is asked for.
-        switch b {
-        case .ink: EditorTour.shared.expect(.ink)
-        case .markdown: EditorTour.shared.expect(.markdown)
-        case .daily: complete(b)
-        default: break
-        }
-        request = b
+        MiniTour.shared.start(b, trial: trial)
     }
 
     func complete(_ b: StartBranch) {
@@ -113,14 +107,15 @@ enum ComingFrom: String, CaseIterable, Identifiable {
 struct GettingStartedList: View {
     @ObservedObject private var start = GettingStarted.shared
     var showDone = true
-    var trial: (() -> Void)? = nil // For developers' trial of the tour: every row, none done, and a tap only does this
+    var trial = false // For developers: every row, none done, and the mini tours keep nothing
+    var before: () -> Void = {} // the tour closes itself first
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(StartBranch.allCases.filter { showDone || trial != nil || !start.done.contains($0.rawValue) }.enumerated()), id: \.element) { i, b in
+            ForEach(Array(StartBranch.allCases.filter { showDone || trial || !start.done.contains($0.rawValue) }.enumerated()), id: \.element) { i, b in
                 if i > 0 { Rectangle().fill(Sty.border).frame(height: 1) }
-                let isDone = trial == nil && start.done.contains(b.rawValue)
-                Button { if let trial { trial() } else { start.go(b) } } label: {
+                let isDone = !trial && start.done.contains(b.rawValue)
+                Button { before(); start.go(b, trial: trial) } label: {
                     HStack(spacing: StySize.space3) {
                         Image(systemName: isDone ? "checkmark.circle.fill" : b.icon)
                             .font(.system(size: 17, weight: .medium))

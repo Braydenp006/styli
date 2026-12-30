@@ -626,7 +626,7 @@ final class LibraryModel: ObservableObject {
         let name = isoDate(Int(Date().timeIntervalSince1970 * 1000))
         var folder: Folder?
         guard attempt("make the Daily folder", { folder = try lib.folderAtPath(DAILY_FOLDER) }), let folder else { return }
-        if let f = folder.files.first(where: { $0.name == name && $0.kind == kind }) { show(f); return }
+        if let f = folder.files.first(where: { $0.name == name && $0.kind == kind }) { show(f); GettingStarted.shared.complete(.daily); return }
         var made: NoteFile?
         if let t = templates().first(where: { $0.name == "Daily" && $0.kind == kind }) {
             made = makeFrom(t, folder, name, text: { dailyText($0, $1) })
@@ -638,6 +638,7 @@ final class LibraryModel: ObservableObject {
         guard let made else { return }
         changed()
         show(made)
+        GettingStarted.shared.complete(.daily)
     }
 
     /// The tour's first notes: a folder named for the subject, and a Markdown note for each part written (the core's

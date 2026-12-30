@@ -120,10 +120,16 @@ jobs:
           TEST_RUNNER_STYLI_SHOTS_DIR: ${{ runner.temp }}/tours
         run: |
           mkdir -p "$RUNNER_TEMP/tours"
-          set -o pipefail
-          xcodebuild test -project Styli.xcodeproj -scheme StyliToursUITests -destination "id=${{ steps.sim.outputs.id }}" \
-            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | grep -E "error:|warning: .*Tour|Test Case|Test Suite|failed|passed|\*\*" | tail -300
+          run() { xcodebuild "$@" -project Styli.xcodeproj -scheme StyliToursUITests -destination "id=${{ steps.sim.outputs.id }}" \
+            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO 2>&1; }
+          run build-for-testing > build.log || { grep -E "error:" build.log | sort -u | head -60; exit 1; }
+          fail=0
+          for t in testFastTaps testMiniTours testWelcomeToMarkdown; do
+            xcrun simctl uninstall ${{ steps.sim.outputs.id }} app.styli.ink || true # a first start each time
+            run test-without-building -only-testing:StyliToursUITests/ToursUITests/$t > $t.log && echo "PASSED $t" \
+              || { fail=1; echo "FAILED $t"; grep -E "error:|failed|Restarting" $t.log | sort -u | head -20; sed -n '/TOURS missing/,/TOURS end/p' $t.log | cut -c1-220 | head -200; }
+          done
+          exit $fail
 
       - name: Any crash, and the pictures into the log
         if: always()

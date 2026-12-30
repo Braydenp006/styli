@@ -196,7 +196,7 @@ func dailyChart() Chart {
 	s.temple(78, 108, 0.82)
 	s.honey(arc(108, 138, 14, 14, -40, 40), arc(108, 138, 24, 24, -40, 40)) // Wi-Fi
 	s.ink(box(142, 118, 24, 42, 5), line(150, 125, 158, 125))
-	s.say("home: Wi-Fi", 104, 238, 24, "strong")
+	s.say("home: Wi-Fi", 100, 238, 24, "strong")
 	s.at += 0.3
 	for k := range 6 { // the VPN, a dashed run to the laptop
 		t := float64(k) / 6

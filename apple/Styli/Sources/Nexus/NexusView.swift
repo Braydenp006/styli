@@ -190,7 +190,7 @@ struct NexusView: View {
                         chrome(m).padding(.leading, sideBarRoom).padding(.trailing, statusColumn) // the map runs under the standing bar and the Duo's status column; its head clears both
                         ZStack(alignment: .topLeading) {
                             NexusChart(m: m, local: local, shown: !asList && visible, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, matched: matched(m), onOpen: { opening = $0 },
-                                       reveal: tour?.reveal == true, tourRoute: tour?.showPath == true ? tour?.route : nil)
+                                       reveal: fromTour && tour?.reveal == true, tourRoute: fromTour && tour?.showPath == true ? tour?.route : nil) // only ever on the sample map they are for
                                 .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
                                 // On the Duo the chart runs to the screen's right and bottom edges: set in there so its rim's
                                 // rounded corner sits inside the screen's own rounder one, the same gap all the way round.
@@ -241,6 +241,8 @@ struct NexusView: View {
         .task { try? await Task.sleep(for: .seconds(8)); withAnimation(styMotion(.easeOut(duration: 0.3))) { savedGone = true } }
     }
 
+    /// A read the tour (or a newer read) has overtaken is cancelled, and must not put its map over the one shown now: tapped
+    /// through fast, the tour drew the sample's path on the person's own, smaller map, and the app closed.
     private func read() async {
         if let tour { load = .ready(tour.map); lastMap = nil; loads += 1; fromTour = true; return }
         if fromTour { fromTour = false; load = .loading } // not a moment of the sample map once the tour is over
@@ -253,6 +255,7 @@ struct NexusView: View {
             return
         }
         let here = (try? await offMain { api.relatedHere() }) ?? false
+        if Task.isCancelled { return }
         switch NexusMap.readiness(hasCore: true, openError: nil, hasFolder: folder.url != nil, folderProblem: folder.problem) {
         case .off(let why, let offer): load = .off(why, offer: offer); return
         case .loading: if case .ready = load {} else { load = .loading }; return
@@ -261,6 +264,7 @@ struct NexusView: View {
         do {
             let json = try await offMain { try api.nexus() }
             if UserDefaults.standard.bool(forKey: "styliSlowNexus") { try? await offMain { Thread.sleep(forTimeInterval: 3) } } // the tours' test: a large map takes this long
+            if Task.isCancelled { return }
             // The tab is read again each time it shows; an unchanged map keeps the chart, and with it where the view was.
             var same = json == lastMap
             if case .ready = load {} else { same = false }
@@ -272,15 +276,17 @@ struct NexusView: View {
                 loads += 1; openGroups = []
             }
         } catch {
+            if Task.isCancelled { return }
             load = .off(whyText(error, here ? "The on-device linking model could not link your notes." : "The atrium could not be reached."))
         }
         guard let root = folder.url else { local = [:]; return }
-        local = try? await offMain {
+        let found = try? await offMain {
             let ids = (try? api.idsByPath()) ?? [:]
             var out: [String: LocalNote] = [:]
             for (rel, note) in LocalNotes.scan(root) { if let id = ids[rel] { out[id] = note } }
             return out
         }
+        if !Task.isCancelled { local = found }
     }
 
     private func message(_ title: String, _ blurb: String, offer: Bool = false) -> some View {

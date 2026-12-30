@@ -288,8 +288,7 @@ private struct InkScreen: View {
         .overlay(alignment: .top) {
             ChooseBar(controller: rail.controller) { export($0) }.padding(.top, full ? StySize.space3 : 60)
         }
-        .overlay { EditorTourOverlay(kind: .ink) } // "See the ink editor": its tour, over the real screen
-        .task { if cover == nil { try? await Task.sleep(for: .milliseconds(450)); EditorTour.shared.startIfExpected(.ink) } } // once the page has settled
+        .overlay { MiniTourOverlay(branches: [.ink]) } // "See the ink editor": its tour, over the real screen
         .sheet(item: $exported) { e in ShareSheet(items: [e.url]) }
         .modifier(DataWindows(controller: rail.controller))
         .alert(exportError ?? "", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") { exportError = nil } }

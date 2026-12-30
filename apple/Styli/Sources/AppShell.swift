@@ -51,6 +51,7 @@ struct AppShell: View {
     @Namespace private var recordingSpace // the recording bar grows into its full-screen view (RecordingDock, RecordingFullView)
     @ObservedObject private var rec = AudireRecorder.shared
     @ObservedObject private var tour = TourState.shared
+    @ObservedObject private var mini = MiniTour.shared
     @ObservedObject private var start = GettingStarted.shared
     @ObservedObject private var artCards = ArtCards.shared
     @AppStorage(StyA11y.outlinesKey) private var outlines = "" // colours are read when drawn: a change draws the screens again
@@ -79,7 +80,7 @@ struct AppShell: View {
     private var libraryEmpty: Bool { model.lib.map { $0.root.files.isEmpty && $0.root.folders.isEmpty } ?? true }
 
     var body: some View {
-        let activeFeed = tour.shown ?? sampleFeed
+        let activeFeed = tour.shown ?? mini.feed ?? sampleFeed
         shell.id("\(outlines)-\(lightTheme)-\(darkTheme)-\(customThemeRev)")
             .overlay { panel(inNote: false) }
             .overlay { if rec.note != nil && rec.expanded { RecordingFullView(space: recordingSpace).transition(.identity) } }
@@ -94,8 +95,12 @@ struct AppShell: View {
                         try await core.call { try $0.joinFirstNotes(mine.subject, pathsJSON: at) }
                     },
                     onOpenMine: { model.ui.openFolder = $0; model.changed() },
-                    onTrialOver: { AppSettingsStore.shared.open(.developers); section = .settings; model.notice = "That was a trial. Nothing in it was kept." }
+                    onTrialOver: trialOver
                 )
+            }
+            .overlay { MiniTourOverlay(branches: [.folder, .daily, .importNotes, .record, .pair]) }
+            .onChange(of: mini.running) { _, b in
+                if let b { mini.show(b) { section = $0; model.ui.openFolder = nil; model.changed() } } else if mini.trial { trialOver() }
             }
             .styDialog(isPresented: $start.showing) { GettingStartedCard() }
             .onChange(of: start.request) { _, b in
@@ -116,7 +121,7 @@ struct AppShell: View {
             .environmentObject(activeFeed?.library ?? model)
             .environment(\.tourFeed, activeFeed)
             .overlay(alignment: .top) { Toast(text: model.notice, undo: model.undo) { model.notice = nil } }
-            .fullScreenCover(isPresented: Binding(get: { model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { closeAll() } })) {
+            .fullScreenCover(isPresented: Binding(get: { mini.practice != nil || model.open != nil || model.markdown != nil || model.settling != nil || model.editingCover != nil }, set: { if !$0 { mini.end(); closeAll() } })) {
                 cover.overlay { panel(inNote: true) }.environmentObject(model).environmentObject(core)
                     // Recording while an ink note or the cover editor is open: a mic in glass at the top right, just
                     // under the editor's header, out of the way of its own bars. A tap opens what it is doing: the
@@ -260,7 +265,13 @@ struct AppShell: View {
             }
     }
 
-    /// Carries out a getting-started branch (the help buttons, Settings' Help, the card after the tour).
+    /// A trial from For developers has ended: back where it was started.
+    private func trialOver() {
+        AppSettingsStore.shared.open(.developers); section = .settings
+        model.notice = "That was a trial. Nothing in it was kept."
+    }
+
+    /// Carries out a getting-started branch, asked for at the end of its mini tour.
     private func startBranch(_ b: StartBranch) {
         let here: Folder? = model.lib.map { lib in model.ui.openFolder.flatMap { lib.contains($0) ? $0 : nil } ?? lib.root }
         switch b {
@@ -270,7 +281,7 @@ struct AppShell: View {
         case .daily: section = .tabularium; model.openToday(phone: width == .compact)
         case .importNotes: section = .tabularium; model.pickingNotes = true
         case .pair: AppSettingsStore.shared.open(.sync); section = .settings
-        case .record: section = .audire; model.notice = "Tap Record to record your first meeting. Styli writes the transcript and fills out a note from it."
+        case .record: section = .audire
         }
     }
 
@@ -436,7 +447,12 @@ struct AppShell: View {
 
     /// What shows over the sections: the conflict screen, the Markdown editor, or the open note.
     @ViewBuilder private var cover: some View {
-        if let f = model.editingCover {
+        if let p = mini.practice {
+            switch p {
+            case .markdown(let url): MarkdownEditorView(file: url, root: url.deletingLastPathComponent()) { mini.end() }
+            case .ink(let l, let f): NoteScreen(file: f).environmentObject(l)
+            }
+        } else if let f = model.editingCover {
             CoverEditor(note: f).id(ObjectIdentifier(f))
         } else if let f = model.settling {
             ClashView(note: f) { model.settling = nil }

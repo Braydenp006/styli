@@ -238,6 +238,20 @@ const kbBtn = h("button", { class: "kb-dismiss-btn", type: "button", "aria-label
 document.body.append(kbBtn);
 document.getElementById("bar").after(fmt.element);
 
+// Where the parts the editor's mini tour points at are, as [left, top, width, height] (MiniTour.swift, MiniTour.kt); a part
+// that isn't showing is left out.
+window.styliSpots = () => {
+  const out = {};
+  const mark = (id, ...els) => {
+    const r = els.map((el) => el?.getBoundingClientRect()).find((b) => b?.width > 0);
+    if (r) out[id] = [r.left, r.top, r.width, r.height];
+  };
+  mark("md.modes", document.querySelector("#bar .seg"), menuBtn);
+  if (!phone.matches) mark("md.format", fmt.element); // on a phone it comes up with the keyboard
+  mark("md.back", document.querySelector("#bar button"));
+  return JSON.stringify(out);
+};
+
 // The floating format bar: shown while the text has the focus, and kept just above the keyboard, which shrinks the
 // visual viewport and not the page.
 const editorEl = document.getElementById("editor");

@@ -1,7 +1,8 @@
 import XCTest
 
-/// Runs the welcome tour the way a person does, on a fresh install, with real taps. Built only by the tours workflow
-/// (.github/workflows/tours.yml), which adds this target to a copy of the project; never part of the app.
+/// Runs the welcome tour and the mini tours the way a person does, with real taps and a picture of each point. Built only by
+/// the tours workflow (.github/workflows/tours.yml), which adds this target to a copy of the project and installs the app
+/// afresh for each test; never part of the app.
 final class ToursUITests: XCTestCase {
     private let out = ProcessInfo.processInfo.environment["STYLI_SHOTS_DIR"] ?? "/tmp/styli-tours"
     private var app: XCUIApplication!
@@ -16,12 +17,62 @@ final class ToursUITests: XCTestCase {
     func testFastTaps() {
         launch(["-styliSlowNexus", "YES"])
         makeNotes()
-        XCTAssertTrue(app.staticTexts["The Nexus"].waitForExistence(timeout: 10))
-        next(taps: 6)
-        XCTAssertTrue(app.staticTexts["Paths"].waitForExistence(timeout: 10), "the fast taps did not reach the Paths step")
+        XCTAssertTrue(shows("The Nexus"))
+        nextButton.tap(withNumberOfTaps: 6, numberOfTouches: 1) // one touch event: the test does not wait for the screen in between
+        XCTAssertTrue(shows("Paths"), "the fast taps did not reach the Paths step")
         sleep(5) // the slow read comes back about now
         alive("fast taps from the join step to Paths")
         shoot("fast-paths")
+        // Back and forth, then on to the end, always several taps at a time.
+        for _ in 0..<3 {
+            app.buttons["Back"].firstMatch.tap(withNumberOfTaps: 4, numberOfTouches: 1)
+            alive("fast taps on Back")
+            advance(taps: 5)
+        }
+        for _ in 0..<30 where !title("That's the whole of it").exists { advance(taps: 4) }
+        XCTAssertTrue(shows("That's the whole of it"))
+        app.buttons["Open Lisbon"].firstMatch.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        sleep(1)
+        alive("fast taps on the last button")
+        shoot("fast-end")
+    }
+
+    /// The first start as it is for real: through to the closing list, the Markdown row's own tour, and a note made from it.
+    func testWelcomeToMarkdown() {
+        launch([])
+        start()
+        app.buttons["Look around with sample notes instead"].firstMatch.tap()
+        var mesh = 0
+        for _ in 0..<60 where !title("That's the whole of it").exists {
+            if title("Keeping your devices in step").exists { sleep(5); mesh += 1; shoot("syncing-\(mesh)") }
+            advance(taps: 1)
+        }
+        XCTAssertEqual(mesh, 4, "the syncing step has four points")
+        XCTAssertTrue(shows("That's the whole of it"))
+        shoot("closing-list")
+        app.buttons["See the Markdown editor"].firstMatch.tap()
+        walk("real-markdown", endWith: "New note")
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 15), "New note did not open the editor")
+        sleep(2)
+        shoot("real-markdown-after")
+    }
+
+    /// Each mini tour from For developers, start to finish; each one ends back there.
+    func testMiniTours() {
+        launch(["-styli.tour.done", "YES", "-styliSection", "settings"])
+        let rows = [("markdown", "See the Markdown editor"), ("ink", "See the ink editor"), ("folder", "Make your first folder"),
+                    ("daily", "Open today's daily note"), ("import", "Import notes from another app"), ("record", "Record your first meeting"),
+                    ("pair", "Link another device")]
+        openDevelopers()
+        for (id, row) in rows {
+            let b = app.buttons[row].firstMatch
+            for _ in 0..<5 where !b.isHittable { app.swipeUp() }
+            if id == "markdown" { shoot("developers") }
+            b.tap()
+            walk("mini-\(id)", endWith: "Done")
+            XCTAssertTrue(b.waitForExistence(timeout: 15), "\(row) did not end back at For developers")
+            sleep(1)
+        }
     }
 
     // MARK: Steps
@@ -32,38 +83,78 @@ final class ToursUITests: XCTestCase {
         app.launch()
     }
 
-    /// The welcome, the first step's form filled in, and the Tabularium's points, to the tap that opens the Nexus.
-    private func makeNotes() {
-        let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show me'")).firstMatch
-        XCTAssertTrue(start.waitForExistence(timeout: 60), "the welcome did not come up")
-        start.tap()
-        let words = ["Name": "Lisbon", "What you know so far": "The trams are old", "What needs doing": "Book the train"]
-        for (label, text) in words.sorted(by: { $0.key < $1.key }) {
-            let f = field(label)
-            XCTAssertTrue(f.waitForExistence(timeout: 10), "no field \(label)")
-            f.tap(); f.typeText(text)
-        }
-        app.buttons["Make my notes"].tap()
-        XCTAssertTrue(app.staticTexts["The Tabularium"].waitForExistence(timeout: 10))
-        open("Nexus")
-    }
-
-    private func field(_ label: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "(elementType == 49 OR elementType == 52) AND (label == %@ OR placeholderValue == %@)", label, label)).firstMatch
-    }
-
-    /// Goes on to the point that asks for this section, and opens it as asked.
-    private func open(_ section: String) {
-        for _ in 0..<12 where nextButton.exists { nextButton.tap() }
-        app.buttons[section].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    }
-
+    private func title(_ t: String) -> XCUIElement { app.staticTexts[t].firstMatch }
+    private func shows(_ t: String) -> Bool { found(title(t), t) }
     private var nextButton: XCUIElement { app.buttons["Next"].firstMatch }
 
-    /// This many quick taps on Next, as one touch event: the test does not wait for the screen in between.
-    private func next(taps: Int) {
-        XCTAssertTrue(nextButton.waitForExistence(timeout: 10))
-        nextButton.tap(withNumberOfTaps: taps, numberOfTouches: 1)
+    /// Waits for it; if it never comes, what is on screen instead goes in the log.
+    private func found(_ e: XCUIElement, _ what: String) -> Bool {
+        if e.waitForExistence(timeout: 15) { return true }
+        shoot("missing")
+        print("TOURS missing: \(what)\n\(app.state == .runningForeground ? app.debugDescription : "the app is not running")\nTOURS end")
+        return false
+    }
+
+    private func start() {
+        let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show me'")).firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 90), "the welcome did not come up")
+        sleep(1)
+        shoot("welcome")
+        b.tap()
+        XCTAssertTrue(shows("Start with something of yours"))
+    }
+
+    /// The welcome, the first step's form filled in, and the Tabularium's points, to the tap that opens the Nexus.
+    private func makeNotes() {
+        start()
+        let fields = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue IN %@", ["A course, a trip, a project", "The trams are old and steep", "One thing on each line"]))
+        XCTAssertTrue(found(fields.element(boundBy: 0), "the form's fields"))
+        for (i, text) in ["Lisbon", "The trams are old", "Book the train"].enumerated() {
+            fields.element(boundBy: i).tap()
+            fields.element(boundBy: i).typeText(text)
+        }
+        app.buttons["Make my notes"].firstMatch.tap()
+        XCTAssertTrue(shows("The Tabularium"))
+        for _ in 0..<12 where !title("The Nexus").exists { advance(taps: 1) }
+    }
+
+    /// One step on: Next, or a tap on the section the point asks for.
+    private func advance(taps: Int) {
+        alive("on the way")
+        if nextButton.exists { nextButton.tap(withNumberOfTaps: taps, numberOfTouches: 1); return }
+        let asks = ["Nexus": "tap Nexus", "Audire": "tap Audire", "Trash": "Tap Trash", "Settings": "tap Settings"]
+        for (section, words) in asks where app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists {
+            app.buttons[section].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            sleep(1)
+        }
+    }
+
+    /// A mini tour from its first point to its last, with Back once on the way.
+    private func walk(_ name: String, endWith last: String) {
+        XCTAssertTrue(nextButton.waitForExistence(timeout: 15), "\(name) did not start")
+        for k in 1..<12 {
+            sleep(2)
+            alive(name)
+            shoot("\(name)-\(k)")
+            guard nextButton.exists else {
+                let b = app.buttons[last].firstMatch
+                XCTAssertTrue(found(b, "\(last) at the end of \(name)"))
+                b.tap()
+                return
+            }
+            if k == 2 { app.buttons["Back"].firstMatch.tap(); nextButton.tap() }
+            nextButton.tap()
+        }
+        XCTFail("\(name) never ended")
+    }
+
+    private func openDevelopers() {
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'For developers'")).firstMatch
+        XCTAssertTrue(app.staticTexts["Settings"].firstMatch.waitForExistence(timeout: 90))
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+        XCTAssertTrue(found(row, "For developers"))
+        row.tap()
+        XCTAssertTrue(found(app.staticTexts["Mini tours"].firstMatch, "the mini tours"))
     }
 
     private func alive(_ what: String) {
@@ -71,7 +162,6 @@ final class ToursUITests: XCTestCase {
     }
 
     private func shoot(_ name: String) {
-        let shot = XCUIScreen.main.screenshot()
-        try? shot.pngRepresentation.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name).png"))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name).png"))
     }
 }

@@ -32,7 +32,7 @@ final class TourState: ObservableObject {
     private var own: LibraryModel? // the trial's library: empty, then with the notes made
     /// Where each part marked with .tourTarget is, in the window. Kept even while no tour runs, as a screen measures its
     /// parts when it first shows; the tour draws again only while it runs.
-    var frames: [String: CGRect] = [:] { didSet { if (active || EditorTour.shared.running != nil) && frames != oldValue { objectWillChange.send() } } }
+    var frames: [String: CGRect] = [:] { didSet { if (active || MiniTour.shared.running != nil) && frames != oldValue { objectWillChange.send() } } }
 
     var isDone: Bool { UserDefaults.standard.bool(forKey: Self.doneKey) }
 
@@ -118,6 +118,7 @@ struct TourFeed {
     let map: NexusMap
     let path: [Int]
     let audire: String // as the core's AudireJSON
+    let charts: [TourChart]
     var reveal = false // the Nexus builds itself, topic by topic
     var showPath = false // the Nexus shows the sample path
 
@@ -138,9 +139,17 @@ struct TourFeed {
         let trash = (o["trash"] as? [[String: Any]] ?? []).map { t in
             (t["name"] as? String ?? "", kind(t["kind"]), t["from"] as? String ?? "", t["at"] as? Int ?? 0)
         }
+        let drawn = o["charts"].flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode([TourChart].self, from: $0) } ?? []
         return TourFeed(library: LibraryModel.tourSample(folders, trash), map: map, path: o["path"] as? [Int] ?? [],
-                        audire: String(decoding: a, as: UTF8.self))
+                        audire: String(decoding: a, as: UTF8.self), charts: drawn)
     }
+}
+
+/// One of the sample's pictures for the syncing step (the core's tour.Chart), on the mesh chart's 342 by 452 grid.
+struct TourChart: Decodable {
+    struct Stroke: Decodable { let pts: [CGFloat], at: Double, honey: Bool }
+    struct Label: Decodable { let text: String, x: CGFloat, y: CGFloat, size: CGFloat, look: String }
+    let alt: String, strokes: [Stroke], labels: [Label]
 }
 
 private struct TourFeedKey: EnvironmentKey { static let defaultValue: TourFeed? = nil }
@@ -190,12 +199,12 @@ private func P(_ target: String?, _ text: String) -> TourPoint { TourPoint(targe
 private func Ask(_ target: String?, _ text: @escaping Say) -> TourPoint { TourPoint(target: target, text: text) }
 private func Tap(_ s: AppSection, _ text: String) -> TourPoint { TourPoint(target: "bar.\(s.rawValue)", text: { _ in text }, tap: s) }
 
-/// How devices keep in step, said over the mesh chart. Each device syncs with the atrium, never with another device.
+/// How devices keep in step, each point under its own picture: the mesh chart, then the sample's three (core/internal/tour/charts.go).
 private let MESH_POINTS = [
-    "Styli works on one device, with nothing else to set up. Your notes are files in a folder on it. Add more devices and they stay in step, with no account and no cloud.",
-    "One of them is the atrium: it holds every note, and the others sync with it. Pick a computer or a small server that stays on, and back up its notes folder.",
+    "Styli works on one device, with nothing else to set up. Add more and they stay in step through one of them, the atrium, which holds every note. There's no account and no cloud.",
+    "The atrium is a computer or a small server of yours that stays on. Open Styli there, choose Make this the atrium when it asks, and back up its notes folder.",
+    "To add this device, open File on the atrium, then Pair new device. Type the four magic words it shows here, in Settings under Sync, and check that both screens show the same six symbols.",
     "At home your devices find the atrium over Wi-Fi. Away, they reach it through your own VPN. With neither, keep writing: changes catch up later, and if two devices changed the same words, Styli keeps both and asks you.",
-    "To add a device, type the four magic words the atrium shows, then check that both screens show the same symbols. After that they sync by themselves.",
 ]
 
 /// Where the other apps are. The site's front page, with no link: its downloads open with the first release.
@@ -285,7 +294,6 @@ private let CHART_STEPS: Set<String> = ["mesh", "ai", "join"]
 
 struct TourOverlay: View {
     @ObservedObject private var tour = TourState.shared
-    @ObservedObject private var start = GettingStarted.shared
     let section: AppSection // the section shown: a tap on the one a point asks for moves the tour on
     let onSelectSection: (AppSection) -> Void
     var onStartPairing: () -> Void = {}
@@ -325,7 +333,7 @@ struct TourOverlay: View {
                     if CHART_STEPS.contains(step.id) {
                         Sty.bg
                         Group {
-                            if step.id == "ai" { AiTablet() } else if step.id == "join", let mine = tour.mine { JoinChart(mine: mine, onJoin: join) } else { MeshChart() }
+                            if step.id == "ai" { AiTablet() } else if step.id == "join", let mine = tour.mine { JoinChart(mine: mine, onJoin: join) } else if tour.sub > 0, let c = tour.feed?.charts, c.indices.contains(tour.sub - 1) { MeshChart(chart: c[tour.sub - 1]).id(tour.sub) } else { MeshChart() }
                         }.padding(.horizontal, StySize.space5)
                             .frame(maxWidth: 420).frame(maxHeight: max(200, g.size.height - topInset - bottomInset - 320), alignment: .top) // clear of the caption
                             .frame(maxHeight: .infinity, alignment: .top)
@@ -377,10 +385,6 @@ struct TourOverlay: View {
             .transition(.opacity)
             .onChange(of: tour.step, initial: true) { _, s in enter(s) }
             .onChange(of: tour.sub) { _, _ in drawTrail() }
-            .onChange(of: start.request) { _, b in
-                guard b != nil, TOUR.indices.contains(tour.step), TOUR[tour.step].id == "ready" else { return }
-                tour.dismiss()
-            }
             .onChange(of: section) { _, s in
                 guard TOUR.indices.contains(tour.step) else { return }
                 let st = TOUR[tour.step]
@@ -464,7 +468,7 @@ struct TourOverlay: View {
                     ComingFromPicker(trial: tour.trial).padding(.top, StySize.space2)
                     link("I already use Styli on another device") { let trial = tour.trial; finish(offerList: false); if !trial { onStartPairing() } }
                 }
-                if step.id == "ready" { GettingStartedList(showDone: false, trial: tour.trial ? { finish() } : nil).multilineTextAlignment(.leading) }
+                if step.id == "ready" { GettingStartedList(showDone: false, trial: tour.trial, before: { tour.dismiss() }).multilineTextAlignment(.leading) }
             }
             // The dots go where they and the buttons don't fit on a phone.
             ViewThatFits(in: .horizontal) { actions(step, point, dots: true); actions(step, point, dots: false) }
@@ -501,9 +505,9 @@ struct TourOverlay: View {
             } else if step.id == "ready" {
                 let ink = tour.mine != nil && width == .regular // a tablet's first page by hand goes with the notes just made
                 Button(tour.mine.map { "Open \($0.subject)" } ?? "Start writing") { finish() }.buttonStyle(StyButtonStyle(primary: !ink)).lineLimit(1)
-                if ink { Button("Write a page by hand") { let trial = tour.trial; finish(); if !trial { GettingStarted.shared.go(.ink) } }.buttonStyle(StyButtonStyle(primary: true)) }
+                if ink { Button("Write a page by hand") { let trial = tour.trial; finish(); if !trial { GettingStarted.shared.request = .ink } }.buttonStyle(StyButtonStyle(primary: true)) }
             } else if point.tap == nil {
-                Button(tour.step == 0 ? "Show me round" : (last && lastPoint ? "Done" : "Next")) { next(step) }
+                Button(tour.step == 0 ? "Show me around" : (last && lastPoint ? "Done" : "Next")) { next(step) }
                     .buttonStyle(StyButtonStyle(primary: true))
             }
         }
@@ -528,7 +532,7 @@ struct TourOverlay: View {
             field(.todo, $first.todo, "What needs doing", "One thing on each line")
             field(.wonder, $first.wonder, "What you want to find out", "Is it warm in May?")
             if let firstError { Text(firstError).font(StyType.small).foregroundStyle(Sty.danger) }
-            link("Look round with sample notes instead") { typing = nil; forward() }
+            link("Look around with sample notes instead") { typing = nil; forward() }
         }
         .padding(.top, StySize.space1)
         .onChange(of: first) { firstError = nil }
@@ -576,6 +580,7 @@ struct TourOverlay: View {
     private func forward() { withAnimation(styMotion(.easeInOut(duration: 0.25))) { tour.sub = 0; tour.step = tour.after(tour.step) } }
 
     private func next(_ step: TourStep) {
+        guard tour.active, TOUR.indices.contains(tour.step), TOUR[tour.step].id == step.id else { return } // a fast second tap on a step already left
         if tour.sub < visiblePoints(step).count - 1 { tour.sub += 1; return }
         if isLastStep { finish() } else { forward() }
     }
@@ -589,6 +594,7 @@ struct TourOverlay: View {
     }
 
     private func finish(offerList: Bool = true) {
+        guard tour.active else { return } // a second tap before the card has gone
         let scoped = tour.sectionFilter != nil
         let atList = TOUR.indices.contains(tour.step) && TOUR[tour.step].id == "ready"
         let folder = tour.mine?.folder
@@ -772,7 +778,26 @@ private struct JoinChart: View {
 /// (docs/TOUR.md, mockup A). Drawn on a 342 by 452 grid, scaled to fit.
 struct MeshChart: View {
     @Environment(\.colorScheme) private var scheme
+    private let drawn: [(Path, Double, Bool)]
+    private let words: [(String, CGFloat, CGFloat, CGFloat, Bool, Bool)]
+    private let says: String
     @State private var start = Date()
+
+    init() {
+        (drawn, words) = (Self.strokes, Self.labels)
+        says = "A sketch: your phone, tablet and computer, each joined by a line to your atrium at home in the middle"
+    }
+
+    /// The same pen and paper, with one of the sample's own pictures on it.
+    init(chart c: TourChart) {
+        drawn = c.strokes.enumerated().map { k, s in
+            let pts = stride(from: 0, to: s.pts.count - 1, by: 2).map { CGPoint(x: s.pts[$0], y: s.pts[$0 + 1]) }
+            return (Self.sketch(pts, seed: k), s.at, s.honey)
+        }
+        words = c.labels.map { ($0.text, $0.x, $0.y - $0.size * 0.25, $0.size, $0.look == "strong", $0.look == "honey") } // drawn by its middle, not its baseline
+        says = c.alt
+    }
+
     private var reduced: Bool { StyA11y.calm }
 
     private static let rawGeometry: [([CGPoint], Double, Bool)] = {
@@ -865,14 +890,14 @@ struct MeshChart: View {
                 let s = min(size.width / 342, size.height / 452)
                 g.translateBy(x: (size.width - 342 * s) / 2, y: 0)
                 g.scaleBy(x: s, y: s)
-                for (path, at, honey) in Self.strokes {
+                for (path, at, honey) in drawn {
                     let p = min(max((t - at) / 0.8, 0), 1)
                     if p <= 0 { continue }
                     g.stroke(path.trimmedPath(from: 0, to: CGFloat(1 - pow(1 - p, 3))), with: .color(honey ? Sty.honey : Sty.ink),
                              style: StrokeStyle(lineWidth: honey ? 2.2 : 2, lineCap: .round, lineJoin: .round))
                 }
                 let fade = min(max((t - 2.4) / 0.6, 0), 1)
-                for (text, x, y, size, strong, honey) in Self.labels {
+                for (text, x, y, size, strong, honey) in words {
                     let colour = honey ? Sty.honeyText : (strong ? Sty.ink : Sty.inkMuted)
                     let r = g.resolve(Text(text).font(.custom("Caveat-SemiBold", size: size)).foregroundColor(colour.opacity(fade)))
                     g.draw(r, at: CGPoint(x: x, y: y), anchor: x == 104 ? .trailing : .center)
@@ -882,7 +907,7 @@ struct MeshChart: View {
         .aspectRatio(342 / 452, contentMode: .fit)
         .onAppear { start = Date() }
         .accessibilityElement()
-        .accessibilityLabel("A sketch: your phone, tablet and computer, each joined by a line to your atrium at home in the middle")
+        .accessibilityLabel(says)
     }
 }
 
