@@ -131,6 +131,7 @@ fun SettingsScreen(s: AppSettings, lib: Library, ui: LibUi, storage: StorageCont
     val found = settingsFound(query)
     if (isPhone()) {
         var open by rememberSaveable { mutableStateOf(if (Shots.settingsSection == "localAI") SettingsSection.LOCAL_AI.name else null) }
+        LaunchedEffect(SectionAsk.settings) { SectionAsk.settings?.let { open = it.name; SectionAsk.settings = null } } // another screen asked for this page
         val page = open?.let { name -> SettingsSection.entries.firstOrNull { it.name == name } }
         if (page != null) {
             androidx.activity.compose.BackHandler { open = null }
@@ -612,7 +613,7 @@ private val COMING_LATER = listOf(
 @Composable
 private fun ImportSettings(storage: StorageControls) {
     Note("Import notes from Notability (.note), Samsung Notes (.sdocx), GoodNotes (.goodnotes), Evernote (.enex), a Notion export (.zip), a PDF (its handwriting made editable), or a .zip into ${NoteImport.FOLDER}. Apple Notes can't be read directly: export its notes as Markdown and zip them, or as PDFs for handwriting.")
-    Button(storage.onImport) { Text("Choose files") }
+    Button(storage.onImport, Modifier.tourTarget("import.files")) { Text("Choose files") }
     Note("Audio and unsupported items are skipped; GoodNotes imports handwriting only.")
     ImportFolderSection(storage)
 }
@@ -850,6 +851,11 @@ private fun DevelopersCard() {
             OutlinedButton({ EmptyCards.preview(EmptyCards.Kind.AUDIRE) }) { Text("View empty Audire") }
             OutlinedButton({ EmptyCards.preview(EmptyCards.Kind.NEXUS) }) { Text("View empty Nexus") }
         }
+    }
+    SettingsCard {
+        Text("Mini tours", color = LocalSty.current.ink, style = MaterialTheme.typography.titleSmall)
+        Note("The short tour behind each row of Where to next?, over sample notes. Nothing is recorded, imported or paired.")
+        GettingStartedList(trial = true)
     }
 }
 

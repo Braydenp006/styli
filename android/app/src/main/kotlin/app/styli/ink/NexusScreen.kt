@@ -334,7 +334,8 @@ Box {
                     androidx.compose.runtime.key(l.map) { // a new map is a new chart: nothing of the last one's camera is kept
                         NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList && shown,
                             onlyTopic = onlyTopic, showing = showing, onShown = { showing = -1 }, matched = matched,
-                            reveal = tour?.reveal == true, tourRoute = if (tour?.showPath == true) tour.route else null)
+                            // Only ever on the sample map they are for: tapped through fast, another map can still be up for a moment.
+                            reveal = tour?.reveal == true && l.map === tour.map, tourRoute = if (tour?.showPath == true && l.map === tour.map) tour.route else null)
                     }
                     if (asList) NexusList(l.map, local, openGroups,
                         { t -> openGroups = if (t in openGroups) openGroups - t else openGroups + t },

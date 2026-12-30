@@ -99,7 +99,7 @@ export const MINI = {
     [".fv-tools [aria-label='More']", "New note in a new folder is in this menu, and in the File menu. Name the folder, and the note goes inside."],
     [".fv-covers", "To move a note you already have, drag it onto a folder in the list."],
   ] },
-  daily: { route: "#/", title: "Today's daily note", act: ["Open today's note", () => openToday()], points: [
+  daily: { route: "#/", title: "Today's daily note", act: ["Today's note", () => openToday()], points: [
     [".fv-tools [aria-label='More']", "Today's note is in this menu. It's one note a day, named for the date and kept in a folder called Daily."],
     [".fv-quick, .menubar-quick", "In the Tabularium you can also hold Quick note for a moment to open it."],
     [null, "To start each day the same way, make a note called Daily in a folder called Templates. Every new daily note begins as a copy of it."],

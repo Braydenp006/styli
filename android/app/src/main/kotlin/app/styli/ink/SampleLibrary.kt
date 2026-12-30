@@ -32,6 +32,9 @@ fun Library.addSamples() {
     open(formulas)
 }
 
+/** The page the ink editor's mini tour is told over, in a library of its own that is kept nowhere. */
+fun practicePage(): NoteFile = Library().let { l -> l.newFile(l.root, "Practice page", NewFileLook(template = Template.TEMPLATE_LINED)) }.also { scribble(it, 1) }
+
 /** Throwaway: a few wavy pen lines on a file's first page, standing in for handwriting. */
 private fun scribble(file: NoteFile, seed: Int) {
     val page = file.notebook?.pages?.firstOrNull() ?: return

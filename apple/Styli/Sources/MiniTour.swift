@@ -125,7 +125,7 @@ private extension StartBranch {
             MiniPoint(target: "tab.recent", title: "Putting notes in it",
                       text: "Drag a note onto the folder, or hold the note and choose Move to folder."),
         ])
-        case .daily: return MiniSteps(name: "Today's daily note", act: "Open today's note", points: [
+        case .daily: return MiniSteps(name: "Today's daily note", act: "Today's note", points: [
             MiniPoint(target: "tab.add", title: "One note a day",
                       text: "Tap plus, then Today's note. It's named for the date and kept in a folder called Daily."),
             MiniPoint(target: "tab.quick", title: "The quick way", text: "You can also hold Quick note to get to it."),

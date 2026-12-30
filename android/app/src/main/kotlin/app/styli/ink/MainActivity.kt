@@ -547,6 +547,8 @@ private fun Root() {
         androidx.activity.compose.BackHandler { settling = null }
         androidx.compose.runtime.key(note) { ClashScreen(note, root, library, ui, sync) { settling = null } }
     }
+    // The ink editor's mini tour, on a practice page (MiniTour.kt): in no library, so nothing of it is saved.
+    MiniTour.page?.let { note -> androidx.compose.runtime.key(note) { InkScreen(note, settings, shelf, vault, {}) { MiniTour.end() } } }
     // The cover editor takes over the whole screen (the page editor on the note's cover); what is drawn is saved as it goes.
     editingCover?.let { note ->
         androidx.activity.compose.BackHandler { editingCover = null }
@@ -1559,10 +1561,7 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                 dismissButton = { TextButton({ coverName = null }) { Text("Cancel") } },
             )
         }
-        if (cover == null) {
-            androidx.compose.runtime.LaunchedEffect(file) { EditorTour.startIfExpected(EditorTourKind.INK) }
-            EditorTourOverlay(EditorTourKind.INK)
-        }
+        if (cover == null) MiniTourOverlay { it == StartBranch.INK }
         if (pageSettings) PageSettingsDialog(
             template, paper, landscape, infinite, pageColor, darkPage, cover != null, settings.penSaved,
             onChange = { t, pp, land, inf, col, all -> template = t; paper = pp; landscape = land; infinite = inf; pageColor = col; apply(all) },

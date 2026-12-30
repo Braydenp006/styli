@@ -147,3 +147,68 @@ jobs:
           name: tours-${{ steps.sim.outputs.name }}
           path: ${{ runner.temp }}/tours
           if-no-files-found: ignore
+
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [pixel_7, pixel_tablet]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "ndk;27.3.13750724" "cmake;3.22.1" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+      - name: Install gomobile at the version in go.mod
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      # The emulator is x86_64. The release core is arm64 only, and on the emulator it ran through Android's ARM
+      # translation, where the app closed as soon as it opened (every run since Dec 18). So this build carries an x86_64
+      # core too (-PstyliCore also packages x86_64 for the speech and AI libraries). Phones and tablets get the arm64 build.
+      - run: make android-core-emulator ANDROID_HOME="$ANDROID_HOME"
+      - run: ./gradlew assembleDebug -PstyliCore="$GITHUB_WORKSPACE/out/stylicore-emulator.aar"
+        working-directory: android
+      - name: Let the emulator use the processor's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Tap through the tours
+        run: |
+          echo no | avdmanager create avd -n tours -k "system-images;android-35;google_apis;x86_64" -d ${{ matrix.device }} --force
+          $ANDROID_HOME/emulator/emulator -avd tours -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 5; done
+          sleep 15
+          adb shell svc power stayon true
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          adb shell settings put system accelerometer_rotation 0
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          python3 android/tools/tours.py "$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)" out/tours
+      - name: The pictures into the log
+        if: always()
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          for f in out/tours/*.png; do
+            n=${{ matrix.device }}-$(basename "$f" .png)
+            python3 -c 'import sys; from PIL import Image; i = Image.open(sys.argv[1]).convert("RGB"); i.thumbnail((900, 900)); i.save(sys.argv[2], quality=60)' "$f" /tmp/s.jpg || continue
+            echo "STYLI-SHOT-BEGIN $n"; base64 -w 1000 /tmp/s.jpg; echo "STYLI-SHOT-END $n"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tours-${{ matrix.device }}
+          path: out/tours
+          if-no-files-found: ignore
