@@ -439,6 +439,7 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 		add(from, f)
 	}
 
+	inWay := handedOver(cur, want)
 	var noteText []byte
 	var seed *historySeed
 	for i, s := range steps {
@@ -446,9 +447,8 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 		if err != nil {
 			return Group{}, err
 		}
-		if s.Src != s.Dst {
-			// Never overwrite: a new name must be free (this also refuses
-			// swapping two names inside the group).
+		if s.Src != s.Dst && !slices.ContainsFunc(inWay, func(j int) bool { return strings.EqualFold(cur.Files[j].Path, s.Dst) }) {
+			// Never overwrite: a new name must be free.
 			except := ""
 			if s.Src != "" {
 				except, _ = v.abs(s.Src)
@@ -516,6 +516,15 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 		} else if h != s.Was {
 			return cur, ErrConflict
 		}
+	}
+
+	// Everything else about the change is good, so now the names it hands from one file to another can be freed.
+	if len(inWay) > 0 {
+		g, err := v.makeRoom(cur, want, inWay)
+		if err != nil {
+			return Group{}, err
+		}
+		return v.apply(id, g.Rev, want, keep)
 	}
 
 	// The text being replaced is kept in history before anything changes.
@@ -632,6 +641,54 @@ func fsyncDir(dir string) error {
 	}
 	defer d.Close()
 	return d.Sync()
+}
+
+// handedOver lists the attached files of cur whose name another file of want takes, while they get another themselves.
+func handedOver(cur, want Group) (out []int) {
+	for j, f := range cur.Files {
+		if strings.EqualFold(f.Path, want.Files[j].Path) {
+			continue
+		}
+		for i, w := range want.Files {
+			// One that has its name already (P.png beside p.png, where a disk allows it) takes nothing.
+			if strings.EqualFold(w.Path, f.Path) && (i >= len(cur.Files) || cur.Files[i].Path != w.Path) {
+				out = append(out, j)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// makeRoom renames the files inWay, in a commit of its own: each to the name want has for it if that is free, so a stop
+// right after it leaves only files that already have their new names. If none is (two files swap names), the first one
+// goes to a spare name.
+func (v *Vault) makeRoom(cur, want Group, inWay []int) (Group, error) {
+	free := func(p string) bool {
+		abs, err := v.abs(p)
+		if err != nil {
+			return false
+		}
+		_, err = os.Lstat(abs)
+		return errors.Is(err, fs.ErrNotExist) && noTwin(abs, "") == nil
+	}
+	next, moved := cur, false
+	next.Files = slices.Clone(cur.Files)
+	for _, j := range inWay {
+		if p := want.Files[j].Path; free(p) {
+			next.Files[j].Path, moved = p, true
+		}
+	}
+	if !moved {
+		p := cur.Files[inWay[0]].Path
+		ext, spare := path.Ext(p), p
+		wanted := func(f File) bool { return strings.EqualFold(f.Path, spare) } // or it would be in the way again
+		for n := 2; !free(spare) || slices.ContainsFunc(want.Files, wanted); n++ {
+			spare = fmt.Sprintf("%s %d%s", strings.TrimSuffix(p, ext), n, ext)
+		}
+		next.Files[inWay[0]].Path = spare
+	}
+	return v.apply(cur.ID, cur.Rev, next, false)
 }
 
 // checkShape refuses a group that is malformed or drops something the

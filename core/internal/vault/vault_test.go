@@ -20,6 +20,7 @@ func open(t *testing.T) (*Vault, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { v.dir.Close() }) // Windows deletes no folder that is open
 	return v, root
 }
 

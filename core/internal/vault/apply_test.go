@@ -807,3 +807,65 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+// Names handed from one attached file to another. Stopped before any step, every file is there after the next open and
+// scan, and the same push then ends as it would have.
+func TestApplyHandsNamesOver(t *testing.T) {
+	for _, to := range [][3]string{{"two.png", "three.png", "one.png"}, {"two.png", "one.png", "three.png"}, {"new.png", "one.png", "two.png"}, {"two.png", "one.png", "one 2.png"}} {
+		for k := 1; ; k++ {
+			v, root := open(t)
+			g := must(v.CreateNote("n.md", []byte("x")))
+			for _, n := range []string{"one", "two", "three"} {
+				g = must(v.AddFile(g.ID, n+".png", strings.NewReader(n)))
+			}
+			want := g
+			want.Files = []File{{to[0], g.Files[0].Version}, {to[1], g.Files[1].Version}, {to[2], g.Files[2].Version}}
+			stopped := attempt(k, func() { must(v.Apply(g.ID, g.Rev, want)) })
+			v2 := must(Open(root))
+			rescan(t, v2)
+			now := must(v2.Get(g.ID))
+			got := must(v2.Apply(g.ID, now.Rev, want))
+			for i, s := range []string{"one", "two", "three"} {
+				if b := must(os.ReadFile(filepath.Join(root, to[i]))); string(b) != s || got.Files[i].Path != to[i] {
+					t.Fatalf("%v, step %d: %s holds %q: %+v", to, k, to[i], b, got.Files)
+				}
+			}
+			if es := must(os.ReadDir(root)); len(es) != 5 || len(must(v2.List())) != 1 {
+				t.Fatalf("%v, step %d: %v", to, k, es)
+			}
+			if !stopped {
+				break
+			}
+		}
+	}
+}
+
+// A push that can't go through leaves every name as it was.
+func TestApplyHandsNothingOverWhenRefused(t *testing.T) {
+	v, root := open(t)
+	g := group(t, v)
+	want := g
+	want.Files = []File{{"a/old.pdf", g.Files[0].Version}, {"a/src.pdf", strings.Repeat("a", 64)}}
+	if _, err := v.Apply(g.ID, g.Rev, want); !errors.Is(err, ErrMissingBlob) {
+		t.Fatal(err)
+	}
+	if !exists(root, "a/src.pdf") || exists(root, "a/old.pdf") || must(v.Get(g.ID)).Rev != g.Rev {
+		t.Fatal("something moved")
+	}
+}
+
+// Two files whose names differ only in case, which another program can make on some disks: one renamed, the other left.
+func TestApplyRenamesOneOfTwoTwins(t *testing.T) {
+	v, root := open(t)
+	g := must(v.CreateNote("n.md", []byte("x")))
+	g = must(v.AddFile(g.ID, "p.png", strings.NewReader("one")))
+	if exists(root, "P.png") {
+		t.Skip("this disk takes both names for one file")
+	}
+	g = must(v.AddFile(g.ID, "P.png", strings.NewReader("two")))
+	want := g
+	want.Files = []File{{"q.png", g.Files[0].Version}, g.Files[1]}
+	if got := must(v.Apply(g.ID, g.Rev, want)); got.Files[0].Path != "q.png" || !exists(root, "q.png") || !exists(root, "P.png") {
+		t.Fatalf("%+v", got.Files)
+	}
+}

@@ -172,13 +172,10 @@ func TestAttachmentsRandom(t *testing.T) {
 			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 7))
 			a, d1, d2, id := attached(t)
+			replaced(t, d1, "b.png", "B, of another length") // as with each one below
+			settle(t, a, d1, d2)
 			next := 0
 			for round := range 12 {
-				// A name that goes from one file to another between two syncs is a case of its own.
-				there := map[string]bool{}
-				for _, f := range must(a.v.Get(id)).Files {
-					there[fold(f.Path)] = true
-				}
 				keep := map[string]int{} // content now in the note: how many devices still hold it after their changes
 				var made []string
 				for _, d := range []*device{d1, d2} {
@@ -190,8 +187,8 @@ func TestAttachmentsRandom(t *testing.T) {
 						switch r.IntN(3) {
 						case 0:
 							name := []string{"p.png", "q.png", "P.png", "r.png"}[r.IntN(4)]
-							if there[fold(name)] {
-								continue
+							if exists(d.root, name) {
+								continue // also in another case, which an atrium refuses
 							}
 							if _, err := d.v.AddFile(id, name, strings.NewReader(s)); err != nil {
 								continue // the name is taken
@@ -200,7 +197,7 @@ func TestAttachmentsRandom(t *testing.T) {
 							replaced(t, d, f.Path, s)
 						case 2: // renamed by another app
 							to := fmt.Sprintf("%s %d.png", []string{"p", "q", "s"}[r.IntN(3)], r.IntN(2))
-							if exists(d.root, to) || there[fold(to)] {
+							if exists(d.root, to) {
 								continue
 							}
 							must(0, os.Rename(filepath.Join(d.root, f.Path), filepath.Join(d.root, to)))
@@ -248,5 +245,71 @@ func TestAttachmentsOnThreeDevices(t *testing.T) {
 	}
 	for _, d := range []*device{d1, d2, d3} {
 		holdsAll(t, "a device", d.root, "A3", "B", "P1", "P2", "P3")
+	}
+}
+
+// Names handed from one attached file to another, on one device: the other, which was away, and the atrium follow.
+func TestAttachmentNamesHandedOver(t *testing.T) {
+	ren := func(d *device, from, to string) {
+		must(0, os.Rename(filepath.Join(d.root, from), filepath.Join(d.root, to)))
+		must2(d.v.Rescan())
+	}
+	for _, c := range []struct {
+		name  string
+		steps []func(d *device, id string)
+		want  map[string]string
+	}{
+		{"renamed, and a new one of its name", []func(d *device, id string){
+			func(d *device, id string) { ren(d, "a.png", "old.png") },
+			func(d *device, id string) { attach(t, d, id, "a.png", "NEW") },
+		}, map[string]string{"old.png": "A", "a.png": "NEW", "b.png": "B"}},
+		{"moved up by one", []func(d *device, id string){
+			func(d *device, id string) { ren(d, "b.png", "c.png") },
+			func(d *device, id string) { ren(d, "a.png", "b.png") },
+		}, map[string]string{"b.png": "A", "c.png": "B"}},
+		{"swapped", []func(d *device, id string){
+			func(d *device, id string) { ren(d, "a.png", "t.png") },
+			func(d *device, id string) { ren(d, "b.png", "a.png") },
+			func(d *device, id string) { ren(d, "t.png", "b.png") },
+		}, map[string]string{"b.png": "A", "a.png": "B"}},
+	} {
+		for _, each := range []bool{false, true} { // synced after every step, or once
+			for _, kind := range []string{"", "request", "reply", "stop"} {
+				t.Run(fmt.Sprintf("%s, each %v, %s", c.name, each, kind), func(t *testing.T) {
+					for k := 1; ; k++ {
+						a, d1, d2, id := attached(t)
+						for _, s := range c.steps {
+							s(d1, id)
+							if each {
+								noWaiting(t, d1.sync(t))
+							}
+						}
+						noWaiting(t, d1.sync(t))
+						d2.net.reset()
+						switch kind {
+						case "request":
+							d2.net.dropReq = k
+						case "reply":
+							d2.net.dropReply = k
+						case "stop":
+							d2.writes(k)
+						}
+						stopped, _ := d2.trySync()
+						done := kind == "" || kind == "stop" && !stopped || kind != "stop" && d2.net.requests() < k
+						settle(t, a, d1, d2)
+						for _, root := range []string{a.v.Root(), d1.root, d2.root} {
+							f := tree(t, root)
+							delete(f, "n.md")
+							if fmt.Sprint(f) != fmt.Sprint(c.want) {
+								t.Fatalf("%s %d: %v, want %v", kind, k, f, c.want)
+							}
+						}
+						if done {
+							return
+						}
+					}
+				})
+			}
+		}
 	}
 }

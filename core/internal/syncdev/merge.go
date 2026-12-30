@@ -179,9 +179,6 @@ func (e *Engine) mergeGroup(ctx context.Context, id string, base *Base, local, r
 
 	want.Conflict = pick(b.Conflict, local.Conflict, remote.Conflict, eq) || textConflict || fileConflict
 	if !vault.SameState(local, want) {
-		if err := e.makeRoom(id, &local, want); err != nil {
-			return err
-		}
 		if _, err := e.v.Apply(id, local.Rev, want); err != nil {
 			return err
 		}
@@ -193,35 +190,6 @@ func (e *Engine) mergeGroup(ctx context.Context, id string, base *Base, local, r
 		}
 		e.refresh(id)
 	}
-	return nil
-}
-
-// makeRoom renames each attached file whose name another one is about to take, as a vault never writes over a name in
-// use. It is a step of its own: a stop right after it leaves nothing but a renamed file.
-func (e *Engine) makeRoom(id string, local *vault.Group, want vault.Group) error {
-	taken := map[string]bool{}
-	for _, f := range slices.Concat(local.Files, want.Files) {
-		taken[fold(f.Path)] = true
-	}
-	next := *local
-	next.Files = slices.Clone(local.Files)
-	moved := false
-	for i, f := range local.Files {
-		if at := slices.IndexFunc(want.Files, func(w vault.File) bool { return fold(w.Path) == fold(f.Path) }); at < 0 || at == i {
-			continue
-		}
-		next.Files[i].Path = e.freeName(f.Path, taken)
-		taken[fold(next.Files[i].Path)] = true
-		moved = true
-	}
-	if !moved {
-		return nil
-	}
-	g, err := e.v.Apply(id, local.Rev, next)
-	if err != nil {
-		return err
-	}
-	*local = g
 	return nil
 }
 
