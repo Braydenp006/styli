@@ -239,6 +239,7 @@ final class RailState: ObservableObject {
         if !s.startFit { c.startView = NoteView.view(file.view) }
         ink = c.penColor; hlInk = c.highlighterColor; penW = c.penWidth; hlW = c.highlighterWidth
         c.tableRows = tRows; c.tableCols = tCols
+        c.snapToText = s.snapToPdfText
     }
 
     /// Takes the pens and the note's view back from the canvas (AppSettings.captureFrom and NoteView.capture), so they are kept.
@@ -377,10 +378,10 @@ struct RailPopout: View {
                 InkPopout(types: [.line, .lineDotted], tool: tool, onTool: rail.choose, color: rail.ink, onColor: { rail.setInk(false, $0) }, saved: rail.list(\.penSaved),
                           width: rail.penW, presets: [15, 25, 40, 80, 160], maxWidth: 400, onWidth: penWidth, onEyedropper: { rail.eyedrop { rail.setInk(false, $0) } }) { angleRow }
             case "highlighter":
-                // shortcut: "Snap to PDF text" is left out: the Swift canvas has no PDF text yet.
                 InkPopout(types: [.highlighter, .lineHighlighter], tool: tool, onTool: rail.choose, color: rail.hlInk, onColor: { rail.setInk(true, $0) }, saved: rail.list(\.highSaved),
                           width: rail.hlW, presets: [300, 400, 600, 1000], maxWidth: 1200, onWidth: { w in rail.hlW = w; controller.with { $0.highlighterWidth = w } }, onEyedropper: { rail.eyedrop { rail.setInk(true, $0) } }) {
                     if tool == .lineHighlighter { angleRow }
+                    CheckRow(label: "Snap to PDF text", checked: s.snapToPdfText) { snapText(!s.snapToPdfText) }
                 }
             case "ink0", "ink1", "ink2":
                 let i = Int(which.dropFirst(3)) ?? 0
@@ -462,6 +463,8 @@ struct RailPopout: View {
     private func slot(_ i: Int, _ c: UInt32) { rail.settings.inkSlots[i] = c; rail.setInk(false, c); rail.bump() }
 
     private func outline(_ solid: Bool) { rail.settings.solid = solid; controller.with { $0.solidOutline = solid }; rail.bump() }
+
+    private func snapText(_ on: Bool) { rail.settings.snapToPdfText = on; controller.with { $0.snapToText = on }; rail.bump() }
 
     private func assist(_ change: (AppSettings) -> Void) {
         change(rail.settings)

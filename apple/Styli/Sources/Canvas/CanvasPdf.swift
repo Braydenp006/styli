@@ -1,4 +1,5 @@
 // Untested: written on Linux from PdfPages.kt (sizes, drawing behind the ink); not compiled until it is built on a Mac.
+import PDFKit
 import StyliKit
 import UIKit
 
@@ -63,6 +64,26 @@ enum NotePdfs {
         ctx.interpolationQuality = .high
         ctx.drawPDFPage(p)
         ctx.restoreGState()
+    }
+
+    // ---- The words on the page (CanvasPdfText.swift): PDFKit reads them, where Core Graphics only draws ----
+
+    /// PDFKit's reader of the same file [doc] draws.
+    private static var textDocs: [String: PDFDocument] = [:]
+
+    /// Page `n` (from 1) of the note's PDF `source` as PDFKit has it, for picking its words; nil if it has no such page.
+    static func page(_ nb: Notebook, _ source: Int, _ n: Int) -> PDFPage? {
+        guard n > 0, let dir = dirs[ObjectIdentifier(nb)] else { return nil }
+        let url = dir.appendingPathComponent(PdfSources.name(source))
+        var d = textDocs[url.path]
+        if d == nil {
+            guard let opened = PDFDocument(url: url) else { return nil }
+            if textDocs.count >= 6 { textDocs.removeAll() }
+            textDocs[url.path] = opened
+            d = opened
+        }
+        guard let doc = d, n <= doc.pageCount else { return nil }
+        return doc.page(at: n - 1)
     }
 }
 

@@ -204,6 +204,8 @@ extension InkCanvasView {
         let g = geometry
         let at = t.location(in: self)
         let px = g.toPageX(Double(at.x)), py = g.toPageY(Double(at.y))
+        lassoX = at.x; lassoY = at.y
+        startLassoScroll()
         let box = onlyHighlights() ? nil : selectionQuad() // a highlight stays with its words: nothing to move, resize or turn
         dragMap = nil
         linePreview = nil
@@ -280,6 +282,7 @@ extension InkCanvasView {
 
     func lassoAt(_ at: CGPoint) {
         let g = geometry
+        lassoX = at.x; lassoY = at.y // where the edge scroll keeps the drag going from
         let px = g.toPageX(Double(at.x)), py = g.toPageY(Double(at.y))
         switch drag {
         case .loop: loop.append(Float(px)); loop.append(Float(py))
@@ -350,14 +353,47 @@ extension InkCanvasView {
         }
     }
 
+    // ---- The screen's edge scrolls the page while the pen drags a selection (or a lasso loop) there ----
+
+    /// Starts the edge scroll that keeps a drag going when the pen reaches the screen's edge (InkCanvasView.kt's lassoScroll).
+    func startLassoScroll() {
+        stopLassoScroll()
+        lassoTick = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(lassoStep(_:)))
+        link.add(to: .main, forMode: .common)
+        lassoLink = link
+    }
+
+    func stopLassoScroll() { lassoLink?.invalidate(); lassoLink = nil }
+
+    /// Pushes the page by how near the pen is to an edge, then picks the drag up at the same spot, so the selection never
+    /// falls behind the scroll while the pen stands still.
+    @objc private func lassoStep(_ link: CADisplayLink) {
+        guard lassoing else { stopLassoScroll(); return }
+        let now = CACurrentMediaTime()
+        let dt = min(max(now - lassoTick, 0), 0.05)
+        lassoTick = now
+        let zone = 72 * Self.PX // this close to an edge the page starts to move
+        func push(_ pos: CGFloat, _ size: CGFloat) -> Double {
+            if pos < zone { return Double(min(max(1 - pos / zone, 0), 1)) }
+            if pos > size - zone { return -Double(min(max(1 - (size - pos) / zone, 0), 1)) }
+            return 0
+        }
+        let dx = push(lassoX, bounds.width), dy = push(lassoY, bounds.height)
+        guard dx != 0 || dy != 0 else { return }
+        _ = geometry.panBy(dx * 900 * Double(Self.PX) * dt, dy * 900 * Double(Self.PX) * dt)
+        lassoAt(CGPoint(x: lassoX, y: lassoY))
+        invalidate()
+    }
+
     func lasso(_ phase: Phase, _ t: UITouch, _ event: UIEvent?) {
         switch phase {
         case .move:
             for s in samples(t, event) { lassoAt(s.location(in: self)) }
-            // shortcut: Android scrolls the view while the pen drags near the screen's edge; not ported.
             invalidate()
         case .up, .cancel:
             let cancelled = phase == .cancel
+            stopLassoScroll()
             switch drag {
             case .loop:
                 if !cancelled && loopIsTap() {

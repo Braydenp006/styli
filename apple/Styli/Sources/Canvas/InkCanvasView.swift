@@ -72,6 +72,11 @@ final class InkCanvasView: UIView {
     var highlighterColor: UInt32 = 0x99FF_EB3B // a see-through yellow, so the writing shows through
     var highlighterWidth = 400 // 4 mm
 
+    /// The highlighter takes in the words of a PDF page instead of drawing over them (see CanvasPdfText.swift).
+    var snapToText = true
+    /// Where a text drag is, while one is going.
+    let textSnap = PdfTextDrag()
+
     /// Hold the pen still at the end of a pen stroke and a line or shape is drawn clean (see [ShapeGeometry.Settings]).
     var penmanship = ShapeGeometry.Settings()
     var autoStraighten: Bool { penmanship.lines > 0 || penmanship.shapes > 0 }
@@ -308,6 +313,11 @@ final class InkCanvasView: UIView {
     var glideLink: CADisplayLink?
     var glideAt: CFTimeInterval = 0
     var flyTarget: PageModel?
+    // The edge scroll while the pen drags a selection: where the pen last was on the screen, and when it last pushed (lassoScroll on Android).
+    var lassoLink: CADisplayLink?
+    var lassoTick: CFTimeInterval = 0
+    var lassoX: CGFloat = 0
+    var lassoY: CGFloat = 0
     // Locked scrolling: the grid holds the scroll to one cell's row or column (ScrollMode on Android).
     var scrollMode: ScrollMode = .grid { didSet { stopGlide(); gridCell = nil; settle(); invalidate() } }
     var scrollIntensity = 1.0

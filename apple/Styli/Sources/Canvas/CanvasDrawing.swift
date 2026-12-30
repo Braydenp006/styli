@@ -102,6 +102,7 @@ extension InkCanvasView {
         drawLinePreview(ctx)
         drawDottedPreview(ctx)
         drawSnapPreview(ctx)
+        drawTextSnapPreview(ctx)
         drawTextDragPreview(ctx)
         drawShapeDragPreview(ctx)
         drawConnectorPreview(ctx)
@@ -714,6 +715,15 @@ extension InkCanvasView {
             if k == 0 { ctx.move(to: pt) } else { ctx.addLine(to: pt) }
         }
         ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    /// The words being taken in, as the highlighter colour over each line, on the page's PDF.
+    func drawTextSnapPreview(_ ctx: CGContext) {
+        guard textSnap.active, !textSnap.rects.isEmpty else { return } // only while the drag lasts: what is kept is drawn with the page
+        ctx.saveGState()
+        ctx.concatenate(toScreen()) // page units, as the page's own things are drawn
+        drawTextHighlight(ctx, highlighterColor, textSnap.rects)
         ctx.restoreGState()
     }
 

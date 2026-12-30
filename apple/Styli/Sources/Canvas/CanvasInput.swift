@@ -48,7 +48,7 @@ extension InkCanvasView {
         geometry.infinite ? (x, y) : (min(max(x, 0), Float(geometry.pageW)), min(max(y, 0), Float(geometry.pageH)))
     }
 
-    var penBusy: Bool { stroking || snapped != nil || erasing || lassoing || lining || shaping || dotting || textTapping || tabling || charting || lasering || bucketing || connecting }
+    var penBusy: Bool { stroking || snapped != nil || erasing || lassoing || lining || shaping || dotting || textTapping || tabling || charting || lasering || bucketing || connecting || textSnap.active }
 
     /// UIKit's times (seconds since the device started) in milliseconds, as [PalmGuard] takes them (Android's eventTime).
     func ms(_ t: TimeInterval) -> Int { Int(t * 1000) }
@@ -221,6 +221,7 @@ extension InkCanvasView {
             return
         }
         if tool == .lasso { lassoing = true; startLasso(t); return }
+        if tool == .highlighter, beginTextSnap(px, py) { return }
         let hl = tool == .highlighter
         liveTool = hl ? .highlighter : .pen
         liveColor = hl ? highlighterColor : penColor
@@ -250,6 +251,7 @@ extension InkCanvasView {
         else if lassoing { lasso(phase, t, event) }
         else if lining { line(phase, t) }
         else if snapped != nil { snapping(phase, t, event) }
+        else if textSnap.active { textSnapGesture(phase, t) }
         else if stroking { drawing(phase, t, event) }
     }
 

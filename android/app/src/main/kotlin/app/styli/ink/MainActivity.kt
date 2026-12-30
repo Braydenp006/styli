@@ -172,13 +172,7 @@ private fun Root() {
         return
     }
     val vault = remember(root, reload) { Vault(root) }
-    val library = remember(vault) {
-        val fresh = !root.exists()
-        vault.load(pages = false).also { // the ink of each note is read in the background, below
-            // CI's screenshots show made-up folders and notes (SampleLibrary); a real first start is empty, and the tour begins.
-            if (Shots.on && fresh && it.root.folders.isEmpty() && it.root.files.isEmpty() && it.trash.isEmpty() && vault.problems.isEmpty()) { it.addSamples(); vault.save(it) }
-        }
-    }
+    val library = remember(vault) { vault.load(pages = false) } // the ink of each note is read in the background, below
     val ui = remember { LibUi() }
     val settings = remember(vault) {
         AppSettings().also { s ->
@@ -1589,10 +1583,6 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
                         if (canvas?.pdfSources()?.isNotEmpty() == true) Item("Make handwriting editable") { open = null; canvas?.let { c -> pdfScope.launch { makePdfInkEditable(context, vault, file, c) } } }
                         if (canvas?.canChoosePages() == true) Item("Export chosen pages as PDF") { open = null; canvas?.startChoosingPages() }
                         if (!phone) CycleRow("Toolbar position", RailSide.entries, RailSide.entries[settings.rail], { it.label }, { null }) { settings.rail = it.ordinal }
-                        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                            PopHeading("For testing")
-                            Item("Add chart samples to this note") { canvas?.addChartSamples(); open = null }
-                        }
                         }
                     }
                 }
@@ -1622,10 +1612,6 @@ private fun InkScreen(file: NoteFile, settings: AppSettings, shelf: ClipShelf, v
             confirmButton = { Button({ inkOffer = 0; canvas?.let { c -> pdfScope.launch { makePdfInkEditable(context, vault, file, c) } } }) { Text("Make it editable") } },
             dismissButton = { TextButton({ inkOffer = 0 }) { Text("Not now") } },
         )
-        LaunchedEffect(Unit) { // a few test clips, once
-            if (!settings.clipSamples && shelf.clips.isEmpty()) { sampleClips().forEach { shelf.add(it) }; clips = shelf.clips }
-            settings.clipSamples = true
-        }
         LaunchedEffect(canvas) {
             var seen = -1
             while (true) {

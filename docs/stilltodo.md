@@ -92,7 +92,7 @@ From your web UI notes (`notes.txt`; some may have changed since they were writt
 Other:
 
 - ~~**The Itinerarium board's look.**~~ Dropped with the board (decided 2026-12-13).
-- **Throwaway test code to remove** once testing is over: the Chart samples button (`ChartDemo.kt`), sample notes (`SampleLibrary.kt`) and test clips (`ClipSamples.kt`).
+- ~~**Throwaway test code to remove.**~~ Removed 2026-12-29: the Chart samples button (`ChartDemo.kt`), the sample notes (`SampleLibrary.kt`) and the test clips (`ClipSamples.kt`). CI's Android screenshots need a fixture of their own now.
 - **A home-screen web app on the iPhone can't sign in yet.**
 
 ## Checks before real use

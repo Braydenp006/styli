@@ -38,6 +38,8 @@ struct LibraryView: View {
     @State private var byMeaning = false // search by meaning: the atrium's linking reader finds notes about the same thing
     @State private var meaningHits: Result<[String], MeaningRefusal>? // the found notes' paths, best first; nil while asked
     @State private var atriumHits: [SyncCore.AtriumHit] = [] // content hits from the atrium's search (with 1-based page for notebooks)
+    @State private var notHere: [SyncCore.NotHere] = [] // notes on the atrium that are not on this device (the core's notHere)
+    @State private var openWhenHere: (path: String, page: Int)? // one tapped: opened once its file is here
     @State private var action: LibAction?
     @State private var minute = 0 // "Edited 5 min ago" moves once a minute
     // The menu's glass pop-out (Select and View options). CI's screenshots open it with -styliMenu YES.
@@ -191,6 +193,7 @@ struct LibraryView: View {
         .styDialog(item: $action) { a in dialog(lib, a) }
         .background { AtriumMovedPrompt() } // a new atrium that replaces a lost one: follow it?
         .onChange(of: model.request?.id, initial: true) { if let r = model.request { model.request = nil; action = r } }
+        .task(id: notHereKey) { await loadNotHere() }
     }
 
     // MARK: The bar at the top
@@ -383,15 +386,19 @@ struct LibraryView: View {
             }.filter { ui.filter == nil || $0.1.kind == ui.filter }
             var seen = Set<ObjectIdentifier>()
             let hits = (lib.search(q, ui.filter) + fromAtrium).filter { seen.insert(ObjectIdentifier($0.1)).inserted }
-            if hits.isEmpty { muted("Nothing matched that.") }
+            let elsewhere = atriumHits.compactMap { h in notHere.first { $0.id == h.id } }
+            if hits.isEmpty && elsewhere.isEmpty { muted("Nothing matched that.") }
             grid(folders: [], files: hits, now: now, pages: hitPages)
+            notHereRows(elsewhere, showFolder: true)
         } else if let f = inFolder {
             let files = visible(lib, f.files)
-            if f.folders.isEmpty && f.files.isEmpty {
+            let elsewhere = notHereIn(notHere, lib.path(f))
+            if f.folders.isEmpty && f.files.isEmpty && elsewhere.isEmpty {
                 muted("Empty folder. Tap the pen and paper to add a note.")
             } else {
                 if files.isEmpty && !f.files.isEmpty { muted("No \(ui.filter.map(kindLabel) ?? "") files here.") }
                 grid(folders: f.folders.sorted { $0.name.lowercased() < $1.name.lowercased() }, files: files.map { (f, $0) }, now: now)
+                notHereRows(elsewhere, showFolder: false)
             }
         } else if lib.root.allFolders().count == 1 && lib.root.files.isEmpty {
             VStack(alignment: .leading, spacing: StySize.space2) {
@@ -400,6 +407,7 @@ struct LibraryView: View {
             }
         } else {
             home(lib, now: now)
+            notHereRows(notHere, showFolder: true)
         }
     }
 
@@ -443,6 +451,97 @@ struct LibraryView: View {
     }
 
     private func muted(_ s: String) -> some View { Text(s).font(StyType.body).foregroundStyle(Sty.inkMuted) }
+
+    // MARK: Notes on the atrium that are not on this device (NotHereUi.kt)
+
+    private var notHereKey: String { "\(model.version)-\(core.changes)-\(core.api == nil)-\(core.status.paired)-\(core.status.lastSync)" }
+
+    /// Asks the core which notes are on the atrium but not here, once a burst of changes has settled; then opens one that
+    /// was tapped, once its file is here.
+    private func loadNotHere() async {
+        let api = core.api
+        try? await Task.sleep(nanoseconds: 150_000_000) // a burst of changes asks once
+        guard !Task.isCancelled else { return }
+        let found = await Task.detached { () -> [SyncCore.NotHere] in
+            guard let api, api.paired() else { return [] } // none while unpaired
+            return (try? api.notHere()) ?? []
+        }.value
+        guard !Task.isCancelled else { return }
+        notHere = found
+        if let t = openWhenHere, let f = fileAtPath(t.path) {
+            openWhenHere = nil
+            model.show(f, page: t.page)
+        }
+    }
+
+    /// A note on the atrium that is not on this device, as a row: a tap opens it (downloading it to open), the button keeps it here.
+    private func notHereRow(_ n: SyncCore.NotHere, showFolder: Bool) -> some View {
+        let folder = notHereFolder(n.path).joined(separator: " / ")
+        let sub = n.downloading ? "Downloading at the next sync"
+            : [kindWord(n.kind), showFolder && !folder.isEmpty ? folder : nil].compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: StySize.space3) {
+            Button { fetch(n, keep: false) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notHereName(n.path)).font(StyType.body).foregroundStyle(Sty.inkMuted).lineLimit(1)
+                    Text(sub).font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(notHereName(n.path))")
+            if !n.downloading {
+                Button("Download") { fetch(n, keep: true) }.buttonStyle(StyButtonStyle())
+                    .accessibilityLabel("Download \(notHereName(n.path)) to this device")
+            }
+        }
+        .padding(.leading, StySize.space3).padding(.vertical, StySize.space1)
+        .background(Sty.surface, in: StyShape.md)
+        .overlay { StyShape.md.strokeBorder(Sty.borderStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).opacity(0.55) } // dashed, dimmed: nothing of it is here
+    }
+
+    @ViewBuilder private func notHereRows(_ list: [SyncCore.NotHere], showFolder: Bool) -> some View {
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: StySize.space2) {
+                section("Not on this device").padding(.top, StySize.space5)
+                ForEach(list, id: \.id) { n in notHereRow(n, showFolder: showFolder) }
+            }
+        }
+    }
+
+    /// Brings a note not on this device here, for good or to open it; false means the atrium could not be reached, and it comes at
+    /// the next sync.
+    private func fetch(_ n: SyncCore.NotHere, keep: Bool, page: Int = 0) {
+        guard let api = core.api else { return }
+        Task { @MainActor in
+            let got = await Task.detached { (try? api.download(n.id)) ?? false }.value
+            guard got else {
+                model.notice = "The atrium can't be reached. \"\(notHereName(n.path))\" downloads at the next sync."
+                return
+            }
+            if keep { model.notice = "\"\(notHereName(n.path))\" is on this device now." }
+            else { openWhenHere = (n.path, page) }
+            model.coreChanged() // look at the folder again, so the note's file is found
+        }
+    }
+
+    private func notHereFolder(_ path: String) -> [String] { path.split(separator: "/").dropLast().map(String.init) }
+
+    private func notHereName(_ path: String) -> String {
+        let last = path.split(separator: "/").last.map(String.init) ?? path
+        for ext in [".ink", ".md", ".pdf"] where last.lowercased().hasSuffix(ext) { return String(last.dropLast(ext.count)) }
+        return last
+    }
+
+    private func notHereIn(_ list: [SyncCore.NotHere], _ folder: [String]) -> [SyncCore.NotHere] { list.filter { notHereFolder($0.path) == folder } }
+
+    private func fileAtPath(_ path: String) -> NoteFile? {
+        guard let lib = model.lib else { return nil }
+        let folder = notHereFolder(path), name = notHereName(path)
+        return lib.root.allFiles().first { (f, file) in file.name == name && lib.path(f) == folder }?.1
+    }
+
+    private func kindWord(_ kind: String) -> String { kind == "ink" ? "Ink" : kind == "pdf" ? "PDF" : "Markdown" }
 
     @ViewBuilder private func home(_ lib: Library, now: Int) -> some View {
         let pinnedFolders = lib.pinnedFolders()

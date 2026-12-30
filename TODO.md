@@ -18,9 +18,9 @@ The iPhone and iPad share one Swift app (`apple/`), so everything here applies t
 - [ ] **Crop handles** on a picture, and the crop buttons in the selection bar (`CanvasSelection.swift`, `SelectionBar.swift`).
 - [ ] **The angle readout** while drawing a straight line (`CanvasDrawing.swift`).
 - [ ] **Grid scrolling.** The setting is there, but the canvas only scrolls freely; Android keeps to one row or column at a time while a page is fitted (`CanvasGestures.swift`).
-- [ ] **Scrolling at the screen's edge** while dragging a selection (`CanvasSelection.swift`).
+- [x] **Scrolling at the screen's edge** while dragging a selection: done 2026-12-29, as Android's `lassoScroll` (within 48 points of an edge the page scrolls that way, and the drag keeps up).
 - [ ] **Moving a selection to another page** when it is dropped mostly over that page (`CanvasSelection.swift`).
-- [ ] **"Snap to PDF text"** for the highlighter: the Swift canvas reads no PDF text yet (`ToolRail.swift`).
+- [x] **"Snap to PDF text"** for the highlighter: done 2026-12-29. PDFKit reads the words of the page behind the ink and the highlighter takes them in as highlights, as on Android (`CanvasPdfText.swift`), and the rail's chip is back. A turned PDF page (its /Rotate is not 0) keeps the free highlighter until the mapping for one is written.
 - [ ] **Holding the pen's side button.** No Apple Pencil match; the Pencil Pro squeeze could stand in (`ToolRail.swift`).
 - [ ] **The note header's other buttons:** full screen, add an image, Convert now and the page menu, plus the page bar under the page (`NoteScreen.swift`).
 - [ ] **The page menu:** each page's look (fixed page or canvas, paper style, size, way up), applied to this page or every page, and "Use for new notes" (Android's `PageSettings.kt`).
@@ -32,7 +32,7 @@ The iPhone and iPad share one Swift app (`apple/`), so everything here applies t
 - [ ] **Covers and PDF export leave out pictures and PDFs.** Pictures placed on a page and the PDF behind it are not drawn, so a PDF note's cover does not show its first page (`PagePicture.swift`, `PdfOut.swift`).
 - [ ] **Exporting several notes at once** as PDF from Select mode (Android has "Export as PDF" there).
 - [ ] **Search by text.** The iPhone searches names only; Android also asks the atrium, so notes are found by their words, including notes not on the device.
-- [ ] **Notes on the atrium that are not on this device.** Android shows them as rows to open or keep; the iPhone does not show them (the core's `notHereJSON` is bound but unused).
+- [x] **Notes on the atrium that are not on this device.** Done 2026-12-29: the Tabularium, a folder and a search list them as dashed rows to open or download, as Android does.
 - [x] **"Add a Markdown file"**, bringing in an existing `.md` file: done 2026-12-16 through the plus button's "Import files", which takes any file on both apps.
 - [ ] **Opening handwritten notes from the Nexus and Audire.** Only Markdown notes open from there so far (`Common.swift`, `LocalNote.canOpen`).
 
@@ -152,7 +152,7 @@ From your web UI notes (some may have changed since):
 
 Other:
 
-- Remove the throwaway test code once testing is over: the Chart samples button (`ChartDemo.kt`), sample notes (`SampleLibrary.kt`) and test clips (`ClipSamples.kt`), and their Swift copies.
+- ~~Remove the throwaway test code.~~ Removed 2026-12-29: `ChartDemo.kt`, `SampleLibrary.kt`, `ClipSamples.kt` and the Swift `clipSamples` copy are gone. CI's Android screenshots no longer start with made-up notes, so they show an empty Tabularium until they get a fixture of their own.
 - A home-screen web app on the iPhone can't sign in yet.
 
 ## Checks and setup before real use

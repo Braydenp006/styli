@@ -19,7 +19,7 @@ Updated 2026-12-16 (read "Where things stand (2026-12-16)" first, then "Where th
 
 - **Commits:** the user writes them (they have asked for a commit and push at the end of a piece of work) and **never wants Claude attribution lines** (plain short lowercase message). Everything on `main` is committed and pushed. Android unit tests and Go tests pass (`cd android && ./gradlew assembleDebug testDebugUnitTest`, `make test`).
 - **Never move, rename or delete things in the user's vault over adb without asking.** The user also uses the tablet while we work: screenshot before tapping, because the Recent list reorders by last opened.
-- **Throwaway things still in the code:** the Chart samples button (`ChartDemo.kt`, `InkCanvasView.addChartSamples`, under "For testing" in the note menu), sample notes (`SampleLibrary.kt`, made only in a brand new default vault), test clips (`ClipSamples.kt`, `clipSamples` setting). Remove when testing is over.
+- **Throwaway things are gone** (2026-12-29): the Chart samples button (`ChartDemo.kt`), the sample notes (`SampleLibrary.kt`) and the test clips (`ClipSamples.kt`, the `clipSamples` setting, and its Swift copy). CI's Android screenshots used the sample notes, so they show an empty Tabularium until they get a fixture of their own.
 
 ## Where things stand (2026-12-16)
 
