@@ -49,3 +49,26 @@ func TestSampleIsWholeAndSteady(t *testing.T) {
 		t.Fatal("the map changed between two makes")
 	}
 }
+
+// Every stroke and word of the syncing pictures stays on the 342 by 452 grid the apps draw them on.
+func TestCharts(t *testing.T) {
+	all := Charts()
+	if len(all) != 3 {
+		t.Fatalf("%d charts, want one for each point after the first", len(all))
+	}
+	for i, c := range all {
+		if c.Alt == "" || len(c.Labels) == 0 {
+			t.Errorf("chart %d says nothing", i)
+		}
+		for _, s := range c.Strokes {
+			if len(s.Pts) < 4 || len(s.Pts)%2 != 0 {
+				t.Fatalf("chart %d: a stroke of %d numbers", i, len(s.Pts))
+			}
+			for k := 0; k < len(s.Pts); k += 2 {
+				if x, y := s.Pts[k], s.Pts[k+1]; x < 0 || x > 342 || y < 0 || y > 452 {
+					t.Errorf("chart %d: (%.0f, %.0f) is off the page", i, x, y)
+				}
+			}
+		}
+	}
+}
