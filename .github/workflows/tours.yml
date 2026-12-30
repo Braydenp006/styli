@@ -1,0 +1,143 @@
+name: Tours
+
+# The welcome tour and the mini tours, tapped through from start to finish on simulators and emulators, the way a person
+# does, with a picture of each point. Started by hand, or by a push that changes a tour on a branch.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "apple/Styli/Sources/*Tour*.swift"
+      - "apple/Styli/Sources/GettingStarted.swift"
+      - "apple/StyliToursUITests/**"
+      - "android/app/src/main/kotlin/app/styli/ink/*Tour*.kt"
+      - "android/app/src/main/kotlin/app/styli/ink/GettingStarted.kt"
+      - "android/tools/tours.py"
+      - "core/internal/tour/**"
+      - ".github/workflows/tours.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tours-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ["iPhone .* Pro$", "iPad Pro 13"]
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install gomobile at the version in go.mod
+        working-directory: core
+        run: |
+          v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
+          "$(go env GOPATH)/bin/gomobile" init
+      - name: The Go core for iOS
+        run: make ios-core
+      - name: sherpa-onnx and onnxruntime for iOS
+        run: make ios-sherpa
+
+      # The simulator spec: StyliLlama left out (no simulator library), and the UI test target added, in a copy only.
+      - name: Project with the tours' UI test
+        working-directory: apple/Styli
+        run: |
+          brew install xcodegen
+          python3 -c '
+          import re; s = open("project.yml").read()
+          s = re.sub(r"\n  StyliLlama:[^\n]*\n    path:[^\n]*", "", s)
+          s = re.sub(r"\n      - package: StyliLlama\n        product: StyliLlama", "", s)
+          assert "StyliLlama" not in s
+          s += """
+            StyliToursUITests:
+              type: bundle.ui-testing
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources:
+                - path: ../StyliToursUITests
+              dependencies:
+                - target: Styli
+              settings:
+                base:
+                  TEST_TARGET_NAME: Styli
+                  PRODUCT_BUNDLE_IDENTIFIER: app.styli.ink.toursuitests
+                  GENERATE_INFOPLIST_FILE: YES
+          schemes:
+            StyliToursUITests:
+              build:
+                targets:
+                  Styli: all
+                  StyliToursUITests: [test]
+              test:
+                targets:
+                  - StyliToursUITests
+          """
+          open("project-sim.yml", "w").write(s)'
+          xcodegen --spec project-sim.yml
+
+      - name: A simulator
+        id: sim
+        run: |
+          type=$(xcrun simctl list devicetypes --json | python3 -c '
+          import json, re, sys
+          names = [d for d in json.load(sys.stdin)["devicetypes"] if re.search(sys.argv[1], d["name"])]
+          # The newest model: the highest number in its name (iPhone 17 Pro Max over iPhone 11 Pro Max, M5 over M4).
+          num = lambda n: [int(x) for x in re.findall(r"\d+", n)] or [0]
+          print(max(names, key=lambda d: num(d["name"]))["identifier"])' "${{ matrix.device }}")
+          rt=$(xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+          rts.sort(key=lambda r: tuple(int(x) for x in r["version"].split(".")))
+          print(rts[-1]["identifier"])')
+          echo "device $type on $rt"
+          id=$(xcrun simctl create "Styli tours" "$type" "$rt")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "name=$(echo "$type" | sed 's/.*SimDeviceType\.//')" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+
+      - name: Tap through the tours
+        working-directory: apple/Styli
+        env:
+          TEST_RUNNER_STYLI_SHOTS_DIR: ${{ runner.temp }}/tours
+        run: |
+          mkdir -p "$RUNNER_TEMP/tours"
+          set -o pipefail
+          xcodebuild test -project Styli.xcodeproj -scheme StyliToursUITests -destination "id=${{ steps.sim.outputs.id }}" \
+            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO 2>&1 \
+            | grep -E "error:|warning: .*Tour|Test Case|Test Suite|failed|passed|\*\*" | tail -300
+
+      - name: Any crash, and the pictures into the log
+        if: always()
+        run: |
+          for f in $(find ~/Library/Logs/DiagnosticReports -name "Styli*" 2>/dev/null); do echo "--- $f"; head -c 24000 "$f"; echo; done
+          for p in $(find "$RUNNER_TEMP/tours" -name "*.png" | sort); do
+            n="${{ steps.sim.outputs.name }}-$(basename "$p" .png)"
+            sips -s format jpeg -s formatOptions 60 -Z 900 "$p" --out /tmp/s.jpg >/dev/null
+            echo "STYLI-SHOT-BEGIN $n"; base64 -i /tmp/s.jpg | fold -w 1000; echo "STYLI-SHOT-END $n"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tours-${{ steps.sim.outputs.name }}
+          path: ${{ runner.temp }}/tours
+          if-no-files-found: ignore

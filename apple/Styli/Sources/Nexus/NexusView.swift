@@ -260,6 +260,7 @@ struct NexusView: View {
         }
         do {
             let json = try await offMain { try api.nexus() }
+            if UserDefaults.standard.bool(forKey: "styliSlowNexus") { try? await offMain { Thread.sleep(forTimeInterval: 3) } } // the tours' test: a large map takes this long
             // The tab is read again each time it shows; an unchanged map keeps the chart, and with it where the view was.
             var same = json == lastMap
             if case .ready = load {} else { same = false }
