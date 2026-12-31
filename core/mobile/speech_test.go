@@ -63,7 +63,7 @@ func TestTheTabletsSpeechModelAndNotice(t *testing.T) {
 
 func TestTheTabletsOwnTranscriptAndAudioFile(t *testing.T) {
 	c, notes := pathTablet(t, nil)
-	id, err := c.NewRecordingNote()
+	id, err := c.NewRecording("", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 // audio and transcript.
 func TestRecordingMovesIntoAnAudireFolderWithItsFiles(t *testing.T) {
 	c, notes := pathTablet(t, nil)
-	id, err := c.NewRecordingNote()
+	id, err := c.NewRecording("", "")
 	if err != nil {
 		t.Fatal(err)
 	}

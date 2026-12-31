@@ -26,6 +26,7 @@ protocol SpokenEditor: AnyObject {
 
 /// Audire's recorder on the iPad and iPhone (DESIGN.md, Audire), as android/.../AudireService.kt: the microphone goes to raw
 /// sound (16 kHz, 16-bit, mono) in the app's own folder first, one folder per recording (Application Support/audire/<time>/).
+/// The microphone waits for nothing else: the note is made while it already records.
 /// When it stops, the sound is made into Ogg Opus, put in its note, transcribed on this device by Apple's speech recognizer,
 /// and the transcript saved. The folder is removed only after all of that, so a recording cut off by a crash or the app
 /// being closed is finished the next time ([leftovers]), never lost. Recording goes on with the screen locked (the app's
@@ -34,9 +35,9 @@ protocol SpokenEditor: AnyObject {
 final class AudireRecorder: ObservableObject {
     static let shared = AudireRecorder()
 
-    /// The note being recorded into, or nil.
+    /// The note being recorded into: nil when not recording, "" while its note is still being made.
     @Published private(set) var note: String?
-    /// True from the tap on Record until the microphone is open and the note made: the pill shows its skeleton meanwhile.
+    /// True from the tap on Record until the microphone is open: the pill shows its skeleton meanwhile.
     @Published private(set) var starting = false
     @Published private(set) var elapsedMs: Int64 = 0
     @Published private(set) var level: Float = 0
@@ -63,11 +64,18 @@ final class AudireRecorder: ObservableObject {
     /// The note made for this recording at the start (when Record made one), so [attach] can send it to the trash.
     private var autoCreatedNote: String?
     /// Whether the note being recorded into was made for it: only then does Discard take the note away too.
-    var madeNote: Bool { autoCreatedNote != nil }
+    var madeNote: Bool { autoCreatedNote != nil || note == "" }
+    private var making: Task<Void, Never>? // the note being made for the recording in hand
     private let capture = Capture()
     private let live = AudireLiveSpeech()
     private var jobs: Task<Void, Never>? // saving and transcribing, one recording at a time
     private var queued = Set<String>() // the folders waiting for that, so none is saved twice
+
+    /// Whether the recording notice was read on this device, so Record needn't ask the core first.
+    static var noticeSeen: Bool {
+        get { UserDefaults.standard.bool(forKey: "styli.audire.noticeSeen") }
+        set { UserDefaults.standard.set(newValue, forKey: "styli.audire.noticeSeen") }
+    }
 
     private static let session = "note.txt", raw = "mic.raw", opus = "audio.opus", added = "added.txt", spoken = "speak.json"
     private nonisolated static let imports = "imports" // copies of the files being imported, each in a folder of its own
@@ -92,77 +100,120 @@ final class AudireRecorder: ObservableObject {
 
     private var launching = false // start() is under way: a second tap while it comes up would start two recordings
 
-    /// Starts recording into an existing note (`noteId`) or a new note in the Audire folder (or `into` inside Audire).
-    /// With `speak`, what is said is written up as a note (or into that one) instead of kept as a meeting.
-    func start(_ core: CoreBridge, into: String? = nil, noteId: String? = nil, speak: Spoken? = nil) async {
+    /// Starts recording into an existing note (`noteId`, or the one `find` looks up), or a new note in the Audire folder (or
+    /// `into` inside Audire). With `speak`, what is said is written up as a note (or into that one) instead of kept as a meeting.
+    func start(_ core: CoreBridge, into: String? = nil, noteId: String? = nil, find: (() async throws -> String)? = nil, speak: Spoken? = nil) async {
         guard note == nil, !launching else { return }
         launching = true
         defer { launching = false }
-        starting = true // the pill shows its skeleton at once: the microphone and the note take a moment
+        starting = true // the pill shows its skeleton at once: the microphone takes a moment
         guard await AVAudioApplication.requestRecordPermission() else {
             starting = false
             problem = "Styli needs the microphone to record. Allow it in Settings, Styli."
             return
         }
         // Speech permission is asked for before the microphone starts, so its one prompt comes before the recording:
-        // asked after the audio session was live, it could arrive mid-recording and hold the live words back. When live
-        // words can't be, the reason shows where they would.
-        if let why = await live.start { [weak self] text in Task { @MainActor [weak self] in if self?.note != nil { self?.liveText = text } } } {
-            liveText = why
+        // asked after the audio session was live, it could arrive mid-recording and hold the live words back.
+        if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+            await withCheckedContinuation { k in SFSpeechRecognizer.requestAuthorization { _ in k.resume() } }
         }
+        var folder: URL?
         do {
-            let id: String
-            let made: String? // the note made here, if Record made one: [attach] trashes it
-            if let noteId, !noteId.isEmpty {
-                id = noteId
-                made = nil
-            } else {
-                id = try await core.call { try $0.newRecordingNote() }
-                made = id
-                // The audio is attached by the note's id later, so the note can move now. If it can't, it stays in Audire.
-                if let into, into != "Audire" { _ = try? await core.call { try $0.moveNote(id, folder: into) } }
-            }
             let d = try Self.root().appendingPathComponent(String(Int64(Date().timeIntervalSince1970 * 1000)), isDirectory: true)
+            folder = d
             try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
             if let speak { try JSONEncoder().encode(speak).write(to: d.appendingPathComponent(Self.spoken), options: .atomic) }
-            try id.write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
-            // Turning the session on can take a good part of a second: off the main thread, so the skeleton keeps moving.
-            try await Task.detached(priority: .userInitiated) {
-                let s = AVAudioSession.sharedInstance()
-                try s.setCategory(.record, mode: .default, options: [.allowBluetooth])
-                try s.setActive(true)
-            }.value
-            let e = AVAudioEngine()
-            let input = e.inputNode
-            let from = input.outputFormat(forBus: 0)
-            guard from.sampleRate > 0, from.channelCount > 0 else { throw IOException("The microphone couldn't be opened.") }
-            try capture.open(d.appendingPathComponent(Self.raw), from: from) { [weak self] ms, lvl in
-                Task { @MainActor [weak self] in self?.elapsedMs = ms; self?.level = lvl }
+            // With no note yet: a recording cut off now still gets one, in its folder, from [finish].
+            try Self.write(d, note: noteId ?? "", folder: into ?? "")
+            let raw = d.appendingPathComponent(Self.raw), cap = capture, heard = live
+            // Opening the microphone can take a good part of a second: off the main thread, so the skeleton keeps moving.
+            let e = try await offMain {
+                try Self.openMicrophone(raw, cap, heard) { [weak self] ms, lvl in
+                    Task { @MainActor [weak self] in self?.elapsedMs = ms; self?.level = lvl }
+                }
             }
-            let cap = capture, heard = live
-            input.installTap(onBus: 0, bufferSize: 4096, format: from) { buf, _ in cap.take(buf); heard.take(buf) }
-            e.prepare()
-            try e.start()
-            engine = e; dir = d; note = id; autoCreatedNote = made; elapsedMs = 0; level = 0; paused = false; starting = false // liveText stays: it holds the reason when live words can't be
+            engine = e; dir = d; note = noteId ?? ""; autoCreatedNote = nil; elapsedMs = 0; level = 0; paused = false; liveText = ""; starting = false
+            if noteId == nil { making = Task { await makeNote(d, core, find) } }
             GettingStarted.shared.complete(.record)
         } catch {
             starting = false
             problem = "Recording couldn't start: \(whyText(error, "the microphone couldn't be opened"))"
             capture.close()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            if let folder { try? FileManager.default.removeItem(at: folder) } // nothing was recorded
+            return
         }
+        // Getting the live words ready can take a moment too. When they can't be, the reason shows where they would.
+        let d = dir
+        let why = await live.start { [weak self] text in Task { @MainActor [weak self] in if self?.note != nil { self?.liveText = text } } }
+        if let why, dir == d, note != nil { liveText = why }
+    }
+
+    private nonisolated static func openMicrophone(_ raw: URL, _ cap: Capture, _ heard: AudireLiveSpeech, _ report: @escaping (Int64, Float) -> Void) throws -> AVAudioEngine {
+        let s = AVAudioSession.sharedInstance()
+        try s.setCategory(.record, mode: .default, options: [.allowBluetooth])
+        try s.setActive(true)
+        let e = AVAudioEngine()
+        let input = e.inputNode
+        let from = input.outputFormat(forBus: 0)
+        guard from.sampleRate > 0, from.channelCount > 0 else { throw IOException("The microphone couldn't be opened.") }
+        try cap.open(raw, from: from, report: report)
+        input.installTap(onBus: 0, bufferSize: 4096, format: from) { buf, _ in cap.take(buf); heard.take(buf) }
+        e.prepare()
+        try e.start()
+        return e
+    }
+
+    /// The note and the folder written beside a recording: the note's id ("" until it is made), then where a new one goes.
+    private static func write(_ d: URL, note: String, folder: String = "") throws {
+        try "\(note)\n\(folder)".write(to: d.appendingPathComponent(session), atomically: true, encoding: .utf8)
+    }
+
+    /// What [write] wrote, or nil when the recording was thrown away.
+    private static func read(_ d: URL) -> (note: String, folder: String)? {
+        guard let s = try? String(contentsOf: d.appendingPathComponent(session), encoding: .utf8) else { return nil }
+        let l = s.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        return (l[0], l.count > 1 ? l[1] : "")
+    }
+
+    /// Finds or makes the note of the recording in [d], which already runs. If it can't be done now, [finish] makes one.
+    private func makeNote(_ d: URL, _ core: CoreBridge, _ find: (() async throws -> String)?) async {
+        await core.opened()
+        let into = Self.read(d)?.folder ?? ""
+        var id = "", made = false
+        if let find {
+            id = (try? await find()) ?? ""
+            if id.isEmpty, dir == d { problem = "That note isn't ready to record into yet, so this recording gets a note of its own." }
+        }
+        if id.isEmpty { id = (try? await core.callSlow { try $0.newRecording("", folder: into) }) ?? ""; made = true }
+        guard !id.isEmpty else { return }
+        if Self.read(d)?.note == "", (try? Self.write(d, note: id)) != nil {
+            if dir == d { note = id; autoCreatedNote = made ? id : nil }
+        } else if made { // attached to another note, or thrown away, meanwhile
+            queue(core) { try await core.call { try $0.deleteEverywhere(id) } }
+        }
+    }
+
+    /// The note being recorded into, once it is made.
+    func noteId() async -> String? {
+        await making?.value
+        return note.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     func pause(_ p: Bool) { capture.paused = p; live.paused = p; paused = p; if p { level = 0 } }
 
     /// Stops recording, then saves and transcribes it.
     func stop(_ core: CoreBridge) {
-        let n = note
+        let n = note, made = making
         guard let d = halt() else { return }
         queued.insert(d.path)
-        if let n { finishing.insert(n, at: 0) }
+        let first = n.flatMap { $0.isEmpty ? nil : $0 } ?? d.path // the skeleton row's name, until the note is known
+        finishing.insert(first, at: 0)
         queue(core) {
-            defer { if let n { self.finishing.removeAll { $0 == n } } }
+            var row = first
+            defer { self.finishing.removeAll { $0 == row } }
+            await made?.value
+            if let id = Self.read(d)?.note, !id.isEmpty, let i = self.finishing.firstIndex(of: row) { self.finishing[i] = id; row = id }
             try await self.finish(d, core)
         }
     }
@@ -171,7 +222,7 @@ final class AudireRecorder: ObservableObject {
     /// the note made for it at the start goes to the trash (everywhere, like Delete everywhere), where it can be brought back.
     /// A note that was there before the recording stays.
     func discard(_ core: CoreBridge) {
-        let made = autoCreatedNote
+        let made = autoCreatedNote // one still being made goes too, once it is ([makeNote])
         guard let d = halt() else { return }
         try? FileManager.default.removeItem(at: d) // only this recording's own folder; [leftovers] would otherwise save it
         guard let id = made else { return }
@@ -184,7 +235,7 @@ final class AudireRecorder: ObservableObject {
     func attach(to noteId: String, _ core: CoreBridge) {
         guard let d = dir, let previous = note, !noteId.isEmpty, noteId != previous else { return }
         do {
-            try noteId.write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
+            try Self.write(d, note: noteId)
         } catch {
             problem = "Couldn't attach recording: \(whyText(error, "could not update session"))"
             return
@@ -204,7 +255,7 @@ final class AudireRecorder: ObservableObject {
         capture.close()
         live.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        engine = nil; dir = nil; note = nil; autoCreatedNote = nil; level = 0; paused = false; liveText = ""; expanded = false
+        engine = nil; dir = nil; note = nil; making = nil; autoCreatedNote = nil; level = 0; paused = false; liveText = ""; expanded = false
         return d
     }
 
@@ -214,6 +265,7 @@ final class AudireRecorder: ObservableObject {
         let before = jobs
         jobs = Task { @MainActor in
             await before?.value
+            await core.opened()
             // The work can carry on a little while the app is put away; a recording not finished then is finished next time.
             let bg = UIApplication.shared.beginBackgroundTask(withName: "Audire")
             defer { UIApplication.shared.endBackgroundTask(bg) }
@@ -237,7 +289,8 @@ final class AudireRecorder: ObservableObject {
     private func finish(_ d: URL, _ core: CoreBridge) async throws {
         defer { queued.remove(d.path) }
         let fm = FileManager.default
-        guard var id = (try? String(contentsOf: d.appendingPathComponent(Self.session), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        guard let written = Self.read(d) else { return }
+        var id = written.note
         let raw = d.appendingPathComponent(Self.raw)
         let size = (try? fm.attributesOfItem(atPath: raw.path)[.size] as? Int64) ?? 0
         if size < Audire.minRawBytes { try? fm.removeItem(at: d); return } // nothing was said
@@ -246,6 +299,10 @@ final class AudireRecorder: ObservableObject {
         if let lines = try? String(contentsOf: addedFile, encoding: .utf8).split(separator: "\n").map(String.init), lines.count >= 2 {
             id = lines[0]; audio = lines[1]
         } else {
+            if id.isEmpty { // its note couldn't be made while it was recorded
+                id = try await core.call { try $0.newRecording("", folder: written.folder) }
+                try Self.write(d, note: id)
+            }
             say(id, "Saving")
             defer { say(id, nil) }
             let opus = d.appendingPathComponent(Self.opus)
@@ -256,7 +313,7 @@ final class AudireRecorder: ObservableObject {
                 audio = try await core.call { try $0.addRecordingFile(n, file: path) }
             } catch {
                 // The note was deleted or became a notebook meanwhile: a new note in the Audire folder keeps the recording.
-                id = try await core.call { try $0.newRecordingNote() }
+                id = try await core.call { try $0.newRecording("", folder: written.folder) }
                 let n = id
                 audio = try await core.call { try $0.addRecordingFile(n, file: path) }
             }
@@ -359,15 +416,14 @@ final class AudireRecorder: ObservableObject {
                 throw IOException("“\(audio.lastPathComponent)” couldn't be imported: \((error as? IOException)?.message ?? "this device can't read that kind of audio file")")
             }
             let id = try await core.call { c -> String in
-                let id = try c.newRecordingNote()
+                let id = try c.newRecording("", folder: folder ?? "")
                 if imported { // named before its sound goes in, which takes the note's name; a name that can't be used keeps the date
                     let name = audio.deletingPathExtension().lastPathComponent
                     for n in 1..<20 where (try? c.renameNote(id, name: n == 1 ? name : "\(name) \(n)")) != nil { break }
                 }
-                if let folder, folder != "Audire" { _ = try? c.moveNote(id, folder: folder) }
                 return id
             }
-            try "\(id)\n".write(to: d.appendingPathComponent(Self.session), atomically: true, encoding: .utf8)
+            try Self.write(d, note: id)
             try? fm.removeItem(at: done) // in the folder now, and finished from it; nothing lost if this fails
             self.finishing.removeAll { $0 == audio.path }
             try await self.finish(d, core)

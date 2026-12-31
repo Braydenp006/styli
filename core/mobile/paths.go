@@ -32,7 +32,7 @@ type pathListed struct {
 // PathsJSON lists the paths on this tablet as a JSON array of {"id","title","path","modified" (RFC3339),"stops",
 // "about"}, by title: about is the description's first line. A path that can't be read now is listed with no stops. It must not be called on the UI thread.
 func (c *Core) PathsJSON() (string, error) {
-	if err := c.settle(); err != nil {
+	if err := c.look(); err != nil {
 		return "", err
 	}
 	gs, err := c.v.List()

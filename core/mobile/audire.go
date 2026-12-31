@@ -28,7 +28,7 @@ const audireFillTimeout = 20 * time.Minute
 // "settings":{"tap_only","here","reader":{"server","model"} or null},"folders":["Audire/Meetings"]}. state is "transcribing", "filling", "transcribed"
 // or "filled". It must not be called on the UI thread.
 func (c *Core) AudireJSON() (string, error) {
-	if err := c.settle(); err != nil {
+	if err := c.look(); err != nil {
 		return "", err
 	}
 	recs, err := audire.ListAll(c.v, c.isFilling)
@@ -122,18 +122,16 @@ func (c *Core) SetAudireReader(here bool, server, model string) error {
 	return c.set.SetDevice(d)
 }
 
-// NewRecordingNote makes a note for a new recording in the Audire folder, named for now ("Dec 13 14.02"), and returns
-// its id. It must not be called on the UI thread.
-func (c *Core) NewRecordingNote() (string, error) { return c.NewRecordingNoteAs("") }
-
-// NewRecordingNoteAs is NewRecordingNote for one to be written up as kind (a name from SpeakTemplatesJSON; "" lets the
-// reader pick), which it is once its transcript is in it, also when the person writes up only when they tap. It must not be
-// called on the UI thread.
-func (c *Core) NewRecordingNoteAs(kind string) (string, error) {
-	if err := c.settle(); err != nil {
-		return "", err
+// NewRecording makes a note for a new recording, named for now ("Dec 13 14.02"), and returns its id. It is to be written
+// up as kind (a name from SpeakTemplatesJSON; "" lets the reader pick), which it is once its transcript is in it, also
+// when the person writes up only when they tap. It goes in folder, one inside Audire ("Audire/Work"), or in Audire when
+// folder is "" or can't take it. A new file waits for no other, so this never settles. It must not be called on the UI thread.
+func (c *Core) NewRecording(kind, folder string) (string, error) {
+	mark := audire.MarkAs(kind)
+	g, err := audire.NewNoteIn(c.v, folder, time.Now(), mark)
+	if err != nil && folder != "" {
+		g, err = audire.NewNote(c.v, time.Now(), mark)
 	}
-	g, err := audire.NewNote(c.v, time.Now(), audire.MarkAs(kind))
 	if err != nil {
 		return "", audirePlain(err)
 	}
@@ -191,7 +189,7 @@ func (c *Core) PutTranscript(id, audio, vtt string) (bool, error) {
 // "speaker","text"}],"names":{"you" or "1".. : name}}],"section":{"edited","changed"} or null,"filling"}. It must not be
 // called on the UI thread.
 func (c *Core) RecordingsJSON(id string) (string, error) {
-	if err := c.settle(); err != nil {
+	if err := c.look(); err != nil {
 		return "", err
 	}
 	st, err := audire.State(c.v, id, c.isFilling(id))

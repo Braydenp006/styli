@@ -175,10 +175,9 @@ struct AppShell: View {
             .alert("Let people know you're recording", isPresented: $audireNotice) {
                 Button("Record") {
                     rec.showStarting()
-                    Task {
-                        _ = try? await core.call { try $0.audireNoticeSeen() }
-                        await rec.start(core, into: nil)
-                    }
+                    AudireRecorder.noticeSeen = true
+                    Task { _ = try? await core.callSlow { try $0.audireNoticeSeen() } }
+                    Task { await rec.start(core, into: nil) }
                 }
                 Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; model.notice = "Copied: \(Audire.chatLine)" }
                 Button("Cancel", role: .cancel) {}
@@ -434,7 +433,8 @@ struct AppShell: View {
                           onStartRecording: {
                               rec.showStarting() // the hold-down's Start recording answers at once, while the core is asked
                               Task {
-                                  let seen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
+                                  var seen = AudireRecorder.noticeSeen
+                                  if !seen { seen = Audire.noticeSeen((try? await core.callSlow { try $0.speechJSON() }) ?? "") }
                                   if seen { await rec.start(core, into: nil) } else { rec.cancelStarting(); audireNotice = true }
                               }
                           },

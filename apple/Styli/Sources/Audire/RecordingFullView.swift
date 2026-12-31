@@ -89,10 +89,11 @@ struct RecordingFullView: View {
             Button("Discard") { discarding = true }.buttonStyle(DangerButtonStyle())
             Spacer()
             Button(marked.map { "Marked \($0)" } ?? "Mark") {
-                guard let noteId = rec.note else { return }
+                guard rec.note != nil else { return }
                 let stamp = Audire.clock(rec.elapsedMs)
                 marked = stamp
                 Task {
+                    guard let noteId = await rec.noteId() else { return } // a moment, while the note is still being made
                     _ = try? await offMain { try coreCards(noteId, core.api).put(NoteCard("", NoteCards.STICKY, "Marked moment: \(stamp)"), at: -1) }
                     try? await Task.sleep(for: .seconds(2))
                     if marked == stamp { marked = nil }

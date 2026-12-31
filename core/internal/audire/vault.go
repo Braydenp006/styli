@@ -32,13 +32,24 @@ const MaxAudio = 2 << 30
 // NewNote makes a recording's note in Folder, named by the minute ("Dec 13 14.02"), with " 2", " 3"… if the name is
 // taken. content may be empty.
 func NewNote(v *vault.Vault, now time.Time, content []byte) (vault.Group, error) {
+	return NewNoteIn(v, Folder, now, content)
+}
+
+// NewNoteIn is NewNote in dir, Folder ("" too) or a folder inside it. ErrBadFolder if it is elsewhere.
+func NewNoteIn(v *vault.Vault, dir string, now time.Time, content []byte) (vault.Group, error) {
+	if dir == "" {
+		dir = Folder
+	}
+	if dir != Folder && !strings.HasPrefix(dir, Folder+"/") {
+		return vault.Group{}, ErrBadFolder
+	}
 	base := NoteName(now)
 	for n := 1; n < 100; n++ {
 		name := base
 		if n > 1 {
 			name += " " + strconv.Itoa(n)
 		}
-		g, err := v.CreateNote(Folder+"/"+name+".md", content)
+		g, err := v.CreateNote(dir+"/"+name+".md", content)
 		if errors.Is(err, vault.ErrExists) {
 			continue
 		}

@@ -193,6 +193,7 @@ struct LibraryView: View {
         .styDialog(item: $action) { a in dialog(lib, a) }
         .background { AtriumMovedPrompt() } // a new atrium that replaces a lost one: follow it?
         .onChange(of: model.request?.id, initial: true) { if let r = model.request { model.request = nil; action = r } }
+        .onAppear { if notHere.isEmpty { notHere = model.notHere } }
         .task(id: notHereKey) { await loadNotHere() }
     }
 
@@ -459,15 +460,22 @@ struct LibraryView: View {
     /// Asks the core which notes are on the atrium but not here, once a burst of changes has settled; then opens one that
     /// was tapped, once its file is here.
     private func loadNotHere() async {
-        let api = core.api
+        if notHere.isEmpty, let root = model.root { // at a start: as they were last time, until the core has opened and answered
+            let kept = await Task.detached { LastShown.notHere.read(root).flatMap { try? SyncCore.parseNotHere($0) } }.value
+            if let kept, notHere.isEmpty { notHere = kept; model.notHere = kept }
+        }
+        guard let api = core.api else { return }
         try? await Task.sleep(nanoseconds: 150_000_000) // a burst of changes asks once
         guard !Task.isCancelled else { return }
-        let found = await Task.detached { () -> [SyncCore.NotHere] in
-            guard let api, api.paired() else { return [] } // none while unpaired
-            return (try? api.notHere()) ?? []
+        let found = await Task.detached { () -> (json: String, list: [SyncCore.NotHere])? in
+            guard api.paired() else { return ("[]", []) } // none while unpaired
+            guard let json = try? api.notHereJSON(), let list = try? SyncCore.parseNotHere(json) else { return nil }
+            return (json, list)
         }.value
-        guard !Task.isCancelled else { return }
-        notHere = found
+        guard !Task.isCancelled, let found else { return }
+        if found.list != model.notHere { LastShown.notHere.keep(found.json, model.root) }
+        model.notHere = found.list
+        if found.list != notHere { notHere = found.list }
         if let t = openWhenHere, let f = fileAtPath(t.path) {
             openWhenHere = nil
             model.show(f, page: t.page)
@@ -650,12 +658,7 @@ struct LibraryView: View {
                         if AudireRecorder.shared.note == nil, let api = core.api, let lib = model.lib {
                             Button("Record into this note") {
                                 let rel = (lib.path(folder) + [file.name + ext]).joined(separator: "/")
-                                AudireRecorder.shared.showStarting() // answers at once while the note's id is looked up
-                                Task {
-                                    let id = (try? await offMain { try api.idForPath(rel) }) ?? ""
-                                    if !id.isEmpty { await AudireRecorder.shared.start(core, noteId: id) }
-                                    else { AudireRecorder.shared.cancelStarting(); model.notice = "That note isn't ready to record into yet." }
-                                }
+                                Task { await AudireRecorder.shared.start(core, find: { try await offMain { try api.idForPath(rel) } }) }
                             }
                         }
                     }

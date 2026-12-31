@@ -226,6 +226,11 @@ final class CoreBridge: ObservableObject {
         return try await withCheckedThrowingContinuation { k in DispatchQueue.global(qos: .userInitiated).async { k.resume(with: Result { try body(c) }) } }
     }
 
+    /// Waits while the core is still opening, at the app's start.
+    func opened() async {
+        while core == nil, openError == nil, folder != nil { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
     // ---- Missing notes (SyncCore.kt's missing, getBack, deleteMissing; see core/mobile/missing.go) ----
 
     /// The notes whose files were all removed from the notes folder outside the app; empty when not paired.

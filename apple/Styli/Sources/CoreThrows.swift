@@ -77,6 +77,12 @@ extension MobileCore {
         if let e { throw e }
         return r
     }
+    public func newRecording(_ v0: String?, folder v1: String?) throws -> String {
+        var e: NSError?
+        let r = newRecording(v0, folder: v1, error: &e)
+        if let e { throw e }
+        return r
+    }
     public func newPath(_ v0: String?) throws -> String {
         var e: NSError?
         let r = newPath(v0, error: &e)
@@ -206,12 +212,6 @@ extension MobileCore {
     public func missingJSON() throws -> String {
         var e: NSError?
         let r = missingJSON(&e)
-        if let e { throw e }
-        return r
-    }
-    public func newRecordingNote() throws -> String {
-        var e: NSError?
-        let r = newRecordingNote(&e)
         if let e { throw e }
         return r
     }

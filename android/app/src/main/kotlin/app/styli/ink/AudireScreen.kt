@@ -260,13 +260,16 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     val sty = LocalSty.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var list by remember { mutableStateOf<List<AudireListed>?>(null) }
+    // As they were last time, until the core has answered.
+    val kept = remember { if (TourState.shown != null) null else sync.lastShown("audire") }
+    val last = remember { kept?.let { runCatching { sync.recordingsAndFolders(it) }.getOrNull() } }
+    var list by remember { mutableStateOf(last?.first) }
     var settings by remember { mutableStateOf<AudireSettings?>(null) }
     var speech by remember { mutableStateOf<SpeechState?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf(false) }
-    var folders by remember { mutableStateOf<List<String>>(emptyList()) } // "Audire/Work"
+    var folders by remember { mutableStateOf(last?.third.orEmpty()) } // "Audire/Work"
     var inFolder by remember { mutableStateOf<String?>(null) } // the folder whose recordings show; null is every recording
     var audireOpen by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf<String?>(null) } // New folder: the folder it goes in ("Audire" for the top)
@@ -293,8 +296,14 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             return@LaunchedEffect
         }
         var misses = 0
+        var shown = kept
         while (true) {
-            val got = withContext(Dispatchers.IO) { runCatching { sync.recordingsAndFolders() } }
+            val got = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = sync.audireJson()
+                    sync.recordingsAndFolders(json).also { if (json != shown) { shown = json; sync.keepShown("audire", json) } }
+                }
+            }
             val sp = withContext(Dispatchers.IO) { runCatching { sync.speech() } }
             got.onSuccess { (l, s, f) -> list = l; settings = s; folders = f; error = null; misses = 0 }
                 // The first asks can come while the core is still opening: the list's skeleton shows, not an error, for a few seconds.
@@ -308,24 +317,8 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     fun begin() {
         val kind = recordKind ?: ""
         recordKind = null
-        AudireLive.starting = true // the pill shows the recording's place at once, before the note is even made
-        val into = inFolder
-        val appCtx = context.applicationContext
-        // A thread of its own, not the screen's scope: switching tabs cancels the scope, which would leave the skeleton up
-        // for good and never ask the service to record.
-        Thread({
-            try {
-                val id = sync.newRecordingNote(kind).also { id -> // the audio is attached by id later, so the note can move now
-                    if (into != null) runCatching { sync.moveNote(id, into) }
-                }
-                AudireService.start(appCtx, id)
-            } catch (e: Throwable) {
-                AudireLive.onMain {
-                    AudireLive.starting = false
-                    Toast.makeText(appCtx, "Could not make a note to record into. ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }, "audire-start-note").apply { isDaemon = true }.start()
+        AudireLive.starting = true // the pill shows the recording's place at once, while the microphone opens
+        AudireService.start(context, kind = kind, folder = inFolder.orEmpty())
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
         if (got[Manifest.permission.RECORD_AUDIO] == true) begin()

@@ -403,7 +403,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     // after every sync pass (a note that arrives as not here changes no file, so the library does not see it).
     var notHere by remember { mutableStateOf(emptyList<SyncCore.NotHere>()) }
     LaunchedEffect(ui.version, sync.status.paired, sync.status.lastSync) {
-        notHere = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.notHere() }.getOrDefault(emptyList()) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // At a start as they were last time, until the core has opened and answered; one that can't answer changes nothing.
+            if (notHere.isEmpty()) sync.lastShown("nothere")?.let { runCatching { sync.parseNotHere(it) }.getOrNull() }?.let { notHere = it }
+            val json = runCatching { sync.notHereJson() }.getOrNull() ?: return@withContext
+            val now = runCatching { sync.parseNotHere(json) }.getOrNull() ?: return@withContext
+            if (now != notHere) { notHere = now; sync.keepShown("nothere", json) }
+        }
     }
     // A switch to Full sync that the app stopped in the middle of (see SyncCore.Storage.fullSyncPending): asked once a run.
     var fullSyncUnfinished by remember { mutableStateOf(false) }
@@ -494,11 +500,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             ui.say("Allow the microphone in Audire first, then record into any note.")
                         } else {
                             val rel = (lib.path(folder) + (file.name + ext)).joinToString("/")
-                            cscope.launch {
-                                val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.noteId(rel) }.getOrDefault("") }
-                                if (id.isNotEmpty()) AudireService.start(context, id)
-                                else ui.say("That note isn't ready to record into yet.")
-                            }
+                            AudireLive.starting = true
+                            AudireService.start(context, find = rel)
                         }
                     })
                 }

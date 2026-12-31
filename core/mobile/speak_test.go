@@ -30,7 +30,7 @@ func sayer(t *testing.T, answers ...string) (string, *int) {
 // spoken is a new note with a recording of these words in it.
 func spoken(t *testing.T, c *Core, words string) (id, audio string) {
 	t.Helper()
-	id, err := c.NewRecordingNote()
+	id, err := c.NewRecording("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestARecordingIsWrittenUpAsWhatItIs(t *testing.T) {
 
 	url, _ = sayer(t, "# Idea\n\nx") // a kind chosen before speaking: written up by itself, though they fill out when they tap
 	c.SetAudireReader(true, url, "chat")
-	if id, err := c.NewRecordingNoteAs("Idea"); err != nil {
+	if id, err := c.NewRecording("Idea", ""); err != nil {
 		t.Fatal(err)
 	} else if audio, err := c.AddRecordingFile(id, fakeOpus(t, 5)); err != nil {
 		t.Fatal(err)

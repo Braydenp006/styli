@@ -234,6 +234,10 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
                 onSettings: (SettingsSection) -> Unit = {}, coreOpen: Boolean = true) {
     val tour = TourState.shown ?: Shots.sample // the first-run tour's made-up map, shown in place of the atrium's (and in CI's pictures)
     var load by remember { mutableStateOf<NexusLoad>(NexusLoad.Loading) }
+    // Where the view is and the note picked: kept when a newer map takes a map's place.
+    val camera = remember { mutableStateOf<NexusView?>(null) }
+    val pick = remember { mutableIntStateOf(-1) }
+    var answered by remember { mutableStateOf(false) } // the core has been heard since the app started: until then a kept map can't say how old it is
     var lastMap by remember { mutableStateOf<String?>(null) } // the map as last read: a read with nothing new keeps the chart and where the view was
     val context = LocalContext.current
     val pathScope = rememberCoroutineScope()
@@ -254,8 +258,23 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
     val core = SyncCore.current
     LaunchedEffect(shown, coreOpen, core?.openError, root != null, tour != null) {
         if (tour == null && fromTour) { fromTour = false; load = NexusLoad.Loading } // not a moment of the sample map once the tour is over
+        /** Puts [map] up, keeping where the view was and the note picked when it takes another of this device's place. */
+        fun put(map: NexusMap, json: String?) {
+            val was = (load as? NexusLoad.Ready)?.map
+            if (was != null && json != null && lastMap != null) {
+                pick.intValue = was.ids.getOrNull(pick.intValue)?.let { map.ids.indexOf(it) } ?: -1
+                if (!was.topicName.contentEquals(map.topicName)) onlyTopic = null
+            } else { camera.value = null; pick.intValue = -1; onlyTopic = null }
+            load = NexusLoad.Ready(map); lastMap = json; openGroups = emptySet()
+        }
+        // The map as it was last time, at once: the core may still be opening, and the atrium can take seconds to answer. Made
+        // ready behind the page the app starts on, a second after it, so the first tap on the Nexus finds it drawn.
+        if (tour == null && load is NexusLoad.Loading && core != null) {
+            if (!shown) delay(1000)
+            withContext(Dispatchers.IO) { core.lastShown("nexus")?.let { j -> runCatching { NexusMap.parse(j) to j }.getOrNull() } }?.let { (m, j) -> put(m, j) }
+        }
         if (!shown) return@LaunchedEffect
-        if (tour != null) { load = NexusLoad.Ready(tour.map); lastMap = null; local = emptyMap(); fromTour = true; return@LaunchedEffect }
+        if (tour != null) { put(tour.map, null); local = emptyMap(); fromTour = true; return@LaunchedEffect }
         // A core that is still opening, or one that just opened, shows the chart's skeleton rather than saying the atrium is needed.
         if (core == null || !coreOpen) {
             when (val r = NexusMap.readiness(false, core?.openError, root != null)) {
@@ -270,33 +289,36 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
             NexusMap.Readiness.Loading -> { if (load !is NexusLoad.Ready) load = NexusLoad.Loading; return@LaunchedEffect }
             NexusMap.Readiness.Fetch -> if (load !is NexusLoad.Ready) load = NexusLoad.Loading // the skeleton stays until the map is read
         }
-        suspend fun read(): NexusLoad = try {
-            val json = withContext(Dispatchers.IO) { core.nexus() }
-            val now = load
-            if (now is NexusLoad.Ready && json == lastMap) now else {
-                val parsed = withContext(Dispatchers.IO) { NexusMap.parse(json) }
-                withContext(Dispatchers.IO) {
-                    WidgetSync.refreshNexus(
-                        context,
-                        noteCount = parsed.size,
-                        linkCount = parsed.ea.size,
-                        titles = parsed.titles.toList(),
-                        xs = parsed.x.toList(),
-                        ys = parsed.y.toList(),
-                        degrees = parsed.links.map { it.size },
-                        ea = parsed.ea.toList(),
-                        eb = parsed.eb.toList(),
-                    )
+        suspend fun read() {
+            try {
+                val json = withContext(Dispatchers.IO) { core.nexus() }
+                answered = true
+                if (load !is NexusLoad.Ready || json != lastMap) {
+                    val parsed = withContext(Dispatchers.IO) { NexusMap.parse(json) }
+                    put(parsed, json)
+                    withContext(Dispatchers.IO) {
+                        core.keepShown("nexus", json)
+                        WidgetSync.refreshNexus(
+                            context,
+                            noteCount = parsed.size,
+                            linkCount = parsed.ea.size,
+                            titles = parsed.titles.toList(),
+                            xs = parsed.x.toList(),
+                            ys = parsed.y.toList(),
+                            degrees = parsed.links.map { it.size },
+                            ea = parsed.ea.toList(),
+                            eb = parsed.eb.toList(),
+                        )
+                    }
                 }
-                NexusLoad.Ready(parsed).also { lastMap = json }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                load = NexusLoad.Off(e.message ?: if (here) "The on-device linking model could not link your notes." else "The atrium could not be reached.")
             }
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            NexusLoad.Off(e.message ?: if (here) "The on-device linking model could not link your notes." else "The atrium could not be reached.")
         }
-        load = read()
+        read()
         // A first ask can fail while the core is still finding out that the atrium is out of reach; asked again a moment
         // later it knows, and the empty chart shows without a tap.
-        if (load is NexusLoad.Off) { kotlinx.coroutines.delay(3000); load = read() }
+        if (load is NexusLoad.Off) { kotlinx.coroutines.delay(3000); read() }
         if (root == null) { local = emptyMap(); return@LaunchedEffect }
         local = withContext(Dispatchers.IO) {
             val ids = runCatching { core.idsByPath() }.getOrDefault(emptyMap())
@@ -331,8 +353,8 @@ Box {
                     onView = { v -> when (v) { 0 -> { asList = true; showPaths(false) }; 1 -> { asList = false; showPaths(true) }; else -> { asList = false; showPaths(false) } } },
                     onTopic = { t -> onlyTopic = t; if (t != null) asList = false })
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    androidx.compose.runtime.key(l.map) { // a new map is a new chart: nothing of the last one's camera is kept
-                        NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList && shown,
+                    androidx.compose.runtime.key(l.map) { // a new map is a new chart: only the camera and the picked note are kept ([put])
+                        NexusChart(l.map, local, root, settings, onOpen, paths, pathsOpen, ::showPaths, Modifier.shownOnlyIf(!asList), !asList && shown, camera, pick,
                             onlyTopic = onlyTopic, showing = showing, onShown = { showing = -1 }, matched = matched,
                             // Only ever on the sample map they are for: tapped through fast, another map can still be up for a moment.
                             reveal = tour?.reveal == true && l.map === tour.map, tourRoute = if (tour?.showPath == true && l.map === tour.map) tour.route else null)
@@ -342,7 +364,7 @@ Box {
                         { i -> asList = false; showing = i }, { t -> onlyTopic = t; asList = false },
                         Modifier.fillMaxSize().background(sty.bg))
                     // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
-                    l.map.savedLine?.takeIf { !savedGone && !asList }?.let {
+                    l.map.savedLine?.takeIf { answered && !savedGone && !asList }?.let {
                         Text(it, Modifier.align(Alignment.TopStart).padding(StySize.space5).widthIn(max = 360.dp)
                             .background(sty.surface, RoundedCornerShape(StySize.radiusMd)).border(1.dp, sty.edge, RoundedCornerShape(StySize.radiusMd))
                             .padding(horizontal = StySize.space3, vertical = StySize.space2),
@@ -477,6 +499,7 @@ const val NEXUS_NEEDS = "Run the Nexus on your atrium, or get the on-device link
 @Composable
 private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, settings: AppSettings, onOpen: (NoteFile) -> Unit,
                        paths: PathController, pathsOpen: Boolean, showPaths: (Boolean) -> Unit, modifier: Modifier, back: Boolean,
+                       camera: androidx.compose.runtime.MutableState<NexusView?>, pick: androidx.compose.runtime.MutableIntState,
                        onlyTopic: Int? = null, showing: Int = -1, onShown: () -> Unit = {}, matched: BooleanArray? = null,
                        reveal: Boolean = false, tourRoute: PathRules.Route? = null) {
     // The tour's reveal (as NexusView.swift): seconds into it while it runs.
@@ -585,8 +608,8 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     }
 
     var stage by remember { mutableStateOf(0f to 0f) } // the stage in dp
-    var view by remember { mutableStateOf<NexusView?>(null) }
-    var picked by remember { mutableIntStateOf(-1) }
+    var view by camera
+    var picked by pick
     // Opening Paths puts its card in place of the picked note's, rather than one over the other (or, on a phone, hidden by it).
     LaunchedEffect(pathsOpen) { if (pathsOpen) picked = -1 }
     var flight by remember { mutableStateOf<Job?>(null) }
