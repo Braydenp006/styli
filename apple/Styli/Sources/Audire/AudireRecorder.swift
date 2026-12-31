@@ -151,6 +151,7 @@ final class AudireRecorder: ObservableObject {
 
     private nonisolated static func openMicrophone(_ raw: URL, _ cap: Capture, _ heard: AudireLiveSpeech, _ report: @escaping (Int64, Float) -> Void) throws -> AVAudioEngine {
         let s = AVAudioSession.sharedInstance()
+        Speed.mark("mic asked")
         try s.setCategory(.record, mode: .default, options: [.allowBluetooth])
         try s.setActive(true)
         let e = AVAudioEngine()
@@ -493,6 +494,7 @@ final class Capture: @unchecked Sendable {
             given = true; status.pointee = .haveData; return buf
         }
         guard err == nil, o.frameLength > 0, let p = o.int16ChannelData else { return }
+        Speed.mark("mic heard")
         let n = Int(o.frameLength)
         let data = Data(bytes: p[0], count: n * 2)
         try? out.write(contentsOf: data)

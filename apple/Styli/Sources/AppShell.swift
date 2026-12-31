@@ -114,6 +114,7 @@ struct AppShell: View {
                 }
             }
             .onAppear { UpdateChecker.shared.checkIfNeeded(); cardForShots() }
+            .task { await Speed.shared.run(core, folder.url) { section = $0 } }
             // While a tour step (or CI screenshot sample) shows the sample, the sections are given it in place of the notes folder.
             .environmentObject(activeFeed?.library ?? model)
             .environment(\.tourFeed, activeFeed)

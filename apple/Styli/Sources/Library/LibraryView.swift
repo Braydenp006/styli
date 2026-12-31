@@ -191,6 +191,8 @@ struct LibraryView: View {
         .overlayPreferenceValue(MenuAnchor.self) { a in GeometryReader { g in if menuOpen, let a { menuPopout(g[a], g) } } }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute += 1 } }
         .styDialog(item: $action) { a in dialog(lib, a) }
+        .onAppear { Speed.mark("tab") }
+        .onChange(of: notHere.isEmpty, initial: true) { _, none in if !none { Speed.mark("elsewhere") } }
         .background { AtriumMovedPrompt() } // a new atrium that replaces a lost one: follow it?
         .onChange(of: model.request?.id, initial: true) { if let r = model.request { model.request = nil; action = r } }
         .onAppear { if notHere.isEmpty { notHere = model.notHere } }
