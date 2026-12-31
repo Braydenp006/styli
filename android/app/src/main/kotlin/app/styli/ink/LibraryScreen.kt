@@ -1980,11 +1980,16 @@ internal fun SoftChip(selected: Boolean, text: String, special: Boolean = false,
     }
 }
 
+private val coverTexts = android.util.LruCache<NoteFile, Pair<Long, String>>(200)
+
 /** A Markdown file's cover: a white page with the first lines of its text, read again whenever the file changes. */
 @Composable
 private fun MarkdownCover(file: NoteFile, width: Dp, height: Dp, modifier: Modifier) {
     val sty = LocalSty.current
-    val text by produceState<String?>(null, file, file.modified) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { markdownCoverText(file) } }
+    // The text read last time shows from the first frame, so a page come back to is not blank first.
+    val text by produceState(coverTexts[file]?.takeIf { it.first == file.modified }?.second, file, file.modified) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { markdownCoverText(file) }.also { coverTexts.put(file, file.modified to it) }
+    }
     Box(modifier.size(width, height)) {
         val aspect = 0.75f
         val h = minOf(height, width / aspect)

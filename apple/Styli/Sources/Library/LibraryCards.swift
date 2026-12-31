@@ -141,7 +141,7 @@ struct CoverView: View {
         let w = min(height, width / aspect) * aspect
         let paper: Color = p.map { $0.color != 0 ? Color(argb: $0.color) : .white } ?? .white
         let content: ShelfPage.Content
-        if let picture { content = .picture(picture) }
+        if let picture = picture ?? PagePicture.kept(file, px: w) { content = .picture(picture) }
         else if let p { content = .ruling(p.template, aspect: aspect) }
         else { content = .ruling(nil, aspect: aspect) }
         return ShelfPage(content: content, width: width, height: height, paper: paper)
@@ -158,13 +158,17 @@ private struct MarkdownCover: View {
     let width: CGFloat
     let height: CGFloat
     let refresh: Int
-    @State private var text = ""
+    @State private var text: String?
+    private static let read = NSCache<NSString, NSString>() // shown from a card's first frame, so a page come back to is not blank first
 
     var body: some View {
-        ShelfPage(content: .text(text), width: width, height: height)
+        let key = "\(ObjectIdentifier(file).hashValue)-\(file.modified)" as NSString
+        ShelfPage(content: .text(text ?? Self.read.object(forKey: key) as String? ?? ""), width: width, height: height)
             .task(id: "\(file.modified)-\(refresh)") {
                 let f = file
-                text = await Task.detached { markdownCoverText(f) }.value
+                let t = await Task.detached { markdownCoverText(f) }.value
+                Self.read.setObject(t as NSString, forKey: key)
+                text = t
             }
     }
 }

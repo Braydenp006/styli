@@ -53,15 +53,21 @@ enum PagePicture {
     // The covers, made once and kept until the page changes (Covers.version says when), one per note and size bucket.
     private static let made: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 24 * 1024 * 1024; return c }()
 
+    private static func key(_ file: NoteFile, _ px: CGFloat) -> NSString {
+        "\(ObjectIdentifier(file).hashValue)-\(Covers.version(file))-\(Covers.bucket(Int(px.rounded(.up))))" as NSString
+    }
+
+    /// The cover [cover] made earlier, if it is still here: shown from a card's first frame, so a page come back to is not blank first.
+    static func kept(_ file: NoteFile, px: CGFloat) -> UIImage? { made.object(forKey: key(file, px)) }
+
     private static var drawing = false
 
     /// The cover picture of `file` for a card `px` points wide, or nil for a blank first page (the card draws its paper itself).
     /// New ones are drawn one a frame, and not at all for a card that is gone by its turn, so a row of them does not hold up a scroll.
     static func cover(_ file: NoteFile, px: CGFloat) async -> UIImage? {
-        let version = Covers.version(file)
-        guard version != 0, let page = Covers.shown(file) else { return nil }
+        guard Covers.version(file) != 0, let page = Covers.shown(file) else { return nil }
         let bucket = Covers.bucket(Int(px.rounded(.up)))
-        let key = "\(ObjectIdentifier(file).hashValue)-\(version)-\(bucket)" as NSString
+        let key = key(file, px)
         while true {
             if let hit = made.object(forKey: key) { return hit }
             if !drawing { break }
