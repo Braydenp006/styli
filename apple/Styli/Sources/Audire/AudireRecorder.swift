@@ -536,7 +536,7 @@ final class AudireLiveSpeech: @unchecked Sendable {
         guard let r = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")), r.supportsOnDeviceRecognition else {
             return "This device can't hear this language on its own, so the live words are off."
         }
-        lock.withLock { rec = r; self.heard = heard; carried = ""; current = ""; _paused = false }
+        lock.withLock { rec = r; self.heard = heard; carried = ""; current = "" }
         return nil
     }
 
@@ -550,7 +550,7 @@ final class AudireLiveSpeech: @unchecked Sendable {
     }
 
     func stop() {
-        lock.withLock { endLocked(); task?.cancel(); task = nil; rec = nil; heard = nil }
+        lock.withLock { endLocked(); task?.cancel(); task = nil; rec = nil; heard = nil; _paused = false }
     }
 
     private func beginLocked(_ rec: SFSpeechRecognizer) {
