@@ -34,6 +34,7 @@ public protocol CoreAPI: AnyObject {
     func dismissSuggested(_ key: String?) throws
     func acceptSuggested(_ key: String?) throws -> String
     func nexus() throws -> String
+    func nexusKept() -> String
     func notHereJSON() throws -> String
     func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws
     func searchAtrium(_ q: String?) throws -> String
@@ -49,6 +50,7 @@ public protocol CoreAPI: AnyObject {
 extension CoreAPI {
     public func convertsHere() -> Bool { false } // a fake core in the tests has no on-device AI
     public func relatedHere() -> Bool { false }
+    public func nexusKept() -> String { "" }
     public func nexusHereProgress() -> String { "{}" }
 
     /// How far the notes are being read on this device, as done and total, or nil while nothing is read.
