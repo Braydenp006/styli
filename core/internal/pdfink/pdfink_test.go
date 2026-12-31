@@ -304,3 +304,11 @@ func TestLiftNumbersTooBigToMeasure(t *testing.T) {
 		t.Fatalf("%d points", len(got))
 	}
 }
+
+// pdfcpu panics on a page box with three numbers: that is an unreadable PDF, not a crash.
+func TestLiftDamagedPageBoxIsAnError(t *testing.T) {
+	pdf := bytes.Replace(makePDF("", ""), []byte("[0 0 200 300]"), []byte("[000 200 300]"), 1)
+	if _, err := Lift(pdf); err == nil {
+		t.Fatal("a damaged page box was accepted")
+	}
+}

@@ -3,6 +3,7 @@ package audire
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -21,8 +22,12 @@ type Cue struct {
 
 // MarshalJSON writes the times as whole milliseconds, which is what the apps and the web screens read.
 func (c Cue) MarshalJSON() ([]byte, error) {
-	return []byte(fmt.Sprintf(`{"start_ms":%d,"end_ms":%d,"speaker":%s,"text":%s}`,
-		c.Start.Milliseconds(), c.End.Milliseconds(), strconv.Quote(c.Speaker), strconv.Quote(c.Text))), nil
+	return json.Marshal(struct {
+		Start   int64  `json:"start_ms"`
+		End     int64  `json:"end_ms"`
+		Speaker string `json:"speaker"`
+		Text    string `json:"text"`
+	}{c.Start.Milliseconds(), c.End.Milliseconds(), c.Speaker, c.Text})
 }
 
 // ErrNotVTT: the file does not start with WEBVTT.

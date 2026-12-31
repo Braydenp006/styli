@@ -438,16 +438,19 @@ func TestNewlyPairedStartsOnTheDefault(t *testing.T) {
 	}
 }
 
+// Addresses that are refused now must not keep an atrium that saved one before from starting.
 func TestAnOldReaderAddressStillOpens(t *testing.T) {
-	root, dev := t.TempDir(), t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".ids"), 0o755)
-	os.WriteFile(filepath.Join(root, ".ids/settings.json"), []byte(`{"version":1,"hub":{"ai":{"conversion":{"server":"https://u:p@x/v1","model":"m"}}}}`), 0o600)
-	s, err := Open(root, dev)
-	if err != nil {
-		t.Fatalf("a saved address with a user name stopped the atrium from opening: %v", err)
-	}
-	if err := s.SetHub(s.Hub()); !errors.Is(err, ErrInvalid) {
-		t.Errorf("saving it again: %v, want ErrInvalid", err)
+	for _, server := range []string{"https://u:p@x/v1", "http://8.8.8.8:11434/v1"} {
+		root, dev := t.TempDir(), t.TempDir()
+		os.MkdirAll(filepath.Join(root, ".ids"), 0o755)
+		os.WriteFile(filepath.Join(root, ".ids/settings.json"), []byte(`{"version":1,"hub":{"ai":{"conversion":{"server":"`+server+`","model":"m"}}}}`), 0o600)
+		s, err := Open(root, dev)
+		if err != nil {
+			t.Fatalf("a saved %s stopped the atrium from opening: %v", server, err)
+		}
+		if err := s.SetHub(s.Hub()); !errors.Is(err, ErrInvalid) {
+			t.Errorf("saving %s again: %v, want ErrInvalid", server, err)
+		}
 	}
 }
 

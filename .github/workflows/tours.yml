@@ -200,7 +200,7 @@ jobs:
       - name: The pictures into the log
         if: always()
         run: |
-          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet --break-system-packages pillow==13.0.0 || python3 -m pip install --quiet pillow==13.0.0
           for f in out/tours/*.png; do
             n=${{ matrix.device }}-$(basename "$f" .png)
             python3 -c 'import sys; from PIL import Image; i = Image.open(sys.argv[1]).convert("RGB"); i.thumbnail((900, 900)); i.save(sys.argv[2], quality=60)' "$f" /tmp/s.jpg || continue

@@ -233,7 +233,7 @@ jobs:
             sleep 4
             shoot "fold-outer-light" || true
             # The fold and tour pictures in the log too, small, so they can be looked at without downloading the artifact.
-            ( python3 -m pip install --quiet --break-system-packages pillow >/dev/null 2>&1 || python3 -m pip install --quiet pillow >/dev/null 2>&1
+            ( python3 -m pip install --quiet --break-system-packages pillow==13.0.0 >/dev/null 2>&1 || python3 -m pip install --quiet pillow==13.0.0 >/dev/null 2>&1
               for f in out/android-shots/fold-*.png out/android-shots/*-tour-*.png; do
                 [ -f "$f" ] || continue
                 n=$(basename "$f" .png)
@@ -315,7 +315,7 @@ jobs:
         if: always()
         run: |
           if [ -d out/android-shots ]; then
-            python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+            python3 -m pip install --quiet --break-system-packages pillow==13.0.0 || python3 -m pip install --quiet pillow==13.0.0
             python3 android/tools/play_assets.py out/play-assets out/android-shots || true
           fi
       # The messaging screen, kept apart from the Play listing: a docs and press artifact, never uploaded to Play.
@@ -338,7 +338,7 @@ jobs:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -d out/play-assets ]; then
-            python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+            python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1 || python3 -m pip install --quiet pyjwt==2.15.1 cryptography==51.0.1
             python3 android/tools/play_sync.py out/play-assets || echo "::warning::Play Store screenshot sync did not complete"
           fi
       # Last, so every picture that worked is uploaded first: a screen that did not open turns the run red.

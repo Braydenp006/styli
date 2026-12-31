@@ -251,7 +251,9 @@ struct AppShell: View {
             .onChange(of: core.api != nil) { _, open in if open { model.coreChanged() } } // the core's trash shows once it opens
             .onChange(of: phase) { _, p in
                 switch p {
-                case .background: model.leave() // everything saved, so the core may sync it while the app is away
+                case .background:
+                    model.leave() // everything saved, so the core may sync it while the app is away
+                    SharedNotesSync.refresh(root: model.root, lib: model.lib) // Messages must not send what was just erased from the open note
                 case .active: model.back(); offerTour()
                 default: break
                 }

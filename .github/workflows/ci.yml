@@ -114,3 +114,18 @@ jobs:
           cache-dependency-path: core/go.sum
       - run: go test -race -count=1 -timeout 60m ./...
         working-directory: core
+
+  # Known security holes in the Go libraries and Go itself, only where Styli's code reaches them. Nightly, so a hole
+  # published today turns up tomorrow without a push.
+  known-holes:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: core

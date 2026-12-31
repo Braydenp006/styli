@@ -176,7 +176,7 @@ jobs:
           # Each runner's keychain is empty, so Xcode makes a new Apple Development certificate for the archive, and Apple
           # caps how many an account holds. Clear ones earlier runs left behind, and revoke this run's own when done
           # (only development certificates the API key made; see apple/tools/ci_dev_certs.py).
-          python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+          python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1 || python3 -m pip install --quiet pyjwt==2.15.1 cryptography==51.0.1
           python3 ../tools/ci_dev_certs.py prune 1 || echo "::warning::could not clear old CI certificates"
           before=$(python3 ../tools/ci_dev_certs.py ids 2>/dev/null || true)
           cleanup() {
@@ -213,7 +213,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+          python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1 || python3 -m pip install --quiet pyjwt==2.15.1 cryptography==51.0.1
           python3 apple/tools/testflight_distribute.py ${{ github.run_number }} ${{ inputs.external && '--external' || '' }}
 
       # Opens the app on an iPad and an iPhone simulator, checks it is still running after 20 seconds, and prints a small
@@ -360,7 +360,7 @@ jobs:
       - name: Build framed App Store screenshots and creative headers
         if: always()
         run: |
-          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet --break-system-packages pillow==13.0.0 || python3 -m pip install --quiet pillow==13.0.0
           brew install ffmpeg >/dev/null 2>&1 || true
           if [ -d apple/Styli/screenshots ]; then
             python3 apple/tools/appstore_shots.py apple/Styli/screenshots apple/Styli/appstore-screenshots --imessage-dir apple/StyliMessages/screenshots || true
@@ -385,6 +385,6 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
-            python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+            python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1 || python3 -m pip install --quiet pyjwt==2.15.1 cryptography==51.0.1
             python3 apple/tools/appstore_sync.py apple/Styli/appstore-screenshots || echo "::warning::App Store draft sync did not complete"
           fi

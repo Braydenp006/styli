@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"math"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
@@ -90,7 +91,13 @@ func Count(pdf []byte) (int, error) {
 // Scan is Lift without the cleaned copy: what would be lifted, page by page.
 func Scan(pdf []byte) (*Result, error) { return lift(pdf, false) }
 
-func lift(pdf []byte, write bool) (*Result, error) {
+func lift(pdf []byte, write bool) (res *Result, err error) {
+	// pdfcpu panics on some damaged files, and on a phone a panic closes the app.
+	defer func() {
+		if x := recover(); x != nil {
+			res, err = nil, fmt.Errorf("malformed PDF: %v", x)
+		}
+	}()
 	c := context.Background()
 	conf := model.NewDefaultConfiguration()
 	ctx, err := api.ReadContext(c, bytes.NewReader(pdf), conf)
@@ -110,7 +117,7 @@ func lift(pdf []byte, write bool) (*Result, error) {
 	if n > maxPages {
 		n = maxPages
 	}
-	res := &Result{Pages: make([]Page, ctx.PageCount)}
+	res = &Result{Pages: make([]Page, ctx.PageCount)}
 	changed := false
 	for nr := 1; nr <= n; nr++ {
 		d, _, inh, err := ctx.PageDict(c, nr, false)

@@ -654,7 +654,7 @@ func validReader(r Reader, strict bool) bool {
 		return true
 	}
 	u, err := url.Parse(r.Server)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !localnet.HostOK(u.Hostname()) ||
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 		len(r.Server) > 300 || r.Model == "" || len(r.Model) > 200 || strings.ContainsFunc(r.Model+r.Server, unicode.IsControl) {
 		return false
 	}
@@ -662,7 +662,10 @@ func validReader(r Reader, strict bool) bool {
 	// would swallow it and point the reader at whatever the rest names. A user
 	// name or password in the address would be stored in the synced vault and
 	// shown to every admin browser: an API key has its own field.
-	return !strict || (u.User == nil && !strings.ContainsAny(r.Server, "?#"))
+	// An address off the person's network is refused when it is set, not when it
+	// is read back: one saved by an older build must not keep the atrium from
+	// starting, and localnet refuses the connection anyway.
+	return !strict || (localnet.HostOK(u.Hostname()) && u.User == nil && !strings.ContainsAny(r.Server, "?#"))
 }
 
 func validateDevice(d Device) error {

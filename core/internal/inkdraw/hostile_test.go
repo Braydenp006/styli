@@ -180,3 +180,35 @@ func TestFarAwayPointsStayFarAway(t *testing.T) {
 		t.Fatal("a normal point moved")
 	}
 }
+
+// Strokes that leave the page by kilometres are drawn quickly: the rasterizer walks every row a line crosses.
+func TestStrokeFarOffThePageIsDrawnQuickly(t *testing.T) {
+	dx, dy := make([]int32, 2000), make([]int32, 2000)
+	for i := range dx {
+		dx[i], dy[i] = 2e9, 2e9
+		if i%2 == 1 {
+			dx[i], dy[i] = -2e9, -2e9
+		}
+	}
+	pg := &ink.Page{Set: &inkpb.PageSet{Width: 21000, Height: 29700}}
+	pg.Layers = append(pg.Layers, ink.Object{ID: "s", Kind: "stroke", Msg: &inkpb.StrokeAdded{Width: 50, Color: 0xFF000000, Dx: dx, Dy: dy}})
+	start := time.Now()
+	if _, err := PNGOf(pg, Options{}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 5*time.Second { // it took 11 s before, and 0.1 s now
+		t.Fatalf("took %v", d)
+	}
+}
+
+// A page that claims to be 42 km wide gets plain paper, not enough dots to run out of memory.
+func TestHugePaperIsLeftPlain(t *testing.T) {
+	for k := range inkpb.Template_name {
+		for _, inf := range []bool{false, true} {
+			pg := &ink.Page{Set: &inkpb.PageSet{Width: 1<<32 - 1, Height: 1<<32 - 1, Infinite: inf, Template: inkpb.Template(k)}}
+			if n := len(SVGOf(pg, Options{})); n > 1<<20 {
+				t.Errorf("%v (infinite %v): %d bytes", inkpb.Template(k), inf, n)
+			}
+		}
+	}
+}

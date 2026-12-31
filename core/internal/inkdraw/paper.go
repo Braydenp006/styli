@@ -161,6 +161,9 @@ func drawPaper(c Canvas, t inkpb.Template, pageW, pageH float64, infinite bool, 
 		if !infinite {
 			x0, x1 = math.Max(left, 1200), math.Min(right, pageW-1200)
 		}
+		if !((bottom-top)/pitch <= maxLines/5) || math.Abs(top) > 1e12 { // as lines: five to a stave
+			return
+		}
 		for s := math.Floor((top - 4*gap) / pitch); s <= math.Ceil(bottom/pitch); s++ {
 			y0 := 2000 + s*pitch
 			if !infinite && (y0 < 1000 || y0+4*gap > pageH-1000) {
