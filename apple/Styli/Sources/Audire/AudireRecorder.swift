@@ -249,13 +249,14 @@ final class AudireRecorder: ObservableObject {
 
     /// Lets go of the microphone; the folder the recording is in, or nil when not recording.
     private func halt() -> URL? {
-        guard let e = engine, let d = dir else { return nil }
-        e.inputNode.removeTap(onBus: 0)
-        e.stop()
+        guard engine != nil, let d = dir else { return nil }
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
         capture.close()
         live.stop()
+        engine = nil // before the session goes: taken apart after it, the engine can wait on the audio system until iOS closes the app
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        engine = nil; dir = nil; note = nil; making = nil; autoCreatedNote = nil; level = 0; paused = false; liveText = ""; expanded = false
+        dir = nil; note = nil; making = nil; autoCreatedNote = nil; level = 0; paused = false; liveText = ""; expanded = false
         return d
     }
 

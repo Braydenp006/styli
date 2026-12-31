@@ -95,6 +95,18 @@ func (c *Core) Nexus() (string, error) {
 	return s, err
 }
 
+// NexusKept is the map kept on this device, to show at once while [Core.Nexus] asks the atrium, or "" when none is kept.
+// It never waits for the atrium.
+func (c *Core) NexusKept() string {
+	c.mu.Lock()
+	e := c.engine
+	c.mu.Unlock()
+	if e == nil {
+		return ""
+	}
+	return string(e.NexusKept())
+}
+
 // nexusAway is whether the atrium's answer is the map kept here, or empty, because it couldn't be reached.
 func nexusAway(s string) bool {
 	var m struct {

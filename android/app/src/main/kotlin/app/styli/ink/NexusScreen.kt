@@ -290,6 +290,8 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
             NexusMap.Readiness.Fetch -> if (load !is NexusLoad.Ready) load = NexusLoad.Loading // the skeleton stays until the map is read
         }
         suspend fun read() {
+            // The first time after an update nothing was last shown: the core's own kept map shows while the atrium is asked.
+            if (load is NexusLoad.Loading) withContext(Dispatchers.IO) { runCatching { core.nexusKept().let { NexusMap.parse(it) to it } }.getOrNull() }?.let { (m, j) -> put(m, j) }
             try {
                 val json = withContext(Dispatchers.IO) { core.nexus() }
                 answered = true

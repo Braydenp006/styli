@@ -284,6 +284,9 @@ struct NexusView: View {
         case .loading: if case .ready = load {} else { load = .loading }; return
         case .fetch: if case .ready = load {} else { load = .loading }
         }
+        // The first time after an update nothing was last shown: the core's own kept map shows while the atrium is asked.
+        if case .loading = load, let (json, map) = try? await offMain({ let j = api.nexusKept(); return (j, try NexusMap.parse(j)) }),
+           !Task.isCancelled { show(map, json) }
         do {
             let json = try await offMain { try api.nexus() }
             let slow = UserDefaults.standard.double(forKey: "styliSlowNexus") // the tours' test: a large map can take this many seconds
