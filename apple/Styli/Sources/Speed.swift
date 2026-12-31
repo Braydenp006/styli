@@ -50,6 +50,19 @@ import UIKit
         ran = true
         link = CADisplayLink(target: self, selector: #selector(tick)); link?.add(to: .main, forMode: .common)
         let up = Self.sinceLaunch(), t0 = CACurrentMediaTime()
+        if Self.mode == "mic" { // the microphone taken and let go over and over
+            while core.api == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            for i in 1...60 {
+                let rec = AudireRecorder.shared
+                await rec.start(core)
+                try? await Task.sleep(for: .milliseconds(i % 5 * 150))
+                let t = CACurrentMediaTime(), on = rec.note != nil
+                rec.discard(core)
+                say("mic \(i) on \(on), let go in \(Int((CACurrentMediaTime() - t) * 1000)) ms \(rec.problem ?? "")"); rec.problem = nil
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            say("done"); return
+        }
         if Self.mode != "main" {
             let s: AppSection = Self.mode == "nexus" ? .nexus : .audire
             await time("tapped as the app opens (\(Int(up * 1000)) ms after launch)", [Self.mode]) { go(s) }
