@@ -79,6 +79,7 @@ struct AudireView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sty.bg.ignoresSafeArea())
         .overlay(alignment: .bottomTrailing) { micButton }
+        .onChange(of: list == nil, initial: true) { _, none in if !none { Speed.mark("audire") } }
         .overlayPreferenceValue(DropAnchor.self) { a in
             GeometryReader { g in
                 if let d = drop, let b = a[d] { dropCard(d, g[b], g.size) }

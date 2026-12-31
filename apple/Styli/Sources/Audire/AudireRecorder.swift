@@ -129,6 +129,7 @@ final class AudireRecorder: ObservableObject {
             // Turning the session on can take a good part of a second: off the main thread, so the skeleton keeps moving.
             try await Task.detached(priority: .userInitiated) {
                 let s = AVAudioSession.sharedInstance()
+                Speed.mark("mic asked")
                 try s.setCategory(.record, mode: .default, options: [.allowBluetooth])
                 try s.setActive(true)
             }.value
@@ -436,6 +437,7 @@ final class Capture: @unchecked Sendable {
             given = true; status.pointee = .haveData; return buf
         }
         guard err == nil, o.frameLength > 0, let p = o.int16ChannelData else { return }
+        Speed.mark("mic heard")
         let n = Int(o.frameLength)
         let data = Data(bytes: p[0], count: n * 2)
         try? out.write(contentsOf: data)

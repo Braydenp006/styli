@@ -229,6 +229,7 @@ struct NexusView: View {
         }
         .opensNote($opening, root: folder.url, core: core)
         .notice($paths.notice)
+        .onChange(of: "\(visible)-\(loads)", initial: true) { _, _ in if visible, case .ready = load { Speed.mark("nexus") } }
         .onAppear { savedGone = false }
         .onChange(of: newPath.wrappedValue, initial: true) { _, on in
             guard on else { return }
